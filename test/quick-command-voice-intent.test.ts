@@ -48,6 +48,58 @@ it('keeps a complete page switch separate from a first-person aside or an immedi
   }
 })
 
+it('limits spoken requests to visit, return or open a page to a single built-in destination',()=>{
+  for(const name of ['工作首页','研究看板','知识库','图像工厂','定时任务','插件中心','表格','演示文稿','笔记','聊天']){
+    const center=!['表格','演示文稿','笔记','聊天'].includes(name)
+    for(const text of [
+      '嘿，搭档，赶紧把当前页面切到'+name+'吧，现在就做。',
+      '请搭档赶紧把当前页面切到'+name+'。',
+      '麻烦你把界面切换到'+name+'吧，马上做。',
+      '我要看到'+name+'界面，马上打开。',
+      '帮我切过去看'+name+'呀。',
+      '你帮我回'+name+'一趟嘛。',
+      '我想去看看'+name+'，你现在帮我打开。',
+      ...(center?[
+      '给我把'+name+'打开，现在就去做。',
+      '麻烦一下，'+name+'那儿你帮我开开。',
+      '嘿，我这想去'+name+'，你快给我带过去。'
+      ]:[]),
+    ]){
+      const peer=text.replace(/[，。！]/gu,'')
+      for(const spoken of [text,peer]){
+        expect(fixedNavigationPhrase(spoken),spoken).toEqual({kind:'page',phrase:'打开'+name})
+        expect(directedSpeech(spoken,false,true),spoken).toBe(true)
+        expect(workCandidate(spoken,'spreadsheet'),spoken).toBe(false)
+        expect(workCandidate(spoken,'presentation'),spoken).toBe(false)
+      }
+      expect(confirmedTranscript(peer,text,true),text).toBeTruthy()
+    }
+    for(const s of [
+      '帮我回'+name, '你帮我回'+name+'消息', '请回'+name+'等一下',
+      '帮我看'+name+'好不好',
+      '你帮我回'+name+'一趟，给小李发文件',
+      '把'+name+'打开，明天再去做',
+      '请搭档解释怎么把当前页面切到'+name,
+      '给我切过去看'+name+'里最新的任务',
+      '他说给我切过去看'+name,
+      '我想去看看'+name,
+      '我想去看看'+name+'，你现在帮我打开库存',
+      '我还没想好要不要回'+name+'一趟',
+      '请搭档不要把当前页面切到'+name,
+      '发给搭档赶紧把当前页面切到'+name,
+      '在'+name+'里写上现在就去做',
+      '我想去'+name+'，你快给我带过去再删掉',
+      name+'那儿你帮我开开两个',
+      '我想去'+name+'你还没帮我开',
+      '给我把'+name+'打开，现在就去做个预算',
+      '我想看到'+name+'界面，你能打开哪项？',
+      '她说请搭档赶紧把当前页面切到'+name,
+      '嘿搭档快切回'+name+'我后面还要做项目',
+      '我想去'+name+'，你快帮我把它打开后发出来',
+    ])expect(fixedNavigationPhrase(s),s).toBeUndefined()
+  }
+})
+
 it('accepts an immediate return only to a complete built-in page and keeps a trailing courtesy outside the label',()=>{
   const name=['工作首页','笔记','表格','图像工厂','研究看板','插件中心'][randomInt(6)]!
   const command='快点儿，我得回'+name+'那页。'

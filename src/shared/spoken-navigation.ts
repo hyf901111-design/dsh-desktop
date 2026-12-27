@@ -575,7 +575,7 @@ const assistedEntry = new RegExp('^(?:请你?|麻烦你?|(?:你|您)?(?:帮我|�
   '(?:去|进到|进入|转到|切换?到|打开|到)(' + workspaceName + ')(?:[那这]一?页|页面)?(?:去?(?:看看|看一下|看一眼))?' +
   '[吧呀啊呗]?[，,]?(?:现在就|马上|立刻)(?:做|弄|切过去|进去)$','u')
 const urgentOpening = new RegExp('^去?(?:把|将)(' + workspaceName + ')(?:页面?)?(?:给我)?(?:打开|调出来)(?:一下)?' +
-  '[吧呀啊呗]?[，,]?(?:现在就|马上|立刻)做$', 'u')
+  '[吧呀啊呗]?[，,]?(?:现在就|马上|立刻)去?做$', 'u')
 // Leaving the current view is ordinary navigation, never a request to
 // close a tab or document. The whole destination must be a built-in page.
 const leaveView = new RegExp('^(?:离开|从)(?:当前|现在的?|现在这个|这一个|这个)(?:页面?|界面)[，,]?' +
@@ -583,9 +583,18 @@ const leaveView = new RegExp('^(?:离开|从)(?:当前|现在的?|现在这个|�
   ')(?:[这那]一?页|页面)?$', 'u')
 // “我想看…” by itself may be a document question. Require a separate
 // explicit imperative without a second object or an arbitrary title.
-const showPage = new RegExp('^我(?:想要?|要)(?:看[看到]?|看一下)(' + publicPageName + ')' +
-  '(?:[这那](?:一?页|个页面)|页面)?[，,]?(?:请你?|帮我|给我|直接|马上|现在就|立刻){0,2}' +
+const showPage = new RegExp('^我(?:想要?|要)(?:去?看看|看到?|看一下)(' + publicPageName + ')' +
+  '(?:[这那](?:一?页|个页面)|页面|界面)?[，,]?(?:请你?|你?帮我|你?给我|直接|马上|你?现在就?|立刻){0,2}' +
   '(?:(?:打开|点开)(?:一下)?它?|切换?过去|进去|前往|(?:执行)?跳转(?:过去|操作)?)$','u')
+// “切过去看…” and “回…一趟” require an explicit addressee.
+// A request about a file, a word after the destination or a future
+// intention cannot be shortened to a page switch.
+const pageVisit = new RegExp('^(?:(?:快点?|赶紧|马上|现在就|先)[，,]?)?(?:请你?|麻烦你?|你?[帮替给]我)' +
+  '(?:切换?过去看(?:看|一下)?|回到|回(?=.{2,10}一趟[嘛呀]?$))(' + publicPageName + ')(?:一趟[嘛呀]?)?$', 'u')
+const takeMe = new RegExp('^(?:嘿[，,]?)?我(?:这会?儿?|现在)?(?:想要?|要)去(' + workspaceName +
+  ')[，,]?你?(?:快点?|赶紧|马上|现在就)?(?:给我带|帮我切|带我)(?:过|进)去$', 'u')
+const openThere = new RegExp('^(?:麻烦一下|请你?|麻烦你?)[，,]?(' + workspaceName +
+  ')(?:[这那](?:边|里|儿))?[，,]?你?(?:帮我|给我)(?:开开|打开|点开)(?:一下)?$', 'u')
 // The speaker may name a tool first, then ask to switch there. Only
 // consume the time adverb with an immediate instruction back to that
 // same built-in page. A statement of intent or a named file is not one.
@@ -659,7 +668,7 @@ export function navigationPrefix(text: string) {
 export function fixedNavigationPhrase(text: string) {
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
   const words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '').replace(/[，,]?快点$/u, '').replace(/[吧呀啊呗]$/u, '')
-  const body = navigationBody(words)
+  const body = navigationBody(words.replace(/^(?:[嗨嘿喂][，,]?|请)搭档[，,]?(?=(?:快点?|赶紧|立刻|马上)?[把将](?:当前)?(?:界面|页面)切)/u,''))
   // A first-person purpose may point back to that same built-in page.
   // Never discard another destination, a page number or document content.
   const instruction = body.replace(goNow,'').replace(/[，,]?我(?:现在)?(?:想要?|要)(?:看一?下|看看?|看一眼)[那这](?:一?页|个页面)$/u,'')
@@ -671,7 +680,7 @@ export function fixedNavigationPhrase(text: string) {
     workspaceView.exec(body) ?? workspaceFirst.exec(body) ?? lookInside.exec(body) ??
     namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ??
     showPage.exec(words) ?? usePage.exec(words) ?? repeatDisplay.exec(body) ?? visitPage.exec(body) ?? openForWork.exec(body) ??
-    switchNow.exec(body) ?? selfVisit.exec(body)
+    switchNow.exec(body) ?? selfVisit.exec(body) ?? pageVisit.exec(words) ?? takeMe.exec(words) ?? openThere.exec(words)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
   const pane = paneRequest.exec(body)
   // A direction and a literal sidebar noun must both be present.
