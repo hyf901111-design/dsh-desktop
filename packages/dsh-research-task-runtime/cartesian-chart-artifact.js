@@ -150,7 +150,12 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
         marks.push(node('circle',{'data-point':i,cx:pos(values[si][i]),cy:cat(i),r:4,fill:color(si)}));
       }
     } else {
-      const band=(horizontal?ph:pw)/n*.7, thickness=band/(stacked?1:count), offset=stacked?0:barIndex*thickness;
+      // Leave a larger gap between groups than within each group.
+      // A fixed two-pixel gutter can swallow an entire dense series.
+      const grouped=kind==='groupedBar';
+      const band=(horizontal?ph:pw)/n*(grouped ? .82 : .7), thickness=band/(stacked?1:count);
+      const gutter=grouped?Math.min(2,thickness*.15):2;
+      const offset=(stacked?0:barIndex*thickness)+(grouped?gutter/2:0);
       for(let i=0;i<n;i++) {
         if(ranges[si][i]===null)continue;
         const [a,b]=ranges[si][i], p=pos(a), q=pos(b), at=cat(i)-band/2+offset;
@@ -161,7 +166,7 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
           marks.push(node('circle',{'data-point':i,cx:q,cy:at+thickness/2,r:4,fill}));
         } else marks.push(node('rect',horizontal
           ? {'data-point':i,x:Math.min(p,q),y:at,width:Math.abs(q-p),height:Math.max(.5,thickness-2),fill,'data-grow-axis':'x','data-grow-origin':b<a?'right center':'left center'}
-          : {'data-point':i,x:at,y:Math.min(p,q),width:Math.max(.5,thickness-2),height:Math.abs(q-p),fill,'data-grow-origin':b<a?'center top':'center bottom'}));
+          : {'data-point':i,x:at,y:Math.min(p,q),width:grouped?thickness-gutter:Math.max(.5,thickness-2),height:Math.abs(q-p),fill,'data-grow-origin':b<a?'center top':'center bottom'}));
       }
       barIndex++;
     }
@@ -194,7 +199,25 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
       }
     }
   }
-  const elements=[...axes,...groups,cursor,...hits,...observations];
+  // Shade only runs for which *all* original series are missing.
+  // Hiding a series or observing a real zero never changes coverage.
+  const missing=[];
+  if(kind==='groupedBar'||kind==='bar'){
+    const empty=i=>spec.series.every(s=>s.values[i]===null);
+    for(let i=0;i<n;){
+      if(!empty(i)){i++;continue;}
+      const start=i;
+      while(i<n&&empty(i))i++;
+      const x=left+start*pw/n,span=(i-start)*pw/n;
+      const period=spec.labels[start]+(start===i-1?'':'–'+spec.labels[i-1]);
+      const title=period+' 无数据';
+      const label=span>=textWidth(title)+14?title:'无数据';
+      const band=[node('title',{},[title]),node('rect',{x,y:top,width:span,height:ph,fill:'var(--sherlock-muted)',opacity:.085})];
+      if(span>=textWidth(label)+4)band.push(node('text',{x:x+span/2,y:top+ph*.375+4,'text-anchor':'middle'},[label]));
+      missing.push(node('g',{class:'period-gap','pointer-events':'none'},band));
+    }
+  }
+  const elements=[...axes,...groups,cursor,...missing,...hits,...observations];
   return {markup:elements.map(serialize).join(''),elements,width:w,height:h,minimumHeight,horizontal,categoryStart:horizontal?top:left,categorySize:(horizontal?ph:pw)/n};
 }
 
@@ -387,12 +410,18 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
   });
   const readoutContent=document.createElement('span');
   readoutContent.className='chart-readout-content';
+  // Decide once for the full series. Crossing a missing observation or
+  // hiding a country must not change how the remaining counts are grouped.
+  const largeCounts=spec.variant==='groupedBar'&&unit&&unit.length<=6&&
+    spec.series.every(s=>s.values.every(v=>v===null||Number.isSafeInteger(v)))&&
+    spec.series.some(s=>s.values.some(v=>v!==null&&Math.abs(v)>=1000000));
   readout.replaceChildren(readoutContent);
   const describe=()=>{
     calendar?.();
     const total=spec.variant==='percentBar'?spec.series.reduce((sum,s,i)=>sum+(visible[i]?s.values[selected]:0),0):0;
     const category=document.createElement('span');
     category.className='chart-readout-category';
+    if(largeCounts)category.dataset.sharedUnit=unit;
     // Allow a complete project or team name to break after its namespace.
     spec.labels[selected].split('/').forEach((part,i)=>{
       if(i)category.append('/',document.createElement('wbr'));
@@ -406,7 +435,8 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
       field.className='chart-readout-series';
       const literal=raw===null?'—':String(raw);
       // Keep the full precision available without forcing long rows to wrap.
-      value.textContent=Number.isFinite(raw)&&literal.length>9&&literal.includes('.')?String(+raw.toPrecision(6)):literal;
+      value.textContent=largeCounts&&raw!==null?raw.toLocaleString('en-US'):
+        Number.isFinite(raw)&&literal.length>9&&literal.includes('.')?String(+raw.toPrecision(6)):literal;
       if(value.textContent!==literal){value.title=literal;value.setAttribute('aria-label',literal)}
       const percent=spec.variant==='percentBar'?' ('+(total?raw/total*100:0).toFixed(1)+'%)':'';
       const suffix=(unit&&raw!==null?' '+unit:'')+percent;
@@ -416,7 +446,12 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
       label.className='chart-name';
       label.textContent=seriesNames[i]+' ';
       amount.className='chart-amount';
-      amount.append(value,suffix);
+      if(largeCounts){
+        const shared=document.createElement('span');
+        shared.className='shared-count-unit';
+        shared.textContent=suffix;
+        amount.append(value,shared);
+      }else amount.append(value,suffix);
       field.append(marker,label,amount);
       fields.push(field);
     }
@@ -506,6 +541,11 @@ export function cartesianChartReadingRuntime(spec, geometry, presentation, compa
   const draw=()=>{
     frame=0;lastWidth=svg.parentElement.clientWidth;lastHeight=window.innerHeight;
     if (showMatrix?.()) return;
+    // Reserve the category and one column for each visible amount. The
+    // measured width is stable during pointer movement and arrow navigation.
+    const count=visible.filter(Boolean).length;
+    readoutContent.toggleAttribute('data-row-readings',count>1&&lastWidth<60+count*(largeCounts?99:72));
+    readoutContent.style.setProperty('--chart-series',String(count));
     describe();
     const outerHeight=element=>{const style=getComputedStyle(element);return style.display==='none'?0:element.getBoundingClientRect().height+parseFloat(style.marginTop||0)+parseFloat(style.marginBottom||0);};
     const bodyStyle=getComputedStyle(document.body);

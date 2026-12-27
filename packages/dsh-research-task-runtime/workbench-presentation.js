@@ -633,26 +633,28 @@ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-categor
   flex-basis:78px
  }
 }
-/* A selected category belongs to the whole set. In a very narrow
-   plot align each name with its value rather than wrapping a single
-   value onto a second row with a stray vertical rule. */
-@media(282px < width <= 335px){
- body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-category+.chart-readout-series{
-  border-left:0
- }
+/* Anchor the period across every row. The remaining labels and amounts
+   share a column edge, including wide counts and a missing period. */
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content[data-row-readings]:has(.chart-amount){
+ display:grid;grid-template-columns:fit-content(28%) minmax(0,1fr);gap:0 9px;align-items:baseline
 }
-@media(max-width:282px){
- body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series):has(.chart-amount){
-  display:grid;grid-template-columns:fit-content(28%) minmax(0,1fr);gap:0 9px;align-items:baseline
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content[data-row-readings]:has(.chart-amount) .chart-readout-category{
+ grid-row:1/span var(--chart-series);max-width:none;padding:0;align-self:start
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content[data-row-readings]:has(.chart-amount) .chart-readout-series{
+ grid-column:2;flex-direction:row;align-items:baseline;justify-content:space-between;text-align:start;
+ padding:1px 0 1px 8px;border-left:1px solid var(--sherlock-border)
+}
+body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content[data-row-readings] .chart-amount{
+ margin-inline-start:auto
+}
+/* Large counts share a single visible unit in narrow readouts. The
+   per-value suffix stays available in the accessible chart description. */
+@media(max-width:490px){
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-category[data-shared-unit]::after{
+  content:attr(data-shared-unit);display:block;font-size:11px
  }
- body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-category{
-  max-width:none;padding:0;align-self:baseline
- }
- body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content:has(.chart-readout-series + .chart-readout-series) .chart-readout-series{
-  grid-column:2;flex-direction:row;align-items:baseline;justify-content:space-between;text-align:start;
-  padding:1px 0 1px 8px;border-left:1px solid var(--sherlock-border)
- }
- body[data-chart-template] figure:not(:has(>.chart-dates)) .chart-readout-content .chart-amount{margin-inline-start:auto}
+ body[data-chart-template] figure:not(:has(>.chart-dates)) .shared-count-unit{display:none}
 }
 /* Let a dated, standalone chart put modes and the actual observation
    selector on one baseline. Composed charts own their own date control. */

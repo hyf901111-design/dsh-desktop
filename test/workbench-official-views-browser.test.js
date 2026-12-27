@@ -5662,6 +5662,53 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await key('date-clear').click()
       expect(await period()).toBe(data.labels[0])
       expect(await host.locator('.end-gap').count()).toBe(1)
+      // A leading run of absent records must keep its calendar width.
+      // The missing-period annotation is not a zero or an input blocker.
+      await key('original').click()
+      const svg=f.locator('svg.template-chart')
+      const gap=svg.locator('.period-gap')
+      const hits=svg.locator('.hit')
+      const header=f.locator('.chart-readout-category')
+      const values=f.locator('.chart-amount strong')
+      expect(data.series.every(s=>s.values.slice(0,a).every(v=>v===null))).toBe(true)
+      for(const w of [width,204,222,238,285,326,368,378,411,499]){
+        await page.setViewportSize({width:w,height:468})
+        await expect.poll(()=>svg.evaluate(()=>innerWidth)).toBe(w)
+        await gap.waitFor({state:'visible',timeout:2000})
+        expect(await gap.locator('title').textContent()).toContain(data.labels[0]+'–'+data.labels[a-1])
+        expect(await gap.locator('text').textContent()).toContain('无数据')
+        await expect.poll(()=>svg.evaluate((svg,index)=>{
+          const rect=e=>e.getBoundingClientRect()
+          const column=i=>rect(svg.querySelector('.hit[data-point="'+i+'"]'))
+          const area=rect(svg.querySelector('.period-gap rect')),label=rect(svg.querySelector('.period-gap text'))
+          const bars=[...svg.querySelectorAll('g[data-series] rect[data-point]')]
+          return Math.abs(area.left-column(0).left)<1&&Math.abs(area.right-column(index).left)<1&&
+            label.left>=area.left&&label.right<=area.right&&bars.length>0&&bars.every(el=>{
+              const group=column(Number(el.dataset.point)),bar=rect(el)
+              return bar.left>=group.left&&bar.right<=group.right&&bar.width>=group.width*.21
+            })
+        },a)).toBe(true)
+        await hits.nth(a-1).click()
+        expect(await header.innerText()).toBe(data.labels[a-1])
+        expect(await values.allTextContents()).toEqual(data.series.map(()=>'—'))
+        await hits.nth(a).click()
+        expect(await header.innerText()).toBe(data.labels[a])
+        expect(await values.allTextContents()).toEqual(data.series.map(s=>s.values[a].toLocaleString('en-US')))
+        expect(await values.evaluateAll(nodes=>nodes.every(n=>{
+          const row=n.closest('.chart-readout-series'),amount=n.parentElement,rect=n.getBoundingClientRect()
+          return rect.width>0&&row.scrollWidth<=row.clientWidth+1&&amount.scrollWidth<=amount.clientWidth+1&&
+            rect.height<parseFloat(getComputedStyle(n).lineHeight)*1.5
+        })),String(w)).toBe(true)
+      }
+      const hide=f.locator('.legend button[data-chart-series]').first()
+      await hide.click()
+      await expect.poll(()=>values.count()).toBe(data.series.length-1)
+      expect(await gap.count()).toBe(1)
+      await hits.nth(a-1).click()
+      expect(await values.allTextContents()).toEqual(data.series.slice(1).map(()=>'—'))
+      await hide.click()
+      await expect.poll(()=>values.count()).toBe(data.series.length)
+      expect(await header.innerText()).toBe(data.labels[a-1])
     })
   },35000)
 
