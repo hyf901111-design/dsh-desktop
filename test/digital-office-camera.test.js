@@ -406,3 +406,22 @@ it('keeps the nearby streets registered to the cutaway as the map dissolves, rot
     }
   }
 })
+
+it('keeps the bulletin and passing avatars independently reachable on every street', () => {
+  const { x, z, width, height } = plan.bulletin
+  const board = projectMap(x, z, 0.19 + height / 2)
+  const base = projectMap(x, z, 0.19)
+  for (const [name, points] of Object.entries(plan.paths)) {
+    const path = new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, 0, z)))
+    const clear = path.getSpacedPoints(150).every(({ x, z }) => {
+      const person = projectMap(x, z, 0.165 + 0.91 * 1.31)
+      const dx = person.x - board.x, dy = person.y - board.y
+      // Nearer walkers must miss the sign's centre. Farther ones must
+      // clear its entire hit area, even at the small-screen minimum size.
+      if (projectMap(x, z, 0.165).y > base.y) return Math.hypot(dx, dy) > 1.8
+      const w = Math.max(width, plan.width * 0.0325)
+      return Math.abs(dx) > w / 2 || Math.abs(dy) > (height * w) / width / 2
+    })
+    expect(clear, name).toBe(true)
+  }
+})
