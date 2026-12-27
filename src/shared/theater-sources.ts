@@ -19,7 +19,8 @@ export type TheaterBlock = { label?: string } & ({ text: string } | { rows: stri
 export type TheaterMaterial =
   | { kind: 'document'; blocks: TheaterBlock[] }
   | { kind: 'image-factory'; content: CanvasRead }
-  | { kind: 'media' | 'pdf'; name: string; bytes: Uint8Array }
+  | { kind: 'media'; name: string; bytes: Uint8Array }
+  | { kind: 'pdf'; name: string; bytes: Uint8Array; notes?: string[]; visibleNotes?: string[] }
 
 export interface TheaterCollection {
   list(source: TheaterSource, query?: string, offset?: number): Promise<{ items: TheaterItem[]; next?: number }>

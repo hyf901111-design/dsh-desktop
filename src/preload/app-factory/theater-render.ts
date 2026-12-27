@@ -6,13 +6,13 @@ import { drawAiWatermark } from '../image-factory/watermark'
 import { encode, loadRaster } from '../image-factory/raster'
 import { textBook, type TheaterBook } from './theater-pages'
 
-async function pdfBook(doc: Document, bytes: Uint8Array): Promise<TheaterBook> {
+async function pdfBook(doc: Document, material: Extract<TheaterMaterial, {kind:'pdf'}>): Promise<TheaterBook> {
   // The client already ships the worker, CMaps and standard fonts for the
   // sidebar. Run the worker in the host, never loosen the venue's offline CSP.
   const url = (path: string) => new URL('/sherlock-pdfjs/' + path, doc.baseURI).href
   GlobalWorkerOptions.workerSrc = url('pdf.worker.min.js')
   const loading = getDocument({
-    data: bytes,
+    data: material.bytes,
     cMapUrl: url('cmaps/'),
     cMapPacked: true,
     standardFontDataUrl: url('standard_fonts/'),
@@ -22,7 +22,7 @@ async function pdfBook(doc: Document, bytes: Uint8Array): Promise<TheaterBook> {
     canvasMaxAreaInBytes: 96_000_000,
   })
   let closed = false
-  const cache = new Map<number, {blob: Blob; cue?: string}>()
+  const cache = new Map<number, Blob>()
   function close() {
     if (closed) return
     closed = true
@@ -31,13 +31,16 @@ async function pdfBook(doc: Document, bytes: Uint8Array): Promise<TheaterBook> {
   }
   try {
     const pdf = await loading.promise
+    // PowerPoint renderers may omit hidden pages. Never shift a private
+    // script onto an unrelated slide if the exported pagination differs.
+    const notes = [material.notes, material.visibleNotes].find(list => list?.length === pdf.numPages)
     return {
       count: pdf.numPages,
-      cue: index => cache.get(index)?.cue,
+      cue: index => notes?.[index],
       close,
       async render(index) {
         const cached = cache.get(index)
-        if (cached) return cached.blob
+        if (cached) return cached
         const page = await pdf.getPage(index + 1)
         const natural = page.getViewport({ scale: 1 })
         const viewport = page.getViewport({ scale: 2304 / Math.max(natural.width, natural.height) })
@@ -46,20 +49,9 @@ async function pdfBook(doc: Document, bytes: Uint8Array): Promise<TheaterBook> {
         canvas.height = Math.ceil(viewport.height)
         try {
           await page.render({ canvasContext: canvas.getContext('2d')!, viewport, background: 'white' }).promise
-          // A scan or missing text layer must never prevent playback.
-          const [blob, cue] = await Promise.all([
-            encode(canvas),
-            page.getTextContent().then(content => {
-              let text = ''
-              for (const item of content.items) {
-                if ('str' in item) text += item.str + (item.hasEOL ? '\n' : '')
-                if (text.length >= 12000) break
-              }
-              return text.slice(0,12000).trim() || undefined
-            }).catch(() => undefined),
-          ])
+          const blob = await encode(canvas)
           if (!closed) {
-            cache.set(index, {blob, cue})
+            cache.set(index, blob)
             if (cache.size > 3) cache.delete(cache.keys().next().value!)
           }
           return blob
@@ -119,7 +111,7 @@ export async function openTheaterBook(
 ): Promise<TheaterBook | File> {
   if (material.kind === 'document') return textBook(doc, title, group, material.blocks)
   if (material.kind === 'image-factory') return imageBook(doc, material)
-  if (material.kind === 'pdf') return pdfBook(doc, material.bytes)
+  if (material.kind === 'pdf') return pdfBook(doc, material)
   const file = new File([Uint8Array.from(material.bytes)], material.name)
   if (knowledgeFormat(file.name) === 'image') {
     const mime = file.name.toLowerCase().split('.').pop()!.replace(/^jpg$/, 'jpeg').replace(/^svg$/, 'svg+xml')

@@ -2,9 +2,19 @@ import type { TwinSpeech, TwinSpeechError, TwinSpeechResult } from '../shared/tw
 export { resolvedTwinVoice } from '../shared/twin-voice'
 
 type Completion = (error?: TwinSpeechError) => void
-type Player = (request: TwinSpeech, signal: AbortSignal, done: Completion) => void
+type Player = {
+  (request: TwinSpeech, signal: AbortSignal, done: Completion): void
+  load?(request: TwinSpeech, signal: AbortSignal): Promise<Blob>
+}
 let player: Player | undefined
 export function setTwinSpeechPlayer(value?: Player) { player = value }
+// The built-in presenter uses the same authenticated voice service, but
+// needs a pausable decoder. The blob stays in the trusted preload.
+export async function loadTwinSpeech(request: TwinSpeech, signal: AbortSignal) {
+  signal.throwIfAborted()
+  if (!request.owner || !player?.load) throw Error(speechMessage('login'))
+  return player.load(request, signal)
+}
 export function playTwinSpeech(request: TwinSpeech, signal: AbortSignal, done: Completion) {
   if (signal.aborted) return
   if (!request.owner || !player) return done('login')
@@ -26,7 +36,7 @@ export function hostedTwinPlayer(
   synthesize: (id: string, request: TwinSpeech) => Promise<TwinSpeechResult>,
   cancel: (id: string) => void,
 ): Player {
-  return (request, signal, done) => {
+  const play: Player = (request, signal, done) => {
     const id = crypto.randomUUID()
     let pending = true, closed = false
     let audio: HTMLAudioElement | undefined, url: string | undefined
@@ -60,4 +70,18 @@ export function hostedTwinPlayer(
       return audio.play()
     }).catch(() => finish('unavailable'))
   }
+  play.load = async (request, signal) => {
+    const id = crypto.randomUUID()
+    const abort = () => cancel(id)
+    signal.addEventListener('abort', abort, { once: true })
+    try {
+      const result = await synthesize(id, request).catch(() => { throw Error(speechMessage('unavailable')) })
+      signal.throwIfAborted()
+      if ('error' in result) throw Error(speechMessage(result.error))
+      return new Blob([new Uint8Array(result.audio)], { type: 'audio/mpeg' })
+    } finally {
+      signal.removeEventListener('abort', abort)
+    }
+  }
+  return play
 }

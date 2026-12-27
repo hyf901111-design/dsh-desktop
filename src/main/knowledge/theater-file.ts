@@ -6,6 +6,7 @@ import { sharedKnowledgeSessionFile } from '../../shared/knowledge-sessions'
 import type { TheaterMaterial } from '../../shared/theater-sources'
 import { noteBlocks, researchBlocks, workbookBlocks } from '../theater-content'
 import { presentationFileBytes } from '../presentation/import-file'
+import { pptxSpeakerNotes } from '../pptx/content'
 import { readWorkbookFile } from '../spreadsheet/files'
 import { validOfficePackage } from '../state/research-file-preview'
 import type { KnowledgeContent } from './content'
@@ -68,7 +69,9 @@ export async function theaterFile(
     const slideBytes = await presentationFileBytes(name, row.size, bytes)
     check()
     if (!validOfficePackage(slideBytes, 'pptx')) throw Error('演示文稿已损坏或加密。')
-    return { kind: 'pdf', name, bytes: await printSlides(slideBytes) }
+    const printed = await printSlides(slideBytes)
+    check()
+    return { kind: 'pdf', name, bytes: printed, ...pptxSpeakerNotes(slideBytes) }
   }
   if (ext === '.xlsx' || ext === '.xlsm' || ext === '.csv') {
     const book = await readWorkbookFile(bytes, name.replace(/\.xlsm$/i, '.xlsx'), 'theater', { visibleOnly: true })

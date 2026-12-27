@@ -4,7 +4,7 @@ import { encode } from '../image-factory/raster'
 export interface TheaterBook {
   count: number
   render(index: number): Promise<Blob>
-  // Text for the rendered page only. The speaker may replace it locally.
+  // Only authored presenter notes. Page text is never a default script.
   cue?(index: number): string | undefined
   close(): void
 }
@@ -17,7 +17,7 @@ const width = 1600,
 const ink = '#1d2833',
   accent = '#196f64'
 type Brush = CanvasRenderingContext2D
-type Painter = (ctx: Brush) => string
+type Painter = (ctx: Brush) => void
 const font = (px: number, weight = 450) => weight + ' ' + px + 'px ' + family
 
 function fitted(ctx: Brush, text: string, available: number) {
@@ -91,8 +91,6 @@ function pageTable(ctx: Brush, block: { rows: string[][]; label?: string }, add:
             )
             y += space
           })
-          return [block.label, ...chunk.map(({cells}) => cells.map(cell => cell.join('')).join('  '))]
-            .filter(Boolean).join('\n')
         })
       lines = []
       left = 625
@@ -155,7 +153,6 @@ export function textBook(doc: Document, title: string, group: string, blocks: Th
         c.font = line.label ? font(38, 630) : font(46)
         c.fillText(line.text, pad, 198 + line.y, body)
       }
-      return lines.map(line => line.text).join('\n')
     })
     y = 0
     page = []
@@ -185,10 +182,8 @@ export function textBook(doc: Document, title: string, group: string, blocks: Th
   }
   emit()
   if (!pages.length) throw Error('还没有可放映的正文，请选择其他内容。')
-  let rendered: {index: number; text: string} | undefined
   return {
     count: pages.length,
-    cue: index => rendered?.index === index ? rendered.text : undefined,
     async render(index) {
       ctx.fillStyle = '#fafbf9'
       ctx.fillRect(0, 0, width, height)
@@ -200,11 +195,10 @@ export function textBook(doc: Document, title: string, group: string, blocks: Th
       ctx.textAlign = 'left'
       ctx.fillStyle = '#ced8d6'
       ctx.fillRect(pad, 118, body, 2)
-      rendered = {index, text:pages[index]!(ctx).slice(0,12000)}
+      pages[index]!(ctx)
       return encode(canvas)
     },
     close() {
-      rendered = undefined
       pages.length = 0
       canvas.width = canvas.height = 1
     },

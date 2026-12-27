@@ -1,14 +1,14 @@
 import * as T from 'three'
 import type { Projector } from './projector'
 import type { Cinema } from './theater'
+import { theaterAudio, theaterSampleRate as sampleRate } from './live-audio'
 
 // Only pixels from the active decoder cross the room boundary. In particular,
 // the speaker's monitors, cue text, source handles and workspace never do.
 const slide = 1,
   movie = 2,
   sound = 3,
-  header = 5,
-  sampleRate = 24000
+  header = 5
 
 function packet(kind: number, epoch: number, length: number) {
   const bytes = new Uint8Array(header + length)
@@ -76,12 +76,7 @@ export function liveScreen(
           !video.volume
         )
           return
-        const samples = inputBuffer.getChannelData(0)
-        const block = packet(sound, publishing, samples.length * 2)
-        const view = new DataView(block.buffer)
-        for (let i = 0; i < samples.length; i++)
-          view.setInt16(header + i * 2, Math.max(-1, Math.min(1, samples[i])) * 32767, true)
-        send(block.buffer)
+        send(theaterAudio(publishing, inputBuffer.getChannelData(0)))
       }
       source.connect(tap)
       tap.connect(ctx.destination)

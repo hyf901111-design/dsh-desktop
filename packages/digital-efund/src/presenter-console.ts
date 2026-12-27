@@ -57,6 +57,7 @@ export function mountConsole(root: HTMLElement, {player, desk, icon, standby}: A
   const bay = get('player-bay')
   const filmKey = get('monitor-key')
   const cueKey = get('prompt-key')
+  desk?.narrator.attach(get('speaker-keys'), get<HTMLTextAreaElement>('cue-text'))
   bay.append(pane)
 
   let bounds: ReturnType<typeof projectConsole> | undefined
@@ -81,6 +82,7 @@ export function mountConsole(root: HTMLElement, {player, desk, icon, standby}: A
     else if (!desk?.read()) sources.click()
   }
   function controls(onPad: boolean) {
+    desk?.narrator.dock(onPad)
     const parent = onPad ? strip : root
     if (deck && deck.parentNode !== parent) parent.append(deck)
     if (transport.parentNode !== parent) parent.append(transport)
@@ -119,6 +121,7 @@ export function mountConsole(root: HTMLElement, {player, desk, icon, standby}: A
   function sync() {
     const book = desk?.current
     notes.follow(book, player.material)
+    desk?.narrator.refresh()
     if (!player.source && previous && previous !== standby) {
       previous = undefined
       frameTime = -1

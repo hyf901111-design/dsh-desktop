@@ -44,6 +44,21 @@ export function speechChunks(input:string) {
 // The two frames share one speech engine. Only follow tasks explicitly
 // submitted or resumed in this view; attaching to a transcript is silent.
 export class OfficeVoice {
+  private reading = false
+  speaker(agents: unknown) {
+    const me = Array.isArray(agents) && (agents as Actor[]).find(a => a.mine && a.id === this.owner)
+    if (!me || !this.owner) return
+    const gender = me.appearance?.gender ?? appearanceFor({id:me.id, character:me.character ?? ''}).gender
+    return {owner:this.owner, voice:resolvedTwinVoice(savedVoice(this.owner, this.win), gender === 1)}
+  }
+  setReading(on: boolean) {
+    if (on === this.reading) return
+    this.reading = on
+    if (on && this.narration) {
+      this.stopPlaying()
+      this.next()
+    }
+  }
   private queue: Playback[] = []
   private watching = new Map<string,Set<string>>()
   private receipts = new Set<string>()
@@ -217,7 +232,7 @@ export class OfficeVoice {
       this.next()
     }
     const silent=()=>delay(finish,Math.min(5200,1500+line.words.length*100))
-    if (!item.read || !this.enabled || (this.warning && this.warning !== 'unavailable')) return silent()
+    if (this.reading || !item.read || !this.enabled || (this.warning && this.warning !== 'unavailable')) return silent()
     this.doc.dispatchEvent(new Event(officeSpeechStart))
     const voice = resolvedTwinVoice(item.preference ?? savedVoice(this.owner, this.win), item.female)
     const parts = speechChunks(item.speech).filter(text => text.trim())

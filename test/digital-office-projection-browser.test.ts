@@ -45,7 +45,7 @@ const collection={
  async read({id}){
    window.reads.push(id)
    if(id==='pending')await new Promise(resolve=>window.resume=resolve)
-   if(id===file.id)return {kind:'pdf',name:file.label,bytes:new Uint8Array(pdf)}
+   if(id===file.id)return {kind:'pdf',name:file.label,bytes:new Uint8Array(pdf),...window.authoredNotes}
    if(id==='film')return {kind:'media',name:'剧院测试片.mp4',bytes:Uint8Array.from(atob(await window.filmSource()),c=>c.charCodeAt(0))}
    if(id==='invalid')return {kind:'media',name:'broken.png',bytes:new Uint8Array([1,2,3])}
    if(id==='second')return {kind:'document',blocks:[{label:'排片表',rows:Array.from({length:18},(_,r)=>
@@ -190,7 +190,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     expect(await panel.locator('#page-deck').isVisible()).toBe(true)
     const cues = panel.locator('#cue-text')
     expect(await cues.isVisible()).toBe(true)
-    if (!process.env.OFFICE_PDF) await expect.poll(()=>cues.inputValue()).toBe('1')
+    await expect.poll(()=>cues.inputValue()).toBe('')
     expect(await panel.evaluate((n:HTMLElement)=>Array.from(n.querySelectorAll('*')).every(node=>
       !/Songti|SimSun|宋体|Georgia|(^|[ ,])serif/i.test(getComputedStyle(node).fontFamily)))).toBe(true)
     const idle = await drag('miss')
@@ -266,7 +266,9 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await search.press('Enter')
     await page(1)
     expect(await reads()).toEqual([...initialReads, 'first'])
-    await expect.poll(()=>cues.inputValue()).toContain('议题 1')
+    await expect.poll(()=>cues.inputValue()).toBe('')
+    const narrate = panel.locator('#cue-narrate')
+    expect(await narrate.isDisabled()).toBe(true)
     expect(await scene.locator('#page-prev').isDisabled()).toBe(true)
     // A private note must never change the image on the silver screen,
     // leak to the resident conversation, or return on another page.
@@ -275,6 +277,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     const projected = await frame()
     const privateCopy = Array.from({length:20},(_,n)=>'仅演讲人可见的笔记 '+n).join('\n')
     await cues.fill(privateCopy)
+    expect(await narrate.isEnabled()).toBe(true)
     await cues.press('End')
     await cues.press('Space')
     await cues.press('f')
@@ -292,10 +295,11 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     expect(await tab.locator('aside').innerText()).not.toContain('仅演讲人可见的笔记')
     await scene.locator('#page-next').click()
     await page(2)
-    await expect.poll(()=>cues.inputValue()).toContain('议题 4')
+    await expect.poll(()=>cues.inputValue()).toBe('')
     expect(await cues.inputValue()).not.toContain('仅演讲人可见的笔记')
     await scene.locator('#page-prev').click()
     await expect.poll(()=>cues.inputValue()).toBe(privateCopy)
+    expect(await narrate.isEnabled()).toBe(true)
     await scene.locator('#page-next').click()
     await page(2)
     await cues.fill('欢迎来到方达剧院。\n今天我们先看一段短片，\n随后一起讨论。')
@@ -323,7 +327,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await media.click()
     await pick('展映')
     await scene.locator('#playing-title').filter({ hasText: '展映安排' }).waitFor()
-    await expect.poll(()=>cues.inputValue()).toContain('排片表')
+    await expect.poll(()=>cues.inputValue()).toBe('')
     expect(await cues.inputValue()).not.toContain('仅演讲人可见的笔记')
     await page(1)
     await scene.locator('#page-expand').click()
@@ -351,8 +355,11 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await page(1)
     expect(await frameReceivesPointer(target.x, target.y)).toBe(true)
     expect(await reads()).toEqual([...initialReads, 'first', 'pending', 'second', fileId])
+    expect(await scene.locator('#cue-text').inputValue()).toBe('')
+    expect(await scene.locator('#cue-narrate').isDisabled()).toBe(true)
     await scene.locator('#page-next').click()
     await page(2)
+    expect(await scene.locator('#cue-text').inputValue()).toBe('')
     await drag('overview')
     await shots('pdf')
     await scene.locator('#page-next').click()
@@ -361,6 +368,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await shots('pdf-read')
     await tab.keyboard.press('End')
     await page(3)
+    expect(await scene.locator('#cue-text').inputValue()).toBe('')
     expect(await scene.locator('#page-next').isDisabled()).toBe(true)
     await tab.keyboard.press('Escape')
     await scene.locator('#speaker-seat').click()
@@ -368,9 +376,18 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
     await shots('seat')
     await scene.locator('#page-end').click()
     expect(await scene.locator('#cue-text').inputValue()).toBe('')
+    expect(await scene.locator('#cue-narrate').isVisible()).toBe(false)
     expect(await scene.locator('#confidence').evaluate((c:HTMLCanvasElement)=>c.width)).toBe(1)
+    // A presentation exported to a three-page PDF can carry a matching
+    // visible-slide script. Never shift a hidden slide's note onto page 1.
+    await tab.evaluate(() => { (window as any).authoredNotes = {
+      notes:['隐藏页', '开场讲稿', '', '结束语'], visibleNotes:['开场讲稿', '', '结束语'],
+    } })
     await drag('inside')
     await podiumView.waitFor()
+    await expect.poll(()=>cues.inputValue()).toBe('开场讲稿')
+    expect(await narrate.isEnabled()).toBe(true)
+    await tab.evaluate(() => { delete (window as any).authoredNotes })
     await media.click()
     await scene.locator('[data-source=knowledge]').click()
     await scene.locator('.projection-item').first().waitFor()

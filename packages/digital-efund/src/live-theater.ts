@@ -81,7 +81,7 @@ export function liveTheater(
   function renderAudio() {
     volume.hidden = !screen.audible || !state?.host || state.mine
     if (volume.hidden) return
-    const show = screen.silent ? '打开影片声音' : '静音'
+    const show = screen.silent ? '打开放映声音' : '静音'
     if (volume.title === show) return
     volume.title = show
     volume.setAttribute('aria-label', show)
@@ -115,13 +115,13 @@ export function liveTheater(
       text = loaded
         ? '同步放映 · ' + (n ? n + ' 人观看' : '等待观众')
         : '正在主持' + (n ? ' · ' + n + ' 位观众' : '')
-      help = '同场观众可看到银幕并听到影片声音。提词器和原文件仅你可见，切换视角不会中断放映。'
+      help = '同场观众能看到银幕，听到影片声音和你开启的朗读。提词器和原文件仅你可见。'
     } else if (state.host) {
       text = state.waiting ? '已申请上台' : state.host.name + ' 正在主持'
       help = state.waiting ? '正在等待' + state.host.name + '同意交接。' : '已同步银幕。点击演讲台可向主持人申请上台。'
     } else {
       text = '已联机' + (n > 1 ? ' · ' + n + ' 人在场' : '')
-      help = '上台播放材料后，同组织进入这间剧院的成员会自动看到银幕并听到影片声音。'
+      help = '上台放映后，同组织进入这间剧院的成员会自动看到银幕，听到影片声音和你开启的朗读。'
     }
     if (label.textContent !== text) label.textContent = text
     if (description.textContent !== help) description.textContent = help
