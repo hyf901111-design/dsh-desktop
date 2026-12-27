@@ -102,7 +102,7 @@ function createScreen(token: string, dark: boolean, query: Query) {
     try {
       await ready
       live()
-      let move: { delta: number } | { index: number } | undefined
+      let move: { delta: number } | { index: number } | { dismiss: true } | undefined
       if (action.type === 'click' || action.type === 'move') {
         if (![action.x, action.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) throw Error('无效的看板位置。')
         const point = { x: Math.round((width - 1) * action.x), y: Math.round((height - 1) * action.y) }
@@ -111,6 +111,10 @@ function createScreen(token: string, dark: boolean, query: Query) {
           wc.sendInputEvent({ type: 'mouseDown', ...point, button: 'left', clickCount: 1 })
           wc.sendInputEvent({ type: 'mouseUp', ...point, button: 'left', clickCount: 1 })
         }
+      } else if (action.type === 'leave') {
+        wc.sendInputEvent({ type: 'mouseLeave', x: 0, y: 0 })
+      } else if (action.type === 'dismiss') {
+        move = { dismiss:true }
       } else if (action.type === 'jump') {
         cardAt(action.index)
         move = { index: action.index }

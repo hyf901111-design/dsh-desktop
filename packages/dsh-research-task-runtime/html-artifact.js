@@ -1272,34 +1272,145 @@ const RESEARCH_HTML_OUTER_THEME_RUNTIME = String.raw`function researchHtmlOuterT
   publish()
 }`
 
+// Native select popups are separate windows that never reach the projector.
+// This function is embedded in both projection renderers. Each draws the
+// options locally, without taking labels or actions out of a sandbox.
+export function createTheaterPicker(notify) {
+  let picker
+  function close() {
+    if (!picker) return
+    picker.host.remove()
+    picker = undefined
+    notify?.(false)
+  }
+  function open(select, data = {}) {
+    close()
+    if (!select.isConnected || select.matches(':disabled') || select.multiple || select.size > 1) return
+    const rect = select.getBoundingClientRect()
+    const topEdge = Math.max(0, data.top || 0)
+    const bottomEdge = Math.min(innerHeight, data.bottom || innerHeight)
+    const above = rect.top - topEdge, below = bottomEdge - rect.bottom
+    const up = below < 370 && above > below
+    const height = Math.min(370, Math.max(56, (up ? above : below)-8))
+    const host = document.createElement('div')
+    host.popover = 'manual'
+    const root = host.attachShadow({mode:'open'})
+    const style = document.createElement('style')
+    style.textContent = `
+      :host{all:initial;display:block;position:fixed;inset:auto;box-sizing:border-box;
+        width:max-content;max-width:min(520px,100vw - 8px);min-width:${Math.min(innerWidth-8, Math.max(158,rect.width))}px;
+        padding:4px;border-radius:8px;border:1px solid var(--sherlock-border);
+        box-shadow:0 6px 24px #0004;color:var(--sherlock-text);background:var(--sherlock-surface);
+        font:13px/1.35 var(--sherlock-font-sans)}
+      div{overflow:auto;scrollbar-width:thin;max-height:${height-10}px}
+      button{display:block;width:100%;border:0;border-radius:5px;background:transparent;
+        text-align:left;font:inherit;color:inherit;overflow-wrap:anywhere;padding:6px 10px 6px 26px}
+      button[aria-selected=true]{color:var(--sherlock-chart-1);font-weight:600}
+      button[aria-selected=true]::before{content:"✓";display:inline-block;width:18px;margin-left:-18px}
+      button:disabled{opacity:.45}
+      button[data-active]:enabled{background:var(--sherlock-surface-muted)}
+    `
+    const list = document.createElement('div')
+    list.setAttribute('role','listbox')
+    let current
+    for (const option of select.options) {
+      if (option.hidden || option.closest('optgroup[hidden]')) continue
+      const row = document.createElement('button')
+      row.setAttribute('role','option')
+      row.setAttribute('aria-selected',String(option.selected))
+      row.textContent = option.label
+      row.disabled = option.matches(':disabled')
+      row.onpointerenter = () => row.toggleAttribute('data-active',true)
+      row.onpointerleave = () => row.removeAttribute('data-active')
+      row.onclick = () => {
+        close()
+        if (!select.isConnected || select.matches(':disabled') || option.selected ||
+            option.matches(':disabled') || option.closest('select') !== select) return
+        select.selectedIndex = option.index
+        select.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
+        select.dispatchEvent(new Event('change',{bubbles:true}))
+      }
+      list.append(row)
+      if (option.selected) current = row
+    }
+    if (!list.childElementCount) return
+    root.append(style,list)
+    host.style[up ? 'bottom' : 'top'] = (up ? innerHeight-rect.top+4 : rect.bottom+4) + 'px'
+    document.body.append(host)
+    host.showPopover()
+    host.style.left = Math.max(4, Math.min(rect.left, innerWidth-host.offsetWidth-4)) + 'px'
+    if (current) list.scrollTop = current.offsetTop - (list.clientHeight-current.offsetHeight)/2
+    picker = {host,list,select}
+    notify?.(true)
+  }
+  return {
+    get host() { return picker?.host },
+    open, close,
+    scroll(delta) {
+      if (!picker) return
+      if (Number.isFinite(delta) && picker.select.isConnected) picker.list.scrollTop += delta
+      else close()
+    },
+  }
+}
+
 // Chromium's offscreen window can deliver pointer input to the outer
 // iframe element instead of its out-of-process child. Only a projected
 // document listens for these coordinates, never a normal board or export.
-function installProjectionInput() {
-  let previous
+function installProjectionInput(createPicker) {
+  let previous = []
+  const picker = createPicker(open => top.postMessage({type:'theater-picker',open}, '*'))
+  function pathAt(x, y) {
+    // Hit testing the document alone returns the host of a composition.
+    // Its map, tabs and filters live in one or more open shadow trees.
+    let target = document.elementFromPoint(x, y)
+    while (target?.shadowRoot) {
+      const child = target.shadowRoot.elementFromPoint(x, y)
+      if (!child || child === target) break
+      target = child
+    }
+    const path = []
+    for (let el = target; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host)
+      path.push(el)
+    return path
+  }
   addEventListener('message', event => {
     const data = event.data
-    if (event.source !== top || data?.type !== 'theater-pointer' ||
-      ![data.x, data.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) return
-    const init = { clientX:data.x*innerWidth, clientY:data.y*innerHeight,
-      view:window, bubbles:true, cancelable:true, pointerType:'mouse', isPrimary:true, pointerId:1 }
-    const target = document.elementFromPoint(init.clientX,init.clientY)
-    if (!target || target.closest('input[type=file],input[type=password]')) return
-    function emit(el, name, buttons = 0) {
-      el.dispatchEvent(new PointerEvent('pointer'+name, {...init,buttons}))
-      el.dispatchEvent(new MouseEvent('mouse'+name, {...init,buttons}))
+    if (event.source !== top) return
+    if (data?.type === 'theater-picker') return data.dismiss ? picker.close() : picker.scroll(data.delta)
+    if (data?.type !== 'theater-pointer') return
+    const leave = data.leave === true
+    if (!leave && ![data.x, data.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) return
+    const init = { clientX:leave ? -1 : data.x*innerWidth, clientY:leave ? -1 : data.y*innerHeight,
+      view:window, bubbles:true, composed:true, cancelable:true, pointerType:'mouse', isPrimary:true, pointerId:1 }
+    const path = leave ? [] : pathAt(init.clientX,init.clientY)
+    const target = path[0]
+    function emit(el, name, relatedTarget = null) {
+      const bubbles = name !== 'enter' && name !== 'leave'
+      const opts = {...init, bubbles, composed:bubbles, cancelable:bubbles, relatedTarget, buttons:name === 'down' ? 1 : 0}
+      el.dispatchEvent(new PointerEvent('pointer'+name, opts))
+      return el.dispatchEvent(new MouseEvent('mouse'+name, opts))
     }
-    if (target !== previous) {
-      if (previous) emit(previous,'out')
-      emit(target,'over')
-      previous = target
+    if (target !== previous[0]) {
+      const prior = previous[0]
+      if (prior) emit(prior,'out',target)
+      for (const el of previous) if (!path.includes(el)) emit(el,'leave',target)
+      if (target) emit(target,'over',prior)
+      for (let i = path.length - 1; i >= 0; i--) if (!previous.includes(path[i])) emit(path[i],'enter',prior)
+      previous = path
+      const pointing = !!target && !target.closest(':disabled') && (
+        !!target.closest('button,select,summary,label,[role=button],[role=tab],[role=option],input[type=checkbox],input[type=radio]') ||
+        getComputedStyle(target).cursor === 'pointer')
+      top.postMessage({type:'theater-hover',pointing}, '*')
     }
+    if (!target) return
     emit(target,'move')
-    if (data.click === true) {
-      emit(target,'down',1)
-      emit(target,'up')
-      target.dispatchEvent(new MouseEvent('click',init))
-    }
+    if (data.click === true && picker.host && !path.includes(picker.host)) return picker.close()
+    if (data.click !== true || path.some(el => el.matches(':disabled,input[type=file],input[type=password]'))) return
+    if (emit(target,'down')) path.find(el => el.matches('button,a[href],input,select,summary,textarea,[tabindex]'))?.focus({preventScroll:true})
+    emit(target,'up')
+    const activate = target.dispatchEvent(new MouseEvent('click',{...init,detail:1}))
+    if (activate && target instanceof HTMLSelectElement) picker.open(target, data)
   })
 }
 
@@ -1325,7 +1436,8 @@ export function buildResearchHtmlPreview(html, title = '交互网页', initialTh
   // Declare all defaults first in their own layer, including theme variables.
   // Keep THEME_CSS unwrapped for the separate trusted native-canvas consumer.
   const baseStyle = `${options.workbench ? '@layer ework-workbench;' + WORKBENCH_PRESENTATION_CSS + workbenchRefreshCss : ''}@layer sherlock-terminal;@layer sherlock-component-defaults{${RESEARCH_COMPONENT_THEME_CSS}${RESEARCH_COMPONENT_BASE_CSS}}`
-  const projectionInput = options.projection === true ? '<script>(' + installProjectionInput.toString() + ')()</script>' : ''
+  const projectionInput = options.projection === true
+    ? '<script>(' + installProjectionInput.toString() + ')(' + createTheaterPicker.toString() + ')</script>' : ''
   const inner = `<!doctype html><html data-sherlock-theme="${fixedTheme || theme}"><head><meta charset="utf-8">${policy}<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${baseStyle}</style><style>${RESEARCH_COMPONENT_CONTROLS_CSS}${RESEARCH_COMPONENT_PROFILE_CSS}${researchComponentScrollbarCss('html', 'html[data-sherlock-theme="dark"]', options.workbench === true)}${researchComponentTypographyCss('html', { notoFont: runtimeFont ? 'runtime' : 'embedded' })}</style>${lockedRuntime}${projectionInput}</head><body>${displayHtml}</body></html>`
   const serialized = JSON.stringify(inner).replace(/</g, '\\u003c')
   const outerRuntime = `const validWorkbenchLocaleMessage=${validWorkbenchLocaleMessage.toString()};const validWorkbenchStyleMessage=${validWorkbenchStyleMessage.toString()};const isWorkbenchViewState=${isWorkbenchViewState.toString()};const isWorkbenchScrollbarMessage=${isWorkbenchScrollbarMessage.toString()};(${RESEARCH_HTML_OUTER_THEME_RUNTIME})(${serialized},${JSON.stringify(theme)},${JSON.stringify(fixedTheme)},${runtimeFont});`

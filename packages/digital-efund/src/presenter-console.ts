@@ -77,8 +77,11 @@ export function mountConsole(root: HTMLElement, {player, desk, icon, standby}: A
     if (!bounds?.compact) get('cue-text').focus({ preventScroll:true })
   }
   end.onclick = () => { desk?.end(); player.end() }
-  monitor.onclick = () => {
+  monitor.onpointermove = event => desk?.board?.monitor(event)
+  monitor.onpointerleave = () => desk?.board?.leave()
+  monitor.onclick = event => {
     if (player.video) player.toggle()
+    else if (desk?.board && event.detail) desk.board.monitor(event)
     else if (!desk?.read()) sources.click()
   }
   function controls(onPad: boolean) {
@@ -130,7 +133,7 @@ export function mountConsole(root: HTMLElement, {player, desk, icon, standby}: A
     const text = book?.title ?? player.material?.name ?? ''
     if (caption.textContent !== text) caption.title = caption.textContent = text
     const label = player.video ? (player.video.paused ? '播放' : '暂停') : book?.board
-      ? '上下滚动看板，点击放大操作组件' : book ? '放大阅读' : '选择放映内容'
+      ? '点击操作组件，滚动浏览看板' : book ? '放大阅读' : '选择放映内容'
     if (label !== monitor.title) {
       monitor.title = label
       monitor.setAttribute('aria-label', '监看画面')

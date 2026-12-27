@@ -1,6 +1,6 @@
 import { build } from 'esbuild'
 import { readFile } from 'node:fs/promises'
-import { RESEARCH_COMPONENT_THEME_CSS, researchComponentTypographyCss } from '../packages/dsh-research-task-runtime/html-artifact.js'
+import { createTheaterPicker, RESEARCH_COMPONENT_THEME_CSS, researchComponentTypographyCss } from '../packages/dsh-research-task-runtime/html-artifact.js'
 import { financialWidgetDefinitions } from './lib/financial-widget-client.mjs'
 import { calendarToolDefinitions } from './lib/calendar-tool-client.mjs'
 import { homeWorkbenchStudyCss, homeWorkbenchStudyDefinitions } from './lib/home-workbench-study.mjs'
@@ -26,7 +26,8 @@ export async function renderTheaterBoard() {
   // Reuse the installed component definitions, not a second charting library.
   const contents = [
     client.slice(from, to), ResearchContainerChart.toString(), ResearchInteractiveTable.toString(),
-    financialWidgetDefinitions().definitions, homeWorkbenchStudyDefinitions(), calendarToolDefinitions(true), renderer,
+    financialWidgetDefinitions().definitions, homeWorkbenchStudyDefinitions(), calendarToolDefinitions(true),
+    createTheaterPicker.toString(), renderer,
   ].join('\n')
   const result = await build({
     stdin: { contents, resolveDir: process.cwd(), loader: 'jsx' },
