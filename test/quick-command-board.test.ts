@@ -305,6 +305,43 @@ it('keeps the entire board address and value after a spoken attention cue',async
   expect(model).not.toHaveBeenCalled()
 })
 
+it('separates an immediate spoken instruction from a board title and keeps explicit literals intact',async()=>{
+  const prefix='门店客流那张卡，标题改成'
+  for(const [title,first,second] of [
+    ['门店留存','门店留存呗，现在就改。','门店留存呗现在就改'],
+    ['本期趋势','本期趋势吧，马上换！','本期趋势吧马上换'],
+    ['复购进展','复购进展呗，立刻就做','复购进展'],
+    ['下班吧，现在就改','「下班吧，现在就改」','「下班吧，现在就改」'],
+    ['服务台现在就改','“服务台现在就改”','“服务台现在就改”'],
+    ['收盘聊吧','收盘聊吧呗，现在就改','收盘聊吧呗现在就改'],
+    ['成交周报','「成交周报」呗，现在就改','「成交周报」呗现在就改'],
+    ['现在就做','现在就做','现在就做'],
+  ] as const){
+    const {board,run,model}=setup()
+    await run(prefix+first,prefix+second)
+    expect(board.state.artifacts[3]?.title,first).toBe(title)
+    expect(board.calls.filter(c=>c.method==='apply'),first).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+  {
+    const {board,client,binding}=setup()
+    await client.run({text:prefix+'回访呗现在就改',binding},new AbortController().signal,vi.fn())
+    expect(board.state.artifacts[3]?.title).toBe('回访呗现在就改')
+  }
+  for(const tail of ['呗，立刻改宽度','吧，现在就改两个','呗现在就改算了']){
+    const {board,run}=setup()
+    await run(prefix+'回访'+tail).catch(()=>{})
+    expect(board.calls.some(c=>c.method==='apply'),tail).toBe(false)
+  }
+  for(const second of ['营收趋势呗现在就改','回访呗现在就改宽度','回访呗马上改成留存','回访呗现在就改算了','回访呗现在就改吗？']){
+    const {board,run}=setup()
+    const before=structuredClone(board.state.artifacts)
+    await run(prefix+'回访呗，现在就改',prefix+second).catch(()=>{})
+    expect(board.state.artifacts,second).toEqual(before)
+    expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  }
+})
+
 it('keeps an addressed card and both dimensions intact after an attention cue',async()=>{
   const {board,run,model}=setup()
   const before=structuredClone(board.state.artifacts)

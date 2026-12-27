@@ -538,6 +538,19 @@ function dimension(value:string){
 
 // Remove speech particles only outside closed quotes. In a typed
 // command an unquoted final syllable is always part of the title.
+// A second imperative about timing follows the title, even when one
+// reader drops the comma. Keep quoted titles and typed text verbatim.
+// Reject a longer second action instead of writing it into the card.
+function spokenTitleRequest(raw:string) {
+  const cue=/(?:[呗吧][，,。]?|[，,。])(?:现在就|马上就?|立刻就?)(?:改|换|做)/u.exec(raw)
+  if(!cue||raw.length>180||/[”」"’》]/u.test(raw.slice(cue.index)))return raw
+  const head=raw.slice(0,cue.index)
+  if(!/(?:标题|名字|名称)(?:更改|修改|替换|改|换|设置?)(?:成|为)[：:,，]?[^，,。]+$|(?:改名|更名|重命名)(?:成|为|叫做?|到)[：:,，]?[^，,。]+$/u.test(head))return raw
+  if(!/^(?:吧|呗|一下)?[。!！]*$/u.test(raw.slice(cue.index+cue[0].length)))throw Error(cannot)
+  // Leave the particle for literal() to consume exactly once.
+  return /^[呗吧]/u.test(cue[0])?head+cue[0][0]:head
+}
+
 function literal(raw:string,voice:boolean){
   const value=raw.trim()
   const quoted=/^(?:“(.+)”|"(.+)"|「(.+)」|《(.+)》|‘(.+)’)(?:[，,]?(?:呀|啊|哈|吧|呗|哦|谢谢|就好|就行))?$/u.exec(value)
@@ -803,6 +816,8 @@ export class BoardControls {
       pairedSizeNotation(text, local) ?? pairedCurrentSize(before, text, local) ?? pairedSizeAddress(before, text, local))
     if (reconciled) [text, local] = reconciled
     if (local) {
+      text=spokenTitleRequest(text)
+      local=spokenTitleRequest(local)
       const direct=frontedProperty(before,text), counterpart=frontedProperty(before,local)
       if (direct || counterpart) {
         // A corner and the selection can temporarily coincide. Never
