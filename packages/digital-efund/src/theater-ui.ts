@@ -56,7 +56,7 @@ function rootElement() {
       <span id="wide-now" aria-current="true">${icon('wide')}全景</span>
       <button id="watch"></button>
       <button id="speaker-exit" title="返回全景 (Esc)" aria-label="返回全景" hidden>${icon('wide')}全景</button>
-      <button id="speaker-seat" title="从观众席预览，保留主持权" aria-label="观众席预览" hidden>${icon('chair')}观众席</button>
+      <button id="speaker-seat" title="入座预览，保留主持权" aria-label="入座预览" hidden>${icon('chair')}入座</button>
       <button id="chairs" aria-expanded="false" aria-controls="seat-map"></button>
       <span id="lectern-now" aria-current="true" hidden></span>
       <button id="present-media" aria-expanded="false" aria-controls="film-list"></button>
@@ -474,13 +474,13 @@ export function mountTheater(
     find('wide-now').hidden = eye || atDesk
     watch.hidden = atDesk
     watch.disabled = !!walking
-    const label = seated ? '返回全景' : sitting ? '正在入座' : '入座观影'
-    watch.innerHTML = seated ? icon('wide') + '全景' : icon('chair') + (sitting ? '入座中' : '观众席')
+    const label = seated ? '返回全景' : sitting ? '正在入座' : '入座'
+    watch.innerHTML = seated ? icon('wide') + '全景' : icon('chair') + (sitting ? '入座中' : '入座')
     watch.setAttribute('aria-label', label)
     watch.title = label + ' (F)'
     chairBtn.disabled = !!walking
     chairBtn.hidden = atDesk
-    chairBtn.innerHTML = (seated ? icon('chair') + (seat ? seatName(seat).replaceAll(' ', '') : '观众席') : '') + icon('down')
+    chairBtn.innerHTML = (seated ? icon('chair') + (seat ? seatName(seat).replaceAll(' ', '') : '选座') : '') + icon('down')
     chairBtn.title = walking && pending ? seatName(pending) : seat ? seatName(seat) + ' · 换座' : '选座'
     chairBtn.setAttribute('aria-label', sitting ? '正在入座' : seat ? '换座，当前为' + seatName(seat) : '选座')
     if (seated) chairBtn.setAttribute('aria-current', 'true')
