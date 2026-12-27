@@ -3,7 +3,7 @@
   "batchId": "20261227-11",
   "branch": "codex/integration/20261227-11",
   "baseMainCommit": "9a8f15ec20b166540ac4ec55e6799e1637ba2253",
-  "expectedMainCommit": "9a8f15ec20b166540ac4ec55e6799e1637ba2253",
+  "expectedMainCommit": "93d4796dfd46de23632d13f1e05c82532c0a95c7",
   "createdAt": "2026-12-27T03:59:02.273Z",
   "features": [
     {
@@ -286,5 +286,64 @@
       "timeoutMs": 82000
     }
   ],
-  "mainSynchronizations": []
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "9a8f15ec20b166540ac4ec55e6799e1637ba2253",
+      "mainCommit": "93d4796dfd46de23632d13f1e05c82532c0a95c7",
+      "mergeCommit": "ac3f2b99d04d645c05b1ffd21a8fbda80b13ca29",
+      "verificationCommit": "ac3f2b99d04d645c05b1ffd21a8fbda80b13ca29",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "ac3f2b99d04d645c05b1ffd21a8fbda80b13ca29",
+          "completedAt": "2026-12-27T04:02:55.616Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "--dir",
+            "test",
+            "--no-file-parallelism",
+            "test/digital-office-theater.test.ts",
+            "test/digital-office-theater-relay.test.ts",
+            "test/digital-office-lectern.test.js",
+            "test/digital-office-camera.test.js",
+            "test/digital-office-venue-history.test.ts",
+            "test/digital-office-projection-content.test.ts",
+            "test/digital-office-projection-sources.test.ts",
+            "test/digital-office-venue-seating.test.ts",
+            "test/digital-office-presence.test.js",
+            "test/digital-office-voice.test.js",
+            "test/presentation-narration.test.js"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-theater.test.ts test/digital-office-theater-relay.test.ts test/digital-office-lectern.test.js test/digital-office-camera.test.js test/digital-office-venue-history.test.ts test/digital-office-projection-content.test.ts test/digital-office-projection-sources.test.ts test/digital-office-venue-seating.test.ts test/digital-office-presence.test.js test/digital-office-voice.test.js test/presentation-narration.test.js",
+          "verifiedCommit": "ac3f2b99d04d645c05b1ffd21a8fbda80b13ca29",
+          "completedAt": "2026-12-27T04:02:55.616Z",
+          "timeoutMs": 175000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/test-theater-live.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/test-theater-live.mjs",
+          "verifiedCommit": "ac3f2b99d04d645c05b1ffd21a8fbda80b13ca29",
+          "completedAt": "2026-12-27T04:02:55.616Z",
+          "timeoutMs": 82000
+        }
+      ],
+      "recordedAt": "2026-12-27T04:02:55.616Z"
+    }
+  ]
 }
