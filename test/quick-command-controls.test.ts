@@ -727,6 +727,27 @@ it('repairs a disputed greeting only at the start of an otherwise confirmed sele
   expect(()=>listBatch(literal,'黑搭档'+search.replace('黑搭档','嘿搭档'),view)).toThrow()
 })
 
+it('only pairs a disputed connector immediately before a destination search verb',()=>{
+  for(const [text,go,field,value,query] of [
+    ['把插件中心的分类改成应用，再搜一下在岗津贴','plugin','category','apps','在岗津贴'],
+    ['请把定时任务的状态改成已开启，再搜一下排班','scheduled','status','enabled','排班'],
+    ['把任务中心类型设为全局任务，再搜索春季','scheduled','type','global','春季'],
+    ['麻烦把插件中心的类别换成技能，再检索在职培训','plugin','category','skills','在职培训'],
+  ]as const){
+    const peer=text.replace('，再','在')
+    for(const [a,b] of [[text,peer],[peer,text]] as const)
+      expect(choiceSequence(a,b),a).toMatchObject({go,change:{field,value},query})
+    for(const altered of [peer.replace(query,'周报'),peer.slice(0,-1),peer+'算了',peer+'先别动',peer.replace('在','再在'),
+      peer.replace(query,query.replace('在','再')),peer.replace(query,'')]){
+      if(altered===peer)continue
+      expect(()=>choiceSequence(text,altered),altered).toThrow()
+    }
+    let guess
+    try{guess=choiceSequence(peer,peer)}catch{}
+    expect(guess).toBeUndefined()
+  }
+})
+
 it('checks the visible selector and the complete search box before clearing its text',()=>{
   const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
   for(const [view,a,b,field,id] of [

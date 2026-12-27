@@ -84,7 +84,9 @@ it('requires literal agreement on a page lookup even with a repeated locative',a
   const item='插件中心的分类里选'+label
   const place='帮我在'+item+'，然后把检索词改成'+query
   const find='请把插件中心里分类改成'+label+'，再在列表里搜'+query
-  for(const [literal,alternate] of [[place,place.replace('在','再')],[find,find.replace('再在','在在')]] as const){
+  const direct='把插件中心的分类改成'+label+'，再搜一下'+query
+  for(const [literal,alternate] of [[place,place.replace('在','再')],[find,find.replace('再在','在在')],
+    [direct,direct.replace('再搜','在搜')]] as const){
     const {page,run,get,navigate,state}=await fixture()
     try{
       for(const peer of [alternate.replace(query,'会议'),alternate.replace(label!,'插件'),alternate.replace(query,''),

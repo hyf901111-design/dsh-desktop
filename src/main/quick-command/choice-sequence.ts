@@ -721,9 +721,10 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
     const left=head(canonical),right=head(other)
     if(match&&left&&right){
       if(place.test(left)&&left.replace(place,'$1再')===right)return match
-      // “再在列表里搜” may produce two 在. Never consume an extra
-      // syllable inside the search field, or accept two damaged readings.
-      const join=/(再)(?=在(?:当前|这个)?列表(?:里面?|中|内)(?:搜(?:索|一搜)?|检索|查找)(?:一下)?$)/u
+      // 再搜 and 再在列表里搜 may both start with 在 in one reading.
+      // Match only the connector. The complete query is already excluded
+      // above and must be a literal suffix of both utterances.
+      const join=/再(?=(?:在(?:当前|这个)?列表(?:里面?|中|内))?(?:搜(?:索|一搜)?|检索|查找)(?:一下)?$)/u
       if(join.test(left)&&left.replace(join,'在')===right)return match
     }
   }
