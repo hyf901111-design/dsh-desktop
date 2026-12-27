@@ -2,7 +2,7 @@ import {Window} from 'happy-dom'
 import {readFileSync} from 'node:fs'
 import {Script,runInNewContext} from 'node:vm'
 import {afterEach,expect,it,vi} from 'vitest'
-import {recordSidebarDirectoryUse,recordSidebarSessionUse,sidebarContentTimes,sidebarUsageTimes,patchCanvasSessionActivity,patchSidebarSessionExperience} from '../scripts/lib/sidebar-session-recency.mjs'
+import {menuBarRecency,recordSidebarDirectoryUse,recordSidebarSessionUse,sidebarContentTimes,sidebarUsageTimes,patchCanvasSessionActivity,patchSidebarSessionExperience} from '../scripts/lib/sidebar-session-recency.mjs'
 import {patchSessionViewPreferences} from '../scripts/lib/session-view-preferences.mjs'
 import {promoteSidebarOrder} from '../src/preload/sidebar-manual-order'
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks()})
@@ -20,6 +20,35 @@ it('counts each actual edit even within the same session and ignores legacy navi
  expect(sidebarUsageTimes().old).toBeGreaterThan(sidebarUsageTimes().other!)
  expect(promoteSidebarOrder([{key:'old',time:sidebarUsageTimes().old!},{key:'other',time:sidebarUsageTimes().other!}],[],{}).order).toEqual(['old','other'])
  w.localStorage.setItem('sherlock.sidebar.activity.v2','invalid');expect(sidebarUsageTimes()).toEqual({})
+})
+it('does not let a menu bar visit promote a board in either sidebar, even after reload',()=>{
+ const w=new Window()
+ vi.stubGlobal('document',w.document);vi.stubGlobal('localStorage',w.localStorage);vi.stubGlobal('Event',w.Event)
+ vi.spyOn(Date,'now').mockReturnValue(1000)
+ recordSidebarSessionUse('board')
+ recordSidebarSessionUse('recent')
+ const events=vi.fn()
+ w.document.addEventListener('sherlock-sidebar-recency',events)
+ const original=sidebarUsageTimes(), content=sidebarContentTimes()
+ const order=['recent','board']
+ const visit=menuBarRecency('board')
+ expect(visit.map(([id])=>id)).toEqual(['board','recent'])
+ expect(menuBarRecency()).toEqual(visit)
+ expect(sidebarUsageTimes()).toEqual(original)
+ expect(sidebarContentTimes()).toEqual(content)
+ expect(events).not.toHaveBeenCalled()
+ const entries=()=>Object.entries(sidebarUsageTimes()).map(([key,time])=>({key,time}))
+ expect(promoteSidebarOrder(entries(),order,original)).toMatchObject({order,changed:false})
+ for(let i=0;i<70;i++) menuBarRecency('opened-'+i)
+ expect(menuBarRecency()).toHaveLength(60)
+ expect(menuBarRecency()[0]?.[0]).toBe('opened-69')
+ expect(sidebarUsageTimes()).toEqual(original)
+ expect(events).not.toHaveBeenCalled()
+ vi.spyOn(Date,'now').mockReturnValue(2000)
+ recordSidebarSessionUse('board')
+ expect(menuBarRecency()[0]?.[0]).toBe('board')
+ expect(promoteSidebarOrder(entries(),order,original).order).toEqual(['board','recent'])
+ expect(events).toHaveBeenCalledTimes(1)
 })
 it('uses the persisted human prompt time for private chats across reopen and ignores assistant and background activity',()=>{
  const source=readFileSync('node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js','utf8')

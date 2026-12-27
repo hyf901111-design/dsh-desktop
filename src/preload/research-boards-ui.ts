@@ -28,7 +28,7 @@ import { StateDot, Modal, Button, IconTrashOutline16, Menu, IconPlusOutline16, I
 import { admitSharedDraft } from './shared-send-draft'
 import { projectSkillText } from '../shared/skill-display.mjs'
 import { promoteSidebarOrder } from './sidebar-manual-order'
-import {recordSidebarDirectoryUse,recordSidebarSessionUse,sidebarUsageSnapshot,sidebarUsageTimes,subscribeSidebarUsage} from '../../scripts/lib/sidebar-session-recency.mjs'
+import {recordSidebarSessionUse,sidebarUsageSnapshot,sidebarUsageTimes,subscribeSidebarUsage} from '../../scripts/lib/sidebar-session-recency.mjs'
 import { sidebarSearchResults, showSidebarSessionSearch, type SidebarSearchResult } from './sidebar-session-search'
 import { mountSidebarSessionSwitcher, switcherOrder, type SwitcherActivitySlot, type SwitcherGroup } from './sidebar-session-switcher'
 import { openSidebarAppSession, sidebarAppSessions, watchSidebarApps } from './sidebar-app-sessions'
@@ -1965,10 +1965,10 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     }
     if (p.action === 'open-session') {
       if (typeof p.sessionId !== 'string' || p.sessionId.length > 128) return
-      void openSourceSession(p.sessionId).then(ok => {
-        if (ok) recordSidebarDirectoryUse(p.sessionId)
-        response(p.requestId, ok)
-      }, error => response(p.requestId, false, error.message))
+      void openSourceSession(p.sessionId).then(
+        ok => response(p.requestId, ok),
+        error => response(p.requestId, false, error.message)
+      )
       return
     }
     if (typeof p.boardId !== 'string' || p.boardId.length > 128) return

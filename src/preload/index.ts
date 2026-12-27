@@ -3,7 +3,7 @@ import { mountSirensTabs } from './sirens'
 import { mountCyclopsTabs } from './cyclops'
 import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST, type MessagingResult } from '../shared/messaging'
 import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
-import { sidebarUsageTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
+import { menuBarRecency, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
 import { requestBoardPageAction } from './research-board-dialogs'
 import { mountMessagingWorkspace } from './messaging/workspace'
 import { assistantImages } from './messaging/assistant-images'
@@ -861,9 +861,9 @@ function initializeUi(): void {
   ipcRenderer.on('management:changed',refreshManagement)
   window.addEventListener('unload',()=>{unbindManagement();ipcRenderer.removeListener('management:changed',refreshManagement)},{once:true})
   if (process.platform === 'darwin') {
-    const publishUsage = () => void ipcRenderer.invoke(MENU_BAR_RECENCY,
-      Object.entries(sidebarUsageTimes()).sort(([, a], [, b]) => b - a).slice(0, 60)).catch(() => {})
-    const unsubscribeUsage = subscribeSidebarUsage(publishUsage)
+    const publishUsage = (openedId?: string) =>
+      void ipcRenderer.invoke(MENU_BAR_RECENCY, menuBarRecency(openedId)).catch(() => {})
+    const unsubscribeUsage = subscribeSidebarUsage(() => publishUsage())
     const openMenuBarTarget = (_event: unknown, target: MenuBarTarget) => {
       void (async () => {
         await flushBeforeCreate()
@@ -871,6 +871,7 @@ function initializeUi(): void {
         else if (target.kind === 'messaging') messaging.open()
         else if (target.kind === 'session') {
           await requestBoardPageAction(document, 'open-session', target.id)
+          publishUsage(target.id)
           workspaceSurfaceHost.revealConversation()
         }
       })().catch(() => {})

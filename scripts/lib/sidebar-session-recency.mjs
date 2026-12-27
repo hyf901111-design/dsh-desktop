@@ -25,6 +25,24 @@ export function recordSidebarSessionUse(id, content = true) {
 export function recordSidebarDirectoryUse(id) {
   recordSidebarSessionUse(id, false)
 }
+// The macOS menu can remember a successful visit. Its history must not
+// trigger a sidebar activity event or overwrite a board's edit time.
+export function menuBarRecency(openedId) {
+  const key='sherlock.menu-bar.visits.v1'
+  const entries=times=>Object.entries(times).filter(([id,time])=>id&&id.length<=128&&Number.isSafeInteger(time))
+  const visits=new Map(entries(sidebarUsageTimes(key)))
+  const recent=new Map(entries(sidebarUsageTimes()))
+  const latest=items=>[...items].sort((a,b)=>b[1]-a[1]).slice(0,60)
+  for(const [id,time] of visits)recent.set(id,Math.max(recent.get(id)??0,time))
+  if(typeof openedId==='string'&&openedId&&openedId.length<=128){
+    let next=Date.now()
+    for(const time of recent.values())if(time>=next&&time<Number.MAX_SAFE_INTEGER)next=time+1
+    visits.set(openedId,next)
+    recent.set(openedId,next)
+    try{localStorage.setItem(key,JSON.stringify(Object.fromEntries(latest(visits))))}catch{}
+  }
+  return latest(recent)
+}
 export function subscribeSidebarUsage(listener) {
   document.addEventListener('sherlock-sidebar-recency',listener)
   return ()=>document.removeEventListener('sherlock-sidebar-recency',listener)
