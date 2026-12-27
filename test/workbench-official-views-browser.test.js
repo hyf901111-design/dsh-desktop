@@ -2361,6 +2361,49 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },40000)
 
+  it.runIf(process.env.EWORK_VERIFY_HOURLY_CITIES)('groups a shared forecast issue date and keeps a single metric out of time controls',async()=>{
+    const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_HOURLY_CITIES,'utf8'))
+    const {data}=readTemplateModel(cards[0].output)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    expect(data.sources.some(s=>new URL(s.url).hostname==='api.met.no')).toBe(true)
+    expect(data.exploration.published).toHaveLength(2)
+    const hours=data.rows.map(r=>r[0])
+    expect(data.rows[0]).toHaveLength(3)
+    const issue=data.asOf.match(/\d{4}-\d{2}-\d{2} \d\d:\d\d/gu)
+    expect(issue).toHaveLength(2)
+    expect(issue[0].slice(0,10)).toBe(issue[1].slice(0,10))
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),{rows:['trace'],first:'composed'})
+    await verify({data,output},async(f,model,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=k=>host.locator('[data-key="'+k+'"]')
+      for(const w of [width,222,290,412]){
+        await page.setViewportSize({width:w,height:600})
+        await host.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+        const stamp=host.locator('.instrument-time')
+        expect(await stamp.textContent()).toBe(data.asOf)
+        expect(await stamp.locator('.published-at').allTextContents()).toEqual(issue)
+        expect(await stamp.locator('.publication').getAttribute('data-shared-day')).toBe(issue[0].slice(0,10))
+        expect(await host.locator('header .metric:visible,header [data-key="measure"]').count()).toBe(0)
+        const layout=await host.evaluate(el=>{
+          const box=sel=>el.shadowRoot.querySelector(sel).getBoundingClientRect()
+          const h=box('header'),tabs=box('.switches'),timer=box('.time-tools'),info=box('.instrument-time')
+          return {tabs:tabs.left-h.left,time:h.right-timer.right,gap:info.top-h.bottom,
+            over:el.scrollWidth-el.clientWidth,lines:h.height,info:info.height}
+        })
+        expect(Math.abs(layout.tabs)).toBeLessThan(2)
+        expect(Math.abs(layout.time)).toBeLessThan(2)
+        expect(layout.over).toBeLessThanOrEqual(1)
+        expect(layout.gap).toBeGreaterThanOrEqual(4)
+        expect(layout.lines).toBeLessThan(79)
+        expect(layout.info).toBeLessThan(42)
+        await key('date').selectOption(String(hours.length-1))
+        expect(await key('date').inputValue()).toBe(String(hours.length-1))
+        await key('prev').click()
+        expect(await key('date').inputValue()).toBe(String(hours.length-2))
+      }
+    })
+  },30000)
+
   it.runIf(process.env.EWORK_VERIFY_DATE_BREAKS)('marks visible changes of forecast day and city without changing original timestamps',async()=>{
     const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     for(const file of JSON.parse(process.env.EWORK_VERIFY_DATE_BREAKS)){

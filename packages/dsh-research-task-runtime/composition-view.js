@@ -146,6 +146,11 @@ header+.settings[hidden]+.time-range:not(:empty){margin-top:-3px}
 .instrument-time .publication{display:inline-flex;gap:0 6px;align-items:baseline;flex-wrap:wrap}
 .instrument-time .publication:not(:only-child){margin-inline-start:auto;justify-content:flex-end}
 .instrument-time .publication>.published-at{color:var(--sherlock-text)}
+.instrument-time .publication[data-shared-day]{gap:2px 12px;max-width:100%}
+.publication .publication-head{display:inline-flex;gap:5px;flex-wrap:wrap}
+.publication .issue-day::before{content:attr(data-day);font-variant-numeric:tabular-nums}
+.publication .issue-site{display:inline-flex;max-width:100%;gap:0 4px;flex-wrap:wrap;align-items:baseline}
+.publication .issue-site .published-at{color:var(--sherlock-text)}
 @container reading (max-width:500px){
  .instrument-time .publication:not(:only-child){margin-inline-start:0;justify-content:flex-start}
 }
@@ -2771,7 +2776,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const items=measures.map(a=>a.name+(a.unit?' ('+a.unit+')':''))
    const change=i=>{if(i===axis)axis=active;active=i;choose(person,current)}
    pick(controls,items,active,'对比指标',change,'measure')
-  }else if(!period&&showMetric&&d.name&&!downloads&&(!temporal||!chart))el(controls,'strong','metric',d.name)
+  }else if(!period&&showMetric&&d.name&&!downloads&&!clock&&(!temporal||!chart))el(controls,'strong','metric',d.name)
   if(endpointMode()){
    const group=el(controls,'div','end-tools')
    group.setAttribute('role','group')
@@ -2982,14 +2987,31 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       el(stamp,'span','stamp-sep',' · ')
      }
      const issue=el(stamp,'span','publication')
-     el(issue,'span','',split>0?label.slice(split+3):label)
-     el(issue,'span','stamp-sep',' · ')
-     for(const segment of data.asOf.slice(mark+3).split(/(?<=；)/u)){
-      const time=/\d{4}-\d\d-\d\d \d\d:\d\d；?$/u.exec(segment)
-      if(!time){el(issue,'span','',segment);continue}
-      const source=time.index?el(issue,'span','',segment.slice(0,time.index)):issue
-      el(source,'span','published-at',time[0])
+     const segments=data.asOf.slice(mark+3).split('；')
+     const times=segments.map(s=>/\d{4}-\d\d-\d\d \d\d:\d\d$/u.exec(s))
+     const day=times[0]?.[0].slice(0,10)
+     const shared=segments.length>1&&day&&times.every(t=>t?.index&&t[0].startsWith(day))
+     const head=el(issue,'span','publication-head',split>0?label.slice(split+3):label)
+     // All forecast sites share a zone. Fold only identical publication
+     // days. Copying the line still includes each complete timestamp.
+     if(shared){
+      issue.dataset.sharedDay=day
+      const common=el(head,'span','issue-day')
+      common.dataset.day=day
+      common.setAttribute('aria-hidden','true')
+      stamp.title=data.asOf
      }
+     el(issue,'span','stamp-sep',' · ')
+     segments.forEach((segment,i)=>{
+      const end=i+1<segments.length?'；':''
+      const time=times[i]
+      if(!time){el(issue,'span','',segment+end);return}
+      const source=time.index?el(issue,'span',shared?'issue-site':'',segment.slice(0,time.index)):issue
+      const at=el(source,'span','published-at')
+      if(shared)el(at,'span','stamp-sep',time[0].slice(0,11))
+      at.append(shared?time[0].slice(11):time[0]+end)
+      if(shared&&end)el(source,'span','stamp-sep',end)
+     })
     }else if(clock&&data.asOf.includes('；')){
      for(const part of data.asOf.split(/(?<=；)/u))el(stamp,'span','',part)
     }else stamp.textContent=data.asOf
