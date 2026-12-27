@@ -1001,6 +1001,87 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },40000)
 
+  it.runIf(process.env.EWORK_VERIFY_MARKET_HEAT)('preserves reported weight, direction and legible quotes across heatmap selection and resize',async()=>{
+    const data=JSON.parse(readFileSync(process.env.EWORK_VERIFY_MARKET_HEAT,'utf8'))
+    expect(data.variant).toBe('heatmap')
+    expect(data.sources.some(s=>s.url?.startsWith('https://'))).toBe(true)
+    const {items}=data,total=items.reduce((n,item)=>n+item.weight,0)
+    const outputs=[acceptArtifactOutput(JSON.stringify(data))]
+    if(process.env.EWORK_VERIFY_STORED_HEAT)outputs.push(readFileSync(process.env.EWORK_VERIFY_STORED_HEAT,'utf8'))
+    for(const output of outputs){
+      const old=JSON.parse(output)
+      const {refineStoredTemplateHtml}=await import('../packages/dsh-research-task-runtime/stored-template-refinements.js')
+      const html=refineStoredTemplateHtml(old.html)
+      expect(refineStoredTemplateHtml(html)).toBe(html)
+      expect(readTemplateModel({...old,html}).data).toEqual(data)
+      await verify({data,output},async(f,_,width,page)=>{
+        const chart=f.locator('.market-heatmap'),tiles=chart.locator('.market-tile')
+        const rows=f.locator('.market-heat-data tbody tr')
+        expect(await tiles.count()).toBe(items.length)
+        const inspect=async()=>{
+          const bounds=await chart.boundingBox()
+          const cells=await tiles.evaluateAll(nodes=>nodes.map(e=>{
+            const r=e.getBoundingClientRect()
+            const labels=[...e.children].filter(x=>x.clientHeight&&x.clientWidth)
+            const clipped=labels.some(x=>{
+              const b=x.getBoundingClientRect()
+              return b.left<r.left-1||b.right>r.right+1||b.top<r.top-1||b.bottom>r.bottom+1||
+               (x.tagName!=='STRONG'&&(x.scrollWidth>x.clientWidth+1||x.getClientRects().length>1))
+            })
+            return {area:r.width*r.height,clipped,color:getComputedStyle(e).backgroundColor}
+          }))
+          return {cells,error:Math.max(...cells.map((c,i)=>Math.abs(c.area/(bounds.width*bounds.height)-items[i].weight/total)))}
+        }
+        for(const w of [width,198,306,575,710]){
+          await page.setViewportSize({width:w,height:416})
+          await expect.poll(async()=>(await inspect()).error).toBeLessThan(.001)
+          const {cells}=await inspect()
+          expect(cells.every(c=>!c.clipped)).toBe(true)
+          expect(await f.locator('body').evaluate(b=>b.scrollWidth<=innerWidth+1)).toBe(true)
+          expect(await rows.evaluateAll(list=>list.every(r=>[...r.cells].slice(1).every(c=>
+            c.clientWidth>=c.scrollWidth-1&&getComputedStyle(c).whiteSpace==='nowrap')))).toBe(true)
+        }
+        const size=async height=>{
+          await page.setViewportSize({width:268,height})
+          return f.locator('.market-heat-layout').evaluate(async layout=>{
+            await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+            return layout.getBoundingClientRect().height
+          })
+        }
+        expect(Math.abs(await size(278)-await size(624))).toBeLessThan(1)
+        const summary=f.locator('.market-heat-data summary')
+        if(!await rows.first().isVisible())await summary.click()
+        await summary.click()
+        expect(await rows.first().isVisible()).toBe(false)
+        await summary.click()
+        expect(await rows.first().isVisible()).toBe(true)
+        const colors=async()=>(await inspect()).cells.map(c=>c.color)
+        const before=await colors()
+        await tiles.first().press('End')
+        expect(await tiles.last().getAttribute('aria-pressed')).toBe('true')
+        expect(await colors()).toEqual(before)
+        const status=f.locator('.market-heat-readout')
+        for(const [i,item] of items.entries()){
+          const row=rows.nth(i)
+          const tone=item.change===0?'neutral':item.change>0?'positive':'negative'
+          expect(await row.locator('td').last().getAttribute('data-tone')).toBe(tone)
+          await row.locator('td').first().click()
+          expect(await status.textContent()).toContain(item.label)
+          expect(await tiles.nth(i).getAttribute('aria-pressed')).toBe('true')
+          expect(await row.getAttribute('aria-current')).toBe('true')
+        }
+        expect(await colors()).toEqual(before)
+        await rows.last().press('Home')
+        expect(await tiles.first().getAttribute('aria-pressed')).toBe('true')
+        await rows.first().press('ArrowDown')
+        expect(await status.textContent()).toContain(items[1].label)
+        for(const group of [rows,tiles]){
+          expect(await group.evaluateAll(nodes=>nodes.filter(node=>node.tabIndex===0).length)).toBe(1)
+        }
+      })
+    }
+  },50000)
+
   // Exercise the exact provider receipts through the host preview. Retain
   // both the date window and axis limits until the user picks a new range.
   for(const [profile,source,params,layoutProfile] of [
