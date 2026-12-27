@@ -1283,7 +1283,7 @@ export function clearFilteredInput(raw:string): InputReset | undefined {
 // A tab switch resets its search, so the box belongs to the new tab. Parse
 // each hearing in full before allowing either change. Only closed control
 // words can absorb punctuation or a corroborated homophone.
-function selectorAndBox(raw:string,surface:string) {
+function selectorAndBox(raw:string,surface:string,direct=false) {
   if(raw.length>110||!/(?:状态|类型|分类|类别)/u.test(raw)||/[\r\n?？]/u.test(raw)||
      !['integrations','scheduled'].includes(surface))return
   const clearInput=clearFilteredInput(raw)
@@ -1313,7 +1313,7 @@ function selectorAndBox(raw:string,surface:string) {
   if(!query||/^(?:下|一下|框|词|栏)|现在就|谢谢|就行|就好|[啊呀啦]$/u.test(query[3]!))return
   // Task filters already have their own follow-up grammar. Keep
   // spoken repeats and assignments on their existing paths as well.
-  if(!query[1]!.includes('列表') && (surface!=='integrations'||
+  if(!query[1]!.includes('列表') && (!direct||surface!=='integrations'||
      /^(?:一遍|[索框栏词]|条件|内容|范围|关键[字词])|现在|马上|回到|发给|等下|点开|新建|密码|可以|已经|要不|才对|的意思|[了过]没?$|[几两一二三四五六七八九十\d]个?字$/u.test(query[3]!)))return
   const term=spokenSearchEnd(query[3]!)
   if(!taskSearchCells(field,term))return
@@ -1321,9 +1321,13 @@ function selectorAndBox(raw:string,surface:string) {
 }
 
 function pairedSelectorAndBox(raw:string,peer:string,surface:string){
-  const a=selectorAndBox(pairedGreeting(raw,peer),surface)
-  const b=selectorAndBox(pairedGreeting(peer,raw),surface)
+  // Leave ordinary clause pairs to scan(), including its independent
+  // literal-boundary check for 再搜 versus 再收.
+  const direct=/搜搜|在搜/u.test(raw)||/搜搜|在搜/u.test(peer)
+  const a=selectorAndBox(pairedGreeting(raw,peer),surface,direct)
+  const b=selectorAndBox(pairedGreeting(peer,raw),surface,direct)
   if(!a&&!b)return
+  if(direct&&(disputedFilterLookup(raw)||disputedFilterLookup(peer)))throw Error(noScope)
   if(!a||!b||!a.literal&&!b.literal||a.field.field!==b.field.field||a.field.id!==b.field.id||
      a.id!==b.id||a.key!==b.key)throw Error(noScope)
   return [a.field,{field:'search',id:a.id}]
