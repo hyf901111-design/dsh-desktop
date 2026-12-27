@@ -1,4 +1,5 @@
-import type { WebGLRenderer } from 'three'
+import type { WebGLRenderer, PerspectiveCamera } from 'three'
+import { boardCamera } from './town-camera'
 import type { Surfaces } from './surfaces'
 import type { Identity } from './identity'
 import { streetLife } from './community-walkers'
@@ -78,6 +79,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   style.textContent = css
   document.head.append(style)
   const scene = document.querySelector('main')!
+  const view = document.getElementById('view')!
   const dialog = document.createElement('dialog')
   dialog.id = 'venue-home'
   dialog.setAttribute('aria-label', '选择场景')
@@ -154,11 +156,19 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   let limits = viewLimits(0, 0)
   let lastTheme: boolean | undefined
   let life: ReturnType<typeof streetLife> | undefined
-  const board = createTownBoard(map, near, reduced, signal, (t, point) => {
-    const scale = 1 + t * 1.72
-    const x = dx - t * (dx + unit * point.x * scale)
-    const y = dy - t * (dy + unit * point.y * scale)
-    map.style.transform = `translate3d(${x}px,${y}px,0)` + (t ? ` scale(${scale})` : '')
+  let street: ((eye: PerspectiveCamera, night: boolean) => void) | undefined
+  const board = createTownBoard(map, near, reduced, signal, () => ({ dx, dy, w, h, unit }), frame => {
+    if (!frame) {
+      map.style.transform = `translate3d(${dx}px,${dy}px,0)`
+      dialog.style.removeProperty('opacity')
+      return
+    }
+    const { mapX, mapY, zoom, street: mix } = frame
+    map.style.transform = `translate3d(${mapX}px,${mapY}px,0) scale(${zoom})`
+    if (street && mix && view.hasAttribute('data-ready')) {
+      street(boardCamera(frame, w, h), !!lastTheme)
+      dialog.style.opacity = String(1 - mix)
+    } else dialog.style.removeProperty('opacity')
   })
   function readNotices() {
     if (busy || drag || !dialog.open || board.active) return
@@ -175,6 +185,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     if (lastTheme === dark) return
     lastTheme = dark
     life?.theme(dark)
+    board.pose()
     ground.src = dark ? fieldNight : fieldDay
     near.src = dark ? nearNight : nearDay
     for (const [key, { image, roof }] of cards) {
@@ -443,7 +454,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     get visible() {
       return dialog.open
     },
-    attachWalkers(gl: WebGLRenderer, surfaces: Surfaces) {
+    refreshBoard: board.pose,
+    attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderBoard: NonNullable<typeof street>) {
+      street = renderBoard
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
       life.theme(!!lastTheme)
       if (dialog.open) life.show(active)

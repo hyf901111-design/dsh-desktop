@@ -67,12 +67,58 @@ export function neighbourVisibility(venue: Venue, key: Venue, eye: T.Camera, hei
 export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
   let park: ReturnType<typeof neighbourhood> | undefined
   const target = new T.WebGLRenderTarget(1, 1)
+  // Use the same low-resolution render target and existing park shaders
+  // while moving. Only a single textured quad touches the main framebuffer.
+  const display = new T.Mesh(new T.PlaneGeometry(2, 2), new T.MeshBasicMaterial({ map: target.texture }))
+  const flat = new T.OrthographicCamera(-1, 1, 1, -1, 0, 2)
+  flat.position.z = 1
   const pose = new T.Matrix4(),
     lens = new T.Matrix4()
   let last: Venue | undefined
   let lastProgress = 1
   let shadows = true
+  function district(night: boolean) {
+    if (!park || park.night !== night) {
+      park?.dispose()
+      park = neighbourhood(surfaces, night)
+      shadows = true
+    }
+    return park
+  }
   return {
+    // Render the actual street while the map camera lowers to eye level.
+    // The accessible DOM fixture occupies the same plane as the park prop.
+    board(eye: T.PerspectiveCamera, night: boolean) {
+      const town = district(night)
+      const previous = gl.getRenderTarget()
+      const m = eye.matrixWorld.elements
+      const yaw = Math.atan2(m[8], m[10])
+      for (const key of Object.keys(town.buildings) as Venue[]) {
+        const { lot, model, height, coverage } = town.buildings[key]
+        const x = plan.sites[key].x - plan.bulletin.x, z = plan.sites[key].z - plan.bulletin.z
+        const near = x * Math.sin(yaw) + z * Math.cos(yaw)
+        const edge = span(key, yaw)
+        const gap = Math.abs(x * Math.cos(yaw) - z * Math.sin(yaw)) - edge
+        const below = (near - edge) * m[9] - height * Math.hypot(m[8], m[10])
+        // Clear the restaurant parapet before reaching the height of its roof.
+        coverage.value = near <= 0 ? 1 : T.MathUtils.smoothstep(Math.max(gap, below), -1.2, 1.1)
+        model.visible = true
+        lot.visible = coverage.value > 0
+      }
+      last = undefined
+      town.bulletin.visible = false
+      try {
+        gl.setRenderTarget(target)
+        gl.shadowMap.needsUpdate = shadows
+        gl.render(town.scene, eye)
+        gl.setRenderTarget(null)
+        gl.render(display, flat)
+        shadows = false
+      } finally {
+        gl.setRenderTarget(previous)
+        town.bulletin.visible = true
+      }
+    },
     invalidate() {
       last = undefined
       shadows = true
@@ -82,11 +128,7 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
       const ratio = Math.min(0.55, Math.sqrt(330000 / (width * height)))
       const w = Math.max(1, Math.round(width * ratio)),
         h = Math.max(1, Math.round(height * ratio))
-      if (!park || park.night !== night) {
-        park?.dispose()
-        park = neighbourhood(surfaces, night)
-        shadows = true
-      }
+      const park = district(night)
       if (
         shadows ||
         last !== venue ||
@@ -118,6 +160,8 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
     dispose() {
       park?.dispose()
       target.dispose()
+      display.geometry.dispose()
+      display.material.dispose()
     },
   }
 }

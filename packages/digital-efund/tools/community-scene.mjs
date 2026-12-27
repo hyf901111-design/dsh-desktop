@@ -729,7 +729,7 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
       [-26.81, 5.82, 4.9],
       [-0.04, 9.62, 3.56],
       [-1.39, 22.4, 4.46],
-      [7.49, 0.38, 4.22],
+      [10.47, -0.16, 3.7],
       [20.93, -6.1, 3.81],
       [4.97, 14.86, 3.25],
       [11.25, 22.11, 3.21],
@@ -866,32 +866,46 @@ export function district(night, resolution = 4096, { bakingMap = false } = {}) {
   }
   // The interactive version sits over the map tiles. Keep a matching prop
   // in the real park that surrounds the rooms and is visible through windows.
-  function bulletin() {
+  const bulletin = new T.Group()
+  function streetSign() {
     const { x, z, turn, width: w, height: h } = plan.bulletin
-    at(x, z, turn, () => {
-      for (const sign of [-1, 1]) {
-        box(sign * w * 0.4, h * 0.48, 0, 0.24, h * 0.94, 0.24, wood)
-        box(sign * w * 0.4, 0.35, 0, 0.34, 0.45, 0.35, 0x2c5348)
-      }
-      box(0, h * 0.54, 0, w * 0.91, h * 0.77, 0.22, wood)
-      box(0, h * 0.54, 0.12, w * 0.84, h * 0.7, 0.06, 0x27584c)
-      box(0, h * 0.94, 0, w, 0.19, 0.94, 0x28594c)
-      box(0, h * 0.91, 0.42, w, 0.06, 0.1, 0xffd291, night)
-      for (const [u, y, height, paper] of [
-        [-0.19, 0.51, 0.42, 0xfff6db], [0.18, 0.64, 0.18, 0xffdc8e], [0.18, 0.39, 0.2, 0xfff6db],
-      ]) {
-        box(w * u, h * y, 0.16, w * 0.28, h * height, 0.04, paper, 0, night)
-        box(w * u, h * (y + height * 0.43), 0.2, 0.16, 0.14, 0.08, 0xa34027)
-      }
-    })
+    bulletin.position.set(x, .19, z)
+    bulletin.rotation.y = turn
+    scene.add(bulletin)
+    const previous = group
+    group = bulletin
+    const ink = 0x222932, paper = 0xf5f1df, blue = 0x184394, red = 0xe7412a, yellow = 0xf8bb27
+    for (const sign of [-1, 1]) {
+      box(sign * w * .379, h * .44, -.08, .16, h * .88, .21, ink)
+      box(sign * w * .379, .09, -.08, .39, .18, .41, ink)
+    }
+    box(0, h * .55, 0, w * .96, h * .81, .22, ink)
+    box(0, h * .55, .123, w * .927, h * .761, .046, paper, 0, night)
+    box(0, h * .953, .04, w, h * .048, .59, ink)
+    box(0, h * .921, .263, w * .959, .052, .032, 0xffe4ae, 0, true)
+    box(-w * .387, h * .55, .16, w * .152, h * .756, .05, blue)
+    box(-w * .387, h * .457, .19, w * .152, h * .19, .02, yellow)
+    box(-w * .387, h * .264, .19, w * .152, h * .196, .02, ink)
+    box(-w * .387, h * .826, .19, w * .152, h * .204, .02, paper, 0, night)
+    disk(-w * .387, h * .823, .216, w * .065, .045, red, night).rotation.x = pi / 2
+    for (const [u, y, width, color] of [
+      [-.077, .821, .357, ink], [.386, .826, .079, red], [-.028, .601, .462, ink],
+      [.085, .494, .688, 0x81909b], [.062, .41, .642, 0x81909b], [-.09, .328, .338, 0x81909b],
+    ]) box(w * u, h * y, .166, w * width, y > .55 ? .18 : .087, .041, color)
+    group = previous
   }
   landscape()
   foundations()
   waterside()
   park()
   gardens()
-  if (!bakingMap) bulletin()
-  return { scene, camera, low, high, lots }
+  const sign = plan.bulletin
+  at(sign.x, sign.z, sign.turn, () => {
+    rounded(0, .167, 0, sign.width + .25, .048, .91, .17, 0xb1a486)
+    for (const side of [-1, 1]) box(side * sign.width * .379, .185, 0, .51, .028, .53, 0x6c6d66)
+  })
+  if (!bakingMap) streetSign()
+  return { scene, camera, low, high, lots, bulletin }
 }
 
 export function bake(night, width = 3560) {

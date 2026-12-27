@@ -67,7 +67,8 @@ function fadeLot(lot) {
 }
 
 export function neighbourhood(surfaces, night) {
-  const { scene, lots } = district(night, 1536)
+  const { scene, lots, bulletin } = district(night, 1536)
+  bulletin.removeFromParent()
   // Keep each base separate from the static garden. The map's shadow-only
   // blocks must not leave an imprint on the grass after a building recedes.
   for (const lot of Object.values(lots)) {
@@ -76,6 +77,7 @@ export function neighbourhood(surfaces, night) {
     batchGarden(lot)
   }
   batchGarden(scene)
+  scene.add(bulletin)
   scene.background = new T.Color(night ? 0x29374a : 0xafcbb7)
   const buildings = {}
   for (const [name, site] of Object.entries(plan.sites)) {
@@ -118,5 +120,5 @@ export function neighbourhood(surfaces, night) {
     })
     for (const asset of assets) asset.dispose()
   }
-  return { scene, buildings, dispose, night }
+  return { scene, buildings, bulletin, dispose, night }
 }

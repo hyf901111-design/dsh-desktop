@@ -3,6 +3,7 @@ import * as T from 'three'
 import { arrivalTiming, building, plan, project as projectMap } from '../packages/digital-efund/src/community'
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { Tour } from '../packages/digital-efund/src/camera'
+import { boardCamera, boardFlight } from '../packages/digital-efund/src/town-camera'
 import { auditorium, canopyAt, pavilion, centralSeat, landing, levelAt, screen, theaterPlan } from '../packages/digital-efund/src/theater-plan'
 import { speakerEye, speakerLens } from '../packages/digital-efund/src/presenter-view'
 import { libraryPlan } from '../packages/digital-efund/src/library-plan'
@@ -464,6 +465,39 @@ it('keeps the nearby streets registered to the cutaway as the map dissolves, rot
         expect(street.y).toBeCloseTo(local.y, 8)
       }
     }
+  }
+})
+
+it('centres the sign in one reversible shot while descending from a panned or zoomed street', () => {
+  const { x, z, width, height, turn } = plan.bulletin
+  const pin = projectMap(x, z, .19 + height / 2)
+  for (const [w, h, fw, fh, dx, dy, unit] of [
+    [1060, 790, 860, 720, 231, -167, 17], [345, 705, 330, 631, -133, 154, 8],
+  ]) {
+    const view = { w, h, dx, dy, unit }
+    const path = t => boardFlight(t, view, fw, fh)
+    expect(path(0)).toMatchObject({ pitch:plan.pitch, yaw:plan.yaw, street:0, reading:0 })
+    expect(path(0).zoom).toBeCloseTo(1, 9)
+    expect(path(1)).toMatchObject({ pitch:0, yaw:turn, street:1, reading:1 })
+    expect(path(1).left).toBeCloseTo(0, 9)
+    expect(path(1).scaleX).toBeCloseTo(1, 9)
+    expect(path(1).scaleY).toBeCloseTo(1, 9)
+    let previous = path(0)
+    for (let i = 0; i <= 120; i++) {
+      const f = path(i / 120)
+      const cam = boardCamera(f, w, h)
+      const at = new T.Vector3(x, .19 + height / 2, z).project(cam)
+      expect(at.x * w / 2).toBeCloseTo(f.left, 6)
+      expect(-at.y * h / 2).toBeCloseTo(f.top, 6)
+      expect(f.mapX + f.pixels * pin.x).toBeCloseTo(f.left, 7)
+      expect(f.mapY + f.pixels * pin.y).toBeCloseTo(f.top, 7)
+      expect(f.pitch).toBeLessThanOrEqual(previous.pitch)
+      expect(f.pixels).toBeGreaterThanOrEqual(previous.pixels)
+      expect(f.scaleX - previous.scaleX).toBeLessThan(.025)
+      previous = f
+    }
+    expect(path(.001).scaleX - path(0).scaleX).toBeLessThan(.00001)
+    expect(path(1).scaleX - path(.999).scaleX).toBeLessThan(.00001)
   }
 })
 

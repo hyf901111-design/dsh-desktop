@@ -88,7 +88,7 @@ async function start() {
   }
   const renderer = createRenderer(canvas, world.steam, venue === 'mcdonalds', !!world.cinema)
   const park = createParkView(renderer.gl, surfaces)
-  home.attachWalkers(renderer.gl, surfaces)
+  home.attachPark(renderer.gl, surfaces, park.board)
   const display = new T.Group()
   world.north.add(display)
   let frame = 0,
@@ -272,6 +272,7 @@ async function start() {
     bufferHeight = h
     renderer.resize(w, h)
     tour.resize(w, h)
+    home.refreshBoard()
   }
   const resume = () => {
     if (document.hidden) {
