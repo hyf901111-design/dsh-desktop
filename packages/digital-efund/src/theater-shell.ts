@@ -178,8 +178,11 @@ export function envelope(k: Kit, art: TheaterArt, pane: Surface) {
     [glass - .37, -.36], [glass + .13, -.36], [eave - .21, -.125], [eave, -.064],
     [eave, .032], [eave - .08, .058], [glass - .37, .336], [glass - .37, -.36],
   ]
-  const edge = new T.LatheGeometry(lip.map(([r, h]) => new T.Vector2(r, h)), pavilion.panels * 4)
-  roof.shape(edge, new T.Matrix4(), 0x485864, s.metal)
+  // Keep the planar soffit, bevel and top surface from sharing normals.
+  // A blended highlight across the whole reveal makes it look tubular.
+  const edge = new T.LatheGeometry(lip.map(([r, h]) => new T.Vector2(r, h)), pavilion.panels * 4).toNonIndexed()
+  edge.computeVertexNormals()
+  roof.shape(edge, new T.Matrix4(), 0x94a1ad, s.metal)
   band(roof, eave, .055, .016, .065, 0xdce0e2, s.paint)
   band(roof, glass + .084, .33, -.264, .14, 0x30363e, s.metal)
   band(roof, glass + .09, .085, -.354, .047, ivory, s.light, 1.36)
