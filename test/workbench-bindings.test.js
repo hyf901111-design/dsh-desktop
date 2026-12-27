@@ -52,10 +52,11 @@ it('registers the full board schema with the installed tool compiler before a se
   const {source}=params.publicData.properties.requests.items.properties
   expect(new Set(source.enum)).toEqual(supported)
   expect(source.enum).toHaveLength(supported.size)
-  expect(params.variant.enum).toEqual(['metrics','table'])
+  const variants=['metrics','table','candlestick']
+  expect(params.variant.enum).toEqual(variants)
   const offered=bindingPlanningContext({},[tools.get('research_workbench_create')],[])
   expect(offered.tools[0].parameters.properties.panels.items.properties.variant).toBeUndefined()
-  expect(params.variant.enum).toHaveLength(2)
+  expect(params.variant.enum).toEqual(variants)
   const focus=planningBindings('用 GitHub 跟踪 ggml-org/whisper.cpp 和 openai/whisper 的 Forks 除以 Stars。每天更新。')
   const draft=bindingPlanningContext({},[tools.get('research_workbench_create')],focus.views,focus.note)
   const shape=draft.tools[0].parameters.properties.panels.items.properties
@@ -66,7 +67,7 @@ it('registers the full board schema with the installed tool compiler before a se
   expect(draft.system).not.toContain('content:{title,body}')
   for(const key of ['content','view','layout','compose','publicData'])expect(shape[key]).toBeDefined()
   expect(params.binding.enum).toBeUndefined()
-  expect(params.variant.enum).toHaveLength(2)
+  expect(params.variant.enum).toEqual(variants)
   expect(cleanComposition([' '.repeat(98)+'focus'])).toBeUndefined()
  }finally{await release()}
 })
@@ -1192,6 +1193,6 @@ it('only proposes comparisons available for the requested series and period',()=
 it('explains native checks separately from the candle interval',()=>{
   const menu=workbenchBindings('持续看 BTC、SOL 的美元价格和近 7 天走势')
   const {system}=bindingPlanningContext({},[],menu)
-  expect(system).toMatch(/coin-picker.*近 7 天.*按分钟检查/u)
+  expect(system).toMatch(/coin-picker.*近 7 天日K线及成交量.*看板可见时每 1 分钟检查/u)
   expect(system).toContain('不另加来源说明')
 })
