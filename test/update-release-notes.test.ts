@@ -81,3 +81,13 @@ it.each(['zh', 'en'] as const)('ships the current package version in %s About hi
   expect(current?.items.length).toBeGreaterThan(0)
   expect(current?.items.every(item => item.trim())).toBe(true)
 })
+
+it.each(['zh', 'en'] as const)('matches all 2.1.0 %s update items to About and preserves prior releases', async locale => {
+  const published = await readFile(new URL('../docs/releases/sherlock-2.1.0.md', import.meta.url), 'utf8')
+  const notes = published.split('\n## 发布验证\n')[0]!
+  const items = updateReleaseNoteBlocks(notes, locale).flatMap(block => block.kind === 'list' ? block.items : [])
+  const [latest, ...history] = buildSherlockAboutInfo('2.1.0', locale).releaseNotes
+  expect(new Set(items).size).toBe(20)
+  expect(latest).toMatchObject({ version: '2.1.0', date: '2026-12-28', items })
+  expect(history).toEqual(buildSherlockAboutInfo('2.0.6', locale).releaseNotes)
+})
