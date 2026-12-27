@@ -430,9 +430,11 @@ export class CommandController {
         // phrase can also match an ordinary desktop or website command.
         let reviewOnly = false
         const review = preferClient && transcribe ? (words:string) => {
-          reviewOnly = (pageReview(words) || this.admitsUI(words,this.workContext().mode) || clientSpeechAttempt(words) || canPlanClient(words) ||
-            !!this.workspace && (this.admitsWork(words,this.workContext().mode)||
-              this.workContext().mode==='spreadsheet'&&!deniedWork(words)&&reviewSeriesCue(words))) &&
+          const mode=this.workContext().mode
+          const replacement=mode && rejectedSelection(words) && replacementSelection(words)?.page===mode
+          reviewOnly = (replacement || pageReview(words) || this.admitsUI(words,mode) || clientSpeechAttempt(words) || canPlanClient(words) ||
+            !!this.workspace && (this.admitsWork(words,mode)||
+              mode==='spreadsheet'&&!deniedWork(words)&&reviewSeriesCue(words))) &&
             (!clientCommands(words,true,{list:'projects'})||!!guideIntent(words))
           return reviewOnly
         } : undefined

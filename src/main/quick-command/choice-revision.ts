@@ -402,6 +402,19 @@ function sameSelector(field: string, from: string, to: string) {
 const refusal = new RegExp('^(?:我)?不' + selectVerb + noun + tabSuffix +
   '[,，]?(?:我要你|请你?|帮我|给我|替我|请帮我)?(?:立即|马上|立刻|现在|直接|改为)?' +
   selectVerb + noun + '((?:[这那](?:一|个)?)?类|分类|类别|标签页?|选项卡|页签|[这那]一栏)?(?:吧|就好|就行)?$', 'u')
+// An explicit cancellation is a veto on single-name matching, including
+// when the speaker never finishes the replacement. Only a second verb on
+// the same public selector can go through the two-channel review below.
+const cancelLabel = '^(?:请你?|帮我|麻烦你?)?先?取消(?:选择|选中)?' + noun
+// Preserve a request to clear the filter itself.
+const withdrawnChoice = new RegExp(cancelLabel + '(?!的?(?:筛选|过滤)(?:条件)?[!！]?$)','iu')
+export function cancelsChoice(compact:string){
+  return withdrawnChoice.test(compact)
+}
+const reselect = new RegExp(cancelLabel + tabSuffix +
+  '(?:现在|直接|还是|请你?|帮我)?(?:改选|' + selectVerb + ')' + noun +
+  '((?:[这那]个)?(?:分类|类别|标签页?|页签|选项卡))?' + finish + '$','u')
+
 // A bare name may be abandoned before the first selection verb.
 // Require a complete retraction and a directed request for a different
 // visible option. Do not treat a second name alone as consent to switch.
@@ -503,7 +516,7 @@ export function replacementSelection(raw:string){
   if(raw.length>64||/[\r\n?？]/u.test(raw))return
   const text=raw.toLowerCase().replace(/ /gu,'').replace(/[。!！]$/u,'')
   const words=text.replace(/[，,]/gu,'').replace(/说。(?=[错反岔差]了)/u,'说')
-  const parts=refusal.exec(text)??correctedName.exec(words)
+  const parts=refusal.exec(text)??correctedName.exec(words)??reselect.exec(words)
   if(!parts)return
   const [,from,to,role='']=parts
   const chosen=sameSelector(role.includes('类')?'分类':'页签',from!,to!)

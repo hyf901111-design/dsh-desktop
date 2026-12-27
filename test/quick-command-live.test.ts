@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { watchCommandBrake } from '../src/main/quick-command/client-brake'
 import { ClientLive } from '../src/main/quick-command/client-live'
-import { interfacePlan } from '../src/main/quick-command/interface-intent'
+import { interfacePlan, rejectedSelection } from '../src/main/quick-command/interface-intent'
 import { choiceSequence, publicTabPair } from '../src/main/quick-command/choice-sequence'
 import { ClientInterface } from '../src/main/quick-command/client-interface'
 import { CommandController, type CommandView } from '../src/main/quick-command/controller'
@@ -1555,16 +1555,13 @@ it('warms the next tab only after a recent successful spoken turn in the same vi
   } finally {c.dispose()}
 })
 
-it('never applies a rejected selection and requires the whole replacement on the same two visible tabs',async()=>{
+function replacementSession(mode:string){
   const live = new ClientLive()
   live.setActive(true)
-  const binding={mode:'integrations',ownerAccountId:'a',sessionId:'s',generation:'g'}
+  const binding={mode,ownerAccountId:'a',sessionId:'s',generation:'g'}
   const port={current:()=>binding,acquire:vi.fn(),run:vi.fn()}
   const client=new ClientInterface(vi.fn(),vi.fn(),()=>true,undefined,port,live)
   const action=vi.spyOn(client,'run').mockResolvedValue('已切换')
-  const targets=[{name:'category.skills',area:'center'},{name:'category.plugins',area:'center'}] as const
-  const words='我不选技能我要你立刻换到插件这一类'
-  const heard='我不选技能，我要你立刻换到插件这一类。'
   let emit!:(e:object,tx?:CommandTranscriber)=>void
   const desk=vi.fn()
   const controller=new CommandController({
@@ -1574,7 +1571,7 @@ it('never applies a rejected selection and requires the whole replacement on the
     },stop:vi.fn(),cancel:vi.fn(),
   },{run:desk,clientFocused:()=>true,dispose:vi.fn()},vi.fn(),undefined,undefined,undefined,port,client)
   let serial=0
-  const show=(slots:readonly (typeof targets)[number][])=>live.receive({serial:++serial,changed:['controls'],targets:[...slots]})
+  const show=(slots:ClientLive['targets'])=>live.receive({serial:++serial,changed:['controls'],targets:[...slots]})
   const speak=async(local:string,remote:string,change?:()=>void)=>{
     for(let i=0;i<6;i++)emit({type:'level',level:.6})
     emit({type:'partial',text:local})
@@ -1582,8 +1579,63 @@ it('never applies a rejected selection and requires the whole replacement on the
     await (controller as any).recognition?.tail
     await new Promise(resolve=>setTimeout(resolve,5))
   }
+  controller.microphone()
+  return {controller,port,binding,action,show,speak,desk}
+}
+
+it.each([
+  ['scheduled','status.paused','status.completed','取消已暂停直接选已完成','取消，已暂停，直接选已完成。','已完成'],
+  ['integrations','category.plugins','category.skills','取消选中插件改选技能','取消选中插件，改选技能。','技能'],
+  ['knowledge','library.files','library.memory','先取消文件资料这一栏还是选择经验记忆','先取消文件资料这一栏，还是选择经验记忆！','经验记忆'],
+] as const)('confirms both visible choices on %s before replacing a cancelled selection',async(mode,from,to,words,heard,label)=>{
+  const {controller,port,binding,action,show,speak,desk}=replacementSession(mode)
+  const targets=[{name:from,area:'center'},{name:to,area:'center'}] as const
   try{
-    controller.microphone()
+    show(targets)
+    await speak(words,heard)
+    const text='点击'+label+'标签'
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action.mock.calls[0]![0]).toMatchObject({text,local:text,binding})
+    action.mockClear()
+    for(const other of ['',words.slice(0,-label.length),words.replace(label,'应用'),words+'吗',words+'取消',
+      words+'再点插件',words.replace('取消','取消选择'),words+'别改了']){
+      await speak(words,other)
+      if(other)await speak(other,words)
+    }
+    await speak(words,heard,()=>show(targets))
+    show([targets[1]])
+    await speak(words,heard)
+    show([targets[0]])
+    await speak(words,heard)
+    expect(action).not.toHaveBeenCalled()
+    expect(port.run).not.toHaveBeenCalled()
+    expect(desk).not.toHaveBeenCalled()
+  }finally{controller.dispose()}
+})
+
+it('keeps an abandoned label out of single-target matching when no new choice is confirmed',async()=>{
+  for(const reset of ['取消已开启的筛选','取消全部筛选条件','取消筛选','在搜索框里输入取消插件'])
+    expect(rejectedSelection(reset)).toBe(false)
+  const {controller,port,action,show,speak,desk}=replacementSession('scheduled')
+  try{
+    show([{name:'status.paused',area:'center'},{name:'status.completed',area:'center'},{name:'status.all',area:'center'}])
+    for(const words of ['取消已暂停','取消已暂停已完成','取消已暂停直接选已暂停','取消已暂停换到技能',
+      '取消已暂停直接选全部','取消已暂停直接选已完成分类','取消已暂停直接选已完成吗','取消已暂停直接选已完成再选全部',
+      '取消已暂停这项任务直接选已完成','取消已暂停直接选已完成取消']){
+      await speak(words,words)
+      expect(action,words).not.toHaveBeenCalled()
+    }
+    expect(port.run).not.toHaveBeenCalled()
+    expect(desk).not.toHaveBeenCalled()
+  }finally{controller.dispose()}
+})
+
+it('never applies a rejected selection and requires the whole replacement on the same two visible tabs',async()=>{
+  const {controller,port,binding,action,show,speak,desk}=replacementSession('integrations')
+  const targets=[{name:'category.skills',area:'center'},{name:'category.plugins',area:'center'}] as const
+  const words='我不选技能我要你立刻换到插件这一类'
+  const heard='我不选技能，我要你立刻换到插件这一类。'
+  try{
     show(targets)
     await speak(words,heard)
     expect(action).toHaveBeenCalledTimes(1)
