@@ -156,7 +156,12 @@ export function groupUndo(raw: string) {
 // pause after 改改. Preserve the whole field, title and any veto.
 export function cornerTitlePhrase(raw:string) {
   if(raw.length>136||/[\r\n?？]/u.test(raw))return
-  return /^((?:[嗯诶哎嘿哦啊喂欸](?:对[了啦]?)?[，,。]?)?(?:赶紧|马上|快点?|赶快|直接)?(?:请你?|麻烦你?|帮我|替我|给我)?[把将])(([左右][上下](?:角|方|边)?)的?[这那]?(?:[一1]?[张个块])?(?:卡片|组件|卡块))(改改|改一改|改一下|改下)[，,]?((?:主?标题|名称|名字)[，,]?(?:改成|改为|换成|设为).+)$/u.exec(raw)
+  const phrase=/^((?:[嗯诶哎嘿哦啊喂欸](?:对[了啦]?)?[，,。]?)?(?:赶紧|马上|快点?|赶快|直接)?(?:请你?|麻烦你?|帮我|替我|给我)?[把将])(([左右][上下](?:角|方|边)?)的?[这那]?(?:[一1]?[张个块])?(?:卡片|组件|卡块))(?:(改改|改一改|改一下|改下)[，,]?((?:主?标题|名称|名字)[，,]?(?:改成|改为|换成|设为).+)|(改一?个名字?)[，,]?叫(?:做|作)?(.+))$/u.exec(raw)
+  if(!phrase||phrase[4])return phrase
+  // In a spoken 改个名叫… the naming verb implies 标题. Keep the
+  // full address and the verb for live-title collision checks, and
+  // leave the literal value to the ordinary two-reading validator.
+  return [...phrase.slice(0,4),phrase[6],'标题改为'+phrase[7]]
 }
 export function boardRename(raw:string) {
   if(raw.length>116||/[?？吗呢]/u.test(raw))return

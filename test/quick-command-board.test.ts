@@ -2531,3 +2531,50 @@ it('inspects only the chosen body, checks the live revision and never executes c
   await expect(run(text)).rejects.toThrow(/变化/)
   expect(board.calls.every((c) => c.method === 'inspect')).toBe(true)
 })
+
+it('requires two matching corner addresses and the full spoken name verb before replacing a title',async()=>{
+  const title='配送进度'+randomInt(10,99)
+  for(const [id,phrase] of [
+    ['a','啊，快把左上那个卡片改个名叫'+title+'呗！'],
+    ['b','把右上角那张卡片改一个名字叫'+title+'。'],
+    ['c','嗯，赶紧把左下这个组件改个名字叫'+title+'就行。'],
+    ['a','哎，快把左上那个卡片的名字改成'+title+'呗。'],
+  ] as const){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    await run(phrase,phrase.replace(/[，。！]/gu,''))
+    expect(board.state.artifacts,phrase).toEqual(before.map(n=>n.id===id?{...n,title}:n))
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+it('does not treat a review, a second target or a literal name as a spoken name verb',async()=>{
+  const title='归档记录'+randomInt(10,99)
+  const text='啊快把左上那个卡片改个名叫'+title+'呗'
+  const rejected=[
+    '别'+text,text+'吗',text+'？',text+'然后改宽度',text.replace('左上','右下'),
+    text.replace(title,'订单分布'),text.replace('快把','看看'),text.replace('改个名叫','改个'),
+  ]
+  for(const other of rejected){
+    const {board,run}=setup()
+    const before=structuredClone(board.state.artifacts)
+    await run(text,other).catch(()=>{})
+    expect(board.state.artifacts,other).toEqual(before)
+    expect(board.calls.some(x=>x.method==='apply')).toBe(false)
+  }
+  for(const both of [text+'怎么做',text+'还是算了',text+'然后改宽度',text+'先别执行','能不能教我'+text,'我在考虑'+text]){
+    const {board,run}=setup()
+    const before=structuredClone(board.state.artifacts)
+    await run(both).catch(()=>{})
+    expect(board.state.artifacts,both).toEqual(before)
+    expect(board.calls.some(x=>x.method==='apply')).toBe(false)
+  }
+  for(const label of ['左上那个卡片','快把左上那个卡片','左上那个卡片改个名','左上']){
+    const {board,run}=setup()
+    board.state.artifacts[0]!.title=label
+    const before=structuredClone(board.state.artifacts)
+    await run(text).catch(()=>{})
+    expect(board.state.artifacts,label).toEqual(before)
+    expect(board.calls.some(x=>x.method==='apply')).toBe(false)
+  }
+})
