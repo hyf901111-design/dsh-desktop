@@ -1169,6 +1169,36 @@ describe('Siren choice corroboration', () => {
   })
 
   it.each([
+    ['integrations','给我选一下MCP分类再把搜索框里的字删掉','给我选一下 MCP 分类，再把搜索框里的字删掉。'],
+    ['scheduled','把类型改成全局任务再把搜索框里的内容删除','把类型改成全局任务，再把搜索框里的内容删除。'],
+  ])('keeps a named filter and its search input together through the partial erase verb on %s',async(mode,local,hosted)=>{
+    for(const stop of [false,true]){
+      const {f,run,binding,editor,control}=pairedCapture(async()=>undefined)
+      try{
+        binding.mode=mode
+        startPhrase(f, local.slice(0,2))
+        const first=f.turns[0]!
+        for(const text of [local.slice(0,5),local.slice(0,-1),local])f.emit({type:'partial',text})
+        if(stop)f.emit({type:'partial',text:local+'，算了'})
+        f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
+        f.emit({type:'state',state:'transcribing'})
+        f.emit({type:'utterance',text:local})
+        if(!stop)await vi.waitFor(()=>expect(first.finished).toBe(true))
+        expect(run).not.toHaveBeenCalled()
+        first.receive({type:'final',text:hosted})
+        if(stop){
+          await new Promise(r=>setTimeout(r,65))
+          expect(run).not.toHaveBeenCalled()
+        }else{
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+          expect(run.mock.lastCall?.[0]).toMatchObject({local,binding,readOnly:false})
+        }
+        for(const action of [editor,control,f.run])expect(action).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+
+  it.each([
     ['请查一下今日简报','请查一下今日简报。'],
     ['在当前列表里收周报','在当前列表里搜周报。'],
     ['删掉搜索内容','删掉搜索内容。'],

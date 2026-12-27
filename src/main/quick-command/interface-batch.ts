@@ -1171,6 +1171,20 @@ function spokenListObject(raw:string) {
   return {cells,exact:verb?.[1]!=='收',words:text.replace(/[，,。]/gu,'').replace(/(列表(?:里(?:面)?|中|内))收/u,'$1搜')}
 }
 
+// Only a named filter followed by the contents of a search input is
+// reversible here. A result, record, task, file or control is never a
+// valid object of this erase. Preserve both slots for paired validation.
+export function clearFilteredInput(raw:string) {
+  if (raw.length>85 || !/[删抹清]/u.test(raw) || !/搜索|检索/u.test(raw) || /[\r\n]/u.test(raw)) return
+  const text=raw.normalize('NFKC').replace(/ /gu,'').replace(/[。!]$/u,'')
+  const match=/^([^,。]{3,32})[,。]?(?:然后再?|接着再?|顺便|再|并且)[,。]?(?:请你?|帮我|给我|替我)?[把将]((?:搜索|检索)[框栏])(?:里面?|中|内)(?:剩下?|输入|填入)?的(字儿?|文字|内容|关键[字词])(?:全都|都|全部)?(?:给我)?(删掉|删除|清空|清掉|抹掉|清除)[吧啊呀呗]?$/u.exec(text)
+  if (!match) return
+  const lead=match[1]!.replace(/^(?:先|请你?|帮我|给我|替我|麻烦你?){0,3}(?:选(?:择|中|一下)?|切换?到|点开)(MCP|插件|技能|应用)(?:分类|类别)$/iu,'分类选$1')
+  const field=literalFilter(lead)
+  if (!field || !['category','type','status'].includes(field.field)) return
+  return {field,id:'',key:match[2]+match[3]!.replace(/儿$/u,'')+match[4],literal:true}
+}
+
 // Keep a named selector and the following edit to its search box together.
 // A tab switch resets its search, so the box belongs to the new tab. Parse
 // each hearing in full before allowing either change. Only closed control
@@ -1178,6 +1192,8 @@ function spokenListObject(raw:string) {
 function selectorAndBox(raw:string,surface:string) {
   if(raw.length>110||!/(?:状态|类型|分类|类别)/u.test(raw)||/[\r\n?？]/u.test(raw)||
      !['integrations','scheduled'].includes(surface))return
+  const clearInput=clearFilteredInput(raw)
+  if (clearInput) return (surface==='integrations')===(clearInput.field.field==='category') ? clearInput : undefined
   const words=raw.normalize('NFKC').trim().replace(/[。!]$/u,'')
     .replace(/^(?:嘿|嗨|喂)?,?(?:助手|搭档|搭子),?/u,'')
     .replace(/^帮我看一?下[,。]?(?=[把将])/u,'')
@@ -1210,6 +1226,8 @@ function pairedSelectorAndBox(raw:string,peer:string,surface:string){
 
 export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
+  const clearing=clearFilteredInput(raw) || (local && clearFilteredInput(local))
+  if (clearing && (!local || (view.surface==='integrations')!==(clearing.field.field==='category'))) throw Error(noScope)
   const both=local&&pairedSelectorAndBox(raw,local,view.surface)
   if(both)return batchPlan(both,view)
   const point=spokenListObject(raw),witness=local?spokenListObject(local):undefined

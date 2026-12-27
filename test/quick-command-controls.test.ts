@@ -727,6 +727,27 @@ it('repairs a disputed greeting only at the start of an otherwise confirmed sele
   expect(()=>listBatch(literal,'黑搭档'+search.replace('黑搭档','嘿搭档'),view)).toThrow()
 })
 
+it('checks the visible selector and the complete search box before clearing its text',()=>{
+  const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
+  for(const [view,a,b,field,id] of [
+    [apps,'给我选一下MCP分类再把搜索框里的字删掉','给我选一下 M C P 分类，再把搜索框里的字删掉。','category','mcp'],
+    [apps,'先选应用分类，然后把检索栏里剩下的文字抹掉','先选应用分类然后把检索栏里剩下的文字抹掉','category','apps'],
+    [apps,'分类换成技能，顺便把搜索框里的字儿清空','分类换成技能顺便把搜索框里的字儿清空','category','skills'],
+    [tasks,'把任务状态改成已完成，再把搜索框里剩的字删掉','把任务状态改成已完成再把搜索框里剩的字删掉。','status','completed'],
+    [tasks,'把类型改成全局任务，再把搜索框里的内容删除','把类型改成全局任务再把搜索框里的内容删除','type','global'],
+  ] as const){
+    const live={...view,facts:{search:'已输入搜索词'}}
+    expect(listBatch(a,b,live)?.steps,a).toEqual([{field,value:id},{field:'search',value:''}])
+    expect(()=>listBatch(a,undefined,live)).toThrow()
+    expect(()=>listBatch(a,b,{...live,fields:{...live.fields,search:undefined}})).toThrow()
+    expect(()=>listBatch(a,b,{...live,surface:field==='category'?'scheduled':'integrations'})).toThrow()
+    for(const peer of [b+'算了',b+'再删一项','别'+b,'如果'+b,b+'吗',b.replace(/(?:搜索|检索)[框栏]/u,'任务列表'),
+      b.replace(/(?:搜索|检索)[框栏]/u,'搜索结果'),b.replace(/(?:字儿?|内容|文字)/u,'文件'),b.replace(/M C P|应用|技能|已完成|全局任务/u,'其他')])
+      expect(()=>listBatch(a,peer,live),peer).toThrow()
+    expect(()=>listBatch(a,b,{...live,busy:true})).toThrow()
+  }
+})
+
 it('binds clearing the words in the search box as a separate step after a filter',()=>{
   const view={...tasks,facts:{search:'已输入搜索词'}}
   for(const [first,peer] of [

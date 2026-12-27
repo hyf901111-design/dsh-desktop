@@ -2,7 +2,7 @@ import { LiteralQuestion } from './literal-question'
 import { interfaceFields, type InterfaceChange } from '../../shared/command-interface'
 import { fixedNavigationPhrase } from '../../shared/spoken-navigation'
 import { controlIntent, pairedControl, routedChoice } from './interface-activation'
-import { categoryKeyword, categoryObjectQuery, plainListTerm, replacementTerm, taskLookup } from './interface-batch'
+import { categoryKeyword, categoryObjectQuery, clearFilteredInput, plainListTerm, replacementTerm, taskLookup } from './interface-batch'
 import { literalFilter } from './interface-form'
 import { sameLabel } from './interface-sounds'
 import { disputedListSearch, listLookup, listInquiry as inquiry, clearPoliteQuery } from './interface-search'
@@ -703,6 +703,9 @@ function sameLookupVerb(heard: string, other: string, query?: string) {
 // Undefined means the ordinary planner owns this phrase. Once either
 // transcript describes a sequence, never drop back to a partial plan.
 export function choiceSequence(text: string, local?: string): Sequence | undefined {
+  // A named input reset belongs to the current list. Never take its
+  // object as a page destination or a new search literal.
+  if (clearFilteredInput(text) || local && clearFilteredInput(local)) return
   const route=destinationQuery(text), secondRoute=local ? destinationQuery(local) : undefined
   // Only one recognizer can substitute 再 for 在 at the start of a named
   // location. Require a complete, independently valid 在 reading and

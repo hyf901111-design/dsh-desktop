@@ -910,6 +910,33 @@ it('changes a category and finds the requested literal together or leaves both u
     expect(await state()).toMatchObject({violations:[],hovered:true,focus:'draft'})
   }finally{await page.close()}
 })
+it('only erases a selector search input after hearing both the selector and the object',async()=>{
+  const {page,run,state,get,navigate}=await fixture('plugin')
+  try{
+    await run('切换到技能列表，搜索中英翻译')
+    const before=await get({})
+    const target='给我选一下 MCP 分类，再把搜索框里的字删掉。'
+    const local='给我选一下MCP分类再把搜索框里的字删掉'
+    for(const other of [local.replace('MCP','应用'),local.split('再')[0]!,local+'还有搜索记录',
+      local.replace('搜索框','结果列表'),local.replace('字','任务'),local+'，不，别清空']){
+      await expect(run(target,other)).rejects.toThrow()
+      expect((await get({})).facts).toEqual(before.facts)
+    }
+    for(const invalid of ['如果'+local,'同事说'+local,local+'吗',local+'，等会儿',
+      local.replace('搜索框','搜索结果'),local.replace('字','文件和任务'),local+'再删除任务']){
+      await run(invalid,invalid).catch(()=>{})
+      const current=await get({})
+      expect(current.facts,invalid).toEqual(before.facts)
+      expect(current.selected,invalid).toEqual(before.selected)
+    }
+    await run(target,local)
+    expect((await get({})).selected.category).toBe('mcp')
+    expect((await get({})).facts.search).toBe('搜索框为空')
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({violations:[],focus:'draft'})
+  }finally{await page.close()}
+})
+
 it('normalizes spacing on a spoken integration tab without rewriting a search value',async()=>{
   const {page,run,state,get,navigate}=await fixture('plugin')
   try{
