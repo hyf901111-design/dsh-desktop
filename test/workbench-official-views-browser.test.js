@@ -1738,6 +1738,71 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_ANNUAL_COVERAGE)('uses one observed range for all annual rank rows and keeps missing dates selectable',async()=>{
+    const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_COVERAGE,'utf8'))
+    const {panel,raw}=saved
+    expect(saved.fixedHistory).toBe(true)
+    expect(panel.publicData.profile).toBe('world-bank-trend')
+    const artifact=saved.cards[0].output
+    const {data}=readTemplateModel(artifact)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(JSON.stringify(artifact),panelComposition(panel,raw))
+    const {series,labels}=data
+    const count=labels.map((_,j)=>series.filter(r=>Number.isFinite(r.values[j])).length)
+    const first=count.findIndex(n=>n>0),last=count.findLastIndex(n=>n>0)
+    const gap=first>0?first-1:last+1
+    const comparable=count.map((n,j)=>n>=2?j:-1).filter(j=>j>=0)
+    const nearest=comparable.slice().sort((a,b)=>Math.abs(a-gap)-Math.abs(b-gap))[0]
+    expect(first).toBeGreaterThanOrEqual(0)
+    expect(last).toBeGreaterThan(first)
+    expect(count[gap]).toBe(0)
+    expect(comparable.length).toBeGreaterThan(1)
+    await verify({data,output},async(f,_data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=k=>host.locator('[data-key="'+k+'"]')
+      const date=key('date'),heading=host.locator('.trend-rows .labels .spark span')
+      const chart=key('row-rank-0').locator('svg.mini')
+      expect(await date.locator('option').count()).toBe(labels.length)
+      expect(await heading.allTextContents()).toEqual([labels[first],labels[last]])
+      expect(await date.inputValue()).toBe(String(comparable.at(-1)))
+      expect(await host.locator('.rank-coverage').textContent()).toContain(labels[gap])
+      if(data.unit==='%'&&series.every(r=>Number.isFinite(r.values[comparable.at(-1)]))){
+        const j=comparable.at(-1)
+        for(const [i,r] of series.entries()){
+          const cell=key('row-rank-'+i).locator('.value b')
+          expect(await cell.textContent()).toBe(r.values[j].toFixed(2))
+          expect(await cell.getAttribute('title')).toContain(String(r.values[j])+'%')
+        }
+      }
+      for(const size of [222,width,790]){
+        await page.setViewportSize({width:size,height:636})
+        await date.selectOption(String(gap))
+        expect(await date.inputValue()).toBe(String(gap))
+        expect(await host.locator('.summary').count()).toBe(0)
+        expect(await host.locator('.ordinal').count()).toBe(0)
+        expect(await host.locator('.rank-coverage').textContent()).toContain(labels[gap])
+        expect(await chart.locator('line[stroke-dasharray]').count()).toBe(0)
+        expect(await key('rank-nearest').textContent()).toContain(labels[nearest])
+        await key('rank-nearest').press('Enter')
+        expect(await date.inputValue()).toBe(String(nearest))
+        expect(await date.evaluate(e=>e.matches(':focus'))).toBe(true)
+        expect(await host.locator('.rank-totals .answer').count()).toBe(3)
+        for(const k of [last,first,Math.round((first+last)/2)]){
+          const box=await chart.boundingBox()
+          const x=k===first?1:k===last?box.width-1:box.width*(k-first)/(last-first)
+          await chart.hover({position:{x,y:box.height/2}})
+          expect(await key('row-rank-0').locator('.spark').getAttribute('title')).toContain(labels[k])
+          if(data.unit==='%'&&Number.isFinite(series[0].values[k]))
+            expect(await key('row-rank-0').locator('.spark').getAttribute('title')).toContain(String(series[0].values[k])+'%')
+          await chart.click({position:{x,y:box.height/2}})
+          expect(await date.inputValue()).toBe(String(k))
+        }
+        expect(await f.locator('body').evaluate(b=>b.scrollWidth<=innerWidth+1)).toBe(true)
+        expect(await host.locator('.rank-coverage').evaluate(b=>b.scrollWidth<=b.clientWidth+1)).toBe(true)
+      }
+    })
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_ANNUAL_COMPARISON)('ties annual sparklines, dates and ranked extremes to the same observed rows',async()=>{
     const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_COMPARISON,'utf8'))
     const {panels}=saved.plan

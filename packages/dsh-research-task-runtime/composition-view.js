@@ -295,6 +295,8 @@ ${editorStyle}
 :host-context([data-workbench-style="dark"]) .trend-rows .spark .mini,
 :host-context([data-workbench-style="openterminal"]) .trend-rows .spark .mini,
 :host-context([data-sherlock-theme="dark"]:not([data-workbench-style])) .trend-rows .spark .mini{--line:var(--ink)}
+.rank-coverage{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 6px;margin-bottom:4px;padding:3px 4px 5px;border-bottom:1px solid var(--rule);color:var(--muted);font-size:12px;line-height:1.5}
+.rank-coverage .link{flex:none;margin-inline-start:auto;padding-inline:0}
 .trend-rows .mini-guide{visibility:hidden;pointer-events:none}
 .trend-rows .mini:hover .mini-guide{visibility:visible}
 .trend-rows .labels .spark small{font:inherit;text-align:center}
@@ -839,6 +841,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   })
  }
  const withUnit=(n,unit,signed=false,rate=false)=>finite(n)?fmt(n,signed,rate)+(unit==='%'?unit:unit?' '+unit:''):'缺测'
+ // Keep the reported rate available when the compact table aligns
+ // percentages to a common precision. Do not apply this to differences.
+ const reported=(n,unit)=>unit==='%'&&finite(n)?String(n)+'%':withUnit(n,unit)
  const pigment=i=>'var(--sherlock-chart-'+(i%5+1)+',var(--sherlock-control-primary))'
  // The lighter categorical swatches (notably yellow) disappear on
  // white or tinted rows. Preserve their hues and the dark palette.
@@ -980,6 +985,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  let restoredView
  const choices=()=>layout===defaults?plan:perspectives(layout,available,initial,true)
  let rows=defaults,active=firstMetric,current=clock?0:initial.ticks.length-1,person=0,peer=1,axis=active?0:1
+ const annualRanking=lines=>temporal&&model.reading.together!==true&&lines.length===3&&
+  lines[0]==='lead | low'&&lines[1]==='gap'&&lines[2]==='rank: name spark value'
+ // The latest requested year can be entirely unreported. Only move
+ // the initial ranking. An explicit year or restored date always wins.
+ if(annualRanking(defaults)&&model.reading.first!=='original')
+  current=annualRankSpan(initial)?.nearest??current
  if(angle==='angle-spread'&&model.reading.first!=='original'){
   const aim=/差(?:值|距|异).{0,4}最[小窄]|最[小窄].{0,3}差(?:值|距|异)/u.test(data.title)?'low':
     /差(?:值|距|异).{0,4}最[大宽]|最[大宽].{0,3}差(?:值|距|异)/u.test(data.title)||proposed[0]==='gap'?'high':null
@@ -1321,10 +1332,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   select.addEventListener('change',()=>{if(select.selectedIndex>=0)fn(select.selectedIndex)})
   return select
  }
- function mini(parent,r,d,large=false,start=0,comparison){
+ function mini(parent,r,d,large=false,comparison,span){
+  const {start=0,end=r.values.length-1}=span??{}
   const domain=comparison??r
   const n=r.values.length,w=large?500:118,h=large?118:31,pad=large?7:3
-  const x=j=>pad+(w-2*pad)*(j-start)/Math.max(n-1-start,1)
+  const x=j=>pad+(w-2*pad)*(j-start)/Math.max(end-start,1)
   const y=v=>h-pad-(h-2*pad)*scale(v,domain.low,domain.high)
   const graph=vec(parent,'svg',{viewBox:'0 0 '+w+' '+h,preserveAspectRatio:'none','aria-hidden':'true',class:large?'trace':'mini'})
   const ink='var(--line,var(--ink))'
@@ -1348,14 +1360,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }))
   // Mark sparse annual observations, keeping the active date distinct
   // and leaving gaps where a source has no reading.
-  if((large&&n<=18||comparison&&n<=12)&&d.ticks.every(t=>/^\d{4}$/u.test(t))){
+  if((large&&n<=18||comparison&&end-start<12)&&d.ticks.every(t=>/^\d{4}$/u.test(t))){
    r.values.forEach((v,j)=>{
     if(j!==current&&finite(v)&&!singles.includes(j))
      dot(j,v,3.5,ink).classList.add('mini-point')
    })
   }
   for(const j of singles)dot(j,r.values[j],4,ink)
-  vec(graph,'line',stroke({x1:x(current),x2:x(current),y1:0,y2:h,'stroke-width':1,stroke:'var(--muted)','stroke-dasharray':'3 3'}))
+  if(current>=start&&current<=end)vec(graph,'line',stroke({x1:x(current),x2:x(current),y1:0,y2:h,'stroke-width':1,stroke:'var(--muted)','stroke-dasharray':'3 3'}))
   if(finite(r.level)){
    dot(current,r.level,large?10:7,'var(--paper)')
    dot(current,r.level,large?7:5,ink)
@@ -1363,7 +1375,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const locate=e=>{
    const box=graph.getBoundingClientRect()
    if(box.width<=0)return
-   return start+Math.round(scale((e.clientX-box.left)*w/box.width,pad,w-pad)*(n-1-start))
+   return start+Math.round(scale((e.clientX-box.left)*w/box.width,pad,w-pad)*(end-start))
   }
   if(comparison&&n>1){
    const guide=vec(graph,'line',stroke({y1:0,y2:h,'stroke-width':1,class:'mini-guide'}))
@@ -1374,7 +1386,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     last=j
     guide.setAttribute('x1',x(j))
     guide.setAttribute('x2',x(j))
-    parent.title=d.ticks[j]+' · '+r.name+' '+withUnit(r.values[j],d.unit)
+    parent.title=d.ticks[j]+' · '+r.name+' '+(span?reported(r.values[j],d.unit):withUnit(r.values[j],d.unit))
    })
    graph.addEventListener('click',e=>{
     const j=locate(e)
@@ -1453,17 +1465,46 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   return label
  }
  const rankedRows=s=>[...s.ranked,...s.people.filter(r=>!finite(r.level))]
- function rowList(p,recipe,s){
+ // Narrow the shared time axis only where every annual series is
+ // missing. Keep the original indices for year controls and hit tests.
+ function annualRankSpan(d){
+  if(!d.ticks.every((t,i)=>/^\d{4}$/u.test(t)&&(!i||+t===+d.ticks[i-1]+1)))return
+  const counts=d.ticks.map((_,j)=>d.series.reduce((n,r)=>n+Number(finite(r.values[j])),0))
+  const start=counts.findIndex(n=>n>0),end=counts.findLastIndex(n=>n>0)
+  const gaps=[]
+  if(start>=0){
+   const span=(a,b)=>a===b?d.ticks[a]:d.ticks[a]+'–'+d.ticks[b]
+   if(start>0)gaps.push(span(0,start-1))
+   if(end+1<counts.length)gaps.push(span(end+1,counts.length-1))
+  }
+  const insufficient=counts[current]<2
+  const message=counts[current]===1?d.ticks[current]+' 年仅 1 项有值':
+    !counts[current]&&current>=start&&current<=end?d.ticks[current]+' 年全部缺测':
+    start<0?'所选区间全部缺测':gaps.length?gaps.join('、')+' 年无数据':''
+  let nearest
+  if(insufficient)counts.forEach((n,j)=>{
+   if(n>=2&&(nearest===undefined||Math.abs(j-current)<Math.abs(nearest-current)))nearest=j
+  })
+  return {start:end>start?start:0,end:end>start?end:counts.length-1,insufficient,nearest,message}
+ }
+ function rowList(p,recipe,s,span){
   const d=selected()
   const [key,content]=recipe.split(': ')
   const requested=content.split(' '),showContext=requested.includes('context')&&d.record
   const fields=requested.filter(x=>x!=='context')
+  if(span?.message){
+   const note=el(p,'div','rank-coverage')
+   el(note,'span','',span.message)
+   if(span.nearest!==undefined){
+    btn(note,'link','查看 '+d.ticks[span.nearest]+' 年',()=>choose(person,span.nearest),'rank-nearest')
+   }
+  }
   const group=el(p,'div','record-list')
   if(!showContext&&fields.length===3&&['name','bar','value'].every(f=>fields.includes(f)))group.classList.add('row-list-bars')
   const projects=recipe===repoRank
   const order=key==='rank'?rankedRows(s):s.people
   const cols={name:'minmax(60px,1.35fr)',value:'minmax(54px,auto)',change:'minmax(60px,auto)',bar:'minmax(58px,1.9fr)',spark:'minmax(68px,2fr)',span:'minmax(62px,1.6fr)'}
-  const caption={name:key==='rank'?'排名':'对象',value:s.unit||'数值',change:'较期初'+(s.differenceUnit?' · '+s.differenceUnit:''),bar:'数值比较',spark:'区间走势',span:'区间位置'}
+  const caption={name:key==='rank'&&!span?.insufficient?'排名':'对象',value:s.unit||'数值',change:'较期初'+(s.differenceUnit?' · '+s.differenceUnit:''),bar:'数值比较',spark:'区间走势',span:'区间位置'}
   // Compare actual levels on one vertical scale when that still
   // leaves each varying series at least a quarter of the plot height.
   // Name the scale explicitly when magnitudes require local ranges.
@@ -1511,16 +1552,16 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   for(const f of fields){
    if(f!=='spark'||!trends){el(labels,'span',f,caption[f]);continue}
    const cell=el(labels,'span',f)
-   el(cell,'span','',d.ticks[0])
+   el(cell,'span','',d.ticks[span?.start??0])
    el(cell,'small','',caption[f])
-   el(cell,'span','',d.ticks.at(-1))
+   el(cell,'span','',d.ticks[span?.end??d.ticks.length-1])
   }
   for(const r of order){
    const hit=btn(group,'row','',()=>choose(r.i,current),'row-'+key+'-'+r.i)
    hit.style.setProperty('--ink',group.classList.contains('row-list-bars')?plotTone(r.i):pigment(r.i))
    hit.setAttribute('aria-pressed',String(person===r.i))
    if(temporal)hit.addEventListener('keydown',e=>navigate(e,r.i))
-   const rank=key==='rank'&&finite(r.level)?1+s.ranked.findIndex(a=>a.level===r.level):null
+   const rank=key==='rank'&&!span?.insufficient&&finite(r.level)?1+s.ranked.findIndex(a=>a.level===r.level):null
    named(hit,[rank&&'第'+rank+'名',r.name,valueLabel(s,r.level),temporal&&'较期初 '+withUnit(r.change,s.differenceUnit,true),
     temporal&&'区间最低 '+withUnit(r.low,s.unit),temporal&&'最高 '+withUnit(r.high,s.unit)].filter(Boolean).join('，'))
    for(const f of fields){
@@ -1531,9 +1572,11 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else el(cell,'span','',r.name)
     }else if(f==='value'||f==='change'){
      if(f==='change')el(cell,'small','narrow','较期初 ')
-     el(cell,'b','',f==='value'?valueText(s,r.level):fmt(r.change,true))
-     el(cell,'small','narrow',f==='value'?s.unit:s.differenceUnit)
-    }else if(f==='spark')mini(cell,r,d,false,0,shared?s:r)
+     const amount=el(cell,'b','',f==='value'?valueText(s,r.level):fmt(r.change,true))
+     if(span&&s.unit==='%'&&f==='value'&&finite(r.level))
+      amount.title=d.ticks[current]+' · '+r.name+' '+reported(r.level,s.unit)
+     if(!span||finite(r.level))el(cell,'small','narrow',f==='value'?s.unit:s.differenceUnit)
+    }else if(f==='spark')mini(cell,r,d,false,shared?s:r,span)
     else if(finite(r.level)){
      const track=el(cell,'i','track')
      if(f==='bar'){
@@ -2963,9 +3006,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    // can share a row. Do not restructure the reader's custom layout.
    // Keep three independently editable readings in the saved layout.
    // A default annual ranking can line them up above the same cursor.
-   const extremes=temporal&&!editing&&layout===defaults&&model.reading.together!==true&&
-    visible.length===3&&visible[0]==='lead | low'&&visible[1]==='gap'&&
-    visible[2]==='rank: name spark value'&&s.ranked.length>=2
+   const annualRank=!editing&&layout===defaults&&annualRanking(visible)
+   const span=annualRank?annualRankSpan(d):undefined
+   const extremes=annualRank&&s.ranked.length>=2
+   if(span?.insufficient)visible=[visible[2]]
    if(extremes){
     visible=['lead | low | gap',visible[2]]
     body.classList.add('rank-extremes')
@@ -2986,6 +3030,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     if(levels.length&&levels.every(v=>Number(v.toFixed(4))===v)){
      const digits=levels.reduce((n,v)=>Math.max(n,String(v).split('.')[1]?.length??0),s.unit==='%'?0:2)
      s.formatValue=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:digits,maximumFractionDigits:4}).format
+    }else if(span&&s.unit==='%'){
+     const rate=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})
+     s.formatValue=n=>n&&Math.abs(n)<.1?fmt(n):rate.format(n)
     }
    }
    for(const line of visible){
@@ -3001,7 +3048,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        paint()
        record()
       })
-      else if(part==='series'||part==='rank')rowList(slot,recipe,s)
+      else if(part==='series'||part==='rank')rowList(slot,recipe,s,span)
      else if(part==='matrix'){
       const inspect=kinds.includes('inspect')
       const select=i=>{
@@ -3152,7 +3199,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    // measured. A keyboard step must return to its visible control now.
    if(next?.hidden&&next.classList.contains('point-label'))layouts.get(next.closest('.field'))?.()
    if(next)next.focus({preventScroll:true})
-   else if(['prev','next','latest'].includes(key)&&controls.querySelector('.dates select'))controls.querySelector('.dates select').focus({preventScroll:true})
+   else if(['prev','next','latest','rank-nearest'].includes(key)&&controls.querySelector('.dates select'))controls.querySelector('.dates select').focus({preventScroll:true})
    else (editing?toggles.lastElementChild:original?toggles.querySelector('[aria-pressed=true]'):controls.querySelector('select')||toggles.firstElementChild)?.focus({preventScroll:true})
    root.querySelectorAll(scrollers).forEach((el,i)=>{
     if(oldScroll[i]){el.scrollLeft=oldScroll[i][0];el.scrollTop=oldScroll[i][1]}
