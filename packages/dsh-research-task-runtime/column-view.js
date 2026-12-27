@@ -176,6 +176,16 @@ export const columnStyle=`
 .column-view.session-prices .column-scroll:not(:has(.field-row:nth-of-type(4))){max-height:none}
 .column-view.session-prices .field-object>.hint{display:block;margin-inline-start:13px;font-size:11px;font-weight:450;line-height:1.45}
 .column-view.session-prices .field-value b{font-variant-numeric:tabular-nums}
+.column-view.session-prices[data-layout=aligned] .field-row .field-object{padding-block:3px;line-height:1.35}
+.column-view.session-prices[data-layout=aligned] .field-object>.hint{line-height:1.25}
+.column-view.session-prices[data-inline] .field-object>.hint{display:inline;margin-inline-start:6px;white-space:nowrap}
+.column-view.session-prices[data-inline] .field-row .field-object{white-space:nowrap;align-self:start;padding-top:5px}
+.session-prices .column-notes{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px}
+.session-prices .column-guide{order:-1}
+.quote-pages:not([hidden]){display:flex;align-items:center;gap:5px;margin-inline-start:auto;font-size:12px;color:var(--muted)}
+.quote-pages button{padding:2px 4px;min-width:22px;min-height:23px;font-size:14px;line-height:1}
+.quote-pages button[aria-disabled=true]{opacity:.5;cursor:default}
+.quote-window{white-space:nowrap;font-variant-numeric:tabular-nums}
 .column-view.session-prices[data-layout]{
  --price-grid:minmax(var(--name-width),1.25fr) repeat(var(--count),minmax(0,1fr));
  .field-head,.field-row{display:grid;grid-template-columns:var(--price-grid);align-items:stretch;gap:0;padding:0}
@@ -458,17 +468,64 @@ export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,ch
    })
   }
  }
+ const clarify=project&&shown.some(({m})=>m.name==='开放项（含 PR）')
+ const notes=clarify||session?el(group,'div','column-notes'):group
  if(session){
+  // A scrollbar can be invisible on macOS. Show the records in view,
+  // without changing the selected quote or opening its source fields.
+  const items=Array.from(scroll.querySelectorAll('.field-row'))
+  const receipt=scroll.querySelector('.field-receipt')
+  const pager=items.length>3&&!receipt?el(notes,'div','quote-pages'):null
+  let sync=()=>{}
+  if(pager){
+   pager.setAttribute('role','group')
+   pager.setAttribute('aria-label','按当前顺序翻看报价')
+   const show=index=>{
+    if(items[index])scroll.scrollTop+=items[index].getBoundingClientRect().top-head.getBoundingClientRect().bottom
+   }
+   let first=0,last=0
+   const prev=named(btn(pager,'','↑',()=>{if(first>0)show(Math.max(0,first-(last-first+1)))},'quotes-prev'),'上一屏报价')
+   const counter=el(pager,'span','quote-window')
+   const next=named(btn(pager,'','↓',()=>show(last+1),'quotes-next'),'下一屏报价')
+   sync=()=>{
+    pager.hidden=scroll.scrollHeight<=scroll.clientHeight+1
+    if(pager.hidden)return
+    const top=head.getBoundingClientRect().bottom,bottom=scroll.getBoundingClientRect().bottom
+    first=items.findIndex(r=>r.getBoundingClientRect().bottom>top+1)
+    last=items.findLastIndex(r=>r.getBoundingClientRect().top<bottom-1)
+    if(first<0||last<first)return
+    const label=(first+1)+'–'+(last+1)+' / '+items.length
+    if(label!==counter.textContent)counter.textContent=label
+    prev.setAttribute('aria-disabled',String(first===0))
+    next.setAttribute('aria-disabled',String(last===items.length-1))
+   }
+   scroll.addEventListener('scroll',sync,{passive:true})
+   items.forEach((row,i)=>row.addEventListener('keydown',e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return
+    const to={Home:0,End:items.length-1,ArrowUp:i-1,ArrowDown:i+1}
+    if(!Object.hasOwn(to,e.key))return
+    e.preventDefault()
+    const target=items[to[e.key]]
+    if(!target)return
+    target.focus({preventScroll:true})
+    const r=target.getBoundingClientRect(),top=head.getBoundingClientRect().bottom,bottom=scroll.getBoundingClientRect().bottom
+    if(r.top<top)scroll.scrollTop+=r.top-top
+    else if(r.bottom>bottom)scroll.scrollTop+=r.bottom-bottom
+   }))
+  }
   // Reserve the real formatted widths, including the sort arrow. Move
   // the identifier above the values before falling back to named cells.
   const length=Math.max(...shown.map(({m})=>Math.max(...data.rows.map((_,i)=>format(m,i).length))))
+  const nameLength=Math.max(...selected.m.series.map((r,i)=>r.name.length*14+String(data.rows[i][symbol]).length*7+36))
   const fit=()=>{
    if(!scroll.isConnected||!scroll.clientWidth)return
    const wide=scroll.clientWidth>531
    const width=wide?98:82
    const price=Math.max(wide?64:58,(wide?8:7.3)*length+(wide?12:8))
    const usable=scroll.clientWidth-price*shown.length
-   group.style.setProperty('--name-width',width+'px')
+   const inline=usable>=Math.max(width,nameLength)
+   group.toggleAttribute('data-inline',inline)
+   group.style.setProperty('--name-width',(inline?Math.max(width,nameLength):width)+'px')
    if(usable>=width)group.dataset.layout='aligned'
    else if(usable>=0)group.dataset.layout='split'
    else if(shown.length===5&&length*7.3+34<=scroll.clientWidth/2-3)group.dataset.layout='paired'
@@ -476,9 +533,8 @@ export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,ch
    // Keep the selected quote joined to its source fields. A sticky
    // heading can otherwise expose half of a neighbouring code. Include
    // only complete rows, accounting for wrapped company names.
-   const items=Array.from(scroll.querySelectorAll('.field-row'))
+   scroll.style.scrollPaddingTop=head.offsetHeight+'px'
    if(items.length<=3)return
-   const receipt=scroll.querySelector('.field-receipt')
    const anchor=receipt?items.indexOf(receipt.previousElementSibling):0
    const ceiling=Math.max(280,innerHeight*.6)
    const height=node=>node.getBoundingClientRect().height
@@ -488,6 +544,7 @@ export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,ch
    for(let j=anchor+1;j<items.length&&room+height(items[j])<=ceiling;j++)room+=height(items[j])
    scroll.style.maxHeight=room+'px'
    if(receipt)scroll.scrollTop+=Math.round(items[start].getBoundingClientRect().top-scroll.getBoundingClientRect().top-height(head))
+   sync()
   }
   onResize(group,fit)
   fit()
@@ -523,8 +580,6 @@ export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,ch
   onResize(group,fit)
   requestAnimationFrame(fit)
  }
- const clarify=project&&shown.some(({m})=>m.name==='开放项（含 PR）')
- const notes=clarify?el(group,'div','column-notes'):group
  if(axes.length&&(!prices||axes.length>1)){
   const guide=el(notes,'details','column-guide')
   el(guide,'summary','','各列独立刻度')

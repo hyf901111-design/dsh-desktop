@@ -1463,6 +1463,29 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             room:true,complete:true,visible:true,aligned:true,linked:true,grouped:true
           })
           await check()
+          if(model.rows.length===6){
+            const pane=grid.locator('.column-scroll')
+            const range=grid.locator('.quote-window')
+            const scrolled=()=>pane.evaluate(el=>el.scrollHeight>el.clientHeight+1)
+            if(w===832){
+              await expect.poll(scrolled).toBe(false)
+              expect(await range.isVisible()).toBe(false)
+            }
+            if(w===315){
+              await expect.poll(scrolled).toBe(true)
+              await expect.poll(()=>range.textContent()).toMatch(/^1–\d+ \/ 6$/)
+              await control('quotes-next').click()
+              await expect.poll(()=>range.textContent()).not.toMatch(/^1–/)
+              await control('quotes-prev').click()
+              await expect.poll(()=>range.textContent()).toMatch(/^1–/)
+              await list.first().press('End')
+              await expect.poll(()=>range.textContent()).toMatch(/–6 \/ 6$/)
+              await list.last().press('Home')
+              await expect.poll(()=>range.textContent()).toMatch(/^1–/)
+              expect(await grid.locator('.field-receipt').count()).toBe(0)
+              await check()
+            }
+          }
           const target=list.nth(2)
           const key=Number((await target.getAttribute('data-key')).slice(5))
           await target.click()
