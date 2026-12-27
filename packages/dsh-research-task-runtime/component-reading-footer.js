@@ -219,9 +219,16 @@ export function refineComponentReadingFooter(html){
     if(show===toggle.hidden){toggle.hidden=!show;display()}
    }
   }
-  // Round only genuine numeric cells in the retained typed table. Text in
-  // the original cell stays exact for sorting, search and row inspection.
-  // Leave different values distinguishable or keep the whole column exact.
+  // Associate separators with the field itself, so column paging, sorting
+  // and resizing do not move the rule onto an unrelated value.
+  const gridRows=table.tBodies[0]?.rows
+  const boundary=(i,kind)=>{
+   if(i<1||i>=fields.length||!gridRows||gridRows.length>2000)return
+   fields[i].dataset.readingGroup=kind
+   for(const row of gridRows){
+    if(row.cells.length===fields.length)row.cells[i].dataset.readingGroup=kind
+   }
+  }
   // One time axis, potentially several cities. Keep labels, values and
   // date keys intact. Split the city and its measurement only when both
   // the saved schema and all the rendered columns agree.
@@ -272,8 +279,16 @@ export function refineComponentReadingFooter(html){
     child(cell,'span',date.slice(common?5:0,10)).className='hour-day'
     child(cell,'span',date.slice(10)).className='hour-time'
    }
+   // The time key and each city's measurements form separate groups.
+   // Only mark the first field in contiguous runs of the same place.
+   for(let i=1;i<titles.length;i++){
+    if(i===1||titles[i][0]!==titles[i-1][0])boundary(i,'measure')
+   }
    table.setAttribute('data-hour-cities','')
   }
+  // Round only genuine numeric cells in the retained typed table. Text in
+  // the original cell stays exact for sorting, search and row inspection.
+  // Leave different values distinguishable or keep the whole column exact.
   function precision(){
    const script=document.getElementById('sherlock-template-data')
    let data
@@ -283,6 +298,7 @@ export function refineComponentReadingFooter(html){
    const records=[...table.querySelectorAll('tbody tr')]
    if(!records.length||records.length!==data.rows.length||records.length*fields.length>20000)return
    hourHeadings(data,records)
+   if(table.hasAttribute('data-forecast-table'))boundary(2,'measure')
    fitBars=annualBars(data,records)
    const changes=[]
    for(let i=1;i<fields.length;i++){
@@ -643,16 +659,6 @@ export function refineComponentReadingFooter(html){
    }
   }
   // Separate a run of raw amounts from ratios and disclosure metadata.
-  // Associate separators with the field itself, so column paging, sorting
-  // and resizing do not move the rule onto an unrelated value.
-  const gridRows=table.tBodies[0]?.rows
-  const boundary=(i,kind)=>{
-   if(i<1||i>=fields.length||!gridRows||gridRows.length>2000)return
-   fields[i].dataset.readingGroup=kind
-   for(const row of gridRows){
-    if(row.cells.length===fields.length)row.cells[i].dataset.readingGroup=kind
-   }
-  }
   if(hasSymbols){
    boundary(symbol,'key')
    boundary(name,'caption')
@@ -671,7 +677,29 @@ export function refineComponentReadingFooter(html){
   }
   const articleKey=narratives?headings.findIndex(h=>/^(?:论文链接|原文链接|doi(?:链接)?|paper link)$/iu.test(h)):-1
   const periodColumn=()=>Number(table.dataset.readingPeriod??(datesFirst?0:-1))
+  // Compare the displayed dates on the provider's own clocks, never
+  // the machine's date. A value sort breaks the chronological groups.
+  const hourBands=()=>{
+   const ordered=!fields.slice(1).some(h=>h.matches('[aria-sort=ascending],[aria-sort=descending]'))
+   const local=table.hasAttribute('data-forecast-table')
+   let previousDay,previousLocalDay
+   for(const row of gridRows){
+    if(row.hidden)continue
+    const [stamp,city]=row.cells
+    const next=stamp.textContent.slice(0,10)
+    row.toggleAttribute('data-reading-break',ordered&&previousDay!==undefined&&previousDay!==next)
+    stamp.toggleAttribute('data-hour-repeat',ordered&&previousDay===next)
+    previousDay=next
+    if(local){
+     const date=city.textContent.slice(0,10)
+     city.toggleAttribute('data-local-break',ordered&&previousLocalDay!==undefined&&previousLocalDay!==date)
+     city.toggleAttribute('data-hour-repeat',ordered&&previousLocalDay===date)
+     previousLocalDay=date
+    }
+   }
+  }
   const bands=()=>{
+   if(gridRows&&table.matches('[data-hour-cities],[data-forecast-table]'))return hourBands()
    const period=periodColumn()
    if(!Number.isInteger(period)||(period<0&&articleKey<0)||period>=fields.length)return
    const rows=[...table.querySelectorAll('tbody tr:not([hidden])')]
@@ -1030,6 +1058,17 @@ export function refineComponentReadingFooter(html){
     body .market-table-wrap[data-reader-sets]:not([data-reader-dual]) .market-audit-identity:not(:first-child){
      left:auto!important;box-shadow:none!important
     }
+    /* Keep the full date context on every row, but make the hour
+       the scan target within a day. The second clock can cross midnight
+       at a different row and gets its own marker in that cell only. */
+    body .market-table-wrap td[data-hour-repeat] :is(.hour-day,.hour-year,.fc-day){
+     color:color-mix(in srgb,var(--sherlock-muted) 82%,currentColor)
+    }
+    body .market-table-wrap :is([data-hour-cities],[data-forecast-table]) :is(.hour-time,.fc-time){
+     font-weight:570;font-variant-numeric:tabular-nums
+    }
+    body .market-table-wrap tbody tr[data-reading-break] td:first-child :is(.hour-day,.hour-year,.fc-day),
+    body .market-table-wrap td[data-local-break] .fc-day{font-weight:650;color:inherit}
     body .market-table-wrap .hour-mark{display:none}
     body .market-table-wrap[data-reader-hours] table[data-hour-cities]:not(:has(colgroup)) :is(th,td){
      padding-inline:5px!important
@@ -1041,8 +1080,8 @@ export function refineComponentReadingFooter(html){
     body .market-table-wrap[data-reader-hours] table .hour-mark::before{content:attr(data-place);display:block;overflow-wrap:anywhere}
     body .market-table-wrap[data-reader-hours] table .hour-mark::after{content:attr(data-field);display:block;font-size:11px;font-weight:480;color:var(--sherlock-muted)}
     body .market-table-wrap[data-reader-hours] :is(.hour-day,.hour-time){white-space:nowrap!important}
-    body .market-table-wrap[data-reader-hours] .hour-time{font-weight:570}
-    @media(max-width:359px){
+    @media(max-width:379px){
+     body .market-table-wrap[data-reader-hours] table[data-hour-cities]:not(:has(colgroup)) :is(th,td){padding-inline:4px!important}
      body .market-table-wrap[data-reader-hours] .hour-day{display:block;font-size:11px;line-height:15px;color:var(--sherlock-muted)}
      body .market-table-wrap[data-reader-hours] .hour-time{display:block;line-height:16px}
      body .market-table-wrap[data-reader-hours] table[data-hour-cities] tbody td{padding-block:3px!important}
@@ -1115,6 +1154,15 @@ export function refineComponentReadingFooter(html){
     body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover),
     body[data-sherlock-market="table"] .market-table-wrap[data-reader-frozen] tbody tr[data-reading-band="1"]:not([aria-selected=true]):not(:hover) td:is(:first-child,[data-reader-dual] tr>:nth-child(2)){background-color:color-mix(in srgb,var(--sherlock-surface-muted) 68%,var(--sherlock-bg))!important}
     body .market-table-wrap[data-reader-dual] tr>:nth-child(2){--reader-left:var(--reader-key-width)}
+    /* The sort glyph belongs with the city, not before two full lines.
+       Give the measurement and its unit the entire second line. */
+    body[data-sherlock-market="table"] .market-table-wrap[data-reader-hours] table[data-hour-cities] th[data-column-align="right"]>button[data-column]{
+     display:inline-grid!important;grid-template-columns:minmax(9px,1fr) auto;grid-template-rows:auto auto;align-items:center;justify-items:end;gap:0
+    }
+    body .market-table-wrap[data-reader-hours] th[data-column-align="right"] .hour-mark{display:contents!important}
+    body .market-table-wrap[data-reader-hours] th[data-column-align="right"] .hour-mark::before{grid-column:2;grid-row:1}
+    body .market-table-wrap[data-reader-hours] th[data-column-align="right"] .hour-mark::after{grid-column:1/-1;grid-row:2}
+    body .market-table-wrap[data-reader-hours] th[data-column-align="right"]>button[data-column]::after{grid-column:1;grid-row:1}
     /* Keep the numerical edge aligned. Sorting is still indicated by
        the original button, on the open side of the header. */
     body[data-sherlock-market="table"] .market-table-wrap table:not([data-forecast-table]) th[data-column-align="right"]>button[data-column]{
@@ -1133,8 +1181,9 @@ export function refineComponentReadingFooter(html){
       white-space:normal!important;text-wrap:balance;overflow-wrap:anywhere!important;line-height:16px!important
     }
     body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-repeat]:not([aria-selected=true]):not(:hover)>td:first-child{color:color-mix(in srgb,var(--sherlock-muted) 80%,currentColor)}
-    body[data-sherlock-market="table"] .market-table-wrap tbody tr[data-reading-break]{--session-rule:color-mix(in srgb,var(--sherlock-muted) 32%,var(--sherlock-border))}
-    body .market-table-wrap tbody tr[data-reading-break]>td{background-image:linear-gradient(var(--session-rule),var(--session-rule))!important;background-position:top left!important;background-size:100% 1px!important;background-repeat:no-repeat!important}
+    body[data-sherlock-market="table"] .market-table-wrap tbody :is(tr[data-reading-break],td[data-local-break]){--session-rule:color-mix(in srgb,var(--sherlock-muted) 32%,var(--sherlock-border))}
+    body .market-table-wrap tbody tr[data-reading-break]>td,
+    body .market-table-wrap tbody td[data-local-break]{background-image:linear-gradient(var(--session-rule),var(--session-rule))!important;background-position:top left!important;background-size:100% 1px!important;background-repeat:no-repeat!important}
     body .table-reading-row dd .filing-triad::before{content:","}
     @media(min-width:224px){
      body .market-table-wrap td .filing-triad::before{content:","}

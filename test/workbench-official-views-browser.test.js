@@ -1701,6 +1701,99 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },40000)
 
+  it.runIf(process.env.EWORK_VERIFY_DATE_BREAKS)('marks visible changes of forecast day and city without changing original timestamps',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    for(const file of JSON.parse(process.env.EWORK_VERIFY_DATE_BREAKS)){
+      const {plan,cards,prompt}=JSON.parse(readFileSync(file,'utf8'))
+      expect(plan.dataMode).not.toBe('simulated')
+      const {data}=readTemplateModel(cards[0].output)
+      expect(data.sources.some(s=>new URL(s.url).hostname==='api.met.no')).toBe(true)
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(plan.panels[0],prompt,plan.panels))
+      await verify({data,output},async(f,model,width,page)=>{
+        const pane=f.locator('.market-table-wrap')
+        if(!await pane.isVisible())await f.locator('[data-reading-composition] [data-key="original"]').click()
+        await pane.waitFor()
+        const rows=()=>pane.evaluate(pane=>{
+          const ordered=[...pane.querySelectorAll('tbody tr:not([hidden])')]
+          return ordered.map(row=>({
+            date:row.cells[0].textContent,
+            line:row.hasAttribute('data-reading-break'),
+            visible:getComputedStyle(row.cells[0]).backgroundImage.includes('linear-gradient'),
+            local:row.cells[1].hasAttribute('data-local-break'),
+            localVisible:getComputedStyle(row.cells[1]).backgroundImage.includes('linear-gradient'),
+            second:row.cells[1].textContent,
+            muted:row.cells[0].hasAttribute('data-hour-repeat')
+          }))
+        })
+        const check=async(chronological=true)=>{
+          const list=await rows()
+          expect(list.length).toBeGreaterThan(0)
+          for(const [i,cell] of list.entries()){
+            const ref=model.rows.find(row=>row[0]===cell.date)
+            expect(ref).toBeDefined()
+            expect(cell.second).toBe(String(ref[1]))
+            const previous=list[i-1]
+            const different=chronological&&i>0&&cell.date.slice(0,10)!==previous.date.slice(0,10)
+            expect(cell.line).toBe(different)
+            if(different)expect(cell.visible).toBe(true)
+            expect(cell.muted).toBe(chronological&&i>0&&!different)
+            const local=chronological&&i>0&&!!model.exploration.locationClock&&cell.second.slice(0,10)!==previous.second.slice(0,10)
+            expect(cell.local).toBe(local)
+            if(local)expect(cell.localVisible).toBe(true)
+          }
+          return list
+        }
+        if(model.rows.length>30){
+          await check()
+          await f.locator('select[aria-label="每页显示数量"]').selectOption('50')
+        }
+        const list=await check()
+        expect(list.some(row=>row.line)).toBe(true)
+        if(model.exploration.locationClock)expect(list.some(row=>row.local&&!row.line)).toBe(true)
+        if(model.exploration.labels.length>1&&model.exploration.fields.length>1){
+          const column=model.exploration.fields[0].fields[1]
+          expect(await pane.locator('th').nth(column).getAttribute('data-reading-group')).toBe('measure')
+          // A two-city, four-measurement forecast should not make a
+          // reader page sideways between cities on a small card.
+          if(model.columns.length===5){
+            for(const w of [416,354,363,width]){
+              await page.setViewportSize({width:w,height:600})
+              await expect.poll(()=>page.evaluate(()=>window.latestReadingSize?.width)).toBe(w)
+              await expect.poll(()=>pane.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1)
+              const buttons=pane.locator('th button')
+              expect(await buttons.evaluateAll(nodes=>nodes.every(b=>
+                b.scrollWidth<=b.clientWidth+1&&b.scrollHeight<=b.clientHeight+1))).toBe(true)
+            }
+          }
+        }
+        const search=f.locator('input[data-market-search]')
+        const day=list[0].date.slice(0,10)
+        await search.fill(day)
+        // Search covers both clocks. A Paris date may also match the
+        // following day in Beijing, and both dates must stay visible.
+        const filtered=await check()
+        expect(filtered.map(cell=>cell.date)).toEqual(list.filter(cell=>
+          cell.date.startsWith(day)||cell.second.startsWith(day)).map(cell=>cell.date))
+        await search.fill('')
+        if(width<600)await page.setViewportSize({width:930,height:650})
+        const last=pane.locator('th button').last()
+        await last.click()
+        await check(false)
+        const first=pane.locator('th button').first()
+        await first.click()
+        await check()
+        await first.click()
+        const descending=await check()
+        // The reader can follow the selected hour onto another page.
+        // Compare all visible keys to that slice of the actual source.
+        const reverse=model.rows.map(row=>String(row[0])).reverse()
+        const start=reverse.indexOf(descending[0].date)
+        expect(start).toBeGreaterThanOrEqual(0)
+        expect(descending.map(row=>row.date)).toEqual(reverse.slice(start,start+descending.length))
+      })
+    }
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_HOURLY_TABLE)('fits complete two-line forecast records before the pagination divider',async()=>{
     const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_HOURLY_TABLE,'utf8'))
     expect(board.plan.dataMode).not.toBe('simulated')
