@@ -765,6 +765,17 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           intrinsicTable = true;
         } else if (document.querySelector('[data-view-page-size]')) intrinsicTable = true;
       }
+      // Market distribution and heatmap panels size themselves by width.
+      // Report the layout box, including its last inset, when the key moves
+      // below the plot or is collapsed. Ignore offscreen rows in the key.
+      if (workbench && ['heatmap','breadth','ticker-information'].includes(document.body.dataset.sherlockMarket)) {
+        const layout = document.body.querySelector(':scope > .market-heat-layout, :scope > .market-breadth, :scope > .financial-profile:has(.ticker-summary)');
+        if (visible(layout)) {
+          const padding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+          bottom = Math.max(bottom, layout.getBoundingClientRect().bottom + window.scrollY + padding);
+          intrinsicMetrics = true;
+        }
+      }
       // The event rail itself scrolls above 480px. Include header, notes and
       // expanded details up to that limit, independent of the prior card.
       if (workbench && document.body.matches('body[data-sherlock-template="timeline"]') &&

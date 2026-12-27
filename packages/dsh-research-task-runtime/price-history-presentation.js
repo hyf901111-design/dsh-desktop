@@ -175,4 +175,44 @@ export const PRICE_HISTORY_CSS=`
   body [data-price-layout] .price-detail{display:flex!important;justify-content:space-between;gap:3px 7px}
  }
 }
+@layer ework-workbench{
+/* Price change uses the prior close. Candle direction uses the open. */
+body [data-price-layout] [data-price-change]:not(:empty) {
+ display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap
+}
+body [data-price-layout] [data-price-change]:not(:empty)::before {
+ content:'较前收';font-size:11px;font-weight:400;
+ color:color-mix(in srgb,var(--sherlock-muted) 78%,var(--sherlock-text))
+}
+:root:is(:lang(en),[data-odyssey-locale=en]) body [data-price-layout] [data-price-change]:not(:empty)::before {
+ content:'vs prior close'
+}
+/* In a narrow quote, pair the close with its date and the percent
+   with its baseline. Keep the price and change on the same line. */
+@container price (max-width:282px){
+ body [data-price-layout] .price-daily{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 6px;align-items:baseline
+ }
+ body [data-price-layout] .price-daily time{grid-column:1}
+ body [data-price-layout] .price-daily time+span{grid-area:2/1;min-width:0;overflow-wrap:anywhere}
+ body [data-price-layout] [data-price-change]:not(:empty){
+  grid-area:1/2/3/3;display:flex;flex-direction:column;align-items:flex-end;
+  align-self:stretch;justify-content:space-between;gap:0
+ }
+}
+@container price (max-width:225px){
+ body [data-price-layout] .price-detail{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:2px 6px
+ }
+ body [data-price-layout] .price-detail span:nth-child(even){justify-self:end}
+}
+@layer price-history{
+ @container price (max-width:210px){
+  body[data-sherlock-market="price-performance"] [data-price-layout] [data-price-bar] [data-price-views] button{padding-inline:2px!important;font-size:11px!important}
+  body[data-sherlock-market="price-performance"] [data-price-layout] [data-price-bar] [data-price-window]{
+   width:76px!important;padding-inline:1px!important;font-size:11px!important
+  }
+ }
+}
+}
 `

@@ -4,6 +4,32 @@ import {pairedFilterRequest} from '../src/main/quick-command/interface-form'
 import {headerWitness, tableRequest} from '../src/main/quick-command/table-request'
 import {spokenNavigation} from '../src/shared/spoken-navigation'
 
+it('requires a matching destination and a direct request to go there after a statement of intent',()=>{
+  for (const [page,target] of [['表格','spreadsheet'],['演示文稿','presentation'],['工作首页','home'],['知识库','knowledge']] as const){
+    for(const text of [
+      '嘿，搭档。我得用'+page+'了，从这儿帮我切过去。',
+      '我得回'+page+'，快点给我转过去。',
+      '我现在要用'+page+'，你切到那儿去。',
+    ]){
+      const peer=text.replace(/[。，]/gu,'').replace('那儿去','那去')
+      expect(pageReview(text),text).toBe(true)
+      expect(samePageRequest(text,peer)?.route.target,text).toBe(target)
+      expect(samePageRequest(peer,text)?.route.target,text).toBe(target)
+      expect(samePageRequest(text,peer.replace(page,'笔记'))).toBeUndefined()
+      for(const missed of [peer.replace(page,page+'那份报告'),peer+'吗',
+        peer+'你先别切',peer+'再打开聊天','他跟我说'+peer,'明天'+peer,peer.slice(0,-1),peer.replace('我','他')]){
+        expect(samePageRequest(text,missed),missed).toBeUndefined()
+        expect(samePageRequest(missed,missed),missed).toBeUndefined()
+      }
+    }
+    expect(pageReview('我要用'+page+'帮我切过去')).toBe(false)
+    for(const remark of ['我得回'+page,'我现在要用'+page+'了','我明天要用'+page+'你切到那儿去',
+      '我得用'+page+'了从那边给小张转过去','我得用'+page+'你切到哪儿去了']){
+      expect(pageReview(remark),remark).toBe(false)
+    }
+  }
+})
+
 it('keeps the entire named page and directional suffix ahead of list filters',()=>{
   for(const [page,target] of [['笔记','note'],['知识库','knowledge'],['研究看板','research'],['定时任务','scheduled']] as const){
     const a='快，帮我切换到'+page+'那儿去。'

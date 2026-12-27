@@ -591,6 +591,20 @@ it('uses one disclosed ECB reference series for dated conversions, rank and the 
  expect(panelComposition(panel,raw)).toMatchObject({first:'composed',rows:['trace'],tabs:['trace','rank','fixings']})
  const similar='做一个换算工作台，用欧洲央行参考汇率看最近两周 80 美元、1000 日元和 20 欧元相当于多少人民币，较首日的涨跌幅排名，能看每天明细。每天更新。'
  expect(planningBindings(similar).views.map(v=>v.id)).toEqual([view.id])
+ const trip='去亚洲旅行，做个汇率看板，用欧洲央行官方参考价每日更新。10000韩元、1000泰铢分别能换多少人民币？最近一个月哪种涨得更多，跟首个公布日比。点日期查看每日明细。'
+ for(const base of ['跟首个公布日比','分别跟区间第一天的汇率比','和区间第一天相比','与期初比较','拿首日作比较']){
+  const q=trip.replace('跟首个公布日比',base)
+  const options=planningBindings(q).views
+  expect(options.map(v=>v.id),base).toEqual([view.id])
+  expect(initialReferenceContext({},tools,q,options)?.system).toContain('ecb-cny-comparison')
+  expect(options[0].publicData.amounts).toEqual([{currency:'KRW',amount:10000},{currency:'THB',amount:1000}])
+  expect(panelComposition(options[0],q)?.tabs).toEqual(['trace','rank','fixings'])
+ }
+ for(const change of ['不跟首个公布日比','跟上一个公布日比','别与期初相比，按昨天算',
+   '跟第一天比，另看每小时的价格','跟第一天比，查一次就好，不用更新','跟第一天比，要实时汇率']){
+  const q=trip.replace('跟首个公布日比',change)
+  expect(initialReferenceContext({},tools,q,planningBindings(q).views),change).toBeUndefined()
+ }
  for(const tail of ['手续费','银行现汇卖出价','中国央行中间价','以海关的牌价为准','中国官方参考价','中行折算价','离岸人民币',
   '按实时汇率','必须用银行的报价','每小时刷新','只查一次，不要更新','不要欧洲央行','按美国财政部公布的汇率','美联储的汇率']){
   expect(workbenchBindings(raw+tail),tail).toEqual([])

@@ -504,7 +504,7 @@ export class CommandController {
 
   private brakeOnSpeech(words:string, final = false) {
     if (this.game.active || !(this.task || this.recognition || this.pending.length) ||
-        !this.execution.clientFocused?.() || !(interruptAtStart(words,final) || this.brake.revisedObjection(words))) return false
+        !this.execution.clientFocused?.() || !(interruptAtStart(words,final) || this.brake.revisedObjection(words,final))) return false
     this.utterance='interrupted'
     this.cue=undefined
     this.heardAt=this.markedAt=undefined
@@ -596,7 +596,7 @@ export class CommandController {
     const tabPause = continuationMs && preferClient && scene !== undefined &&
       (visibleOption || fixedChoice(local))
     if (continuationMs && (tabPause || (mayConfirm && (route || (rail && scene !== undefined)))))
-      this.brake.cadence(continuationMs)
+      this.brake.cadence(continuationMs, !!route)
     const paused=Date.now()
     const timeout = setTimeout(()=>expires.abort(),inspection?5000:recognitionWindow)
     const reading = AbortSignal.any([signal,expires.signal])

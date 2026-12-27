@@ -4,6 +4,7 @@ import {TIMELINE_PRESENTATION_CSS,WORKBENCH_TIMELINE_CSS} from './timeline-prese
 import {KPI_PRESENTATION_CSS} from './kpi-presentation.js';
 import {RANGE_CSS} from './kpi-range.js';
 import {WORKBENCH_MODE_CSS} from './workbench-style.js'
+import {MARKET_READING_CSS} from './workbench-market-reading.js'
 import {CALENDAR_PRESENTATION_CSS} from './calendar-presentation.js'
 import {WORKBENCH_TABLE_COLUMNS_CSS} from './workbench-table-columns.js'
 // Presentation only: the artifact's data, DOM and event handlers stay intact.
@@ -43,7 +44,7 @@ body :is(button,input,select,textarea):focus-visible{outline:1px solid var(--she
 body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),select,textarea):focus{border-color:var(--sherlock-control-primary)!important;outline:1px solid var(--sherlock-control-primary)!important;outline-offset:-1px!important}
 body :is(.controls,.fund-filters,.fund-industry-filters,.market-candle-controls,.price-volume-controls,.order-book-controls,.fund-flow-controls,.valuation-controls,.equity-controls,.risk-controls,.event-filters,.terminal-table-toolbar){gap:6px!important;flex-wrap:wrap!important}
 body :is(.controls,.fund-filters,.fund-industry-filters,.market-candle-controls,.price-volume-controls,.order-book-controls,.fund-flow-controls,.valuation-controls,.equity-controls,.risk-controls,.event-filters,.terminal-table-toolbar) button{background:var(--sherlock-control-bg)!important;color:var(--sherlock-control-text)!important;border:1px solid var(--sherlock-control-border)!important;min-height:26px!important;padding:2px 7px!important}
-body button[aria-pressed="true"]{background-color:var(--sherlock-control-primary)!important;color:var(--sherlock-control-on-primary)!important;border-color:var(--sherlock-control-primary)!important}
+body button[aria-pressed="true"]:not(:where(.market-tile)){background-color:var(--sherlock-control-primary)!important;color:var(--sherlock-control-on-primary)!important;border-color:var(--sherlock-control-primary)!important}
 body .series-controls button[aria-pressed="true"]{background:var(--sherlock-row-selected)!important;color:var(--sherlock-control-text)!important}
 body[data-research-kind="view"] .dv-section h3:has([data-toggle-record-key]){display:flex!important;justify-content:space-between!important;align-items:center!important;gap:10px!important}
 body[data-research-kind="view"] .dv-section [data-toggle-record-key]{flex:none!important;font-size:11px!important;font-weight:400!important;min-height:24px!important;line-height:18px!important;padding:2px 3px!important;border:0!important;background:none!important;color:var(--sherlock-control-primary)!important}
@@ -861,6 +862,15 @@ ${WORKBENCH_TIMELINE_CSS}
 ${CALENDAR_PRESENTATION_CSS}
 ${WORKBENCH_TABLE_COLUMNS_CSS}
 ${WORKBENCH_MODE_CSS}
+/* Existing price renderers read the document palette from both canvas
+   and SVG. Keep market direction local to the quote frame. Business
+   indicators and arbitrary positive/negative metrics keep their colors. */
+:root:has(>body:is([data-sherlock-market="candlestick"],[data-sherlock-market="price-performance"],
+ [data-sherlock-market="charting"],[data-sherlock-market="price-volume"],[data-sherlock-market="ticker-information"],
+ [data-sherlock-market="breadth"],[data-sherlock-market="heatmap"])){
+ --sherlock-market-positive:var(--sherlock-price-up)!important;
+ --sherlock-market-negative:var(--sherlock-price-down)!important
+}
 body .terminal-table-toolbar{display:flex!important;align-items:center!important;gap:12px!important;margin-bottom:6px!important}body .terminal-table-toolbar input{flex:1 1 160px!important;min-width:80px!important}body .terminal-table-toolbar [data-market-count]{flex:none!important;white-space:nowrap!important}
 ${OPEN_TERMINAL_LAYOUT_CSS}
 /* Period buttons stay a single right-hand group. Let their whole
@@ -948,5 +958,8 @@ body[data-sherlock-market="price-volume"] .price-volume-legend span:last-child::
 
 export function applyWorkbenchPresentation(html) {
   if (typeof html !== 'string') return html
-  return html.replace(/<style>\/\* ODYSSEY_TERMINAL_20260926 \*\/[\s\S]*?<\/style>/g, '')
+  const page = html.replace(/<style>\/\* ODYSSEY_TERMINAL_20260926 \*\/[\s\S]*?<\/style>/g, '')
+  const variant = page.match(/<body\b[^>]*\bdata-sherlock-market="(breadth|ticker-information)"[^>]*\bdata-sherlock-design=/)?.[1]
+  if (!variant || page.includes('<style data-market-reading=')) return page
+  return page.replace('</head>',()=>`<style data-market-reading="${variant}">${MARKET_READING_CSS[variant]}</style></head>`)
 }

@@ -2400,6 +2400,30 @@ it('checks a repeated list search against the unique final word of the visible t
   } finally { await page.close() }
 })
 
+it('keeps the search term after a spoken repeat when the category and query arrive in separate utterances',async()=>{
+  const {page,probe,navigate,interpret}=await fixture('integrations')
+  const binding={mode:'integrations',ownerAccountId:'A',sessionId:'B',generation:'G'}
+  const client=new ClientInterface(probe,navigate,()=>true,interpret,{current:()=>binding,acquire:vi.fn()})
+  const run=(text:string,local=text)=>client.run({text,local,binding},new AbortController().signal,vi.fn())
+  const input=page.locator('.ig-search input[name=query]')
+  try{
+    await run('哎，把分类改成应用。','嗯把分类改成应用')
+    await run('再搜搜看上海数据呗。','再搜搜看上海数据呗')
+    expect(await input.inputValue()).toBe('上海数据')
+    await run('清空搜索框')
+    await run('诶，把分类改成应用，再搜搜看上海数据呗。','诶把分类改成应用再搜搜看上海数据呗')
+    expect(await input.inputValue()).toBe('上海数据')
+    await run('清空搜索框')
+    await run('再搜搜看看板布局吧。','再搜搜看看板布局吧')
+    expect(await input.inputValue()).toBe('看板布局')
+    await run('清空搜索框')
+    await run('再搜搜“看广州天气”')
+    expect(await input.inputValue()).toBe('看广州天气')
+    expect(interpret).not.toHaveBeenCalled()
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
 it('checks a final speech particle against the complete list before entering an unquoted search', async()=>{
   const {page,probe,navigate,interpret,state}=await fixture('integrations')
   const binding={mode:'integrations',ownerAccountId:'A',sessionId:'B',generation:'G'}

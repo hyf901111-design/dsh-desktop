@@ -265,6 +265,48 @@ it('resolves an omitted selection verb ending before a property without erasing 
     expect(alt.board.calls.some(c=>c.method==='apply')).toBe(false)
   }
 })
+it('binds the complete spoken selection to one live card and checks a proposed value without applying it',async()=>{
+  for(const flip of [true,false]){
+    const {run,board,model}=setup()
+    const name=['采购明细','到货趋势','本月汇总','年度指标'][randomInt(4)]!
+    const verb=['你把','帮我把','请将','麻烦你把'][randomInt(4)]!
+    const rename=verb+'我现在选的卡片标题改成'+name
+    const other=rename.replace('选的','选中的')+'。'
+    await (flip ? run(rename,other) : run(other,rename))
+    expect(board.state.artifacts[1]!.title).toBe(name)
+    const height=randomInt(196,227)
+    const request='就我正选的这张卡片，高度调到'+height
+    expect(await run(request+'行不行？')).toContain('尚未修改')
+    expect(board.calls.filter(x=>x.method==='apply')).toHaveLength(1)
+    await run(request,request.replace('，',''))
+    expect(board.state.artifacts[1]!.height).toBe(height)
+    expect(board.calls.filter(x=>x.method==='apply')).toHaveLength(2)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+it('does not collapse a literal card name, competing address or multiple selection into a spoken selection',async()=>{
+  const lead='你把我现在选的卡片'
+  const rename=lead+'标题改成季度汇总'
+  for(const title of [lead,'我现在选的','现在选的卡片','我现在选','选的卡片','我现在选的卡片']){
+    const {run,board}=setup()
+    board.state.artifacts[0]!.title=title
+    await run(rename).catch(()=>{})
+    expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  }
+  const {run,board}=setup()
+  for(const other of ['左下角那张','右上角那张','我没选的','我之前选的','我现在选的两张','我现在选的门店客流','我现在选的第二张','我准备选的','我现在选择']){
+    await run(rename,rename.replace('我现在选的',other)).catch(()=>{})
+  }
+  for(const peer of [rename+'吗',rename+'行不行',rename.replace('汇总','数据'),'他说'+rename,'先别'+rename]){
+    await run(peer,rename).catch(()=>{})
+  }
+  for(const selection of [[],['a','b']]){
+    board.state.selection.selectedNodeIds=selection
+    await run(rename).catch(()=>{})
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
+
 it('checks both postfixed axes before changing a spoken corner or a named card',async()=>{
   for(const reverse of [true,false]){
     const {board,run,model}=setup()

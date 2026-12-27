@@ -198,7 +198,7 @@ function performanceRuntime(s) {
   })
   const bw=Math.max(1,Math.min(12,(right-4)/rows.length*.65))
   rows.forEach((item,i)=>{
-   ctx.strokeStyle=ctx.fillStyle=color(item.close>=item.open?'market-positive':'market-negative')
+   ctx.strokeStyle=ctx.fillStyle=color(item.close===item.open?'muted':item.close>item.open?'market-positive':'market-negative')
    if(page==='candle'){
     ctx.lineWidth=1; ctx.beginPath();ctx.moveTo(x(i),y(item.high));ctx.lineTo(x(i),y(item.low));ctx.stroke()
     ctx.fillRect(x(i)-bw/2,Math.min(y(item.open),y(item.close)),bw,Math.max(1,Math.abs(y(item.open)-y(item.close))))

@@ -11,6 +11,7 @@ import wave
 from pathlib import Path
 
 import report
+import report_diagnostics as diagnostics
 
 
 def trial(desk, rev, durations, *, verified=True):
@@ -48,6 +49,49 @@ class PortableAudio(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Recording changed"):
                 report.write_page(out, metadata, {digest: path})
             self.assertEqual(page, out.read_text(encoding="utf-8"))
+
+
+class Diagnostics(unittest.TestCase):
+    def test_checks_segment_identity_build_and_seal_before_export(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            parent = Path(tmp)
+            scope = parent / "build"
+            label, name = secrets.token_hex(5), secrets.token_hex(8)
+            segment = scope / "diagnostics" / (name + "-pcm.ndjson")
+            seal = parent / "suite" / "fixtures" / label / "seal.json"
+            copy = scope / "fixtures" / label / "seal.json"
+            program = scope / "program.sha256"
+            for path in (segment, seal, copy):
+                path.parent.mkdir(parents=True)
+            seal.write_bytes(secrets.token_bytes())
+            copy.write_bytes(seal.read_bytes())
+            program.write_bytes(secrets.token_bytes())
+            obs = {"id": secrets.token_hex(4)}
+            segment.write_text(json.dumps(obs))
+            record = {"run": name, "source": str(segment.relative_to(parent)), "sha256": diagnostics.digest(segment),
+                      "sealSHA": diagnostics.digest(seal), "programSHA": diagnostics.digest(program)}
+            self.assertEqual(diagnostics.read_segment(parent, record, seal), [obs])
+            for field in ("sha256", "programSHA", "sealSHA", "run"):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    diagnostics.read_segment(parent, {**record, field: secrets.token_hex(32)}, seal)
+            with self.assertRaisesRegex(ValueError, "local diagnostic"):
+                diagnostics.read_segment(parent, {**record, "source": str(segment)}, seal)
+            segment.write_text("")
+            with self.assertRaisesRegex(ValueError, "artifacts changed"):
+                diagnostics.read_segment(parent, record, seal)
+
+    def test_file_input_must_be_identifiable_and_cannot_replace_a_live_listener(self):
+        rev = secrets.token_hex(5)
+        task = {"clips": [{}]}
+        row = {"product": "pcm", "commandModel": True, "traceVersion": 2, "geometry": secrets.token_hex(32),
+               "rev": rev, "audio": [{"device": "file", "source": "pcm", "maxLag": 0}]}
+        for edit in ({"product": "sky"}, {"product": "siren"}, {"rev": secrets.token_hex(5)},
+                     {"traceVersion": 1}, {"commandModel": False}, {"audio": []},
+                     *({"audio": [{**row["audio"][0], **patch}]} for patch in (
+                         {"device": "mic"}, {"source": "loopback"}, {"maxLag": 43}, {"listener": None}
+                     ))):
+            with self.subTest(edit=edit), self.assertRaises(ValueError):
+                diagnostics.evaluate({**row, **edit}, task, rev)
 
 
 class Comparisons(unittest.TestCase):

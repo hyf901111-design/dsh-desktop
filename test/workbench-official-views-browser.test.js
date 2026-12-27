@@ -909,6 +909,294 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }finally{await page.close()}
   },30000)
 
+  // Use a complete, sourced price history for all three renderers. The
+  // candle compares the current open and close. The daily figure instead
+  // compares adjacent closes, including across market holidays.
+  it.runIf(process.env.EWORK_VERIFY_PRICE_SERIES)('keeps actual price candles, volume and prior close distinct from business status colors',async()=>{
+    const actual=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PRICE_SERIES,'utf8'))
+    const {version,type,title,asOf,sources,variant,...series}=actual
+    expect(variant).toBe('price-performance')
+    expect(sources.some(s=>s.url?.startsWith('https://'))).toBe(true)
+    const {candles}=series
+    expect(candles.some(c=>c.close>c.open)).toBe(true)
+    expect(candles.some(c=>c.close<c.open)).toBe(true)
+    const common={version,type,title,asOf,sources}
+    for(const data of [
+      actual,
+      {...common,variant:'candlestick',candles},
+      {...common,variant:'charting',datasets:[{...series,id:series.symbol}],indicators:[],initialRange:'all'},
+    ]){
+      const saved=process.env.EWORK_VERIFY_SAVED_PRICE_DIR
+      const output=saved?readFileSync(saved+'/'+data.variant+'-0.json','utf8'):acceptArtifactOutput(JSON.stringify(data))
+      if(saved){
+        const original=JSON.parse(output)
+        const {refineStoredTemplateHtml}=await import('../packages/dsh-research-task-runtime/stored-template-refinements.js')
+        const html=refineStoredTemplateHtml(original.html)
+        expect(refineStoredTemplateHtml(html)).toBe(html)
+        expect(readTemplateModel({...original,html}).data).toEqual(data)
+      }
+      await verify({data,output},async(f,source,width,page)=>{
+        const chart=f.locator(source.variant==='charting'?'[data-technical-plot]':'canvas').first()
+        await chart.waitFor()
+        const palette=await chart.evaluate(async node=>{
+          await document.fonts.ready
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+          const root=getComputedStyle(document.documentElement)
+          const read=s=>root.getPropertyValue('--sherlock-'+s).trim()
+          return ['price-up','price-down','muted','market-positive','market-negative'].map(read)
+        })
+        const [up,down,flat]=palette
+        expect(palette.slice(3),source.variant+' '+width).toEqual([up,down])
+        expect(parseInt(up.slice(1,3),16)).toBeGreaterThan(parseInt(up.slice(3,5),16))
+        expect(parseInt(down.slice(1,3),16)).toBeLessThan(parseInt(down.slice(3,5),16))
+        if(source.variant==='charting'){
+          const volumes=await chart.locator('rect[width="4"][fill]').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).fill))
+          const wicks=await chart.locator('line[stroke][stroke-width="1"]').evaluateAll(nodes=>nodes.map(n=>getComputedStyle(n).stroke))
+          const rgb=key=>'rgb('+key.slice(1).match(/../gu).map(x=>parseInt(x,16)).join(', ')+')'
+          const direction=c=>rgb(c.close===c.open?flat:c.close>c.open?up:down)
+          expect(wicks).toEqual(candles.map(direction))
+          expect(volumes).toEqual(candles.filter(c=>c.volume!==null).map(direction))
+          return
+        }
+        const painted=await chart.evaluate((el,keys)=>{
+          const ctx=el.getContext('2d'),pixels=ctx.getImageData(0,0,el.width,el.height).data
+          const hits=keys.map(()=>0)
+          const rgb=keys.map(key=>parseInt(key.slice(1),16))
+          for(let i=0;i<pixels.length;i+=4){
+            const at=rgb.indexOf((pixels[i]<<16)+(pixels[i+1]<<8)+pixels[i+2])
+            if(at>=0&&pixels[i+3]>0)hits[at]++
+          }
+          return hits
+        },[up,down])
+        expect(painted.every(n=>n>0),source.variant+' '+width).toBe(true)
+        if(source.variant!=='price-performance')return
+        const change=f.locator('[data-price-change]')
+        const check=async index=>{
+          const last=candles[index],prior=candles[index-1]
+          const delta=(last.close-prior.close)/prior.close*100
+          expect(await change.getAttribute('data-move')).toBe(delta>0?'up':delta<0?'down':'same')
+          expect(await change.innerText()).toContain((delta>0?'+':'')+delta.toFixed(2)+'%')
+          expect(await change.getAttribute('aria-label')).toContain(prior.date)
+          expect(await change.evaluate(el=>getComputedStyle(el,'::before').content)).toContain('较前收')
+        }
+        await chart.press('End')
+        await check(candles.length-1)
+        await chart.press('ArrowLeft')
+        await check(candles.length-2)
+        // A longer close or an OpenTerminal font must not push the
+        // daily change onto a third line or detach the date picker.
+        await page.setViewportSize({width:198,height:448})
+        await expect.poll(()=>change.evaluate(el=>{
+          const q=selector=>document.querySelector(selector).getBoundingClientRect()
+          const price=q('[data-price-close]'),delta=el.getBoundingClientRect()
+          const views=q('[data-price-views]'),range=q('[data-price-dates]')
+          return innerWidth<=198&&views.right<=range.left&&range.top<views.bottom&&
+            delta.top<price.bottom&&price.top<delta.bottom&&delta.left>=price.right&&
+            delta.right<=innerWidth&&range.right<=innerWidth
+        })).toBe(true)
+        await chart.press('Home')
+        expect(await change.innerText()).toBe('')
+        expect(await change.evaluate(el=>getComputedStyle(el,'::before').content)).not.toContain('较前收')
+      })
+    }
+  },40000)
+
+  it.runIf(process.env.EWORK_VERIFY_MARKET_HEAT)('preserves reported weight, direction and legible quotes across heatmap selection and resize',async()=>{
+    const data=JSON.parse(readFileSync(process.env.EWORK_VERIFY_MARKET_HEAT,'utf8'))
+    expect(data.variant).toBe('heatmap')
+    expect(data.sources.some(s=>s.url?.startsWith('https://'))).toBe(true)
+    const {items}=data,total=items.reduce((n,item)=>n+item.weight,0)
+    const outputs=[acceptArtifactOutput(JSON.stringify(data))]
+    if(process.env.EWORK_VERIFY_STORED_HEAT)outputs.push(readFileSync(process.env.EWORK_VERIFY_STORED_HEAT,'utf8'))
+    for(const output of outputs){
+      const old=JSON.parse(output)
+      const {refineStoredTemplateHtml}=await import('../packages/dsh-research-task-runtime/stored-template-refinements.js')
+      const html=refineStoredTemplateHtml(old.html)
+      expect(refineStoredTemplateHtml(html)).toBe(html)
+      expect(readTemplateModel({...old,html}).data).toEqual(data)
+      await verify({data,output},async(f,_,width,page)=>{
+        const chart=f.locator('.market-heatmap'),tiles=chart.locator('.market-tile')
+        const rows=f.locator('.market-heat-data tbody tr')
+        expect(await tiles.count()).toBe(items.length)
+        const inspect=async()=>{
+          const bounds=await chart.boundingBox()
+          const cells=await tiles.evaluateAll(nodes=>nodes.map(e=>{
+            const r=e.getBoundingClientRect()
+            const labels=[...e.children].filter(x=>x.clientHeight&&x.clientWidth)
+            const clipped=labels.some(x=>{
+              const b=x.getBoundingClientRect()
+              return b.left<r.left-1||b.right>r.right+1||b.top<r.top-1||b.bottom>r.bottom+1||
+               (x.tagName!=='STRONG'&&(x.scrollWidth>x.clientWidth+1||x.getClientRects().length>1))
+            })
+            return {area:r.width*r.height,clipped,color:getComputedStyle(e).backgroundColor}
+          }))
+          return {cells,error:Math.max(...cells.map((c,i)=>Math.abs(c.area/(bounds.width*bounds.height)-items[i].weight/total)))}
+        }
+        for(const w of [width,198,306,575,710]){
+          await page.setViewportSize({width:w,height:416})
+          await expect.poll(async()=>(await inspect()).error).toBeLessThan(.001)
+          const {cells}=await inspect()
+          expect(cells.every(c=>!c.clipped)).toBe(true)
+          expect(await f.locator('body').evaluate(b=>b.scrollWidth<=innerWidth+1)).toBe(true)
+          expect(await rows.evaluateAll(list=>list.every(r=>[...r.cells].slice(1).every(c=>
+            c.clientWidth>=c.scrollWidth-1&&getComputedStyle(c).whiteSpace==='nowrap')))).toBe(true)
+        }
+        const size=async height=>{
+          await page.setViewportSize({width:268,height})
+          return f.locator('.market-heat-layout').evaluate(async layout=>{
+            await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+            return layout.getBoundingClientRect().height
+          })
+        }
+        expect(Math.abs(await size(278)-await size(624))).toBeLessThan(1)
+        // The host must be able to shrink the card as well as grow it.
+        const actualHeight=()=>f.locator('.market-heat-layout').evaluate(e=>
+          Math.ceil(e.getBoundingClientRect().bottom+scrollY+parseFloat(getComputedStyle(document.body).paddingBottom)))
+        const reported=()=>page.evaluate(()=>window.latestReadingSize?.intrinsicMetrics&&
+          window.latestReadingSize.width===innerWidth?window.latestReadingSize.height:null)
+        const summary=f.locator('.market-heat-data summary')
+        if(!await rows.first().isVisible())await summary.click()
+        const expanded=await actualHeight()
+        await expect.poll(reported).toBe(expanded)
+        await summary.click()
+        expect(await rows.first().isVisible()).toBe(false)
+        const compact=await actualHeight()
+        expect(compact).toBeLessThan(expanded)
+        await expect.poll(reported).toBe(compact)
+        await summary.click()
+        expect(await rows.first().isVisible()).toBe(true)
+        await expect.poll(reported).toBe(expanded)
+        const colors=async()=>(await inspect()).cells.map(c=>c.color)
+        const before=await colors()
+        await tiles.first().press('End')
+        expect(await tiles.last().getAttribute('aria-pressed')).toBe('true')
+        expect(await colors()).toEqual(before)
+        const status=f.locator('.market-heat-readout')
+        for(const [i,item] of items.entries()){
+          const row=rows.nth(i)
+          const tone=item.change===0?'neutral':item.change>0?'positive':'negative'
+          expect(await row.locator('td').last().getAttribute('data-tone')).toBe(tone)
+          await row.locator('td').first().click()
+          expect(await status.textContent()).toContain(item.label)
+          expect(await tiles.nth(i).getAttribute('aria-pressed')).toBe('true')
+          expect(await row.getAttribute('aria-current')).toBe('true')
+        }
+        expect(await colors()).toEqual(before)
+        await rows.last().press('Home')
+        expect(await tiles.first().getAttribute('aria-pressed')).toBe('true')
+        await rows.first().press('ArrowDown')
+        expect(await status.textContent()).toContain(items[1].label)
+        for(const group of [rows,tiles]){
+          expect(await group.evaluateAll(nodes=>nodes.filter(node=>node.tabIndex===0).length)).toBe(1)
+        }
+      })
+    }
+  },50000)
+
+  it.runIf(process.env.EWORK_VERIFY_BREADTH)('keeps sourced breadth totals, individual observations and methodology in separate bands',async()=>{
+    const data=JSON.parse(readFileSync(process.env.EWORK_VERIFY_BREADTH,'utf8'))
+    expect(data.variant).toBe('breadth')
+    expect(data.sources.some(s=>s.url?.startsWith('https://'))).toBe(true)
+    const total=data.advancing+data.flat+data.declining
+    expect(total).toBeGreaterThan(0)
+    const output=acceptArtifactOutput(JSON.stringify(data))
+    await verify({data,output},async(f,_,width,page)=>{
+      const figure=f.locator('.market-breadth')
+      expect(await figure.locator('.market-participation').innerText()).toBe((data.advancing/total*100).toFixed(1)+'%')
+      expect(await figure.locator('.market-metric .market-value').allTextContents()).toEqual(data.metrics.map(m=>m.value))
+      expect(await figure.locator('.market-distribution>.market-detail').textContent()).toBe(data.note)
+      const check=async(w,h)=>{
+        await page.setViewportSize({width:w,height:h})
+        const measured=await figure.evaluate(async root=>{
+          await document.fonts.ready
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+          const rect=selector=>root.querySelector(selector).getBoundingClientRect()
+          const top=rect('.market-participation'),counts=rect('.market-counts'),items=rect('.market-metrics')
+          const note=rect('.market-distribution>.market-detail')
+          const labels=[...root.querySelectorAll('.market-metric,.market-counts span')]
+          const first=[...root.querySelectorAll('.market-metric')].map(e=>e.getBoundingClientRect())
+          const columns=first.filter(p=>Math.abs(p.top-first[0].top)<1).length
+          const padding=parseFloat(getComputedStyle(document.body).paddingBottom)
+          return {columns,order:top.top<46&&items.top>=Math.max(top.bottom,counts.bottom)+5&&note.top>=items.bottom+4,
+            overflow:document.body.scrollWidth>innerWidth+1||labels.some(n=>n.scrollWidth>n.clientWidth+1),
+            height:Math.ceil(root.getBoundingClientRect().bottom+scrollY+padding)}
+        })
+        expect(measured.order).toBe(true)
+        expect(measured.overflow).toBe(false)
+        if(w>=268&&data.metrics.length>=2)expect(measured.columns).toBeGreaterThanOrEqual(2)
+        // A glyph's ink can extend a fractional pixel beyond the layout box.
+        await expect.poll(()=>page.evaluate(height=>{
+          const reported=window.latestReadingSize
+          return !!reported?.intrinsicMetrics&&reported.width===innerWidth&&
+            reported.height>=height&&reported.height<=height+1
+        },measured.height)).toBe(true)
+        return measured.height
+      }
+      for(const w of [width,198,268,416,740])expect(await check(w,280)).toBe(await check(w,640))
+    })
+  },38000)
+
+  it.runIf(process.env.EWORK_VERIFY_TICKER)('tracks each actual ticker price at the rendered point and keeps the current quote visible above history',async()=>{
+    const data=JSON.parse(readFileSync(process.env.EWORK_VERIFY_TICKER,'utf8'))
+    expect(data.variant).toBe('ticker-information')
+    expect(data.sources.some(s=>s.url?.startsWith('https://'))).toBe(true)
+    const {labels,values}=data.sparkline
+    const history=labels.map((date,i)=>[date,values[i]])
+    const known=history.filter(([,value])=>value!==null)
+    const outputs=[acceptArtifactOutput(JSON.stringify(data))]
+    if(process.env.EWORK_VERIFY_SAVED_TICKER)outputs.push(readFileSync(process.env.EWORK_VERIFY_SAVED_TICKER,'utf8'))
+    for(const output of outputs){
+      const old=JSON.parse(output)
+      const {refineStoredTemplateHtml}=await import('../packages/dsh-research-task-runtime/stored-template-refinements.js')
+      const html=refineStoredTemplateHtml(old.html)
+      expect(refineStoredTemplateHtml(html)).toBe(html)
+      expect(readTemplateModel({...old,html}).data).toEqual(data)
+      await verify({data,output},async(f,_,width,page)=>{
+        const chart=f.locator('[data-ticker-spark]'),rows=f.locator('.ticker-history tbody tr')
+        const latest=f.locator('.ticker-quotes')
+        const quote=await latest.textContent()
+        expect(await rows.count()).toBe(labels.length)
+        for(const w of [width,198,268,308,416,620,740]){
+          await page.setViewportSize({width:w,height:420})
+          const observed=await chart.evaluate(async svg=>{
+            await document.fonts.ready
+            await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+            const readout=document.querySelector('[data-ticker-readout]')
+            const dots=[...svg.querySelectorAll('circle')]
+            return dots.map(point=>{
+              const {x,y,width,height}=point.getBoundingClientRect()
+              svg.dispatchEvent(new PointerEvent('pointermove',{clientX:x+width/2,clientY:y+height/2,bubbles:true}))
+              return readout.textContent
+            })
+          })
+          expect(observed).toEqual(known.map(([date,value])=>date+' · '+value+' '+data.priceUnit))
+          const shown=await f.locator('.ticker-summary').evaluate(s=>{
+            const rect=sel=>s.querySelector(sel).getBoundingClientRect()
+            const intact=[...s.querySelectorAll('.ticker-quotes dd')].every(d=>
+              d.scrollWidth<=d.clientWidth+1&&d.clientHeight<=parseFloat(getComputedStyle(d).lineHeight)*2.1)
+            return intact&&rect('.ticker-quotes').top<70&&rect('.ticker-info').bottom<=rect('.ticker-history').top&&
+              document.body.scrollWidth<=innerWidth+1
+          })
+          expect(shown).toBe(true)
+        }
+        const check=async index=>{
+          expect(await f.locator('[data-ticker-readout]').textContent()).toContain(labels[index])
+          expect(await rows.nth(index).getAttribute('aria-current')).toBe('true')
+          expect(await latest.textContent()).toBe(quote)
+        }
+        await chart.press('Home')
+        await check(0)
+        await chart.press('ArrowRight')
+        await check(1)
+        if(!await rows.first().isVisible())await f.locator('.ticker-history summary').click()
+        await rows.last().click()
+        await check(labels.length-1)
+        await rows.last().press('ArrowUp')
+        await check(labels.length-2)
+      })
+    }
+  },42000)
+
   // Exercise the exact provider receipts through the host preview. Retain
   // both the date window and axis limits until the user picks a new range.
   for(const [profile,source,params,layoutProfile] of [
@@ -1175,6 +1463,29 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             room:true,complete:true,visible:true,aligned:true,linked:true,grouped:true
           })
           await check()
+          if(model.rows.length===6){
+            const pane=grid.locator('.column-scroll')
+            const range=grid.locator('.quote-window')
+            const scrolled=()=>pane.evaluate(el=>el.scrollHeight>el.clientHeight+1)
+            if(w===832){
+              await expect.poll(scrolled).toBe(false)
+              expect(await range.isVisible()).toBe(false)
+            }
+            if(w===315){
+              await expect.poll(scrolled).toBe(true)
+              await expect.poll(()=>range.textContent()).toMatch(/^1–\d+ \/ 6$/)
+              await control('quotes-next').click()
+              await expect.poll(()=>range.textContent()).not.toMatch(/^1–/)
+              await control('quotes-prev').click()
+              await expect.poll(()=>range.textContent()).toMatch(/^1–/)
+              await list.first().press('End')
+              await expect.poll(()=>range.textContent()).toMatch(/–6 \/ 6$/)
+              await list.last().press('Home')
+              await expect.poll(()=>range.textContent()).toMatch(/^1–/)
+              expect(await grid.locator('.field-receipt').count()).toBe(0)
+              await check()
+            }
+          }
           const target=list.nth(2)
           const key=Number((await target.getAttribute('data-key')).slice(5))
           await target.click()
@@ -2488,7 +2799,29 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const y=row.getBoundingClientRect()
         return y.top>=pane.querySelector('thead').getBoundingClientRect().bottom-1&&y.bottom<=pane.getBoundingClientRect().bottom+1
       })
+      const bounds=()=>host.locator('.fixing-scroll').evaluate(pane=>{
+        const top=pane.getBoundingClientRect().top+pane.clientTop
+        const first=top+pane.querySelector('thead').getBoundingClientRect().height
+        const bottom=top+pane.clientHeight
+        const visible=[...pane.querySelectorAll('tbody tr')].filter(row=>{
+          const b=row.getBoundingClientRect()
+          return b.bottom>first+1&&b.top<bottom-1
+        })
+        const range=pane.parentElement.querySelector('.fix-window')?.textContent
+        return {count:visible.length,whole:visible.every(row=>{
+          const b=row.getBoundingClientRect()
+          return b.top>=first-1&&b.bottom<=bottom+1
+        }),range:range===visible[0].rowIndex+'–'+visible.at(-1).rowIndex+' / '+pane.querySelectorAll('tbody tr').length}
+      })
       await expect.poll(visible).toBe(true)
+      await expect.poll(bounds).toMatchObject({whole:true,range:true})
+      const {count}=await bounds()
+      await action('fix-date-0').press('PageUp')
+      expect(await action('date').inputValue()).toBe(String(count))
+      await expect.poll(visible).toBe(true)
+      await action('fix-date-'+count).press('PageDown')
+      expect(await action('date').inputValue()).toBe('0')
+      await expect.poll(bounds).toMatchObject({whole:true,range:true})
       await action('fix-date-0').press('ArrowUp')
       expect(await action('date').inputValue()).toBe('1')
       expect(await current.locator('button').evaluate(el=>el.getRootNode().activeElement===el)).toBe(true)
@@ -2505,9 +2838,22 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         const expected=series.map((v,i)=>['fix-order-'+i,series.filter(w=>w.values[j]>v.values[j]).length+1,v.values[j],
           Number(detailRows[j][detailColumns.indexOf('100 '+v.name.split('/')[0]+' 折合（元）')].toFixed(4))])
         expect(info).toEqual(expected.sort((a,b)=>b[2]-a[2]))
+        const bars=await host.locator('button.fix-order-line .fix-rail').evaluateAll(rails=>rails.map(el=>{
+          const line=el.getBoundingClientRect(),bar=el.querySelector('i').getBoundingClientRect()
+          return {left:bar.left-line.left,right:bar.right-line.left,width:bar.width,span:line.width}
+        }))
+        const low=Math.min(...series.map(s=>s.values[j])),high=Math.max(...series.map(s=>s.values[j]))
+        const limit=Math.max(Math.abs(low),Math.abs(high))
+        const twoSided=low<0&&high>0
+        for(const [i,bar] of bars.entries()){
+          const value=info[i][2],zero=twoSided||!limit ? .5 : high>0 ? 0 : 1
+          const length=limit?Math.abs(value)/limit*(twoSided ? .5 : 1):0
+          expect(Math.abs(bar.width-bar.span*length)).toBeLessThan(.1)
+          expect(Math.abs((value<0?bar.right:bar.left)-bar.span*zero)).toBeLessThan(.1)
+        }
       }
       await checkRank(last-2)
-      for(const j of [0,4,last]){
+      for(const j of labels.keys()){
         await action('date').selectOption(String(j))
         await checkRank(j)
       }
@@ -2516,6 +2862,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         for(const w of width>700?[1060,668,620,573,461]:[430,395,328,285,256,228]){
           await page.setViewportSize({width:w,height:624})
           await headerGroup(host,'.time-tools')
+          if(tab==='angle-fixings')await expect.poll(bounds).toMatchObject({whole:true,range:true})
           const bad=await host.locator('.analysis').evaluate(el=>[el,...el.querySelectorAll('button,th,td,.fixing-scroll,.fix-relative,.fix-name,.fix-now')]
             .some(n=>n.clientWidth&&n.scrollWidth>n.clientWidth+1))
           expect(bad,tab+' at '+w).toBe(false)
@@ -4238,6 +4585,8 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             const current=await view()
             const chosen=data.rows.findIndex(r=>r[identity]===current.s)
             expect(bin.items).toContain(chosen)
+            const reported=await host.locator('.inspect-slot .measures b').allTextContents()
+            expect(reported.map(v=>Number(v.replaceAll(',','')))).toEqual(data.rows[chosen].slice(1,3))
             expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[chosen])
           }
         }
@@ -4386,7 +4735,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   it('locates only observed USGS events and keeps their coordinates, time, depth and link through a change of view',async()=>{
     const text='用 USGS 最近24小时全球≥3级地震做一页工作台，最近50条。地图标出深度低于30公里的事件，调整条件并点开事件页，每30分钟更新。'
-    await observation(text,'震中位置与深度',async({data,control,view,host})=>{
+    await observation(text,'震中位置与深度',async({data,control,view,host,page,width})=>{
       const {identity,windowEnd}=data.exploration
       const signals=host.locator('.earth-signal')
       const times=host.locator('.earth-time i')
@@ -4422,6 +4771,28 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await check(false,limit)
       const chosen=await view()
       await control('angle-bins').click()
+      expect((await view()).s).toBe(chosen.s)
+      const columns=host.locator('.band:has(>.inspect-slot+.bins-slot)')
+      for(const w of [350,575,827,width]){
+        await page.setViewportSize({width:w,height:568})
+        await expect.poll(()=>columns.evaluate(band=>{
+          const detail=band.querySelector('.inspect-slot'),bins=band.querySelector('.bins-slot')
+          const rect=node=>node.getBoundingClientRect()
+          const header=detail.querySelector('.stepper'),title=bins.querySelector('.frequency-title')
+          const side=rect(detail).right<=rect(bins).left
+          const edge=side?'borderLeftWidth':'borderTopWidth'
+          const records=[...bins.querySelectorAll('.frequency strong')]
+          const count=records.reduce((sum,item)=>sum+Number(item.textContent),0)
+          const shares=records.every(item=>{
+            const share=item.parentElement.querySelector('.bin-share')
+            return share&&Math.abs(parseFloat(share.textContent)-100*Number(item.textContent)/count)<=.05001&&
+              (rect(bins).width<340||rect(share).width>0)
+          })
+          return {side,count,shares,aligned:!side||!header||Math.abs(rect(header).bottom-rect(title).bottom)<1,
+            divided:parseFloat(getComputedStyle(bins)[edge])>0,
+            grouped:parseFloat(getComputedStyle(detail.querySelector('dl.event-facts')).borderTopWidth)>0}
+        })).toMatchObject({...(w===350||w>=575?{side:w>=575}:{}),shares:true,aligned:true,divided:true,grouped:true,count:data.rows.length})
+      }
       expect((await view()).s).toBe(chosen.s)
       await control('analysis').click()
       expect(await view()).toEqual(chosen)

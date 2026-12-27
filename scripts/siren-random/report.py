@@ -86,6 +86,10 @@ def batches(rounds):
 
 def paired(label, first, second, note, clips):
     tasks, runs = grade.compare(label, first, second)
+    return observations(label, tasks, runs, note, clips)
+
+
+def observations(label, tasks, runs, note, clips):
     names = [name for name, _ in runs]
     a, b = [data for _, data in runs]
     cases = []
@@ -138,12 +142,16 @@ def main():
     args = parser.parse_args()
     clips = {}
     rounds = [paired(*pair, clips) for pair in args.pair]
+    export(rounds, clips)
+
+
+def export(rounds, clips, *, diagnostic=False):
     comparisons = batches(rounds)
     for item in rounds:
         del item["cohort"]
     values = {"page": P, "type": types, **{field: names for field, names in F.values()}}
-    out = grade.root / "proof" / "对比详情.html"
-    write_page(out, {"rounds": rounds, "comparisons": comparisons, "values": values}, clips)
+    out = grade.root / "proof" / ("Siren随机指令复核.html" if diagnostic else "对比详情.html")
+    write_page(out, {"rounds": rounds, "comparisons": comparisons, "values": values, "diagnostic": diagnostic}, clips)
     print(out.name, len(rounds), "pairs", len(clips), "clips", out.stat().st_size, "bytes")
 
 

@@ -88,7 +88,10 @@ export function groupedValues(words: string, repeatedAxis=false) {
   const framed = repeatedAxis ? undefined : measureFrame(words)
   const compact = repeatedAxis || framed ? undefined : shortAxis(words)
   const trimmed = words.replace(framed ? /[!。啊吧呀哈哦嘛]{1,3}$/u : /[!。啊吧呀哈哦]{1,3}$/u,'')
-  const sentence = compact ? trimmed.replace(/(?:就好|就行|即可)$/u,'') : trimmed
+  // A trailing acknowledgement follows the final amount, outside the
+  // address. Every clause must still contain a verb, a full amount and
+  // a unique record. Never consume a question or the start of a unit.
+  const sentence = trimmed.replace(/(?:就好|就行|即可)$/u,'')
   // A recognizer can omit the initial interjection. Consume it only
   // outside an explicit 把/将 clause, never inside a target or amount.
   // A table introducer remains part of the address until the sheet has

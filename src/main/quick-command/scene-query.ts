@@ -9,6 +9,7 @@ import { assertSearchLiteral } from './interface-batch'
 import {sameBinding} from './workspace-intent'
 import { LiteralQuestion } from './literal-question'
 import type { InterfaceCommand } from './interface-native'
+import type { InterfaceStep } from './interface-intent'
 import { syllables } from './interface-sounds'
 import { explicitSearch as explicit } from './interface-clauses'
 
@@ -56,6 +57,42 @@ function alternative(word: string, names: string[]) {
   return [...choices][0]
 }
 
+// In “再搜搜看…” the final 看 can complete the verb. Both readings
+// must keep the repeated verb and the entire object. A matching title,
+// explicit spelling or incomplete list takes priority over this reading.
+function repeatedLook(word: string, readings: string[], scoped: boolean) {
+  if (!word.startsWith('看') || word.length < 4) return
+  if (!readings.every(raw => {
+    const phrase = raw.trim().replace(/[。!！]+$/u,'').replace(/[吧呗]$/u,'')
+    if (!phrase.endsWith(word)) return false
+    const lead = phrase.slice(0,-word.length)
+    // A preceding filter has already been verified by the batch parser.
+    const verb = /再(?:帮我|给我|替我)?(?:搜搜|搜一搜)$/u.exec(lead)
+    if (!verb) return false
+    return scoped || /^(?:(?:请你?|麻烦你?|帮我|给我|替我|然后|接着|现在)[，,]?){0,3}$/u.test(lead.slice(0,verb.index))
+  })) return
+  const term = word.slice(1)
+  const words = new Intl.Segmenter('zh',{granularity:'word'})
+  const head = (s: string) => words.segment(s).containing(0)?.segment
+  // The two 看 in “搜搜看看板” belong to different words. Never
+  // consume the initial of a compound such as 看板 or 看涨期权.
+  const first = head(term)
+  if (!first || /^(?:[板房盘股涨跌多空图书病护法点剧球车店诊相展戏报台守好重中]|电影|电视|直播|视频|一看|一下|下去)$/u.test(first)) return
+  if (head(word) === '看' || (first.startsWith('看') && first.length > 1 && first !== '看看')) return term
+}
+
+// The ordinary two-step planner can also yield a filter followed by
+// this search. Ground it against the destination group before either
+// change, exactly as when the speaker paused between the two.
+export function repeatedFilterQuery(request: InterfaceCommand, steps: InterfaceStep[]) {
+  if (steps.length !== 2 || !request.local) return
+  const [filter, query] = steps
+  if (!filter || !query || !('field' in filter) || !('field' in query) ||
+      !['category','status','type'].includes(filter.field) || query.field !== 'search' ||
+      !repeatedLook(query.value, [request.text,request.local], true)) return
+  return [filter, query]
+}
+
 // “搜个…” and a final interjection are ambiguous. Do not normalize
 // arbitrary dictated text. In a complete, explicitly targeted filter,
 // accept a shorter reading only at a word boundary of a real result.
@@ -90,7 +127,7 @@ function spokenKeyword(word: string, names: string[], readings: string[]) {
   })) return value
 }
 
-function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean, repeatedVerb: boolean, spokenScope?: string[]) {
+function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean, repeatedVerb: boolean, scoped: boolean, spokenScope?: string[]) {
   const measure = /^(\p{Script=Han})(?:这个|这一个|那一个|那个)?字$/u.exec(word)
   const content = /^(\p{Script=Han}{2,10})的(?:内容|相关内容)$/u.exec(word)
   const noun = literalOnly ? undefined : measure?.[1] ?? content?.[1]
@@ -100,7 +137,7 @@ function infer(word: string, group: InterfaceList | undefined, literalOnly: bool
   }
   const matches = (s: string) => group.names.some((name) => name.includes(s))
   if (matches(word)) return { term: word }
-  const spoken = spokenScope && spokenKeyword(word, group.names, spokenScope)
+  const spoken = spokenScope && (repeatedLook(word, spokenScope, scoped) ?? spokenKeyword(word, group.names, spokenScope))
   if (spoken) return { term: spoken }
   // Only a standalone, named result in a complete, unfiltered search
   // can justify a trailing spoken particle. Never clip a partial match,
@@ -210,9 +247,9 @@ export async function groundQuery(
   const repeatedVerb = spokenList && [request.text,request.local].every(raw =>
     raw.trim().replace(/[。！!]+$/u,'').slice(0,-word.length).endsWith('搜搜'))
   const scoped = steps.some(step => ['status', 'type', 'category'].includes(step.field)) &&
-    (view.facts.search === '搜索框为空' || (category && category.value !== view.selected?.category))
-  const brief=literalOnly && steps.length===1 && view.facts.search==='搜索框为空' && word.startsWith('下')
-  const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb,
+    (view.facts.search === '搜索框为空' || (!!category && category.value !== view.selected?.category))
+  const brief=literalOnly && steps.length===1 && view.facts.search==='搜索框为空' && /^[下看]/u.test(word)
+  const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb, scoped,
     scoped || brief || (spokenList && /[啊呀哦哈]$/u.test(word)) ? [request.text, request.local] : undefined)
   if (answer && (!other || ![term, other].includes(answer.term))) throw Error(uncertain)
   if (other && !answer) {

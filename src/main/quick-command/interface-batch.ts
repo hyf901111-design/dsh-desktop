@@ -589,7 +589,7 @@ function politeAssignments(text:string) {
 // second clause must not fall back to selecting the first status or
 // including the assignment verb in the search. Accept only literal
 // statuses on the current task list, with an explicit second action.
-const wantedTasks = /^(?:我(?:只想?|(?:想要?|要)只?)看(?:到)?|只看|只显示|仅显示|切换?到|选中)(已开启|已完成|已暂停|全部)(?:状态)?的?(?:定时任务|任务(?:列表)?|条目|记录)/u
+const wantedTasks = /^(?:我(?:只想?|(?:想要?|要)只?)看(?:到)?|只看|只显示|仅显示|切换?到|选中)(已开启|已完成|已暂停|全部)(?:状态下?)?的?(?:定时任务|任务(?:列表)?|条目|记录|(?!(?:组件|全局)任务)([\p{Script=Han}a-zA-Z0-9_-]{2,35}?)任务(?:列表)?)/u
 const filteredTasks = /^(?:当前|这个)?(?:任务)?列表筛选?[成为](已开启|已完成|已暂停|全部)(?:状态)?的?(?:任务|条目|记录)?/u
 const taskStatuses = Object.keys(interfaceFields.status) as (keyof typeof interfaceFields.status)[]
 export function taskLookup(raw: string) {
@@ -609,10 +609,16 @@ export function taskLookup(raw: string) {
   const listing = filteredTasks.exec(words) ?? /^(?:[你您]?在(?:任务)?状态(?:那儿|那里|里面?|中)|(?:任务)?状态|(?=筛))(?:筛选?|选中)(?:一下|下)?(已开启|已完成|已暂停|全部)的?(?=[，,]?(?:然后|接着|再))/u.exec(words)
   const head = listing ?? wantedTasks.exec(words)
   if (!head) return
-  const action = words.slice(head[0].length).replace(/^(?:[，,]|然后|接着|顺便|再|帮我|给我|替我){0,5}/u,'')
+  const topic = listing ? undefined : head[2]
+  const action = words.slice(head[0].length).replace(/^(?:[，,]|然后|接着|顺便|再|直接|帮我|给我|替我){0,5}/u,'')
   const write = /^(?:把|将)?(?:检索词|搜索词|关键[词字])(?:改[成为]|换成|设(?:置)?[成为])(.*)$/u.exec(action)
   if (!write && /^(?:把|将)?(?:检索词|搜索词|关键[词字])(?!保持|不变|照旧)/u.test(action)) return false
   const find = listing && /^(?:搜索|搜一搜|搜(?!索)|查找|检索)(?:一下)?(.*)$/u.exec(action)
+  // A named subset (e.g. “南区任务”) and a box assignment must refer
+  // to the same literal. Never treat an unmatched task description as
+  // permission to switch the status on its own.
+  if (topic && (!write || topic !== write[1] ||
+      /状态|已开启|已暂停|已完成|改[变掉]|关于|有关|之类|相关|包含|的$|作废|执行|有几|有多少|要不要/u.test(topic))) return false
   if (!write && !find) return
   const term = write ? write[1]! : lookupObject(spokenSearchEnd(find![1]!))
   const status = taskStatuses.find(id => interfaceFields.status[id] === head[1])
@@ -1200,12 +1206,17 @@ function selectorAndBox(raw:string,surface:string) {
   const split=/^(.*?(?:分类|类别|状态|类型).{1,9}?(?:已开启|已暂停|已完成|全部类型|组件任务|全局任务|全部|技能|插件|应用|MCP))[,。 ]*(?:然后再?|接着再?|顺便|再|并且|同时)?[,。 ]*(?:帮我|给我|替我)?(.+)$/iu.exec(words)
   if(!split)return
   const lead=split[1]!.replace(/[,。 ]/gu,'').replace(/(状态|类型)还得筛(?=已|全|组)/u,'$1筛成')
-  const field=literalFilter(lead)
+  // The prepositional form names the selector before the verb, e.g.
+  // 在状态里选… . Require a complete, literal option on both hearings.
+  const selector = surface==='scheduled'
+    ? lead.replace(/^(?:我想要?|我要)?在((?:任务)?(?:状态|类型))(?:里面?|中|[这那]一?栏)(?=选[中择]?(?:已开启|已暂停|已完成|全部|全局任务|组件任务))/u,'$1')
+    : lead
+  const field=literalFilter(selector)
   if(!field||(surface==='scheduled'?!['status','type'].includes(field.field):field.field!=='category'))return
   const tail=split[2]!
   const clearText=tail.replace(/[,。 ]/gu,'').replace(/[吧呗啊呀]$/u,'')
   const corrected=clearText.replace(/^清调(?=搜索框|搜索栏|检索栏|检索框)/u,'清掉')
-  if(clear.test(corrected)||/^[把将]?(?:搜索|检索|查询)(?:栏|框)(?:里[面]?的?(?:字|内容|文字))?给?(?:清空|清掉|清除|清一?下|清理一下)$/u.test(corrected)){
+  if(clear.test(corrected.replace(/^只(?=清[空除掉理]|擦掉|抹掉)/u,''))||/^[把将]?(?:搜索|检索|查询)(?:栏|框)(?:里[面]?的?(?:字|内容|文字))?给?(?:清空|清掉|清除|清一?下|清理一下)$/u.test(corrected)){
     return {field,id:'',key:corrected,literal:corrected===clearText}
   }
   const query=/^([在再]?(?:这个|当前)?列表(?:里[面]?|中|内))(搜一搜|搜索|搜|检索|查找)(?:一下)?([\p{Script=Han}A-Za-z0-9_-]{2,35})$/u.exec(tail)
@@ -1441,7 +1452,32 @@ export function constrainedFiles(raw:string) {
     return '按当前范围调整文件列表'
 }
 
+// “搜索框里填的东西” refers to an existing input, not a new
+// keyword. Only the mounted file list can supply this filter. Keep
+// the page, location and action in both readings, including the verb.
+const existingInput = /(?:搜索|检索|查找)[框栏](?:里面?|中|内)(?:刚才|刚刚|之前)?(?:填入?|输入?|打|写入?)的(?:东西|文字|内容|关键[词字]|字(?!母|段))/u
+function fileInputClear(raw: string) {
+  if (raw.length > 140 || !/搜索|检索|查找/u.test(raw) || /[“”「」‘’《》"']/u.test(raw)) return
+  const text = raw.normalize('NFKC').replace(/[ ，,]/gu,'').replace(/[。!]$/u,'')
+  const found = existingInput.exec(text)
+  if (!found) return
+  const lead = text.slice(0,found.index)
+  const tail = text.slice(found.index+found[0].length).replace(/(?:吧|呗|啊|就好|就行)$/u,'')
+  const frame = /^(?:请你?|麻烦你?|你|帮我|给我|替我|先){0,3}(?:(?:去|到|在)(?:知识库的?)?文件资料(?:[这那]一?)?页(?:面)?(?:里|中)?)?(?:帮我|给我|替我)?(?:(清掉|清空|清除|抹掉)|[把将])?(?:(?:当前|上面|上方|顶部)的?)?$/u.exec(lead)
+  if (!frame || (frame[1] ? !!tail : !/^(?:都|全都)?(?:帮我|给我)?(?:清了|清掉|清空|清除|清干净|抹掉)(?:一下)?$/u.test(tail)))
+    throw Error(noScope)
+  return text
+}
+
 export function libraryBatch(raw: string, local: string | undefined, base: KnowledgeFilter) {
+  const empty = fileInputClear(raw)
+  const confirmed = local && fileInputClear(local)
+  if (empty || confirmed) {
+    if (!empty || empty !== confirmed) throw Error(noScope)
+    const next = { ...base }
+    delete next.query
+    return next
+  }
   const located = pairedReplacement(raw,local,!!base.query)
   if (located) return {...base, query:located}
   const keyword = keywordConditions(raw)

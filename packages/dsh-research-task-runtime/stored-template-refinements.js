@@ -17,6 +17,8 @@ import {advancedChartView} from './advanced-chart-view.js';
 import {CODE_VIEWPORT_CSS,INPUT_VIEW_RUNTIME} from './input-artifact.js';
 import {REVENUE_EXPANSION_CSS} from './financial-revenue.js';
 import {FINANCIAL_PERFORMANCE_RUNTIME} from './financial-series.js';
+import {TICKER_RUNTIME} from './market-ticker.js';
+import {HEATMAP_CSS,HEATMAP_RUNTIME} from './market-heatmap.js';
 import {PRICE_HISTORY_CSS} from './price-history-presentation.js';
 import {priceVolumeRuntime,PRICE_VOLUME_PANEL_CSS} from './market-price-volume.js';
 import {valuationBandRuntime,VALUATION_BAND_CSS} from './market-valuation-band.js';
@@ -160,13 +162,35 @@ export function refineStoredTemplateHtml(html){
   });
   return html+`<style data-kpi-value-fit="v5">${KPI_VALUE_FIT_CSS}</style>`;
  }
- if(model.templateId==='market.price-performance'&&model.data.type==='market'&&model.data.variant==='price-performance'&&html.includes('class="financial-profile financial-series"')&&(!html.includes('data-series-date-labels="v2"')||html.includes('data-price-layout="v3"'))){
+ if(model.templateId==='market.ticker-information'&&model.version==='21m-20260923-v1'&&model.data.type==='market'&&model.data.variant==='ticker-information'&&html.includes('data-ticker-spark')){
+  // Keep the saved date and price arrays, including any missing samples.
+  if(html.includes(TICKER_RUNTIME))return html;
+  return html.replace(/<script>\(function tickerRuntime\(labels,values\)\s*\{[^]*?\}\)\(\[/,()=>`<script>(${TICKER_RUNTIME})([`);
+ }
+ if(model.templateId==='market.heatmap'&&model.version==='21m-20260923-v1'&&model.data.type==='market'&&model.data.variant==='heatmap'&&html.includes('class="market-heatmap"')){
+  const script=/<script>\(function heatmapRuntime\(\)\s*\{[^]*?<\/script>/;
+  if(html.includes(HEATMAP_CSS)||!script.test(html))return html;
+  return html.replace(script,()=>`<script>(${HEATMAP_RUNTIME})();</script>`)
+   .replace('</head>',()=>`<style>${HEATMAP_CSS}</style></head>`);
+ }
+ if(model.templateId==='market.charting'&&model.version==='21m-20260923-v1'&&model.data.type==='market'&&model.data.variant==='charting'&&html.includes('class="financial-profile technical-profile"')){
+  // Only the earlier trusted renderer treated equal opens and closes as
+  // rises. Limit this edit to the function, before its dataset argument.
+  const previous="c.close>=c.open?'market-positive':'market-negative'";
+  if(!html.includes(previous))return html;
+  return html.replace(/<script>\(function technicalRuntime\(s,calculate\)\s*\{[^]*?\}\)\(\{/,source=>
+   source.replaceAll(previous,"c.close===c.open?'muted':c.close>c.open?'market-positive':'market-negative'"));
+ }
+ if(model.templateId==='market.price-performance'&&model.data.type==='market'&&model.data.variant==='price-performance'&&html.includes('class="financial-profile financial-series"')&&
+    (!html.includes('data-series-date-labels="v2"')||html.includes('data-price-layout="v3"')||
+     (html.includes('data-price-layout="v4"')&&!html.includes(PRICE_HISTORY_CSS)))){
   const script=/<script>\(function performanceRuntime\(s\)\s*\{[\s\S]*?<\/script>/;
   if(!script.test(html))return html;
   const data=JSON.stringify(model.data).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
   html=html.replace(script,()=>`<script>(${FINANCIAL_PERFORMANCE_RUNTIME})(${data});</script>`);
   if(!html.includes('data-series-date-labels="v2"'))html=html.replace('class="financial-profile financial-series"','class="financial-profile financial-series" data-series-date-labels="v2"');
-  if(html.includes('data-price-layout="v3"'))html=html.replace('data-price-layout="v3"','data-price-layout="v4"').replace('</head>',()=>`<style>${PRICE_HISTORY_CSS}</style></head>`);
+  if(html.includes('data-price-layout="v3"'))html=html.replace('data-price-layout="v3"','data-price-layout="v4"');
+  if(html.includes('data-price-layout="v4"')&&!html.includes(PRICE_HISTORY_CSS))html=html.replace('</head>',()=>`<style>${PRICE_HISTORY_CSS}</style></head>`);
   return html;
  }
  if(['market.revenue-geography','market.revenue-business'].includes(model.templateId)&&model.data.type==='market'&&model.templateId==='market.'+model.data.variant&&html.includes('class="financial-profile financial-revenue"')&&!html.includes('data-revenue-viewport="v2"'))return html+`<style data-revenue-viewport="v2">${REVENUE_EXPANSION_CSS}</style>`;

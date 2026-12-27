@@ -212,6 +212,22 @@ it.each(['不要动','先不用改','不要再点','不要动刚改的表格','�
   },
 )
 
+it('honours a separate stay-on-page request without cancelling on a literal, a question or a status',async()=>{
+  for (const veto of ['坚决不切换页面','不换这个页面了','我不跳转了','别离开当前界面啊','不，切换页面']){
+    const t=control()
+    try {
+      t.speak('打开研究看板')
+      await vi.waitFor(()=>expect(t.running()?.aborted).toBe(false))
+      const task=t.running()
+      for(const text of ['他说不切换页面','在搜索栏输入不换页','打开不跳转页面这个文档','不切换页面吗','知识库不跳转了怎么办','不换页的设置','搜索不跳转页面']){
+        expect(retractedAction(text,true),text).toBe(false)
+      }
+      t.speak(veto)
+      expect(task?.aborted,veto).toBe(true)
+    } finally { t.c.dispose() }
+  }
+})
+
 it('does not open a catalog item when both readers withheld a search on another page', async () => {
   const ui = { anticipate:vi.fn(), run:vi.fn(async () => 'unexpected') }
   const t=control(ui)
@@ -488,6 +504,100 @@ it('lets sustained speech and a hesitant first syllable cancel an in-flight navi
       expect(t.run).toHaveBeenCalledOnce()
     }finally{t.c.dispose();vi.useRealTimers()}
   }
+})
+
+it('only stops a pending resumed switch for a whole withdrawal and never renews the pause on repeated words',()=>{
+  const brake=new PendingBrake()
+  vi.useFakeTimers()
+  try{
+    for(const [parts,final] of [
+      [['我','我看','我看一','我看一下','我看一下诶','我看一下诶先别'],'我看一下，诶先别开'],
+      [['先','先别','先别切'],'先别切换'],
+      [['我看一下','我看一下先别','我看一下先别动我改主意','我看一下先别动我了主意',
+        '我看一下先别改主意了主意','我看一下先别改主意了'],'我看一下先别动我改主意了'],
+      [['我看看','我看看你先别开','我看看你先别开我'],'我看看你先别开我改主意了'],
+      [['嗯','嗯等','嗯等一会','嗯等一会先','嗯等一会先去'],'嗯，等一会先别去'],
+    ] as const){
+      brake.cadence(150)
+      brake.onset()
+      const held=brake.pending
+      for(const part of parts){
+        brake.partial(part)
+        expect(brake.pending,part).toBe(held)
+      }
+      expect(brake.revisedObjection(final,true),final).toBe(true)
+      for(const other of ['我看一下天气','我看一下“先别开”','我看一下先别打开表格','我看看你先别拍我',
+        '我看一下先别拍我改主意了吗','等会儿先去','先别切换标题','先别去那里','输入等会先别去','他说我看一下先别开'])
+        expect(brake.revisedObjection(other,true),other).toBe(false)
+      brake.release()
+      expect(brake.revisedObjection(final,true)).toBe(false)
+    }
+    brake.onset()
+    brake.partial('我看一下')
+    expect(brake.pending).toBeUndefined()
+    brake.cadence(120)
+    brake.onset()
+    brake.sustain('speech')
+    for(let i=0;i<12;i++){
+      brake.partial('我看一下你先别开')
+      vi.advanceTimersByTime(180)
+    }
+    expect(brake.pending).toBeUndefined()
+    brake.cadence(150)
+    brake.onset()
+    brake.partial('等会儿先去')
+    expect(brake.pending).toBeDefined()
+    brake.partial('等会儿先去找昨天的记录')
+    expect(brake.pending).toBeUndefined()
+  }finally{brake.release();vi.useRealTimers()}
+})
+
+it('only holds an objectless request to open the preceding destination through a matching retraction',()=>{
+  const brake=new PendingBrake()
+  vi.useFakeTimers()
+  try{
+    for(const final of ['帮我打开一下，艾别开了，我改主意了','请你打开一下，别打开了','替我点开，先不要点开了，算了']){
+      brake.cadence(155,true)
+      brake.onset()
+      brake.sustain('speech')
+      expect(brake.revisedObjection(final,true)).toBe(true)
+      expect(brake.revisedObjection(final,false)).toBe(false)
+      for(const other of [final+'吗',final+'那个页面','刚才他说'+final,'帮我打开一下别人的表格',
+        '帮我打开一下别开了这本书','给我打开一下，先别改了','帮我打开一下，别开视频','帮我打开一下，我改主意了']){
+        expect(brake.revisedObjection(other,true),other).toBe(false)
+      }
+      brake.release()
+      expect(brake.revisedObjection(final,true)).toBe(false)
+    }
+    for(const rest of ['文档','上次那个','这条消息','别人的看板','别开生面的作品','我保存的卡片']){
+      brake.cadence(155,true)
+      brake.onset()
+      brake.sustain('speech')
+      brake.partial('帮我打开一下')
+      expect(brake.pending).toBeDefined()
+      brake.partial('帮我打开一下'+rest)
+      expect(brake.pending).toBeUndefined()
+    }
+    // A text-only update or a volume spike does not delay another turn.
+    brake.cadence(155,true)
+    brake.onset()
+    brake.sustain()
+    brake.partial('帮我打开')
+    expect(brake.pending).toBeUndefined()
+    brake.cadence(155)
+    brake.onset()
+    brake.sustain('speech')
+    brake.partial('帮我')
+    expect(brake.pending).toBeUndefined()
+    brake.cadence(155,true)
+    brake.onset()
+    brake.sustain('speech')
+    for (let i=0;i<12;i++){
+      brake.partial('帮我打开一下爱别')
+      vi.advanceTimersByTime(200)
+    }
+    expect(brake.pending).toBeUndefined()
+  } finally {brake.release();vi.useRealTimers()}
 })
 
 it('waits for the first late word only after sustained voiced frames and bounds the wait from onset', async()=>{

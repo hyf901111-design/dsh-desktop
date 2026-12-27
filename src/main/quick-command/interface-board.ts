@@ -103,6 +103,25 @@ function reference(s:string) {
   return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
+// In “我现在选的卡片” the possessive is part of the reference. A
+// generic title lookup would strip it and could rename a card called
+// “我现在选”. Resolve the full role before either name lookup, keeping
+// the property, proposed value and any question intact in each reading.
+function pairedSelectionProperty(view: Board, a: string, b: string) {
+  const role = /^(?:请你?|麻烦你?|帮我|替我|给我|就|先|你){0,3}(?:把|将)?((?:我(?:现在|当前|目前|正(?:在)?)?|(?:现在|当前|目前)我)选(中)?的(?:[这那][一1]?[张块个])?(?:卡片|组件|卡块))的?[，,]?(?=(?:主?标题|名称|名字|[宽高]度?)(?:给我|帮我|直接)?(?:改|更改|换|替换|调|设|变|修改))/u
+  const left = role.exec(a), right = role.exec(b)
+  if ((!left || left[2]) && (!right || right[2])) return
+  const key = (s:string) => s.replace('选中的','选的').replace('1','一')
+  if (!left || !right || key(left[1]!) !== key(right[1]!) || view.selectedIds.length !== 1) throw Error(unique)
+  const aliases = [left[0],right[0]].flatMap(s => [s,key(s)])
+  if (view.nodes.some(n => {
+    const title = n.title && normal(n.title).replace(/[，,。]/gu,'')
+    return title && title.length >= 2 && aliases.some(s => s.includes(title))
+  })) throw Error(unique)
+  const address = '把选中的这张卡片的'
+  return [address + a.slice(left[0].length), address + b.slice(right[0].length)] as const
+}
+
 // A short, fixed introduction can sound like a longer name (名叫 / 名教).
 // Reconcile only that prefix. The entire literal title, role, property,
 // value and unit must agree, including any punctuation inside them.
@@ -812,7 +831,8 @@ export class BoardControls {
       if(!corrected)throw Error('未核对完整的尺寸、单位和卡片，未改动画布')
       local=corrected
     }
-    const reconciled = local && ((!request.readOnly ? pairedIntroduction(before,text,local) : undefined) ??
+    const reconciled = local && (pairedSelectionProperty(before,text,local) ??
+      (!request.readOnly ? pairedIntroduction(before,text,local) : undefined) ??
       pairedSizeNotation(text, local) ?? pairedCurrentSize(before, text, local) ?? pairedSizeAddress(before, text, local))
     if (reconciled) [text, local] = reconciled
     if (local) {

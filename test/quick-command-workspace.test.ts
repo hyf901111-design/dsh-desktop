@@ -4919,6 +4919,54 @@ it.each([false,true])('uses a spoken field before the imperatives and repeated r
   }
 })
 
+it.each([false,true])('checks the entire table before accepting one same-tone reading in a named multi-cell change, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列'
+  const rows=[['站点','上车量','下车量'],['华园',27,18],['城南',34,43],['金桥',8,19]]
+  const one='麻烦把上车量这一'+axis+'里华园改成37，金桥改成29就行。'
+  const two=one.replace('华园','华源').replace('，','')
+  const other='把下车量'+axis+'里城南改为46，金桥改为27'
+  const alt=other.replace('里','李')
+  const f=spokenMatrix(rows,rotated)
+  await f.say(two,one)
+  await f.say(other,alt)
+  expect(await f.say('华园的上车量是多少')).toContain('37')
+  expect(await f.say('金桥的上车量是多少')).toContain('29')
+  expect(await f.say('城南的下车量是多少')).toContain('46')
+  expect(await f.say('金桥的下车量是多少')).toContain('27')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [a,b] of [[one,two.replace('29','19')],[one,two.replace('金桥','城南')],
+    [one,two.replace('量','数')],[one,two.replace('里','李')],[one,two.replace('华源','花源')],
+    [one,two.replace('金桥','金侨')],[one,two.replace('这一','那一')],
+    [one,two.replace('改成','减少')],[one,two+'先别动'],[one,'只读一下'+two],[other,alt.replace('27','17')],
+    [one.replace(axis,rotated?'列':'行'),two.replace(axis,rotated?'列':'行')]] as const){
+    const g=spokenMatrix(rows,rotated), before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),b).toEqual(before)
+  }
+  for(const [extra,a,b] of [['华源',one,two],['华圆',one,two],['里华园',one,two],['李华源',one,two],
+      ['上车量这一'+axis+'里',one,two],['金侨',one,two],['李城南',other,alt],['里城南',other,alt]] as const){
+    const g=spokenMatrix([...rows,[extra,20,30]],rotated),before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),extra).toEqual(before)
+  }
+})
+
+it.each([false,true])('ends a complete set of spoken assignments at a polite close, rotated %s',async rotated=>{
+  const f=spokenMatrix([['区间','上车量','下车量'],['科技园',41,67],['新城',42,68],['大学城',43,69]],rotated)
+  const field='上车量这一'+(rotated?'行':'列')+'里'
+  await f.say('麻烦把'+field+'科技园改成53，大学城改成71就行。','麻烦把'+field+'科技园改成五十三大学城改成71')
+  await f.say('把下车量里大学城设为20、新城改成21就好。','把下车量里大学城设为二十新城改成21即可')
+  for(const [where,amount] of [['科技园的上车量',53],['大学城的上车量',71],['大学城的下车量',20],['新城的下车量',21]] as const)
+    expect(await f.say(where+'是多少')).toContain(String(amount))
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot(), edits='把'+field+'科技园改成35、新城改成98'
+  for(const second of [edits+'就行吗',edits+'就好吧？',edits+'就行先别动',edits+'就行或者76',edits+'元就行',
+    edits.replace('98','')+'就行',edits.replace('新城','大学城')+'就行',edits.replace('35','15')+'就好']){
+    await f.say(edits+'就行',second).catch(()=>{})
+    expect(f.snapshot(),second).toEqual(before)
+  }
+})
+
 it.each([false,true])('requires a unique live measure scope even when no physical direction is spoken, rotated %s',async rotated=>{
   const rows=[['站点','到货量','签收量'],['大桥',15,17],['花园',17,19],['中港',24,4]]
   const f=spokenMatrix(rows,rotated)
@@ -7945,6 +7993,40 @@ it('keeps a trailing preserve-field qualifier out of the destination, even witho
     await expect(f.say(first!, second!)).rejects.toThrow()
   expect(f.after()).toEqual(saved)
   expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('binds one framed place and one paused record to exact visible cells, rotated %s',async rotated=>{
+  const rows=[['区域','余量','发货量'],['青山',12,52],['南桥',32,78]]
+  const f=spokenMatrix(rows,rotated)
+  const amount=randomInt(131,348)
+  const frame='我看着表呢，把青山那边的余量改成'+amount
+  await f.say(frame,frame.replace('，',''))
+  expect(await f.say('青山的余量是多少')).toContain(String(amount))
+  const next=randomInt(362,584)
+  const full='啊赶紧把南桥那条的发货量改成'+next+'啊'
+  const split=full.replace('啊赶紧','啊，赶紧').replace('条的','条。的')+'。'
+  const pair=(a:string,b:string)=>rotated?f.say(a,b):f.say(b,a)
+  await pair(full,split)
+  expect(await f.say('南桥的发货量是多少')).toContain(String(next))
+  expect(await f.say('南桥的余量是多少')).toContain('32')
+  expect(await f.say('青山的发货量是多少')).toContain('52')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [a,b] of [[split,split],[frame,frame.replace('我看着表呢，','')],[frame,frame.replace('那边','这边')],
+    [full,split.replace(String(next),String(next+1))],[full,split.replace('发货量','余量')],
+    [full,split.replace('南桥','青山')],[full,split.replace('条。的','条的。')],[full,split+'先别动'],
+    [full,split.replace(String(next),String(next).slice(0,1)+'。'+String(next).slice(1))]] as const){
+    const g=spokenMatrix(rows,rotated)
+    const before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),b).toEqual(before)
+  }
+  for(const [long,a,b] of [['青山那边',frame,frame],['把青山',frame,frame],
+    ['南桥那条',full,split],['赶紧把南桥',full,split]] as const){
+    const g=spokenMatrix([...rows,[long,24,53]],rotated)
+    const before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),long).toEqual(before)
+  }
 })
 
 it.each([false,true])('resolves a spoken place cue at exactly one record and measure, rotated %s',async rotated=>{

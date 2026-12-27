@@ -259,6 +259,12 @@ function clearScope(body:string){
   // requested for deletion ("清掉…，仍然看原来的类型").
   const action=target.split(/[，,]?(?:再|继续|接着|仍然|照常|还是|依旧)(?:用|看|显示|照|按)(?:之前|原来|先前|刚才|原先|当前)(?:的)?/u,1)[0]!
   const named=fields(action)
+  // An unresolved selector and a separate erase must never become a
+  // blanket reset. In particular a missing 选 can leave just the field
+  // and the spoken value before “然后只清掉搜索框”.
+  if (named.includes('search') && named.length>1 &&
+      /只(?:把|将)?(?:清[空除掉理]|擦掉|抹掉|搜索|查找|检索|关键[词字])|(?:状态|类型).{0,10}(?:暂停|开启|完成|组件任务|全局任务)|(?:状态|类型)(?:里面?|中|[这那]一?栏).{1,16}(?:再|接着|然后|顺便)/u.test(action))
+    throw Error('没有确认要设置和要清除的条件，已保留原来的列表')
   const all=/(?:全部|所有|整个|一切)(?:的)?(?:筛选|过滤|条件|限制)|(?:筛选|过滤)(?:条件)?(?:都|全部|全都|统统)|清空全部|恢复默认|(?:恢复|还原|重置)(?:到|为|成)?(?:全部|所有)(?:的)?(?:定时)?任务/u.test(action)
   if(!named.length&&!all&&!/筛选|条件|过滤|全部|恢复|重置|不限/u.test(target))throw Error('请说明想清除哪项条件')
   const result=new Set((all||!named.length?keys:named).filter(f=>!preserve.has(f)))

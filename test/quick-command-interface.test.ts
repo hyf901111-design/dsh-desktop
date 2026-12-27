@@ -348,6 +348,17 @@ it('keeps a requested task subset and replacement search together across both re
     await run('搜索排班')
     const command='我想看到已开启状态的条目，把检索词换成展厅'
     const plain=command.replace('，','')
+    const repeated='我想看到已开启状态下的西区任务，直接把检索词改成西区'
+    const invalidTopics=[repeated.replace('西区任务','东区任务'),repeated.replace('改成西区','改成东区'),
+      repeated+'吗',repeated+'算了',repeated.replace('改成西区','换成'),repeated+'再执行任务']
+    for(const alt of [...invalidTopics,repeated.replaceAll('西区','南区'),
+      repeated.replace('开启','完成'),repeated.split('，')[0]!]){
+      await run(repeated,alt).catch(()=>{})
+      await run(alt,repeated).catch(()=>{})
+      if(invalidTopics.includes(alt))await run(alt,alt).catch(()=>{})
+      expect((await get({})).selected,alt).toMatchObject({status:'paused',type:'component'})
+      expect(await field.inputValue(),alt).toBe('排班')
+    }
     for (const invalid of ['搜索词展厅','把检索词换','检索词改成','把关键词改成展厅先停','把关键词改成照旧']){
       await run('只看已完成的任务列表，'+invalid).catch(()=>{})
       expect((await get({})).selected,invalid).toMatchObject({status:'paused',type:'component'})
@@ -361,6 +372,9 @@ it('keeps a requested task subset and replacement search together across both re
       expect(await field.inputValue(),alt).toBe('排班')
     }
     for(const [request,status,word] of [
+      [repeated,'enabled','西区'],
+      ['只看已暂停的江南预算任务，将关键词换成江南预算','paused','江南预算'],
+      ['我要看已完成状态下的任务列表，再把检索词改为东郊','completed','东郊'],
       [command,'enabled','展厅'],
       ['切到已完成的任务，接着把搜索词改成验收','completed','验收'],
       ['我要看到全部的任务，把关键词设为下季度','all','下季度'],
@@ -508,6 +522,9 @@ it('never spreads a search reset to another named assignment when the spoken pau
       ['把类型改成全局任务，搜索词也清掉','已开启、全局任务'],
       ['把状态改成已完成，搜框里的字顺便清了呗','已完成、全局任务'],
       ['搜索框里的字顺便清掉，再把状态改成已开启','已开启、全局任务'],
+      ['我想要在任务状态里选已暂停，然后只清掉搜索框里的字。','已暂停、全局任务'],
+      ['在任务类型那一栏选择组件任务，接着只清空关键词','已暂停、组件任务'],
+      ['在状态中选中已开启，顺便清空搜索框','已开启、组件任务'],
       ['任务类型切到组件任务，搜索栏里的内容也顺便清了吧','已开启、组件任务'],
     ] as const){
       const peer=text.replace(/[，。]/gu,'')
@@ -521,6 +538,11 @@ it('never spreads a search reset to another named assignment when the spoken pau
     for(const [one,two=one] of [
       [ok,ok.replace('已完成','已暂停')],[ok,ok.replace('任务状态筛成已完成','')],
       ['把任务状态筛成未知，清掉搜索框里的字'],['任务类型筛为已开启，清掉搜索框'],
+      ['我想要在任务状态里悬疑暂停，然后只清掉搜索框里的字。','我想要在任务状态里悬以暂停 ，然后只清掉搜索框里的字。'],
+      ['在状态里已暂停，然后清空关键词'],['在任务类型里疑似全局任务再清掉搜索框'],
+      ['在状态里选已暂停，然后只清空搜索框','在状态里选已完成然后只清空搜索框'],
+      ['在状态里选已暂停，然后只清空搜索框','在状态里悬疑暂停然后只清空搜索框'],
+      ['我想要在任务状态里选已暂停，然后只清掉搜索框里的字，算了别动。'],
       ['把状态选已完成，清空关键词，再把任务放在前面'],
       ['把任务状态改成已暂停，清掉关键词，再执行任务'],['把任务状态筛成已完成清空关键词算了'],
       ['任务状态换成已暂停，清掉输入框里的字'],['别动任务状态，改成已暂停，再清空关键词'],
@@ -1065,6 +1087,24 @@ it('treats model output only as a selection of visible facts, never instructions
   expect(navigate).not.toHaveBeenCalled()
   expect(probe.mock.calls.every(([v])=>!v.change)).toBe(true)
 })
+it('rejects a page change when either transcript keeps the current page, including a missing comma',async()=>{
+  const probe=vi.fn(async(_request:InterfaceRequest)=>({...snapshot(),surface:'integrations' as const})),navigate=vi.fn()
+  const ui=new ClientInterface(probe,navigate,()=>true)
+  const lead='我想要看到知识库'
+  for(const suffix of ['，坚决不切换页面。','不切换页面','不过我不跳转了','绝对不换这个页面','不离开当前界面','不，切换页面了','不跳转到别的页面啊',
+    '但页面先不换','还是不切换','不切换页面，在这里就好','绝对不打开新页面']){
+    const spoken=lead+suffix
+    expect(interfaceVeto(spoken),spoken).toBe(true)
+    for(const [text,local] of [[spoken,spoken],[lead,spoken],[spoken,lead]] as const){
+      await expect(ui.run({text,local},new AbortController().signal,vi.fn())).rejects.toThrow()
+    }
+  }
+  expect(navigate).not.toHaveBeenCalled()
+  for(const ok of ['打开知识库','进入知识库并切换页面','搜索“不切换页面”','在搜索框里输入不切换页面','查找不离开当前界面的原因']){
+    expect(interfaceVeto(ok),ok).toBe(false)
+  }
+})
+
 it('rejects conflicting speech, withdrawn clauses and unknown targets before any write',async()=>{
   const probe=vi.fn(async(_request:InterfaceRequest)=>snapshot()),navigate=vi.fn()
   const ui=new ClientInterface(probe,navigate,()=>true)
@@ -1220,7 +1260,13 @@ it('counts across the real knowledge workspace pages, verifies combined filters,
     await run('清空搜索框')
     await run('嘿，搭档，帮我把文件资料里搜出远航就行。','嘿搭档帮我把文件资料里搜出远航就行')
     expect(await currentSearch.inputValue()).toBe('远航')
-    await run('清空搜索框')
+    const clearFileInput='你去文件资料那一页，把上面搜索框里填的东西清了呗。'
+    for(const local of ['你去文件资料那一页发上面搜索框里填的东西清了呗','把搜索框里填的东西发给我','去经验记忆清空搜索框']){
+      await run(clearFileInput,local).catch(()=>{})
+      expect(await currentSearch.inputValue()).toBe('远航')
+    }
+    await run(clearFileInput,clearFileInput.replace(/[，。]/gu,''))
+    expect(await currentSearch.inputValue()).toBe('')
     for(const [text,term] of [
       ['帮我在文件资料里搜出清单就好','清单'],
       ['在文件资料里搜出差清单就行','出差清单'],

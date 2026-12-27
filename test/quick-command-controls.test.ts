@@ -36,6 +36,56 @@ it('keeps a polite or urgent tag paired with the full choice, visible filter mod
  }
 })
 
+it('clears only the existing knowledge query when both readings identify text in its search box',()=>{
+  const rest={folderId:'folder',savedOnly:true,sort:'name' as const,ascending:true}
+  const base={...rest,query:'会务安排'}
+  for(const words of [
+    '你去文件资料那一页，把上面搜索框里填的东西清了呗。',
+    '请把当前检索框里面输入的东西都清掉吧',
+    '到知识库的文件资料页，把顶部搜索栏中刚才写入的文字清空',
+    '麻烦帮我将上方的搜索框里打的内容抹掉',
+    '请清空上面搜索框里填的内容',
+    '搜索框里填的文字帮我清掉',
+    '把搜索框里刚刚填的字都给我清干净。',
+  ]){
+    const local=words.replace(/[，。]/gu,'')
+    expect(libraryBatch(words,local,base),words).toEqual(rest)
+    expect(base.query).toBe('会务安排')
+    for(const other of [undefined,'清空所有筛选','查找会议',local+'然后再删记录',local+'吗？',
+      '请把当前检索框里面输入的东西别清掉','你去经验记忆那一页把上面搜索框里填的东西清了呗']){
+      expect(()=>libraryBatch(words,other,base),String(other)).toThrow()
+      if(other)expect(()=>libraryBatch(other,words,base),other).toThrow()
+    }
+  }
+  for(const text of ['把上面搜索框里填的东西','你去文件资料那一页，把上面搜索框里填的东西清了呗？',
+    '把当前搜索框里填的东西删除再发给我','上面搜索框里填的东西清了就行吗','请把顶部搜索框中填入的东西清空，再打开第一个']){
+    expect(()=>libraryBatch(text,text,base),text).toThrow()
+  }
+})
+
+it('keeps literal 看 titles unless both readings say a conversational repeat before a separate term',async()=>{
+  const binding={mode:'scheduled',ownerAccountId:'qa',sessionId:'list',generation:'one'}
+  const read=async(word:string,names:string[],lead='再搜搜',local=lead,count=names.length,search='搜索框为空')=>{
+    const view:InterfaceSnapshot={...tasks,facts:{search},groups:{results:{names,count}}}
+    const steps:InterfaceChange[]=[{field:'search',value:word}]
+    await groundQuery({text:lead+word+'呗。',local:local+word+'呗',binding},steps,view,vi.fn(),new AbortController().signal,()=>{},'literal')
+    return steps[0]?.value
+  }
+  expect(await read('看门店月报',['季度结算'])).toBe('门店月报')
+  expect(await read('看台风预报',['天气'])).toBe('台风预报')
+  expect(await read('看近期展览',['展览'],'再搜一搜')).toBe('近期展览')
+  expect(await read('看北京周报',['看北京周报初稿','北京周报'])).toBe('看北京周报')
+  for(const prefix of ['搜索','再搜','搜索词改成','把检索词改成','就搜搜','搜一下','查找']){
+    expect(await read('看仓库排班',['仓库排班'],prefix)).toBe('看仓库排班')
+    expect(await read('看仓库排班',['仓库排班'],'再搜搜',prefix)).toBe('看仓库排班')
+  }
+  for(const term of ['看板体验','看房记录','看盘提醒','看图软件','看法研究','看书笔记','看涨期权','看电影','看直播','看一看','看涨行情','看电影指南','看电视推荐','看房计划','看盘助手','看图工具']){
+    expect(await read(term,[term.slice(1)])).toBe(term)
+  }
+  expect(await read('看杭州天气',['杭州天气'],'再搜搜','再搜搜',2)).toBe('看杭州天气')
+  expect(await read('看杭州天气',['杭州天气'],'再搜搜','再搜搜',1,'已过滤')).toBe('看杭州天气')
+})
+
 it('separates a short search verb from a supported title only on an empty complete list',async()=>{
   const binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'list',generation:'one'}
   const read=async(word:string,names:string[],lead='再搜',local=lead,count=names.length,search='搜索框为空')=>{
@@ -323,6 +373,21 @@ it('pairs the reset with the named filter and clears only a spoken search input'
   for(const bad of [undefined,empty+'等下',empty+'再删掉',empty.replace('搜索框','输入框'),empty.replace('清一下','留着')])
     expect(()=>read(empty,bad)).toThrow()
   expect(()=>read(empty,empty,{...tasks,busy:true})).toThrow()
+})
+
+it('parses the end of a search after a list location without trimming an explicit or lexical ending',()=>{
+  const read=(a:string,b=a)=>checkedSearch(a,b,tasks,()=>undefined)
+  const search=(term:string)=>[{field:'search',value:term}]
+  for(const lead of ['再搜一下列表里的','查找当前列表中的','搜一搜这份列表内的','搜索这个列表里面的']){
+    for(const [spoken,expected] of [
+      ['项目回顾呗','项目回顾'], ['周末数据吧','周末数据'], ['支付宝花呗','支付宝花呗'],
+      ['借呗','借呗'], ['还呗','还呗'], ['邻里酒吧','邻里酒吧'], ['百度贴吧呗','百度贴吧'],
+      ['“周末数据吧”','周末数据吧'], ['「试试看呗」','试试看呗'],
+    ] as const) expect(read(lead+spoken+'！',lead+spoken),lead+spoken).toEqual(search(expected))
+    expect(()=>read(lead+'海边画展呗',lead+'海洋画展呗')).toThrow()
+    expect(()=>read(lead+'任务呗')).toThrow()
+  }
+  expect(read('就搜列表里的季度安排呗')).toEqual(search('季度安排呗'))
 })
 
 it('keeps list search closings outside the keyword only after a complete agreeing filter',()=>{
