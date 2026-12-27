@@ -129,11 +129,7 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 }
 .od-app-factory .af-town-opening {
   position:absolute;inset:0;z-index:1;display:grid;place-items:center;overflow:hidden;
-  background:radial-gradient(ellipse at 50% 47%,light-dark(#fff,#1a3039),light-dark(#edf4f5,#131f25) 72%);
-  color:light-dark(#15262e,#fff);
-}
-.od-app-factory .af-header:empty:has(+ .af-content > .af-town-opening) {
-  background:light-dark(#edf4f5,#131f25);border-color:transparent;
+  color:light-dark(#232323,#fff);
 }
 .od-app-factory .af-town-opening svg {
   display:block;width:min(40%,clamp(150px,16vw,225px));max-height:42%;overflow:visible;

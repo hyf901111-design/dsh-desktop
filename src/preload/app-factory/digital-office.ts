@@ -1047,7 +1047,9 @@ export function mountDigitalOffice(
     opening = null
     win.clearTimeout(revealTimeout)
     layer.style.pointerEvents = 'none'
+    scene.frame.style.removeProperty('opacity')
     if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove()
+    scene.frame.animate([{opacity: 0}, {opacity: 1}], { duration: 320, easing: 'ease-out' })
     const exit = layer.animate([{opacity: 1}, {opacity: 0}], {
       duration: 320, easing: 'cubic-bezier(.3,0,.25,1)', fill: 'forwards',
     })
@@ -1063,6 +1065,8 @@ export function mountDigitalOffice(
     initial.disconnect()
     hidePane()
     if (opening) {
+      // Leave the native workspace visible behind the logo while layers decode.
+      scene.frame.style.opacity = '0'
       container.prepend(scene.frame)
       // A failed document must not hide its own error behind the wordmark.
       revealTimeout = win.setTimeout(revealTown, 15000)

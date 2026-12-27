@@ -266,6 +266,8 @@ it('shares one conversation and group draft between the trusted composer and the
     const opening = page.getByRole('status', { name: '正在加载易方达小镇' })
     await opening.waitFor({ timeout: 3000 })
     expect(await opening.locator('svg path').count()).toBe(10)
+    expect(await opening.evaluate((el: Element) => [getComputedStyle(el).backgroundImage,
+      getComputedStyle(el).backgroundColor])).toEqual(['none','rgba(0, 0, 0, 0)'])
     expect(await page.locator('[data-factory-opening]').count()).toBe(0)
     await capture('town-loading')
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -275,6 +277,8 @@ it('shares one conversation and group draft between the trusted composer and the
     releaseTown()
     await page.locator('iframe[data-digital-office=scene]').waitFor()
     await opening.waitFor({state:'detached'})
+    expect(await page.locator('iframe[data-digital-office=scene]').evaluate((frame: Element) =>
+      getComputedStyle(frame).opacity)).toBe('1')
     expect(await loader.evaluate((el: Element) => el.isConnected)).toBe(false)
     expect(await scene.locator('#view[data-ready]').count()).toBe(1)
     expect(await scene.locator('#community-map img').evaluateAll((images: HTMLImageElement[]) =>
