@@ -2862,6 +2862,40 @@ it('keeps a first-person table preface bound to one directly addressed value',as
   expect(f.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
   expect(f.model).not.toHaveBeenCalled()
 })
+it('requires two complete column renames when the speaker names the column before or after its classifier',async()=>{
+  const desired='每周计划量'
+  for(const value of [
+    '给表格里计划量这一列改名叫', '哎，把表格里那列计划量改名叫',
+    '计划量这列的名字，麻烦给它改成','赶紧的，计划量那列改叫',
+    '我看看这表啊，计划量这列表头给换成','哎，把表里那个计划量的列名换成'
+  ]){
+    const f=shipmentTable()
+    const before=f.cells('A2:D3'),original=f.snapshot()
+    const words=value+desired+['呀。','吧！','。'][randomInt(3)]
+    const plain=words.replace(/[，。！]/gu,'')
+    for(const peer of [plain.replace(desired,'每月计划量'),plain.replace('计划量','实际量'),plain+'还是算了',
+      plain.replace('列','行'),plain+'吗','他说'+plain,'不要'+plain]){
+      await f.say(words,peer).catch(()=>undefined)
+      expect(f.snapshot(),peer).toEqual(original)
+    }
+    expect(workAdmission(words,'spreadsheet'),words).toBe(true)
+    await f.say(words,plain)
+    expect(f.cells('B1')[0]?.[0]?.value).toBe(desired)
+    expect(f.cells('A2:D3')).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const [label,words] of [
+    ['那列计划量','把表格里那列计划量改名叫本周计划量'],
+    ['那个计划量','把表里那个计划量的列名换成本周计划量'],
+    ['计划量那列','赶紧的，计划量那列改叫本周计划量'],
+    ['计划量这列','计划量这列的名字，麻烦给它改成本周计划量'],
+  ] as const){
+    const f=spokenMatrix([['组别','计划量',label],['南区',5,6],['北区',8,4]])
+    const before=f.snapshot()
+    await expect(f.say(words)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
 it('changes just the named label when a classifier is followed by an explicit naming verb',async()=>{
   for (const phrase of [
     '麻烦把表格里计划量这一列的名字改成每周计划量吧。',

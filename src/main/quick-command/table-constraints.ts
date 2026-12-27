@@ -187,10 +187,37 @@ function axisTitle(words:string,old:string,value:string,row:boolean,prefix:strin
       wording:words.replace(/,/gu,'').replace(/[!。]$/u,'') }
 }
 
+// A column can precede or follow its classifier. Retain all surrounding
+// words for agreement and for the live check against longer headings.
+// A plain “这列改成” could change the data. Require a naming verb or role.
+function columnTitle(words:string) {
+  if(!/列|[这那]栏/u.test(words))return
+  const command=/(改叫|改名叫|改名为|重命名为|改成|改为|换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(words)
+  if(!command)return
+  const address=words.slice(0,command.index)
+  const naming=/^(?:改叫|改名|重命名)/u.test(command[1]!)
+  const head=/^(?:[啊哎诶哦嘿嗯],?)?(?:(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧的?),?){0,2}/u.exec(address)![0]
+  const body=address.slice(head.length)
+  // Each case captures the left boundary, original name and right boundary.
+  const explicit=/^([把将给](?:当前|这张?|这个)?表格?[里中]的?[这那](?:一|1)?(?:列|栏|个))(\p{Script=Han}{2,26}?)(的(?:列名|表头))$/u.exec(body) ??
+    /^(我看(?:看|下|一下)(?:这张?|这个)?表格?[啊呢]?,?)?(\p{Script=Han}{2,26}?)([这那](?:一|1)?[列栏]的?(?:表头|列名|名字|名称),?(?:麻烦你?给它|请你?给它|帮我把它|给))$/u.exec(body)
+  const hit=explicit??(naming&&(
+    /^([把将给](?:当前|这张?|这个)?表格?[里中]的?[这那](?:一|1)?[列栏])(\p{Script=Han}{2,26})$/u.exec(body) ??
+    /^([把将给](?:当前|这张?|这个)?表格?[里中]的?)?(\p{Script=Han}{2,26}?)([这那](?:一|1)?[列栏])$/u.exec(body)
+  ))
+  if(!hit || !explicit&&!hit[1]&&!/赶紧|请|帮我|给我|麻烦/u.test(head))return
+  if(hit[1]?.startsWith('我看')&&/帮我|请|给我|替我|麻烦/u.test(head))return
+  const [,prefix='',old,qualifier='']=hit
+  if(/^(?:[把将给]|那个|这个|表里)|帮忙|请|麻烦|刚才|表格|表中|表里|建议|希望|应该|可能|打算|赶紧|列名|表头|原来|之前|的话|暂缓|对吧|补全/u.test(old!+command[2]!))return
+  return axisTitle(words,old!,command[2]!,false,(head+prefix).replace(/,/gu,''),qualifier.replace(/,/gu,''),command[3]??'')
+}
+
 // Both recognizers must keep the entire frame. The leading role, filler
 // after it, and any qualifier following the literal name are used again
 // when ruling out a longer or homophonic label on the active sheet.
 export function spokenHeader(words:string) {
+  const column=columnTitle(words)
+  if(column)return column
   if (separateName.test(words)) {
     const pair=twoPartHeader(words)
     if(pair)return pair
