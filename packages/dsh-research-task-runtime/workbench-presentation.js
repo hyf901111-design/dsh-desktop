@@ -448,6 +448,31 @@ body[data-chart-template="scatter"] .chart-summary[data-match-summary]::before{
  border:1px solid var(--sherlock-control-primary);background:var(--sherlock-chart-1);box-shadow:inset 0 0 0 2px var(--sherlock-bg)
 }
 body[data-chart-template="scatter"] figure>.scatter-condition{order:-1}
+body[data-chart-template="scatter"] .scatter-bound{
+ display:inline-flex;align-items:center;flex:none;gap:4px;white-space:nowrap;font-variant-numeric:tabular-nums
+}
+body[data-chart-template="scatter"] .special-chart .inspected>.point{
+ stroke:var(--sherlock-text)!important;stroke-width:2px
+}
+body[data-chart-template="scatter"] figure:has(.scatter-condition) .chart-method{
+ border-top:1px solid var(--sherlock-border);padding-top:5px
+}
+@media(max-width:305px){
+ body[data-chart-template="scatter"] figure>.scatter-condition{width:100%;column-gap:3px!important}
+ body[data-chart-template="scatter"] .scatter-axis{margin-right:auto}
+ body[data-chart-template="scatter"] .scatter-condition select{width:36px!important;padding-inline:3px!important}
+ body[data-chart-template="scatter"] .scatter-condition input{width:clamp(44px,20vw,60px)!important;padding-inline:4px!important}
+ body[data-chart-template="scatter"] .scatter-condition button{padding-inline:2px!important;margin:0!important}
+}
+body[data-chart-template="scatter"] .chart-method.scatter-inspection{
+ display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;line-height:18px!important;font-size:12px!important
+}
+body[data-chart-template="scatter"] .chart-method.scatter-inspection>*{max-width:100%;overflow-wrap:anywhere}
+body[data-chart-template="scatter"] .chart-method.scatter-inspection strong{font-weight:590}
+body[data-chart-template="scatter"] .chart-method.scatter-inspection .scatter-index{color:var(--sherlock-muted)}
+@media(max-width:500px){
+ body[data-chart-template="scatter"] .chart-method.scatter-inspection strong{flex:1 0 100%}
+}
 body[data-chart-template="scatter"] figure:has(.scatter-condition) .chart-main{
  border-top:1px solid var(--sherlock-border);padding-top:7px
 }

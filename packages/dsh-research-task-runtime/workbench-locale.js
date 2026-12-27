@@ -9,7 +9,7 @@ export const WORKBENCH_ENGLISH={
  '还原':'Reset','标记条件':'Highlight rule','恢复原始标记条件':'Reset highlight rule',
  '比较条件':' comparison operator','阈值（':' threshold (','标记':'Highlight','不符合':'No match','符合':'Match',
  '圆环标记符合条件的点':'Rings mark matching observations','数字表示同一坐标的记录数':'Numbers count observations at identical coordinates',
- '同一坐标':'At this position','切换分组保留原坐标范围。':'Axis limits are fixed across group changes.',
+ '同一坐标':'At this position','点按切换':'Click to cycle','切换分组保留原坐标范围。':'Axis limits are fixed across group changes.',
  '显示编号':'Show IDs','收起编号':'Hide IDs',
  '分析说明':'Analysis notes','所选行详情':'Selected row details',
  '查看左侧列':'Show previous columns','查看右侧列':'Show next columns','选择要查看的列':'Choose columns to view',

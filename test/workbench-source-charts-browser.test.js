@@ -175,12 +175,26 @@ it.runIf(seismic&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps coincident USGS e
         expect((await svg.locator('.scatter-tally').allTextContents()).map(Number).sort())
           .toEqual([...counts.values()].filter(n=>n>1).sort())
       }
-      for(const width of [306,377,665]){
+      for(const width of [206,306,377,665]){
         await page.setViewportSize({width,height:850})
         await fit()
         const label=await text.boundingBox()
         const controls=await f.locator('.scatter-condition').boundingBox()
         expect(controls.x+controls.width).toBeCloseTo(width-10,0)
+        expect(controls.height).toBeLessThanOrEqual(30)
+        const ticks=await svg.locator('.scatter-x-tick').evaluateAll(nodes=>nodes.map(t=>{
+          const b=t.getBoundingClientRect();return [b.left,b.right]
+        }))
+        expect(ticks.length).toBeGreaterThanOrEqual(width>=650?8:3)
+        for(const [j,[left,right]] of ticks.entries()){
+          expect(left).toBeGreaterThan(j?ticks[j-1][1]+4:0)
+          expect(right).toBeLessThan(width)
+        }
+        const zone=await svg.locator('.scatter-zone').boundingBox()
+        const boundary=await svg.locator('.scatter-guide').boundingBox()
+        expect(zone.y).toBeCloseTo(boundary.y+boundary.height/2,1)
+        expect(zone.height).toBeGreaterThan(0)
+        expect(await svg.locator('.scatter-outlier').textContent()).toContain(String(Math.max(...points.map(p=>p.y))))
         expect(label.x).toBeCloseTo(10,0)
         expect(controls.y+2>=label.y+label.height||controls.x>label.x+label.width).toBe(true)
         await matches(p=>p.y<rule.value)
@@ -190,6 +204,16 @@ it.runIf(seismic&&process.env.SHERLOCK_TEST_PLAYWRIGHT)('keeps coincident USGS e
       expect(await f.locator('.chart-method').textContent()).toContain(points[0].label)
       await matches(p=>p.y<rule.value)
       expect((await svg.boundingBox()).y).toBe(stable.y)
+      const twin=points.findIndex((p,i)=>i>0&&p.x===points[0].x&&p.y===points[0].y)
+      expect(twin).toBeGreaterThan(0)
+      await svg.press('Enter')
+      const detail=f.locator('.chart-method.scatter-inspection')
+      expect(await detail.locator('strong').textContent()).toBe(points[twin].label)
+      expect(await detail.locator('.scatter-index').textContent()).toContain('2/2')
+      const first=await svg.locator('[data-inspect="0"] .point').boundingBox()
+      await svg.click({position:{x:first.x+first.width/2-stable.x,y:first.y+first.height/2-stable.y}})
+      expect(await detail.locator('strong').textContent()).toBe(points[0].label)
+      expect(await detail.locator('.scatter-index').textContent()).toContain('1/2')
       await svg.press('Escape')
       const mode=points.map(p=>p.y).sort((a,b)=>points.filter(p=>p.y===b).length-points.filter(p=>p.y===a).length)[0]
       await cutoff.fill(String(mode))

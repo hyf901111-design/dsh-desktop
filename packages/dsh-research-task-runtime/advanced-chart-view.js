@@ -6,16 +6,29 @@ export function advancedChartView(spec,width=624,options={}){
  const short=(s,n=10)=>s.length>n?s.slice(0,n-1)+'…':s;
  const color=i=>`var(--sherlock-chart-${i%6+1})`;
  const unit=spec.unit?' '+spec.unit:'',pct=v=>v===null?'—':fmt(v*100)+'%';
- const kind=spec.variant,w=Math.max(280,width),elements=[],rows=[],metrics={};
+ const kind=spec.variant,w=Math.max(kind==='scatter'?182:280,width),elements=[],rows=[],metrics={};
  let h=Math.max(160,Math.min(264,Number.isFinite(options.height)?options.height:264)),summary='',footnote='',headers=['项目','数值'+unit],legend=[];
  const row=(label,cells,detail)=>{rows.push({label,cells,detail});return rows.length-1;};
  const group=(i,marks)=>node('g',{'data-inspect':i},[node('title',{},[rows[i].detail]),...marks]);
  const line=(x1,y1,x2,y2,a={})=>node('line',{x1,y1,x2,y2,...a});
  const domain=values=>{let lo=Math.min(...values),hi=Math.max(...values);const pad=(hi-lo)*.07||Math.max(1,Math.abs(lo)*.05);return [lo-pad,hi+pad];};
- const yGrid=(lo,hi,left,right,top,bottom)=>{
+ // Bound iteration by the requested density. An index computed from a
+ // large offset and a small range need not advance with an unbounded k++.
+ const tickValues=(lo,hi,intervals)=>{
+  const raw=(hi-lo)/intervals,power=10**Math.floor(Math.log10(raw));
+  const step=([1,2,2.5,5,10].find(n=>n>=raw/power)??10)*power;
+  if(!(step>0&&Number.isFinite(step)))return [];
+  const first=Math.ceil(lo/step),values=[];
+  for(let j=0;j<=intervals;j++){
+   const v=(first+j)*step;
+   if(v>hi+step*1e-8)break;
+   if(v!==values.at(-1))values.push(v);
+  }
+  return values;
+ };
+ const yGrid=(lo,hi,left,right,top,bottom,values=tickValues(lo,hi,4))=>{
   const y=v=>bottom-(v-lo)/(hi-lo)*(bottom-top);
-  const raw=(hi-lo)/4,power=10**Math.floor(Math.log10(raw)),step=([1,2,2.5,5,10].find(n=>n>=raw/power)??10)*power;
-  for(let k=Math.ceil(lo/step);k*step<=hi+step*1e-8;k++){const v=k*step,yy=y(v);elements.push(line(left,yy,right,yy,{class:'grid'}),text(left-7,yy+4,fmt(v),{'text-anchor':'end'}));}
+  for(const v of values){const yy=y(v);elements.push(line(left,yy,right,yy,{class:'grid'}),text(left-7,yy+4,fmt(v),{'text-anchor':'end'}));}
   return y;
  };
  if(kind==='waterfall'){
@@ -66,10 +79,32 @@ export function advancedChartView(spec,width=624,options={}){
   metrics.nodes=nodes;metrics.links=links;metrics.total=total;metrics.scale=scale;headers=['路径 / 节点','流量'+unit,'占来源'];summary=`总流量 ${fmt(total)}${unit}`;footnote='带宽与流量成比例；每个中间节点输入输出守恒';
  }else if(['scatter','bubble'].includes(kind)){
   const groups=[...new Set(spec.points.map(p=>p.group??'样本'))];legend=groups.map((label,i)=>({label,color:color(i)}));
-  const xd=domain(spec.points.map(p=>p.x)),yd=domain(spec.points.map(p=>p.y)),left=52,right=w-24,top=24,bottom=h-(kind==='bubble'?66:40);
-  const x=v=>left+(v-xd[0])/(xd[1]-xd[0])*(right-left),y=yGrid(...yd,left,right,top,bottom),max=kind==='bubble'?Math.max(...spec.points.map(p=>p.size)):1;
-  const xRaw=(xd[1]-xd[0])/4,xPower=10**Math.floor(Math.log10(xRaw)),xStep=([1,2,2.5,5,10].find(n=>n>=xRaw/xPower)??10)*xPower;
-  for(let k=Math.ceil(xd[0]/xStep);k*xStep<=xd[1];k++){const v=k*xStep;elements.push(text(x(v),bottom+17,fmt(v),{'text-anchor':'middle'}));}
+  const xd=domain(spec.points.map(p=>p.x)),yd=domain(spec.points.map(p=>p.y));
+  const scatter=kind==='scatter';
+  const top=24,bottom=h-(scatter?40:66);
+  const labels=tickValues(...yd,scatter?Math.min(8,Math.floor((bottom-top)/19)):4);
+  const left=scatter?Math.min(88,Math.max(32,...labels.map(v=>fmt(v).length*7+13))):52;
+  const right=w-(scatter?18:24);
+  const x=v=>left+(v-xd[0])/(xd[1]-xd[0])*(right-left);
+  const y=yGrid(...yd,left,right,top,bottom,labels);
+  const max=scatter?1:Math.max(...spec.points.map(p=>p.size));
+  // Set tick density from the drawable area. Keep every observation
+  // on the original linear scale, including stacked and filtered points.
+  const pitch=Math.max(38,...spec.points.map(p=>fmt(p.x).length*7+14));
+  const slots=scatter?Math.min(12,Math.max(3,Math.floor((right-left)/pitch))):4;
+  const ticks=tickValues(...xd,slots);
+  if(scatter&&ticks.length<6){
+   const lo=Math.min(...spec.points.map(p=>p.x)),hi=Math.max(...spec.points.map(p=>p.x));
+   // Anchor sparse ticks to the observed range when equal intervals
+   // are possible at the precision of the input.
+   const precision=[1,10,100,1000].find(f=>spec.points.every(p=>Math.abs(p.x*f-Math.round(p.x*f))<1e-7));
+   const parts=precision&&[5,4,3,2].find(n=>n<=slots&&Math.round((hi-lo)*precision)%n===0&&(x(hi)-x(lo))>=pitch*n);
+   if(parts)ticks.splice(0,ticks.length,...Array.from({length:parts+1},(_,i)=>lo+(hi-lo)*i/parts));
+  }
+  for(const v of ticks){
+   if(scatter)elements.push(line(x(v),top,x(v),bottom,{class:'grid','stroke-dasharray':'2 4'}));
+   elements.push(text(x(v),bottom+17,fmt(v),{'text-anchor':'middle',class:'scatter-x-tick'}));
+  }
   const axisLabel=axis=>short(axis.label,14)+(axis.unit?' / '+axis.unit:'');
   elements.push(text(left,12,axisLabel(spec.yAxis)),text(right,bottom+33,axisLabel(spec.xAxis),{'text-anchor':'end'}));
   metrics.points=[];metrics.xDomain=xd;metrics.yDomain=yd;
@@ -78,40 +113,72 @@ export function advancedChartView(spec,width=624,options={}){
   // domain, source order and one row per observation, including ties.
   const rule=kind==='scatter'&&(options.highlight??spec.highlight);
   const markers=rule&&['x','y'].includes(rule.axis)&&['lt','lte','gt','gte'].includes(rule.op)&&Number.isFinite(rule.value);
-  const tally=new Map(),topmost=new Map(),key=p=>p.x+','+p.y;
+  const tally=new Map(),topmost=new Map(),positions=new Map(),key=p=>p.x+','+p.y;
   if(kind==='scatter')for(const p of visiblePoints){tally.set(key(p),(tally.get(key(p))??0)+1);topmost.set(key(p),p);}
   let count=0;
   if(markers){
    const horizontal=rule.axis==='y',value=rule.value,[lo,hi]=horizontal?yd:xd;
    if(value>=lo&&value<=hi){
     const a={class:'scatter-guide',stroke:'var(--sherlock-control-primary)','stroke-dasharray':'4 3','pointer-events':'none'};
+    const edge=horizontal?y(value):x(value),lower=rule.op==='lt'||rule.op==='lte';
+    const area=horizontal?{x:left,y:lower?edge:top,width:right-left,height:lower?bottom-edge:edge-top}
+     :{x:lower?left:edge,y:top,width:lower?edge-left:right-edge,height:bottom-top};
+    elements.push(node('rect',{class:'scatter-zone',...area,fill:'var(--sherlock-control-primary)','fill-opacity':.07,'pointer-events':'none'}));
     elements.push(horizontal?line(left,y(value),right,y(value),a):line(x(value),top,x(value),bottom,a));
    }
   }
+  const compact=scatter&&right-left<206;
   visiblePoints.forEach(p=>{
-   const gi=groups.indexOf(p.group??'样本'),radius=kind==='bubble'?(max?radiusMax*Math.sqrt(p.size/max):0):4;
-   const detail=`${p.label} · ${spec.xAxis.label} ${fmt(p.x)} ${spec.xAxis.unit} · ${spec.yAxis.label} ${fmt(p.y)} ${spec.yAxis.unit}${kind==='bubble'?' · '+spec.sizeLabel+' '+fmt(p.size)+' '+spec.sizeUnit:''} · ${groups[gi]}`;
+   const gi=groups.indexOf(p.group??'样本'),radius=kind==='bubble'?(max?radiusMax*Math.sqrt(p.size/max):0):compact?3:4;
+   const detail=`${p.label} · ${spec.xAxis.label} ${fmt(p.x)} ${spec.xAxis.unit} · ${spec.yAxis.label} ${fmt(p.y)} ${spec.yAxis.unit}${kind==='bubble'?' · '+spec.sizeLabel+' '+fmt(p.size)+' '+spec.sizeUnit:''}${markers&&groups.length===1&&groups[gi]==='样本'?'':' · '+groups[gi]}`;
    const i=row(p.label,[fmt(p.x),fmt(p.y),...(kind==='bubble'?[fmt(p.size)]:[]),groups[gi]],detail);
    const marks=[node('circle',{class:'hit',cx:x(p.x),cy:y(p.y),r:Math.max(8,radius),fill:'transparent'})];
    const hit=markers&&(rule.op==='lt'?p[rule.axis]<rule.value:rule.op==='lte'?p[rule.axis]<=rule.value:rule.op==='gt'?p[rule.axis]>rule.value:p[rule.axis]>=rule.value);
    const tone=hit?color(0):markers&&groups.length===1?'var(--sherlock-muted)':color(gi);
    const cluster=tally.get(key(p))??1;
-   const markerRadius=cluster>99?12:cluster>9?9:cluster>1?7:radius;
+   const markerRadius=cluster>99?12:cluster>9?9:cluster>1?(compact?6:7):radius;
    const status=hit?'符合':'不符合';
    if(markers){
     if(hit)count++;
     rows[i].cells.push(status);rows[i].detail+=' · '+status;
     rows[i].matched=hit;
+    rows[i].measures=[spec.xAxis.label+' '+fmt(p.x)+' '+spec.xAxis.unit,spec.yAxis.label+' '+fmt(p.y)+' '+spec.yAxis.unit];
+    if(groups.length>1||groups[gi]!=='样本')rows[i].measures.push(groups[gi]);
+    rows[i].measures.push(status);
    }
-   if(cluster>1)rows[i].detail+=' · 同一坐标 '+cluster+' 条';
+   if(cluster>1){
+    const ordinal=(positions.get(key(p))??0)+1;
+    positions.set(key(p),ordinal);
+    const position='同一坐标 '+ordinal+'/'+cluster+' · 点按切换';
+    rows[i].detail+=' · '+position;
+    if(markers)rows[i].position=position;
+   }
    // Overlapping observations retain their real coordinates and keyboard
    // stops. Only the top observation draws a count above the others.
    if(radius)marks.push(node('circle',{class:'point',cx:x(p.x),cy:y(p.y),r:markerRadius,fill:cluster>1?'var(--sherlock-text)':markers&&groups.length>1?color(gi):tone,'fill-opacity':cluster>1?1:kind==='bubble'?0.45:markers&&!hit?0.5:0.88,stroke:tone,'stroke-width':1}));
    else marks.push(line(x(p.x)-3,y(p.y)-3,x(p.x)+3,y(p.y)+3,{stroke:'var(--sherlock-muted)'}),line(x(p.x)-3,y(p.y)+3,x(p.x)+3,y(p.y)-3,{stroke:'var(--sherlock-muted)'}));
-   if(hit)marks.push(node('circle',{class:'scatter-match',cx:x(p.x),cy:y(p.y),r:markerRadius+2.5,fill:'none',stroke:'var(--sherlock-control-primary)','stroke-width':1.25,'pointer-events':'none'}));
+   if(hit)marks.push(node('circle',{class:'scatter-match',cx:x(p.x),cy:y(p.y),r:markerRadius+(compact?1.5:2.5),fill:'none',stroke:'var(--sherlock-control-primary)','stroke-width':1.25,'pointer-events':'none'}));
    if(cluster>1&&topmost.get(key(p))===p)marks.push(text(x(p.x),y(p.y)+3.5,String(cluster),{class:'scatter-tally','text-anchor':'middle'}));
    elements.push(group(i,marks));metrics.points.push({...p,cx:x(p.x),cy:y(p.y),radius});
   });
+  // Annotate an isolated extreme in its own empty row. Never move its
+  // marker to make room for text or displace observations near a cutoff.
+  if(scatter&&visiblePoints.length>=3){
+   const order=visiblePoints.slice().sort((a,b)=>a.y-b.y);
+   for(const [p,neighbor] of [[order[0],order[1]],[order.at(-1),order.at(-2)]]){
+    const xx=x(p.x),yy=y(p.y);
+    if(Math.abs(yy-y(neighbor.y))<Math.max(28,(bottom-top)/4))continue;
+    const align=xx>(left+right)/2,room=(align?xx-left:right-xx)-11;
+    const value=fmt(p.y)+(spec.yAxis.unit?' '+spec.yAxis.unit:'');
+    const size=s=>Array.from(s,c=>c.codePointAt(0)>255?12:7).reduce((a,b)=>a+b,0);
+    const label=p.label+' · '+value;
+    const annotation=room>=size(label)?label:room>=size(value)?value:fmt(p.y);
+    if(room>=size(annotation))elements.push(text(xx+(align?-10:10),yy+4,annotation,{
+     class:'scatter-outlier','text-anchor':align?'end':'start',
+     style:'fill:var(--sherlock-text);font-weight:520;paint-order:stroke;stroke:var(--sherlock-surface);stroke-width:3px'
+    }));
+   }
+  }
   if(kind==='bubble'&&max>0){
    const legendRadius=Math.min(10,radiusMax),yy=h-11;
    for(const [i,ratio]of [0.25,1].entries())elements.push(node('circle',{class:'grid area-legend',style:'stroke:var(--sherlock-muted)',cx:left+12+i*95,cy:yy-2,r:legendRadius*Math.sqrt(ratio),fill:'none',stroke:'var(--sherlock-muted)'}),text(left+27+i*95,yy+2,fmt(max*ratio)+' '+spec.sizeUnit));
@@ -123,8 +190,8 @@ export function advancedChartView(spec,width=624,options={}){
    headers.push('标记');
    metrics.matches=count;
    summary='符合 '+count+' / '+visiblePoints.length+' 条';
-   footnote='圆环标记符合条件的点'+([...tally.values()].some(n=>n>1)?'，数字表示同一坐标的记录数':'')+ (groups.length>1?'。切换分组保留原坐标范围。':'。');
-  }else if([...tally.values()].some(n=>n>1))footnote='数字表示同一坐标的记录数。';
+   footnote='圆环标记符合条件的点'+([...tally.values()].some(n=>n>1)?'，数字表示同一坐标的记录数，点按切换':'')+ (groups.length>1?'。切换分组保留原坐标范围。':'。');
+  }else if([...tally.values()].some(n=>n>1))footnote='数字表示同一坐标的记录数，点按切换。';
  }else if(kind==='heatmap'){
   const n=spec.labels.length;h=Math.max(h,n*15+76);const top=24,size=Math.min((w-78)/n,(h-top-52)/n),left=Math.max(66,(w-size*n)/2),right=left+size*n;
   for(let i=0;i<n;i++){

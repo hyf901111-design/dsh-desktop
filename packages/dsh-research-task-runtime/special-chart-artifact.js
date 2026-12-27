@@ -12,22 +12,24 @@ export function installScatterHighlight(spec,onChange){
  if(!host||host.children.length)return;
  host.classList.add('scatter-condition');
  host.setAttribute('aria-label','标记条件');
- const append=(tag,text)=>{
+ const append=(tag,text,parent=host)=>{
   const el=document.createElement(tag);
-  el.textContent=text;host.append(el);return el;
+  el.textContent=text;parent.append(el);return el;
  };
  const label=append('span',axis.label);
  label.className='scatter-axis';
- const compare=append('select','');
+ const bound=append('span','');
+ bound.className='scatter-bound';
+ const compare=append('select','',bound);
  compare.setAttribute('aria-label',axis.label+'比较条件');
  for(const [key,value] of Object.entries(operations)){
   const item=document.createElement('option');
   item.value=key;item.textContent=value;compare.append(item);
  }
- const field=append('input','');
+ const field=append('input','',bound);
  field.type='number';field.step='any';field.required=true;field.min='-1000000000000';field.max='1000000000000';
  field.setAttribute('aria-label',axis.label+'阈值（'+axis.unit+'）');
- append('span',axis.unit);
+ append('span',axis.unit,bound);
  const reset=append('button','还原');
  reset.type='button';reset.title='恢复原始标记条件';
  const restore=()=>{compare.value=initial.op;field.value=String(initial.value);reset.disabled=true;};
@@ -69,7 +71,11 @@ export function specialChartRuntime(spec,project,bindHighlight){
   selected=Math.max(0,Math.min(view.rows.length-1,i));const row=view.rows[selected];if(!row)return;
   if(spec.variant==='scatter'&&spec.highlight){
    const note=document.querySelector('.chart-method');
-   note.textContent=row.detail;note.title=row.detail;note.classList.add('scatter-inspection');
+   if(row.measures){
+    note.replaceChildren(element('strong',{},[row.label]),...row.measures.map(s=>element('span',{},[s])));
+    if(row.position)note.append(element('span',{class:'scatter-index'},[row.position]));
+   }else note.textContent=row.detail;
+   note.title=row.detail;note.classList.add('scatter-inspection');
    svg.setAttribute('aria-label',row.detail+'；方向键查看明细，Esc 返回图例');
   }else{
    readout.textContent=spec.variant==='radar'?row.label+' · '+spec.series.filter((_,i)=>state.visible[i]).map(s=>s.name+' '+s.values[selected]+' 分').join(' · '):row.detail;readout.title=readout.textContent;svg.setAttribute('aria-label',readout.textContent+'；方向键查看明细'+(row.drill?'，回车下钻':''));
@@ -106,12 +112,48 @@ export function specialChartRuntime(spec,project,bindHighlight){
   }
   if(selected>=0)inspect(selected);else {readout.textContent=view.summary;readout.title=view.summary;svg.setAttribute('aria-label',spec.title+'；方向键查看数据明细');}
  };
- svg.addEventListener('pointermove',e=>{const t=e.target.closest('[data-inspect]');if(t)inspect(Number(t.dataset.inspect));});
- svg.addEventListener('click',e=>{const t=e.target.closest('[data-inspect]');if(t){inspect(Number(t.dataset.inspect));drill(selected);}});
+ // A later transparent hit area can cover a nearby dot. Resolve the
+ // nearest source coordinate, then keep (or cycle) exact ties in order.
+ const atPoint=(index,cycle)=>{
+  const points=view.metrics.points,at=points[index];
+  if(!at)return index;
+  const same=i=>points[i]?.x===at.x&&points[i]?.y===at.y;
+  if(!same(selected))return points.findIndex((_,i)=>same(i));
+  if(!cycle)return selected;
+  for(let j=1;j<points.length;j++){
+   const i=(selected+j)%points.length;
+   if(same(i))return i;
+  }
+  return selected;
+ };
+ const pointUnder=(e,cycle)=>{
+  const target=e.target.closest('[data-inspect]');
+  if(!target)return;
+  let i=Number(target.dataset.inspect);
+  if(spec.variant==='scatter'){
+   const matrix=svg.getScreenCTM();
+   if(matrix){
+    const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
+    let nearest=Infinity;
+    view.metrics.points.forEach(({cx,cy},j)=>{
+     const distance=(p.x-cx)**2+(p.y-cy)**2;
+     if(distance<nearest){nearest=distance;i=j;}
+    });
+   }
+   i=atPoint(i,cycle);
+  }
+  if(i!==selected||spec.variant!=='scatter')inspect(i);
+  if(cycle)drill(selected);
+ };
+ svg.addEventListener('pointermove',e=>pointUnder(e,false));
+ svg.addEventListener('click',e=>pointUnder(e,true));
  svg.addEventListener('keydown',e=>{
   if(e.key==='Escape'&&spec.highlight&&selected>=0){e.preventDefault();selected=-1;draw();return;}
   const next=['ArrowRight','ArrowDown'].includes(e.key)?selected+1:['ArrowLeft','ArrowUp'].includes(e.key)?selected-1:e.key==='Home'?0:e.key==='End'?view.rows.length-1:null;
-  if(next!==null){e.preventDefault();inspect(next);}else if(e.key==='Enter'){e.preventDefault();drill(selected);}
+  if(next!==null){e.preventDefault();inspect(next);}else if(e.key==='Enter'){
+   e.preventDefault();
+   if(spec.variant==='scatter'&&selected>=0)inspect(atPoint(selected,true));else drill(selected);
+  }
  });
  table.addEventListener('pointerover',e=>{const t=e.target.closest('tbody tr');if(t)inspect(Number(t.dataset.inspect));});
  table.addEventListener('focusin',e=>{const t=e.target.closest('tbody tr');if(t)inspect(Number(t.dataset.inspect));});
