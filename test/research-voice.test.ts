@@ -6479,17 +6479,21 @@ it('admits a native-held matrix check only with matching local and hosted operat
   }
 })
 
-it('binds a reviewed row to the completed voice turn and the unchanged sheet only',async()=>{
-  for(const phase of ['exact','different field','different amount','different sheet','late cancel']){
-    const local='我想要把河西镇一行的耗用量改成62'
-    const hosted='我想要把河西这一行的耗用量改成62。'
-    const verified=hosted.replace('62','六十二')
+it.each([
+  ['我想要把河西镇一行的耗用量改成62','我想要把河西这一行的耗用量改成62。'],
+  ['看表格把河西这一行的耗用量改成62','看表格，把河西这一行的耗用量改成62。']
+])('binds a reviewed row to the completed voice turn and the unchanged sheet only: %s',async(local,hosted)=>{
+  const extra=local.startsWith('看')?['no pause','late read','missing reading']:[]
+  for(const phase of ['exact','different field','different amount','different sheet','late cancel',...extra]){
+    const final=phase==='no pause'?hosted.replace('，',''):hosted
+    const verified=phase==='missing reading'?'':final.replace('62','六十二')
     const reading=phase==='different field'?verified.replace('耗用量','结余量'):
       phase==='different amount'?verified.replace('六十二','六十三'):verified
     const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>reading)}
     let binding={mode:'spreadsheet' as const,sessionId:'local',ownerAccountId:'qa',generation:'before'}
     const edit=vi.fn(async (_request:import('../src/main/quick-command/workspace-intent').WorkRequest)=>'已处理')
     const f=commandCapture({workspace:{current:()=>binding,run:edit},reader})
+    const clock=vi.spyOn(Date,'now')
     try{
       startPhrase(f,local.slice(0,-1))
       const stream=f.turns[0]!
@@ -6501,7 +6505,8 @@ it('binds a reviewed row to the completed voice turn and the unchanged sheet onl
       expect(reader.decode).toHaveBeenCalledOnce()
       expect(edit).not.toHaveBeenCalled()
       if(phase==='different sheet')binding={...binding,generation:'after'}
-      stream.receive({type:'final',text:phase==='late cancel'?hosted+'先别改':hosted})
+      if(phase==='late read')clock.mockReturnValue(Date.now()+3500)
+      stream.receive({type:'final',text:phase==='late cancel'?final+'先别改':final})
       if(phase==='exact'){
         await vi.waitFor(()=>expect(edit).toHaveBeenCalledOnce())
         expect(edit.mock.calls[0]?.[0]).toMatchObject({binding,reviewedRow:true,local,text:expect.stringContaining('河西这一行')})
@@ -6509,9 +6514,10 @@ it('binds a reviewed row to the completed voice turn and the unchanged sheet onl
         await new Promise(r=>setTimeout(r,75))
         expect(edit.mock.calls.some(([req])=>req.reviewedRow),phase).toBe(false)
         if(phase==='different amount')expect(edit).not.toHaveBeenCalled()
+        if(phase==='late read')expect(edit.mock.calls.some(([req])=>!req.readOnly)).toBe(false)
       }
       expect(f.run).not.toHaveBeenCalled()
-    }finally{f.panel.dispose()}
+    }finally{clock.mockRestore();f.panel.dispose()}
   }
 },12000)
 
