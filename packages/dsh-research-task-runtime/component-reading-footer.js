@@ -180,6 +180,24 @@ export function refineComponentReadingFooter(html){
      cells.push({td,value})
     }
    }
+   // The country and its unit form one sort key. Keep its full label
+   // in the DOM and on the button, even when the unit takes a second line.
+   const buttons=fields.slice(1).map(th=>th.querySelector('button[data-column]'))
+   if(buttons.every((b,i)=>b&&!b.childElementCount&&b.textContent===data.columns[i+1])){
+    const suffix='（'+units[0]+'）'
+    for(const b of buttons){
+     const label=b.textContent
+     b.replaceChildren()
+     const name=child(b,'span',label.slice(0,-suffix.length))
+     const unit=child(name,'span')
+     unit.className='annual-unit'
+     child(unit,'span','（')
+     unit.append(units[0])
+     child(unit,'span','）')
+     b.title=label
+    }
+    table.setAttribute('data-annual-columns',units[0])
+   }
    return valueBars(cells,false)
   }
   function hourBars(data,records,q){
@@ -478,6 +496,7 @@ export function refineComponentReadingFooter(html){
    pane.removeAttribute('data-reader-dual')
    pane.removeAttribute('data-reader-compact')
    pane.removeAttribute('data-reader-hours')
+   pane.removeAttribute('data-reader-annual')
    pane.removeAttribute('data-reader-places')
    const forecast=table.hasAttribute('data-forecast-table')
    if(width<176||fields.length<3||fields.length>32||
@@ -498,6 +517,12 @@ export function refineComponentReadingFooter(html){
     })
    }
    if(table.scrollWidth<=width+1){fits=true;return}
+   // Try the narrower headings before splitting the comparison into
+   // pages. The data cells still set a floor in either precision mode.
+   if(table.hasAttribute('data-annual-columns')){
+    pane.setAttribute('data-reader-annual','')
+    if(table.scrollWidth<=width+1){fits=true;return}
+   }
    if(table.hasAttribute('data-hour-cities')){
     pane.setAttribute('data-reader-hours','')
     if(table.scrollWidth<=width+1)return
@@ -629,6 +654,8 @@ export function refineComponentReadingFooter(html){
   const prev=button(-1,'查看左侧列'),next=button(1,'查看右侧列')
   const readColumns=child(controls,'span')
   readColumns.className='table-visible-columns'
+  readColumns.setAttribute('role','status')
+  readColumns.setAttribute('aria-atomic','true')
   const columnText=readColumns.appendChild(document.createTextNode(''))
   // Tabbing to an offscreen sort button should reveal the whole
   // corresponding group without moving the sticky identifier.
@@ -870,16 +897,27 @@ export function refineComponentReadingFooter(html){
     }
    }
    if(selected){
-    const a=selected.from+1,b=selected.to+1
-    const span=a===b?String(a):a+'–'+b
-    const en=document.documentElement.lang?.startsWith('en')
-    const text=en?'Col '+span:span+' 列'
+    const range=({from,to})=>from===to?String(from+1):(from+1)+'–'+(to+1)
+    const span=range(selected),en=document.documentElement.lang?.startsWith('en')
+    const short=pane.clientWidth<202
+    const format=value=>short?value+'/'+fields.length:en?'Col '+value+'/'+fields.length:value+'/'+fields.length+' 列'
+    const text=format(span)
     if(columnText.data!==text){
      columnText.data=text
      const key=fields.slice(0,pane.hasAttribute('data-reader-dual')?2:1).map(field=>field.textContent).join(' / ')
      readColumns.title=en?'Pinned: '+key+' · Columns '+span+' of '+fields.length:'固定'+key+' · 第 '+span+' 列，共 '+fields.length+' 列'
+     readColumns.setAttribute('aria-label',readColumns.title)
     }
-   }else if(columnText.data){columnText.data='';readColumns.removeAttribute('title')}
+    // Reserve the largest label on this layout. A page with two fields
+    // must not move the previous arrow or force the next control to wrap.
+    const widest=format(slices.map(range).reduce((a,b)=>b.length>a.length?b:a))
+    if(readColumns.dataset.widest!==widest)readColumns.dataset.widest=widest
+   }else if(columnText.data){
+    columnText.data=''
+    readColumns.removeAttribute('title')
+    readColumns.removeAttribute('aria-label')
+    delete readColumns.dataset.widest
+   }
    readColumns.hidden=!selected
    prev.disabled=pane.scrollLeft<1
    next.disabled=pane.scrollWidth-pane.scrollLeft-pane.clientWidth<2
@@ -1207,6 +1245,9 @@ export function refineComponentReadingFooter(html){
     body .table-move button{box-sizing:border-box;display:grid;place-items:center;min-width:24px;width:24px;height:24px;min-height:0;padding:0!important;border-radius:4px;border:1px solid var(--sherlock-border);background:transparent;color:var(--sherlock-text);cursor:pointer}
     body .table-move button:before{content:"";width:6px;height:6px;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:translateX(1px) rotate(-135deg)}
     body .table-move .table-visible-columns:not([hidden]){display:inline-block;min-width:42px;font:400 11px/16px var(--sherlock-font-sans);font-variant-numeric:tabular-nums;text-align:center;white-space:nowrap;color:var(--sherlock-muted)}
+    body .table-move .table-visible-columns[data-widest]::before{
+     display:block;height:0;visibility:hidden;white-space:nowrap;content:attr(data-widest)
+    }
     body .table-move .table-visible-columns[hidden]{display:none!important}
     body .market-table-wrap[data-reader-compact] table:not(:has(colgroup)) :is(th,td){padding-inline:5px!important}
     body .market-table-wrap[data-reader-compact] td[data-reading-code]{font-size:11px!important}
@@ -1230,6 +1271,18 @@ export function refineComponentReadingFooter(html){
     }
     body .market-table-wrap tbody tr[data-reading-break] td:first-child :is(.hour-day,.hour-year,.fc-day),
     body .market-table-wrap td[data-local-break] .fc-day{font-weight:650;color:inherit}
+    body .market-table-wrap[data-reader-annual] .annual-unit{
+     display:block;font-size:11px;line-height:15px;font-weight:450;color:var(--sherlock-muted)!important
+    }
+    body .market-table-wrap[data-reader-annual] .annual-unit>span{display:none}
+    body .market-table-wrap[data-reader-annual] table[data-annual-columns="%"] .annual-unit{
+     display:inline;margin-inline-start:3px
+    }
+    body .market-table-wrap[data-reader-annual] table[data-annual-columns]:not([data-annual-columns="%"]) th>button[data-column]{
+     padding-block:4px!important
+    }
+    body .market-table-wrap[data-reader-annual] table:not(:has(colgroup)) :is(th,td){padding-inline:5px!important}
+    body .market-table-wrap[data-reader-annual] th>button[data-column]::after{margin-inline:1px!important;width:9px!important}
     body .market-table-wrap .hour-mark{display:none}
     body .market-table-wrap [data-roomy-clock] .hour-time{float:inline-end;padding-inline-end:6px}
     @media(min-width:330px) and (max-width:379px){
@@ -1289,7 +1342,7 @@ export function refineComponentReadingFooter(html){
      body .market-table-wrap[data-reader-frozen] table:not(:is([data-forecast-table],:has(colgroup))) :is(th,td){padding-inline:5px!important}
      body .market-table-wrap[data-reader-frozen] table:not(:is([data-forecast-table],:has(colgroup))) th>button[data-column]::after{margin-left:2px!important;width:8px!important}
     }
-    @media(max-width:239px){
+    @media(max-width:261px){
      body .terminal-table-toolbar:has(.table-move:not([hidden])) [data-market-count]{position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;overflow:hidden}
     }
     @media(max-width:300px){
@@ -1311,9 +1364,15 @@ export function refineComponentReadingFooter(html){
      body .terminal-table-toolbar:has(.table-precision) .table-move{gap:1px!important}
      body .terminal-table-toolbar:has(.table-precision) .table-move .table-visible-columns{min-width:35px}
     }
-    @media(max-width:282px){
+    @media(max-width:298px){
+     body .terminal-table-toolbar .table-precision>span{display:none}
      body .terminal-table-toolbar:has(.table-precision):has(.table-move:not([hidden])) [data-market-count]{
        position:absolute!important;clip-path:inset(50%);width:1px!important;height:1px!important;overflow:hidden
+     }
+    }
+    @media(max-width:222px){
+     body[data-sherlock-market="table"]>.terminal-table-toolbar:has(.table-precision):has(.table-move:not([hidden])) input[data-market-search]{
+      min-width:42px!important;flex-basis:42px!important;padding-inline:4px!important
      }
     }
     body .table-move button+button{order:1}

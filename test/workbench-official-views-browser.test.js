@@ -7563,6 +7563,53 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },55000)
 
+  it('keeps the three annual freight observations together when only the repeated units are too wide',async()=>{
+    const parameters={indicator:'IS.AIR.GOOD.MT.K1',country:'CHN;JPN;KOR',start:2010,end:2023}
+    const result=await preparePublicDataPanel({type:'table',title:'三国年度航空货运周转量',publicData:{
+      profile:'world-bank-table',requests:[{source:'world-bank',parameters_json:JSON.stringify(parameters)}]}},client)
+    await verify(result,async(f,data,width,page)=>{
+      const box=f.locator('.market-table-wrap'),heads=box.locator('thead th>button[data-column]')
+      const labels=f.locator('.table-visible-columns')
+      const fits=()=>box.evaluate(el=>el.scrollWidth<=el.clientWidth+1)
+      const noClip=()=>box.evaluate(el=>[...el.querySelectorAll('th,td,th>button')].every(c=>c.scrollWidth<=c.clientWidth+2))
+      expect(data.columns.slice(1).every(name=>name.endsWith('（百万吨公里）'))).toBe(true)
+      await page.setViewportSize({width:354,height:520})
+      await expect.poll(fits).toBe(true)
+      expect(await heads.allTextContents()).toEqual(data.columns)
+      expect(await noClip()).toBe(true)
+      const heading=f.getByRole('button',{name:'按日本（百万吨公里）排序'})
+      await heading.click()
+      const first=box.locator('tbody tr:visible').first().locator('td')
+      expect(await first.nth(2).textContent()).toBe(String(Math.min(...data.rows.map(r=>r[2]))))
+      await f.getByRole('button',{name:'显示原数'}).click()
+      await page.setViewportSize({width:230,height:520})
+      await expect.poll(()=>labels.innerText()).toBe('2/4 列')
+      expect(await noClip()).toBe(true)
+      await f.getByRole('button',{name:'查看右侧列'}).click()
+      await expect.poll(()=>labels.innerText()).toBe('3/4 列')
+      await f.getByRole('button',{name:'查看右侧列'}).click()
+      await expect.poll(()=>labels.innerText()).toBe('4/4 列')
+      expect(await labels.getAttribute('title')).toContain('第 4 列，共 4 列')
+      await page.setViewportSize({width:206,height:520})
+      await expect.poll(()=>labels.innerText()).toBe('4/4')
+      const row=f.locator('.terminal-table-toolbar')
+      expect(await row.evaluate(n=>n.clientHeight<=42&&n.scrollWidth<=n.clientWidth+1)).toBe(true)
+      await f.getByRole('button',{name:'显示约数'}).click()
+      await page.setViewportSize({width:284,height:520})
+      await expect.poll(()=>labels.innerText()).toContain('/4 列')
+      const back=f.getByRole('button',{name:'查看左侧列'})
+      const anchor=await back.boundingBox()
+      await back.click()
+      await expect.poll(()=>labels.innerText()).toMatch(/^2.*\/4 列$/u)
+      expect(await back.boundingBox()).toEqual(anchor)
+      expect(await row.evaluate(n=>n.clientHeight<=42&&n.scrollWidth<=n.clientWidth+1)).toBe(true)
+      await page.setViewportSize({width,height:416})
+      if(width>=600)await expect.poll(fits).toBe(true)
+      expect(await heads.allTextContents()).toEqual(data.columns)
+      expect(await noClip()).toBe(true)
+    })
+  },55000)
+
   it('keeps exact values for sorting and inspection when narrowing long decimals',async()=>{
     const parameters={country:'CHN;USA;JPN',indicator:'NY.GDP.MKTP.KD.ZG',start:2016,end:2024}
     const result=await preparePublicDataPanel({type:'table',title:'三国年度增速明细',publicData:{
