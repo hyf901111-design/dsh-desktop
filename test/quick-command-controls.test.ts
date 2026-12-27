@@ -751,6 +751,20 @@ it('keeps the requested list facet when a colloquial reset refers to the text of
     expect(searchResetTarget(words)).toBeUndefined()
 })
 
+it('binds a collective panel request across a displaced question mark only before an explicit imperative',()=>{
+  const action='替我把右侧和左边的边栏一起收一下呗'
+  const whole=action+'现在就做'
+  const hosted=action+'？现在就做。'
+  expect(pairedPanel(hosted,whole)).toBe(whole)
+  for(const peer of [action,whole.replace('右侧和',''),whole.replace('收','展开'),whole.replace('一起',''),
+    whole+'吗',whole+'？','如果'+whole,whole+'别收',whole+'改天再做',hosted]){
+    expect(pairedPanel(hosted,peer),peer).toBeUndefined()
+  }
+  for (const tail of ['？','？现在就做吗？','。之前做了没有？','？等会就做','？现在就做然后打开笔记','？现在别做！']) {
+    expect(pairedPanel(action+tail,whole)).toBeUndefined()
+  }
+})
+
 it('keeps a complete directional request distinct from a state question, a goal or a withdrawal',()=>{
   for(const [words,side] of [
     ['能把左手边那个侧栏收了不？','左'],

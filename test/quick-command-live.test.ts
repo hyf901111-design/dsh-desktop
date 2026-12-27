@@ -1904,6 +1904,21 @@ it('closes exactly the requested side after two complete colloquial readings',as
   }finally{t.c.dispose()}
 })
 
+it('requires both pane names and an immediate second imperative across hosted punctuation',async()=>{
+  const shell={left:true,right:true}
+  const snapshot=async()=>({token:'same',surface:'integrations',shell:{...shell},fields:{},
+    facts:{left:shell.left?'左侧展开':'左侧收起',right:shell.right?'右侧展开':'右侧收起'}})
+  const change=vi.fn(async(target:any)=>{shell[target.panel as 'left'|'right']=target.open})
+  const t=control(new ClientInterface(snapshot,change,()=>true))
+  try{
+    const local='帮我把右边和左边的边栏都收一下吧'
+    t.speak(local+'现在就做',async()=>local+'？现在就做。')
+    await vi.waitFor(()=>expect(shell).toEqual({left:false,right:false}))
+    expect(change).toHaveBeenCalledTimes(2)
+    expect(t.run).not.toHaveBeenCalled()
+  }finally{t.c.dispose()}
+})
+
 it('opens and closes separate sidebars once when both directions have complete witnesses',async()=>{
   for(const [heard,spoken] of [
     ['把边栏改成右边展开左边收起现在做','把边栏改成右边，展开，左边收起，现在做。'],
