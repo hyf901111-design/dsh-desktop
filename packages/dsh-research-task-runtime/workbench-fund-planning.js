@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {isDeepStrictEqual} from 'node:util'
+import {hasMemoryReference} from '../dsh-memory-runtime/context.js'
 import {fundCalendar,fundCloseScope,observedFundClose,remainingFundReads} from './workbench-fund-close.js'
 import {bindingPlanningContext,singleBindingPlan} from './workbench-bindings.js'
 import {fundNavPages} from './workbench-fund-nav.js'
@@ -110,9 +111,12 @@ export function registerFundHandoff(ctx,logger=console){
   if(!job)return next()
   pending.delete(token)
   request.signal?.throwIfAborted()
+  // The memory adapter may attach one reference after the quote was
+  // verified. It never supplies arguments, changes scope or grants a read.
+  // Any other difference must return to the full model request intact.
   const reason=request.purpose?'auxiliary':Date.now()>job.until?'expired':!job.current()?'stale':
-   !isDeepStrictEqual(request.tools,job.tools)?'tools':!isDeepStrictEqual(request.messages,job.messages)?
-    appendedReference(job.messages,request.messages)?'memory':'messages':undefined
+   !isDeepStrictEqual(request.tools,job.tools)?'tools':
+   !isDeepStrictEqual(request.messages,job.messages)&&!hasMemoryReference(job.messages,request.messages)?'messages':undefined
   if(reason){resumed(reason);return next()}
   return streamStep(job.blocks,request.signal)
  },{global:true})
@@ -123,12 +127,6 @@ export function registerFundHandoff(ctx,logger=console){
   pending.set(token,{blocks,current,until:Date.now()+10000,tools:request.tools,messages:request.messages})
   return {...request,[key]:token}
  }}
-}
-
-function appendedReference(before,after){
- if(!Array.isArray(before)||!Array.isArray(after)||after.length!==before.length+1)return false
- const source=after.at(-1)?.source
- return source?.kind==='plugin'&&source.plugin==='dsh-memory-runtime'&&isDeepStrictEqual(before,after.slice(0,-1))
 }
 
 async function* streamStep(blocks,signal){

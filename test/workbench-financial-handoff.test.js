@@ -720,6 +720,27 @@ it.runIf(authorizedQuote)('explains a changed handoff without recording any user
   expect(calls).toHaveLength(observed[0].response.records.length)
   expect(calls.every(c=>c.name===reader.name)).toBe(true)
   expect(warnings).toEqual([])
+  // Reuse the actual previous request as a reference. It contributes
+  // neither a read nor a value to the workbench.
+  const {appendMemoryReference}=await import('../packages/dsh-memory-runtime/context.js')
+  const {createUserMessage}=await import('@deepseek-ai/dsh-llm')
+  const ref=createUserMessage({source:{kind:'plugin',plugin:'dsh-memory-runtime'},content:messages[0].content})
+  const job=plan(),extended=appendMemoryReference(job.messages,ref)
+  const continued=[]
+  for await(const item of stream({...job,messages:extended}))if(item.type==='block-end')continued.push(item.block)
+  expect(continued.map(c=>[c.name,c.arguments])).toEqual(calls.map(c=>[c.name,c.arguments]))
+  expect(Object.isFrozen(extended)).toBe(true)
+  expect(stream(job)).toBeNull()
+  for(const extend of [
+    m=>[...m,ref],m=>[...appendMemoryReference(m,ref)],m=>appendMemoryReference(m,m[0]),
+    m=>appendMemoryReference(m,m.at(-1)),m=>appendMemoryReference(m.slice(1),ref),
+    m=>appendMemoryReference(appendMemoryReference(m,ref),ref),()=>extended,
+  ]){
+    const another=plan()
+    expect(stream({...another,messages:extend(another.messages)})).toBeNull()
+  }
+  expect(warnings).toHaveLength(7)
+  warnings.length=0
   expect(stream({...plan(),messages:messages.slice(0,1)})).toBeNull()
   expect(stream({...plan(),tools:[]})).toBeNull()
   expect(stream(plan(()=>false))).toBeNull()

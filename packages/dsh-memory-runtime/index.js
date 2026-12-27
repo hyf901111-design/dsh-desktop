@@ -1,5 +1,5 @@
 import { evidenceInput, selectEvidence, packMemoryEvidence, EVIDENCE_PROMPT } from './evidence.js'
-import { groupMemoryPolicy, memoryRequestPolicy } from './context.js'
+import { appendMemoryReference, groupMemoryPolicy, memoryRequestPolicy } from './context.js'
 import { MEMORY_EXTRACTION_PROMPT } from './capture.js'
 import { BlockAssembler, createUserMessage, deepFreeze } from '@deepseek-ai/dsh-llm'
 
@@ -259,7 +259,7 @@ export function createMemoryRuntime(ctx, { env = process.env, fetch: fetchReques
       const policyMessage = createUserMessage({ content: [{ type: 'text', text: policy }], source: { kind: 'plugin', plugin: name } })
       const charge = value => meter ? meter.estimateMessage(value) : bytes(textOf(value)) + 16
       if (Number.isFinite(contextWindow) && baseline + charge(policyMessage) + (message ? charge(message) : 0) + (base.maxTokens ?? 1000) >= contextWindow) return undefined
-      return deepFreeze({ ...original, system: [original.system, policy].filter(Boolean).join('\n\n'), ...(message ? { messages: [...original.messages, message] } : {}) })
+      return deepFreeze({ ...original, system: [original.system, policy].filter(Boolean).join('\n\n'), ...(message ? { messages: appendMemoryReference(original.messages, message) } : {}) })
     }
     try {
       for (let attempt = 0; attempt < 2; attempt++) {

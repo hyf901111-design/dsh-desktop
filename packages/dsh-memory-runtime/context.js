@@ -13,3 +13,21 @@ export function memoryRequestPolicy(status, autoEnabled) {
     : ''
   return `[ework-memory-status:${status}]\n${states[status]}\n${capture}\n长期记忆由应用提供，不需要也不得自行搜索或读取应用内部记忆文件、数据库、历史会话或其他账户数据来补全答案。询问用户或项目的既有事实、偏好、约定时，若当前对话和本轮提供的记忆没有答案，直接简短说明目前没有可用记录或无法确定。此时不要猜测，不调用文件、终端或搜索工具寻找这个缺失答案，包括先搜索一次工作区；工作区中碰巧存在的其他项目资料不能补成当前项目的记忆。只有用户明确要求回顾旧对话时，才允许使用本轮提供的 history.search 取得经客户端核对的摘录。其余历史查询边界照常适用。只有用户明确要求查找资料或指定文件时，才在其指定范围正常查找。常识问答、翻译、写作、编程等正常任务照常完成。当前用户要求优先，不把临时要求当长期偏好，不把助手自己推断的内容当记忆。普通回答不必解释这些内部机制。`
 }
+
+// Memory is appended after other request-context handlers have checked
+// the active turn. Keep an in-process identity link, never a wire flag.
+// Persisted or reconstructed messages cannot carry this association.
+const referenceParents=new WeakMap()
+export function appendMemoryReference(history,reference) {
+  const messages=Object.freeze([...history,reference])
+  referenceParents.set(messages,history)
+  return messages
+}
+
+export function hasMemoryReference(history,messages) {
+  if(!Array.isArray(history)||referenceParents.get(messages)!==history||
+      messages.length!==history.length+1||!history.every((m,i)=>m===messages[i]))return false
+  const tail=messages.at(-1)
+  return tail?.role==='user'&&tail.source?.kind==='plugin'&&tail.source.plugin==='dsh-memory-runtime'&&
+    tail.content?.length===1&&tail.content[0]?.type==='text'
+}
