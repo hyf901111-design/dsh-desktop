@@ -86,6 +86,49 @@
           "离线示例仅用于验证，未向用户发布公告。"
         ],
         "generatedAt": "2026-12-27T13:38:59.637Z"
+      },
+      "merged": {
+        "mergeCommit": "ae88effad059fa4e1cc8ddd950da8ebbf2076743",
+        "verificationCommit": "ae88effad059fa4e1cc8ddd950da8ebbf2076743",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ae88effad059fa4e1cc8ddd950da8ebbf2076743",
+            "completedAt": "2026-12-27T13:39:42.375Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-foyer.test.js",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-dining.test.js",
+              "test/digital-office-talks.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-camera.test.js test/digital-office-foyer.test.js test/digital-office-lectern.test.js test/digital-office-theater.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-library.test.ts test/digital-office-dining.test.js test/digital-office-talks.test.ts",
+            "verifiedCommit": "ae88effad059fa4e1cc8ddd950da8ebbf2076743",
+            "completedAt": "2026-12-27T13:39:42.375Z",
+            "timeoutMs": 100000
+          }
+        ],
+        "recordedAt": "2026-12-27T13:39:42.375Z"
       }
     }
   ],
