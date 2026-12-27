@@ -353,6 +353,9 @@ export function mountProjectionDesk(
       reset()
       last = []
     },
+    closeReader() {
+      if (!reading.hidden) full(false)
+    },
     read() {
       if (!book) return false
       full(true)
