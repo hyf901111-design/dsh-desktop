@@ -23,6 +23,9 @@ export type TalkAnnouncement = Talk & {
   updatedAt: number
   unread: boolean
 }
+export type TalkReceipt = Pick<Talk, 'id' | 'revision'>
+export const announcementsKey = 'system:announcements'
+export const unreadTalks = (talks?: TalkAnnouncement[]) => talks?.filter((talk) => talk.unread).length ?? 0
 
 export function beijingInput(time: number) {
   return new Date((time + 8 * 3600) * 1000).toISOString().slice(0, 16)

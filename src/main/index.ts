@@ -947,7 +947,7 @@ const factoryProfile = () => {
   return owner === null ? null : createHash('sha256').update(owner).digest('hex')
 }
 function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews,
-  messaging: Pick<ReturnType<typeof registerMessaging>['service'], 'primaryAppearance' | 'primaryVoice'>): void {
+  messaging: Pick<ReturnType<typeof registerMessaging>['service'], 'primaryAppearance' | 'primaryVoice' | 'refreshAnnouncements'>): void {
   const userData = app.getPath('userData')
   const wallpapers = new CustomHomeWallpaperStore(userData)
   registerHomeThemePreferences(ipcMain, () => mainWindow, userData, id => wallpapers.has(id))
@@ -1031,8 +1031,13 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     return { html, conversation }
   })
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office-request', () => mainWindow,
-    (_event, owner: unknown, data: unknown) => digitalOffice?.request(owner, data) ??
-      { status: 503, body: { error: '当前 EWork 服务不可用。' } })
+    async (_event, owner: unknown, data: unknown) => {
+      if (!digitalOffice) return { status: 503, body: { error: '当前 EWork 服务不可用。' } }
+      const result = await digitalOffice.request(owner, data)
+      if (result.status === 200 && data && typeof data === 'object' && 'action' in data &&
+          (data.action === 'reserve-talk' || data.action === 'cancel-talk')) messaging.refreshAnnouncements()
+      return result
+    })
   const troyService = createTroyService(join(userData, 'harness'), factoryProfile, () => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:troy-night', () => mainWindow,
     (_event, owner: unknown, job: Parameters<typeof troyService>[1]) => troyService(owner, job))

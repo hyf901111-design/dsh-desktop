@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import type { TalkAnnouncement } from '../../shared/theater-talks'
 import { chmodSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -312,6 +313,16 @@ export class MessagingStore {
 
   storedDirectory(): MessagingDirectory | null {
     return this.unpack<MessagingDirectory>(this.db.prepare("SELECT payload FROM settings WHERE key='directory'").get()) ?? null
+  }
+
+  // Kept in the current account's chat database, outside the address book
+  // and peer conversations. These are never relay, history or agent inputs.
+  announcements() {
+    return this.unpack<TalkAnnouncement[]>(this.db.prepare("SELECT payload FROM settings WHERE key='talks'").get()) ?? []
+  }
+
+  saveAnnouncements(talks: TalkAnnouncement[]) {
+    this.db.prepare("INSERT OR REPLACE INTO settings VALUES('talks', ?)").run(JSON.stringify(talks))
   }
 
   stickers(): MessagingSticker[] {
