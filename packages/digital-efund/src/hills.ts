@@ -946,10 +946,12 @@ export function createHills(
     mouse.previousX = e.clientX
     mouse.previousY = e.clientY
   }
-  ground.onpointerleave = () => {
+  function clearHover() {
     sites.hover()
     highlight()
   }
+  ground.onpointerleave = clearHover
+  window.addEventListener('odyssey:scene-pointer-left', clearHover, { signal })
   ground.onpointerup =
     ground.onpointercancel =
     ground.onlostpointercapture =

@@ -474,7 +474,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     draw(drag.sx + x, drag.sy + y)
     rememberView()
   }
-  dialog.onpointerleave = () => highlight()
+  const clearHover = () => highlight()
+  dialog.onpointerleave = clearHover
+  window.addEventListener('odyssey:scene-pointer-left', clearHover, { signal })
   dialog.onpointerover = (e) => {
     if (!busy && !drag && e.pointerType !== 'touch') highlight(targetAt(e.target))
   }

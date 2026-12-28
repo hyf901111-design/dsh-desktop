@@ -48,6 +48,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   let host: MessagePort | undefined
   const queued: (object | 'show')[] = []
   let serial = 0, revision = 0
+  let trackingPointer = false
   const waiting = new Map<number, (value: OfficeReply) => void>()
   const send = (data: object | 'show') => {
     if (host) host.postMessage(data)
@@ -137,6 +138,11 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       }
       if (conversation) {
         if (data?.history) window.dispatchEvent(new CustomEvent('odyssey:office-history', { detail: data }))
+        return
+      }
+      if (data === 'scene-pointer-left') {
+        trackingPointer = false
+        window.dispatchEvent(new Event('odyssey:scene-pointer-left'))
         return
       }
       if (data?.townMarket === true && data.revision === revision) {
@@ -246,6 +252,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     }
     window.addEventListener('pointermove', event => {
       if (!event.isTrusted) return
+      if (!trackingPointer && event.pointerType === 'mouse') {
+        trackingPointer = true
+        send({ scenePointer: true })
+      }
       if (event.buttons || event.pointerType !== 'mouse' || !(event.target instanceof HTMLCanvasElement) ||
           event.target.id !== 'view' || document.documentElement.dataset.odysseyVenue !== 'library') return unhover()
       const slot = Number(event.target.dataset.libraryShelf)
@@ -908,7 +918,26 @@ export function mountDigitalOffice(
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat', { detail: { ensureTab: true, sessionId } }))
     schedule()
   }
+  // Chromium can skip pointerleave in a sandbox when the cursor jumps to
+  // the toolbar. Relay the first movement outside, not every mouse position.
+  function stopTrackingPointer() {
+    doc.removeEventListener('pointermove', leaveScene, true)
+    doc.removeEventListener('pointerover', leaveScene, true)
+    win.removeEventListener('blur', leaveScene)
+  }
+  function leaveScene(event: Event) {
+    if (event.target === scene.frame || !event.isTrusted) return
+    stopTrackingPointer()
+    scene.port.postMessage('scene-pointer-left')
+  }
   scene.port.onmessage = async ({ data }) => {
+    if (data?.scenePointer === true) {
+      if (disposed) return
+      doc.addEventListener('pointermove', leaveScene, true)
+      doc.addEventListener('pointerover', leaveScene, true)
+      win.addEventListener('blur', leaveScene)
+      return
+    }
     if (data?.townPresented === true) {
       if (active()) revealTown()
       return
@@ -1402,6 +1431,7 @@ export function mountDigitalOffice(
       opening?.remove()
       win.removeEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
       doc.removeEventListener('click', panelToggle, true)
+      stopTrackingPointer()
       initial.disconnect()
       observer.disconnect()
       themes.disconnect()

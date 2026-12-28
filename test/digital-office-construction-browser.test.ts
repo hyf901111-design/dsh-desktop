@@ -165,10 +165,18 @@ async function exercise(park: boolean) {
       await hills.locator('.hill-lot-pin').filter({ hasText: '免费建房' }).waitFor()
       expect(await vacancy()).toEqual({ lots: 24, lit: 1 })
       await capture('hover')
-      await tab.mouse.move(4, 4)
-      expect(await vacancy()).toEqual({ lots: 24, lit: 0 })
+      // Jump directly across the sandbox boundary, then re-enter the
+      // same lot. There is no intermediate move over empty ground.
+      for (let pass = 0; pass < 2; pass++) {
+        if (pass) await target.hover()
+        await expect.poll(vacancy).toEqual({ lots: 24, lit: 1 })
+        await tab.mouse.move(4, 4)
+        await expect.poll(vacancy).toEqual({ lots: 24, lit: 0 })
+      }
       await target.click()
       await confirm.waitFor()
+      await tab.mouse.move(4, 4)
+      expect(await target.getAttribute('data-hover')).not.toBeNull()
       expect(await sheet.innerText()).toContain('09-01 号地块')
       await capture('direct')
       await sheet.getByRole('button', { name: '取消' }).click()
