@@ -2907,6 +2907,53 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   // Go through the production capability resolver, receipt validation and
   // preview. These tests intentionally have no offline rows or stubs.
+  it.runIf(process.env.EWORK_VERIFY_EVENT_PULL)('keeps the hourly pull and strict shallow filter together on a recorded 72-hour USGS map',async()=>{
+    const path=process.env.EWORK_VERIFY_EVENT_PULL
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const native=JSON.parse(readFileSync(path+'/native.json','utf8')).find(item=>item.type==='market')
+    const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+    const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {views}=planningBindings(request)
+    expect(views).toHaveLength(1)
+    const {publicData}=views[0]
+    expect(publicData).toMatchObject({profile:'usgs-earthquakes',intervalMinutes:60})
+    expect(JSON.parse(publicData.requests[0].parameters_json)).toEqual({limit:100,minMagnitude:5,days:3})
+    expect(initialObservationContext({},schemas,request,views)?.tools.map(t=>t.name)).toEqual([
+      'research_workbench_create','research_workbench_source_catalog'])
+    const reading=panelComposition(views[0],request)
+    expect(reading).toMatchObject({rows:['map'],depthFilter:true,depthCeiling:50,depthExclusive:true})
+    const url=new URL(data.sources[0].url)
+    expect(url.hostname).toBe('earthquake.usgs.gov')
+    const low=Date.parse(url.searchParams.get('starttime')),high=Date.parse(url.searchParams.get('endtime'))
+    expect(high-low).toBe(72*3600000)
+    const all=data.rows.map((_,i)=>i)
+    const shallow=all.filter(i=>data.rows[i][2]>=0&&data.rows[i][2]<50)
+    expect(shallow.length).toBeGreaterThan(0)
+    for(const [i,row] of data.rows.entries()){
+      expect(row[1]).toBeGreaterThanOrEqual(5)
+      const instant=Date.parse(row[data.columns.indexOf('原始时间（UTC）')])
+      expect(instant>=low&&instant<=high).toBe(true)
+      expect(data.rowLinks[i]).toContain(row[data.exploration.identity])
+    }
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_data,width)=>{
+      const root=f.locator('[data-reading-composition]')
+      const control=key=>root.locator('[data-key="'+key+'"]')
+      const points=root.locator('.earth-signal')
+      expect(await control('earth-within').textContent()).toContain('< 50 km')
+      expect(await control('earth-beyond').textContent()).toContain('≥ 50 km')
+      for(const [key,rows] of [['within',shallow],['all',all]]){
+        await control('earth-'+key).click()
+        expect(await points.evaluateAll(es=>es.map(el=>Number(el.dataset.row)))).toEqual(rows)
+        const index=rows[rows.length-1]
+        await points.last().press('Enter')
+        expect(await root.locator('a[slot="source-link-inspect"]').getAttribute('href')).toBe(data.rowLinks[index])
+        expect(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1),String(width)).toBe(true)
+      }
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_EVENT_HOURS)('connects a rolling USGS catalogue to the same hour chart, map, inspector and original records',async()=>{
     const path=process.env.EWORK_VERIFY_EVENT_HOURS
     const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))

@@ -1,4 +1,5 @@
 import {eventSourceText,eventWindow,requestsEventMap,mapDepthCeiling} from './depth-layers.js'
+import {normalizeDataPulls} from './component-refresh-policy.js'
 import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
@@ -2109,7 +2110,12 @@ function eventMapScope(raw,view){
  // are often a second comparison even when all their words are known.
  const window=eventWindow(text)
  if(!window)return
- const scopeText=mapDepthCeiling(text)?.rest??text
+ const scopeText=normalizeDataPulls(mapDepthCeiling(text)?.rest??text)
+  // A subject before the request is not a geographic restriction.
+  // Keep comparisons, instructions to group events and location limits.
+  .replace(/^(?:我们?)?(?:(?:海运|航运|研究|监测|值班|应急|风控|安全|运维|数据|分析)(?:小?组|团队|部[门]?))?(?=(?:想|需要|准备)(?:做|建|搭)(?:一?个|一张)?(?:研究|地震|监测)*(?:看板|工作台|仪表盘))/u,'')
+  .replace(/(?:能|可)?(?:查|查看|核对)(?:原始)?出处/u,'')
+  .replace(/每(?:半|[一二两三四五六七八九十]{1,3})小时刷新/u,word=>view.publicData.intervalMinutes>0?'':word)
  const catalogue=reading.eventGrid?scopeText
   .replace(/(?:近期|最近)(?=USGS)/iu,'')
   .replace(/(?:把|将)(?=(?:最近|过去|滚动|近|前))/u,'')

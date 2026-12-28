@@ -14,8 +14,20 @@ const manualDirective = '宿主刷新设置：仅手动刷新（intervalMinutes=
 const snapshotChoice = request => !/[?？]/u.test(request) &&
   /(?:^|[，,。；;！!\n])\s*(?:请|就)?(?:只|仅)?(?:用|采用|使用)?(?:固定快照|静态快照|手动刷新)(?:即可|就好|吧)?\s*(?=$|[，,。；;！!\n])/u.test(request);
 
+// An explicit pull is a refresh even when the user omits 取. Keep
+// observation granularity (“每小时的雨量”), actions like “拉一次货” and
+// general reading habits distinct from a request to fetch new records.
+export function normalizeDataPulls(text) {
+  return text.replace(/(每隔?\s*(?:\d+|[半一二两三四五六七八九十]+)?\s*个?(?:分钟|小时|天|日))\s*(?:自动|定时)?(?:再|重新)?(?:取数(?:一[次遍回])?|(?:拉取?|抓取?|取|获取|同步)一[次遍回](?=\s*(?:$|[,，。；;!！]|(?:最新|新一批)?[^，,。；;!！?\n]{0,18}(?:数据|目录|记录|报价|预报|汇率|行情|读数|列表|结果|指标))))/gu,
+    (phrase,period,index)=>{
+      if(/(?:不必|不要|不用|不想|无需|禁止|拒绝|取消|不需要|避免|不允许)\s*$/u.test(text.slice(0,index)))return phrase
+      const interval=period.replace(/\s+/gu,'').replace(/^每隔?/u,'每').replace('个','').replace(/日$/u,'天')
+      return interval+'刷新'
+    })
+}
+
 export function requestedComponentRefreshInterval(text) {
-  const request = instructions(text);
+  const request = normalizeDataPulls(instructions(text));
   if (request.includes(manualDirective)) return 0;
   const hostInterval = /宿主刷新设置：每\d+分钟自动刷新（intervalMinutes=(\d+)）/u.exec(request)?.[1];
   if (hostInterval !== undefined) return Number(hostInterval);

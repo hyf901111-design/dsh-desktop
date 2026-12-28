@@ -34,10 +34,13 @@ export function mapDepthCeiling(raw){
     /(?:不想|不必|不要|不需要|不用|无需|不按|取消|去掉|(?<![区分辨])别).{0,10}(?:深度|筛|过滤|地图)|(?:分成|分为|分层|分组|或是|或者|也要|自定义|阈值|半径)/u.test(text))return
  // "以内" includes the boundary. Keep a strict operator explicit
  // through save, reload and redraw, including a threshold at a real event.
- const hits=[...text.matchAll(/(?:震源)?深度\s*(?:(?:在|为)?\s*(\d{1,3}(?:\.\d{1,4})?)\s*(?:千米|公里|km)\s*(?:及?以内|之内)|(?:小于|低于|<)\s*(\d{1,3}(?:\.\d{1,4})?)\s*(?:千米|公里|km))/giu)]
+ // A bare distance from the focus can be geographical. Only the
+ // explicit “浅源” qualifier supplies the missing depth dimension.
+ const depth=text.replace(/(?<!距|离|到|与|距该|离该|到该|与该)震源(?=\s*(?:小于|低于|<)\s*\d{1,3}(?:\.\d{1,4})?\s*(?:公里|千米|km)\s*的?浅源(?:事件|地震|震))/giu,'震源深度')
+ const hits=[...depth.matchAll(/(?:震源)?深度\s*(?:(?:在|为)?\s*(\d{1,3}(?:\.\d{1,4})?)\s*(?:千米|公里|km)\s*(?:及?以内|之内)|(?:小于|低于|<)\s*(\d{1,3}(?:\.\d{1,4})?)\s*(?:千米|公里|km))/giu)]
  if(hits.length!==1)return
  const value=Number(hits[0][1]??hits[0][2])
- const rest=text.replace(hits[0][0],'')
+ const rest=depth.replace(hits[0][0],'')
  if(!Number.isFinite(value)||value<=0||/(?:\d|[一二三四五六七八九十百])\s*(?:公里|千米|km)|以内|以外|之内|之外/iu.test(rest))return
  return {value,rest,...(hits[0][2]?{exclusive:true}:{})}
 }

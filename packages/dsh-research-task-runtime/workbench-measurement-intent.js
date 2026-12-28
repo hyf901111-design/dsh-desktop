@@ -1,4 +1,4 @@
-import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
+import {normalizeDataPulls,requestedComponentRefreshInterval} from './component-refresh-policy.js'
 import {forecastFields,measurementPanel,repoName} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
@@ -26,7 +26,7 @@ export function measurementInterval(text){
  // instead of prescribing periodic background refresh.
  const instruction=text.replace(/[“「][^”」]*[”」]/gu,'')
  if(/(?:(?:仅|只)(?:当|在)?(?:我|用户)?(?:每次|再次|重新)?打开|每次打开|打开(?:这个|这张)?(?:看板|工作台|页面|卡片)?(?:时|的时候))[^,，。;；\n]{0,9}(?:刷新|更新|查(?:询|一次)|取数)/u.test(instruction))return null
- const normal=instruction.replace(/每隔?\s*一刻钟/gu,'每15分钟')
+ const normal=normalizeDataPulls(instruction).replace(/每隔?\s*一刻钟/gu,'每15分钟')
   .replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
   .replace(/(^|[，,。；;、\s])(?:隔|间隔)?\s*半个?小时\s*(?=(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回])/gu,'$1每30分钟')
   // “一小时更新一次” is a cadence. “未来一小时” is a horizon.
