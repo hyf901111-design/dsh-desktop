@@ -1656,10 +1656,38 @@ export class ResearchTaskRuntime {
     }
   }
 
+  // Keep the accepted plan and original start time during one provider
+  // backoff. The timer holds no worker slot. A retry goes through the
+  // same queue, cache, pacing and version checks as the first read.
+  deferWorldBankRead(task, error) {
+    const { signal } = task.controller
+    const seconds = error?.retryAfterSeconds
+    if (this.disposed || signal.aborted || task.bankRetried || error?.code !== 'TIMEOUT' ||
+        !Number.isInteger(seconds) || seconds < 1 || seconds > 60 ||
+        !task.publicData.requests.every(r => r.source === 'world-bank')) return false
+    task.bankRetried = true
+    this.appendEvent(task, { type: 'tool-finished', failed: true })
+    this.appendEvent(task, { type: 'tool-started', tool: '等待世界银行',
+      detail: '来源响应超时，保留计划，' + seconds + ' 秒后自动重试一次' })
+    const cancel = () => clearTimeout(timer)
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancel)
+      if (this.disposed || signal.aborted || terminalState(task.state)) return
+      this.publicDataPending.push(task)
+      this.pumpPublicData()
+    }, seconds * 1000)
+    signal.addEventListener('abort', cancel, { once: true })
+    return true
+  }
+
   async runPublicData(task) {
     try {
-      task.state = 'running'; task.startedAt = this.now()
-      this.appendEvent(task, { type: 'started' })
+      if (task.bankRetried) {
+        this.appendEvent(task, { type: 'tool-finished', failed: false })
+      } else {
+        task.state = 'running'; task.startedAt = this.now()
+        this.appendEvent(task, { type: 'started' })
+      }
       this.appendEvent(task, { type: 'tool-started', tool: '读取免费数据', detail: task.publicData.requests.map(r => r.source).join('、') })
       await this.persist()
       const result = await preparePublicDataPanel(task, this.publicDataClient, task.controller.signal, new Date(this.now()))
@@ -1677,6 +1705,7 @@ export class ResearchTaskRuntime {
       this.retainPublicResults?.()
     } catch (error) {
       if (task.cancelRequested || terminalState(task.state)) return
+      if (this.deferWorldBankRead(task, error)) return
       await this.finish(task, 'failed', { error: publicProgressText(error.message) || '免费来源暂不可用，请重试。' })
     }
   }

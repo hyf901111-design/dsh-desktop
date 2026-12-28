@@ -614,7 +614,12 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
   async function bankHeaders(endpoint, options, budget, providerId) {
     const first = new AbortController();
     const signal = AbortSignal.any([options.signal, first.signal]);
-    const timer = setTimeout(() => first.abort(), Math.min(6000, Math.floor(budget / 3)));
+    // A cold WDI response may take over 15s. Preserve the canonical
+    // response longer, leaving time for a warm alternate within the
+    // original deadline. An unknown series has no alternative selector.
+    const primary = new URL(endpoint).searchParams.has('source')
+      ? Math.min(16000, Math.floor(budget * .8)) : Math.min(6000, Math.floor(budget / 3));
+    const timer = setTimeout(() => first.abort(), primary);
     try {
       return { endpoint, response: await fetcher(endpoint, { ...options, signal }) };
     } catch (error) {
@@ -727,7 +732,12 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       const hit = cache.get(key);
       if (hit && hit.expiresAt > now()) return cached(hit);
       if ((cooldown.get(providerId) ?? 0) > now()) throw new PublicDataError('RATE_LIMITED', '来源暂时限流，请在退避期结束后再查询', Math.ceil((cooldown.get(providerId) - now()) / 1000));
-      if ((unavailable.get(providerId) ?? 0) > now()) throw new PublicDataError('SOURCE_UNAVAILABLE', '来源最近一次连接失败，正在短暂退避；不要换词重试，可改用其他适用来源并如实保留缺失', Math.ceil((unavailable.get(providerId) - now()) / 1000));
+      const outage = unavailable.get(providerId);
+      if (outage && outage.until > now()) {
+        const seconds = Math.ceil((outage.until - now()) / 1000);
+        if (outage.bankTimeout) throw new PublicDataError('TIMEOUT', '世界银行尚未响应，请稍后重试。', seconds);
+        throw new PublicDataError('SOURCE_UNAVAILABLE', '来源最近一次连接失败，正在短暂退避；不要换词重试，可改用其他适用来源并如实保留缺失', seconds);
+      }
       await pace(providerId, signal);
       if (deadline !== undefined) {
         budget = deadline - now();
@@ -735,6 +745,7 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       }
       const controller = new AbortController(), abort = () => controller.abort(signal.reason);
       signal?.addEventListener('abort', abort, { once: true });
+      let waitingForBank = source.id === 'world-bank';
       const timer = setTimeout(() => controller.abort(new PublicDataError('TIMEOUT', '来源响应超时，请稍后重试或换用适用来源')), budget);
       try {
         const github = source.id === 'github-repo';
@@ -744,6 +755,7 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         if (source.id === 'world-bank' && budget >= 3500) {
           ({ endpoint, response } = await bankHeaders(endpoint, options, budget, providerId));
         } else response = await fetcher(endpoint, options);
+        waitingForBank = false;
         let moved;
         if(forecast && hit?.lastModified && response.status===304){
           hit.expiresAt=now()+ttlFor(response)*1000;
@@ -815,7 +827,13 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
           ? controller.signal.reason : error instanceof PublicDataError ? error : new PublicDataError('NETWORK_ERROR', '无法连接来源，请检查网络或换用适用来源');
         // Connectivity failures affect the provider, not the search wording.
         // Keep valid cached records available and let another provider proceed.
-        if (['NETWORK_ERROR','TIMEOUT'].includes(failure.code)) unavailable.set(providerId, now() + 60000);
+        if (['NETWORK_ERROR','TIMEOUT'].includes(failure.code)) {
+          // Only a missed header deadline may be resumed by a waiting
+          // WDI card. A partial body or an HTTP refusal is not eligible.
+          const bankTimeout = waitingForBank && failure.code === 'TIMEOUT' && controller.signal.aborted;
+          unavailable.set(providerId, { until: now() + 60000, bankTimeout });
+          if (bankTimeout) throw new PublicDataError('TIMEOUT', '世界银行尚未响应，请稍后重试。', 60);
+        }
         throw failure;
       }
       finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
