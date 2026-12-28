@@ -2110,7 +2110,17 @@ function eventMapScope(raw,view){
   .replace(/(?:震级[、与和及×]?(?:震源)?深度|(?:震源)?深度[、与和及×]?震级)(?:交叉)?(?:分组|分档|分层|矩阵|交叉表|分类)/u,'')
   .replace(/(?:重点)?(?:标出|突出|重点看|标记|高亮|关注|标注)(?:出)?浅源强震/u,'')
   .replace(/地图[和与、]列表联动/u,''):scopeText
- const residue=catalogue
+ // Strip only the pieces the linked hourly view actually covers.
+ const hourly=reading.eventHours?catalogue
+  .replace(/^(?:最近|近期)?(?:全球)?地震(?:挺多|较多|有点多|频繁|多发|很多)[,。]/u,'')
+  .replace(/我(?:需要|想要|要)/u,'').replace(/值班(?=看板|工作台)/u,'')
+  .replace(/USGS(?:的)?(?:实时)?(?:地震)?目录(?:查(?:看|询)?)?/iu,'')
+  .replace(/每隔?半个?小时(?=(?:自动)?(?:更新|刷新|检查|抓取))/u,'')
+  .replace(/(?:按(?:每个?)?|逐)小时(?:来)?|每小时(?:的)?(?=地震|事件|发生|记录|数量|次数|频次|起数)|(?:小时|逐时)(?=分布|频次|直方图)/u,'')
+  .replace(/(?:什么时候|哪个(?:小时|时段)|哪一小时|何时)(?:发生(?:得|的)?)?(?:最密集|最多|最集中)|(?:发生|地震|事件)?(?:数量|次数|频次|起数)|直方图/gu,'')
+  .replace(/(?:统计|汇总|分组|展示|计数|划分)|(?:也|还)?能(?=选|筛)|(?:选(?:择|取)?|挑选|筛选?|圈选|切换|按)(?:一?个|任意)?(?:时间段|时段|时间范围)|(?:每个|各个|每一?个?)点(?=的)/gu,'')
+  :catalogue
+ const residue=hourly
   // These words describe the catalogue, the event page and the record
   // limit. Keep unsupported formats, push requests and geography intact.
   .replace(/(?:^|(?<=做|建|看|有|要|想要|创建|生成|需要))(?:一|1)(?:张|幅|块|套)(?=(?:全球|实时|地震|震中|研究|监测|追踪)*(?:看板|仪表盘|工作台|地图))/u,'')
@@ -2131,7 +2141,8 @@ function eventMapScope(raw,view){
   .replace(/研究|工作台|看板|仪表盘|一个|想要?|请|帮我|用|建|搭|做|给我|个|能|可以|保留|最多|最新|过去|最近|每隔?|一刻钟|[一二三四五六七八九十]+分钟|分钟|小时|一天|自动|更新|刷新|检查|以内|之内|单独|筛选?|过滤|挑出|切换/gu,'')
   .replace(/核对|查看|看|点(?:击|选|开)?|一下|最近|按|列出?|及|以上|级|条|起|里|先|从|上|再|和|与|有|出|的|在|[.,。、;!?]/gu,'')
  if(residue)return
- const depth=reading.eventGrid?'按震级和震源深度交叉分组，点选组或列表联动地图。另标出其中深度从 0 到不足 70 km 且震级不低于 6 的记录。':
+ const depth=reading.eventHours?'按整点统计返回的事件数并标出峰值，选择时段联动震中和事件详情。':
+  reading.eventGrid?'按震级和震源深度交叉分组，点选组或列表联动地图。另标出其中深度从 0 到不足 70 km 且震级不低于 6 的记录。':
   reading.depthCeiling?'按深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 切换事件。':
   reading.depthFilter?'可分别查看浅源、中源和深源地震。':''
  const source=view.publicData.intervalMinutes===0?'使用 USGS 查询时的事件快照，仅手动刷新。':'按指定频率更新 USGS 最近 '+window.label+'的事件。'

@@ -8,7 +8,7 @@ import {annualGrowth} from './annual-growth-view.js'
 import {annualMovement,requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
-import {depthLayers,depthReading,mapDepthCeiling,requestsEventMap,eventGridRequest} from './depth-layers.js'
+import {depthLayers,depthReading,mapDepthCeiling,requestsEventMap,eventGridRequest,wantsOccurrenceHours} from './depth-layers.js'
 import {repositoryRatio,repositoryWords} from './workbench-repository-metrics.js'
 import {priceReference,pricePairReading,priceRankSetting} from './workbench-price-reference.js'
 import {financialPageScope} from './workbench-financial-pages.js'
@@ -461,6 +461,7 @@ function measurementReading(panel,request){
   if(/(?:震源)?深度.{0,6}(?:筛|过滤|挑|切换)|(?:按|区分|选择).{0,6}(?:深度|深浅)|(?:深|浅)(?:源)?地?震/u.test(intent)&&
      !/(?:不要|不用|不需要|不必|不按|无需|取消|不想|去掉|(?<![区分辨])别).{0,8}(?:深度|筛选|分[层组]|过滤)|(?:深度|震源).{0,12}[\d一二三四五六七八九十百]+\s*(?:公里|千米|km)|自定义分/u.test(intent))
    return {rows,first:onlyTable?'original':'composed',depthFilter:true}
+  if(wantsOccurrenceHours(intent))return {rows,first:onlyTable?'original':'composed',eventHours:true}
  }
  if((project||events)&&!places&&!histogram&&!scatter&&!offsets&&(sideBySide.test(text)||encodedColumns.test(text))&&
     !authored?.some(line=>line.includes('matrix'))){
@@ -753,7 +754,7 @@ export function panelComposition(panel,request,neighbors){
  }
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
- if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){
+ if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.eventHours&&!plan.noMap){
   const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','outlay','endpoints','baseline','growth','trends'].includes(v.split(':')[0])))
   // Never synthesize a threshold or a price baseline from tab names.
   // Preserve the actual recipe, and require the named sequence to include it.
@@ -795,7 +796,7 @@ export function composeOutput(output,reading){
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
   const tabs=cleanViewTabs(reading.tabs)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...priceRankSetting(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...(reading.eventHours===true&&rows.length===1&&rows[0]==='map'&&!reading.depthFilter?{eventHours:true}:{}),...priceRankSetting(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

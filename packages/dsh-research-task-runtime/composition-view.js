@@ -29,6 +29,7 @@ import { drawLedger, ledgerStyle } from './ledger-view.js'
 import { annualGrowth, drawGrowth, growthStyle } from './annual-growth-view.js'
 import { drawFilingGroup, filingStyle } from './ledger-overview.js'
 import { drawLocations, locationStyle } from './location-view.js'
+import { occurrenceHours, occurrenceStyle } from './occurrence-hours.js'
 import { drawDepthLayers, depthStyle } from './depth-view.js'
 import { landOutline } from './land-outline.js'
 import { columnPlan, columnStyle, drawColumns, editColumns } from './column-view.js'
@@ -846,7 +847,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,rainChanges,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,drawBaseline,baselineCss,spans,drawSpans,spanCss,moveView,moveCss,readPairs,drawPairs,pairCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,rainChanges,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,drawBaseline,baselineCss,spans,drawSpans,spanCss,moveView,moveCss,readPairs,drawPairs,pairCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,makeHours,occurrenceCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -1182,6 +1183,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     choose(depthBand.indices.includes(person)?person:depthBand.indices[0])
    }}
  })()
+ const hours=model.reading.eventHours===true&&mapped&&stream&&!layers&&makeHours?.(data)
+ const timeMap=()=>hours&&rows.length===1&&rows[0]==='map'&&!filter.rules
  const depthMapAlone=()=>!!layers&&rows.length===1&&rows[0]==='map'&&!filter.rules
  function mapControls(){
   if(catalogue){
@@ -1329,6 +1332,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  el(root,'style','',css.split('/* document */')[0])
  if(months)el(root,'style','',monthCss)
  if(mapped)el(root,'style','',placeCss)
+ if(hours)el(root,'style','',occurrenceCss)
  if(available.includes('depth'))el(root,'style','',depthCss)
  if(trends&&trendCss)el(root,'style','',trendCss)
  if(growth&&growthCss)el(root,'style','',growthCss)
@@ -1459,6 +1463,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(available.includes('endpoints')&&(endField!==defaultEnd||endAsc!==defaultAsc))state.endSort=[endField,endAsc]
   if(mapped&&!pacific)state.pacific=false
   if(layers&&depthBand!==layers[0])state.depthBand=depthBand.id
+  if(timeMap()&&hours.range)state.occurrence=hours.range
   if(downloads&&downloadOrder==='level')state.dailyOrder=true
   if(ascending&&available.includes('matrix'))state.asc=true
   if(hasAge&&recent!==defaultRecent)state.recent=recent
@@ -3161,6 +3166,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
   // A selection from another, unfiltered view stays authoritative.
   if(depthMapAlone()&&!depthBand.indices.includes(person))depthBand=layers[0]
+  if(timeMap()&&hours.indices.length&&!hours.indices.includes(person))hours.reset()
   toolbar(d)
   settings.hidden=!editing
   body.classList.remove('rank-board','quote-rank','rank-extremes')
@@ -3208,9 +3214,26 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     primaryTools:kinds.length===1&&!controls.childElementCount?controls:null}
    const locations=(slot,result)=>drawPlaces(slot,observation,land,{
     result,pacific,toggle:()=>{pacific=!pacific;paint();record()},
+    ...(timeMap()?{hours,selectHours:(index,focus)=>{
+     if(index===undefined){
+      moved=''
+      follow=false
+      paint()
+      record()
+      live.textContent='所选时段内无记录'
+     }else choose(index)
+     if(focus!==undefined){
+      const target=root.querySelector('[data-key="hour-'+focus+'"]')
+      if(target){
+       const rail=target.closest('.hour-scroll')
+       if(rail&&rail.scrollWidth>rail.clientWidth)rail.scrollLeft+=target.getBoundingClientRect().left-rail.getBoundingClientRect().left-rail.clientWidth/2
+       target.focus({preventScroll:true})
+      }
+     }
+    }}:{}),
     ...(depthMapAlone()?{band:depthBand,groupAt,catalogue,...(bounded?{ceiling,strict}:{})}:{}),
     detail:observation.hasInspect?undefined:aside=>draw(aside,'inspect',depthMapAlone()?
-     {...observation,subset:depthBand.indices,groupAt}:observation)
+     {...observation,subset:depthBand.indices,groupAt}:timeMap()?{...observation,subset:hours.indices,occurrence:true}:observation)
    })
    if(observations&&data.asOf&&!controls.querySelector('.source-period')){
     const stamp=el(body,'div','instrument-time')
@@ -3556,6 +3579,15 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   }
   if(follow||person<0)person=d.record?(stats(d,current).ranked[0]?.i??0):0
   if(followEndpoint)focusEndpoint(d)
+  if(timeMap()){
+   const note=hours.restore(state.occurrence)
+   if(note)moved=note
+   if(hours.range&&hours.indices.length&&(leftWindow||!hours.indices.includes(person))){
+    person=hours.indices[0]
+    follow=false
+    moved='所选事件已离开当前时段，现显示时段内最新事件。'
+   }
+  }
   if(layers){
    const group=layers.find(g=>g.id===state.depthBand)??catalogue?.cells.find(g=>g.id===state.depthBand)
    depthBand=group?.indices.length?group:layers[0]
@@ -3663,6 +3695,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  spread:[',',annualSpreads.toString(),',',drawAnnualSpreads.toString(),',',JSON.stringify(annualSpreadStyle)].join(''),
  baseline:[',',drawAnnualBaseline.toString(),',',JSON.stringify(annualBaselineStyle)].join(''),
  annualChange:[',',drawAnnualChange.toString(),',',JSON.stringify(annualChangeStyle)].join(''),
+ occurrence:[',',occurrenceHours.toString(),',',JSON.stringify(occurrenceStyle)].join(''),
  depth:[',',drawDepthLayers.toString(),',',JSON.stringify(depthStyle)].join(''),
  places:[',',drawLocations.toString(),',',JSON.stringify(landOutline),',',JSON.stringify(locationStyle)].join('')})
 
@@ -3698,5 +3731,7 @@ export function enhanceComposition(html) {
     (tag.includes('"quoteTime":')?COMPOSITION_RUNTIME.moves:',undefined,undefined')+
     (tag.includes('"quoteTime":')&&tag.includes('"priceRanks":')?COMPOSITION_RUNTIME.priceRanks:',undefined,undefined,undefined')+
     (tag.includes('"detailColumns":["月末交易日"')&&tag.includes('"上月末交易日"')?COMPOSITION_RUNTIME.months:',undefined,undefined,undefined')+
-    (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places+(tag.includes('depth: ')?COMPOSITION_RUNTIME.depth:''):'')+')</script>')
+    (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places+
+      (tag.includes('"eventHours":true')?COMPOSITION_RUNTIME.occurrence:',undefined,undefined')+
+      (tag.includes('depth: ')?COMPOSITION_RUNTIME.depth:''):'')+')</script>')
 }

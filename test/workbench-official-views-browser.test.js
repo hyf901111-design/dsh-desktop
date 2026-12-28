@@ -2907,6 +2907,115 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   // Go through the production capability resolver, receipt validation and
   // preview. These tests intentionally have no offline rows or stubs.
+  it.runIf(process.env.EWORK_VERIFY_EVENT_HOURS)('connects a rolling USGS catalogue to the same hour chart, map, inspector and original records',async()=>{
+    const path=process.env.EWORK_VERIFY_EVENT_HOURS
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const native=JSON.parse(readFileSync(path+'/native.json','utf8')).find(item=>item.type==='market')
+    const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+    const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const getPlan=ask=>{
+      const {views}=planningBindings(ask)
+      const tools=initialObservationContext({},schemas,ask,views)?.tools.map(t=>t.name)
+      return {views,tools}
+    }
+    const {views,tools}=getPlan(request)
+    expect(views).toHaveLength(1)
+    expect(views[0].publicData).toMatchObject({profile:'usgs-earthquakes',intervalMinutes:30})
+    expect(JSON.parse(views[0].publicData.requests[0].parameters_json)).toEqual({limit:100,minMagnitude:4.5})
+    const reading=panelComposition(views[0],request)
+    expect(reading).toMatchObject({rows:['map'],eventHours:true})
+    expect(tools).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const extra of ['另外实时推送。','只看日本周边。','分地区比较次数。','每晚更新。','不要按小时统计。','预测明天。','显示每小时平均震级。'])
+      expect(getPlan(request+extra).tools,extra).toBeUndefined()
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    const url=new URL(data.sources[0].url)
+    expect(url.hostname).toBe('earthquake.usgs.gov')
+    const low=Date.parse(url.searchParams.get('starttime'))
+    const end=Date.parse(url.searchParams.get('endtime'))
+    const size=3600000
+    expect(end-low).toBe(24*size)
+    const first=Math.floor(low/size)
+    const expected=Array.from({length:Math.ceil(end/size)-first},()=>[])
+    for(const [i,row] of data.rows.entries()){
+      const time=Date.parse(row[data.columns.indexOf('原始时间（UTC）')])
+      expect(time>=low&&time<=end).toBe(true)
+      expected[Math.min(expected.length-1,Math.floor(time/size)-first)].push(i)
+      expect(data.rowLinks[i]).toContain(row[data.exploration.identity])
+    }
+    const counts=expected.map(bin=>bin.length)
+    const peak=counts.indexOf(Math.max(...counts))
+    expect(counts[peak]).toBeGreaterThan(0)
+    const fromEarlier=new Map()
+    await verify({data,output},async(f,_data,width)=>{
+      const root=f.locator('[data-reading-composition]')
+      const chart=root.locator('.event-hours')
+      const columns=chart.locator('button[data-count]')
+      const marks=()=>root.locator('.earth-signal').evaluateAll(items=>items.map(el=>Number(el.dataset.row)).sort((a,b)=>a-b))
+      const all=data.rows.map((_,i)=>i)
+      expect(await columns.evaluateAll(items=>items.map(el=>Number(el.dataset.count)))).toEqual(counts)
+      expect(await marks()).toEqual(all)
+      const scales=await root.locator('.event-scale').evaluateAll(es=>es.map(el=>el.getBoundingClientRect().height))
+      expect(scales).toEqual([2,2])
+      const label=await chart.innerText()
+      expect(label).toContain('北京时间')
+      expect(label).toContain('峰值')
+      expect(await chart.evaluate(el=>el.scrollWidth<=el.clientWidth+1),String(width)).toBe(true)
+      await columns.nth(peak).press('Enter')
+      const state=JSON.parse(await root.getAttribute('data-workbench-chart-view'))
+      expect(state.occurrence).toEqual([first+peak,first+peak])
+      fromEarlier.set(width,state)
+      expect(await marks()).toEqual(expected[peak])
+      const name=data.rows[expected[peak][0]][0]
+      expect(await root.locator('.record-heading').textContent()).toContain(name)
+      await root.locator('[data-key="earth-center"]').click()
+      expect(await marks()).toEqual(expected[peak])
+      await chart.getByLabel('开始时刻').selectOption('0')
+      expect(await marks()).toEqual(expected.slice(0,peak+1).flat().sort((a,b)=>a-b))
+      await chart.getByLabel('结束时刻').selectOption(String(expected.length-1))
+      expect(await marks()).toEqual(all)
+      const empty=counts.indexOf(0)
+      if(empty>=0){
+        await columns.nth(empty).click()
+        expect(await marks()).toEqual([])
+        expect(await root.locator('.earth-detail').innerText()).not.toContain(name)
+        expect(await root.locator('.earth-detail').innerText()).toContain('无记录')
+      }
+      await chart.getByRole('button',{name:'恢复全部时段'}).click()
+      expect(await marks()).toEqual(all)
+      expect(JSON.parse(await f.locator('script#sherlock-template-data').textContent()).data.rows).toEqual(data.rows)
+    })
+    if(process.env.EWORK_VERIFY_EVENT_FOLLOWUP){
+      const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_EVENT_FOLLOWUP,'utf8')).find(t=>t.type==='market')
+      const next=readTemplateModel(JSON.parse(saved.finalOutput))
+      const scope=JSON.parse(saved.publicData.requests[0].parameters_json)
+      expect(scope).toEqual({minMagnitude:4.5,limit:100})
+      expect(saved.publicData.intervalMinutes).toBe(30)
+      expect(saved.reading).toMatchObject({eventHours:true})
+      const at=Date.parse(next.data.exploration.windowEnd)
+      expect(at).toBeGreaterThan(end)
+      expect(at-end).toBeGreaterThan(size/2)
+      // A time selection is a real clock interval. A different latest
+      // reported event, order, timezone label or window start cannot
+      // silently turn it into the same numbered column in the new view.
+      await verify({data:next.data,output:saved.finalOutput},async(f,_,width)=>{
+        const root=f.locator('[data-reading-composition]')
+        const state=fromEarlier.get(width)
+        await root.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),state)
+        const expected=next.data.rows.flatMap((row,i)=>{
+          const stamp=Date.parse(row[next.data.columns.indexOf('原始时间（UTC）')])
+          return Math.floor(stamp/size)===first+peak?[i]:[]
+        })
+        const selected=await root.locator('.earth-signal').evaluateAll(es=>es.map(a=>Number(a.dataset.row)))
+        expect(selected).toEqual(expected)
+        expect(await root.locator('.event-hours').innerText()).toContain('UTC')
+        const kept=JSON.parse(await root.getAttribute('data-workbench-chart-view'))
+        expect(kept.occurrence).toEqual(state.occurrence)
+        if(expected.some(i=>next.data.rows[i][next.data.exploration.identity]===state.s))expect(kept.s).toBe(state.s)
+      })
+    }
+  })
+
   async function observation(text,title,inspect){
     const [view]=planningBindings(text).views
     expect(view?.type).toBe('market')

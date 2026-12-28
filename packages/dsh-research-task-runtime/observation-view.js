@@ -602,7 +602,7 @@ export function drawObservation(p,part,ctx){
    // depth can otherwise appear on the far side of a bin boundary.
    el(box,'b','',event&&finite(v)?ctx.exact(v):fmt(v))
    if(m.unit)el(box,'span','unit',m.unit)
-   if(ctx.groupAt&&finite(v)&&indices.length>1){
+   if((ctx.groupAt||ctx.occurrence)&&finite(v)&&indices.length>1){
     const values=indices.map(i=>value(i,m)).filter(finite)
     const low=Math.min(...values),high=Math.max(...values)
     if(high>low){
@@ -611,7 +611,7 @@ export function drawObservation(p,part,ctx){
      named(axis,'所选范围内'+m.name+'范围 '+withUnit(low,m.unit)+' 至 '+withUnit(high,m.unit)+'，当前 '+withUnit(v,m.unit))
      const dot=el(axis,'i')
      dot.style.left=100*scale(v,low,high)+'%'
-     if(m.name==='深度')dot.style.setProperty('--marker',ctx.groupAt[person].color)
+     if(ctx.groupAt&&m.name==='深度')dot.style.setProperty('--marker',ctx.groupAt[person].color)
      const limits=el(box,'div','event-limits')
      el(limits,'span','',fmt(low))
      el(limits,'span','',fmt(high))

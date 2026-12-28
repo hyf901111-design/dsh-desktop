@@ -52,7 +52,10 @@ export function measurementInterval(text){
     /每\s*\d+\s*(?:分钟|小时|天|周|秒)/u.test(normal)&&setting===undefined||
     /毫秒|秒级|每秒|\d+\s*秒|每(?:隔|个)?\s*\d+(?:\.\d+)?\s*(?:小时|分钟|天|分)\s*(?:到|至|~|-)|每(?:个)?(?:星期|周|月)|每隔?\s*(?:几|[一二两三四五六七八九十百]+)\s*(?:个?小时|分|秒|日|天)|固定在|每天\s*(?:早上|凌晨|晚上|\d)/u.test(normal))return null
  const scope=panelTimeScope(instruction,'最新数据')
- if(/(?:整点|每天.{0,3}点|工作日|周末|仅周|每周|实时(?!性)|到点|定时推送)/u.test(normal))return null
+ // "USGS 实时目录" names the feed. An explicit, supported polling
+ // interval can coexist with it, never with a demand for real-time delivery.
+ const cadence=setting>0?normal.replace(/(USGS\s*(?:的\s*)?)实时(?=\s*(?:地震)?目录)/iu,'$1'):normal
+ if(/(?:整点|每天.{0,3}点|工作日|周末|仅周|每周|实时(?!性)|到点|定时推送)/u.test(cadence))return null
  if(scope==='fixed'||/单次查询|手动刷新/u.test(normal))return setting>0?null:0
  if(setting!==undefined)return setting
  if(/(?:不要|不用|禁止|无需).{0,4}(?:更新|刷新)|定点|每\s*隔/u.test(normal))return null
