@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 import { CommandController, type PlanNavigation } from '../src/main/quick-command/controller'
@@ -819,6 +820,47 @@ describe('Siren choice corroboration', () => {
         expect(control).not.toHaveBeenCalled()
         expect(editor).not.toHaveBeenCalled()
       }finally{f.panel.dispose()}
+    }
+  })
+
+  it('keeps the side and the noun 边栏 distinct across late partials without repairing either final',async()=>{
+    for(const side of ['左','右']){
+      const opposite=side==='左'?'右':'左'
+      const verb=randomInt(2)?'展开':'收起'
+      const first='把'+side+'边边'
+      const full=first+'栏'+verb
+      for(const scenario of ['ok','switched side','disagree','truncated','other direction','blocked']){
+        const other=scenario==='disagree'?full.replace('边边','边'):scenario==='other direction'?full.replace(side,opposite):full
+        const {f,reader,run,editor,control}=pairedCapture(async()=>other)
+        try{
+          startPhrase(f,'把'+side+'边')
+          const stream=f.turns[0]!
+          f.emit({type:'partial',text:first})
+          if(scenario==='switched side')f.emit({type:'partial',text:full.replace(side,opposite)})
+          if(scenario==='blocked')f.emit({type:'partial',text:first+'栏先别动'})
+          f.emit({type:'partial',text:full})
+          stream.receive({type:'partial',text:scenario==='truncated'?full.replace('边边','边'):full})
+          f.emit({type:'command-frame',commandPcm:Buffer.alloc(6400),quietAfterSample:7200})
+          if(scenario==='ok')await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce(),{timeout:600})
+          expect(control).not.toHaveBeenCalled()
+          f.emit({type:'command-end',commandPcm:Buffer.alloc(3200),quietAfterSample:7200})
+          f.emit({type:'state',state:'transcribing'})
+          if(scenario==='blocked')await vi.waitFor(()=>expect(stream.signal.aborted,scenario).toBe(true))
+          else await vi.waitFor(()=>expect(stream.finished,scenario).toBe(true))
+          expect(control).not.toHaveBeenCalled()
+          f.emit({type:'utterance',text:full})
+          if(scenario==='ok'){
+            await vi.waitFor(()=>expect(control).toHaveBeenCalledOnce(),{timeout:700})
+            expect(reader.decode).toHaveBeenCalledOnce()
+            expect(control.mock.calls[0]![0]).toMatchObject({kind:'panel',panel:side==='左'?'left':'right',open:verb==='展开'})
+          }else{
+            await new Promise(resolve=>setTimeout(resolve,35))
+            expect(control,scenario).not.toHaveBeenCalled()
+          }
+          expect(run).not.toHaveBeenCalled()
+          expect(editor).not.toHaveBeenCalled()
+        }finally{f.panel.dispose()}
+      }
     }
   })
 

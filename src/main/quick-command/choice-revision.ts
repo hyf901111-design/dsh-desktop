@@ -39,7 +39,11 @@ for (const noun of ['左侧栏', '右侧栏', '左边栏', '右边栏', '侧边�
 const overlap = new RegExp([...echoes.keys()].sort((a,b)=>b.length-a.length).join('|'), 'gu')
 export function devicePreview(text: string) {
   if (text.length > 96) return text
-  return text.replace(overlap, key => echoes.get(key)!)
+  // “左边” + “边栏” contains two different 边. Collapsing either
+  // one retracts the preceding preview and disagrees with a literal
+  // final. A single 边 in another reading remains a different phrase.
+  return text.replace(overlap, (key, offset: number) =>
+    key === '边边栏' && /[左右] *$/u.test(text.slice(0,offset)) ? key : echoes.get(key)!)
     .replace(/(?:文件(?=文件资料)|经验(?=经验记忆))/gu,'')
     .replace(/((?:点击|点按|选择|选中|点|选|切换?到)(?:一下|下)? *m *c *p) +m(?: *c)?$/iu,'$1')
     // The provisional Latin token can repeat just as a tab role
