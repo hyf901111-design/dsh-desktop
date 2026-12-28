@@ -10,7 +10,7 @@ import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
 import {depthLayers,depthReading,mapDepthCeiling,requestsEventMap,eventGridRequest} from './depth-layers.js'
 import {repositoryRatio,repositoryWords} from './workbench-repository-metrics.js'
-import {priceReference} from './workbench-price-reference.js'
+import {priceReference,pricePairReading,priceRankSetting} from './workbench-price-reference.js'
 import {financialPageScope} from './workbench-financial-pages.js'
 import {countCoverage} from './count-coverage.js'
 import {forecastFields,hourlyFieldsOf} from './workbench-measurements.js'
@@ -539,7 +539,8 @@ function compositionPlan(panel,request,neighbors){
   const ref=priceReference(request)??priceReference(panel.title)
   const rows=ref?['ratio: 2/'+ref.column+' change'+(ref.magnitude?' abs':'')+(ref.ascending?' asc':'')]:cleanComposition(panel.compose)??['matrix']
   const tableFirst=/(?:先看|优先|首先|第一眼|只看).{0,4}(?:表格|明细|原表)/u.test(request)
-  return {rows,first:tableFirst?'original':'composed'}
+  const priceRanks=pricePairReading(request,ref)
+  return {rows,...(priceRanks?{priceRanks}:{}),first:tableFirst?'original':'composed'}
  }
  const instrument=type==='market'&&measurementReading(panel,request)
  if(instrument)return instrument
@@ -759,7 +760,7 @@ export function composeOutput(output,reading){
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
   const tabs=cleanViewTabs(reading.tabs)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...priceRankSetting(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

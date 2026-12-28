@@ -205,6 +205,10 @@ export function coversCurrentPrices(raw,symbols){
   .replace(/盘中表现(?=[,。;:]|$)/gu,'盘中行情')
   .replace(/(?:当[天日]|日内)?最高(?:价)?(?:和|与|、)?最低(?:价)?(?=和|与|及|[,。;:]|$)/gu,'高低价')
   .replace(/最新(?:的)?(?:行情|报价)(?=时间|时刻)/gu,'报价')
+  // The named stock list may end in “…的最新行情”. Only consume that
+  // complete clause. An intraday series or another measure still needs
+  // a separate source, even if the same stocks were already resolved.
+  .replace(/最新(?:的)?(?:行情|报价)(?=$|[,。;!?])/gu,'盘中行情')
  const vocabulary=[
   /^[\s。.,:、;?！!()]+/u,
   /^(?:盘中行情|盘中|行情|现价|最新价|当前价|今开|昨收盘价|昨收|报价|股价|价格|原价|原数|原表|开盘以来|开盘价|日高|日低|开盘|最低价|最高价)/u,

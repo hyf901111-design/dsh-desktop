@@ -12,6 +12,7 @@ import { firstObservation, drawFirstObservation, thresholdStyle } from './annual
 import {ratioSpace} from './ratio-data.js'
 import {drawRatio,ratioStyle} from './ratio-view.js'
 import {drawPriceMove,priceMoveStyle} from './price-move-view.js'
+import {quoteRankData,drawQuoteRanks,quoteRankStyle} from './quote-rank-view.js'
 import { drawAdditions, editorStyle } from './composition-editor.js'
 import { readingPerspectives } from './composition-perspectives.js'
 import { drawOutlay,outlayStyle } from './fixing-outlay.js'
@@ -803,7 +804,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,readPairs,drawPairs,pairCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -1023,6 +1024,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   plan[0].label='两两对照'
   plan.splice(pairFirst?1:0,0,{id:'angle-spread',rows:['pair'],label:'全体差距'})
  }
+ // Two requested reference prices share every quote and the selection.
+ // Keep ordinary switches and saved user layouts independent of this view.
+ const pricePair=initial.record?.quote&&readPairs&&drawPairs&&!model.reading.tabs&&!model.reading.together&&
+   ['alternate','parallel'].includes(model.reading.priceRanks)&&proposed.length===1&&plan[0].id==='analysis'
+   ?readPairs(fractions,data,proposed[0]):undefined
+ let basisFirst=pricePair?.first
+ if(pricePair)plan.splice(model.reading.priceRanks==='parallel'?0:1,0,
+   {id:'angle-bases',rows:plan[0].rows,label:'双基准排名'})
  const defaults=plan[0].rows
  const namedViews=Number.isInteger(plan[0].place)?model.reading.tabs:undefined
  let layout=defaults,angle=plan[0].id,grid=!!(chart&&namedViews?.[0]==='raw')
@@ -1227,7 +1236,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const point=stats(initial,current).people.find(r=>finite(r.high))
   if(point){person=point.i;current=useLow?point.lowIndex:point.highIndex;peer=person?0:1}
  }
- else if(primary==='ratio')person=fractions.evaluate(rows[0].split(' | ')[0]).ranked[0].i
+ else if(primary==='ratio')person=angle==='angle-bases'?pricePair.pair[basisFirst].ranked[0].i:
+   fractions.evaluate(rows[0].split(' | ')[0]).ranked[0].i
  else if(primary==='scatter'&&paired){
   const {extrema}=samePeriod(initial.series[person].values,initial.series[peer].values)
   if(extrema.length)current=extrema[0].i
@@ -1259,6 +1269,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(countFields.length)el(root,'style','',shareCss)
  if(fractions)el(root,'style','',ratioCss)
  if(initial.record?.quote&&moveCss)el(root,'style','',moveCss)
+ if(pricePair&&pairCss)el(root,'style','',pairCss)
  if(available.includes('endpoints'))el(root,'style','',changeCss)
  if(available.includes('peaks'))el(root,'style','',annualCss)
  if(available.includes('threshold'))el(root,'style','',thresholdCss)
@@ -1359,6 +1370,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(clipped!==undefined)state.anchor=stamps[clipped]
   if(d.column&&measures.some(m=>m!==d&&m.name===d.name))state.col=d.column
   if(angle!=='analysis')state.angle=angle
+  if(pricePair&&basisFirst!==pricePair.first)state.priceFirst=basisFirst
   if(nativeChart())state.grid=grid
   // Preserve the peer and comparison axis while inspecting the same
   // object in a different view. Never convert an absent item into a key.
@@ -2761,7 +2773,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      '双指标走势':'双图','汇率走势':'走势','涨跌排名':'排名','逐日明细':'明细','预算合计':'预算','逐笔折合':'折合','当期排名':'排名',
      '下载对比':'对比','每日走势':'走势','指标排名':'排名','与参照相比':'参照',
      '全体差距':'差距','两两对照':'对照','年度对比':'对比','下载排序':'排序','累计份额':'份额','年度对照':'对照','逐年差距':'差距','年度走势':'走势','逐年色阶':'色阶','逐期走势':'走势',
-     '涨跌排行':'涨跌','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
+     '涨跌排行':'涨跌','双基准排名':'双基准','报价对照':'报价','逐时预报':'逐时','仓库对照':'对照','星标与下载':'排名',
      '指标关系':'散点','逐列比较':'多列','排名对照':list.some(v=>v.label==='排名')?'对照':'排名','指标比值':'比值','累计占比':'占比','推送时间':'推送',
      '区间位置':'位置','色阶与排名':'排名','走势对照':'走势','匹配时段':'时段','逐时对照':'逐时',
      '单项走势':'单项','走势与极值':'极值','两项差值':'差值','首末变化':'首末','地点差值':'差值','震中分布':'地图','事件分布':'事件','震级与深度':'散点',
@@ -3244,7 +3256,9 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else if(part==='ratio'){
       const comparison=fractions.evaluate(formula||recipe)
       const apply=next=>{formula=next;choose(person)}
-      if(comparison.unit==='change'&&moveView){
+      if(pricePair&&angle==='angle-bases'&&layout===defaults){
+       drawPairs(slot,observation,pricePair,basisFirst,()=>{basisFirst=1-basisFirst;choose(person)})
+      }else if(comparison.unit==='change'&&moveView){
        slot.classList.add('move-surface')
        moveView(slot,observation,comparison,(ref,ascending=comparison.ascending)=>
         apply(fractions.signature(comparison.a,ref,'change',ascending,comparison.magnitude)))
@@ -3387,6 +3401,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   depthRecipe=byDepth&&typeof state.depth==='string'&&state.depth.startsWith('depth: ')&&
    !state.depth.includes('|')&&clean([state.depth])?.[0]===state.depth?state.depth:byDepth
   shareGoal=typeof state.cover==='string'&&/^>?[0-9]{1,3}%?$/u.test(state.cover)&&clean(['share: '+state.cover])?state.cover:''
+  if(pricePair)basisFirst=[0,1].includes(state.priceFirst)?state.priceFirst:pricePair.first
   formula=typeof state.ratio==='string'&&state.ratio.length<=28&&fractions?.evaluate(state.ratio)?state.ratio:''
   followPush=primary==='age'&&(state.follow===true||person<0)
   if(followPush)person=firstPush()
@@ -3505,6 +3520,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  coverage:[',',countCoverage.toString(),',',drawCountShare.toString(),',',JSON.stringify(coverageStyle)].join(''),
  ratio:[',',ratioSpace.toString(),',',drawRatio.toString(),',',JSON.stringify(ratioStyle)].join(''),
  months:[',',monthEndRows.toString(),',',drawMonthEnd.toString(),',',JSON.stringify(monthEndStyle)].join(''),
+ priceRanks:[',',quoteRankData.toString(),',',drawQuoteRanks.toString(),',',JSON.stringify(quoteRankStyle)].join(''),
  moves:[',',drawPriceMove.toString(),',',JSON.stringify(priceMoveStyle)].join(''),
  annual:[',',drawAnnualExtremes.toString(),',',JSON.stringify(annualStyle),',',firstObservation.toString(),',',drawFirstObservation.toString(),',',JSON.stringify(thresholdStyle)].join(''),
  spread:[',',annualSpreads.toString(),',',drawAnnualSpreads.toString(),',',JSON.stringify(annualSpreadStyle)].join(''),
@@ -3540,6 +3556,7 @@ export function enhanceComposition(html) {
       (tag.includes('"values":[null')||tag.includes(',null]'))?COMPOSITION_RUNTIME.annualChange:',undefined,undefined')+
     (tag.includes('"detailRows":[')&&tag.includes('"series":[')&&tag.includes(' − ')?COMPOSITION_RUNTIME.spread:',undefined,undefined,undefined')+
     (tag.includes('"quoteTime":')?COMPOSITION_RUNTIME.moves:',undefined,undefined')+
+    (tag.includes('"quoteTime":')&&tag.includes('"priceRanks":')?COMPOSITION_RUNTIME.priceRanks:',undefined,undefined,undefined')+
     (tag.includes('"detailColumns":["月末交易日"')&&tag.includes('"上月末交易日"')?COMPOSITION_RUNTIME.months:',undefined,undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places+(tag.includes('depth: ')?COMPOSITION_RUNTIME.depth:''):'')+')</script>')
 }

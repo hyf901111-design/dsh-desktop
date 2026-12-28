@@ -41,6 +41,68 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     return {observed,reader,quote,companies}
   }
 
+  it.runIf(process.env.EWORK_VERIFY_QUOTE_CLOCK)('keeps the stock when switching the order of two quote bases on an observed session',async()=>{
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {events,schemas}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_QUOTE_CLOCK,'utf8'))
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const source=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+    const {records}=source[0].response
+    const intro='做个沪深股票研究看板，跟踪'+records.map(r=>r.name).join('、')+'的最新行情。'
+    const valid=records.filter(r=>r.price>0&&r.open>0&&r.previousClose>0)
+    expect(valid.length).toBeGreaterThan(1)
+    const order=key=>valid.slice().sort((a,b)=>b.price/b[key]-a.price/a[key])
+    for(const [request,pairFirst] of [
+      ['并排显示最新价相对昨收和今开的涨跌幅排名。',true],
+      ['按最新价相对昨收的涨跌幅排序，也能切到相对开盘价看强弱。',false]
+    ]){
+      const offer=pricePlanningOffer(intro+request,events.filter(e=>e.type==='tool/call'),source)
+      const [view]=offer.views
+      const {data}=measurementProjection({...view,title:offer.suggestion.card},view.publicData,[source[0].response])
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(view,intro+request))
+      await verify({data,output},async(f,_,width)=>{
+        const host=f.locator('[data-reading-composition]')
+        const button=key=>host.locator('[data-key="'+key+'"]')
+        const pair=button('angle-bases')
+        expect(await pair.getAttribute('aria-pressed')).toBe(String(pairFirst))
+        if(!pairFirst)await pair.click()
+        const compact=host.locator('.qr-compact')
+        const side=i=>host.locator('.qr-side').nth(i)
+        const small=width<500
+        expect(await compact.isVisible()).toBe(small)
+        const labels=async i=>(small?compact:side(i)).locator('.qr-stock').allTextContents()
+        const names=key=>order(key).map(row=>row.name)
+        expect(await labels(0)).toEqual(names('previousClose'))
+        if(!small)expect(await labels(1)).toEqual(names('open'))
+        const row=(small?compact:side(0)).locator('.qr-option').nth(1)
+        const item=order('previousClose')[1]
+        const label=await row.getAttribute('aria-label')
+        expect(label).toContain(item.name)
+        if(!small){
+          await row.press('ArrowRight')
+          expect(await side(1).locator(':focus').getAttribute('aria-label')).toEqual(label)
+        }
+        await row.press('Enter')
+        const details=host.locator('.qr-details')
+        expect(await details.textContent()).toContain(item.code)
+        expect(await details.textContent()).toContain(item.time.slice(-8))
+        await button('qr-swap').click()
+        expect(await labels(0)).toEqual(names('open'))
+        expect(await details.textContent()).toContain(item.code)
+        const state=JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+        expect(state).toMatchObject({angle:'angle-bases',priceFirst:1})
+        await button('qr-swap').click()
+        await button('analysis').click()
+        expect(await host.locator('.price-moves').isVisible()).toBe(true)
+        await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),state)
+        expect(await labels(0)).toEqual(names('open'))
+        expect(await details.textContent()).toContain(item.code)
+        expect(await host.locator('.qr-option:visible').evaluateAll(rows=>rows.every(el=>el.scrollWidth<=el.clientWidth+1))).toBe(true)
+      })
+    }
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_FUND_CLOSE)('keeps a real closing comparison aligned and its disclosure inside the card',async()=>{
     const {request,rows:events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_CLOSE,'utf8'))
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
