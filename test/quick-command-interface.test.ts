@@ -5721,6 +5721,32 @@ it('retains task status when searching and checks spoken classifiers against an 
   }
 })
 
+it('recognizes a fully restated selector and an explicit input-only reset in online speech',()=>{
+  for(const [mode,a,b] of [['scheduled','已暂停','已完成'],['integrations','MCP','技能'],['knowledge','文件资料','经验记忆']]){
+    const [from,to]=randomInt(2)?[a,b]:[b,a]
+    for(const start of ['刚才说的','刚才的','刚刚我选的']){
+      const revision=start+from+'不对，换成'+to
+      expect(onlineRevision(revision,mode)).toEqual({before:'点击'+from+'标签',after:'点击'+to+'标签'})
+      for(const bad of ['他说'+revision,'搜索'+revision,revision+'吗？',revision+'又算了',revision+'然后搜工具'])
+        expect(onlineRevision(bad,mode)).toBeUndefined()
+    }
+  }
+  for(const bad of ['刚才的已暂停不对，换成技能','刚才的已完成不对，换成已完成','他说的已完成不对，换成已暂停',
+    '刚才的已完成不对，换另一个','刚才选的已完成不对，换成已暂停，不用了']){
+    expect(onlineRevision(bad,'scheduled'),bad).toBeUndefined()
+  }
+  for(const prefix of ['只清','只清空','指清','指青']){
+    const reset=prefix+'搜索框里的字'
+    expect(onlineQueryReset('帮我'+reset+'。','integrations')).toBe('清空搜索框')
+    expect(onlineControl('呃，在状态筛选里选已完成，'+reset+'。','scheduled')).toBe('把任务状态改成已完成，再清空搜索框')
+    for(const bad of [reset+'和记录',reset+'？','查找'+reset,'别'+reset,'先不'+reset,reset+'，再清状态',reset+'，算了']){
+      expect(onlineQueryReset(bad,'scheduled'),bad).toBeUndefined()
+      expect(onlineControl(bad,'scheduled'),bad).toBe(bad)
+    }
+    expect(onlineQueryReset(reset,'knowledge')).toBeUndefined()
+  }
+})
+
 it('keeps online repairs on one literal selector and never repairs a name, quote or a withdrawal',()=>{
   const modes=['scheduled','knowledge','integrations']
   const pairs=[['全部','已完成'],['文件资料','经验记忆'],['技能','应用']]
@@ -5911,6 +5937,27 @@ it.each(['integrations','scheduled'])('stops a bare search already in speech whe
     expect(desk).not.toHaveBeenCalled()
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
   }finally{c.dispose();await page.close()}
+})
+
+it.each(['scheduled','integrations'])('applies the selected %s option and clears only its query when a spoken tail names just the input',async mode=>{
+  const {page,navigate,get,probe,state}=await fixture(mode)
+  const binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(raw:string)=>client.run({text:onlineControl(raw,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const task=mode==='scheduled'
+  const search=page.locator(task?'.st-search input':'.ig-search input')
+  try{
+    if(task)await say('类型选全局任务')
+    const term=(task?['东区','晨报']:['排版','档案'])[randomInt(2)]!
+    await say('搜索'+term)
+    expect(await search.inputValue()).toBe(term)
+    const prefix=task?'在状态筛选里选已完成':'分类选技能'
+    const suffix=['只清搜索框里的字','指青搜索栏里的文字','指清搜索框中的内容'][randomInt(3)]!
+    await say(prefix+'，'+suffix)
+    expect(await search.inputValue()).toBe('')
+    expect((await get({})).selected).toMatchObject(task?{status:'completed',type:'global'}:{category:'skills'})
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
 })
 
 it.each(['scheduled','integrations'])('checks a spoken destination before a search can touch the current %s list',async mode=>{

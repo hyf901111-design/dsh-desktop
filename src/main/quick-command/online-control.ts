@@ -23,6 +23,8 @@ const compact = (s:string) => s.replace(/[ ，,]/gu,'').replace(/[。!.！]$/u,'
 const note = '(?:对不起|我?(?:说错了|说反了|说岔了|口误了?)|不对|错了)'
 const selfEdit = new RegExp('^(?:把)?(分类|状态|页签)?(?:先)?'+front+option+decoration+'(?:哎|啊|诶|哦)?'+note+
   '(?:我)?(?:现在|先|还是|应该)?(?:请|帮我|给我)?'+front+option+decoration+'$','iu')
+const restated = new RegExp('^(?:刚才|刚刚|方才)(?:我)?(?:说|选)?的(分类|状态|页签)?'+option+decoration+
+  note+'(?:现在|还是)?(?:换成|改成|改为|选中?|选择|切换?到)'+option+decoration+'$','iu')
 const preferred = new RegExp('^(?:(?:我想看|我要看)的?)?不是'+option+decoration+'(?:而)?(分类|状态|页签)?'+
   '(?:是|改成|换成|选|切到|要看|要)'+option+decoration+'(?:按这个筛选?|就选这个|按这个选)?$','iu')
 const repeated = new RegExp('^(?:我要看|我想看|只看|选|切到)'+option+decoration+'不是'+option+decoration+
@@ -34,7 +36,7 @@ const repeated = new RegExp('^(?:我要看|我想看|只看|选|切到)'+option+
 export function onlineRevision(raw:string, mode:string|undefined) {
   if (raw.length>56 || /[?？\r\n]/u.test(raw))return
   const text=compact(raw).replace(lead,'').replace(/[。！!](?=(?:啊|哦|哎|诶)?(?:对不起|我?说[错反岔]了|我?口误|不对|错了))/gu,'')
-  const self=selfEdit.exec(text), want=preferred.exec(text), again=repeated.exec(text)
+  const self=selfEdit.exec(text)??restated.exec(text), want=preferred.exec(text), again=repeated.exec(text)
   if(!self&&!want&&!again)return
   const role=self?.[1] ?? want?.[2]
   const from=value((self?.[2]??want?.[1]??again?.[2])!)
@@ -105,11 +107,21 @@ function routeAndSelect(text:string,raw:string){
   return '去'+page+'，选'+slot.label+(word?'，再搜索'+word:'')
 }
 
+// A homophone may stand in for “只清” only when the rest is a
+// literal search input and nothing else. Never rewrite its contents.
+function onlyClearInput(text:string) {
+  const clear=/^([\p{Script=Han}]{2})(?:空|除|掉)?搜索[框栏](?:里|中)的(?:字|文字|内容)$/u.exec(text)
+  return !!clear && sameLabel(clear[1]!,'只清')
+}
+const assignmentAndReset=new RegExp('^(?:在|把)?(?:页面的)?(?:任务)?(状态|类型|分类)(?:筛选|选择)?(?:栏|框)?(?:里|中)?'+
+  '(?:选[择中]?|筛选?|改成|换成|切换?到)'+option+'(?:然后|接着|再|顺便)?(.+)$','iu')
+
 // Only a complete, explicit search-box reset can contain the exception
 // “leave the filters alone”. A general retraction still vetoes everything.
 export function onlineQueryReset(raw:string,mode?:string) {
   if(!mode||!['scheduled','integrations'].includes(mode)||raw.length>42||/[?？\r\n]/u.test(raw))return
   const text=compact(raw).replace(/^(?:好了|好|行了)/u,'').replace(lead,'')
+  if(onlyClearInput(text))return '清空搜索框'
   if(/^(?:清空|清除|清掉)(?:搜索框|搜索栏|搜索词|搜索的内容|搜索框里的字)(?:其他|其它)?(?:筛选(?:条件)?(?:不动|保持不变)|别动(?:其他)?筛选(?:条件)?)$/u.test(text))
     return '清空搜索框'
 }
@@ -183,6 +195,14 @@ export function onlineControl(raw:string, mode:string|undefined) {
       return '在文件资料里搜索'+word
     if(/^(?:把)?(?:当前)?文件资料(?:里|中)?(?:的)?搜索框(?:清空|清除)$/u.test(body))return '清空文件资料搜索框'
     return raw
+  }
+  const reset=assignmentAndReset.exec(body)
+  if(reset&&onlyClearInput(reset[3]!)){
+    const slot=value(reset[2]!)
+    if(slot&&slot.mode===mode&&fields[slot.field]===reset[1]&&(mode==='scheduled'||!body.includes('任务'))){
+      const target=mode==='scheduled'?'任务'+reset[1]:reset[1]
+      return '把'+target+'改成'+slot.label+'，再清空搜索框'
+    }
   }
   if(mode==='integrations'){
     // Keep the order: the empty query belongs to the new category only.
