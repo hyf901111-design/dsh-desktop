@@ -11,7 +11,7 @@ import { LiteralQuestion } from './literal-question'
 import type { InterfaceCommand } from './interface-native'
 import type { InterfaceStep } from './interface-intent'
 import { syllables } from './interface-sounds'
-import { explicitSearch as explicit } from './interface-clauses'
+import { explicitSearch as explicit, spokenListLiteral } from './interface-clauses'
 
 const uncertain = '未能在同一列表中核实关键词，请再说一遍，未修改筛选'
 
@@ -155,11 +155,11 @@ function spokenObject(word: string, raw: string, names: string[], scoped: boolea
   if (!text.endsWith(word)) return
   const head = text.slice(0,-word.length).replace(/[，,]$/u,'')
   if (!/(?:搜(?:索)?|检索|查找)(?:一下)?$/u.test(head)) return
-  // Single online finals sometimes append 啦 or 了. The whole term
+  // Single online finals sometimes append a conversational particle. The whole term
   // already won if present in the destination. Require the shorter
   // text in that same complete list. Do not shorten a lexical ending,
   // or turn an unverified spelling into a different homophone.
-  if (/^\p{Script=Han}{2,10}[啦了]$/u.test(word) && !/(?:[不知明完算罢]了|啦啦)$/u.test(word)){
+  if (/^\p{Script=Han}{2,10}[啦了呗]$/u.test(word) && !/(?:[不知明完算罢]了|啦啦|[花借还]呗)$/u.test(word)){
     const stem=supportedKeyword(word.slice(0,-1),names)
     if(stem)return {term:stem}
   }
@@ -276,7 +276,11 @@ export async function groundQuery(
     if (answer) throw Error(uncertain)
     return view
   }
-  const word = search.value
+  // A generic batch parser may have treated 呗 as a courtesy ending.
+  // For an online list query, restore exactly what was dictated before
+  // checking the destination. Only a complete list can support a shorter
+  // reading, and the unmodified word always has priority.
+  const word = fromSpeech ? spokenListLiteral(request.text,search.value) : search.value
   if (!/^\p{Script=Han}{2,16}$/u.test(word)) {
     if (answer) throw Error(uncertain)
     return view

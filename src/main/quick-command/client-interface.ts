@@ -792,7 +792,7 @@ export class ClientInterface {
         const spokenEdits=heard ? edits.map(edit=>
           edit.field==='search'&&edit.value===picked.term ? {...edit,value:heard} : edit
         ) : edits
-        assertTaskEdits(text,spokenEdits)
+        assertTaskEdits(text,spokenEdits,!!request.voiceFinal&&!local)
         if(local)assertTaskEdits(local,spokenEdits)
       }
       // Check the assembled plan after both exact-batch and corroborated
