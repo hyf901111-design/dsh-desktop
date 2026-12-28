@@ -98,3 +98,38 @@ it.runIf(liveMaps)('retains one global event feed and its exact depth filter for
  }
  expect(()=>expandWorkbenchBindings(rejected,bank.request,[])).toThrow()
 })
+
+const eventHandoffs=process.env.EWORK_VERIFY_MAP_HANDOFFS
+it.runIf(eventHandoffs)('preserves real count floors without treating a rolling event limit as required output',async()=>{
+ const {workbenchQuantityDeclarations:quantities,workbenchScopeDeficits:deficits}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+ for(const path of JSON.parse(eventHandoffs)){
+  const tasks=JSON.parse(readFileSync(path,'utf8'))
+  const task=tasks.find(t=>t.recoveryMode==='incomplete-scope')
+  expect(task.unmetRequirements[0]).toContain('需要 50条记录，目前仅有 1 项')
+  const {workbenchRequest,sourceRequirement:prompt}=task.hostContext
+  const {originalRequest}=workbenchRequest
+  const artifact=JSON.parse(task.finalOutput)
+  const panel={title:artifact.title,prompt,artifact,type:artifact.type}
+  expect(quantities(originalRequest)).toEqual([])
+  expect(deficits({...workbenchRequest,panels:[panel]})).toEqual([])
+  const feed=tasks.find(t=>t.publicData?.profile==='usgs-earthquakes')
+  expect(JSON.parse(feed.publicData.requests[0].parameters_json).limit).toBe(50)
+  const {data}=readTemplateModel(JSON.parse(feed.finalOutput))
+  expect(data.rows.length).toBeGreaterThan(0)
+  expect(data.rows.length).toBeLessThan(50)
+ }
+})
+// Quantity parsing only. No component or source data is generated here.
+it('does not discard a separate minimum when the same brief caps recent events',async()=>{
+ const {workbenchQuantityDeclarations:q}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+ expect(q('最近 50 条')).toMatchObject([{expected:50}])
+ expect(q('只保留最近 50 条记录，另列出至少 3 条公告')).toMatchObject([{expected:3,entity:'公告'}])
+ expect(q('地震数据仅留最新五十条，最近必须保留至少五十条。')).toMatchObject([{expected:50}])
+ expect(q('保留不少于50条记录')).toMatchObject([{expected:50}])
+ const retained=new Set()
+ q('地震监测，只留最近 50 条。',{retained})
+ expect(q('地震地图（最近 50 条）',{inherited:retained})).toEqual([])
+ expect(q('新闻（最近 50 条）',{inherited:retained})).toMatchObject([{expected:50}])
+ expect(q('地震（最近 20 条）',{inherited:retained})).toMatchObject([{expected:20}])
+ expect(q('地震，最新 50 条新闻。',{inherited:retained})).toMatchObject([{expected:50}])
+})
