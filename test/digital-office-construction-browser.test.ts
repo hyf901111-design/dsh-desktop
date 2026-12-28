@@ -113,7 +113,7 @@ async function exercise(park: boolean) {
     const confirm = sheet.getByRole('button', { name: '确认建房' })
     const vacant = hills.locator('.hill-sites path')
     const vacancy = () =>
-      vacant.evaluateAll((paths) => ({
+      vacant.evaluateAll((paths: SVGPathElement[]) => ({
         lots: paths.length,
         lit: paths.filter((p) => getComputedStyle(p).strokeDasharray !== 'none').length,
       }))
@@ -137,10 +137,14 @@ async function exercise(park: boolean) {
       await leave.click()
       await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
       const idle = scene.locator('.park-addresses polygon')
-      expect(await idle.evaluateAll((paths) => paths.every((p) => getComputedStyle(p).opacity === '0'))).toBe(true)
+      expect(
+        await idle.evaluateAll((paths: SVGPolygonElement[]) => paths.every((p) => getComputedStyle(p).opacity === '0')),
+      ).toBe(true)
       const marker = ninth.locator('.residential-marker')
       await marker.hover({ position: { x: 8, y: 2 } })
-      await expect.poll(() => ninth.locator('polygon').evaluate((p) => getComputedStyle(p).opacity)).toBe('1')
+      await expect
+        .poll(() => ninth.locator('polygon').evaluate((p: SVGPolygonElement) => getComputedStyle(p).opacity))
+        .toBe('1')
       await marker.click({ position: { x: 8, y: 2 } })
       await hills.waitFor()
       expect(await vacancy()).toEqual({ lots: 24, lit: 0 })
