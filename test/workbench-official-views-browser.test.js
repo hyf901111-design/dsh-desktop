@@ -6674,6 +6674,132 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_WDI_RECOVERY)('keeps transport units on one line and offers a common period without silently replacing missing years',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {initialAnnualContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    for(const name of ['tarmac','aviation','rail']){
+      const load=file=>JSON.parse(readFileSync(process.env.EWORK_VERIFY_WDI_RECOVERY+'/h131-'+name+'/'+file+'.json','utf8'))
+      const [task]=load('native')
+      const {data,reading}=readTemplateModel(JSON.parse(task.finalOutput))
+      const {request,schemas}=load('initial')
+      const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+      expect(offer(request)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+      if(name==='rail'){
+        expect(offer(request.replace('只用世界银行','只用欧洲央行'))).toBeUndefined()
+        for(const suffix of ['只用最后三年。','再做一张铁路网地图。','只看法国。'])
+          expect(offer(request+suffix)).toBeUndefined()
+      }
+      expect(reading.rows).toEqual(['endpoints: magnitude'])
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+      const complete=data.labels.flatMap((t,j)=>data.series.every(s=>Number.isFinite(s.values[j]))?[j]:[])
+      const a=complete[0],b=complete.at(-1)
+      const answers=data.series.map(s=>({name:s.name,net:s.values[b]-s.values[a]}))
+        .sort((l,r)=>Math.abs(r.net)-Math.abs(l.net))
+      await verify({data,output},async(f,_,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const key=id=>host.locator('[data-key="'+id+'"]')
+        if(name==='rail'){
+          expect(task.deliveryStatus).toBe('partial')
+          expect(data.series.flatMap(s=>s.values).filter(v=>v===null)).toHaveLength(7)
+          expect(await host.locator('.end-result').textContent()).toContain('无法计算变化')
+          expect(await host.locator('.end-row .end-name').allTextContents()).toEqual(data.series.map(s=>s.name))
+          expect(await key('end-common').textContent()).toBe('改用 '+data.labels[a]+'–'+data.labels[b])
+          await key('end-common').click()
+        }
+        expect(await host.locator('.end-result strong').textContent()).toContain(answers[0].name)
+        expect(await host.locator('.end-total').textContent()).toContain(answers[0].net<0?'净减':'净增')
+        for(const w of width===740?[740,460,374,318,312,286,266,246,740]:[width]){
+          await page.setViewportSize({width:w,height:416})
+          await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+          const check=await host.locator('.annual-change').evaluate(e=>{
+            const unit=e.querySelector('.end-fields>span:first-child')
+            const range=document.createRange()
+            range.selectNodeContents(unit)
+            const overflow=Array.from(e.querySelectorAll('.end-num,.end-sort,.end-total,.end-name')).filter(n=>n.scrollWidth>n.clientWidth+1)
+            return [range.getClientRects().length,...overflow.map(n=>n.textContent)]
+          })
+          expect(check,name+' at '+w).toEqual([1])
+        }
+        if(name==='rail'){
+          await key('date-clear').click()
+          expect(await key('end-common').count()).toBe(1)
+          expect(await host.locator('.end-total').count()).toBe(0)
+        }
+      })
+    }
+  },65000)
+
+  it.runIf(process.env.EWORK_VERIFY_PORT_INTENT)('ranks physical changes by magnitude while retaining their signs and exact WDI amounts',async()=>{
+    const path=process.env.EWORK_VERIFY_PORT_INTENT
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const observed=JSON.parse(readFileSync(path+'/observed.json','utf8')).sequence
+    const {initialAnnualContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {views}=planningBindings(request)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const magnitude='endpoints: magnitude'
+    const reading=panelComposition(views[0],request)
+    expect(reading.rows).toEqual([magnitude])
+    const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+    expect(offer(request)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    expect(offer(request)?.system).toContain('绝对值')
+    for(const term of ['变化量的绝对值','绝对变动','净增减的绝对值']){
+      const q=request.replace('绝对变化',term)
+      expect(panelComposition(views[0],q)?.rows,term).toEqual([magnitude])
+      expect(offer(q)?.tools,term).toHaveLength(2)
+    }
+    for(const term of ['净变化','变化量','净增减'])
+      expect(panelComposition(views[0],request.replace('绝对变化',term))?.rows).toEqual(['endpoints'])
+    for(const term of ['相对变化','绝对变化率','绝对变化和同比','绝对变化占比','绝对变化的年均值','绝对变化和年增长率','变化排名','绝对变化再画地图']){
+      const q=request.replace('绝对变化',term)
+      expect(offer(q),term).toBeUndefined()
+    }
+    for(const q of [request.replace('想对比','不想对比'),request.replace('不要自动','每月自动'),
+      request+'再跟踪 2024 年。',request+'另做一个摘要。',request+'也要一个分组控件。'])
+      expect(offer(q),q).toBeUndefined()
+    const [{publicData,type}]=views
+    const result=await preparePublicDataPanel({type,title:'港口集装箱吞吐量',publicData,reading},client)
+    expect(result.fixedHistory).toBe(true)
+    expect(result.recipe).toBeUndefined()
+    const {data}=result
+    expect(data.unit).toBe('TEU')
+    const receipts=observed.filter(item=>item.arguments?.source==='world-bank'&&!item.error).flatMap(item=>item.result.records)
+    for(const [i,id] of ['NLD','BEL','DEU'].entries()){
+      const records=receipts.filter(r=>r.countryCode===id&&r.indicatorCode==='IS.SHP.GOOD.TU')
+      expect(records).toHaveLength(13)
+      for(const row of records){
+        const j=data.labels.indexOf(row.time)
+        expect(data.series[i].values[j]).toBe(row.value)
+        expect(data.detailRows[j][i+1]).toBe(row.value)
+      }
+    }
+    await verify(result,async(f,_,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=name=>host.locator('[data-key="'+name+'"]')
+      const order=()=>host.locator('.end-row .end-name').allTextContents()
+      for(const [a,b]of [[0,12],[3,10]]){
+        await key('end-from').selectOption({label:data.labels[a]})
+        await key('end-to').selectOption({label:data.labels[b]})
+        const ranked=data.series.map((s,i)=>({name:s.name,i,delta:s.values[b]-s.values[a]}))
+          .sort((l,r)=>Math.abs(r.delta)-Math.abs(l.delta))
+        expect(await order()).toEqual(ranked.map(r=>r.name))
+        expect(await host.locator('.end-result').innerText()).toContain(ranked[0].name+'变动最大')
+        expect(await key('end-sort-magnitude').getAttribute('aria-label')).toContain('绝对值')
+        for(const {name,i,delta} of ranked){
+          expect(Number(await key('end-row-'+i).locator('b').textContent())).toBeCloseTo(delta/10000,2)
+          await key('end-row-'+i).click()
+          expect(await host.locator('.end-title strong').textContent()).toBe(name)
+          expect(await host.locator('.end-net').textContent()).toContain((delta>0?'净增 ':'净减 ')+Math.abs(delta).toLocaleString('zh-CN')+' TEU')
+        }
+        await key('end-sort-magnitude').click()
+        expect(await order()).toEqual(ranked.map(r=>r.name).reverse())
+        await key('end-sort-level').click()
+        await key('end-sort-magnitude').click()
+        expect(await order()).toEqual(ranked.map(r=>r.name))
+        expect(await host.evaluate(e=>e.scrollWidth<=e.clientWidth+1),String(width)).toBe(true)
+      }
+    },[[312,'dark']])
+  },65000)
+
   it.runIf(process.env.EWORK_VERIFY_HOUSEHOLD_WDI)('checks the disclosed household and NPISH consumption basis and compares the repeated endpoint years',async()=>{
     const path=process.env.EWORK_VERIFY_HOUSEHOLD_WDI
     const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
@@ -10302,7 +10428,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await source()).toEqual(data)
       for(const size of width>500?[844,704,680,584,556,532,510]:[470,430,355,314,288]){
         await page.setViewportSize({width:size,height:416})
-        const fits=await host.locator('.fy-list,.fy-rows,.fy-firm,.fy-year,.fy-raw').evaluateAll(items=>
+        if(share){
+          const basis=host.locator('.fy-heading .fy-basis')
+          expect(await basis.textContent()).toBe('归母净利率 = 归母净利润 ÷ 营业收入 × 100%')
+          const unit=host.locator('.fy-heading .fy-currency')
+          expect(await unit.textContent()).toBe('金额单位为元')
+          if(size<=470){
+            const info=await basis.boundingBox(),amount=await unit.boundingBox()
+            expect(info.y,'separate formula at '+size).toBeGreaterThanOrEqual(amount.y+amount.height-1)
+            expect(info.height,'unbroken formula at '+size).toBeLessThan(24)
+          }
+        }
+        const fits=await host.locator('.fy-heading,.fy-list,.fy-rows,.fy-firm,.fy-year,.fy-raw').evaluateAll(items=>
           items.every(n=>n.scrollWidth<=n.clientWidth+1))
         expect(fits,'width '+size).toBe(true)
         const edges=async sel=>host.locator(sel).first().evaluate(el=>
@@ -10373,6 +10510,66 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await host.locator('.qt-select[aria-pressed=true] small').innerText()).toBe(selected[1])
     })
   },45000)
+
+  for(const [variable,names] of [['EWORK_VERIFY_EXPO_BUDGET',['场地','机票','交通']],['EWORK_VERIFY_PARTS_BUDGET',['显示器','支架','线材']]]){
+    it.runIf(process.env[variable])('keeps named outlays and highlights the largest absolute change on the real daily budget · '+variable,async()=>{
+      const read=file=>JSON.parse(readFileSync(process.env[variable]+'/'+file+'.json','utf8'))
+      const {request,provider}=read('observed')
+      expect(provider).toBe('ework-ark')
+      const [native]=read('native')
+      const {amounts}=native.publicData
+      const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+      const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+      const entries=q=>panelComposition(native,q,[native])
+      const plan=entries(request)
+      expect(plan.expenses).toEqual(amounts.map((item,i)=>({...item,label:names[i]})))
+      expect(entries(request.replace(names[1],''))?.expenses).toBeUndefined()
+      expect(entries(request.replace(names[1],names[0]))?.expenses).toBeUndefined()
+      const output=composeOutput(native.finalOutput,plan)
+      expect(composeOutput(output,plan)).toBe(output)
+      const cents=n=>n.toFixed(2)
+      const money=n=>n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})
+      const signed=n=>Math.abs(n)<.005?'0.00':(n<0?'−':'+')+money(Math.abs(n))
+      const costs=data.detailRows.map(row=>{
+        const rate=code=>code==='EUR'?1:row[data.detailColumns.indexOf('EUR/'+code)]
+        return amounts.map(a=>a.amount*rate('CNY')/rate(a.currency))
+      })
+      const sum=xs=>xs.reduce((a,b)=>a+b,0)
+      await verify({data,output},async(f,_,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const key=k=>host.locator('[data-key="'+k+'"]')
+        const lines=host.locator('button.bill-row')
+        await key('bill-line-0').waitFor()
+        expect(await lines.locator('.bill-item').allTextContents()).toEqual(names)
+        for(const [i,values] of costs.entries()){
+          await key('date').selectOption(String(i))
+          const changes=values.map((v,j)=>v-costs[0][j])
+          const peak=Math.max(...changes.map(Math.abs))
+          const winners=names.filter((_,j)=>peak>=.005&&cents(Math.abs(changes[j]))===cents(peak))
+          expect(await host.locator('.bill-totals b').textContent()).toBe(money(sum(values))+'元')
+          expect(await host.locator('.bill-compared strong').textContent()).toBe(signed(sum(values)-sum(costs[0])))
+          expect(await lines.locator('.bill-delta').allTextContents()).toEqual(changes.map(signed))
+          expect(await host.locator('.bill-driver').textContent()).toContain(winners.join('、')||'无变化')
+          expect(await host.locator('.bill-row[data-largest] .bill-item').allTextContents()).toEqual(winners)
+        }
+        for(const [i,name]of names.entries()){
+          const active=key('bill-line-'+i)
+          expect(await active.getAttribute('aria-label')).toContain(name)
+          await active.press('Enter')
+          expect(await host.locator('.bill-equation').textContent()).toContain(amounts[i].currency)
+          await key('angle-fixings').click()
+          expect(await host.locator('.fixing-report table').getAttribute('aria-label')).toContain(amounts[i].currency)
+          await key('analysis').click()
+          expect(await active.getAttribute('aria-pressed')).toBe('true')
+        }
+        for(const size of width>500?[886,732,642,532,497]:[445,399,376,358,315,283]){
+          await page.setViewportSize({width:size,height:462})
+          expect(await host.locator('.bill-row,.bill-name,.bill-driver,.bill-totals,.bill-summary,.bill-delta').evaluateAll(nodes=>
+            nodes.length>3&&nodes.every(n=>n.scrollWidth<=n.clientWidth+1)),'width '+size).toBe(true)
+        }
+      })
+    },60000)
+  }
 
   it.runIf(process.env.EWORK_VERIFY_PURCHASES)('separates alternative payments from opposite changes on one recorded ECB order',async()=>{
     const path=process.env.EWORK_VERIFY_PURCHASES

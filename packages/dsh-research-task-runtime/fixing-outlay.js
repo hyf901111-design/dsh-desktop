@@ -10,6 +10,12 @@ export const outlayStyle=`
 }
 .bill-totals{display:flex;flex-direction:column;justify-content:center;gap:3px}
 .outlay[data-long] .bill-totals b{font-size:19px}
+.bill-driver{display:flex;align-items:baseline;gap:1px 6px;flex-wrap:wrap;font-size:12px;line-height:1.5;color:var(--muted)}
+.bill-driver bdi{font-weight:570;color:var(--sherlock-text);text-wrap:balance}
+.bill-effect{white-space:nowrap}
+.bill-name .bill-item{font-weight:580;white-space:normal;overflow-wrap:anywhere}
+.bill-name .bill-foreign{font-size:12px;color:var(--muted)}
+.bill-row[data-largest] .bill-delta{font-weight:620}
 .bill-totals h4{font:inherit;color:var(--muted);margin:0}
 .bill-totals b{display:block;line-height:1.3;font-size:clamp(22px,3.6cqi,29px);font-weight:640;white-space:nowrap}
 .bill-unit{font-size:12px;margin-inline-start:5px;font-weight:450;color:var(--muted)}
@@ -59,6 +65,7 @@ export const outlayStyle=`
 .bill-equation{display:flex;flex-wrap:wrap;gap:0 5px;align-items:baseline}
 .bill-equation>*{white-space:nowrap}
 @container outlay (max-width:690px){
+ .bill-name:has(.bill-item){flex-direction:column}
  .bill-row{grid-template-columns:minmax(97px,1.15fr) minmax(80px,1fr) minmax(80px,1fr) minmax(77px,1fr)}
  .bill-change,.bill-meter,.bill-row .bill-name em{display:none}
  .bill-summary{gap:10px;grid-template-columns:minmax(160px,.88fr) minmax(0,1.12fr)}
@@ -67,6 +74,8 @@ export const outlayStyle=`
  .bill-row{grid-template-columns:minmax(0,1.18fr) minmax(0,1.2fr) minmax(0,1fr)}
  .bill-row .bill-basis{display:none}
  .bill-totals b{font-size:20px}
+ .bill-driver{font-size:11px}
+ .bill-name .bill-foreign{font-size:11px}
  .bill-marks{display:block}
  .bill-axis{display:none}
  .bill-labels{font-size:10px;padding-top:4px}
@@ -83,6 +92,7 @@ export const outlayStyle=`
  .bill-totals{display:grid;grid-template-columns:1fr auto;align-items:end;gap:0 6px}
  .bill-totals h4{font-size:12px;grid-column:1}
  .bill-totals b{grid-column:1}
+ .bill-driver{grid-column:1/-1;margin-top:3px}
  .outlay[data-long] .bill-totals{display:flex;align-items:flex-start}
  .outlay[data-long] .bill-compared{flex-direction:row;gap:5px;align-items:baseline}
  .bill-compared{grid-column:2;grid-row:1/3;flex-direction:column;align-items:flex-end;gap:0}
@@ -138,6 +148,25 @@ export function drawOutlay(parent,{el,btn,vec,named,fixing,person,current,choose
  el(delta,'span','','较 '+short(basis))
  el(delta,'strong','',signed(now-start))
  delta.title=basis+' 折合 '+yuan(start)+' 元，按未舍入金额计算差额'
+ const listed=fixing.expenses
+ const labeled=Array.isArray(listed)&&listed.length===items.length&&
+  items.every((r,i)=>listed[i]?.currency===r.currency&&listed[i]?.amount===r.amount&&
+   typeof listed[i].label==='string'&&/^[\p{Script=Han}]{2,7}$/u.test(listed[i].label))
+ const cap=Math.max(...rows.map(r=>Math.abs(r.delta)))
+ // Compare absolute differences in yuan at the same precision shown
+ // in the rows. Preserve ties and do not rank an unchanged baseline.
+ const largest=rows.filter(r=>cap>=.005&&yuan(Math.abs(r.delta))===yuan(cap))
+ const caption=r=>labeled?listed[r.i].label:r.currency
+ if(total){
+  const driver=el(focus,'div','bill-driver')
+  el(driver,'span','',largest.length?'变动最大':'较期初无变化')
+  if(largest.length){
+   const names=largest.map(caption).join('、')
+   el(driver,'bdi','',names)
+   if(largest.length===1)el(driver,'span','bill-effect',signed(largest[0].delta)+' 元')
+   driver.title='按较期初的人民币增减绝对值比较，精确至分'
+  }
+ }
  const timeline=el(summary,'div','bill-series')
  const marks=el(timeline,'div','bill-marks')
  const axis=el(marks,'div','bill-axis')
@@ -190,22 +219,25 @@ export function drawOutlay(parent,{el,btn,vec,named,fixing,person,current,choose
  table.setAttribute('role','group')
  table.setAttribute('aria-label',ticks[current]+' 各笔折合金额与相对 '+basis+' 的变化，单位元')
  const header=el(table,'div','bill-heading bill-row')
- el(header,'span','bill-name','外币金额')
+ el(header,'span','bill-name',labeled?'项目与金额':'外币金额')
  el(header,'span','bill-basis','期初（元）')
  el(header,'span','',short(ticks[current])+' 折合')
  const direction=el(header,'span','bill-change')
  el(direction,'span','','减少')
  el(direction,'span','','增加')
  el(header,'span','','较期初（元）')
- const cap=Math.max(...rows.map(r=>Math.abs(r.delta)))
  for(const r of rows){
   const label=names?.[r.currency]??r.currency
   const row=btn(table,'bill-row','',()=>choose(r.i,current),'bill-line-'+r.i)
   row.setAttribute('aria-pressed',String(r.i===person))
-  named(row,r.text+' '+label+'，'+ticks[current]+' 折合 '+yuan(r.quote.value)+' 元，期初 '+
+  row.toggleAttribute('data-largest',total&&largest.includes(r))
+  named(row,(labeled?caption(r)+'，':'')+r.text+' '+label+'，'+ticks[current]+' 折合 '+yuan(r.quote.value)+' 元，期初 '+
    yuan(r.first)+' 元，增减 '+signed(r.delta)+' 元')
-  const name=el(row,'span','bill-name',r.text)
-  el(name,'em','',label)
+  const name=el(row,'span','bill-name',labeled?'':r.text)
+  if(labeled){
+   el(name,'span','bill-item',caption(r))
+   el(name,'span','bill-foreign',r.text)
+  }else el(name,'em','',label)
   el(row,'span','bill-basis',yuan(r.first))
   el(row,'strong','',yuan(r.quote.value))
   const bar=el(row,'span','bill-meter')

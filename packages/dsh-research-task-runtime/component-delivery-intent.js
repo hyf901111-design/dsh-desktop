@@ -14,6 +14,15 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     // document edits and quoted instructions keep their original intent.
     const chatAction=action===clause?action:action.replace(/^(?:插入|放入|放)(?=\s*(?:[一两二三四五六七八九十\d]+\s*[张个份]\s*)?(?:(?:新的?|原生|可交互|可编辑)\s*)*(?:表格|图表|卡片|组件|柱状图|折线图)(?:组件|卡片)?\s*(?:$|[，,。；;！？!?：:]|用来|用于|展示|并|然后|以便|标题))/u,'添加')
     return chatAction
+      // In the research composer an imperative may ask for a board
+      // without using 创建. Require the authored opening and the whole
+      // object. A first-person plan, quote, caption or existing board
+      // remains outside this shorthand.
+      .replace(/^(?:(?:请你?|麻烦你?|帮我|帮忙|替我|为我|先|直接|现在)\s*)*(?:准备|新开|整)\s*一?[个张页块套]\s*([\p{L}\p{N}+ .-]{0,42}?(?:工作台|研究台|分析台|观察台|监测台|看板|仪表盘|监控面板))(?:吧)?\s*$/u,
+        (all,noun)=>scope!=='research'||!raw.trimStart().startsWith(all.trimStart())||
+          /当前|现有|已有|这个|上次|之前|原来|原有|演示|幻灯|汇报|文档|报告|PPTX?|DOCX?|截图|图示|教程|说明|建议|设计|草稿|原型|修改|删除|编辑|修复|调整|如何|怎么|不要|暂不|不必|禁止/iu.test(noun)||
+          /^(?:[^，,。；;\n]*[?？])|(?:先别|先不|请勿|不必|不要|不需(?:要)?|不用|暂不|无需|禁止|取消)\s*(?:再|实际|直接|马上|真的?)?(?:创建|生成|搭建|新建|做|建|准备)|只(?:要|需|给|用|说|解释|介绍|提供|回答)(?:文字|建议|思路|步骤|方案|怎么|如何)|先不做/u.test(raw)
+          ? all : '建一个'+noun)
       // A direct request can omit 我. Limit this shorthand to a new
       // dashboard as the result, not an explanation, screenshot or edit.
       .replace(/^(?:想要|希望有|想有)\s*(?:一[页张个块套]|个|张)\s*([\p{L}\p{N}+ .-]{0,42}?(?:工作台|研究台|分析台|观察台|监测台|看板|仪表盘|监控面板))(?=\s*$|用于|用来|展示|方便|跟踪|追踪|吧|：|:)/u,
@@ -114,6 +123,8 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     if(!object)return false
     const readLead=/^(?:(?:请|麻烦|帮我|给我|为我|替我|我想要|我要|我?需要|提供|先|只读|只|仅)\s*)*(?:看看|看一下|看一看|查看|检查|查询|解释|说明|介绍|检视|了解|如何|怎么|怎样)/u
     if(readLead.test(action))return true
+    // Requested instructions about making a board do not authorize it.
+    if(boardObject.test(object[0])&&/^的?(?:创建|新建|制作|搭建|生成|使用)?(?:教程|方法|步骤|操作说明|使用说明|指南)(?:$|[，,。；;！？!?\s])/u.test(action.slice(object.index+object[0].length)))return true
     const creation=explicitComponentCreation(action)
     // Existing data may precede the creation predicate. A question about that
     // predicate stays read-only; an imperative still creates its declared target.

@@ -1236,11 +1236,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // The detail cursor never determines either ranked year. Follow
  // the first reported row until the reader explicitly pins a series.
  let followEndpoint=primary==='endpoints'
- const defaultEnd=defaults[0]==='endpoints: last'?'level':'change'
+ const absoluteOrder=defaults[0]==='endpoints: magnitude'
+ const defaultEnd=absoluteOrder?'magnitude':defaults[0]==='endpoints: last'?'level':'change'
  const defaultAsc=defaults[0]==='endpoints: down'
  let endField=defaultEnd,endAsc=defaultAsc
  function orderedEnds(d){
   const people=stats(d,d.ticks.length-1).people
+  if(absoluteOrder)for(const r of people)r.magnitude=finite(r.change)?Math.abs(r.change):null
   return people.sort((a,b)=>{
    const x=a[endField],y=b[endField]
    if(!finite(x)||!finite(y))return Number(finite(y))-Number(finite(x))
@@ -3234,7 +3236,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
     (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
    const observation={node,onResize,el,btn,named,pick,vec,fmt,ledgerNumber,withUnit:level,pigment,plotTone,scale,choose,navigate,
-    fixing:sharedNames&&joined?{...joined,index:from+current,names:fxNames}:undefined,
+    fixing:sharedNames&&joined?{...joined,index:from+current,names:fxNames,expenses:model.reading.expenses}:undefined,
     mini,fullTrace,traceFocus:!sliced()&&!rangeOpen?(all,index)=>{
      fullTrace=all
      if(index!==undefined)choose(person,index)
@@ -3465,7 +3467,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       },coverage)
      }
      else if(part==='baseline')drawBaseline(slot,observation,initial,basis)
-     else if(part==='endpoints')drawChange(slot,observation,{field:endField,ascending:endAsc,order:orderedEnds(d),sort:orderEnds},
+     else if(part==='endpoints')drawChange(slot,observation,{field:endField,ascending:endAsc,order:orderedEnds(d),sort:orderEnds,magnitude:absoluteOrder},
       (a,b)=>changeWindow(from+a,from+b))
      else if(part==='slope')slope(slot,s)
      else if(part==='pair'&&angle==='angle-spread'&&allYears&&layout===defaults){
@@ -3580,7 +3582,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   follow=stream&&state.follow===true
   followEndpoint=primary==='endpoints'&&state.follow===true
   const sorted=state.endSort
-  const savedOrder=Array.isArray(sorted)&&['base','level','change'].includes(sorted[0])&&typeof sorted[1]==='boolean'
+  const savedOrder=Array.isArray(sorted)&&['base','level',absoluteOrder?'magnitude':'change'].includes(sorted[0])&&typeof sorted[1]==='boolean'
   endField=savedOrder?sorted[0]:defaultEnd
   endAsc=savedOrder?sorted[1]:defaultAsc
   pacific=state.pacific!==false

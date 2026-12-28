@@ -5858,6 +5858,105 @@ it('grounds spoken endings in a complete list before changing a filter or search
   }finally{await page.close()}
 },15000)
 
+it('checks every addressed action when the speaker changes word order or introduces a next step',()=>{
+  for(const page of ['插件中心','研究看板','知识库','定时任务','工作首页']){
+    for(const text of ['麻烦去'+page+'一下。','带我去'+page+'页面哦。','那个，帮我带到'+page+'那边。']){
+      expect(onlineControl(text,'scheduled'),text).toBe('打开'+page)
+      for(const bad of [text+'别动','我听说'+text,'先别'+text,text.replace('。','可以吗？'),text+'再找报表']){
+        expect(onlineControl(bad,'scheduled')).toBe(bad)
+      }
+    }
+  }
+  for(const [role,mode,choices] of [
+    ['标签','knowledge',['文件资料','经验记忆']],
+    ['分类','integrations',['技能','应用','插件','MCP']],
+    ['状态','scheduled',['已完成','已暂停','已开启']]
+  ] as const){
+    const choice=choices[randomInt(choices.length)]!
+    const role2=role==='标签'?'页签':role
+    for(const line of [role+'选'+choice+'哦。','帮我把'+role2+'选成'+choice+'呗。','接下来在'+role+'里选'+choice+'哈。']){
+      expect(onlineControl(line,mode),line).toBe('点击'+choice+'标签')
+      for(const bad of [line+'算了','他说'+line,line.replace('。','了吗？'),line.replace(role2,'类型').replace(role,'类型')]){
+        expect(onlineControl(bad,mode),bad).toBe(bad)
+      }
+    }
+  }
+  const key=['剪辑','卡片','封面','展厅'][randomInt(4)]!
+  for(const mode of ['scheduled','integrations']){
+    const raw='还有，去列表里搜索'+key+'。'
+    expect(onlineControl(raw,mode)).toBe('搜索'+key)
+    for(const bad of ['告诉我'+raw,raw+'再看看','算了'+raw,raw.replace('列表','文件列表'),raw.replace('。','吗？')])
+      expect(onlineControl(bad,mode)).toBe(bad)
+  }
+  for(const action of ['展开','收起']){
+    const line='那个，把左右两边的边栏都'+action+'呀？'
+    expect(onlineControl(line,'scheduled')).toBe(action+'左侧栏，'+action+'右侧栏')
+    for(const bad of [line.replace('把',''),line.replace('呀','了吗'),'要不要'+line,'先别'+line])
+      expect(onlineControl(bad,'scheduled')).toBe(bad)
+  }
+})
+
+it('rejects an unresolved clause after a spoken filter before making the first change',async()=>{
+  for(const mode of ['integrations','scheduled'] as const){
+    const {page,navigate,get,probe,state}=await fixture(mode)
+    const binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+    const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+    const say=(raw:string)=>client.run({text:onlineControl(raw,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
+    try{
+      const saved=await get({})
+      const prefix=mode==='integrations'?'分类选技能':'状态选已完成'
+      for(const tail of ['列表缩减级哈。','，在列表里梭档案。','再去列表里']){
+        await expect(say(prefix+tail),prefix+tail).rejects.toThrow()
+        expect((await get({})).selected).toEqual(saved.selected)
+      }
+      const term=mode==='integrations'?'排版':'晨报'
+      await say(prefix+'，列表里搜索'+term)
+      const input=page.locator(mode==='integrations'?'.ig-search input':'.st-search input')
+      expect(await input.inputValue()).toBe(term)
+      expect((await get({})).selected).toMatchObject(mode==='integrations'?{category:'skills'}:{status:'completed'})
+      expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    }finally{await page.close()}
+  }
+},20000)
+
+it('checks both word orders of a spoken field and distinguishes imperative panes from status questions',()=>{
+  for(const [mode,role,options] of [
+    ['integrations','分类',['MCP','技能','应用','插件']],
+    ['scheduled','状态',['已完成','已开启','已暂停']],
+    ['knowledge','标签',['经验记忆','文件资料']],
+  ] as const){
+    const option=options[randomInt(options.length)]!
+    const ask=role+'栏里的'+option+'你帮我选一下哦。'
+    const target='点击'+option+'标签'
+    expect(onlineControl(ask,mode)).toBe(target)
+    expect(onlineControl(option+'那个'+role+'你帮我选一下吧。',mode)).toBe(target)
+    expect(onlineControl('你帮我在'+role+'里面选 '+option+' 这个选项呗？',mode)).toBe(target)
+    for(const invalid of [ask.replace(role,'类型'),ask+'别动','他让我'+ask,ask.replace('你帮我','能否'),option+'那个类型你帮我选一下哦。']){
+      expect(onlineControl(invalid,mode),invalid).toBe(invalid)
+    }
+  }
+  const page=['知识库','笔记','图像工厂','插件中心'][randomInt(4)]!
+  for(const suffix of ['这个页面去呗。','那个页面哈。','页面去。']){
+    const command='麻烦你帮我转到'+page+suffix
+    expect(onlineControl(command,'scheduled')).toBe('打开'+page)
+    for(const invalid of [command+'算了','不要'+command,'今天有人说'+command])
+      expect(onlineControl(invalid,'scheduled')).toBe(invalid)
+  }
+  for(const side of ['左','右']){
+    const pane='把'+side+'侧边栏收起来'
+    expect(onlineControl(pane+'啊？','scheduled')).toBe('收起'+side+'侧栏')
+    for(const invalid of [pane+'了吗？',pane+'？','要不要'+pane+'啊？','听他说'+pane+'啊？',pane+'啊？等等'])
+      expect(onlineControl(invalid,'scheduled')).toBe(invalid)
+  }
+  const keyword=['融资记录','产品库','申报','下周'][randomInt(4)]!
+  for(const tail of ['这个关键词，哈。','这个词哦。','这组关键字']){
+    const line='现在在这个列表里面搜索'+keyword+tail
+    expect(onlineControl(line,'integrations')).toBe('搜索'+keyword)
+    for(const invalid of [line+'然后清空','他说'+line,line.replace(keyword,'“'+keyword+'”'),line.replace(keyword,'别动')])
+      expect(onlineControl(invalid,'integrations'),invalid).toBe(invalid)
+  }
+})
+
 it('requires an independent positive selection and preserves the entire destination query',()=>{
   for(const [mode,role,left,right] of [
     ['knowledge','标签','文件资料','经验记忆'],['scheduled','状态','已开启','已暂停'],['integrations','分类','技能','插件']
@@ -6029,6 +6128,37 @@ it('recognizes an explicit replacement of two verb-led selector values',()=>{
     expect(onlineRevision(text,mode)).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
     for(const alt of [text+'吗？',text+'，别操作',text+'，再清空','他说'+text,text.replace('我','他'),text.replace(b,'文件资料')])
       expect(onlineRevision(alt,mode),alt).toBeUndefined()
+  }
+})
+
+it('limits time-qualified corrections, omitted prepositions and spoken resets to the named public control',()=>{
+  for(const [mode,field,left,right] of [
+    ['scheduled','状态','已完成','已暂停'],['integrations','分类','技能','应用'],['knowledge','标签','经验记忆','文件资料']
+  ] as const){
+    const [a,b]=randomInt(2)?[left,right]:[right,left]
+    for(const text of ['刚才不是选'+a+'哦，是选'+b+'。','刚刚我不是选择'+a+'，而是选择'+b,
+      '方才不是选中'+a+'，是选中'+b+'哈。']){
+      expect(onlineRevision(text,mode),text).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+      for(const bad of [text+'吗？',text+'算了',text+'还是别改','你说'+text,'搜索'+text,text.replace(a,b),text.replace(b,'全部类型')])
+        expect(onlineRevision(bad,mode),bad).toBeUndefined()
+    }
+    for(const text of ['嗯，'+field+'里选'+a+'的项。',field+'中选择'+b+'这个选项',field+'里面选中'+b]){
+      expect(onlineControl(text,mode),text).toBe('点击'+(text.includes(a)?a:b)+'标签')
+      for(const bad of ['搜索'+text,'他说'+text,'先别'+text,text+'和资料',text+'？',text+'不要了',text.replace(field,'类型')])
+        expect(onlineControl(bad,mode),bad).toBe(bad)
+    }
+  }
+  for(const mode of ['scheduled','integrations']){
+    const role=['搜索框','搜索栏'][randomInt(2)]
+    for(const v of ['除','楚','空','掉']){
+      const text='就清'+v+role+'里的字'
+      expect(onlineQueryReset(text,mode),text).toBe('清空搜索框')
+      for(const bad of ['看'+text,'我'+text,'别'+text,'不'+text,text+'和记录',text+'吧？',text+'写了什么',text.replace('里','上'),text+'，算了'])
+        expect(onlineQueryReset(bad,mode),bad).toBeUndefined()
+      expect(onlineQueryReset(text,'knowledge')).toBeUndefined()
+    }
+    for(const bad of ['清楚搜索框里的字','看清楚搜索框里的字','就清楚搜索框里的字吗','就清楚搜索框里的内容','就清楚搜索记录','就清楚搜索框里的文字是什么'])
+      expect(onlineQueryReset(bad,mode)).toBeUndefined()
   }
 })
 

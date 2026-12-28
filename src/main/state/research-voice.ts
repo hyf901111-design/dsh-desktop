@@ -216,8 +216,9 @@ export class ResearchVoiceController {
       // A resumed utterance may wait for its first socket to close. A
       // navigation or logout in that gap invalidates the next connection.
       const stream = online.stream = new OnlineCommandPhrase(async (signal, receive) => {
-        if (signal.aborted || !this.currentOnline(capture)) return
-        return online.open(signal, receive)
+        const current = () => !signal.aborted && this.currentOnline(capture)
+        if (!current()) return
+        return online.open(signal, receive, current)
       })
       stream.partial = text => {
         if (this.currentOnline(capture))

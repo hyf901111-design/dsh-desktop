@@ -49,24 +49,41 @@ export class VoiceConnectionBackoff {
   }
 }
 
-export async function connectHostedComposerVoice(options: {
+type HostedConnectionOptions = {
   origin: string
   authorization: string
   signal: AbortSignal
   receive(event: HostedVoiceEvent): void
   rejected?(failure:HandshakeRejection): void
-}): Promise<HostedComposerVoice | undefined> {
+  retryOpening?(): boolean
+}
+
+// Only the foreground online phrase can recover a stalled transport.
+// No socket is handed to the sender until the handshake succeeds. Never
+// race two sockets, retry an HTTP response or replay a byte of speech.
+export async function connectHostedComposerVoice(options: HostedConnectionOptions): Promise<HostedComposerVoice | undefined> {
   if (options.signal.aborted) return undefined
+  if (!options.retryOpening) return openVoiceSocket(options, 3500)
+  const deadline = performance.now() + 4800
+  let interrupted = false
+  const first = await openVoiceSocket(options, 3000, () => { interrupted = true })
+  if (first || !interrupted || options.signal.aborted || !options.retryOpening()) return first
+  const remaining = Math.floor(deadline - performance.now())
+  if (remaining >= 650 && !options.signal.aborted) return openVoiceSocket(options, Math.min(3000, remaining))
+}
+
+function openVoiceSocket(options: HostedConnectionOptions, handshakeTimeout: number, interrupted?: () => void): Promise<HostedComposerVoice | undefined> {
   const url = new URL('/v1/hosted-ai/composer-asr', options.origin)
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
   return new Promise(resolve => {
     const socket = new WebSocket(url, {
       headers: { authorization: options.authorization, 'x-ework-request-id': randomUUID() },
-      handshakeTimeout: 3500,
+      handshakeTimeout,
       maxPayload: 64_000,
       perMessageDeflate: false
     })
-    let opened = false, closed = false
+    let opened = false, closed = false, answered = false
+    socket.once('upgrade', () => { answered = true })
     const close = () => {
       if (closed) return
       closed = true
@@ -85,9 +102,15 @@ export async function connectHostedComposerVoice(options: {
       if (opened) options.receive({ type: 'cancelled' })
     }
     options.signal.addEventListener('abort', abort, { once: true })
-    socket.on('error', fail)
+    socket.on('error', (error: NodeJS.ErrnoException) => {
+      // ws emits a plain Error without an errno on its own open timeout.
+      if (!answered && !closed && !opened && (error.message === 'Opening handshake has timed out' ||
+          ['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'EAI_AGAIN'].includes(error.code ?? ''))) interrupted?.()
+      fail()
+    })
     socket.on('close', fail)
     socket.once('unexpected-response', (_request, response) => {
+      answered = true
       if (!closed) options.rejected?.({ status: response.statusCode ?? 0, retryAfter: response.headers['retry-after'] })
       // The WS library hands ownership of a rejected HTTP response to
       // this listener. Do not forward its body or headers to the UI.
@@ -130,7 +153,7 @@ export async function connectHostedComposerVoice(options: {
 }
 
 export type OpenHostedVoice = (
-  signal: AbortSignal, receive: (event: HostedVoiceEvent) => void
+  signal: AbortSignal, receive: (event: HostedVoiceEvent) => void, retryOpening?: () => boolean
 ) => Promise<HostedComposerVoice | undefined>
 export type CommandTranscriber = {
   // Keep a provisional local decode only when the controller has

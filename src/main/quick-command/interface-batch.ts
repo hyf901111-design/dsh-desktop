@@ -1200,6 +1200,17 @@ export function needsTaskLookup(raw:string) {
   return /(?:状态|类型)(?:筛选[栏框]?|[这那](?:边|里|儿|一?[栏项]))?(?:先|直接|就)?(?:换[成到为]|切换?[到成为]|设(?:置)?[为成]|调整?[到成为]|改[成为]|挑|选[中为成择]?|筛选?[成为到])(?:[已以](?:开启|暂停|完成)|全部(?:类型)?|全局任务|组[件建]任务)(?:然后再?|接着再?|再|并且|顺便|同时)?(?:帮我|给我|替我)?(?:搜(?!索?[栏框词]|索?(?:条件|内容|范围|关键[字词]))|(?:查找|检索)(?![框栏词]|条件|内容|范围)|(?:把|将)?(?:关键[字词]|检索词|搜索词)(?:改[成为]|设[为成]|换成))/u.test(text)
 }
 
+// Cloud recognition can drop a lookup verb and keep the rest of
+// "分类选…，列表…". Never apply only the prefix. Known count questions,
+// plain list names, complete pairs and literal searches are independent.
+const spokenOptions=[interfaceFields.status,interfaceFields.type,interfaceFields.category].flatMap(values=>Object.values(values))
+const listTail=new RegExp('(?:状态|类型|分类|类别).{0,10}(?:'+spokenOptions.join('|')+')'+
+  '(?:然后|再|接着)?(?:去|在|到)?(?:当前|这个)?列表(.+)$','iu')
+export function unresolvedListTail(raw:string) {
+  const tail=listTail.exec(raw.replace(/[\s，,。.!！]/gu,''))?.[1]
+  return !!tail&&!/^(?:吧|啊|哦|呀|哈|一下|(?:里面?|中|内)?(?:总共|一共|共)?有?(?:多少|几)[个项条]?了?[呢啊呀]?[?？]?)$/u.test(tail)
+}
+
 // Describes a required pair, never permission to execute either half.
 // Keep an incomplete second clause from being silently discarded.
 export function needsCategoryLookup(raw:string) {

@@ -4,7 +4,7 @@ import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualBasis, annualBasisYear, annualEndpoints, repeatedAnnualComparison, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualBasis, annualBasisYear, annualEndpoints, endpointMagnitude, repeatedAnnualComparison, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {repositoryWords} from './workbench-repository-metrics.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { indexCalendar, indexStudy } from './workbench-index-history.js'
@@ -1273,7 +1273,8 @@ function planningOptions(raw,observed){
  const ends=trend&&annualEndpoints(trend,raw)
  if(ends&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
     !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张/u.test(text)){
-  const order=ends==='endpoints: last'?'按期末人口降序排列，可查看净增减人数':'按有符号差值排序，百分比之差用百分点'
+  const order=ends==='endpoints: last'?'按期末人口降序排列，可查看净增减人数':
+    ends==='endpoints: magnitude'?'按差值的绝对值降序排列，保留增减方向':'按有符号差值排序，百分比之差用百分点'
   return {views:[trend],note:'一张 world-bank-trend，type="chart"，layout="wide"，省略 compose。首屏逐项对照所选起止年原值，'+order+'。缺测不补值，读者可另选共同年份，内含年度走势和逐年原数。不要额外查数、生成静态排名或差距卡。'}
  }
  const peak=trend&&annualExtremes(trend,raw)
@@ -2094,10 +2095,14 @@ function initialAnnualComparison(request,tools,raw,views){
  const order=annualEndpoints(views[0],raw)
  const finalCount=order==='endpoints: last'
  const years=raw.match(/(?:19|20)\d{2}/gu)??[]
- if(finalCount?new Set(years).size!==2:order!=='endpoints'||!/百分点/u.test(raw)||years.length!==2)return
+ const magnitude=order==='endpoints: magnitude'
+ if((finalCount?new Set(years).size:years.length)!==2)return
+ if(!finalCount&&!magnitude&&(order!=='endpoints'||!/百分点/u.test(raw)))return
+ if(magnitude&&!/复盘|固定|历史|快照|(?:不要|不|不用|无需|不需要)自动(?:更新|刷新)/u.test(raw))return
  if(pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
  const intent=raw.replace(/(?:不|不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
  const scope=finalCount?intent.replace(/\s+/gu,'').replace(endLevelOrder,''):
+   magnitude?intent.replace(/\s+/gu,'').replace(endpointMagnitude,'').replace(/只用(?=(?:世界银行|世行)(?:的|提供的|数据|公开|[，,。]))/u,'用'):
    intent.replace(/(?:按|依|根据)?(?:增幅|升幅|增量|变动|变化)(?:的)?(?:降序|从高到低)?排序/gu,'')
  // Don't specialize a refresh, a different ordering, an extra view
  // or a statistic that cannot be read from the selected endpoints.
@@ -2107,7 +2112,9 @@ function initialAnnualComparison(request,tools,raw,views){
     /图例|地图|附[表图]|页签|标签页|分页|并排|分[组类屏栏]|分开|报告|结论|分析|列表|另列|专题|摘要/u.test(scope)||
     /按年(?:度)?对比|绝对|基准|参考国|参照|两两|加权|平均|中位|环比|同比|阈值|超过|门槛|交叉|增速|速率|合计|插值|估算|填充|换算|回归/u.test(scope)||
     /占劳动力|利率|细分|性别|调查|行业|非农|青年|食品|核心|城乡|另一个|其他来源|来源不限|数据源不限/u.test(scope))return
- return fixedAnnualPlan(request,tools,raw,views,'同一视图可调整起止年份，首屏对照两端原值，'+(finalCount?'按期末人口降序排列，列出期末减期初的净增减，按国查看准确人数':'按末值减初值的百分点变化降序排列')+'，缺值不推算。年度趋势、逐年原数与原始来源均可查看。')
+ const sort=finalCount?'按期末人口降序排列，列出期末减期初的净增减，按国查看准确人数':
+   magnitude?'按期末减期初的绝对值降序排列，用原单位注明净增减':'按末值减初值的百分点变化降序排列'
+ return fixedAnnualPlan(request,tools,raw,views,'同一视图可调整起止年份，首屏对照两端原值，'+sort+'，缺值不推算。年度趋势、逐年原数与原始来源均可查看。')
 }
 
 function fixedAnnualPlan(request,tools,raw,views,description){
@@ -2346,11 +2353,14 @@ export function initialObservationContext(request,tools,raw,views){
 function spendingInstruction(view,raw){
  const values=view.publicData.amounts
  const all=referenceSpending(raw,values)==='total'
+ const check=dailyInstruction(raw)
+ const zone=check?.zone==='Asia/Shanghai'?'北京时间':check?.zone==='UTC'?'UTC':'本地时间'
+ const cadence=check?'按'+zone+'每天 '+check.time+' 检查更新，保留实际公布日期':'按欧洲央行公布日更新'
  const proposal={title:values.map(a=>a.currency).join(' · ')+(all?' 预算':' 换算'),
   panels:[{type:'chart',binding:view.id,title:all?'人民币预算与逐笔增减':'各笔折合人民币与期初差额',layout:'wide'}]}
  return ['直接调用 research_workbench_create，提交单个宽面板，省略 compose。按原话中的币种和各笔金额折合人民币，'+
    (all?'合计后比较总预算，逐笔核对差额。':'分笔比较金额，不代为合计。')+
-   '原始汇率明细与走势共用日期，以首个公布日为基准。按欧洲央行公布日更新，显示参考汇率，不推测金额或银行交易价。',
+   '原始汇率明细与走势共用日期，以首个公布日为基准。'+cadence+'，显示参考汇率，不推测金额或银行交易价。',
    '需要其他来源或额外功能时调用 research_workbench_source_catalog 继续完整规划。符合请求时可用以下参数。',JSON.stringify(proposal)].join('\n')
 }
 

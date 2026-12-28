@@ -1,5 +1,5 @@
 import {worldBankIndicatorUnit} from './workbench-world-bank.js'
-import {dailyReferenceRequest,referenceSpending} from './workbench-ecb-currencies.js'
+import {dailyReferenceRequest,referenceSpending,namedExpenses,expenseReading} from './workbench-ecb-currencies.js'
 import {defaultNavRanking} from './template-data-contract.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
 import {annualLevels,amountColumns,shareColumns} from './workbench-income-scope.js'
@@ -202,6 +202,9 @@ export function repeatedAnnualComparison(text){
   (all,to,from,each)=>to===years[1]&&from===years[0]?'期末比期初'+(each||'')+'变化了':all)
 }
 
+// Only a request for an unsigned distance in the original units
+// switches the ordering. Retain signed changes for the table and bars.
+export const endpointMagnitude=/(?:绝对(?:变化|变动|增减)(?:量|值)?|(?:净?(?:变化|变动|增减)量?)的?绝对值)/u
 export function annualEndpoints(panel,text){
  if(panel?.publicData?.profile!=='world-bank-trend'||typeof text!=='string')return
  let params
@@ -242,6 +245,15 @@ export function annualEndpoints(panel,text){
  const down=/(?:下降|减少|降低|下滑|下跌|回落|降幅|跌幅|减幅|降得|少了)(?:了|的|得)?(?:最多|最大|最明显)|(?:下降|减少|降低|下滑|下跌|回落)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
  const ends=/(?:首末|首尾|两端|起止|第一年(?:和|与|至|到|比)最后一年|期初[与到和至跟比]期末|期末(?:减去?|[与和比])期初)/u.exec(raw)
  if(up&&down)return
+ if(endpointMagnitude.test(raw)){
+  if(!ends||up||down||!['TEU','人次','公里','百万吨公里'].includes(worldBankIndicatorUnit(params.indicator)))return
+  const after=raw.slice(ends.index+ends[0].length)
+  const intent=raw.replace(/(?:不用|不要|无需|不必|不需要|不)自动(?:更新|刷新)/gu,'')
+  const match=endpointMagnitude.exec(after)
+  if(!match||!/^(?:两年|年份)?(?:的|之间的?)?$/u.test(after.slice(0,match.index)))return
+  if(/不想|不对比|不比较|不计算|不要|别比|不按|不需要|相对|差距|离差|增长|占比|(?:变动|变化|增减|比)率|百分|千分|[%‰]|绝对值之差|年度变|年度增减|(?:每年|逐年)(?:的)?(?:变化|变动|绝对|增减)|从小到大|升序|由低到高/u.test(intent))return
+  return 'endpoints: magnitude'
+ }
  if(pointUnit&&pointsChange){
   const span=raw.replace(/(?:逐年|每年)(?:的)?(?:原始数据|原始?表格?|数据|原值|原数|明细|读数)/gu,'')
   if(/(?:逐|每|各|当|去)年|每隔?[两一二三四五六七八九十\d]+年|近年|环比/u.test(span))return
@@ -307,7 +319,7 @@ export function cleanComposition(value) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
    if(kind==='baseline'&&value.length===1&&cols.length===1&&fields.length===1&&/^(?:19|20)\d{2}$/u.test(fields[0]))row.push('baseline: '+fields[0])
-   else if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&['down','last'].includes(fields[0])))row.push(fields.length?'endpoints: '+fields[0]:'endpoints')
+   else if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&['down','last','magnitude'].includes(fields[0])))row.push(fields.length?'endpoints: '+fields[0]:'endpoints')
    else if(kind==='outlay'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&fields[0]==='total'))
     row.push(fields.length?'outlay: total':'outlay')
    else if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
@@ -629,7 +641,7 @@ function compositionPlan(panel,request,neighbors){
  }
  if(temporal&&profile==='ecb-cny-comparison'&&!panel.compose?.length&&(!neighbors||neighbors.length===1)){
   const purpose=referenceSpending(request,panel.publicData.amounts)
-  if(purpose)return {rows:[purpose==='total'?'outlay: total':'outlay'],first:'composed',tabs:['outlay','trace','fixings']}
+  if(purpose)return {...namedExpenses(request),rows:[purpose==='total'?'outlay: total':'outlay'],first:'composed',tabs:['outlay','trace','fixings']}
  }
  if(temporal&&profile==='ecb-cny-comparison'&&panel.publicData.amounts?.length>1&&
     dailyReferenceRequest(request)&&!panel.compose?.length&&
@@ -829,7 +841,7 @@ export function composeOutput(output,reading){
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
   const tabs=cleanViewTabs(reading.tabs)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...(reading.eventHours===true&&rows.length===1&&rows[0]==='map'&&!reading.depthFilter?{eventHours:true}:{}),...priceRankSetting(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...expenseReading(reading.expenses),...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...(reading.eventHours===true&&rows.length===1&&rows[0]==='map'&&!reading.depthFilter?{eventHours:true}:{}),...priceRankSetting(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)
