@@ -74,7 +74,7 @@ export function TownHomes({organization,onClose,onToast}) {
             {hillside.plots.map(plot=>{
               const lot=page*districtSize+plot.lot
               const home=occupants.get(lot)
-              const name=address(lot)+' · '+(home?.owner||'空地')
+              const name=address(lot)+' · '+(home?.owner||'空地')+(home?.private?'（仅本人）':'')
               return <button type="button" key={lot} title={name} aria-label={name}
                 disabled={loading||(!current&&!home)}
                 data-state={target===lot?'target':current?.lot===lot?'selected':home?'occupied':'free'}
@@ -90,9 +90,9 @@ export function TownHomes({organization,onClose,onToast}) {
           <div>
             {matches.map(h=>
               <button key={h.key} type="button" aria-pressed={choice===h.key} disabled={loading}
-                onClick={()=>focus(h)}><small>{address(h.lot)}</small>{h.owner}</button>)}
+                onClick={()=>focus(h)}><small>{address(h.lot)}</small>{h.owner}{h.private?'（仅本人）':''}</button>)}
             {!!homes.length&&!matches.length&&<p>没有匹配的住户</p>}
-            {!homes.length&&<p>暂无已开放的数字分身</p>}
+            {!homes.length&&<p>暂无数字分身</p>}
           </div>
         </div>
       </div>}

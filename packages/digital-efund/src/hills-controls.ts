@@ -207,8 +207,9 @@ export function hillControls(
       leave.hidden = reading
       leave.querySelector('span')!.textContent = resident ? '返回社区' : '返回小镇'
       study.hidden = study.disabled = reading || !ready || !resident
-      if (resident && next?.organization && districtOf(resident.lot) === index) {
-        study.dataset.org = next.organization.id
+      if (resident && next && districtOf(resident.lot) === index) {
+        if (next.organization) study.dataset.org = next.organization.id
+        else delete study.dataset.org
         study.dataset.resident = resident.id
       } else {
         delete study.dataset.org

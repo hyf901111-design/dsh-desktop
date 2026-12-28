@@ -39,13 +39,18 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     mine = 'c'.repeat(32)
   let canRead = true,
     overcrowded = false,
-    revoked = false
+    revoked = false,
+    solo = false
   const queries: string[] = []
   f.account.messagingRequest = async (path, init) => {
     if (!path.startsWith('/digital-office/homes')) return read(path, init)
     const params = new URL(path, 'https://fixture.invalid').searchParams
     const org = params.get('org') ?? 'same'
     const resident = params.get('resident')
+    if (solo) {
+      if (params.has('mine')) return Response.json({ mine: true, shares: [mine] })
+      return Response.json({ organizations: [], homes: residents.slice(0, 1) })
+    }
     if (revoked) return new Response(null, { status: 403 })
     if (resident) {
       queries.push(org + '/' + resident)
@@ -238,6 +243,20 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await landmark.press('Enter')
     await hills.getByText('组织成员已变化，请重新进入').waitFor()
     expect(await hills.locator('.hill-pins button').count()).toBe(0)
+    await back.click()
+    await hills.waitFor({ state: 'hidden' })
+    solo = true
+    await landmark.press('Enter')
+    await mineButton.click()
+    await study.waitFor()
+    expect(await study.getAttribute('data-org')).toBeNull()
+    await study.click()
+    await own.getByRole('button', { name: '写作' }).waitFor()
+    await own.getByRole('button', { name: '离开书架' }).click()
+    await study.waitFor()
+    await back.click()
+    await mineButton.waitFor()
+    expect(await hills.locator('.hill-pins button').count()).toBe(1)
     await back.click()
     await hills.waitFor({ state: 'hidden' })
     expect(errors).toEqual([])

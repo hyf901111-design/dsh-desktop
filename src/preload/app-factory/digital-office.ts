@@ -644,7 +644,7 @@ export function mountDigitalOffice(
   const reading = () => active() && entered === 'library'
   let neighborhood: TownHomes | undefined
   let homesRead = 0
-  let study: {org:string; resident:string} | undefined
+  let study: {org?:string; resident:string} | undefined
   function leaveLibrary() {
     const previous = catalog
     catalog = undefined
@@ -657,9 +657,9 @@ export function mountDigitalOffice(
     if (study) leaveLibrary()
   }
   function openStudy(org: unknown, resident: unknown) {
-    if (!active() || entered || study || typeof org !== 'string' || typeof resident !== 'string' ||
+    if (!active() || entered || study || (org !== undefined && typeof org !== 'string') || typeof resident !== 'string' ||
         !library || !neighborhood || neighborhood.organization?.id !== org) return
-    const owner = neighborhood.homes.find(h => h.id === resident)?.owner
+    const owner = neighborhood.homes.find(h => h.id === resident && (org || (h.mine && !neighborhood!.organizations.length)))?.owner
     if (!owner) return
     const visit = {org, resident}
     study = visit
@@ -981,7 +981,7 @@ export function mountDigitalOffice(
         : closed
       if (action === 'homes' && available() && order === homesRead) {
         neighborhood = result.status === 200 ? result.body as TownHomes : undefined
-        if (study && (neighborhood?.organization?.id !== study.org ||
+        if (study && (!neighborhood || neighborhood.organization?.id !== study.org ||
             !neighborhood.homes.some(h => h.id === study!.resident))) leaveLibrary()
       }
       if (action === 'community' && available()) {

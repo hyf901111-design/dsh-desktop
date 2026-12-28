@@ -98,7 +98,16 @@ try {
     headers.set('authorization','Bearer '+tokens.get(id))
     return mf.dispatchFetch(url,{...init,headers})
   }
+  // No shared catch-all organization for a private account.
+  tokens.set('solo','94'.repeat(32))
+  await run("INSERT INTO users(id,username,display_name,password_hash,created_at,invite_hash,disabled) VALUES('solo','solo','solo','secret-password',unixepoch(),'fake',0)")
+  await run("INSERT INTO sessions VALUES(?,'solo',unixepoch()+3600)",hash(tokens.get('solo')))
+  await run("INSERT INTO yigoutong_assistant_sync VALUES('solo','athena:personal','profile',1,'{}')")
   await checkTownHomes({run,transport,expect,call,db})
+  await run("DELETE FROM sessions WHERE user_id='solo'")
+  await run("DELETE FROM yigoutong_assistant_sync WHERE user_id='solo'")
+  await run("UPDATE users SET disabled=1 WHERE id='solo'")
+  tokens.delete('solo')
   const read = async (id,office=true) => {
     const r=await transport(id)('https://local.test/v1/messaging/directory',{method:'GET',headers:office?{'x-ework-digital-office':'1'}:{}})
     assert.equal(r.status,200)

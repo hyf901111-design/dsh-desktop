@@ -598,7 +598,7 @@ export async function handleMessaging(request, env, ctx) {
   if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
-      (path === '/digital-office/homes' && /^\?org=[a-zA-Z0-9_-]{1,128}(?:&resident=[a-zA-Z0-9_-]{1,128})?$/.test(url.search)) ||
+      (path === '/digital-office/homes' && (url.search === '?mine=1' || /^\?org=[a-zA-Z0-9_-]{1,128}(?:&resident=[a-zA-Z0-9_-]{1,128})?$/.test(url.search))) ||
       (path === '/digital-office/notices' && /^\?(?:before=[1-9]\d{0,15}|screen=1|media=[1-9]\d{0,15}-[1-9]\d{0,15}-\d)$/.test(url.search)) ||
       (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
@@ -627,7 +627,7 @@ export async function handleMessaging(request, env, ctx) {
     }
     if (path === '/digital-office/homes') {
       const org = url.searchParams.get('org')
-      const resident = url.searchParams.get('resident')
+      const resident = url.search === '?mine=1' ? user.id : url.searchParams.get('resident')
       const homes = resident ? await studyShares(db,user.id,org,resident) : await townHomes(db,user.id,org)
       return homes ? json(homes) : authError('FORBIDDEN',403)
     }

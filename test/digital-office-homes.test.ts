@@ -49,6 +49,12 @@ it('discards an inconsistent map and an old response during a change of account'
     expect((await f.request({action:'homes'})).status).toBe(502)
     body = {organizations:[],homes:[]}
     expect((await f.request({action:'homes'})).body).toEqual(body)
+    body={organizations:[],homes:[{...occupant,lot:1}]}
+    expect((await f.request({action:'homes'})).status).toBe(502)
+    body={organizations:[],homes:[{...occupant,id:'reader',lot:1,blueprint:1}]}
+    expect((await f.request({action:'homes'})).body.homes).toMatchObject([{id:'reader',mine:true,blueprint:1}])
+    body={...plan,homes:[{...occupant,blueprint:-1}]}
+    expect((await f.request({action:'homes'})).status).toBe(502)
     f.account.messagingRequest = async () => { f.account.generation++; return Response.json(plan) }
     expect((await f.request({action:'homes'})).status).toBe(401)
   } finally { f.service.dispose() }

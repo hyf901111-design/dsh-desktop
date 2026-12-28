@@ -9,19 +9,38 @@ const key = (value: unknown): value is string => typeof value === 'string' && /^
 const title = (value: unknown): value is string =>
   typeof value === 'string' && !!value.trim() && value.length <= 256 && !/[\p{Cc}\p{Bidi_Control}]/u.test(value)
 const fail = (status: number): OfficeReply => ({
-  status, body: { error: status === 401 ? '请先登录小镇。' : status === 403 ? '成员关系已变化，请重新进入社区。' : '暂时无法读取社区。' },
+  status,
+  body: {
+    error:
+      status === 401 ? '请先登录小镇。' : status === 403 ? '成员关系已变化，请重新进入社区。' : '暂时无法读取社区。',
+  },
 })
 
 // Read only the public projection of one membership at a time. The host uses
 // share ids as a second filter on the viewer's own knowledge-library access.
-export async function readTownHomes(account: Pick<AccountService, 'messagingRequest' | 'accountId'>,
-  input: Record<string, unknown>, current: () => boolean): Promise<OfficeReply> {
+export async function readTownHomes(
+  account: Pick<AccountService, 'messagingRequest' | 'accountId'>,
+  input: Record<string, unknown>,
+  current: () => boolean,
+): Promise<OfficeReply> {
   const { org, resident } = input
   const study = input.action === 'study-catalog'
-  if ((org !== undefined && !key(org)) || (study ? !org || !key(resident) : resident !== undefined)) return fail(400)
-  const path: MessagingCloudRoute = org === undefined ? '/digital-office/homes'
-    : `/digital-office/homes?org=${org}${study ? '&resident=' + resident : ''}`
-  const response = await account.messagingRequest(path, {method: 'GET', cache: 'no-store'}, AbortSignal.timeout(15_000))
+  if (
+    (org !== undefined && !key(org)) ||
+    (study ? !key(resident) || (!org && resident !== account.accountId) : resident !== undefined)
+  )
+    return fail(400)
+  const path: MessagingCloudRoute =
+    org === undefined
+      ? study
+        ? '/digital-office/homes?mine=1'
+        : '/digital-office/homes'
+      : `/digital-office/homes?org=${org}${study ? '&resident=' + resident : ''}`
+  const response = await account.messagingRequest(
+    path,
+    { method: 'GET', cache: 'no-store' },
+    AbortSignal.timeout(15_000),
+  )
   if (!response.ok || !current()) {
     await response.body?.cancel().catch(() => {})
     return fail(current() ? response.status : 401)
@@ -32,34 +51,59 @@ export async function readTownHomes(account: Pick<AccountService, 'messagingRequ
     const body = JSON.parse(new TextDecoder().decode(bytes))
     if (study) {
       const mine = resident === account.accountId
-      if (body.mine !== mine || !Array.isArray(body.shares) ||
-          !body.shares.every((s: unknown) => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s))) return fail(502)
+      if (
+        body.mine !== mine ||
+        !Array.isArray(body.shares) ||
+        !body.shares.every((s: unknown) => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s))
+      )
+        return fail(502)
       return { status: 200, body: { mine, shares: body.shares } }
     }
     if (!Array.isArray(body.organizations) || !Array.isArray(body.homes)) return fail(502)
     const organizations: Neighborhood[] = []
     const groups = new Set<string>()
-    for (const {id,name} of body.organizations) {
+    for (const { id, name } of body.organizations) {
       if (!key(id) || !title(name) || groups.has(id)) return fail(502)
       groups.add(id)
-      organizations.push({id,name})
+      organizations.push({ id, name })
     }
-    const organization = organizations.find(o => o.id === body.organization?.id)
-    if (!organization && !org && !organizations.length && !body.organization && !body.homes.length)
-      return {status:200,body:{organizations,homes:[]}}
-    if (!organization || (org !== undefined && org !== organization.id)) return fail(502)
-    const lots = new Set<number>(), users = new Set<string>(), homes: Resident[] = []
+    const organization = organizations.find((o) => o.id === body.organization?.id)
+    const personal = !org && !organizations.length && !body.organization
+    if (!personal && (!organization || (org !== undefined && org !== organization.id))) return fail(502)
+    if (personal && body.homes.length > 1) return fail(502)
+    const lots = new Set<number>(),
+      users = new Set<string>(),
+      homes: Resident[] = []
     for (const row of body.homes) {
-      const { id, owner, character, lot } = row
-      if (!key(id) || !title(owner) || users.has(id) || !Number.isSafeInteger(lot) || lot < 1 ||
-          lots.has(lot) || typeof character !== 'string' || !/^[a-z-]{0,36}$/u.test(character)) return fail(502)
+      const { id, owner, character, lot, blueprint } = row
+      if (personal && (id !== account.accountId || lot !== 1)) return fail(502)
+      if (blueprint !== undefined && (!Number.isSafeInteger(blueprint) || blueprint < 1)) return fail(502)
+      if (
+        !key(id) ||
+        !title(owner) ||
+        users.has(id) ||
+        !Number.isSafeInteger(lot) ||
+        lot < 1 ||
+        lots.has(lot) ||
+        typeof character !== 'string' ||
+        !/^[a-z-]{0,36}$/u.test(character)
+      )
+        return fail(502)
       const appearance = readAppearance(row.appearance)
       lots.add(lot)
       users.add(id)
-      homes.push({id, owner, name:primaryName(owner), mine:id === account.accountId, lot, character,
-        ...(appearance && {appearance})})
+      homes.push({
+        id,
+        owner,
+        name: primaryName(owner),
+        mine: id === account.accountId,
+        lot,
+        character,
+        ...(appearance && { appearance }),
+        ...(blueprint && { blueprint }),
+      })
     }
-    return {status:200,body:{organizations,organization,homes}}
+    return { status: 200, body: { organizations, ...(organization && { organization }), homes } }
   } catch {
     return fail(current() ? 502 : 401)
   }
