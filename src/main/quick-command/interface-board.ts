@@ -200,7 +200,7 @@ function pairedCurrentAddress(view:Board,a:string,b:string){
 // “我现在选”. Resolve the full role before either name lookup, keeping
 // the property, proposed value and any question intact in each reading.
 function pairedSelectionProperty(view: Board, a: string, b: string) {
-  const role = /^(?:请你?|麻烦你?|帮我|替我|给我|就|先|你){0,3}(?:把|将)?((?:我(?:现在|当前|目前|正(?:在)?)?|(?:现在|当前|目前)我)选(中)?的(?:[这那][一1]?[张块个])?(?:卡片|组件|卡块))的?[，,]?(?=(?:主?标题|名称|名字|[宽高]度?)(?:给我|帮我|直接)?(?:改|更改|换|替换|调|设|变|修改))/u
+  const role = /^(?:请你?|麻烦你?|帮我|替我|给我|就|先|你){0,3}(?:把|将)?((?:我(?:现在|当前|目前|正(?:在)?)?|(?:现在|当前|目前)我|(?<=[把将])(?:现在|当前|目前))选(中)?的(?:[这那][一1]?[张块个])?(?:卡片|组件|卡块))的?[，,]?(?=(?:主?标题|名称|名字|[宽高]度?)(?:给我|帮我|直接)?(?:改|更改|换|替换|调|设|变|修改))/u
   const left = role.exec(a), right = role.exec(b)
   if ((!left || left[2]) && (!right || right[2])) return
   const key = (s:string) => s.replace('选中的','选的').replace('1','一')
@@ -208,7 +208,7 @@ function pairedSelectionProperty(view: Board, a: string, b: string) {
   const aliases = [left[0],right[0]].flatMap(s => [s,key(s)])
   if (view.nodes.some(n => {
     const title = n.title && normal(n.title).replace(/[，,。]/gu,'')
-    return title && title.length >= 2 && aliases.some(s => s.includes(title))
+    return title && title.length >= 2 && aliases.some(s => s.includes(title)||s.includes(key(title)))
   })) throw Error(unique)
   const address = '把选中的这张卡片的'
   return [address + a.slice(left[0].length), address + b.slice(right[0].length)] as const

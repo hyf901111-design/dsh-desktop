@@ -455,6 +455,51 @@ it('resolves an omitted selection verb ending before a property without erasing 
     expect(alt.board.calls.some(c=>c.method==='apply')).toBe(false)
   }
 })
+it('recognizes a time-qualified selected card after 把 or 将 without implying a selection change',async()=>{
+  for(const when of ['现在','目前','当前'])for(const direction of ['same','expanded','shortened']){
+    const {run,board,model}=setup()
+    const id=randomInt(2)?'a':'b'
+    board.state.selection.selectedNodeIds=[id]
+    const name=['出货结构','平均票价','客源变化','电费总额'][randomInt(4)]!
+    const lead=(randomInt(2)?'帮我把':'请将')+when
+    const phrase=lead+'选的那张卡片标题改成'+name
+    const before=structuredClone(board.state.artifacts)
+    expect(await run(phrase+'行不行？')).toContain(before.find(n=>n.id===id)!.title)
+    expect(await run(lead+'选的那张卡片高度调到'+randomInt(201,236)+'行不行？')).toContain('尚未修改')
+    expect(board.state.artifacts).toEqual(before)
+    const primary=direction==='shortened'?phrase.replace('选的','选中的'):phrase
+    const peer=(direction==='expanded'?phrase.replace('选的','选中的'):phrase)+'。'
+    await run(primary,peer)
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(board.state.artifacts).toEqual(before.map(n=>n.id===id?{...n,title:name}:n))
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+it('keeps ambiguous selection words and conflicting references out of the selected-card shortcut',async()=>{
+  const head='把现在选的那张卡片'
+  const request=head+'标题改成营业额'
+  for(const title of ['现在选','现在选的','现在选中的','现在选的那张','现在选的那张卡片','选的那张','选中的那张卡片']){
+    const {run,board}=setup()
+    board.state.artifacts[0]!.title=title
+    await run(request).catch(()=>{})
+    expect(board.calls.some(c=>c.method==='apply'),title).toBe(false)
+  }
+  const {run,board}=setup()
+  for(const other of ['把之前选的那张卡片','把没选的那张卡片','把现在选的两张卡片','把右下的卡片','现在选另一张卡片']){
+    const peer=request.replace(head,other)
+    await run(request,peer).catch(()=>{})
+    await run(peer,request).catch(()=>{})
+  }
+  for(const peer of [request+'吗',request+'，别动',request.replace('额','量'),'他说'+request]){
+    await run(request,peer).catch(()=>{})
+  }
+  for(const ids of [[],['a','b']]){
+    board.state.selection.selectedNodeIds=ids
+    await run(request).catch(()=>{})
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
+
 it('binds the complete spoken selection to one live card and checks a proposed value without applying it',async()=>{
   for(const flip of [true,false]){
     const {run,board,model}=setup()
