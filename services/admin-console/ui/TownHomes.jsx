@@ -1,3 +1,4 @@
+import {TownGuide} from './TownGuide'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {api, useResource} from './api'
 import {Button, Feedback, Modal} from './components'
@@ -11,6 +12,11 @@ const roads = hillside.paths.map(path=>path.map(p=>p.x.toFixed(1)+','+p.z.toFixe
 export function TownHomes({organization,onClose,onToast}) {
   const path='/api/digital-office/homes?organizationId='+encodeURIComponent(organization.id)
   const [version,reload]=useState(0)
+  const [section,activate]=useState('homes')
+  const [writing,setWriting]=useState(false)
+  const [dirty,setDirty]=useState(false)
+  const [discard,promptDiscard]=useState(false)
+  function changeSection(next) {activate(next);promptDiscard(false)}
   const result=useResource(path,version)
   const [busy,setBusy]=useState(false)
   const [error,report]=useState('')
@@ -53,8 +59,22 @@ export function TownHomes({organization,onClose,onToast}) {
     } catch(err){report(err.message)}
     finally {lock.current=false;setBusy(false)}
   }
-  return <Modal title={'易方达数字社区 · '+organization.name} busy={busy} onClose={onClose}>
+  return <Modal title={'易方达数字社区 · '+organization.name} busy={busy||writing} onClose={()=>dirty?promptDiscard(true):onClose()}>
     <div className="homes-editor">
+      <nav className="homes-sections" aria-label="社区管理">
+        <button type="button" aria-pressed={section==='homes'} disabled={busy||writing} onClick={()=>changeSection('homes')}>住房位置</button>
+        <button type="button" aria-pressed={section==='guide'} disabled={busy||writing} onClick={()=>changeSection('guide')}>社区知识库{dirty?' ·':''}</button>
+      </nav>
+      {discard && <div className="homes-tools guide-warning" role="alert">
+        <span>社区知识库有未保存的修改。</span>
+        <Button onClick={()=>changeSection('guide')}>继续编辑</Button>
+        <Button onClick={onClose}>放弃并关闭</Button>
+      </div>}
+      {(section==='guide'||dirty)&&<div hidden={section!=='guide'}>
+        <TownGuide organization={organization} onToast={onToast} saving={writing} setSaving={setWriting}
+          onDirty={updated=>{setDirty(updated);promptDiscard(false)}}/>
+      </div>}
+      <div hidden={section!=='homes'}>
       <div className="homes-tools">
         <span>{data && homes.length+' 户 · '+count*districtSize+' 个地块'}</span>
         {count>1 && <select aria-label="门牌范围" value={page} disabled={busy} onChange={e=>{go(+e.target.value);aim(undefined)}}>
@@ -115,6 +135,7 @@ export function TownHomes({organization,onClose,onToast}) {
         <span>{current?current.owner+' · '+address(current.lot)+(target?(other?' ⇄ '+other.owner+' · ':' → ')+address(target):' · 请选择目的地'):'先选住户，再点空地搬迁或点另一户互换'}</span>
         {current&&<Button disabled={busy} onClick={()=>focus(undefined)}>取消</Button>}
         <Button className="primary" loading={busy} disabled={loading||!current||!target} onClick={save}>{other?'确认互换':'保存位置'}</Button>
+      </div>
       </div>
     </div>
   </Modal>
