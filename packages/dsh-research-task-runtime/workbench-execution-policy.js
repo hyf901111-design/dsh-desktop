@@ -19,7 +19,7 @@ import { withIssuerHints } from './workbench-issuer-directory.js'
 import { projectPriceResults } from './workbench-planning-receipts.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { priceDiscoveryContext, statementDiscoveryContext, statementOfferReads, bindingOfferReads, initialTabContext, initialAnnualContext, initialObservationContext, initialDownloadContext, initialReferenceContext, journalDiscoveryContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
+import { priceDiscoveryContext, statementDiscoveryContext, statementOfferReads, bindingOfferReads, initialTabContext, initialAnnualContext, initialObservationContext, initialDownloadContext, initialReferenceContext, initialDailyPairContext, journalDiscoveryContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -205,7 +205,7 @@ export function emptyPublicStep(events,turn,messageId){
 function compactPublicOffer(request,tools,text){
   if(!tools?.some(t=>t.name==='public_data_query'))return
   const {views}=planningBindings(text)
-  return initialReferenceContext(request,tools,text,views)??initialObservationContext(request,tools,text,views)
+  return initialDailyPairContext(request,tools,text,views)??initialReferenceContext(request,tools,text,views)??initialObservationContext(request,tools,text,views)
 }
 
 
@@ -838,6 +838,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       if(discovery)return discovery
       if(!availableSources.length&&!reads.length){
         const {views,note}=planningBindings(human.text)
+        const pair=initialDailyPairContext(request,tools,human.text,views)
+        if(pair)return pair
         const tabs=initialTabContext(request,tools,human.text,views)
         if(tabs)return tabs
         const downloads=initialDownloadContext(request,tools,human.text,views)

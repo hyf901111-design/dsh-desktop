@@ -964,6 +964,66 @@ export function liveFinancialPages(args,raw,observed,reader,entries){
  return {...args,...plan}
 }
 
+// Offer a pair only for separately scoped requests with a shared daily
+// cadence. Never pass a different panel's dates, exclusions, thresholds
+// or amounts to a provider. An unsupported clause retains the full planner.
+function independentDailyViews(raw){
+ if(typeof raw!=='string'||raw.length>480||!eligibleText(raw,true)||
+    !/(?:下面|下方|下半|第二|第2)/u.test(raw))return
+ const text=raw.normalize('NFKC')
+ const places=Array.from(text.matchAll(/(?:^|[。,:;\n])\s*(上面|上方|上半部(?:分)?|下方|下面|下半部(?:分)?|第[一二12](?:个|张|块)?(?:卡片?|组件|面板|部分|区块))\s*[:、]?/gu))
+ if(places.length!==2||!/^(?:上|第[一1])/u.test(places[0][1])||!/^(?:下|第[二2])/u.test(places[1][1]))return
+ const [a,b]=places
+ const head=text.slice(0,a.index)
+ const tail=text.slice(b.index+b[0].length).replace(/[。;\s]+$/u,'')
+ // The common instruction has to be explicit, outside both source clauses.
+ const end=tail.match(/[。;\n]\s*([^。;\n]+)$/u)
+ if(!end)return
+ const shared=end[1].replace(/\s+/gu,'')
+ const timing=/(?:每天|每日)(?:都|各)?(?:自动)?(?:更新|刷新|同步|检查)(?:一[次遍回])?$/u.exec(shared)
+ if(!timing||shared.slice(0,timing.index).replace(/两(?:部分|块|张卡片?|个组件|项|者)|各自|分别|独立|都|均|要|能|可以|可|支持|翻看?|查看?|核对|查阅|显示|保留|原始?(?:数据|表格?|记录|报价|读数)|明细|来源|[,、]/gu,''))return
+ const sections=[text.slice(a.index+a[0].length,b.index),tail.slice(0,end.index)]
+ // Do not reinterpret a global condition or a separate per-card schedule.
+ const scope=[head,...sections].join('。').replace(/(?:每天|每日)(?:早上|早晨|早间|上午|一早)?(?:都)?(?:要|想)?(?:看|用|打开|浏览)/gu,'')
+ if(/小时|分钟|秒钟|自动|刷新|更新|同步|发布后|盘中|实时|每周|每月|工作日|仅|不要|不必|无需|快照|不按|不用|禁止|不能|固定|每(?:天|日).{0,6}点|联动|相关性|回归|叠加|合并|比值|共同日期|同日|要求|自定义|导出|附件|报告|脚本|页签|另(?:外|加|做)|预测|通知|推送/u.test(scope)||
+    /\d|利差|货币|汇率|收益率|国债|部门|财政部|央行|\b(?:npm|github|usgs|ecb)\b|(?:只|限|不要|必须|排除|拒绝|禁止)/iu.test(head))return
+ const ecb=/欧洲(?:央行|中央银行)|\bECB\b/iu
+ const kinds=[/美国财政部|U\.?S\.?\s*Treasury/iu,ecb,/\bnpm\b/iu,/\bGitHub\b/iu]
+ const result=[]
+ for(const section of sections){
+  const local=section.trim()+'。'+timing[0]
+  if(kinds.filter(p=>p.test(local)).length!==1||
+     /新闻|天气|气温|黄金|原油|股票|基金|地震|世界银行|美联储|海关|论文|宏观指标|收益预测|下载文件|另开|告警|阈值提醒/u.test(local))return
+  let view
+  if(ecb.test(local)){
+   view=comparisonOnly(local,ecbViews(local))
+   if(!view||!directReferenceComparison(local,[view]))return
+  }else{
+   view=measurementOffer(local,eligibleText)
+   if(!view||!['treasury-curve','npm-daily','github-releases'].includes(view.id)||
+      view.publicData?.intervalMinutes!==1440||extraDelivery.test(local.replaceAll('下载量','记录')))return
+  }
+  if(result.some(v=>v.id===view.id))return
+  result.push(view)
+ }
+ return result
+}
+
+export function initialDailyPairContext(request,tools,raw,views){
+ if(views.length!==2)return
+ const pair=independentDailyViews(raw)
+ if(!pair||!isDeepStrictEqual(views,pair))return
+ const choice=directBindingTools(tools,pair)
+ if(!choice)return
+ const titles={'treasury-curve':'美债期限曲线与利差','ecb-cny-comparison':'外币折算与期初涨跌','npm-daily':'逐日下载量','github-releases':'正式版本发布'}
+ const panels=pair.map(v=>({title:titles[v.id],binding:v.id,type:v.type,layout:'wide'}))
+ return {...request,tools:choice,system:[request.system,
+  ...pair.map((v,i)=>(i?'下方':'上方')+' '+v.id+'：'+v.description),
+  '若完整覆盖需求，调用一次 research_workbench_create，按顺序在同一页放两张宽卡，使用下方 JSON，只改标题。各自按来源日期更新，已有每日检查、原值和来源，不再另做静态副本。',
+  '尚未查询时不要报数，使用各自最近公布日，不承诺定时触发。如有额外范围、指标、排版或联动要求，调用 research_workbench_source_catalog 继续完整规划。',
+  JSON.stringify({title:panels.map(p=>p.title).join(' · '),panels})].filter(Boolean).join('\n')}
+}
+
 export function workbenchBindings(raw,observed,tool,referenceTime){
  const nav=observed?.length&&tool&&fundNavPages(fundNavScope(raw,referenceTime),observed,tool)
  if(nav?.view)return [nav.view]
@@ -973,6 +1033,8 @@ export function workbenchBindings(raw,observed,tool,referenceTime){
  if(pages?.views.length)return pages.views
  const prices=observed?.length?priceComparison(raw,observed):undefined
  if(prices?.views.length)return prices.views
+ const dailyPair=independentDailyViews(raw)
+ if(dailyPair)return dailyPair
  const measured=measurementOffer(raw,eligibleText,observed)
  if(measured)return measured.id==='repository-packages'&&separateReadings(raw)?[]:[measured]
  const text=eligibleText(raw)
@@ -1712,6 +1774,11 @@ export function expandWorkbenchBindings(args,raw,observed,tool,referenceTime){
  if(args.dataMode && args.dataMode!=='source' || args.preset!==undefined || args.generationMode==='deferred')
   throw Error('来源绑定仅适用于真实来源自定义面板。')
  const menu=workbenchBindings(raw,observed,tool,referenceTime)
+ // The compact schema asks for both series. Some providers ignore
+ // minItems or emit the same binding twice. Verify before any dispatch.
+ if(menu.length===2&&args.panels.every(p=>p?.binding)&&independentDailyViews(raw)&&
+    (args.tabs!==undefined||args.panels.length!==2||args.panels.some((p,i)=>p.binding!==menu[i].id)))
+  throw Error('请在同一页按要求的上下顺序一次提交 '+menu.map(v=>v.id).join('、')+'，各保留一个组件。')
  // A rolling close's title must survive a change of trading day. The
  // trusted asOf and the table itself display the exact observation date.
  const fund=menu.find(view=>view.id==='fund-close')
