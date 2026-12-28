@@ -3,7 +3,7 @@ import { listCorrection, correctionApplies } from './list-correction'
 import { publicPageName } from '../../shared/spoken-navigation'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
-import { assertTaskEdits, batchWitness, listBatch, needsTaskLookup, needsCategoryLookup, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
+import { assertTaskEdits, batchWitness, listBatch, needsTaskLookup, needsCategoryLookup, unresolvedListTail, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { inspectInventoryReading,inventoryReading,toolPredicate } from './interface-inventory'
 import { scopedListReading, readCategory } from './interface-scope'
@@ -798,6 +798,9 @@ export class ClientInterface {
       // Check the assembled plan after both exact-batch and corroborated
       // search paths. Neither can silently leave half the request behind.
       const tasks=view.surface==='scheduled'
+      const choice=steps.length===1?steps[0]:undefined
+      if(request.voiceFinal&&!local&&choice&&'field'in choice&&choice.field!=='search'&&unresolvedListTail(text))
+        throw Error('没听清要在列表里做什么，已保留原筛选')
       const required=tasks?needsTaskLookup:needsCategoryLookup
       if (steps.some(step=>'field' in step) && (required(text) || local && required(local)) &&
           (!steps.some(step=>'field' in step && (tasks?step.field==='status'||step.field==='type':step.field==='category')) ||
