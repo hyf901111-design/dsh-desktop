@@ -1,6 +1,16 @@
 import { workshop } from './hills-workshop'
 import * as T from 'three'
-import { type Point, type Plot, distance, groundHeight, hillside, plotFor, workshopSite } from './hills-plan'
+import {
+  type Point,
+  type Plot,
+  distance,
+  groundHeight,
+  hillside,
+  plotFor,
+  workshopSite,
+  avenueCount,
+  firstCrossing,
+} from './hills-plan'
 import { gatehouse } from './hills-entrance'
 import { entrance, promenade } from './hills-overview'
 import { Avenue, type Builder, streetFinishes } from './hills-kit'
@@ -13,7 +23,7 @@ const { sin, cos, abs, min, max, hypot } = Math
 const grass = 0x83a95e,
   stone = 0xd7cbb3,
   walk = 0xc7b99c
-const pavement = 0x747d7a
+const pavement = 0x929188
 
 // A sealed, continuous surface, including out past the last row of plots.
 // Sample the exact slope changes so the drives and the verges don't flicker.
@@ -64,25 +74,26 @@ function countryside(night: boolean) {
     }
   }
   for (const [i, points] of hillside.paths.entries()) {
-    const lift = i < 3 ? 0 : 0.046
+    const lift = i < avenueCount ? 0 : 0.042
+    const width = i < avenueCount ? 2.18 : 1.63
     strip(
-      points,
+      i < avenueCount ? points : points.slice(4, -4),
       [
-        [-3.67, 0.086 + lift, walk],
-        [-2.7, 0.087 + lift, stone],
-        [-2.53, 0.088 + lift, pavement],
-        [-2.48, 0.052 + lift, pavement],
+        [-(width + 1.13), 0.086 + lift, walk],
+        [-(width + 0.177), 0.087 + lift, stone],
+        [-(width + 0.05), 0.088 + lift, pavement],
+        [-width, 0.052 + lift, pavement],
         [0, 0.064 + lift, pavement],
-        [2.48, 0.052 + lift, pavement],
-        [2.53, 0.088 + lift, stone],
-        [2.7, 0.087 + lift, walk],
-        [3.67, 0.086 + lift, walk],
+        [width, 0.052 + lift, pavement],
+        [width + 0.05, 0.088 + lift, stone],
+        [width + 0.177, 0.087 + lift, walk],
+        [width + 1.13, 0.086 + lift, walk],
       ],
-      i < 3,
+      false,
     )
   }
   strip(
-    promenade,
+    promenade.slice(2),
     [
       [-1.78, 0.078, stone],
       [-1.47, 0.08, 0xf2cf94],
@@ -94,7 +105,7 @@ function countryside(night: boolean) {
   strip(
     Array.from({ length: 21 }, (_, i) => {
       const t = i / 20
-      return { x: 18.09 + 8.192 * t, z: 3.24 + 1.982 * t - 0.782 * sin(PI * t) }
+      return { x: workshopSite.x + 0.36 * t, z: workshopSite.z - (4.49 + 4.04 * t) }
     }),
     [
       [-1.25, 0.091, walk],
@@ -104,10 +115,9 @@ function countryside(night: boolean) {
     ],
     false,
   )
-  // A paved elliptical walk and a darker center give the ornamental lake depth.
+  // A paved walk and a darker center give the ornamental lake depth.
   const shore = Array.from({ length: 129 }, (_, i) => {
-    const a = (i * TAU) / 128
-    return { x: cos(a) * (17.3 + 1.65 * sin(3 * a)), z: sin(a) * (12.52 + 0.92 * sin(5 * a)) }
+    return shoreline((i * TAU) / 128)
   })
   strip(
     shore,
@@ -173,19 +183,27 @@ function pavilion(k: Builder) {
   k.orb(0, 6.875, 0, 0.223, 0.269, 0.217, 0xffc35b)
 }
 
+// The pavilion sits in a pocket park between two streets.
+function shoreline(a: number, edge = 0) {
+  return {
+    x: cos(a) * (17.3 + 1.85 * sin(3 * a) + edge),
+    z: sin(a) * (10.72 + 0.85 * sin(5 * a) + edge) + 1.34 * cos(2 * a),
+  }
+}
+
 function waterfront(k: Builder) {
   const r = random(11)
   pavilion(k.at(-1.9, 0, -0.1, 0.48))
   const pier = k.at(-1.9, 0, -0.1, 0.48)
   for (let i = 0; i < 21; i++) {
-    const deck = pier.at(0, 0.405 + 0.304 * sin((i * PI) / 20), 4.26 + i * 0.472)
-    deck.box(0, 0, 0, 3.23, 0.19, 0.455, 0xa07455)
+    const deck = pier.at(0, 0.405 + 0.304 * sin((i * PI) / 20), 4.26 + i * 0.354)
+    deck.box(0, 0, 0, 3.23, 0.19, 0.341, 0xa07455)
     for (const s of sides) {
       if (i % 4 === 0) {
         deck.post(1.477 * s, 0, 0, 0.092, 1.84, 0x5d5144)
         deck.shape('post', 1.477 * s, 0.956, 0, 0.1, 0.18, 0.1, k.night ? 0xffe3a7 : 0xab9b76, 'light')
       }
-      deck.box(1.477 * s, 0.78, 0, 0.141, 0.11, 0.502, 0x74523d)
+      deck.box(1.477 * s, 0.78, 0, 0.141, 0.11, 0.387, 0x74523d)
     }
   }
   for (let i = 0; i < 130; i++) {
@@ -194,7 +212,7 @@ function waterfront(k: Builder) {
     k.box(
       f * cos(a) * 16.6,
       0.127,
-      f * sin(a) * 12,
+      f * sin(a) * 9.9,
       0.24 + r() * 0.82,
       0.008,
       0.047,
@@ -204,8 +222,7 @@ function waterfront(k: Builder) {
   }
   for (let i = 0; i < 20; i++) {
     const a = (i * TAU) / 20
-    const x = cos(a) * (17.3 + 1.65 * sin(3 * a) + 1.95),
-      z = sin(a) * (12.52 + 0.92 * sin(5 * a) + 1.95)
+    const { x, z } = shoreline(a, 1.86)
     if (abs(a - 0.99) < 0.25) continue
     const side = k.at(x, 0.18, z, Math.atan2(x, z))
     if (i % 2 === 0) {
@@ -223,6 +240,7 @@ function waterfront(k: Builder) {
 function landscape(b: Builder) {
   const r = random(527)
   const trees: Point[] = []
+  const lamps: Point[] = []
   const awayFromRoad = (p: Point) => {
     if (promenade.some((t) => distance(p, t) < 3.9)) return false
     for (const route of hillside.paths)
@@ -239,10 +257,19 @@ function landscape(b: Builder) {
       if (next < 5.64 || abs(p.x) > 245) continue
       next = 0
       if (hillside.paths.some((path, k) => k !== index && path.some((t) => distance(p, t) < 6.32))) continue
+      if (distance(p, firstCrossing) < 5.5) continue
       const y = groundHeight(p.x, p.z)
       const angle = Math.atan2(p.x - a.x, p.z - a.z)
       const slope = Math.atan2(groundHeight(a.x, a.z) - y, distance(a, p))
-      b.at(p.x, y + (index < 3 ? 0.076 : 0.122), p.z, angle, 1, slope).box(0, 0, 0, 0.081, 0.012, 1.26, 0xcac8ac)
+      b.at(p.x, y + (index < avenueCount ? 0.076 : 0.122), p.z, angle, 1, slope).box(
+        0,
+        0,
+        0,
+        0.081,
+        0.012,
+        1.26,
+        0xcac8ac,
+      )
     }
     let spent = 0
     for (const [i, p] of route.entries()) {
@@ -255,21 +282,44 @@ function landscape(b: Builder) {
       const j = (i + index) % 2 === 0 ? 1 : -1
       const x = p.x + ((j * (p.z - a.z)) / delta) * 3.97,
         z = p.z - ((j * (p.x - a.x)) / delta) * 3.97
-      if (hillside.plots.some((lot) => distance({ x, z }, lot.gate) < 5.06 || distance({ x, z }, lot) < 8.67)) continue
+      if (promenade.some((t) => distance({ x, z }, t) < 4) || distance({ x, z }, workshopSite) < 8.7) continue
+      if (hillside.plots.some((lot) => distance({ x, z }, lot.gate) < 3.35 || distance({ x, z }, lot) < 8.15)) continue
       if (hillside.paths.some((path, k) => k !== index && path.some((t) => distance({ x, z }, t) < 4.1))) continue
       const side = b.at(x, groundHeight(x, z) + 0.009, z)
+      lamps.push({ x, z })
       lantern(side, 3.7)
       side.light(0, 0.4, 0, 6.68, 6.45)
       if (r() > 0.5) side.orb(0.5, 0.31, 0, 0.87, 0.56, 0.68, 0x488251)
     }
   }
 
+  // Pools of light along the occupied footways. Keep them clear of
+  // driveways, intersections and the approaches to the public buildings.
+  for (const lot of hillside.plots) {
+    if (lot.lot % 2 || lot.band > 0) continue
+    const x = lot.gate.x - 3.95 * sin(lot.yaw) + 4.62 * cos(lot.yaw)
+    const z = lot.gate.z - 3.95 * cos(lot.yaw) - 4.62 * sin(lot.yaw)
+    const at = { x, z }
+    if (
+      lamps.some((p) => distance(p, at) < 12.9) ||
+      distance(at, firstCrossing) < 4.7 ||
+      distance(at, workshopSite) < 8.2 ||
+      hillside.paths.slice(avenueCount).some((path) => path.some((q) => distance(q, at) < 4.37))
+    )
+      continue
+    lamps.push(at)
+    const light = b.at(x, groundHeight(x, z), z, lot.yaw)
+    lantern(light, 3.61)
+    light.light(0, 0.23, 0.54, 7.51, 7.39, 0xffdb9d)
+    for (let i = 0; i < 3; i++) light.orb(0.5 * i - 0.6, 0.281, -0.41, 0.385, 0.372, 0.31, 0x588357)
+  }
   // Plots remain meadows until a real resident moves in. Their hedges and
   // driveways can appear without chopping through the permanent trees.
   for (let i = 0; i < 2770; i++) {
     const x = r() * 474 - 228,
       z = r() * 397 - 193
     if (
+      lamps.some((p) => distance({ x, z }, p) < 3.9) ||
       hypot(x / 20, z / 15.56) < 1.1 ||
       distance({ x, z }, entrance) < 8.4 ||
       distance({ x, z }, workshopSite) < 9.48 ||
@@ -300,7 +350,7 @@ function landscape(b: Builder) {
   }
   // Follow the inside and outside verges with interrupted runs of
   // Californian fan palms, blue flowering trees and trimmed shrubs.
-  for (const route of hillside.paths.slice(0, 3)) {
+  for (const route of hillside.paths.slice(0, avenueCount)) {
     let total = 0
     for (const [i, p] of route.entries()) {
       if (!i) continue
@@ -313,8 +363,10 @@ function landscape(b: Builder) {
       const x = p.x + (side * 4.7 * (p.z - prev.z)) / length,
         z = p.z - (side * 4.7 * (p.x - prev.x)) / length
       if (
-        hillside.plots.some((lot) => distance(lot, { x, z }) < 9.1 || distance(lot.gate, { x, z }) < 6.87) ||
-        hillside.paths.slice(3).some((path) => path.some((q) => distance(q, { x, z }) < 5.1))
+        distance({ x, z }, workshopSite) < 9 ||
+        promenade.some((t) => distance({ x, z }, t) < 4.3) ||
+        hillside.plots.some((lot) => distance(lot, { x, z }) < 8.95 || distance(lot.gate, { x, z }) < 6.11) ||
+        hillside.paths.slice(avenueCount).some((path) => path.some((q) => distance(q, { x, z }) < 5.1))
       )
         continue
       const tree = b.at(x, groundHeight(x, z), z, Math.atan2(p.x - prev.x, p.z - prev.z))
@@ -335,12 +387,32 @@ function landscape(b: Builder) {
     for (let j = 1; j <= 3; j++) side.orb(0.55 * sign, 0.41, j * 0.68, 0.67, 0.72, 0.67, 0x51794d)
   }
   waterfront(b)
+  // The street crossing lines up with the guard walk, with a shaded
+  // space on both sides so the booth never stands alone on a lawn.
+  const crossing = b.at(firstCrossing.x + 0.78, 0.077, firstCrossing.z, -0.083)
+  for (let i = -3; i <= 3; i++) crossing.box(0, 0, i * 0.57, 3.67, 0.012, 0.308, 0xe8e1ce)
+  for (const side of sides) {
+    const verge = crossing.at(side * 3.26, 0, 4.519)
+    lantern(verge, 3.14)
+    verge.light(0, 0.046, 0, 7.66, 7.6, 0xffdd98)
+    for (let i = 0; i <= 10; i++) {
+      const a = i / 10
+      const green = crossing.at(1.2 * a + side * (3.78 + 1.47 * sin(a * PI)), 0.092, 5.07 + a * 7.33)
+      green.orb(0, 0.275, 0, 0.714, 0.49 + 0.13 * sin(a * 4), 0.64, i % 3 ? 0x527949 : 0x60873a)
+      if (i % 3 === 1) green.orb(0.15, 0.733, 0.12, 0.18, 0.143, 0.19, i % 2 ? 0xffe6af : 0xf9a19b)
+    }
+    const row = b.at(entrance.x, 0.04, entrance.z, entrance.yaw).at(side * 6.59, 0, -0.48)
+    palm(row, 5.44 + side * 0.39, 0.77)
+    row.light(0, 0.137, 0, 4.27, 5.32, 0xffdfa9)
+    for (let i = 0; i < 4; i++) row.orb(0.061, 0.318, i * 0.88 - 0.95, 0.67, 0.492, 0.63, 0x689151)
+  }
   gatehouse(b)
-  workshop(b.at(workshopSite.x, 0, workshopSite.z, workshopSite.yaw))
-  lantern(b.at(23.67, 0, 2.12), 2.897)
-  b.light(23.67, 0.175, 2.72, 6.25, 6.3)
-  cypress(b.at(31.981, 0, 7.279), 4.1)
-  cypress(b.at(31.981, 0, 8.546), 3.2)
+  const yard = b.at(workshopSite.x, 0, workshopSite.z, workshopSite.yaw)
+  workshop(yard)
+  lantern(yard.at(3.91, 0, 5.39), 2.897)
+  yard.light(3.91, 0.175, 5.72, 6.25, 6.3)
+  cypress(yard.at(-6.11, 0, -1.12), 4.1)
+  cypress(yard.at(-6.11, 0, 0.41), 3.2)
 }
 
 export const terrace = (p: Plot) => {

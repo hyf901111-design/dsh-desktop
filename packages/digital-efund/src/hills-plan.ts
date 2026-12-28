@@ -3,80 +3,103 @@ import { districtSize } from '../tools/home-lots.mjs'
 export type Point = { x: number; z: number }
 export type Plot = Point & { lot: number; band: number; yaw: number; gate: Point }
 const { sin, cos, PI, atan2, hypot } = Math
-export const workshopSite = { x: 25.4, z: 9.3, yaw: PI - .17 }
+export function distance(a: Point, b: Point) {
+  return hypot(a.x - b.x, a.z - b.z)
+}
+export const groundHeight = (x: number, z: number) =>
+  Math.max(0, -z - 19) * 0.075 + Math.max(0, Math.abs(x) - 35) * 0.032
+
+// Survey in metres. Frontages on each side are independently staggered. A
+// break in a row is a real junction, a public garden, or the gate square.
+// Numbering and setbacks never depend on who currently occupies the block.
+const streets = [
+  {
+    ends: [-107, 119],
+    left: [-97, -80, -64, -48, -32, -16, -1, 47, 63, 79, 95, 111],
+    right: [-93, -77, -61, -32, -16, 0, 15, 30, 46, 61, 91, 107],
+  },
+  {
+    ends: [-123, 114],
+    left: [-115, -99, -83, -67, -38, -22, -6, 10, 26, 42, 58, 89, 105],
+    right: [-115, -99, -68, -52, -36, 52, 90, 106],
+  },
+  {
+    ends: [-123, 133],
+    left: [-115, -98, -57, -41, 49, 79, 95, 111],
+    right: [-115, -99, -55, -39, -4, 12, 28, 44, 60, 76, 92, 109, 125],
+  },
+  {
+    ends: [-122, 136],
+    left: [-111, -95, -60, -44, -4, 11, 26, 42, 58, 74, 90, 106, 123],
+    right: [-114, -83, -67, -51, -35, -5, 11, 27, 43, 59, 95, 111, 127],
+  },
+  {
+    ends: [-129, 130],
+    left: [-117, -84, -68, -52, -13, 3, 19, 35, 51, 67, 103, 119],
+    right: [-118, -102, -86, -70, -54, -38, -22, -6, 10, 26, 42, 58, 74, 90, 106, 122],
+  },
+] as const
+
+function street(i: number, x: number) {
+  const z =
+    [57.9, 18.42, -22.2, -62.64, -103.27][i]! +
+    3.82 * sin(x / 34 - 0.2 - 0.252 * i) +
+    1.98 * sin(x / 26 + i * 0.39) +
+    0.85 * cos(x / 17 - 0.26 * i)
+  return { x, z }
+}
+
 const paths: Point[][] = []
 const plots: Plot[] = []
-
-// A garden at the bottom of the valley, three winding hillside drives and
-// two breaks for the roads up the hill. Do all surveying in world metres,
-// independent of the roster, its order, and the size of the viewport.
-function contour(t: number, band: number, offset: number): Point {
-  const r = 36 + band * 44 + offset + 4.4*sin(3*t+.27*band) + 2.2*cos(2*t+band)
-    + (1.1+band*1.2)*cos(5*t-.7*band) + 1.3*sin(t*7)
-  return { x:(r*1.16*cos(t) + 5*band)*1.17, z:(r*sin(t) - band*4)*1.17 }
-}
-function crossing(band: number, end: number) {
-  return end*PI - .28 + .22*sin(band*1.84+end)
-}
-export function distance(a: Point, b: Point) { return hypot(a.x-b.x,a.z-b.z) }
-export const groundHeight = (x:number,z:number) => Math.max(0,-z-19)*.088 + Math.max(0,Math.abs(x)-35)*.037
-
-for (let band=0; band<3; band++) {
-  paths.push(Array.from({length:321},(_,i)=>contour(i*PI/160,band,0)))
-  const counts = ([[8,14],[18,22],[27,31]] as const)[band]!
-  for (let end=0;end<2;end++) {
-    for (const side of [-1,1]) {
-      // Arc length spacing keeps bends planted and the ends clear of junctions.
-      const start=crossing(band,end)
-      const stop=end===0 ? crossing(band,1) : crossing(band,0)+2*PI
-      const samples=[start], lengths=[0]
-      const at=(t:number)=>contour(t,band,side*11)
-      for (let i=1;i<=256;i++) {
-        const t=start+(stop-start)*i/256
-        lengths.push(lengths[i-1]!+distance(at(t),at(samples[i-1]!)))
-        samples.push(t)
-      }
-      const count=counts[side===1?1:0]
-      const n=end===0?Math.floor(count/2):Math.ceil(count/2)
-      const length=lengths[256]!
-      const margin = band===0 && side===-1 ? 11 : 14
-      for (let j=0;j<n;j++) {
-        const s=margin+(length-2*margin)*(j+.5)/n
-        const k=lengths.findIndex(v=>v>=s)
-        const fraction=(s-lengths[k-1]!)/(lengths[k]!-lengths[k-1]!)
-        const t=samples[k-1]!+(samples[k]!-samples[k-1]!)*fraction
-        let {x,z}=contour(t,band,side*(11.45+.52*sin(37*t)))
-        const gate=contour(t,band,0)
-        const yaw=atan2(gate.x-x,gate.z-z)+.075*sin(12*t)
-        // Set the terrace back from a tight bend by its nearest front
-        // corner. Center clearance alone can leave a wall on the pavement.
-        for(const edge of [-6.05,6.05]) {
-          const corner={x:x+edge*cos(yaw)+5.95*sin(yaw),z:z-edge*sin(yaw)+5.95*cos(yaw)}
-          const clearance=Math.min(...paths[band]!.map(p=>distance(corner,p)))
-          if(clearance<4) {
-            x-=(4-clearance)*sin(yaw)
-            z-=(4-clearance)*cos(yaw)
-          }
-        }
-        plots.push({x,z,gate,lot:0,yaw,band})
-      }
+for (const [i, row] of streets.entries()) {
+  const [a, b] = row.ends
+  paths.push(Array.from({ length: (b - a) * 2 + 1 }, (_, j) => street(i, a + j / 2)))
+  for (const side of [-1, 1]) {
+    for (const x of side > 0 ? row.left : row.right) {
+      const gate = street(i, x)
+      const yaw =
+        atan2(street(i, x - 1).z - street(i, x + 1).z, 2) + (side > 0 ? PI : 0) + 0.031 * sin(0.42 * x + 0.27 * i)
+      const setBack = 11.387 + 0.241 * cos(x * 0.817 + side * 0.88)
+      const p = { x: x - setBack * sin(yaw), z: gate.z - setBack * cos(yaw) }
+      const u = p.x * cos(0.41) - p.z * sin(0.41),
+        v = p.x * sin(0.41) + p.z * cos(0.41)
+      const band = Math.abs(u) < 89 && Math.abs(v) < 92 ? 0 : Math.abs(u) < 121 && Math.abs(v) < 120 ? 1 : 2
+      plots.push({ ...p, gate, lot: 0, yaw, band })
     }
   }
 }
-for (const end of [0,1]) {
-  const points=[]
-  for (let i=0;i<=100;i++) {
-    const band=i/50
-    const t=crossing(band,end)
-    points.push(contour(t,band,0))
-  }
-  for(let i=1;i<=110;i++) points.push(contour(crossing(2,end)+.18*sin(i/35),2,2*i))
-  paths.push(points)
+export const avenueCount = streets.length
+// Short cross streets end at the far curb. Offset T junctions avoid long
+// uninterrupted sight lines and leave space for front gardens at corners.
+for (const [row, from, to, bend] of [
+  [0, -46, -53, -0.09],
+  [0, 76, 74, -1.92],
+  [1, -83, -72, -3.15],
+  [1, 74, 64, 0.67],
+  [1, 36, 35, -1.9],
+  [2, -72, -76, -1.44],
+  [2, -19, -21, 1.69],
+  [3, -99, -102, -1.35],
+  [3, -21, -29, 1.54],
+  [3, 79, 88, -0.66],
+] as const) {
+  const a = street(row, from),
+    b = street(row + 1, to)
+  paths.push(
+    Array.from({ length: 81 }, (_, i) => {
+      const t = i / 80
+      return { x: from + (to - from) * t + bend * sin(PI * t), z: a.z + (b.z - a.z) * t }
+    }),
+  )
 }
-// Fill the lakeside and both sides of the nearest street first. Even a
-// two-person organisation arrives looking at neighbours, not a vacant hill.
-const entrance={x:16,z:37}
-plots.sort((a,b)=>a.band-b.band||distance(a,entrance)-distance(b,entrance))
-plots.forEach((p,i)=>{p.lot=i+1})
-export const hillside={paths,plots}
-export function plotFor(lot: number) { return plots[(lot-1)%districtSize]! }
+
+export const firstCrossing = street(0, 26.57)
+export const workshopSite = { x: 13.52, z: street(0, 14).z + 10.64, yaw: -PI - 0.095 }
+plots.sort((a, b) => a.band - b.band || distance(a, firstCrossing) - distance(b, firstCrossing))
+plots.forEach((p, i) => {
+  p.lot = i + 1
+})
+export const hillside = { paths, plots }
+export function plotFor(lot: number) {
+  return plots[(lot - 1) % districtSize]!
+}

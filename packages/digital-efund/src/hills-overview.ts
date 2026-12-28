@@ -1,11 +1,11 @@
-import { groundHeight, hillside } from './hills-plan'
+import { groundHeight, firstCrossing, type Plot, workshopSite } from './hills-plan'
 import type { MapView } from './community'
 
 // The entrance promenade points back towards the south bridge of the plaza.
 // Use the very same axis for the live camera and the small-scale model.
 export const streetYaw = 0.41 - Math.PI,
   pitch = 0.762
-export const valley = { x: -24.45, y: 41.34, width: 52, height: 36, scale: 0.24 }
+export const valley = { x: -24.45, y: 41.34, width: 52, height: 36, scale: 0.23 }
 const { sin, cos } = Math
 type Point = { x: number; y: number; z: number }
 
@@ -45,24 +45,23 @@ export function valleyFlight(
   }
 }
 
-// Centre the paved walk in the open gap between lots 2 and 3, then thread
-// the pair of garden gates to meet the south fork of the town's footpath.
+// The footpath meets the bridge along the same north/south axis in both views.
 export const promenade = Array.from({ length: 89 }, (_, i) => {
-  const v = 30 + i * 0.625
-  const u = v < 62 ? 0.4 + 1.64 * sin((v - 30) * 0.163) : -1.32 + 0.065 * (v - 62)
+  const d = i * 1.19
+  const dx = 1.23 * sin(d / 13) + 0.58 * sin(d / 5)
   return {
-    x: -u * cos(streetYaw) - (v * sin(streetYaw)) / sin(pitch),
-    z: u * sin(streetYaw) - (v * cos(streetYaw)) / sin(pitch),
+    x: firstCrossing.x - sin(streetYaw) * d + dx * cos(streetYaw),
+    z: firstCrossing.z - cos(streetYaw) * d - dx * sin(streetYaw),
   }
 })
 
 // Preserve every occupied plot when an administrator moves a house onto
-// the outer drive. Follow the actual road outline instead of a rectangular
-// image edge, with a soft verge only beyond the gates.
+// a distant street. Feather the green verge around the occupied lots.
+// A few arrivals should not expose a hundred empty frontages.
 export function aerialScale(band: number) {
-  return band === 2 ? 0.112 : band === 1 ? 0.17 : valley.scale
+  return band === 2 ? 0.139 : band === 1 ? 0.173 : valley.scale
 }
-export function featherVerge(canvas: HTMLCanvasElement, band: number) {
+export function featherVerge(canvas: HTMLCanvasElement, band: number, lots: Plot[]) {
   const pixels = canvas.width / valley.width
   const scale = aerialScale(band)
   const mask = document.createElement('canvas')
@@ -76,17 +75,22 @@ export function featherVerge(canvas: HTMLCanvasElement, band: number) {
       brush.lineTo((pt.x - valley.x) * pixels + mask.width / 2, (pt.y - valley.y) * pixels + mask.height / 2)
     }
   }
-  trace(hillside.paths[band]!)
-  brush.closePath()
-  brush.fill()
-  brush.lineWidth = pixels * scale * 45
-  brush.lineJoin = brush.lineCap = 'round'
+  brush.lineCap = brush.lineJoin = 'round'
+  brush.lineWidth = pixels * scale * 43
+  trace([workshopSite, firstCrossing, entrance])
   brush.stroke()
-  if (band !== 2) {
-    trace(promenade.slice(0, band === 0 ? 54 : 89))
-    brush.lineWidth = pixels * 2.24
+  for (const p of lots) {
+    trace([p, p.gate])
     brush.stroke()
   }
+  // A connecting greenway down to the common garden. Soften the far end
+  // of the walk before it reaches the town map's existing bridge paving.
+  brush.lineWidth = pixels * scale * 49
+  trace([firstCrossing, { x: 10, z: 34 }, { x: 3, z: 1 }, { x: -4, z: 1 }])
+  brush.stroke()
+  brush.lineWidth = pixels * 2.45
+  trace(promenade.filter((p) => townPoint({ ...p, y: 0 }, scale).y > valley.y - valley.height / 2 + 2))
+  brush.stroke()
   const image = canvas.getContext('2d')!
   image.save()
   image.globalCompositeOperation = 'destination-in'

@@ -2,7 +2,8 @@ import React, {useLayoutEffect, useRef, useState} from 'react'
 import {api, useResource} from './api'
 import {Button, Feedback, Modal} from './components'
 import {address, addressRange, districtCount, districtOf, districtSize} from '../../../packages/digital-efund/tools/home-lots.mjs'
-import {hillside, workshopSite} from '../../../packages/digital-efund/src/hills-plan'
+import {avenueCount,hillside, workshopSite} from '../../../packages/digital-efund/src/hills-plan'
+import {entrance,promenade} from '../../../packages/digital-efund/src/hills-overview'
 import './homes.css'
 
 const roads = hillside.paths.map(path=>path.map(p=>p.x.toFixed(1)+','+p.z.toFixed(1)).join(' '))
@@ -66,16 +67,23 @@ export function TownHomes({organization,onClose,onToast}) {
       {data && <div className="homes-grid">
         <div className="homes-window">
           <div ref={plan} className="homes-plan" data-zoom={zoom}>
-            <svg viewBox="-220 -195 440 370" aria-hidden="true">
-              <ellipse cx="-1" cy="-2" rx="17" ry="13" fill="#78b9bc"/>
+            <svg viewBox="-146 -93 292 224" aria-hidden="true">
+              <g transform="rotate(180)">
+              <path d="M-17 0Q-16-11-3-11C7-11 19-6 17 3Q15 12 3 10Q-15 12-17 0Z" fill="#78b9bc"/>
+              <polyline points={promenade.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="var(--road)" strokeWidth="3.6"/>
+              <g transform={`translate(${entrance.x} ${entrance.z}) rotate(${-entrance.yaw*180/Math.PI})`}>
+                <title>社区大门 · 保安</title>
+                <path d="M-5.5 2V-2h4v4ZM-2-1h4v1h-4ZM1-2h2v4H1Z" fill="#368b96"/>
+              </g>
               <g transform={`translate(${workshopSite.x} ${workshopSite.z}) rotate(${-workshopSite.yaw*180/Math.PI})`}>
                 <title>建材市场</title>
                 <rect x="-5.5" y="-4.5" width="11" height="9" fill="#deb477" rx="1"/>
                 <path d="M-4 2v-5h8v5z" fill="#347a71"/>
                 <path d="M-1.5-3v5m3-5v5" stroke="#f3d8a5" strokeWidth=".66"/>
               </g>
-              {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="var(--road)" strokeWidth="6"/>)}
+              {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="var(--road)" strokeWidth={i<avenueCount?6.4:5.4}/>)}
               {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="#ffffff7a" strokeDasharray="3 3" strokeWidth=".7"/>)}
+              </g>
             </svg>
             {hillside.plots.map(plot=>{
               const lot=page*districtSize+plot.lot
@@ -84,7 +92,7 @@ export function TownHomes({organization,onClose,onToast}) {
               return <button type="button" key={lot} title={name} aria-label={name}
                 disabled={loading||(!current&&!home)}
                 data-state={target===lot?'target':current?.lot===lot?'selected':home?'occupied':'free'}
-                style={{left:(plot.x+220)/4.4+'%',top:(plot.z+195)/3.7+'%'}}
+                style={{left:(146-plot.x)/2.92+'%',top:(93-plot.z)/2.24+'%'}}
                 onClick={()=>{if(!current||current.lot===lot)focus(current?undefined:home);else aim(lot)}}>
                 {address(lot)}
               </button>

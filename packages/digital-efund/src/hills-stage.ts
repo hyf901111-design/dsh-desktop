@@ -5,7 +5,7 @@ import { district, districtLights, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
 import { streetYaw, pitch, valley, valleyFlight, aerialScale, featherVerge } from './hills-overview'
 import type { MapView } from './town-camera'
-import { groundHeight, workshopSite } from './hills-plan'
+import { firstCrossing, groundHeight, workshopSite } from './hills-plan'
 import { interior } from './hills-interior'
 import { shell } from './hills-villas'
 import { houseScale } from './home-design'
@@ -116,10 +116,11 @@ function mapShot(homes: Parcel[], ratio: number): Shot {
     for (const p of block) center.add(p.center)
     center.multiplyScalar(1 / block.length).lerp(first.center, 0.24)
   }
+  if (!first || first.home.lot <= 4) center.lerp(new T.Vector3(firstCrossing.x, 0, firstCrossing.z), first ? 0.53 : 1)
   center.y += 0.9
   return {
     center,
-    span: homes.length > 2 ? max(56, 65 / ratio) : max(40, 49 / ratio),
+    span: homes.length > 2 ? max(57, 67 / ratio) : max(51, 53 / ratio),
     yaw: streetYaw,
     pitch,
     indoors: 0,
@@ -366,7 +367,11 @@ export class HillsStage {
     this.renderer.setSize(this.w, this.h, false)
     this.draw()
     target.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0)
-    featherVerge(target, this.band)
+    featherVerge(
+      target,
+      this.band,
+      this.parcels.map((p) => p.plot),
+    )
     this.current = current
     if (restore) this.resize(w, h, true)
   }
@@ -388,11 +393,11 @@ export class HillsStage {
     if (this.house || this.asking) return
     this.flight = undefined
     const { center, span } = this.current
-    const size = clamp(span * factor, 18, max(28, min(298, (490 * this.h) / this.w)))
+    const size = clamp(span * factor, 18, max(28, min(258, (391 * this.h) / this.w)))
     const along = (cx * (span - size) - dx * span) / this.h
     const down = (cy * (span - size) - dy * span) / this.h / sin(pitch)
-    const x = clamp(center.x + cos(streetYaw) * along + sin(streetYaw) * down, -207, 223)
-    const z = clamp(center.z - sin(streetYaw) * along + cos(streetYaw) * down, -181, 172)
+    const x = clamp(center.x + cos(streetYaw) * along + sin(streetYaw) * down, -139, 146)
+    const z = clamp(center.z - sin(streetYaw) * along + cos(streetYaw) * down, -136, 106)
     this.current = this.street = { ...this.street, center: new T.Vector3(x, groundHeight(x, z) + 0.98, z), span: size }
     this.invalidate()
   }

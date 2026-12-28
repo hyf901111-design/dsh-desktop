@@ -6,10 +6,10 @@
 .homes-grid{display:grid;grid-template-columns:minmax(0,1fr) 212px;margin:14px 0;gap:16px;height:min(660px,60vh)}
 .homes-window{overflow:auto;background:#deebdc;border:1px solid var(--border);border-radius:12px;display:flex;--road:#fffdf3;--lot:#f7fbf2;--lot-ink:#477064}
 [data-theme=dark] .homes-window{background:#1e3230;--road:#49615a;--lot:#364a43;--lot-ink:#d2e6dd}
-.homes-plan{width:min(100%,71vh);min-width:600px;flex:none;position:relative;aspect-ratio:440/370;align-self:flex-start;margin:auto}
+.homes-plan{width:min(100%,77vh);min-width:600px;flex:none;position:relative;aspect-ratio:292/224;align-self:flex-start;margin:auto}
 .homes-plan[data-zoom=true]{min-width:1260px}
 .homes-plan svg{position:absolute;width:100%;height:100%;inset:0}
-.homes-plan button{position:absolute;transform:translate(-50%,-50%);width:2.99%;aspect-ratio:1.16;padding:0;background:var(--lot);color:var(--lot-ink);font:550 clamp(8px,1vh,10px) system-ui,sans-serif;border-radius:5px;border:1px solid #7fa9928c;font-variant-numeric:tabular-nums}
+.homes-plan button{position:absolute;transform:translate(-50%,-50%);width:4.35%;aspect-ratio:1.16;padding:0;background:var(--lot);color:var(--lot-ink);font:550 clamp(10px,1.16vh,12px) system-ui,sans-serif;border-radius:5px;border:1px solid #7fa9928c;font-variant-numeric:tabular-nums}
 .homes-plan[data-zoom=true] button{font-size:14px}
 .homes-plan [data-state=occupied]{background:#317461;color:#fff;border:none}
 .homes-plan [data-state=selected]{background:#1c66bd;color:#fff;outline:2px solid #fff}

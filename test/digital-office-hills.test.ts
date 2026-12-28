@@ -10,12 +10,27 @@ import {
 } from '../packages/digital-efund/src/hills-overview'
 import { blueprints, homeDesign, floorArea } from '../packages/digital-efund/src/home-design'
 import { expect, it } from 'vitest'
-import { distance, hillside, groundHeight, plotFor, workshopSite } from '../packages/digital-efund/src/hills-plan'
+import {
+  avenueCount,
+  distance,
+  hillside,
+  groundHeight,
+  plotFor,
+  workshopSite,
+} from '../packages/digital-efund/src/hills-plan'
 import { districtCount, districtSize } from '../packages/digital-efund/tools/home-lots.mjs'
 
-it('120 个独立地块避开所有道路和邻居，第二街区沿用相同门牌坐标', () => {
+it('120 个独立地块避开所有道路和邻居，后续门牌范围沿用相同坐标', () => {
   const { paths, plots } = hillside
   const points = paths.flat()
+  // A through street runs between two distinct ends. The shorter lanes
+  // must meet a real through street at both ends.
+  const avenues = paths.slice(0, avenueCount)
+  for (const path of avenues) expect(distance(path[0]!, path.at(-1)!)).toBeGreaterThan(150)
+  for (const lane of paths.slice(avenueCount))
+    for (const end of [lane[0]!, lane.at(-1)!]) {
+      expect(avenues.some((path) => path.some((p) => distance(p, end) < 0.01))).toBe(true)
+    }
   expect(plots).toHaveLength(districtSize)
   expect(districtSize).toBeGreaterThanOrEqual(100)
   for (const plot of plots) {
@@ -31,7 +46,21 @@ it('120 个独立地块避开所有道路和邻居，第二街区沿用相同门
         expect(Math.min(...points.map((p) => distance(corner, p)))).toBeGreaterThan(3.67)
       }
     const others = plots.filter((p) => p !== plot)
-    expect(Math.min(...others.map((p) => distance(p, plot)))).toBeGreaterThan(15.7)
+    // Keep the entire rotated 12.1 x 11.9 yard clear on at least one
+    // separating axis. A centre-distance heuristic misses turned corners.
+    for (const p of others) {
+      const separated = [plot.yaw, p.yaw].some((angle) => {
+        const a = Math.abs(Math.cos(plot.yaw - p.yaw)),
+          b = Math.abs(Math.sin(plot.yaw - p.yaw))
+        const x = p.x - plot.x,
+          z = p.z - plot.z
+        return (
+          Math.abs(x * Math.cos(angle) - z * Math.sin(angle)) > 6.05 * (1 + a) + 5.95 * b + 0.62 ||
+          Math.abs(z * Math.cos(angle) + x * Math.sin(angle)) > 5.95 * (1 + a) + 6.05 * b + 0.62
+        )
+      })
+      if (!separated) throw new Error(plot.lot + ' 与 ' + p.lot + ' 院落相交')
+    }
     expect(others.every((p) => Math.abs(p.x - plot.x) > 13.2 || Math.abs(p.z - plot.z) > 11.4)).toBe(true)
   }
   expect(districtCount([{ lot: 1 }, { lot: 121 }])).toBe(2)
@@ -126,7 +155,7 @@ it('三档房屋按同一蓝图扩建，书房始终可进入，升级不改变�
   expect([...layouts.values()].map((plans) => plans.size)).toEqual([4, 4, 8])
 })
 
-it('社区在南桥外，远景按住户地址取景，各圈最外侧的房屋和屋顶都在边界之内', () => {
+it('社区在南桥外，远景按住户地址取景，街道两端的房屋和屋顶都在边界之内', () => {
   expect(valley.y - valley.height / 2).toBeGreaterThan(22)
   expect(valley.width).toBeLessThan(55)
   expect(hillside.plots.map((p) => p.band)).toEqual(hillside.plots.map((p) => p.band).sort())
