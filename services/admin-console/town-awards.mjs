@@ -1,7 +1,8 @@
 import { AdminError } from './repository.mjs'
 import { readHonor } from '../../src/shared/town-floor.ts'
 
-const members = `SELECT m.membership_id AS key,u.username,coalesce(nullif(trim(u.display_name),''),u.username) AS owner
+const members = `SELECT m.membership_id AS key,u.username,coalesce(nullif(trim(u.display_name),''),u.username) AS owner,
+  EXISTS(SELECT 1 FROM digital_town_honor_walls w WHERE w.membership_id=m.membership_id) AS honorWall
   FROM yigoutong_org_assignments m JOIN users u ON u.id=m.user_id
   WHERE m.organization_id=?1 AND u.disabled=0`
 
@@ -14,7 +15,7 @@ export async function readAwards(repo, org) {
     WHERE m.organization_id=? ORDER BY period DESC, a.created_at DESC, a.id`,
     org,
   )
-  return { organizationId: org, people, awards }
+  return { organizationId: org, people: people.map((p) => ({ ...p, honorWall: p.honorWall === 1 })), awards }
 }
 
 export async function assignAward(repo, org, input) {
@@ -22,10 +23,33 @@ export async function assignAward(repo, org, input) {
     throw new AdminError('请核对组织和获奖人。', 400)
   const { key, action } = input
   const revoke = action === 'revoke'
-  if (!revoke && action !== 'grant') throw new AdminError('请选择颁发或撤回。', 400)
+  const wall = action === 'enable-wall' || action === 'disable-wall'
+  if (!wall && !revoke && action !== 'grant') throw new AdminError('请选择荣誉管理操作。', 400)
   const member = await repo.first(members + ' AND m.membership_id=?2', org, key)
   if (!member) throw new AdminError('成员信息已变化。', 409)
   const label = member.owner + ' (' + member.username + ')'
+  if (wall) {
+    const enabled = action === 'enable-wall'
+    const statement = repo.statement(
+      enabled
+        ? `INSERT INTO digital_town_honor_walls(membership_id)
+           SELECT ?2 WHERE EXISTS(${members} AND m.membership_id=?2)
+           ON CONFLICT(membership_id) DO NOTHING`
+        : `DELETE FROM digital_town_honor_walls
+           WHERE membership_id=?2 AND EXISTS(${members} AND m.membership_id=?2)`,
+      org,
+      key,
+    )
+    await repo.mutateOrganization(
+      input,
+      enabled ? 'enable-town-honor-wall' : 'disable-town-honor-wall',
+      org,
+      label + ' · 住宅荣誉墙',
+      statement,
+      '荣誉墙状态或组织成员已变化，请刷新后重试。',
+    )
+    return { honorWall: enabled }
+  }
   const id = revoke ? input.id : crypto.randomUUID()
   if (typeof id !== 'string') throw new AdminError('请选择荣誉。', 400)
   const honor = revoke

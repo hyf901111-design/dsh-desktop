@@ -138,7 +138,12 @@ export function exhibitHonor(pin: Exhibit, awards?: readonly Award[]) {
 }
 
 export const layouts = ['会客厅', '一室一厅', '开放办公', '清空布置'] as const
-export function starterFloor(index = 0): FloorPlan {
+// Membership permission is outside the resident's editable layout. Hiding
+// a wall never changes the placement of any other furniture.
+export function withoutHonorWall(plan: FloorPlan): FloorPlan {
+  return { pieces: plan.pieces.filter((p) => p.kind !== 'cabinet'), display: [] }
+}
+export function starterFloor(index = 0, honorWall = false): FloorPlan {
   const piece = (kind: Furnishing, x: number, y: number, turn = 0) => ({ kind, x, y, turn })
   const cabinet = piece('cabinet', 9, 0)
   const pieces =
@@ -186,5 +191,5 @@ export function starterFloor(index = 0): FloorPlan {
               piece('lamp', 13, 6),
             ]
           : []
-  return { pieces, display: [] }
+  return { pieces: honorWall ? pieces : pieces.filter((p) => p.kind !== 'cabinet'), display: [] }
 }

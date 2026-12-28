@@ -1144,7 +1144,11 @@ export function mountDigitalOffice(
       const allowed=data.authorized && scene.frame.clientWidth && scene.frame.clientHeight &&
         closet && own && own.lot===lot && closet.version===version &&
         (action==='decorate-home' ? item && itemPrice(item,closet)===price && (neighborhood?.wallet?.balance??0)>=price
-         : floor!==undefined && (!floor || (floor.pieces.every(piece=>{const kit=kitOf(piece.kind);return !kit||closet.owned.includes(kit)}) &&
+         : floor!==undefined && (!floor || (floor.pieces.every(piece=>{
+            if (piece.kind === 'cabinet') return own.honorWall === true
+            const kit = kitOf(piece.kind)
+            return !kit || closet.owned.includes(kit)
+          }) &&
             floor.display.every(e=>!e.grant||neighborhood?.awards?.some(a=>a.id===e.grant)))))
       const payload=action==='decorate-home'?{action,org,lot,sku,price,version}:{action,org,lot,version,floor}
       const result=available() && allowed?await request(payload).catch(()=>unavailable):closed

@@ -153,7 +153,7 @@ it('只缓存当前组织刚核验的住宅，访客只能收到陈列中的荣�
   const id='12345678-abcd-1234-1234-123456789012'
   const award={id,title:'年度协作奖',period:'2026',note:'',kind:'cup'}
   const floor={pieces:[{kind:'cabinet',x:9,y:0,turn:0}],display:[{slot:1,grant:id}]}
-  const row={...occupant,look:{style:'bauhaus',room:'oak'},awards:[award],floor}
+  const row={...occupant,honorWall:true,look:{style:'bauhaus',room:'oak'},awards:[award],floor}
   const stamp='"'+'c'.repeat(64)+'"'
   const get=(patch={})=>f.request({action:'homes',org:organization.id,...patch})
   let body:unknown={...plan,homes:[row]}
@@ -161,10 +161,17 @@ it('只缓存当前组织刚核验的住宅，访客只能收到陈列中的荣�
     new Response(null,{status:304,headers:{etag:stamp}}) : Response.json(body,{headers:{etag:stamp}})
   try{
     expect((await get()).body).toMatchObject({stamp,homes:[{look:row.look,awards:[award],interior:floor,mine:false}]})
+    for (const flag of [false, undefined]) {
+      body = { ...plan, homes: [{ ...row, honorWall: flag }] }
+      const guarded = (await get()).body
+      expect(guarded).toMatchObject({ homes: [{ interior: { pieces: [], display: [] } }] })
+      expect(JSON.stringify(guarded)).not.toContain(award.title)
+    }
+    body = { ...plan, homes: [row] }
     expect((await get({stamp})).status).toBe(304)
     expect((await get({stamp:'"invalid"'})).status).toBe(400)
     expect((await get({stamp:'"'+'f'.repeat(64)+'"'})).status).toBe(502)
-    for(const patch of [{awards:undefined},{floor:undefined},{look:{style:'cedar'}},{floor:{...floor,pieces:[]}}]){
+    for(const patch of [{honorWall:'yes'},{awards:undefined},{floor:undefined},{look:{style:'cedar'}},{floor:{...floor,pieces:[]}}]){
       body={...plan,homes:[{...row,...patch}]}
       expect((await get()).status).toBe(502)
     }

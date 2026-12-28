@@ -268,7 +268,7 @@ export function hillControls(
       leave.hidden = reading
       leave.querySelector('span')!.textContent = resident ? '返回数字社区' : '返回小镇'
       arrange.hidden = reading || !ready || !resident?.mine || !next?.closet
-      awards.hidden = reading || !ready || !resident?.interior?.pieces.some((p) => p.kind === 'cabinet')
+      awards.hidden = reading || !ready || !resident?.honorWall || !resident.interior?.pieces.some((p) => p.kind === 'cabinet')
       study.hidden = study.disabled = reading || !ready || !resident
       if (resident && next && districtOf(resident.lot) === index) {
         if (next.organization) study.dataset.org = next.organization.id

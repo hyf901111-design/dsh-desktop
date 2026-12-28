@@ -43,6 +43,7 @@ it('在市场试搭和购买，另一位住户在地图和房间中看到变更�
   let floor: FloorPlan = { pieces: [{ kind: 'cabinet', x: 9, y: 0, turn: 0 }], display: [] }
   const orders: string[] = []
   const errors: string[] = []
+  let honorWall = true
   let saves = 0,
     unchanged = 0
   for (const f of [owner, guest]) {
@@ -50,7 +51,7 @@ it('在市场试搭和购买，另一位住户在地图和房间中看到变更�
     const original = f.account.messagingRequest.bind(f.account)
     f.account.messagingRequest = async (path, init) => {
       if (path.startsWith('/digital-office/homes')) {
-        const etag = '"' + String(closet.version).padStart(64, '0') + '"'
+        const etag = '"' + String(closet.version * 2 + Number(honorWall)).padStart(64, '0') + '"'
         if (new Headers(init.headers).get('if-none-match') === etag) {
           if (!mine) unchanged++
           return new Response(null, { status: 304, headers: { etag } })
@@ -68,6 +69,7 @@ it('在市场试搭和购买，另一位住户在地图和房间中看到变更�
                 owner: '演练用户',
                 character: 'athena',
                 look,
+                honorWall,
                 floor,
                 awards: grants,
               },
@@ -188,6 +190,31 @@ it('在市场试搭和购买，另一位住户在地图和房间中看到变更�
     expect(await peer.edit.innerText()).not.toContain('尚未公开的个人荣誉')
     expect(await peer.edit.locator('#hills-save').isVisible()).toBe(false)
     expect(unchanged).toBeGreaterThan(0)
+    // Revoke while the visitor is looking at the actual case and the
+    // owner has unsaved work. A previous draft cannot restore the case.
+    await first.hills.locator('#hills-arrange').click()
+    await first.edit.locator('[data-kind=lamp]').click()
+    const cabinet = first.edit.locator('[data-kind=cabinet]')
+    await cabinet.waitFor()
+    const save = first.edit.locator('#hills-save')
+    const draft = async () => JSON.parse((await save.getAttribute('data-floor'))!)
+    const beforeChange = await draft()
+    expect(beforeChange.pieces.some((p: any) => p.kind === 'cabinet')).toBe(true)
+    honorWall = false
+    await peer.edit.waitFor({ state: 'hidden', timeout: 18000 })
+    await cabinet.waitFor({ state: 'detached', timeout: 18000 })
+    expect(await peer.hills.locator('#hills-awards').isVisible()).toBe(false)
+    expect(await first.edit.locator('nav button:visible').count()).toBe(3)
+    expect((await draft()).pieces).toEqual(beforeChange.pieces.filter((p: any) => p.kind !== 'cabinet'))
+    await first.edit.locator('.he-undo').click()
+    expect(JSON.stringify(await draft())).not.toContain('cabinet')
+    expect((await draft()).display).toEqual([])
+    await first.edit.locator('nav button').nth(2).click()
+    await first.edit.locator('.he-cards button').first().click()
+    expect(JSON.stringify(await draft())).not.toContain('cabinet')
+    honorWall = true
+    await cabinet.waitFor({ timeout: 18000 })
+    expect(await first.edit.locator('nav button:visible').count()).toBe(4)
     expect(errors).toEqual([])
   } finally {
     await browser.close()

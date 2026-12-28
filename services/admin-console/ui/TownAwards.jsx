@@ -26,7 +26,8 @@ export function TownAwards({ organization, onToast, writing, setWriting }) {
   }
   async function commit() {
     if (!person || !confirm || blocked || lock.current) return
-    const action = confirm.id ? 'revoke' : 'grant'
+    const wall = confirm.wall
+    const action = wall ? (wall === 'enable' ? 'enable-wall' : 'disable-wall') : confirm.id ? 'revoke' : 'grant'
     lock.current = true
     setWriting(true)
     report('')
@@ -36,11 +37,17 @@ export function TownAwards({ organization, onToast, writing, setWriting }) {
         action,
         organizationId: organization.id,
         operationId: crypto.randomUUID(),
-        ...(confirm.id ? { id: confirm.id } : { honor }),
-        reason: (confirm.id ? '撤回' : '颁发') + '员工荣誉 · ' + confirm.title.trim(),
+        ...(wall ? {} : confirm.id ? { id: confirm.id } : { honor }),
+        reason: wall
+          ? (wall === 'enable' ? '开通' : '关闭') + '住宅荣誉墙 · ' + person.username
+          : (confirm.id ? '撤回' : '颁发') + '员工荣誉 · ' + confirm.title.trim(),
       })
-      onToast(confirm.id ? '已撤回，住宅将同步移除这项荣誉' : '已颁发，获奖人可自行选择是否陈列')
-      if (!confirm.id) edit(empty())
+      if (wall) onToast(wall === 'enable' ? '已为该成员开通住宅荣誉墙' : '已关闭该成员的住宅荣誉墙')
+      else if (confirm.id) onToast('已撤回，住宅将同步移除这项荣誉')
+      else {
+        onToast(person.honorWall ? '已颁发，获奖人可自行选择是否陈列' : '已颁发，开通荣誉墙后获奖人可选择陈列')
+        edit(empty())
+      }
       reload((n) => n + 1)
     } catch (e) {
       report(e.message)
@@ -54,7 +61,7 @@ export function TownAwards({ organization, onToast, writing, setWriting }) {
   return (
     <>
       <div className="homes-tools">
-        <span>荣誉只发给本人。员工陈列后，同组织可见其住宅的同事才能看到。</span>
+        <span>住宅荣誉墙默认关闭。开通后，只有本组织内能访问该住宅的同事可查看住户选择陈列的荣誉。</span>
         <Button
           disabled={writing}
           onClick={() => {
@@ -90,7 +97,10 @@ export function TownAwards({ organization, onToast, writing, setWriting }) {
                 }}
               >
                 {p.owner}
-                <small>{p.username}</small>
+                <small>
+                  {p.username}
+                  {p.honorWall && <span className="honor-tag">已开通</span>}
+                </small>
               </button>
             ))}
             {!shown.length && <p>未找到成员</p>}
@@ -98,15 +108,50 @@ export function TownAwards({ organization, onToast, writing, setWriting }) {
         </aside>
         <section>
           {!person ? (
-            <div className="honor-empty">选择一位成员，查看或颁发荣誉</div>
+            <div className="honor-empty">选择一位成员，管理荣誉墙与奖项</div>
           ) : (
             <>
               <strong>
                 {person.owner} · {person.username}
               </strong>
+              <div className="honor-access">
+                <div>
+                  <strong>住宅荣誉墙 · {person.honorWall ? '已开通' : '未开通'}</strong>
+                  <small>
+                    {person.honorWall
+                      ? '住户可在「布置房间」中摆放荣誉柜，并选择要展示的奖项。'
+                      : '颁发奖项不会自动开通荣誉墙。'}
+                  </small>
+                </div>
+                <Button
+                  disabled={blocked || !!confirm}
+                  onClick={() => {
+                    report('')
+                    request({ wall: person.honorWall ? 'disable' : 'enable' })
+                  }}
+                >
+                  {person.honorWall ? '关闭荣誉墙' : '开通荣誉墙'}
+                </Button>
+              </div>
+              {confirm?.wall && (
+                <div className="honor-confirm" role="alert">
+                  <span>
+                    {confirm.wall === 'enable'
+                      ? '为' + person.owner + '开通本组织的住宅荣誉墙？如有原陈列，将恢复显示。'
+                      : '关闭' + person.owner + '的荣誉墙？房主和访客均无法查看陈列，已颁发的奖项会保留。'}
+                  </span>
+                  <Button disabled={writing} onClick={() => request(null)}>
+                    取消
+                  </Button>
+                  <Button disabled={blocked} className="primary" onClick={commit}>
+                    {confirm.wall === 'enable' ? '确认开通' : '确认关闭'}
+                  </Button>
+                </div>
+              )}
               <form
                 onSubmit={(e) => {
                   e.preventDefault()
+                  if (confirm || blocked) return
                   request(honor)
                   report('')
                 }}
@@ -159,7 +204,7 @@ export function TownAwards({ organization, onToast, writing, setWriting }) {
                 </Button>
               </form>
               {error && <p role="alert">{error}</p>}
-              {confirm && (
+              {confirm && !confirm.wall && (
                 <div className="honor-confirm" role="alert">
                   <span>
                     {confirm.id

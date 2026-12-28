@@ -97,6 +97,7 @@ try {
   await apply('0051_residential_areas.sql')
   await apply('0052_town_decor.sql')
   await apply('0053_town_interiors.sql')
+  await apply('0054_town_honor_walls.sql')
   assert.deepEqual(await db.prepare("SELECT lot,built_at FROM digital_town_private_homes WHERE owner_id='u0'").first(), {lot:1200012,built_at:1234})
   await run("DELETE FROM digital_town_private_homes WHERE owner_id='u0'")
   assert.deepEqual(await locations(),old)
