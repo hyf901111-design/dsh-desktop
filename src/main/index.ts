@@ -345,7 +345,7 @@ const researchVoiceController = new ResearchVoiceController({
   createCommandReader: process.platform === 'darwin'
     ? () => new SirenReader(join(__dirname, 'siren-reader-process.cjs'), bundledNodePath())
     : undefined,
-  openComposerCloud: (signal, receive) => accountService?.openComposerVoice(signal, receive) ?? Promise.resolve(undefined)
+  openComposerCloud: (signal, receive, retryOpening) => accountService?.openComposerVoice(signal, receive, retryOpening) ?? Promise.resolve(undefined)
 })
 const researchLinkFrameRegistry = new ResearchLinkFrameRegistry()
 
