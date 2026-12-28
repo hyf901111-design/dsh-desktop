@@ -11,678 +11,139 @@
         "schemaVersion": 1,
         "featureName": "小镇远近景遮挡、地块建房动画、住宅布置、荣誉与市场、同组织联机、共享书房和管理台",
         "branch": "codex/feat/town-organization-20261228",
-        "baseCommit": "02fa2dc26b7b55a11acc4fd8e75f25dbbea5b023",
-        "tipCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
+        "baseCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
+        "tipCommit": "e1bd13be851fe121df3b5b4688199951e433f6ae",
         "commits": [
           {
-            "commit": "d53b5d425cd4e1228c6f139ff890fefad8281121",
+            "commit": "dd6d576b797c5ff04312c8ee3bc42f70ad9a9650",
             "parents": [
-              "02fa2dc26b7b55a11acc4fd8e75f25dbbea5b023"
+              "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2"
             ],
-            "subject": "修复小镇地图和四场景的组织隔离，为炸鸡汉堡研究所独立开放数字富凯"
+            "subject": "统一住宅主支路铺装与夜景标线，衔接路口并更新返回数字社区按钮"
           },
           {
-            "commit": "5666928cbc422838ea52def6bd1898bb04a6d9bb",
+            "commit": "02662c1b7870a653477f20409045b326ec7f2f3e",
             "parents": [
-              "d53b5d425cd4e1228c6f139ff890fefad8281121"
+              "dd6d576b797c5ff04312c8ee3bc42f70ad9a9650"
             ],
-            "subject": "将返回小镇移入四个场景左上角，统一地图私聊和欢迎头像的成员范围"
+            "subject": "统一小镇返回键、工具栏和选中按钮的大圆角样式"
           },
           {
-            "commit": "bca2318785fc89b17453de4d57c9a502f9e9345c",
+            "commit": "bd4f3dd57af3bbe9b46b4b89dd6f651b133f0228",
             "parents": [
-              "5666928cbc422838ea52def6bd1898bb04a6d9bb"
+              "02662c1b7870a653477f20409045b326ec7f2f3e"
             ],
-            "subject": "按组织为启用分身分配稳定住宅，支持管理调位与按房主核验共享书目"
+            "subject": "市场入场沿建筑拉近并降低机位，保留昼夜街景与原路返回过渡"
           },
           {
-            "commit": "01d52d4f5bac3e9e34f3df01e1bf02e7164d8ff0",
+            "commit": "477f4c28bec8fd2c2957836b8a8070191cf922c4",
             "parents": [
-              "bca2318785fc89b17453de4d57c9a502f9e9345c"
+              "bd4f3dd57af3bbe9b46b4b89dd6f651b133f0228"
             ],
-            "subject": "规划山麓社区的环湖街道与一百二十处宅地，加入管理台选房和搬迁地图"
+            "subject": "隔离市场镜头曲线计算，让独立投影测试不依赖渲染器类型"
           },
           {
-            "commit": "454307e3b3e1f27d58ae62ce2028ba7523fb6657",
+            "commit": "e27bcc7a719e0c147f77256468bec7d76d97e5af",
             "parents": [
-              "01d52d4f5bac3e9e34f3df01e1bf02e7164d8ff0"
+              "477f4c28bec8fd2c2957836b8a8070191cf922c4"
             ],
-            "subject": "明确山麓道路弧长采样与宅地索引的类型边界"
+            "subject": "住宅街道接通邻近主路，路口铺设连续弧形路缘，尽端增设带灯绿岛回车区"
           },
           {
-            "commit": "7a05ea653db2a0b534abb1d13aa0bd58bbea9bc6",
+            "commit": "49124447e5ab93b622fc0d95115ad7f8b622ab89",
             "parents": [
-              "454307e3b3e1f27d58ae62ce2028ba7523fb6657"
+              "e27bcc7a719e0c147f77256468bec7d76d97e5af"
             ],
-            "subject": "让四场景排座只固定位置，按实际组织独立放映并支持多组织成员选择剧院"
+            "subject": "小镇顶栏常驻真实积分并直达市场，缩小智能体设置图标并保留场景和住宅位置"
           },
           {
-            "commit": "235a0746044b9f40d4246b438c61740e3233ffcd",
+            "commit": "e1bd13be851fe121df3b5b4688199951e433f6ae",
             "parents": [
-              "7a05ea653db2a0b534abb1d13aa0bd58bbea9bc6"
+              "49124447e5ab93b622fc0d95115ad7f8b622ab89"
             ],
-            "subject": "为社区书房校验房主与访问者组织关系并复用知识库共享目录和预览权限"
-          },
-          {
-            "commit": "2ad71c3cc3b9ee73481f98661fd90e83d643e6b5",
-            "parents": [
-              "235a0746044b9f40d4246b438c61740e3233ffcd"
-            ],
-            "subject": "在小镇接入可游览的山麓社区、个性住宅和按房主授权的沉浸式书房"
-          },
-          {
-            "commit": "c152e705efa19a3dad1b1b30db87a43fdd5b58f9",
-            "parents": [
-              "2ad71c3cc3b9ee73481f98661fd90e83d643e6b5"
-            ],
-            "subject": "验证主持人放映期间调整同组织座位不会中断观影或跨组织传输"
-          },
-          {
-            "commit": "20295a3f41eca579183f938af02eb2e16c19a36d",
-            "parents": [
-              "c152e705efa19a3dad1b1b30db87a43fdd5b58f9"
-            ],
-            "subject": "为住宅保留独立设计编号并隔离未加入组织和隐藏分身的私人书房"
-          },
-          {
-            "commit": "5e4fa3dd9c32087655892c6edea70492f54a7e40",
-            "parents": [
-              "20295a3f41eca579183f938af02eb2e16c19a36d"
-            ],
-            "subject": "为住宅设计十六种外观与八类户型，用透视镜头和立体书架陈列真实共享目录"
-          },
-          {
-            "commit": "0de03b555b288ba5edd2d47d48689131575915c5",
-            "parents": [
-              "5e4fa3dd9c32087655892c6edea70492f54a7e40"
-            ],
-            "subject": "在小镇北岸接入易方达数字社区，用同一片实景和镜头衔接远近视图"
-          },
-          {
-            "commit": "1c07adf71e0cd805a296503b4b9799959ac133c4",
-            "parents": [
-              "0de03b555b288ba5edd2d47d48689131575915c5"
-            ],
-            "subject": "按账号记录知识库上传积分，让住宅逐级扩建与扣分在一次写入中完成"
-          },
-          {
-            "commit": "857de73b23a7c96b081a85e70c85b6663f46120d",
-            "parents": [
-              "1c07adf71e0cd805a296503b4b9799959ac133c4"
-            ],
-            "subject": "分离住宅生成和镜头坐标的纯计算依赖，保持主进程类型检查独立于三维渲染器"
-          },
-          {
-            "commit": "cb8f2f407cc37d6daf504df75d8b080a76d619e8",
-            "parents": [
-              "857de73b23a7c96b081a85e70c85b6663f46120d"
-            ],
-            "subject": "在本机知识库成功导入后同步去重凭据，隔离账号并限制住宅升级入口"
-          },
-          {
-            "commit": "71b6efafc4afcde0ad3ab49279fa933533207e2c",
-            "parents": [
-              "cb8f2f407cc37d6daf504df75d8b080a76d619e8"
-            ],
-            "subject": "为易方达数字社区补齐林间小筑和庭院洋房两档住宅及专属户型"
-          },
-          {
-            "commit": "1b012a3c2735a0602d9db05866ac5308a94f635f",
-            "parents": [
-              "71b6efafc4afcde0ad3ab49279fa933533207e2c"
-            ],
-            "subject": "在湖边建材市场预览三档实景住宅并按服务回执升级和同步余额"
-          },
-          {
-            "commit": "9d9bf750ff74eac149a89e3180abab5318ef1ba9",
-            "parents": [
-              "1b012a3c2735a0602d9db05866ac5308a94f635f"
-            ],
-            "subject": "将社区缩至小镇南桥外，按真实入住门牌和住宅外观呈现远景"
-          },
-          {
-            "commit": "6981e002891cf1ece8a88aa6fccb31ea6d917ffa",
-            "parents": [
-              "9d9bf750ff74eac149a89e3180abab5318ef1ba9"
-            ],
-            "subject": "在社区入口设置可对话保安，按本组织姓名和门牌问路并带到屋前"
-          },
-          {
-            "commit": "007b3f0b3b72a5448bd71cd5f630437dcb06b206",
-            "parents": [
-              "6981e002891cf1ece8a88aa6fccb31ea6d917ffa"
-            ],
-            "subject": "将小镇导航、社区、建材市场和问路等控件统一为面形图标"
-          },
-          {
-            "commit": "13c4264ffc5a804088fd46e3fa9a8722340a06a6",
-            "parents": [
-              "007b3f0b3b72a5448bd71cd5f630437dcb06b206"
-            ],
-            "subject": "将环形社区改为错落的沿街住宅，用短支路、过街步道和树荫连接大门和街坊"
-          },
-          {
-            "commit": "cdc3bd34f20954edaebe25d40051fdc5d702d4c2",
-            "parents": [
-              "13c4264ffc5a804088fd46e3fa9a8722340a06a6"
-            ],
-            "subject": "沿南岸铺开完整社区街道，远近景及后台共用全部一百二十处地块"
-          },
-          {
-            "commit": "257e81a2bb4df9e2861be6457986bfdd7a4d1bf9",
-            "parents": [
-              "cdc3bd34f20954edaebe25d40051fdc5d702d4c2"
-            ],
-            "subject": "悬停社区住宅原地打开屋顶并按同一户型显示房主和室内近景"
-          },
-          {
-            "commit": "349eeda5320824b1339d7e2c1ab71c7ea9b877d4",
-            "parents": [
-              "257e81a2bb4df9e2861be6457986bfdd7a4d1bf9"
-            ],
-            "subject": "衔接南岸两侧公园步道与桥头，融合草地光影并保持树冠完整"
-          },
-          {
-            "commit": "5ed744ca7e1e8719613f52d3bcc8a010b874699f",
-            "parents": [
-              "349eeda5320824b1339d7e2c1ab71c7ea9b877d4"
-            ],
-            "subject": "在小镇远景淡去住宅道路，悬停原地剖开房屋并跟随点击的真实住址拉近"
-          },
-          {
-            "commit": "697148a7f25bff2ec4b70c0995ec0e539c9969bd",
-            "parents": [
-              "5ed744ca7e1e8719613f52d3bcc8a010b874699f"
-            ],
-            "subject": "协调南岸住宅与公园树冠的比例，接通桥头步道并保持拉近与窗口缩放时的构图"
-          },
-          {
-            "commit": "1fde0a4e4b1c207b828889e7add52cfb24748627",
-            "parents": [
-              "697148a7f25bff2ec4b70c0995ec0e539c9969bd"
-            ],
-            "subject": "按组织维护保安知识库并通过 DeepSeek Flash 问询，核验住户与变更权限"
-          },
-          {
-            "commit": "e58e2775393649811ee17bc7d6f7a72eb6524ddd",
-            "parents": [
-              "1fde0a4e4b1c207b828889e7add52cfb24748627"
-            ],
-            "subject": "在住房管理中增加社区知识库，支持按组织编辑、启停与发布保安问答资料"
-          },
-          {
-            "commit": "bf2c07a1729dd5d63dfb4e3e56573691c3b26438",
-            "parents": [
-              "e58e2775393649811ee17bc7d6f7a72eb6524ddd"
-            ],
-            "subject": "将保安问询移入右侧对话，核对带路地址并在切换、收起时清理访问信息"
-          },
-          {
-            "commit": "adba658a30d715029f1454810066c60b6e7e0832",
-            "parents": [
-              "bf2c07a1729dd5d63dfb4e3e56573691c3b26438"
-            ],
-            "subject": "简化数字社区远景庭院，协调房屋与树冠比例并沿南桥连续拉近"
-          },
-          {
-            "commit": "5c3816254552fab4c1a06f2014d6a6dbc750cd65",
-            "parents": [
-              "adba658a30d715029f1454810066c60b6e7e0832"
-            ],
-            "subject": "说明数字社区调房、保安知识维护、积分规则及本地联调方法"
-          },
-          {
-            "commit": "11319dd87d5e99d6fa134287a23a2edf52765d53",
-            "parents": [
-              "5c3816254552fab4c1a06f2014d6a6dbc750cd65"
-            ],
-            "subject": "补齐剧院和场景浏览器测试的保安样式加载及同组织住宅数据"
-          },
-          {
-            "commit": "61972d8f686825ea230bc56f3380371d7cb7c535",
-            "parents": [
-              "11319dd87d5e99d6fa134287a23a2edf52765d53"
-            ],
-            "subject": "取消自动分房，按组织确认用户选地建房并保留原排布和积分"
-          },
-          {
-            "commit": "6f0e5305cb886f0a6783376d2a094709f1ceceb4",
-            "parents": [
-              "61972d8f686825ea230bc56f3380371d7cb7c535"
-            ],
-            "subject": "社区以土黄色虚线标示净地，确认选址后建房并支持屋主在书房管理个人共享"
-          },
-          {
-            "commit": "f7fb401602b31ff830dc4eb2dba495da2f1db4ac",
-            "parents": [
-              "6f0e5305cb886f0a6783376d2a094709f1ceceb4"
-            ],
-            "subject": "缩小小镇四座建筑和餐厅占地，重接入口步道并为后续建筑保留三块草坪"
-          },
-          {
-            "commit": "96a35b77542fc558d0e97b17869cdfedfed41b32",
-            "parents": [
-              "f7fb401602b31ff830dc4eb2dba495da2f1db4ac"
-            ],
-            "subject": "将麦当劳移至社区南桥旁，中心预留地改为公园并移除社区水池"
-          },
-          {
-            "commit": "c4a533bbbc50075b44ad0489d0e5d222533e877d",
-            "parents": [
-              "96a35b77542fc558d0e97b17869cdfedfed41b32"
-            ],
-            "subject": "新增十二处小镇外圈住宅门牌，统一社区选址、组织隔离、门卫指路与后台调房"
-          },
-          {
-            "commit": "18acaa84a273ef44581410f35aec5d303d204fe7",
-            "parents": [
-              "c4a533bbbc50075b44ad0489d0e5d222533e877d"
-            ],
-            "subject": "支持在小镇地图选建十二处外圈住宅，连通门前步道、入户预览与共享书房"
-          },
-          {
-            "commit": "85cbc710c8010eb90c9edfe8207a149df3779f50",
-            "parents": [
-              "18acaa84a273ef44581410f35aec5d303d204fe7"
-            ],
-            "subject": "小镇住宅用地改为分区拉近选址，悬停显示建房边界并开放地图建材市场"
-          },
-          {
-            "commit": "29bc1a8f26b6f72a85bcc51e1140cb56ba316cb1",
-            "parents": [
-              "85cbc710c8010eb90c9edfe8207a149df3779f50"
-            ],
-            "subject": "补齐住宅选地浏览器测试中地块和边界的 SVG 类型标注"
-          },
-          {
-            "commit": "c0011459d874057fa32cb37edfdd389124354222",
-            "parents": [
-              "29bc1a8f26b6f72a85bcc51e1140cb56ba316cb1"
-            ],
-            "subject": "修正住宅区镜头先向外偏移的问题，拉近时提前淡出地图标记"
-          },
-          {
-            "commit": "7d967398d3f3a8d1863707f7ce142d1027073d2d",
-            "parents": [
-              "c0011459d874057fa32cb37edfdd389124354222"
-            ],
-            "subject": "按当前组织的建房资格显示住宅指针，入住后收起全图选地提示"
-          },
-          {
-            "commit": "2b8bc8dcb341ee905fc8dc990d943d6be2caa44e",
-            "parents": [
-              "7d967398d3f3a8d1863707f7ce142d1027073d2d"
-            ],
-            "subject": "沿小镇河岸与步道规划住宅地块，统一远近景房屋透视和管理台门牌"
-          },
-          {
-            "commit": "5621ba962f35da9349053f79c1b4a930259a0524",
-            "parents": [
-              "2b8bc8dcb341ee905fc8dc990d943d6be2caa44e"
-            ],
-            "subject": "共用地形测绘仅加载曲线数学模块，避免消息服务启动 WebGL 资源管理器"
-          },
-          {
-            "commit": "2a71abfa54854299dfea3c9b6efb6de9b91e6a0d",
-            "parents": [
-              "5621ba962f35da9349053f79c1b4a930259a0524"
-            ],
-            "subject": "为住宅增加首套房型、积分商品与按成员保存的搭配，仅同步可见住宅的当前外观"
-          },
-          {
-            "commit": "e4e99c25d4dce1f28b39881a4ebd3549ca90f3f7",
-            "parents": [
-              "2a71abfa54854299dfea3c9b6efb6de9b91e6a0d"
-            ],
-            "subject": "改用包豪斯、木质山居等六类真实住宅和自然材质，校验首套选择与跨账号换装"
-          },
-          {
-            "commit": "c5217412af48cb334732573456e11a06942e6706",
-            "parents": [
-              "e4e99c25d4dce1f28b39881a4ebd3549ca90f3f7"
-            ],
-            "subject": "按组织颁发与撤回员工荣誉，校验自选陈列、室内分区和家具摆放并向访客同步"
-          },
-          {
-            "commit": "644bdf215e0f1f758b446aa45e83a3a3048ba3bd",
-            "parents": [
-              "c5217412af48cb334732573456e11a06942e6706"
-            ],
-            "subject": "将购房、装修和荣誉陈列绑定实际点击及当前住宅，校验客户端同步版本和消费回执"
-          },
-          {
-            "commit": "1bc17b3b4fa856709e337b297407203866741e48",
-            "parents": [
-              "644bdf215e0f1f758b446aa45e83a3a3048ba3bd"
-            ],
-            "subject": "让六种住宅和庭院在街景、地图与选房模型中共用真实建筑形体和材质"
-          },
-          {
-            "commit": "763f0d932008bf3c5a1e2fffce7d3c9ecb9350d7",
-            "parents": [
-              "1bc17b3b4fa856709e337b297407203866741e48"
-            ],
-            "subject": "支持住宅室内分区、拖放布置与同组织的荣誉柜展示并按版本同步"
-          },
-          {
-            "commit": "ae4d8086c5e8baaf2b2fea24ab99055a874c4020",
-            "parents": [
-              "763f0d932008bf3c5a1e2fffce7d3c9ecb9350d7"
-            ],
-            "subject": "按四栋建筑真实深度重绘小镇前景，校准树灯步道和南岸住宅遮挡"
-          },
-          {
-            "commit": "6bf126c96e2c3f9170d33416a49b2d7cc9db02e9",
-            "parents": [
-              "ae4d8086c5e8baaf2b2fea24ab99055a874c4020"
-            ],
-            "subject": "在选定地块试摆六种住宅并让市场与住宅开盖时保留原有树影和街景"
-          },
-          {
-            "commit": "8ec4d2740ed5154f631dcb2e0341272411c26497",
-            "parents": [
-              "6bf126c96e2c3f9170d33416a49b2d7cc9db02e9"
-            ],
-            "subject": "把市场改成可逛的六柜台大厅，按户试搭并验证同组织住户同步"
-          },
-          {
-            "commit": "d8f4b846c46b0e26d65549e397c11b734e0afa44",
-            "parents": [
-              "8ec4d2740ed5154f631dcb2e0341272411c26497"
-            ],
-            "subject": "让住宅确认后按地块逐步铺地、立梁、封顶和点亮庭院，支持跳过施工"
-          },
-          {
-            "commit": "259c39f3ab838a0a2e5abee9b42312037cf9247f",
-            "parents": [
-              "d8f4b846c46b0e26d65549e397c11b734e0afa44"
-            ],
-            "subject": "为本地客户端验收服务补齐住宅到荣誉柜的七项迁移，保留旧存档和门牌"
-          },
-          {
-            "commit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
-            "parents": [
-              "259c39f3ab838a0a2e5abee9b42312037cf9247f"
-            ],
-            "subject": "共享文件去重回归使用同一份临时文件，避免虚拟文件的修改时间漂移"
+            "subject": "住宅荣誉墙由管理员逐人开通，撤权时隐藏陈列并保留家具草稿"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/digital-efund/assets/venues/community.json"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/outlook-dark.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/outlook-light.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-base-dark.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-base-light.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-heights.png"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-near-dark.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/assets/venues/park-near-light.webp"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/index.html"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/chat.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/community-walkers.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/community.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/compose.css"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/compose.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/figure.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-architecture.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-arrange.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-bookcase.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-collection.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-construction.ts"
-          },
-          {
-            "status": "A",
             "path": "packages/digital-efund/src/hills-controls.ts"
           },
           {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-cottages.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-diner.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-directions.ts"
-          },
-          {
-            "status": "A",
+            "status": "M",
             "path": "packages/digital-efund/src/hills-editor.css"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "packages/digital-efund/src/hills-editor.ts"
           },
           {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-entrance.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-furniture.ts"
-          },
-          {
-            "status": "A",
+            "status": "M",
             "path": "packages/digital-efund/src/hills-hall.ts"
           },
           {
             "status": "A",
-            "path": "packages/digital-efund/src/hills-honors.ts"
+            "path": "packages/digital-efund/src/hills-junctions.ts"
           },
           {
             "status": "A",
-            "path": "packages/digital-efund/src/hills-interior.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-kit.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-layouts.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-market.css"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-market.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-models.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-outer.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-overview.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-park.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-placement.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-plan.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-porch.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-preview.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-river.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-showroom.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-sites.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-stage.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-styles.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-survey.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-trails.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-villas.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills-workshop.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills.css"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/hills.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/home-design.ts"
+            "path": "packages/digital-efund/src/hills-market-garden.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/kit.ts"
+            "path": "packages/digital-efund/src/hills-market.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-market.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-park.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-preview.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-showroom.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills.ts"
           },
           {
             "status": "M",
             "path": "packages/digital-efund/src/live-theater.css"
           },
           {
-            "status": "M",
-            "path": "packages/digital-efund/src/live-theater.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/main.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/meeting-pane.ts"
+            "status": "A",
+            "path": "packages/digital-efund/src/market-flight.ts"
           },
           {
             "status": "M",
             "path": "packages/digital-efund/src/office.css"
           },
           {
-            "status": "A",
-            "path": "packages/digital-efund/src/random.ts"
+            "status": "M",
+            "path": "packages/digital-efund/src/presenter.css"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "packages/digital-efund/src/resident.ts"
           },
           {
-            "status": "A",
-            "path": "packages/digital-efund/src/theater-choice.ts"
+            "status": "M",
+            "path": "packages/digital-efund/src/talk-display.css"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/town-board.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/town-camera.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/town-glyphs.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/town-sites.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/town-stream.ts"
+            "path": "packages/digital-efund/src/town-board.css"
           },
           {
             "status": "M",
@@ -694,58 +155,6 @@
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/venue-switch.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/community-background.mjs"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/tools/community-gardens.mjs"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/tools/community-layers.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/community-scene.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/ework.mjs"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/tools/home-lots.d.mts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/tools/home-lots.mjs"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/tools/park-curve.d.mts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/tools/park-curve.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/render-community.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/seating.mjs"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/tools/tasks.d.mts"
-          },
-          {
-            "status": "M",
             "path": "scripts/start-native-acceptance-services.mjs"
           },
           {
@@ -754,67 +163,11 @@
           },
           {
             "status": "M",
-            "path": "scripts/test-digital-office-replies.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-group-knowledge-matrix.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-theater-live.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-theater-talks.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/test-town-decor.mjs"
-          },
-          {
-            "status": "A",
             "path": "scripts/test-town-floor.mjs"
           },
           {
             "status": "A",
-            "path": "scripts/test-town-guard.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/test-town-homes.mjs"
-          },
-          {
-            "status": "A",
-            "path": "scripts/test-town-points.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0047_town_homes.sql"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0048_town_points.sql"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0049_town_guide.sql"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0050_town_construction.sql"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0051_residential_areas.sql"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0052_town_decor.sql"
-          },
-          {
-            "status": "A",
-            "path": "services/accounts/migrations/0053_town_interiors.sql"
+            "path": "services/accounts/migrations/0054_town_honor_walls.sql"
           },
           {
             "status": "M",
@@ -822,55 +175,15 @@
           },
           {
             "status": "M",
-            "path": "services/admin-console/api.mjs"
-          },
-          {
-            "status": "M",
-            "path": "services/admin-console/digital-office.mjs"
-          },
-          {
-            "status": "A",
             "path": "services/admin-console/town-awards.mjs"
           },
           {
-            "status": "A",
-            "path": "services/admin-console/town-guide.mjs"
-          },
-          {
-            "status": "A",
-            "path": "services/admin-console/town-homes.mjs"
-          },
-          {
             "status": "M",
-            "path": "services/admin-console/ui/DigitalOffice.jsx"
-          },
-          {
-            "status": "A",
             "path": "services/admin-console/ui/TownAwards.jsx"
           },
           {
-            "status": "A",
-            "path": "services/admin-console/ui/TownGuide.jsx"
-          },
-          {
-            "status": "A",
-            "path": "services/admin-console/ui/TownHomes.jsx"
-          },
-          {
-            "status": "A",
-            "path": "services/admin-console/ui/awards.css"
-          },
-          {
-            "status": "A",
-            "path": "services/admin-console/ui/guide.css"
-          },
-          {
-            "status": "A",
-            "path": "services/admin-console/ui/homes.css"
-          },
-          {
             "status": "M",
-            "path": "services/admin-console/ui/office.css"
+            "path": "services/admin-console/ui/awards.css"
           },
           {
             "status": "M",
@@ -878,82 +191,14 @@
           },
           {
             "status": "M",
-            "path": "services/messaging/cloud-knowledge.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/digital-office.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/office-reply.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/theater-talks.js"
-          },
-          {
-            "status": "A",
             "path": "services/messaging/town-decor.js"
           },
           {
-            "status": "A",
-            "path": "services/messaging/town-guard.js"
-          },
-          {
-            "status": "A",
+            "status": "M",
             "path": "services/messaging/town-guide.js"
           },
           {
-            "status": "A",
-            "path": "services/messaging/town-homes.js"
-          },
-          {
-            "status": "A",
-            "path": "services/messaging/town-points.js"
-          },
-          {
             "status": "M",
-            "path": "services/messaging/worker.js"
-          },
-          {
-            "status": "M",
-            "path": "services/messaging/wrangler.jsonc"
-          },
-          {
-            "status": "M",
-            "path": "services/theater/admission.js"
-          },
-          {
-            "status": "M",
-            "path": "src/main/account-service.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/digital-office.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/index.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/knowledge/store.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/knowledge/town-uploads.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/cloud.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/state/research-owned-files.ts"
-          },
-          {
-            "status": "A",
             "path": "src/main/town-homes.ts"
           },
           {
@@ -961,132 +206,40 @@
             "path": "src/preload/app-factory/digital-office.ts"
           },
           {
-            "status": "M",
-            "path": "src/preload/app-factory/library-catalog.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/library-register.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/library-sharing.tsx"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/library-shelf.css"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/app-factory/library-shelf.tsx"
-          },
-          {
             "status": "A",
-            "path": "src/preload/app-factory/town-guard.css"
-          },
-          {
-            "status": "A",
-            "path": "src/preload/app-factory/town-guard.ts"
+            "path": "src/preload/app-factory/town-points.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/workspace.css"
+            "path": "src/preload/messaging/workspace.css"
           },
           {
-            "status": "A",
-            "path": "src/shared/town-decor.ts"
-          },
-          {
-            "status": "A",
+            "status": "M",
             "path": "src/shared/town-floor.ts"
           },
           {
-            "status": "A",
-            "path": "src/shared/town-points.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/shared/town-upload.ts"
-          },
-          {
             "status": "M",
-            "path": "test/digital-office-admin-scope.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/digital-office-assembly.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-camera.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-community-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-community.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/digital-office-construction-browser.test.ts"
-          },
-          {
-            "status": "A",
-            "path": "test/digital-office-credits.test.ts"
-          },
-          {
-            "status": "A",
             "path": "test/digital-office-decor-browser.test.ts"
           },
           {
             "status": "M",
-            "path": "test/digital-office-direct-browser.test.ts"
-          },
-          {
-            "status": "A",
             "path": "test/digital-office-hills-browser.test.ts"
           },
           {
-            "status": "A",
-            "path": "test/digital-office-hills.test.ts"
-          },
-          {
-            "status": "A",
+            "status": "M",
             "path": "test/digital-office-homes.test.ts"
           },
           {
-            "status": "M",
-            "path": "test/digital-office-library-browser.test.ts"
+            "status": "A",
+            "path": "test/digital-office-market.test.ts"
           },
           {
             "status": "A",
-            "path": "test/digital-office-library-fixture.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-live-theater-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-projection-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-theater-browser.test.ts"
+            "path": "test/digital-office-street-ends.test.js"
           },
           {
             "status": "M",
             "path": "test/digital-office-venue-browser.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/digital-office-venue-history.test.ts"
           }
         ],
         "checks": [
@@ -1098,31 +251,19 @@
               "--dir",
               "test",
               "--no-file-parallelism",
-              "test/digital-office-admin-scope.test.js",
-              "test/digital-office-presence.test.js",
-              "test/digital-office-library-ipc.test.js",
-              "test/digital-office-camera.test.js",
-              "test/digital-office-venue-history.test.ts",
-              "test/digital-office-theater-relay.test.ts",
-              "test/digital-office-talks.test.ts",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-venue-seating.test.ts",
-              "test/digital-office-seating.test.ts",
+              "test/digital-office-street-ends.test.js",
               "test/digital-office-hills.test.ts",
+              "test/digital-office-market.test.ts",
               "test/digital-office-homes.test.ts",
-              "test/digital-office-library.test.ts",
+              "test/digital-office-assembly.test.js",
               "test/digital-office-credits.test.ts",
-              "test/digital-office-admin-theater.test.ts",
-              "test/research-owned-files.test.ts",
-              "test/knowledge-library.test.ts",
-              "test/cloud-knowledge-ipc.test.ts",
-              "test/digital-office-assembly.test.js"
+              "test/digital-office-camera.test.js"
             ],
             "outcome": "passed",
-            "summary": "组织内可见范围、住宅用地和地块取景、拉近与返回轨迹、共享书房、积分和排座、六种住宅施工时的三维构件与竣工边界",
-            "verifiedCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
-            "completedAt": "2026-12-28T17:18:32.054Z",
-            "timeoutMs": 240000
+            "summary": "住宅用地的支路接入、回车区和地块净距，镜头拉近与返回，积分和荣誉权限",
+            "verifiedCommit": "e1bd13be851fe121df3b5b4688199951e433f6ae",
+            "completedAt": "2026-12-28T19:30:04.335Z",
+            "timeoutMs": 210000
           },
           {
             "argv": [
@@ -1130,43 +271,10 @@
               "scripts/test-digital-office-admin.mjs"
             ],
             "outcome": "passed",
-            "summary": "验证 0051～0053 迁移、建房竞争、组织调位、积分、房型、装饰、个人陈列及荣誉授权",
-            "verifiedCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
-            "completedAt": "2026-12-28T17:18:10.656Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-digital-office-replies.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "同场回应及跨组织、撤权拦截",
-            "verifiedCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
-            "completedAt": "2026-12-28T17:18:17.004Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-theater-live.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "剧院联机、主持、观众和组织隔离",
-            "verifiedCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
-            "completedAt": "2026-12-28T17:18:12.682Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-group-knowledge-matrix.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "文件共享、直接授权和撤回",
-            "verifiedCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
-            "completedAt": "2026-12-28T17:18:57.982Z",
-            "timeoutMs": 180000
+            "summary": "住宅荣誉墙默认关闭、管理员按成员开关、保留旧陈列、禁止未授权的写入和读取、组织与个人空间隔离",
+            "verifiedCommit": "e1bd13be851fe121df3b5b4688199951e433f6ae",
+            "completedAt": "2026-12-28T19:30:09.733Z",
+            "timeoutMs": 210000
           },
           {
             "argv": [
@@ -1175,10 +283,10 @@
               "admin:build"
             ],
             "outcome": "passed",
-            "summary": "管理台生产资源构建",
-            "verifiedCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
-            "completedAt": "2026-12-28T17:19:08.425Z",
-            "timeoutMs": 150000
+            "summary": "包含住宅荣誉墙设置的管理台构建",
+            "verifiedCommit": "e1bd13be851fe121df3b5b4688199951e433f6ae",
+            "completedAt": "2026-12-28T19:30:05.760Z",
+            "timeoutMs": 120000
           },
           {
             "argv": [
@@ -1188,61 +296,10 @@
             ],
             "outcome": "passed",
             "summary": "桌面端类型检查",
-            "verifiedCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
-            "completedAt": "2026-12-28T17:19:07.232Z",
-            "timeoutMs": 180000
+            "verifiedCommit": "e1bd13be851fe121df3b5b4688199951e433f6ae",
+            "completedAt": "2026-12-28T19:30:27.976Z",
+            "timeoutMs": 210000
           },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--maxWorkers=2",
-              "test/digital-office-hills-browser.test.ts",
-              "test/digital-office-community-browser.test.ts",
-              "test/digital-office-direct-browser.test.ts",
-              "test/digital-office-library-browser.test.ts",
-              "test/digital-office-live-theater-browser.test.ts",
-              "test/digital-office-venue-browser.test.ts",
-              "test/digital-office-theater-browser.test.ts",
-              "test/digital-office-projection-browser.test.ts",
-              "test/digital-office-construction-browser.test.ts",
-              "test/digital-office-decor-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "Chromium 实测图层和悬停、四场景、住宅用地选址和六种房型试摆、逐步施工与减少动态效果、市场分区试搭、两名住户外观和室内同步、荣誉可见范围、共享书房与同组织放映",
-            "verifiedCommit": "f7c49868e05d6c0ae8c54fa5d9f8a3af63443af2",
-            "completedAt": "2026-12-28T17:23:10.981Z",
-            "timeoutMs": 990000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "住宅图像和录像来自 d8f4b846c，后两次提交仅调整本地验收服务和测试。验收服务使用合成身份执行建房后重启，确认原门牌、同组织可见和跨组织隔离。使用 Chromium 和本地模拟数据检查了 12 片外围住宅用地的 288 块地，逐片验证拉近后能点击所有地块、鼠标经过才高亮和移开复原。验证街区从屏幕边缘向中心靠近，镜头返回后的地图标记坐标与起始点一致。南桥 120 块地与外围 288 块同时入住时检查了昼夜视图、屋顶点击范围、悬停去顶和入户。实测地图直达市场、确认和取消建房、抢占冲突、升级回家、窄屏选址及后台调位。实测逐步施工、提前跳过、施工中返回、减少动态效果，白天和夜间对照主楼、图书馆、剧院、喷泉和餐厅周围遮挡。另有 10 个浏览器套件的 11 项检查覆盖地图、四场景、建房和书房、组织切换、剧院双端联机及放映。"
-        },
-        "acceptanceCriteria": [
-          "按共同组织显示地图与场景分身，后台排座仅用于固定位置。未排座的登录成员可进剧院上台，同组织内同步演示。四个场景都从左上角返回小镇。",
-          "中心建筑缩小，预留四片公园，餐厅移至南桥旁，保留猿力浇灌并移除住宅区喷泉。住宅区远景隐藏街道和空地虚线。地图可直接进入市场，保安亭暂时移除，后台保留知识库。",
-          "住宅用地统一命名。拉近街区时先淡出标记，放大过程保持焦点向画面中心移动。南桥首期 120 块地，外围每个入口单独拉近到 24 块地，共 12 片。空地不自动分配，不种植树木，平时为草坪，悬停或选定时显示黄土与虚线，确认后才建房。每人每组织限一宅，管理员可跨片调位或换房。",
-          "五处地标前的树木、路灯、长椅和行人按真实遮挡深度显示。市场和主楼可以移开屋盖。已有住宅时所有地块标记收起。",
-          "选房试摆和地图使用相同模型，首次确认后可见地基、梁柱、墙窗、屋顶和庭院五步施工。允许跳过。减少动态效果、建房冲突、再次进屋均不播放。",
-          "首套住宅六种房型任选。六个市场柜台共用一个已购清单，屋主可摆放和编辑户型、家具。本人选择陈列的组织颁发荣誉及个人记录可见，其他荣誉与库存不向访客展示。组织管理员可授予和撤回。",
-          "住宅近景可悬停去顶查看户主和室内，已建住址保留，书房访客只读共享。屋主可上传、分类和撤回，发布前告知知识库共享的范围。有效文档不重复计分，两级升级分别扣除 30 和 70 积分。"
-        ],
-        "risks": [
-          "只在本地验证。部署时需顺序应用账户库 0047、0048、0049、0050、0051、0052、0053，同时更新消息服务、管理台和客户端。原自动分配数据保留但不作为已建住宅，不抹去已有积分和等级。0051 扩充门牌范围，0052 记录装修，0053 记录室内方案和荣誉。",
-          "住宅按组织可见，个人知识库共享保留面向所有登录用户及智能体的现有范围。用户选择分类并确认共享后才发布。",
-          "联机使用隔离双端及本地数据库，模型回复使用替身。未修改生产环境或外发通知。浏览器回归需要可用的 Playwright 模块和 Chromium。",
-          "功能工作树未替换共享客户端。需在获授权的集成工作树复核实际客户端。"
-        ],
-        "generatedAt": "2026-12-28T17:25:10.716Z"
-      },
-      "merged": {
-        "mergeCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
-        "verificationCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
-        "checks": [
           {
             "argv": [
               "npm",
@@ -1251,102 +308,32 @@
               "--dir",
               "test",
               "--no-file-parallelism",
-              "test/digital-office-admin-scope.test.js",
-              "test/digital-office-presence.test.js",
-              "test/digital-office-library-ipc.test.js",
-              "test/digital-office-camera.test.js",
-              "test/digital-office-venue-history.test.ts",
-              "test/digital-office-theater-relay.test.ts",
-              "test/digital-office-talks.test.ts",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-venue-seating.test.ts",
-              "test/digital-office-seating.test.ts",
-              "test/digital-office-hills.test.ts",
-              "test/digital-office-homes.test.ts",
-              "test/digital-office-library.test.ts",
-              "test/digital-office-credits.test.ts",
-              "test/digital-office-admin-theater.test.ts",
-              "test/research-owned-files.test.ts",
-              "test/knowledge-library.test.ts",
-              "test/cloud-knowledge-ipc.test.ts",
-              "test/digital-office-assembly.test.js"
+              "test/digital-office-decor-browser.test.ts",
+              "test/digital-office-hills-browser.test.ts",
+              "test/digital-office-venue-browser.test.ts",
+              "test/digital-office-theater-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-admin-scope.test.js test/digital-office-presence.test.js test/digital-office-library-ipc.test.js test/digital-office-camera.test.js test/digital-office-venue-history.test.ts test/digital-office-theater-relay.test.ts test/digital-office-talks.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-seating.test.ts test/digital-office-hills.test.ts test/digital-office-homes.test.ts test/digital-office-library.test.ts test/digital-office-credits.test.ts test/digital-office-admin-theater.test.ts test/research-owned-files.test.ts test/knowledge-library.test.ts test/cloud-knowledge-ipc.test.ts test/digital-office-assembly.test.js",
-            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
-            "completedAt": "2026-12-28T17:26:03.317Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-digital-office-admin.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
-            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
-            "completedAt": "2026-12-28T17:26:03.317Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-digital-office-replies.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-digital-office-replies.mjs",
-            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
-            "completedAt": "2026-12-28T17:26:03.317Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-theater-live.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-theater-live.mjs",
-            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
-            "completedAt": "2026-12-28T17:26:03.317Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "node",
-              "scripts/test-group-knowledge-matrix.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：node scripts/test-group-knowledge-matrix.mjs",
-            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
-            "completedAt": "2026-12-28T17:26:03.317Z",
-            "timeoutMs": 180000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "admin:build"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run admin:build",
-            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
-            "completedAt": "2026-12-28T17:26:03.317Z",
-            "timeoutMs": 150000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
-            "completedAt": "2026-12-28T17:26:03.317Z",
-            "timeoutMs": 180000
+            "summary": "浏览器实测积分入口与换装、市场返回、场景控件、访客陈列与编辑中撤权、保持家具草稿",
+            "verifiedCommit": "e1bd13be851fe121df3b5b4688199951e433f6ae",
+            "completedAt": "2026-12-28T19:34:48.715Z",
+            "timeoutMs": 720000
           }
         ],
-        "recordedAt": "2026-12-28T17:26:03.317Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "通过本地浏览器检查 13 片住宅用地白天和夜间的弯路、道路接头、回车区和地块净距。用合成账号检查市场进出与小镇、四场景返回、积分变化、荣誉墙开关和管理员关闭后的访客与房主草稿状态。"
+        },
+        "acceptanceCriteria": [
+          "主路与支路统一路面及标线，路缘连续，近主路的支路平滑接入，远端保留可回转的绿岛与路灯。保留 408 个地块。",
+          "从地图进入市场顺滑拉近并降低视角，背景保留昼夜街景。小镇顶部常驻积分并可进入市场，离开后恢复原场景。统一按钮大圆角与返回数字社区。",
+          "管理员可按组织和成员开通住宅荣誉墙，默认关闭。服务端过滤不可见的陈列并阻止未授权写入，撤权保留无关布置草稿。"
+        ],
+        "risks": [
+          "需先在已有 0053 的账户库单独应用 0054 后同步消息服务与管理台，再启动本地集成客户端。此批次不做客户端正式发布。",
+          "旧版客户端没有独立荣誉墙开关，线上以后端实时授权为准。本次测试不改动真实用户的住房或荣誉。"
+        ],
+        "generatedAt": "2026-12-28T19:35:03.826Z"
       }
     }
   ],
