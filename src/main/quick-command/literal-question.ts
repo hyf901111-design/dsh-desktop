@@ -5,15 +5,15 @@ import { sameLabel } from './interface-sounds'
 type Target = { field: 'canvas.title'; id: string; revision: string } | { field: 'library.query'; revision: string } | { field:'list.query'; revision:string; arrived?:true }
 const expired = '候选已失效，请重新指定对象和内容'
 
-// Both transcripts have already passed semantic validation. Only the
-// literal differs. Keep both short alternatives in this session, not in
+// A spoken command may have one transcript and one visible spelling,
+// or two corroborated readings. Keep both choices in this session, not in
 // a model prompt, a global navigation list, or persistent command history.
 export class LiteralQuestion extends Error {
   private readonly deadline = Date.now() + 25_000
   constructor(
     private readonly binding: WorkBinding,
     private readonly target: Target,
-    private readonly alternatives: readonly [string, string],
+    private readonly alternatives: readonly [string, string] | string,
     private readonly words: readonly [string, string],
   ) {
     super(
@@ -69,11 +69,13 @@ export class LiteralQuestion extends Error {
       // the speaker's original request, with the choice carried as data.
       return {
         ...request,
-        text: this.alternatives[0],
-        local: this.alternatives[1],
+        ...(typeof this.alternatives==='string'
+          ? {text:this.alternatives,local:undefined,voiceFinal:true as const}
+          : {text:this.alternatives[0],local:this.alternatives[1]}),
         confirmed: { ...this.target, term: this.words[index],...(this.target.field==='list.query' && index===1 && {heard:this.words[0]}) },
       }
     }
+    if (typeof this.alternatives==='string') throw Error(expired)
     const text = this.alternatives[index]
     return { ...request, text, local: request.local === undefined ? undefined : text, confirmed: this.target }
   }

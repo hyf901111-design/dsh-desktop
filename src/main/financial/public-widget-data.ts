@@ -203,7 +203,7 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     const priceChange=previous!==null&&previous>0?price-previous:null
     return {...s,...equityTurnover(s,fields?.[9]),price,priceChange,changePercent:priceChange!==null?priceChange/previous!*100:null,asOf,quotedAt,source:'新浪财经',quality:'公开报价 · 时效未确认'}
    }
-   const history=async(s:SymbolRef,period:string,adjustment:string)=>{
+   const tencentHistory=async(s:SymbolRef,period:string,adjustment:string)=>{
     let id=symbolId(s)
     if(s.market==='US'){
      const fields=(await rawQuotes([s])).get(id);parseQuote(s,fields)
@@ -231,6 +231,23 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     const bars=normalizeFinancialBars(rows.flatMap((row:unknown)=>Array.isArray(row)?[{date:row[0],open:row[1],close:row[2],high:row[3],low:row[4],volume:row[5]}]:[]))
     if(!bars.length)throw Error('此周期暂无有效K线')
     return {symbol:s,bars,source:'腾讯财经',basis:({none:'不复权',forward:'前复权',backward:'后复权'} as Row)[adjustment],volumeUnit:['HK','US'].includes(s.market)?'股':'手',nativePeriod:period!=='1y'}
+   }
+   // The default mainland feed can return valid live quotes and no
+   // history. Keep the entire daily series on one feed, including volume
+   // units and trading dates. Never substitute unadjusted bars for a split
+   // adjustment, or intraday and aggregated bars for each other.
+   const history=async(s:SymbolRef,period:string,adjustment:string):Promise<Row>=>{
+    try{return await tencentHistory(s,period,adjustment)}
+    catch(error){
+     check()
+     if(signal.aborted||(q.source&&q.source!=='default')||period!=='1d'||adjustment!=='none'||!['SH','SZ','BJ'].includes(s.market))throw error
+     const alternative=await queryBackupFinancialWidget(
+      {action:'history',symbols:[s],period,adjustment},
+      {text:get,json,check,sinaQuotes,parseSinaQuote})
+     check()
+     if(!alternative.bars?.length)throw error
+     return alternative
+    }
    }
    let result:Row
    const cryptoSearch=q.action==='search'&&q.includeCrypto?findFinancialCryptoSymbol(q.query):undefined

@@ -254,7 +254,9 @@ export function prepareRequest(sourceId, p = {}, at = Date.now()) {
     const year = new Date().getUTCFullYear(), start = integer(p, 'start', 1900, year, year - 6), end = integer(p, 'end', start, year, year);
     if (end - start > 30) fail('最多查询30年的指标');
     if (countries.length * (end - start + 1) > 100) fail('国家数与年度数的乘积不能超过100，请分批查询，避免遗漏下一页');
-    endpoint = url(`https://api.worldbank.org/v2/country/${country}/indicator/${indicator}`, { format: 'json', date: `${start}:${end}`, per_page: 100 });
+    // The known indicator units come from the World Development Indicators
+    // collection. Other World Bank databases are still available by ID.
+    endpoint = url(`https://api.worldbank.org/v2/country/${country}/indicator/${indicator}`, { format: 'json', date: `${start}:${end}`, per_page: 100, ...(Object.hasOwn(WB_UNITS, indicator) ? { source: 2 } : {}) });
     normalize = data => {
       if (!Array.isArray(data?.[1]) || Number(data[0]?.pages) > 1) throw Error('invalid indicators');
       const seen = new Set(), missing = new Set(), regions = {};
@@ -610,14 +612,18 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
     const signal = AbortSignal.any([options.signal, first.signal]);
     const timer = setTimeout(() => first.abort(), Math.min(6000, Math.floor(budget / 3)));
     try {
-      return await fetcher(endpoint, { ...options, signal });
+      return { endpoint, response: await fetcher(endpoint, { ...options, signal }) };
     } catch (error) {
       if (!first.signal.aborted || options.signal.aborted) throw error;
     } finally {
       clearTimeout(timer);
     }
     await pace(providerId, options.signal);
-    return fetcher(endpoint, options);
+    // Use the Bank's indicator route without the database selector on
+    // the second connection. Accept it only after checking sourceid below.
+    const alternate = new URL(endpoint);
+    alternate.searchParams.delete('source');
+    return { endpoint: alternate.href, response: await fetcher(alternate.href, options) };
   }
   function remainingRepositoryBudget(response, providerId) {
     if (response.headers.get('x-ratelimit-remaining') !== '0') return;
@@ -730,9 +736,10 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         const github = source.id === 'github-repo';
         const options = { method: 'GET', headers, redirect: github ? 'manual' : 'error', signal: controller.signal };
         if(forecast && hit?.lastModified)options.headers={...headers,'if-modified-since':hit.lastModified};
-        let response = source.id === 'world-bank' && budget >= 3500
-          ? await bankHeaders(endpoint, options, budget, providerId)
-          : await fetcher(endpoint, options);
+        let response;
+        if (source.id === 'world-bank' && budget >= 3500) {
+          ({ endpoint, response } = await bankHeaders(endpoint, options, budget, providerId));
+        } else response = await fetcher(endpoint, options);
         let moved;
         if(forecast && hit?.lastModified && response.status===304){
           hit.expiresAt=now()+ttlFor(response)*1000;
@@ -770,6 +777,8 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
           if (github && (!Number.isSafeInteger(data?.id) || data.id < 1 || data.private !== false ||
               !/^[\w.-]+\/[\w.-]+$/u.test(data.full_name) || data.html_url !== 'https://github.com/' + data.full_name ||
               (moved ? String(data.id) !== moved : data.full_name.toLowerCase() !== parameters.repo.toLowerCase()))) throw Error('repository identity');
+          if (source.id === 'world-bank' && Object.hasOwn(WB_UNITS, parameters.indicator) &&
+              String(data?.[0]?.sourceid) !== '2') throw Error('unexpected World Bank collection');
           if(forecast)forecastData=data;
           normalized = normalize(data, now());
           if (github) normalized.records[0].repositoryId = data.id;

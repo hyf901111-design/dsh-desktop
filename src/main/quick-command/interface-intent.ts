@@ -4,7 +4,7 @@ import {inventoryReading,verifyComparison,toolPredicate} from './interface-inven
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate, categoryKeyword, plainListTerm } from './interface-batch'
-import { mismatchedTaskReset, taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
+import { eraseCurrentInput, mismatchedTaskReset, spokenMenuEdits, taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
@@ -21,7 +21,7 @@ import { optionPhrase } from './interface-choice'
 import { nativeCandidate } from './interface-native'
 import { protectedInterfaceRead, qualifiedInterface, interfaceLabels, sameLabel, viewDirective } from './interface-speech'
 import { clientCommands, type ClientControl } from '../../shared/command-navigation'
-import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { visitForPurpose, withdrawnRequest } from '../../shared/spoken-navigation'
 import { rowSlice } from './interface-slice-language'
 import { type InterfaceChange, type InterfaceFact, type InterfaceSnapshot } from '../../shared/command-interface'
 
@@ -49,11 +49,13 @@ const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
 // A broad review gate for the authenticated speech stream. Neither a
 // substring match nor the model can grant write permission.
 export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
+  if(visitForPurpose(raw))return false
+  if(eraseCurrentInput(raw))return mode==='scheduled'||mode==='integrations'
   const correction=listCorrection(raw)
   if(correction)return correctionApplies(correction,mode)
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||(other.test(text)&&!listNoun(raw)))return false
-  if (mode==='scheduled'&&taggedTaskCandidate(raw)) return true
+  if (mode==='scheduled'&&(taggedTaskCandidate(raw)||spokenMenuEdits(raw))) return true
   if (visibleListSwitch(raw,mode)) return true
   if(sequenceCandidate(raw))return true
   if(mode==='scheduled'||mode==='integrations'){
@@ -148,7 +150,7 @@ export function interfaceVeto(raw:string){
   const box = text.includes('写入') && politeBoxReading(raw)
   const riskText = box && box.prefix.endsWith('写入') ? box.term : text
   return (
-    !text || text.length > 240 || (other.test(text) && !listNoun(raw)) || withdrawnRequest(text) || risky.test(riskText) || withheld.test(beforeReadback(text))
+    !text || text.length > 240 || (other.test(text) && !listNoun(raw)) || withdrawnRequest(text) || (risky.test(riskText)&&!eraseCurrentInput(raw)) || withheld.test(beforeReadback(text))
   )
 }
 
@@ -457,6 +459,7 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   }
   // A generic list envelope can hide the only field of a literal reset.
   const resetTarget = searchResetTarget(text)
+  if (eraseCurrentInput(text)&&view.surface!=='scheduled'&&view.surface!=='integrations')throw Error('当前不是可清空搜索框的列表')
   if (resetTarget && resetTarget !== 'current' && resetTarget !== view.surface) throw Error('指定的搜索框不在当前页面')
   if (resetTarget && (view.surface === 'scheduled' || view.surface === 'integrations')) {
     if (!view.fields.search) throw Error('当前列表没有可用的搜索框')

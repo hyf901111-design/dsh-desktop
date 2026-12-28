@@ -80,6 +80,8 @@ it('limits the World Bank request to unique three-letter codes on one complete p
   const url = new URL(bank().endpoint)
   expect(url.origin).toBe('https://api.worldbank.org')
   expect(url.pathname).toBe('/v2/country/CHN;USA;JPN/indicator/NY.GDP.MKTP.KD.ZG')
+  expect(url.searchParams.get('source')).toBe('2')
+  expect(new URL(bank({indicator:'SE.PRM.ENRR'}).endpoint).searchParams.has('source')).toBe(false)
   for (const country of ['USA;USA', 'USA;all', 'USA;ALL', 'USA/CHN', 'CHN;;JPN', 'USA;CHN?date=2000']) {
     expect(() => bank({ country })).toThrow()
   }
@@ -87,6 +89,28 @@ it('limits the World Bank request to unique three-letter codes on one complete p
 })
 
 // Live checks deliberately use only official responses, with no example rows.
+live('checks the World Bank collection for a published transport series and preserves the actual query URL',async()=>{
+  const requests=[]
+  const client=createQueryClient({fetcher:async(url,init)=>{
+    const response=await fetch(url,init)
+    requests.push({url,body:response.clone().json()})
+    return response
+  }})
+  const scope={country:'CHN;MYS;VNM',indicator:'IS.SHP.GOOD.TU',start:2014,end:2022}
+  const result=await client.query({source:'world-bank',parameters:scope})
+  const last=requests.at(-1)
+  const [metadata,rows]=await last.body
+  expect(String(metadata.sourceid)).toBe('2')
+  expect(result.sourceUrl).toBe(last.url)
+  expect(result.releasedAt).toBe(metadata.lastupdated)
+  expect(result.records).toHaveLength(27)
+  for(const r of result.records){
+    const published=rows.find(v=>v.countryiso3code===r.countryCode&&v.date===r.time)
+    expect(r.value).toBe(published.value)
+    expect(published.indicator.id).toBe(scope.indicator)
+  }
+},30000)
+
 live('matches every World Bank country-year and original value against separate downloads', async () => {
   const client = createQueryClient()
   const query = country => client.query({ source: 'world-bank', parameters: { ...parameters, country } })

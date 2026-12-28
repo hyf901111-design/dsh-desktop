@@ -9,7 +9,7 @@ import { splitConstraint,politeStart } from './scene-constraints'
 import { lookupObject, repeatedSearchObject, searchWordEnding, spokenSearchEnd } from './interface-clauses'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
-import { echoedTaskField, formFilter, urgentTaskChoice, literalFilter, literalListSwitch, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
+import { echoedTaskField, formFilter, urgentTaskChoice, literalFilter, literalListSwitch, literalTaskAssignments, spokenMenuEdits, relativeOrder, retainedOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 
 // One constraint per field. A requirement to keep a value is a precondition,
@@ -1374,6 +1374,14 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
     const role=clearing.keep
     const id=view.selected?.[role]
     if(!id||!view.fields[role]?.includes(id))throw Error(noScope)
+  }
+  if(view.surface==='scheduled'){
+    const edits=spokenMenuEdits(raw)
+    if(edits?.length){
+      const peer=local&&spokenMenuEdits(local)
+      if(!local||peer&&JSON.stringify(peer)===JSON.stringify(edits))return batchPlan(edits,view)
+      if(peer)throw Error(noScope)
+    }
   }
   const both=local&&pairedSelectorAndBox(raw,local,view.surface)
   if(both)return batchPlan(both,view)

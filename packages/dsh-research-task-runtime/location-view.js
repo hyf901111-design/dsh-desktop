@@ -89,24 +89,24 @@ export const locationStyle=`
 .earth-by-depth .earth-heading,.earth-by-depth .earth-limits{margin-inline:11px}
 .earth-by-depth .earth-time{margin-inline:11px}
 .earth-by-depth .earth-limits time{font-variant-numeric:tabular-nums}
-.earth-by-depth .facts{container:event-detail / inline-size}
-.earth-by-depth .measures .picked{order:0}
-.earth-by-depth .stepper{justify-content:center;border-block-end:1px solid var(--rule);padding-block-end:6px}
-.earth-by-depth .record-heading{gap:6px 12px}
-.earth-by-depth .facts.measures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
-.earth-by-depth .facts.measures>div{min-width:0;padding:2px 12px 2px 0}
-.earth-by-depth .facts.measures>div+div{border-inline-start:1px solid var(--rule);padding-inline:12px 0}
-.earth-by-depth .measures b{font-size:21px}
-.earth-by-depth dl.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;padding-top:9px;border-block-start:1px solid var(--rule)}
-.earth-by-depth dl.facts>div:first-child{grid-column:1/-1}
+.earth-linked .facts{container:event-detail / inline-size}
+.earth-linked .measures .picked{order:0}
+.earth-linked .stepper{justify-content:center;border-block-end:1px solid var(--rule);padding-block-end:6px}
+.earth-linked .record-heading{gap:6px 12px}
+.earth-linked .facts.measures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0}
+.earth-linked .facts.measures>div{min-width:0;padding:2px 12px 2px 0}
+.earth-linked .facts.measures>div+div{border-inline-start:1px solid var(--rule);padding-inline:12px 0}
+.earth-linked .measures b{font-size:21px}
+.earth-linked dl.facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;padding-top:9px;border-block-start:1px solid var(--rule)}
+.earth-linked dl.facts>div:first-child{grid-column:1/-1}
 @container (min-width:328px) and (max-width:598px){
- .earth-by-depth dl.facts{grid-template-columns:50% repeat(2,minmax(0,1fr));column-gap:13px}
- .earth-by-depth dl.facts>div:first-child{grid-column:auto}
+ .earth-linked dl.facts{grid-template-columns:50% repeat(2,minmax(0,1fr));column-gap:13px}
+ .earth-linked dl.facts>div:first-child{grid-column:auto}
 }
-.earth-by-depth .event-scale{margin:9px 4px 5px;height:2px;background:var(--rule);position:relative}
+.earth-linked .event-scale{margin:9px 4px 5px;height:2px;background:var(--rule);position:relative}
 .event-scale i{position:absolute;width:8px;height:8px;inset-block-start:-3px;transform:translateX(-50%);border-radius:50%;background:var(--marker,var(--action));box-shadow:0 0 0 2px var(--paper)}
-.earth-by-depth .event-limits{color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;font-size:11px;gap:2px 6px;font-variant-numeric:tabular-nums}
-.earth-by-depth .event-limits>span{white-space:nowrap}
+.earth-linked .event-limits{color:var(--muted);display:flex;justify-content:space-between;flex-wrap:wrap;font-size:11px;gap:2px 6px;font-variant-numeric:tabular-nums}
+.earth-linked .event-limits>span{white-space:nowrap}
 .earth-pick{position:relative;display:flex;align-items:center;justify-content:center;margin-inline:auto;min-width:0;padding:3px 8px;min-height:28px;border-radius:3px;font-size:12px;font-weight:500}
 .earth-by-depth .earth-pick{margin-inline:clamp(0px,2cqi,12px)}
 .earth-pick span{display:flex;gap:8px;align-items:baseline}
@@ -114,11 +114,11 @@ export const locationStyle=`
 .earth-pick:hover{background:var(--wash)}
 .earth-pick:focus-within{outline:2px solid var(--primary);outline-offset:-2px}
 @container (min-width:599px){
- .earth-by-depth .earth-detail{align-self:stretch;padding-inline-start:16px;border-inline-start:1px solid var(--rule)}
- .earth-by-depth .observations.inspect{gap:12px}
+ .earth-linked .earth-detail{align-self:stretch;padding-inline-start:16px;border-inline-start:1px solid var(--rule)}
+ .earth-linked .observations.inspect{gap:12px}
 }
 @container (min-width:810px){
- .earth-by-depth .observations.inspect{gap:15px}
+ .earth-linked .observations.inspect{gap:15px}
  .earth-by-depth .earth-guide{margin-top:14px}
 }
 @container (max-width:306px){
@@ -131,20 +131,20 @@ export const locationStyle=`
  .earth-by-depth .earth-legend{margin-inline:0}
 }
 @container event-detail (max-width:264px){
- .earth-by-depth .measures b{font-size:18px}
+ .earth-linked .measures b{font-size:18px}
 }
 @container event-detail (max-width:228px){
- .earth-by-depth dl.facts{column-gap:12px}
- .earth-by-depth .facts.measures>div{padding-inline-end:6px}
- .earth-by-depth .facts.measures>div+div{padding-inline:6px 0}
+ .earth-linked dl.facts{column-gap:12px}
+ .earth-linked .facts.measures>div{padding-inline-end:6px}
+ .earth-linked .facts.measures>div+div{padding-inline:6px 0}
 }
 @container (max-width:598px){
- .earth-by-depth .earth-detail .record-heading{display:none}
- .earth-by-depth .earth-detail{flex-basis:100%;border-block-start:1px solid var(--rule);padding-block-start:4px}
- .earth-by-depth:has(.earth-detail) .earth-selected .hint{display:none}
- .earth-by-depth .earth-heading{margin-inline:0}
- .earth-by-depth .earth-selected{gap:3px;padding:3px 0 9px}
- .earth-by-depth .earth-heading button{min-height:24px}
+ .earth-linked .earth-detail .record-heading{display:none}
+ .earth-linked .earth-detail{flex-basis:100%;border-block-start:1px solid var(--rule);padding-block-start:4px}
+ .earth-linked:has(.earth-detail) .earth-selected .hint{display:none}
+ .earth-linked .earth-heading{margin-inline:0}
+ .earth-linked .earth-selected{gap:3px;padding:3px 0 9px}
+ .earth-linked .earth-heading button{min-height:24px}
 }
 @container (max-width:310px){
  .earth-filters button{padding-inline:4px;gap:3px;font-size:11px}
@@ -209,9 +209,10 @@ export const locationStyle=`
 // the map seam changes only the projection, never the returned records.
 export function drawLocations(slot,ctx,land,options) {
  const {el,btn,vec,choose,d,person,data,named,measures,withUnit}=ctx
- const {pacific,toggle,detail,result,band,groupAt,catalogue}=options
+ const {pacific,toggle,detail,result,band,groupAt,catalogue,hours}=options
+ if(hours)hours.draw(slot,ctx,options.selectHours)
  const entries=d.record.locations
- const indices=band?.indices??entries.map((_,i)=>i)
+ const indices=hours?.indices??band?.indices??entries.map((_,i)=>i)
  const labels=entries.map((_,i)=>d.series[i].name+' · '+data.rows[i][d.record.eventTime])
  const stamp=i=>labels[i]+'\n'+measures.map(m=>m.name+' '+withUnit(m.series[i].values[0],m.unit)).join('　')
  const levels=d.series.map(s=>s.values[0])
@@ -226,6 +227,8 @@ export function drawLocations(slot,ctx,land,options) {
  const outcome=i=>!result?'':status(i)==='unknown'?'缺测':result.status[i]?'符合':'未满足'
  const root=el(slot,'div',band?'places-layout earth-by-depth':'places-layout')
  if(catalogue)root.classList.add('earth-catalogue')
+ if(hours)root.classList.add('earth-by-hour')
+ if(hours||band)root.classList.add('earth-linked')
  const body=el(root,'div','earth-view')
  const head=el(body,'div','earth-heading')
  const heading=el(head,'strong','',result?'符合条件的震中':options.colors&&variable?'震中 · 点越大震级越高':'震中位置')
@@ -250,9 +253,10 @@ export function drawLocations(slot,ctx,land,options) {
  const center=btn(head,'link',pacific?'切换至大西洋':'切换至太平洋',toggle,'earth-center')
  named(center,'切换经度中线，'+center.textContent)
  const current=el(body,'div','earth-selected')
- const caption=band?el(current,'div','earth-caption'):current
+ if(!indices.length)current.hidden=true
+ const caption=band||hours?el(current,'div','earth-caption'):current
  el(caption,'b','',d.series[person].name)
- if(band)ctx.sourceLink(caption,person,'mobile-event','USGS 详情')
+ if(band||hours&&indices.length)ctx.sourceLink(caption,person,'mobile-event','USGS 详情')
  const summary=el(current,'span','hint')
  const figures=measures.map(m=>m.name+' '+withUnit(m.series[person].values[0],m.unit))
  if(band){
@@ -292,10 +296,10 @@ export function drawLocations(slot,ctx,land,options) {
   const i=target[e.key]
   if(entries[i])choose(i)
  }
- map.tabIndex=0
+ map.tabIndex=indices.length?0:-1
  map.dataset.key='earth-map'
  map.setAttribute('role','group')
- map.setAttribute('aria-label','震中位置，左右键按时间切换事件。'+stamp(person))
+ map.setAttribute('aria-label',indices.length?'震中位置，左右键按时间切换事件。'+stamp(person):'所选时段内无记录')
  map.addEventListener('keydown',keys)
  for(const i of indices){
   const {x,y}=points[i]
@@ -336,16 +340,26 @@ export function drawLocations(slot,ctx,land,options) {
  }else if(band){
   if(band.id==='all')el(key,'span','',options.ceiling?'震源深度 · 以 '+options.ceiling+' km 分组':'浅源 <70 · 中源 70–<300 · 深源 ≥300 km')
   else el(key,'span','',indices.length+' 起事件')
- }else if(!options.colors)legend(entries.length+' 起事件')
- if(variable&&!options.colors){
+ }else if(!options.colors)legend(indices.length+' 起事件')
+ if(indices.length&&variable&&!options.colors){
   const size=el(key,'span','earth-scale')
   el(size,'i','earth-key')
-  el(size,'span','',(band&&band.id!=='all'?'全部':'')+d.name+' '+withUnit(low,d.unit)+' – '+withUnit(high,d.unit))
+  el(size,'span','',(band&&band.id!=='all'||hours?.range?'全部':'')+d.name+' '+withUnit(low,d.unit)+' – '+withUnit(high,d.unit))
   el(size,'i','earth-key')
  }
- if(numeric.length<entries.length)el(key,'span','','空心为缺测')
+ if(indices.length&&numeric.length<entries.length)el(key,'span','','空心为缺测')
  el(key,'small','','陆地轮廓 Natural Earth')
  if(options.colors)return
+ if(hours){
+  const aside=el(root,'div','earth-detail')
+  if(indices.length)detail?.(aside)
+  else{
+   const empty=el(aside,'div','earth-vacant')
+   el(empty,'strong','','所选时段内无记录')
+   el(empty,'span','','请切换时段，或点“全部”恢复本次返回的事件。')
+  }
+  return
+ }
  const time=el(body,'div','earth-time')
  const stamps=entries.map(loc=>loc.ratio)
  for(const i of indices){

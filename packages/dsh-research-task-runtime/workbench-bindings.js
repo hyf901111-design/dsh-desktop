@@ -3,7 +3,7 @@ import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualBasis, annualBasisYear, annualEndpoints, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {repositoryWords} from './workbench-repository-metrics.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { indexCalendar, indexStudy } from './workbench-index-history.js'
@@ -85,10 +85,11 @@ function annualViews(text){
  if(!countries.length || concepts.length!==1 ||
     concepts[0][0]==='NY.GDP.MKTP.KD.ZG' && /名义|人均|nominal|per capita/iu.test(text))return []
  const [[indicator,measure]]=concepts
+ const absolute=annualBasis(text,{indicator,start,end})?.rest
  // An age band, fraction or subgroup without a known WDI series must
  // not turn into a successful-looking chart of the full population.
  if((indicator.startsWith('SP.POP.')||indicator==='SP.URB.TOTL.IN.ZS')&&
-    /岁|老龄化|老年|儿童|未成年|青少年|抚养|性别|男[性女]|女性|城[市镇]人口|农村人口|乡村人口|劳动力|人口密度|户籍|常住人口|人口增速|生育率|出生率|死亡率|占总人口|总人口中|人口占|占人口|人口总[数量]中|占比|比重|比例|of total population|population (?:growth|under|over|aged?)|aged? \d|by sex/iu.test(remainder))return []
+    /岁|老龄化|老年|儿童|未成年|青少年|抚养|性别|男[性女]|女性|城[市镇]人口|农村人口|乡村人口|劳动力|人口密度|户籍|常住人口|人口增速|生育率|出生率|死亡率|占总人口|总人口中|人口占|占人口|人口总[数量]中|占比|比重|比例|of total population|population (?:growth|under|over|aged?)|aged? \d|by sex/iu.test(absolute??remainder))return []
  // Never silently replace an explicitly different WDI series, a
  // national subcategory, a flow on a route, or a derived quantity.
  if([...text.matchAll(/\b[A-Z]{2}(?:\.[A-Z0-9]{1,8}){2,7}\b/giu)].some(m=>m[0].toUpperCase()!==indicator))return []
@@ -97,7 +98,7 @@ function annualViews(text){
  if(indicator==='IS.AIR.GOOD.MT.K1'&&
     /吨|按重量|货物运输量|换算/u.test(text.replace(/(?<![十百千万亿\d])百万吨[·⋅・]?\s*公里(?!\s*[每/])/gu,'')))return []
  if(indicator.startsWith('IS.')&&
-    /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(text))return []
+    /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(absolute??text))return []
  // Electricity generation and final energy consumption have different denominators.
  if(indicator==='EG.ELC.RNEW.ZS'&&
     /装机|能耗|消费|用电量|一次能源|终端能源|总能源|非水|不含水|剔除水|风电|光伏|核电|千瓦时|度电|亿度|人均发电|(?:G|M|T)Wh|consumption|capacity|excluding hydro/iu.test(text))return []
@@ -1018,6 +1019,12 @@ function hourlyAdvice(raw,view,rules){
  if(rules.weatherPair&&!separateReadings(raw)){
   const {other,weekendsOnly}=rules.weatherPair
   const names=rules.rows[0].a[2]+'和'+other
+  if(rules.weatherPair.basis){
+   const [low,high]=rules.rows,which=rules.weatherPair.basis==='max'?'较高':'较低'
+   return '直接提交一个 met-hourly 面板，type="market"，layout="wide"，省略 compose。按北京时间对齐 MET Norway 对'+names+
+    '两个市区代表点的逐时气温。以两地同一时刻'+which+'的气温判断是否符合：'+low.b+(low.op==='gt'?' < ':' ≤ ')+'气温'+
+    (high.op==='lt'?' < ':' ≤ ')+high.b+' °C。卡内提供双城走势、起止条件、符合时点和原始记录，无需另做网页。'
+  }
   return '直接提交一个 met-hourly 面板，type="market"，layout="wide"，省略 compose。宿主从 MET Norway 取数，按北京时间逐项核对'+names+
    '两个市区代表点同一整点的气温和随后一小时的降水。卡片包含可共同调节的温度范围、'+(weekendsOnly?'默认只看周末、':'可选周末、')+
    '连续符合的整点、双城走势与原表。不是连续适宜时长。无需查询目录、写脚本、生成独立网页或重抄数据。'
@@ -1173,6 +1180,8 @@ function planningOptions(raw,observed){
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
 
+ const basis=trend&&fixedAnnualBasis(raw,views)
+ if(basis)return {views:[trend],note:'只需一个 world-bank-trend，type="chart"，layout="wide"，省略 compose。逐年原数和各自以 '+basis+' 年为 100% 的比例在同一个组件，支持点年份看数和从基年后低点的恢复情况。'}
  if(trend&&annualRangeRanking(trend,raw)&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
     !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张|原始表格/u.test(text)){
   return {views:[trend],note:'一个 world-bank-trend，type="chart"，layout="wide"，省略 compose。可选年份，同屏核对当年最高、最低、两者之差和每个经济体的走势与排名，内含逐年原数。无需额外读取或分成三个面板。'}
@@ -1976,9 +1985,20 @@ function knownAnnualScope(raw,views){
  return {country,indicator,start,end,metric,ids}
 }
 
+function fixedAnnualBasis(raw,views){
+ const year=annualBasisYear(views[0],raw)
+ if(!year||!views.every(v=>v.id.startsWith('world-bank-'))||pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ const scope=raw.replace(/(?:不用|不需要|无需|不)(?:定时|自动)?(?:更新|刷新)/gu,'')
+ if(extraDelivery.test(scope)||/最新|近期|滚动|跟踪|追踪|实时|刷新|更新|图例|地图|附[表图]|分[组类屏栏]|分开|报告|小结|摘要|归因|趋势预测|并排|另列|独立|换算|拟合|回归|其他来源|地区总计|行业|性别|来源不限|区域内|按月|按季|按周|另[做放加]|各一|[两二三四2-4]张/u.test(scope)||
+    !knownAnnualScope(raw,views))return
+ return year
+}
+
 // Two observations per series over one fixed interval. Preserve a
 // repeated reference to the starting year when ranking the final count.
 function initialAnnualComparison(request,tools,raw,views){
+ const year=fixedAnnualBasis(raw,views)
+ if(year)return fixedAnnualPlan(request,tools,raw,views,'每个经济体以各自 '+year+' 年的观测值为 100%，点年份对照原数和比例，可核对基年后低点及回升量。缺测或分母为零不会推算。')
  const order=annualEndpoints(views[0],raw)
  const finalCount=order==='endpoints: last'
  const years=raw.match(/(?:19|20)\d{2}/gu)??[]
@@ -1995,6 +2015,10 @@ function initialAnnualComparison(request,tools,raw,views){
     /图例|地图|附[表图]|页签|标签页|分页|并排|分[组类屏栏]|分开|报告|结论|分析|列表|另列|专题|摘要/u.test(scope)||
     /按年(?:度)?对比|绝对|基准|参考国|参照|两两|加权|平均|中位|环比|同比|阈值|超过|门槛|交叉|增速|速率|合计|插值|估算|填充|换算|回归/u.test(scope)||
     /占劳动力|利率|细分|性别|调查|行业|非农|青年|食品|核心|城乡|另一个|其他来源|来源不限|数据源不限/u.test(scope))return
+ return fixedAnnualPlan(request,tools,raw,views,'同一视图可调整起止年份，首屏对照两端原值，'+(finalCount?'按期末人口降序排列，列出期末减期初的净增减，按国查看准确人数':'按末值减初值的百分点变化降序排列')+'，缺值不推算。年度趋势、逐年原数与原始来源均可查看。')
+}
+
+function fixedAnnualPlan(request,tools,raw,views,description){
  const checked=knownAnnualScope(raw,views)
  if(!checked)return
  const {metric,indicator,country,start,end,ids}=checked
@@ -2005,7 +2029,7 @@ function initialAnnualComparison(request,tools,raw,views){
  const panels=[{binding:views[0].id,type:views[0].type,layout:'wide',title}]
  return {...request,tools:choice,system:[request.system,
    '世界银行 '+indicator+' · '+ids.map(economyLabel).join('、')+'（'+country+'）· '+period+'，固定历史。',
-   '同一视图可调整起止年份，首屏对照两端原值，'+(finalCount?'按期末人口降序排列，列出期末减期初的净增减，按国查看准确人数':'按末值减初值的百分点变化降序排列')+'，缺值不推算。年度趋势、逐年原数与原始来源均可查看。',
+   description,
    '先核对国家、指标、时间、顺序和额外要求。完全符合则直接调用 research_workbench_create 一次，可改短标题。取数完成前不猜测数值或宣称成功。如有遗漏或需要自定义，调用 research_workbench_source_catalog 继续规划。',
    JSON.stringify({title,panels})].filter(Boolean).join('\n')}
 }
@@ -2092,7 +2116,17 @@ function eventMapScope(raw,view){
   .replace(/(?:震级[、与和及×]?(?:震源)?深度|(?:震源)?深度[、与和及×]?震级)(?:交叉)?(?:分组|分档|分层|矩阵|交叉表|分类)/u,'')
   .replace(/(?:重点)?(?:标出|突出|重点看|标记|高亮|关注|标注)(?:出)?浅源强震/u,'')
   .replace(/地图[和与、]列表联动/u,''):scopeText
- const residue=catalogue
+ // Strip only the pieces the linked hourly view actually covers.
+ const hourly=reading.eventHours?catalogue
+  .replace(/^(?:最近|近期)?(?:全球)?地震(?:挺多|较多|有点多|频繁|多发|很多)[,。]/u,'')
+  .replace(/我(?:需要|想要|要)/u,'').replace(/值班(?=看板|工作台)/u,'')
+  .replace(/USGS(?:的)?(?:实时)?(?:地震)?目录(?:查(?:看|询)?)?/iu,'')
+  .replace(/每隔?半个?小时(?=(?:自动)?(?:更新|刷新|检查|抓取))/u,'')
+  .replace(/(?:按(?:每个?)?|逐)小时(?:来)?|每小时(?:的)?(?=地震|事件|发生|记录|数量|次数|频次|起数)|(?:小时|逐时)(?=分布|频次|直方图)/u,'')
+  .replace(/(?:什么时候|哪个(?:小时|时段)|哪一小时|何时)(?:发生(?:得|的)?)?(?:最密集|最多|最集中)|(?:发生|地震|事件)?(?:数量|次数|频次|起数)|直方图/gu,'')
+  .replace(/(?:统计|汇总|分组|展示|计数|划分)|(?:也|还)?能(?=选|筛)|(?:选(?:择|取)?|挑选|筛选?|圈选|切换|按)(?:一?个|任意)?(?:时间段|时段|时间范围)|(?:每个|各个|每一?个?)点(?=的)/gu,'')
+  :catalogue
+ const residue=hourly
   // These words describe the catalogue, the event page and the record
   // limit. Keep unsupported formats, push requests and geography intact.
   .replace(/(?:^|(?<=做|建|看|有|要|想要|创建|生成|需要))(?:一|1)(?:张|幅|块|套)(?=(?:全球|实时|地震|震中|研究|监测|追踪)*(?:看板|仪表盘|工作台|地图))/u,'')
@@ -2113,7 +2147,8 @@ function eventMapScope(raw,view){
   .replace(/研究|工作台|看板|仪表盘|一个|想要?|请|帮我|用|建|搭|做|给我|个|能|可以|保留|最多|最新|过去|最近|每隔?|一刻钟|[一二三四五六七八九十]+分钟|分钟|小时|一天|自动|更新|刷新|检查|以内|之内|单独|筛选?|过滤|挑出|切换/gu,'')
   .replace(/核对|查看|看|点(?:击|选|开)?|一下|最近|按|列出?|及|以上|级|条|起|里|先|从|上|再|和|与|有|出|的|在|[.,。、;!?]/gu,'')
  if(residue)return
- const depth=reading.eventGrid?'按震级和震源深度交叉分组，点选组或列表联动地图。另标出其中深度从 0 到不足 70 km 且震级不低于 6 的记录。':
+ const depth=reading.eventHours?'按整点统计返回的事件数并标出峰值，选择时段联动震中和事件详情。':
+  reading.eventGrid?'按震级和震源深度交叉分组，点选组或列表联动地图。另标出其中深度从 0 到不足 70 km 且震级不低于 6 的记录。':
   reading.depthCeiling?'按深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 切换事件。':
   reading.depthFilter?'可分别查看浅源、中源和深源地震。':''
  const source=view.publicData.intervalMinutes===0?'使用 USGS 查询时的事件快照，仅手动刷新。':'按指定频率更新 USGS 最近 '+window.label+'的事件。'
@@ -2151,9 +2186,11 @@ export function initialObservationContext(request,tools,raw,views){
    if((weatherPair?2:1)!==source.locations.length||weatherPair&&weatherPair.other!==source.locations[1]||
       !tests.every(r=>r.a[2]===source.locations[0]&&Number.isFinite(r.b)))return
    const fields=new Set(tests.map(r=>r.a[0]))
-   if(fields.size!==source.hourlyFields?.length||!fields.has('下一小时降水量')||
-      !tests.some(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0))return
-   if(fields.has('气温')){
+   if(fields.size!==source.hourlyFields?.length)return
+   if(weatherPair?.basis){
+    if(tests.length!==2||!fields.has('气温')||source.hourlyFields[0]!=='air_temperature')return
+   }else if(!fields.has('下一小时降水量')||!tests.some(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0))return
+   else if(fields.has('气温')){
     const limits=tests.filter(r=>r.a[0]==='气温')
     if(tests.length!==3||!limits.some(r=>['lt','lte'].includes(r.op))||!limits.some(r=>['gt','gte'].includes(r.op)))return
    }else if(fields.has('风速')){

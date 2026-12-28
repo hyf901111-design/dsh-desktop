@@ -52,6 +52,16 @@ export function eventGridRequest(raw){
  return /(?:震级[、与和及×]?(?:震源)?深度|(?:震源)?深度[、与和及×]?震级)(?:交叉)?(?:分组|分档|分层|矩阵|交叉表|分类)|(?:标出|突出|重点看|标记|高亮|关注|标注)(?:出)?浅源强震/u.test(text)
 }
 
+// A cadence such as 每小时刷新 is not a request to group occurrences.
+// Leave regional comparisons, predictions, rolling 60-minute windows
+// and statistics other than returned event counts to the full planner.
+export function wantsOccurrenceHours(raw){
+ if(typeof raw!=='string'||raw.length>2000)return false
+ const text=raw.replace(/\s+/gu,'')
+ return /(?:按(?:每个?)?|逐)小时(?:来)?(?:查?看|划分|统计|分组|汇总|展示|计数|分布|分析|画|筛选?|哪些|哪个|对比)|每小时(?:的)?(?:地震|事件|发生|记录|数量|次数|频次|起数)|(?:小时|逐时)(?:分布|频次|直方图)/u.test(text)&&
+  !/(?:不要|不必|不需要|不用|不想|无需|不看|不按|禁止|去掉|取消|(?<![分区辨])别).{0,9}(?:小时|频次|时段|直方图)|滚动(?:一|1|60)个?(?:小时|分钟)|平均|中位数|预测|趋势线|震级总和|按当地|按日期|各地时间|每小时(?:最[大小强]|更新|刷新).{0,2}震级/u.test(text)
+}
+
 export function depthReading(reading){
  if(reading?.depthFilter!==true)return {}
  const limit=reading.depthCeiling

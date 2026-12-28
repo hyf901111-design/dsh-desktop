@@ -557,6 +557,10 @@ const pagePlace = '(?:[这那]一?页|页面|(?:[这那][边里儿]|里面?)去?
 const pageOpening =
   '^(?:(?:打开|点开|调出|进入?|去|到|转到|前[往去]|(?:切换?|换)[到去回]|跳到|回到|返回到?)(?:一下)?|' +
   '(?:把|将)(?:我(?:带|切换?)|(?:当前页面?|页面|(?:当前)?界面)切换?)[到去])'
+// Accept the short directional particle only before a complete built-in
+// page or after its complete name. Do not expand partials or item titles.
+const shortVisit = new RegExp('^(?:去|进|进入|到|切换?到|转到|跳到)(?:一下|下)?(' + publicPageName +
+  ')(?:去(?:看看|看一眼|看两眼)?|看两眼)?$', 'u')
 const pageRequest = new RegExp(
   pageOpening + '(' + publicPageName + ')' +
   pagePlace + '(?:去?(?:看看|看一下|看一眼|瞧一眼)|[，,]?(?:现在就|马上|立刻|赶紧)(?:进去?|切过去))?$', 'u',
@@ -691,7 +695,24 @@ export function navigationPrefix(text: string) {
   return pageFragment(body,true)
 }
 
+// An intention followed by a request to go somewhere is not yet
+// an edit or a selection. Only consume a first-person reason for
+// that same destination, with a complete page-only second clause.
+export function visitForPurpose(raw: string) {
+  if (raw.length>48 || /[\r\n?？]/u.test(raw))return
+  const words=raw.replace(/ /gu,'').replace(/[吧啊呗呀]?[。.!！]?$/u,'')
+  const match=/^我(?:现在|还)?(?:想要?|得|要|准备)([^,，。]{2,14})[，,。]([^,，。]+)$/u.exec(words)
+  if (!match) return
+  const action=navigationBody(match[2]!)
+  const page=(pageRequest.exec(action)??shortVisit.exec(action))?.[1]
+  const task=match[1]!
+  if (page==='插件中心'&&/^(?:检查|查看|看看?|核对|盘点)(?:我|自己)?(?:已(?:经)?)?(?:安装|装|添加|接入)(?:了|过|好)?的(?:应用|技能|插件|MCP)$/iu.test(task))return page
+  if (page==='笔记'&&/^(?:记|写)(?:几|一|两|三|两三)(?:句|行|段|条)(?:话|字|笔记)?$/u.test(task))return page
+}
+
 export function fixedNavigationPhrase(text: string) {
+  const visit=visitForPurpose(text)
+  if (visit)return {kind:'page',phrase:'打开'+visit} as const
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
   const words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '').replace(/[，,]?快点$/u, '').replace(/[吧呀啊呗]$/u, '')
   const body = navigationBody(words.replace(/^(?:[嗨嘿喂][，,]?|请)搭档[，,]?(?=(?:快点?|赶紧|立刻|马上)?[把将](?:当前)?(?:界面|页面)切)/u,''))
@@ -701,7 +722,7 @@ export function fixedNavigationPhrase(text: string) {
   // Courtesy and urgency can follow a complete page request; never
   // drop an aside from a panel action, search, or authored content.
   const tail = /[，,]?(?:麻烦(?:你了?|啦|了)|快点儿?[啊吧呀]?|赶紧的?)$/u
-  const page = pageRequest.exec(instruction.replace(tail,'')) ?? returnToPage.exec(words.replace(tail,'')) ?? pageFirst.exec(instruction) ??
+  const page = pageRequest.exec(instruction.replace(tail,'')) ?? shortVisit.exec(instruction.replace(tail,'')) ?? returnToPage.exec(words.replace(tail,'')) ?? pageFirst.exec(instruction) ??
     centerPage.exec(instruction) ?? wantedPage.exec(words) ?? changeView.exec(body) ??
     workspaceView.exec(body) ?? workspaceFirst.exec(body) ?? lookInside.exec(body) ??
     namedWorkspace.exec(body) ?? urgentOpening.exec(body) ?? assistedEntry.exec(words) ?? leaveView.exec(body) ??

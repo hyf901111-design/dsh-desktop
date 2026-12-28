@@ -26,6 +26,11 @@ export const bandStyle=`
 .band-place .place-name{display:flex;align-items:center;gap:5px;overflow-wrap:anywhere}
 .band-place .place-name::before{content:'';display:block;width:13px;height:3px;background:var(--city-color)}
 .band-place b{font-weight:570;text-align:right}
+.band-inspect .band-readings.temperature-only .band-place{grid-template-columns:1fr auto}
+.band-readings.temperature-only .band-place b{font-size:15px}
+.band-gap{font-size:12px;color:var(--muted);margin-top:3px}
+.band-tools.joint-temperature{justify-content:flex-start}
+.band-tools.joint-temperature [data-key=band-weekend]{margin-inline-start:auto}
 .band-place .rain{font-size:12px;color:var(--muted);text-align:right}
 .band-key .rain-mark::before{display:none}
 @container query (max-width:500px){
@@ -133,7 +138,9 @@ export const bandStyle=`
 export function drawTemperatureBand(p,head,options,clock){
  const {result:{rows:all,status,weatherPair:pair},any,labels,focused,zone,city,btn,named,el,vec,
   exact,pigment,verdict,jump,navigate,edit,setLimits}=options
- const rows=pair?all.slice(0,3):all
+ const basis=pair?.basis
+ const qualifier=basis==='max'?'较高值':'较低值'
+ const rows=pair?all.slice(0,all.length/2):all
  if(any||rows.length<2||rows.length>3||rows.some(row=>row.other))return
  const temp=rows.filter(row=>row.a.key[0]==='气温'&&row.a.unit==='°C')
  const low=temp.find(row=>['gte','gt'].includes(row.op))
@@ -166,7 +173,7 @@ export function drawTemperatureBand(p,head,options,clock){
   return control
  }
  const min=box('下限',low,'band-low')
- el(inputs,'span','','气温')
+ el(inputs,'span','',basis?qualifier:'气温')
  const max=box('上限',high,'band-high')
  el(inputs,'span','hint','°C')
  const save=named(btn(tools,'mode','应用',apply,'band-apply'),'应用气温范围')
@@ -174,7 +181,8 @@ export function drawTemperatureBand(p,head,options,clock){
  let weekend
  if(pair){
   tools.classList.add('paired')
-  weekend=named(btn(tools,'mode','只看周末',()=>options.toggleWeekend(),'band-weekend'),'只看周末出发时点')
+  if(basis)tools.classList.add('joint-temperature')
+  weekend=named(btn(tools,'mode','只看周末',()=>options.toggleWeekend(),'band-weekend'),basis?'只看周末时点':'只看周末出发时点')
   weekend.setAttribute('aria-pressed',String(pair.weekendsOnly))
  }else named(btn(tools,'mode','全部条件',edit,'where-edit'),'查看和调整全部条件')
  const alert=el(tools,'div','band-alert')
@@ -211,8 +219,8 @@ export function drawTemperatureBand(p,head,options,clock){
  const brief=(series,i,full)=>pair&&full?series[i].slice(5,10)+' '+weekday(i)+' '+series[i].slice(11,16):
    series[i].slice(full?5:11,16)+(series===local&&fold?' '+series[i].slice(17):'')
  const range=(values,i,j)=>brief(values,i,true)+(i===j?'':' – '+brief(values,j,values[i].slice(0,10)!==values[j].slice(0,10)))
- const other=pair&&all[4]
- const forecasts=pair?[{t:low,r:dry,color:pigment(2)},{t:other,r:all[3],color:pigment(0)}]:
+ const other=pair&&all[rows.length+rows.indexOf(low)]
+ const forecasts=pair?[{t:low,r:dry,color:pigment(2)},{t:other,r:dry&&all[rows.length+rows.indexOf(dry)],color:pigment(0)}]:
   [{t:low,r:dry,color:pigment(2)}]
  const extent=(items,unit)=>{
   const nums=items.filter(Number.isFinite)
@@ -220,11 +228,26 @@ export function drawTemperatureBand(p,head,options,clock){
   const a=Math.min(...nums),b=Math.max(...nums)
   return (a===b?'':a+' – ')+exact(b,unit)
  }
+ if(basis){
+  const lower=(low.op==='gt'?'高于 ':'不低于 ')+exact(low.b[0],'°C')
+  const upper=(high.op==='lt'?'低于 ':'不超过 ')+exact(high.b[0],'°C')
+  el(p,'div','band-rule',basis==='max'?'两地都'+upper+'，至少一地'+lower+'。':'两地都'+lower+'，至少一地'+upper+'。')
+  if(!runs.length&&!pair.weekendsOnly&&!status.includes(null)){
+   const checks=values.map((v,i)=>[v,other.a.values[i]])
+    .filter(pair=>pair.every(Number.isFinite)).map(pair=>basis==='max'?Math.max(...pair):Math.min(...pair))
+   if(checks.length===n){
+    const highest=Math.max(...checks),lowest=Math.min(...checks)
+    const short=low.b[0]-highest,over=lowest-high.b[0]
+    const gap=short>0?'距下限还差 '+exact(Number(short.toFixed(2)),'°C'):over>0?'高于上限 '+exact(Number(over.toFixed(2)),'°C'):''
+    if(gap)el(p,'div','band-gap','逐时'+qualifier+'为 '+extent(checks,'°C')+'，'+gap+'。')
+   }
+  }
+ }
  if(runs.length){
-  el(p,'div','band-rule',pair?'两地气温同时在范围内，随后一小时降水均为 0 mm。':dry?'按出发整点的气温和随后一小时降水筛选，含首尾。':'按整点气温筛选，含首尾。')
+  if(!basis)el(p,'div','band-rule',pair?'两地气温同时在范围内，随后一小时降水均为 0 mm。':dry?'按出发整点的气温和随后一小时降水筛选，含首尾。':'按整点气温筛选，含首尾。')
   const groups=el(p,'div','band-buckets'+(city?' dual':''))
   groups.setAttribute('role','group')
-  groups.setAttribute('aria-label','连续符合的出发时点')
+  groups.setAttribute('aria-label',basis?'连续符合的预报时点':'连续符合的出发时点')
   const header=el(groups,'div','band-columns')
   if(city)el(header,'span','',city.name+'当地时间'+(fold?'':' · '+local[0].slice(17)))
   el(header,'span','',zone)
@@ -264,13 +287,13 @@ export function drawTemperatureBand(p,head,options,clock){
  const times=el(focus,'div','clock-pair')
  const there=city&&el(times,'span'),here=el(times,'span')
  const measures=el(focus,'strong')
- const readings=pair&&el(inspection,'div','band-readings')
+ const readings=pair&&el(inspection,'div',basis?'band-readings temperature-only':'band-readings')
  if(pair)for(const line of forecasts){
   const item=el(readings,'div','band-place')
   item.style.setProperty('--city-color',line.color)
   el(item,'span','place-name',line.t.a.key[2])
   line.degrees=el(item,'b')
-  line.amount=el(item,'span','rain')
+  if(line.r)line.amount=el(item,'span','rain')
  }
  const legend=el(p,'div','band-key')
  const ink=pigment(2),wet=pigment(0)
@@ -279,7 +302,7 @@ export function drawTemperatureBand(p,head,options,clock){
  key('','color-mix(in srgb,'+ink+' 23%,var(--paper))','设定范围')
  if(pair){
   key('','var(--action)','符合时点')
-  if(forecasts.some(f=>f.r.a.values.some(v=>v>0)))el(legend,'span','rain-mark','柱高表示降水量')
+  if(dry&&forecasts.some(f=>f.r.a.values.some(v=>v>0)))el(legend,'span','rain-mark','柱高表示降水量')
  }else if(dry)key('',wet,'随后一小时降水 '+extent(dry.a.values,'mm'))
  const graph=pair?el(p,'div','band-graph'):p
  const lane=el(graph,'div','band-plot')
@@ -356,14 +379,14 @@ export function drawTemperatureBand(p,head,options,clock){
   if(pair){
    for(const f of forecasts){
     f.degrees.textContent=exact(f.t.a.values[i],'°C')
-    f.amount.textContent=exact(f.r.a.values[i],'mm')
+    if(f.r)f.amount.textContent=exact(f.r.a.values[i],'mm')
    }
    const weekdayOnly=pair.weekendsOnly&&![0,6].includes(new Date(labels[i].slice(0,10)).getUTCDay())
    measures.textContent=weekdayOnly?'非周末':verdict(status[i])
   }else measures.textContent=exact(v,'°C')+(dry?'  ·  '+exact(rain,'mm'):'')+'  ·  '+verdict(status[i])
   measures.dataset.pass=String(status[i])
   if(i===focused)lane.setAttribute('aria-valuetext',[times.title,measures.textContent,
-   ...pair?forecasts.map(f=>f.t.a.key[2]+' '+f.degrees.textContent+' '+f.amount.textContent):[]].join(' · '))
+   ...pair?forecasts.map(f=>f.t.a.key[2]+' '+f.degrees.textContent+(f.amount?' '+f.amount.textContent:'')):[]].join(' · '))
   point.style.left=x(i)/width*100+'%'
   for(const f of forecasts){
    const sample=f.t.a.values[i]
@@ -379,7 +402,7 @@ export function drawTemperatureBand(p,head,options,clock){
  lane.addEventListener('pointermove',e=>show(at(e)))
  lane.addEventListener('pointerleave',()=>show(focused))
  lane.addEventListener('click',e=>jump(at(e)))
-  const detail=pair?'按出发整点判断。两个整点之间的气温可能变化。':
+  const detail=basis?'市区代表点预报 · 按同一整点对照，底部色条标记符合时点。':pair?'按出发整点判断。两个整点之间的气温可能变化。':
    '底部色条标记符合的时点。'+(dry?'仅计随后一小时降水为 0 mm 的时点。':'仅按各时点气温判定。')
   el(p,'div','band-note',detail+
    (status.includes(null)?'斜线表示缺测。':''))

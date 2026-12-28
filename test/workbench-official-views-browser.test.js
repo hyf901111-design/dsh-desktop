@@ -2907,6 +2907,199 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   // Go through the production capability resolver, receipt validation and
   // preview. These tests intentionally have no offline rows or stubs.
+  it.runIf(process.env.EWORK_VERIFY_EVENT_HOURS)('connects a rolling USGS catalogue to the same hour chart, map, inspector and original records',async()=>{
+    const path=process.env.EWORK_VERIFY_EVENT_HOURS
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const native=JSON.parse(readFileSync(path+'/native.json','utf8')).find(item=>item.type==='market')
+    const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+    const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const getPlan=ask=>{
+      const {views}=planningBindings(ask)
+      const tools=initialObservationContext({},schemas,ask,views)?.tools.map(t=>t.name)
+      return {views,tools}
+    }
+    const {views,tools}=getPlan(request)
+    expect(views).toHaveLength(1)
+    expect(views[0].publicData).toMatchObject({profile:'usgs-earthquakes',intervalMinutes:30})
+    expect(JSON.parse(views[0].publicData.requests[0].parameters_json)).toEqual({limit:100,minMagnitude:4.5})
+    const reading=panelComposition(views[0],request)
+    expect(reading).toMatchObject({rows:['map'],eventHours:true})
+    expect(tools).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const extra of ['另外实时推送。','只看日本周边。','分地区比较次数。','每晚更新。','不要按小时统计。','预测明天。','显示每小时平均震级。'])
+      expect(getPlan(request+extra).tools,extra).toBeUndefined()
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    const url=new URL(data.sources[0].url)
+    expect(url.hostname).toBe('earthquake.usgs.gov')
+    const low=Date.parse(url.searchParams.get('starttime'))
+    const end=Date.parse(url.searchParams.get('endtime'))
+    const size=3600000
+    expect(end-low).toBe(24*size)
+    const first=Math.floor(low/size)
+    const expected=Array.from({length:Math.ceil(end/size)-first},()=>[])
+    for(const [i,row] of data.rows.entries()){
+      const time=Date.parse(row[data.columns.indexOf('原始时间（UTC）')])
+      expect(time>=low&&time<=end).toBe(true)
+      expected[Math.min(expected.length-1,Math.floor(time/size)-first)].push(i)
+      expect(data.rowLinks[i]).toContain(row[data.exploration.identity])
+    }
+    const counts=expected.map(bin=>bin.length)
+    const peak=counts.indexOf(Math.max(...counts))
+    expect(counts[peak]).toBeGreaterThan(0)
+    const fromEarlier=new Map()
+    await verify({data,output},async(f,_data,width)=>{
+      const root=f.locator('[data-reading-composition]')
+      const chart=root.locator('.event-hours')
+      const columns=chart.locator('button[data-count]')
+      const marks=()=>root.locator('.earth-signal').evaluateAll(items=>items.map(el=>Number(el.dataset.row)).sort((a,b)=>a-b))
+      const all=data.rows.map((_,i)=>i)
+      expect(await columns.evaluateAll(items=>items.map(el=>Number(el.dataset.count)))).toEqual(counts)
+      expect(await marks()).toEqual(all)
+      const scales=await root.locator('.event-scale').evaluateAll(es=>es.map(el=>el.getBoundingClientRect().height))
+      expect(scales).toEqual([2,2])
+      const label=await chart.innerText()
+      expect(label).toContain('北京时间')
+      expect(label).toContain('峰值')
+      expect(await chart.evaluate(el=>el.scrollWidth<=el.clientWidth+1),String(width)).toBe(true)
+      await columns.nth(peak).press('Enter')
+      const state=JSON.parse(await root.getAttribute('data-workbench-chart-view'))
+      expect(state.occurrence).toEqual([first+peak,first+peak])
+      fromEarlier.set(width,state)
+      expect(await marks()).toEqual(expected[peak])
+      const name=data.rows[expected[peak][0]][0]
+      expect(await root.locator('.record-heading').textContent()).toContain(name)
+      await root.locator('[data-key="earth-center"]').click()
+      expect(await marks()).toEqual(expected[peak])
+      await chart.getByLabel('开始时刻').selectOption('0')
+      expect(await marks()).toEqual(expected.slice(0,peak+1).flat().sort((a,b)=>a-b))
+      await chart.getByLabel('结束时刻').selectOption(String(expected.length-1))
+      expect(await marks()).toEqual(all)
+      const empty=counts.indexOf(0)
+      if(empty>=0){
+        await columns.nth(empty).click()
+        expect(await marks()).toEqual([])
+        expect(await root.locator('.earth-detail').innerText()).not.toContain(name)
+        expect(await root.locator('.earth-detail').innerText()).toContain('无记录')
+      }
+      await chart.getByRole('button',{name:'恢复全部时段'}).click()
+      expect(await marks()).toEqual(all)
+      expect(JSON.parse(await f.locator('script#sherlock-template-data').textContent()).data.rows).toEqual(data.rows)
+    })
+    if(process.env.EWORK_VERIFY_EVENT_FOLLOWUP){
+      const saved=JSON.parse(readFileSync(process.env.EWORK_VERIFY_EVENT_FOLLOWUP,'utf8')).find(t=>t.type==='market')
+      const next=readTemplateModel(JSON.parse(saved.finalOutput))
+      const scope=JSON.parse(saved.publicData.requests[0].parameters_json)
+      expect(scope).toEqual({minMagnitude:4.5,limit:100})
+      expect(saved.publicData.intervalMinutes).toBe(30)
+      expect(saved.reading).toMatchObject({eventHours:true})
+      const at=Date.parse(next.data.exploration.windowEnd)
+      expect(at).toBeGreaterThan(end)
+      expect(at-end).toBeGreaterThan(size/2)
+      // A time selection is a real clock interval. A different latest
+      // reported event, order, timezone label or window start cannot
+      // silently turn it into the same numbered column in the new view.
+      await verify({data:next.data,output:saved.finalOutput},async(f,_,width)=>{
+        const root=f.locator('[data-reading-composition]')
+        const state=fromEarlier.get(width)
+        await root.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),state)
+        const expected=next.data.rows.flatMap((row,i)=>{
+          const stamp=Date.parse(row[next.data.columns.indexOf('原始时间（UTC）')])
+          return Math.floor(stamp/size)===first+peak?[i]:[]
+        })
+        const selected=await root.locator('.earth-signal').evaluateAll(es=>es.map(a=>Number(a.dataset.row)))
+        expect(selected).toEqual(expected)
+        expect(await root.locator('.event-hours').innerText()).toContain('UTC')
+        const kept=JSON.parse(await root.getAttribute('data-workbench-chart-view'))
+        expect(kept.occurrence).toEqual(state.occurrence)
+        if(expected.some(i=>next.data.rows[i][next.data.exploration.identity]===state.s))expect(kept.s).toBe(state.s)
+      })
+    }
+  })
+
+  it.runIf(process.env.EWORK_VERIFY_PAIR_TEMPERATURE)('checks the warmer city against two different boundaries on real hourly temperatures',async()=>{
+    const {request,schemas}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PAIR_TEMPERATURE,'utf8'))
+    const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const plan=raw=>{
+      const {views}=planningBindings(raw)
+      return {views,tools:initialObservationContext({},schemas,raw,views)?.tools.map(t=>t.name)}
+    }
+    const {views,tools}=plan(request)
+    expect(views).toHaveLength(1)
+    const config=views[0].publicData
+    expect(config).toMatchObject({profile:'met-hourly',timeZone:'Asia/Shanghai',intervalMinutes:60,
+      hourlyFields:['air_temperature'],locations:['广州','深圳']})
+    expect(config.requests.map(x=>JSON.parse(x.parameters_json))).toEqual([
+      {lat:23.1247,lon:113.2618,limit:24},{lat:22.5481,lon:114.0612,limit:24}])
+    const reading=panelComposition(views[0],request)
+    expect(reading).toMatchObject({rows:['where'],rules:{weatherPair:{other:'深圳',basis:'max'},
+      rows:[{op:'gte',b:26},{op:'lt',b:30}]}})
+    expect(tools).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const change of ['只有一个地方','刚好有一个地方','另一个地方','广州','有可能','有一个地方不'])
+      expect(plan(request.replace('有一个地方',change)).tools,change).toBeUndefined()
+    for(const extra of ['仅白天有效。','也要风速。','再加佛山。','需要逐小时降水。','两地指机场。','另外画湿度。','推送给我。','至少连续三小时。','只看日最高气温。','不要用挪威气象局。'])
+      expect(plan(request+extra).tools,extra).toBeUndefined()
+    const cold=request.replace('都低于 30 摄氏度、有一个地方达到 26 摄氏度','都高于 8 度，至少一地不超过 16 度')
+    const alt=plan(cold).views[0]
+    expect(panelComposition(alt,cold)).toMatchObject({rules:{weatherPair:{basis:'min'},rows:[{op:'gt',b:8},{op:'lte',b:16}]}})
+    if(process.env.EWORK_VERIFY_COOLER_PAIR){
+      const actual=JSON.parse(readFileSync(process.env.EWORK_VERIFY_COOLER_PAIR,'utf8')).find(t=>t.type==='market')
+      const {data,reading}=readTemplateModel(JSON.parse(actual.finalOutput))
+      expect(actual.publicData).toMatchObject({locations:['上海','杭州'],intervalMinutes:60,hourlyFields:['air_temperature']})
+      expect(reading.rules.weatherPair.basis).toBe('min')
+      expect(data.rows).toHaveLength(36)
+      const qualifying=data.rows.map(([,x,y])=>x>2&&y>2&&(x<=11||y<=11))
+      const onlyOne=data.rows.findIndex(([,x,y],i)=>qualifying[i]&&(x<=11)!==(y<=11))
+      expect(onlyOne).toBeGreaterThanOrEqual(0)
+      await verify({data,output:actual.finalOutput},async f=>{
+        const root=f.locator('[data-reading-composition]')
+        const plot=root.locator('.band-plot')
+        expect(await root.locator('.band-heading').innerText()).toContain(String(qualifying.filter(Boolean).length))
+        await plot.press('Home')
+        for(let i=0;i<onlyOne;i++)await plot.press('ArrowRight')
+        expect(await root.locator('.band-focus strong').innerText()).toBe('符合')
+        expect(await root.locator('.band-place b').allTextContents()).toEqual(data.rows[onlyOne].slice(1).map(v=>v+' °C'))
+      })
+    }
+    await observation(request,'双城逐时气温',async({data,host,control,view})=>{
+      expect(data.rows.length).toBe(24)
+      expect(data.sources.some(s=>s.label.includes('Natural Earth'))).toBe(true)
+      expect(data.sources.filter(s=>s.url.startsWith('https://api.met.no/'))).toHaveLength(2)
+      const plot=control('band-plot')
+      const hits=(a,b)=>data.rows.flatMap(([,x,y],i)=>
+        Number.isFinite(x)&&Number.isFinite(y)&&x<b&&y<b&&(x>=a||y>=a)?[i]:[])
+      async function check(a,b){
+        const hr=hits(a,b)
+        const runs=[]
+        for(const i of hr){
+          if(!runs.length||runs.at(-1).at(-1)+1!==i)runs.push([])
+          runs.at(-1).push(i)
+        }
+        expect(await host.locator('.band-buckets button .points').allTextContents()).toEqual(runs.map(g=>g.length+' 个整点'))
+        expect(await host.locator('.band-rule').innerText()).toContain('至少一地')
+        expect(await host.locator('.band-rule').innerText()).toContain('两地')
+        expect(await host.locator('.band-place .rain').count()).toBe(0)
+        expect(await host.locator('.band-inspect').innerText()).not.toContain('mm')
+        expect(await host.locator('.band-heading').innerText()).toContain(String(hr.length))
+        for(const key of ['Home','ArrowRight','End']){
+          await plot.press(key)
+          const i=Number(await plot.getAttribute('aria-valuenow'))-1
+          const row=data.rows[i]
+          expect(await host.locator('.band-place b').allTextContents()).toEqual(row.slice(1).map(v=>String(v)+' °C'))
+          expect(await host.locator('.band-focus strong').textContent()).toBe(hr.includes(i)?'符合':'未满足')
+        }
+      }
+      await check(26,30)
+      const maxes=data.rows.filter(r=>r.slice(1).every(Number.isFinite)).map(([,a,b])=>Math.max(a,b)).sort((a,b)=>a-b)
+      const a=maxes[Math.floor(maxes.length/3)],b=maxes.at(-1)
+      expect(a).toBeLessThan(b)
+      await control('band-low').fill(String(a))
+      await control('band-high').fill(String(b))
+      await control('band-apply').click()
+      await check(a,b)
+      expect((await view()).q.weatherPair.basis).toBe('max')
+    })
+  },55000)
+
   async function observation(text,title,inspect){
     const [view]=planningBindings(text).views
     expect(view?.type).toBe('market')
@@ -6687,6 +6880,59 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await host.locator('.predicate-guide').textContent()).toContain(String(data.detailRows[0][1]))
     })
   },65000)
+
+  it('compares observed annual volumes with the same series in a fixed base year outside the new window',async()=>{
+    const text='取世界银行 2015 到 2023 年中国、日本、韩国每年的航空客运量（人次）。看各自从低谷恢复了多少，以 2019 年为基准比较恢复比例，点年份看人次、占 2019 年的百分比，也能翻每年原数。历史区间固定，不用定时刷新。'
+    const {views}=planningBindings(text)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const panel={type:'chart',title:'航空客运量',publicData:views[0].publicData}
+    const reading=panelComposition(panel,text)
+    expect(reading.rows).toEqual(['baseline: 2019'])
+    const result=await preparePublicDataPanel({...panel,reading},client)
+    expect(result.fixedHistory).toBe(true)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      const raw=data.detailRows
+      expect(raw).toHaveLength(9)
+      expect(raw.every(row=>row.length===4&&row.slice(1).every(Number.isFinite))).toBe(true)
+      const ratio=(i,j)=>(raw[j][i+1]/raw[4][i+1]*100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})+'%'
+      const amount=(i,j)=>raw[j][i+1].toLocaleString('zh-CN')
+      expect(await control('original').textContent()).toBe('年度走势')
+      expect(await control('original-matrix').textContent()).toBe('逐年原数')
+      for(let j=0;j<raw.length;j++){
+        await control('basis-tick-'+j).click()
+        expect(await control('date').inputValue()).toBe(String(j))
+        expect(await host.locator('.base-point[aria-pressed=true]').evaluate(b=>{
+          const r=b.getBoundingClientRect()
+          return r.left>=0&&r.right<=innerWidth+1
+        })).toBe(true)
+        for(let i=0;i<3;i++){
+          const row=control('basis-row-'+i)
+          expect(await row.locator('.base-rate').textContent()).toBe(ratio(i,j))
+          expect(await row.locator('.base-level').textContent()).toBe(amount(i,j))
+        }
+      }
+      await control('basis-row-1').click()
+      await control('basis-row-1').press('ArrowDown')
+      const low=Math.min(...raw.slice(5).map(row=>row[3]))
+      expect(await host.locator('.base-title').textContent()).toContain(amount(2,8))
+      const stats=await host.locator('.base-stats').textContent()
+      expect(stats).toContain(low.toLocaleString('zh-CN'))
+      expect(stats).toContain((raw[8][3]-low).toLocaleString('zh-CN'))
+      await control('date-range').click()
+      await control('date-from').selectOption('5')
+      expect(await host.locator('.base-point').count()).toBe(4)
+      await control('basis-tick-0').click()
+      await control('basis-tick-0').press('ArrowRight')
+      expect(await host.locator('.base-title').textContent()).toContain(amount(2,6))
+      expect(await control('basis-row-2').locator('.base-rate').textContent()).toBe(ratio(2,6))
+      expect(await host.locator('.base-stats').textContent()).toContain(amount(2,4))
+      await control('original-matrix').click()
+      await control('original').click()
+      expect(await f.locator('svg.template-chart').isVisible()).toBe(true)
+    })
+  },60000)
 
   it('keeps one coordinated chart per question and carries the observed year across comparisons',async()=>{
     const text='比较2016到2024年中国、美国和日本的实际 GDP 年度增速。用世界银行数据，想看三条轨迹和各年差距，保留原始明细可以核对，只复盘这段历史。'
