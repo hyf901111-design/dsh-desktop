@@ -419,6 +419,36 @@
           "Chrome 在整体调整测试窗口大小时曾将点击派给外层框。已单独检查 Chrome 的键盘操作和隔离 Electron 双层预览缩放后的点击。"
         ],
         "generatedAt": "2026-12-28T10:43:07.042Z"
+      },
+      "merged": {
+        "mergeCommit": "4a44fa9fc14c807ca25412474a8edf5f38699483",
+        "verificationCommit": "4a44fa9fc14c807ca25412474a8edf5f38699483",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/free-data-sources.test.js",
+              "test/workbench-population-intent.test.js",
+              "test/workbench-bindings.test.js",
+              "test/workbench-reference-clock.test.js",
+              "test/workbench-refresh-scope.test.js",
+              "test/workbench-surface-intent.test.js",
+              "-t",
+              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
+            "verifiedCommit": "4a44fa9fc14c807ca25412474a8edf5f38699483",
+            "completedAt": "2026-12-28T10:43:44.659Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-28T10:43:44.659Z"
       }
     }
   ],
