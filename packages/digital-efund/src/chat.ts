@@ -1351,7 +1351,7 @@ export function mountChat(
         if (!placement) return
         if (!placement.allowed.includes(venue))
           return `「${venueNames[venue]}」暂未开放给你的分身，请联系管理员。`
-        if (placement.venue !== venue) return `请返回大厅，重新进入「${venueNames[venue]}」后再入座。`
+        if (placement.venue !== venue) return `请返回小镇，重新进入「${venueNames[venue]}」后再入座。`
         return '当前未找到你的分身，请重新进入场景。'
       }
       floor = floorOf(state.agents, index)

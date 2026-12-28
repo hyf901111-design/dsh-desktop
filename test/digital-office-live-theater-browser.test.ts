@@ -377,7 +377,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
       await deck()
       await page(1)
     }
-    const back = () => tab.getByRole('button', { name: '返回大厅' }).click()
+    const back = () => scene.getByRole('button', { name: '返回小镇' }).click()
     const reads = () => tab.evaluate(() => (window as any).reads)
     return { f, role, page, tab, scene, media, shot, pick, back, reads, stats, bookings }
   }

@@ -379,7 +379,7 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-identity-changed')))
     await trigger.waitFor()
     resume!()
-    await tab.getByRole('button',{name:'返回大厅'}).click()
+    await scene.getByRole('button',{name:'返回小镇'}).click()
     await home.waitFor()
     expect(await tab.locator('.af-library').count()).toBe(0)
     expect(publications).toHaveLength(4)

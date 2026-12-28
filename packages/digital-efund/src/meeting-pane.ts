@@ -441,7 +441,7 @@ export class MeetingPane {
       const theater = venue === 'theater'
       const title = theater ? '无需入座也能放映' : venueNames[venue] + '暂时没有分身'
       const detail = access === 'closed' ? '此场景暂未开放给你的分身。'
-        : access === 'elsewhere' ? '请返回大厅，重新进入「' + venueNames[venue] + '」。'
+        : access === 'elsewhere' ? '请返回小镇，重新进入「' + venueNames[venue] + '」。'
         : theater ? '点击银幕左侧的演讲台选择内容。' : '有分身加入后就可以聊天了。'
       return '<div class="room-empty"><strong>' + title + '</strong><div>' + detail + '</div></div>'
     }

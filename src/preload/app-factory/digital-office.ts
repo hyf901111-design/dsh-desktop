@@ -1,4 +1,4 @@
-import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
+import { preferredVenue, rememberVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { chatHistory, type ChatHistory, type ChatWelcome } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
@@ -96,10 +96,6 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     window.removeEventListener('message', receive)
     host = event.ports[0]!
     host.onmessage = ({ data }) => {
-      if (!conversation && data === 'venueHome') {
-        window.dispatchEvent(new Event('odyssey:venue-home'))
-        return
-      }
       if (data?.theme === 'light' || data?.theme === 'dark') {
         applyTheme(data.theme)
         return
@@ -586,7 +582,7 @@ export function mountDigitalOffice(
       if (!transcript.lines.length) {
         const agents = (lastSnapshot?.agents ?? []) as Identity[]
         const self = agents.find(person => person.mine)
-        const roster = visible || (lobby && lastSnapshot?.venue === 'office') ? agents : lobby ? visitors : []
+        const roster = visible ? agents : lobby ? visitors : []
         const peers = roster.filter(person => !person.mine && person.id !== self?.id)
         const people = self && (visible || lobby) ? [self, ...peers] : peers
         welcome = {
@@ -691,11 +687,6 @@ export function mountDigitalOffice(
       }
     }
   }
-  const home = settings && mountVenueHome(doc, settings.topbar, () => {
-    if (!active() || !entered) return
-    scene.frame.focus({ preventScroll: true })
-    scene.port.postMessage('venueHome')
-  })
   // Keep playback independent of the settings dialog's lifetime. Only its
   // toggle is mounted in the editor alongside voice selection and audition.
   const voiceControl = doc.createElement('span')
@@ -776,7 +767,6 @@ export function mountDigitalOffice(
         entered = undefined
         voice.clear()
         publishHistory()
-        home?.hide()
         scene.frame.title = '易方达小镇 · 选择场景'
       }
       return
@@ -798,7 +788,7 @@ export function mountDigitalOffice(
         }
         else leaveLibrary()
         publishHistory()
-        home?.reflect(venue)
+        rememberVenue(win, venue)
         scene.frame.title = '易方达小镇 · ' + venueNames[venue]
       }
       return
@@ -811,7 +801,7 @@ export function mountDigitalOffice(
       if (!settings?.direct || !active() || data.room !== entered || !owner || !lastSnapshot || data.chatWith === owner) return
       // Map visitors can differ from the participants admitted to a room.
       if (entered && lastSnapshot.venue !== entered) return
-      const roster = entered || lastSnapshot.venue === 'office' ? lastSnapshot.agents as Identity[] : visitors
+      const roster = entered ? lastSnapshot.agents as Identity[] : visitors
       const peer = roster.find(person => person.id === data.chatWith && !person.mine)
       if (!peer) return
       show()
@@ -921,9 +911,9 @@ export function mountDigitalOffice(
       const result = available()
         ? await request(query).catch(() => unavailable)
         : closed
-      if (action === 'community' && available() && result.status === 200 &&
-          'visitors' in result.body && Array.isArray(result.body.visitors)) {
-        visitors = result.body.visitors
+      if (action === 'community' && available()) {
+        visitors = result.status === 200 && 'visitors' in result.body && Array.isArray(result.body.visitors)
+          ? result.body.visitors : []
         publishTranscript()
       }
       if (!disposed) {
@@ -1118,7 +1108,6 @@ export function mountDigitalOffice(
       closeDirect()
       detach()
       bindSettings()
-      home?.dispose()
       leaveLibrary()
       narrator?.dispose()
       voice.dispose()

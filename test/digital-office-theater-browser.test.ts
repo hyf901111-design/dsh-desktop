@@ -89,7 +89,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     const view = scene.locator('#view')
     await scene.locator('#view[data-ready]').waitFor()
     const home = scene.locator('#venue-home[open]')
-    const back = tab.getByRole('button', { name: '返回大厅' })
+    const back = scene.getByRole('button', { name: '返回小镇' })
     const enter = home.getByRole('button', { name: '进入数字富凯', exact:true })
     const log = side.getByRole('log', { name:'聊天记录' })
     await log.waitFor()

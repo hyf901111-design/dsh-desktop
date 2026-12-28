@@ -78,10 +78,11 @@ const topbar=document.getElementById('bar')
 const home=()=>host.current()?.surface==='app-factory'
 const office=async data=>{
   window.officeActions.push(data.action)
-  if(data.action==='community')return {status:200,body:{visitors:people}}
+  if(data.action==='community')return {status:200,body:{visitors:people.slice(1)}}
   const venue=data.venue || localStorage.getItem('ework.digital-efund.venue') || 'office'
   return {status:200,body:{venue,selfId:self.id,me:self.name,session:'room',organization:'易方达',
-    agents:venue==='office'?people:[people[0]],version:'a',jobs:[],changed:1}}
+    // On initial load neither map contact has a seat in the preloaded room.
+    agents:venue==='office' && data.action!=='attach'?people:[people[0]],version:'a',jobs:[],changed:1}}
 }
 let app
 window.officeActions=[]
@@ -298,7 +299,7 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
     await sidebar.waitFor({ state: 'hidden' })
     expect(await dock.count()).toBe(0)
     expect(await page.locator('.im-office-composer textarea').inputValue()).toBe('')
-    await page.getByRole('button', { name: '返回大厅' }).click()
+    await scene.getByRole('button', { name: '返回小镇' }).click()
     await scene.locator('button[data-venue=office]').click()
     await scene.locator('#venue-home').waitFor({ state: 'hidden' })
     const draft = scene.locator('#message')
@@ -325,7 +326,7 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
     await capture('in-room')
     await dock.getByRole('button', { name: '关闭对话' }).click()
     await expect.poll(() => page.locator('.im-office-composer textarea').inputValue()).toBe('给大家的草稿')
-    await page.getByRole('button', { name: '返回大厅' }).click()
+    await scene.getByRole('button', { name: '返回小镇' }).click()
     await left.waitFor()
     expect(await sidebar.isVisible()).toBe(false)
     const checks = await page.evaluate(() => ({

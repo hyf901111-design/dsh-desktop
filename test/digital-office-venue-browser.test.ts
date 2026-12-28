@@ -113,7 +113,7 @@ it('changes the managed roster and home positions with the live venue, leaving t
     const legacy = tab.getByRole('button', { name:'旧版记录', includeHidden:true })
     expect(await legacy.count()).toBe(0)
     expect(await tab.locator('dialog.office-archive').count()).toBe(0)
-    const back = tab.getByRole('button', {name:'返回大厅', exact:true})
+    const back = scene.getByRole('button', {name:'返回小镇', exact:true})
     const original = await view.elementHandle()
     const enter = async (id: keyof typeof layouts) => {
       await home.waitFor()
@@ -128,6 +128,16 @@ it('changes the managed roster and home positions with the live venue, leaving t
       else await preview.click()
       await home.waitFor({state:'hidden'})
       await back.waitFor()
+      expect(await back.innerText()).toBe('返回小镇')
+      expect(await tab.locator('header .od-venue-home').count()).toBe(0)
+      expect(await back.evaluate((el: HTMLElement) => {
+        const { x, y, right, bottom } = el.getBoundingClientRect()
+        const clear = [...document.querySelectorAll('#scene-floors, #on-air, #cinema-bar')].every(control => {
+          const box = control.getBoundingClientRect()
+          return !box.width || box.left >= right || box.top >= bottom
+        })
+        return [x,y,clear]
+      })).toEqual([13,11,true])
       expect(await legacy.count()).toBe(0)
       await scene.locator('#view[data-venue="' + id + '"]').waitFor()
       expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)

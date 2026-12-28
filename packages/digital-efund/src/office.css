@@ -143,8 +143,8 @@ noscript {
 }
 #scene-floors {
   position: fixed;
-  top: 14px;
-  left: 16px;
+  top: 13px;
+  left: var(--town-next);
   z-index: 2;
   display: flex;
   align-items: center;
@@ -1576,7 +1576,7 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
 @media(max-width:500px) {
   #cinema-bar #house-light span { display:none; }
 }
-@media(max-width:380px) {
+@media(max-width:470px) {
   #cinema-bar :is(#wide-now,#watch,#present-media,#speaker-seat,#speaker-exit) svg,
   #cinema-bar #chairs svg:not(:last-child) { display:none; }
 }

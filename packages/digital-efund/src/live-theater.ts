@@ -6,8 +6,8 @@ import style from './live-theater.css?raw'
 type Person = { id: string; name: string }
 const disconnects = {
   login: { label: '登录已失效', help: '请重新登录，再进入剧院。' },
-  access: { label: '暂无联机权限', help: '请返回大厅重新进入。若仍无法联机，请联系管理员核对剧院名单。' },
-  ended: { label: '已离开放映', help: '请返回大厅重新进入剧院。' },
+  access: { label: '暂无联机权限', help: '请返回小镇重新进入。若仍无法联机，请联系管理员核对剧院名单。' },
+  ended: { label: '已离开放映', help: '请返回小镇重新进入剧院。' },
 }
 type Stage = {
   type: 'stage'
