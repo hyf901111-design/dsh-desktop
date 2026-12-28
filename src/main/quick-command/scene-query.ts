@@ -155,11 +155,11 @@ function spokenObject(word: string, raw: string, names: string[], scoped: boolea
   if (!text.endsWith(word)) return
   const head = text.slice(0,-word.length).replace(/[，,]$/u,'')
   if (!/(?:搜(?:索)?|检索|查找)(?:一下)?$/u.test(head)) return
-  // Single online finals sometimes append 啦 or 了. The whole term
+  // Single online finals sometimes append a conversational particle. The whole term
   // already won if present in the destination. Require the shorter
   // text in that same complete list. Do not shorten a lexical ending,
   // or turn an unverified spelling into a different homophone.
-  if (/^\p{Script=Han}{2,10}[啦了]$/u.test(word) && !/(?:[不知明完算罢]了|啦啦)$/u.test(word)){
+  if (/^\p{Script=Han}{2,10}[啦了呗]$/u.test(word) && !/(?:[不知明完算罢]了|啦啦|[花借还]呗)$/u.test(word)){
     const stem=supportedKeyword(word.slice(0,-1),names)
     if(stem)return {term:stem}
   }

@@ -7,10 +7,10 @@ import { searchThenFilter } from './interface-batch'
 // Only normalize a complete instruction. Do not rewrite view titles,
 // free text or anything inside an explicit quote. The original utterance
 // still passes the privacy and withdrawal checks before normal routing.
-const lead = /^(?:(?:呃|嗯|嗨|诶|哎|唉|哦|啊|搭档(?=(?:[，,]|帮忙|请|麻烦|帮我|给我))|那个|好吧|咱们?|帮个忙|麻烦[你您]?|请[你您]?|帮忙|帮我|给我|替我|快点?|赶紧|先|直接|要不|现在)[，,]?){0,6}/u
+const lead = /^(?:(?:对了(?=[，,]|帮我|麻烦|请)|呃|嗯|嗨|诶|哎|唉|哦|啊|搭档(?=(?:[，,]|帮忙|请|麻烦|帮我|给我))|那个|好吧|咱们?|帮个忙|麻烦[你您]?|请[你您]?|帮忙|帮我|给我|替我|快点?|赶紧|先|直接|要不|现在)[，,]?){0,6}/u
 const softEnd = /(?:就行了?|就好|好了|吧|呗|啊|呀|哈|嘛){1,2}$/u
-const verb = '(?:带我去|带我?到|去|前往|进(?:入)?|到|切换?到|切换?回|打开|回到|回|转到|点开)(?:一下|下)?'
-const pageEnding='(?:(?:[这那]一?页|(?:[这那]个|的)?页面|[这那]边)(?:去)?)'
+const verb = '(?:带我去|带我?到|去到?|前往|进(?:入)?|到|切换?[到至去]|切换?回|打开|回到|回|转到|点开)(?:一下|下)?'
+const pageEnding='(?:(?:[这那]一?页|(?:[这那]个|的)?页面?|[这那]边)(?:去)?)'
 const visit = new RegExp('^'+verb+'('+publicPageName+')'+pageEnding+'?(?:一下)?$','u')
 const fields = {status:'状态',category:'分类',library:'页签',type:'类型'} as const
 const modes = {status:'scheduled',category:'integrations',library:'knowledge',type:'scheduled'} as const
@@ -53,7 +53,7 @@ const switchInstead=new RegExp('^(?:不要|别)选[择中]?'+option+'(?:哦|啊|
 
 // Without a named field or a spoken restart, a separate second
 // imperative is required. “全部” cannot identify the first control.
-const contrastChoice=new RegExp('^(?:不要|别)选[择中]?'+option+'[，,](?:请|就)?选[择中]?'+option+'(?:吧|哈|呀)?[。！.!]?$','iu')
+const contrastChoice=new RegExp('^(?:不要(?:选[择中]?)?|别选[择中]?)'+option+'[，,](?:请|就)?选[择中]?'+option+'(?:吧|哈|呀|啦|哦)?[。！.!]?$','iu')
 
 // A repair needs two distinct labels from the very same visible selector.
 // A page, a row name, an implicit "other one" and any extra instruction
@@ -92,6 +92,12 @@ export function onlinePageCandidate(raw:string) {
   const request=/^我(?:要|想)(?:看看|看一下)([\p{Script=Han}，, ]{4,9})[，,]?(?:请)?你带我(?:过去|进去)(?:[呀啊吧][?？]?|[。！!]?)$/u.exec(raw)
   if(!request&&/[?？]/u.test(raw))return
   const body=request?'去'+compact(request[1]!):compact(raw).replace(lead,'')
+  // ASR may split 去到 as two verbs. Resolve only the direction,
+  // with a literal page name, a page marker and the visible rail.
+  const direction=/^去([\p{Script=Han}])(.+?)页面?$/u.exec(body)
+  if(direction&&sameLabel(direction[1]!,'到')&&publicPages.includes(direction[2]!)&&
+      /(?:帮我|给我|麻烦你?|请你?|替我)去/u.test(compact(raw)))
+    return fixedNavigation('打开'+direction[2]!)
   const spoken=/^(进一下|直接进|去一下|切换到|返回|回到|回|打开|进|去)([\p{Script=Han}]{4,6}?)(?:的?页面)?$/u.exec(body)
   const pages=publicPages
   const candidates=pages.filter(label=>{
@@ -134,7 +140,7 @@ const select = (label:string,mode?:string,role?:string)=>{
 // a row title, or text inside a query. The live page still checks the value.
 const assignTask=/^(?:选[择中]?|设(?:置)?[为成]|改[为成]|切换?到|换成|筛选?|只看)$/u
 function taskClause(text:string){
-  const named=/^(?:把|将|在)?(?:任务)?(状态|类型)(?:筛选(?:框|栏)?)?(?:里面?|中|内|[这那](?:里|边|儿))?([\p{Script=Han}]{3,8})$/u.exec(text)
+  const named=/^(?:把|将|在)?(?:任务)?(状态|类型)(?:筛选(?:框|栏)?|筛(?=设[成为]|改[成为]|换成))?(?:里面?|中|内|[这那](?:里|边|儿))?([\p{Script=Han}]{3,8})$/u.exec(text)
   if(!named||/(?:[没别不禁勿撤删拒]|停用)/u.test(text))return
   const field:'status'|'type'=named[1]==='状态'?'status':'type'
   const tail=named[2]!
@@ -159,7 +165,7 @@ function namedTaskControls(body:string){
   const text=literal.replace(/^块(?=(?:任务)?(?:状态|类型)筛选)/u,'')
   // “全部类型” is a value unless a second, fully named type filter
   // follows the status 全部. Both assignments must parse independently.
-  const split=/^(.{4,16}?)(?:接着|随后|然后再?|再|并且)?((?:把|将|在)?(?:任务)?(?:状态|(?<!全部)类型|类型(?=筛选)).{3,12})$/u.exec(text)
+  const split=/^(.{4,16}?)(?:接着|随后|然后再?|再|并且)?((?:把|将|在)?(?:任务)?(?:状态|(?<!全部)类型|类型(?=筛(?:选|设[成为]|改[成为]|换成))).{3,12})$/u.exec(text)
   if(!split)return
   const a=taskClause(split[1]!),b=taskClause(split[2]!)
   if(!a||!b||a.field===b.field||a.adjusted&&b.adjusted||(text!==literal&&(a.adjusted||b.adjusted)))return
@@ -232,8 +238,8 @@ function explicitScope(spoken:string,mode:string,raw:string){
 }
 
 const pageMode={插件中心:'integrations',知识库:'knowledge',计划任务:'scheduled',定时任务:'scheduled'} as const
-const pageOption=new RegExp('^(去|到|打开|切到|切换到|进入|进|倒|前往|转到|跳转到|找)(?:一下|下)?(插件中心|知识库|定时任务|计划任务)'+
-  '(?:里|的|中|里面|[那这]边|[那这]里)?(?:再|然后)?(?:在?(状态|分类|页签)(?:筛选[栏框]?)?(?:里面?|中|内)?)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留|[\\p{Script=Han}])?'+option+
+const pageOption=new RegExp('^(去到?|到|打开|切换?[到至去]|进入|进|倒|前往|转到|跳转到|找)(?:一下|下)?(插件中心|知识库|定时任务|计划任务)'+
+  '(?:页面?|里|的|中|里面|[那这]边|[那这]里)?(?:再|然后)?(?:在?(状态|分类|页签)(?:筛选[栏框]?)?(?:里面?|中|内)?)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留|[\\p{Script=Han}])?'+option+
   '(分类|[这那]一?(?:栏|类|项)|页签|标签|的任务|的)?(?:再|然后|接着)?(?:在[那这](?:里|儿)?|[去在]?列表(?:里面?|中|内)|列表(?=搜|查|检索))?'+
   '(?:(?:搜索|查找|检索|搜一下|查一下|找一下|搜|查)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
 function routeAndSelect(text:string,raw:string){
@@ -289,7 +295,7 @@ const pageThenVerb = new RegExp('^('+publicPageName+')(?:[这那]一?页|页面|
   '(?:我(?:得|要|想)(?:用(?:一下)?|看看?|看一下))?(?:请你?|给我|帮我|麻烦你?)?(?:切换?过去|切到那边|打开|点开|进去)(?:一下|下)?$','u')
 const openClose = '(展开|打开|展一下|折叠|收一收|收起|收起来|收(?=一下)|折起来|关上|关闭|隐藏)(?:一下|下)?'
 const side='(?:手)?(?:边|侧)?的?(?:[这那]一?个)?(?:侧边栏|边栏|侧栏|栏|面板)'
-const together=new RegExp('^(?:把|将)?(?:左'+side+'(?:跟|和|还有|以及|与)右'+side+'|左右(?:两边|两侧)?的?(?:侧栏|边栏|面板|栏)|两边的?(?:侧栏|栏|面板))'+
+const together=new RegExp('^(?:把|将)?(?:左'+side+'(?:跟|和|还有|以及|与)右'+side+'|左右(?:两边|两侧)?的?(?:侧边栏|侧栏|边栏|面板|栏)|两边的?(?:侧边栏|侧栏|栏|面板))'+
   '(?:一起|同时|一并|都|全都)?'+openClose+'$','u')
 const oneSide=new RegExp('^(?:把|将)?([左右])'+side+'(?:先|给我|帮我)?'+openClose+'(?:先)?$','u')
 const toggle=(word:string)=>/^(?:展|打)/u.test(word)?'展开':'收起'
@@ -315,8 +321,13 @@ const statedDestination=new RegExp('^(?:我)?(?:想|要)找('+publicPageName+')(
 const reaffirmedPage=new RegExp('^(?:我)?(?:要|想)(?:进(?:入)?|去|打开)('+publicPageName+')(?:页面|那一页|这页)?'+
   '(?:请你?|帮我|就)?(?:切换?|转|带我)过去$','u')
 const confirmedVisit = new RegExp('^('+publicPageName+')(?:对|没错)(?:去|打开|进入|前往)\\1(?:那边|这边|页面)?$','u')
+// Keep the entire introduction bound to its selector. Looking at
+// a field alone, a reported choice, or another field is not a click.
+const inspectField = new RegExp('^先看(?:看|一下)?(分类|状态|类型|页签|标签页?)(?:筛选)?(?:栏|框)?'+
+  '(?:然后再?|接着|再)?(?:选中|选择|点选|选)(?:里(?:面)?的|其中的)?'+option+'$','iu')
+const inspectPage = new RegExp('^先看(?:看|一下)?('+publicPageName+')'+pageEnding+'$','u')
 const fieldSelection = new RegExp('^(?:在|从)?(?:这些|这组|这个|那个)?(状态|分类|类型|页签|标签页?)'+
-  '(?:筛选[栏框]?|选项|栏)?(?:里(?:面)?|当中|中|内|那里|这里|那边|这边)(?:选择|选中|选|点选|点击)(?:一下)?'+
+  '(?:筛选[栏框]?|选项|栏)?(?:里(?:面)?|当中|中|内|那里|这里|那边|这边)(?:先)?(?:选择|选中|选|点选|点击)(?:一下)?'+
   '(?:[这那]一?个)?('+labels+'|[\\p{Script=Han}]{4})(?:的项|的?(?:[这那]一?个)?(选项|分类|状态|类型|页签|标签页?))?$','iu')
 
 // A sound-alike is eligible only between a literal selector and its
@@ -356,7 +367,10 @@ function addressedControl(words:string,mode?:string) {
   if(sides&&sides[2]!==sides[4])
     return toggle(sides[1]!) + sides[2] + '侧栏，' + toggle(sides[3]!) + sides[4] + '侧栏'
   if(!softQuestion){
-    const goal=statedDestination.exec(body)??reaffirmedPage.exec(body)
+    const instruction=compact(words).replace(/[哦啦]$/u,'')
+    const inspect=inspectField.exec(instruction)
+    if(inspect)return select(inspect[2]!,mode,fieldRole(inspect[1]))
+    const goal=inspectPage.exec(instruction)??statedDestination.exec(body)??reaffirmedPage.exec(body)
     if(goal)return '打开'+goal[1]
     const field=fieldFirst.exec(body)
     if(field)return select(field[2]!,mode,fieldRole(field[1]))
