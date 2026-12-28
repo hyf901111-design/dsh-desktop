@@ -1,3 +1,5 @@
+import {findItem,itemPrice,isHouseStyle} from '../../shared/town-decor'
+import {readFloor,kitOf} from '../../shared/town-floor'
 import { readWallet } from '../../shared/town-points'
 import { preferredVenue, rememberVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { chatHistory, type ChatHistory, type ChatWelcome } from '../../../packages/digital-efund/src/chat-history'
@@ -82,7 +84,19 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     if (!event.isTrusted || !(event.target instanceof Element)) return
     const confirmation = event.target.closest<HTMLButtonElement>('#hills-build[open] #hills-confirm')
     if (confirmation && !confirmation.disabled) {
-      authorize('build-home', JSON.stringify([confirmation.dataset.org, Number(confirmation.dataset.lot)]))
+      authorize('build-home', JSON.stringify([confirmation.dataset.org, Number(confirmation.dataset.lot),confirmation.dataset.style]))
+      return
+    }
+    const save = event.target.closest<HTMLButtonElement>('#hills-editor[open] #hills-save')
+    if (save && !save.disabled) {
+      const {org,lot,version,floor} = save.dataset
+      authorize('furnish-home', JSON.stringify([org, Number(lot),Number(version),floor]))
+      return
+    }
+    const decorate = event.target.closest<HTMLButtonElement>('#hills-market[open] #hills-decorate')
+    if (decorate && !decorate.disabled) {
+      const {org,lot,sku,price,version} = decorate.dataset
+      authorize('decorate-home',JSON.stringify([org,Number(lot),sku,Number(price),Number(version)]))
       return
     }
     const upgrade = event.target.closest<HTMLButtonElement>('#hills-market[open] #hills-upgrade')
@@ -201,7 +215,9 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       const command = data as Record<string, unknown>
       const authorized = !!gesture && gesture.action === command.action &&
         (command.action !== 'build-home' || (typeof command.lot === 'number' &&
-          gesture.text === JSON.stringify([command.org, command.lot]))) &&
+          gesture.text === JSON.stringify([command.org, command.lot,command.style]))) &&
+        (command.action !== 'furnish-home' || gesture.text === JSON.stringify([command.org,command.lot,command.version,JSON.stringify(command.floor)])) &&
+        (command.action !== 'decorate-home' || gesture.text === JSON.stringify([command.org,command.lot,command.sku,command.price,command.version])) &&
         (command.action !== 'upgrade-home' || (typeof command.level === 'number' && gesture.text === String(command.level))) &&
         (command.action !== 'post' || (typeof gesture.text === 'string' && gesture.text === command.text))
       if (authorized) gesture = undefined
@@ -1057,17 +1073,40 @@ export function mountDigitalOffice(
       return
     }
     if (action === 'build-home') {
-      const {org, lot} = data.data
+      const {org, lot,style} = data.data
       const available = () => active() && !entered && !study && !guard && attempt === revision &&
         scope === sessionId && neighborhood && neighborhood.organization?.id === org
       const allowed = data.authorized && scene.frame.clientWidth && scene.frame.clientHeight &&
-        neighborhood?.vacantLots?.includes(lot) && !neighborhood.homes.some(h => h.mine)
-      const result = available() && allowed ? await request({action,org,lot}).catch(() => unavailable) : closed
+        (style===undefined || isHouseStyle(style)) && neighborhood?.vacantLots?.includes(lot) && !neighborhood.homes.some(h => h.mine)
+      const result = available() && allowed ? await request({action,org,lot,...(style && {style})}).catch(() => unavailable) : closed
       if (available() && allowed && result.status === 200 && neighborhood) {
         homesRead++
+        delete neighborhood.stamp
         neighborhood.vacantLots = []
       }
       if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
+      return
+    }
+    if (action === 'decorate-home' || action==='furnish-home') {
+      const {org,lot,sku,price,version}=data.data
+      const available=()=>active() && !entered && !study && !guard && attempt===revision &&
+        scope===sessionId && neighborhood && neighborhood.organization?.id===org
+      const closet=neighborhood?.closet
+      const own=neighborhood?.homes.find(h=>h.mine)
+      const item=findItem(sku)
+      const floor=data.data.floor===null?null:readFloor(data.data.floor)
+      const allowed=data.authorized && scene.frame.clientWidth && scene.frame.clientHeight &&
+        closet && own && own.lot===lot && closet.version===version &&
+        (action==='decorate-home' ? item && itemPrice(item,closet)===price && (neighborhood?.wallet?.balance??0)>=price
+         : floor!==undefined && (!floor || (floor.pieces.every(piece=>{const kit=kitOf(piece.kind);return !kit||closet.owned.includes(kit)}) &&
+            floor.display.every(e=>!e.grant||neighborhood?.awards?.some(a=>a.id===e.grant)))))
+      const payload=action==='decorate-home'?{action,org,lot,sku,price,version}:{action,org,lot,version,floor}
+      const result=available() && allowed?await request(payload).catch(()=>unavailable):closed
+      if(available() && allowed && neighborhood){
+        homesRead++
+        delete neighborhood.stamp
+      }
+      if(!disposed)scene.port.postMessage({id:data.id,result:available()?result:closed})
       return
     }
     if (action === 'upgrade-home') {
@@ -1084,6 +1123,7 @@ export function mountDigitalOffice(
         const resident = neighborhood.homes.find(h=>h.mine && h.id === own.id)
         if (wallet && wallet.level === level && resident && resident.level === own.level) {
           homesRead++
+          delete neighborhood.stamp
           neighborhood.wallet = wallet
           resident.level = wallet.level
         }
@@ -1096,14 +1136,16 @@ export function mountDigitalOffice(
     if (action === 'homes' || action === 'community' || action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
       const available = () => active() && !entered && attempt === revision && scope === sessionId
       const order = action === 'homes' ? ++homesRead : 0
-      const query = action === 'homes' ? { action, org:data.data.org }
+      const cached = action==='homes' && data.data.poll===true && neighborhood?.organization?.id===data.data.org ? neighborhood : undefined
+      const query = action === 'homes' ? { action, org:data.data.org,...(cached?.stamp&&{stamp:cached.stamp}) }
         : action === 'notice-media' ? { action, id:data.data.id, revision:data.data.revision, index:data.data.index }
         : action === 'notice-screen' ? { action }
         : action === 'notices' ? { action, before: data.data.before } : { action, officeSession: scope, fromVenue }
-      const result = available()
+      let result = available()
         ? await request(query).catch(() => unavailable)
         : closed
       if (action === 'homes' && available() && order === homesRead) {
+        if (result.status===304 && cached?.stamp && cached===neighborhood)result={status:200,body:cached}
         const before = neighborhood
         neighborhood = result.status === 200 ? result.body as TownHomes : undefined
         if (guard && (!neighborhood || before?.organization?.id !== neighborhood.organization?.id ||

@@ -1,3 +1,5 @@
+import { readAwards, readFloor } from '../shared/town-floor'
+import { findItem, isHouseStyle, readCloset, readLook } from '../shared/town-decor'
 import { validLot } from '../../packages/digital-efund/tools/home-lots.mjs'
 import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { isHomeLevel, readWallet, homeLevels } from '../shared/town-points'
@@ -15,7 +17,11 @@ const fail = (status: number): OfficeReply => ({
   status,
   body: {
     error:
-      status === 401 ? '请先登录小镇。' : status === 403 ? '成员关系已变化，请重新进入住宅用地。' : '暂时无法读取住宅信息。',
+      status === 401
+        ? '请先登录小镇。'
+        : status === 403
+          ? '成员关系已变化，请重新进入住宅用地。'
+          : '暂时无法读取住宅信息。',
   },
 })
 
@@ -26,10 +32,11 @@ export async function readTownHomes(
   input: Record<string, unknown>,
   current: () => boolean,
 ): Promise<OfficeReply> {
-  const { org, resident } = input
+  const { org, resident, stamp } = input
   const study = input.action === 'study-catalog'
   if (
     (org !== undefined && !key(org)) ||
+    (stamp !== undefined && (study || typeof stamp !== 'string' || !/^"[a-f0-9]{64}"$/.test(stamp))) ||
     (study ? !key(resident) || (!org && resident !== account.accountId) : resident !== undefined)
   )
     return fail(400)
@@ -41,9 +48,14 @@ export async function readTownHomes(
       : `/digital-office/homes?org=${org}${study ? '&resident=' + resident : ''}`
   const response = await account.messagingRequest(
     path,
-    { method: 'GET', cache: 'no-store' },
+    { method: 'GET', cache: 'no-store', ...(typeof stamp === 'string' && { headers: { 'if-none-match': stamp } }) },
     AbortSignal.timeout(15_000),
   )
+  const tag = response.headers.get('etag')
+  if (response.status === 304) {
+    if (!current()) return fail(401)
+    return stamp && stamp === tag ? { status: 304, body: {} } : fail(502)
+  }
   if (!response.ok || !current()) {
     await response.body?.cancel().catch(() => {})
     return fail(current() ? response.status : 401)
@@ -93,6 +105,19 @@ export async function readTownHomes(
       )
         return fail(502)
       const appearance = readAppearance(row.appearance)
+      const look = readLook(row.look)
+      const floor = readFloor(row.floor)
+      const awards = readAwards(row.awards)
+      const selected = floor?.display.flatMap((e) => (e.grant ? [e.grant] : [])) ?? []
+      if (
+        (row.floor !== undefined && !floor) ||
+        (row.awards !== undefined && !awards) ||
+        (awards?.length ?? 0) !== selected.length ||
+        awards?.some((a) => !selected.includes(a.id)) ||
+        (personal && selected.length)
+      )
+        return fail(502)
+      if (row.look !== undefined && !look) return fail(502)
       lots.add(lot)
       users.add(id)
       homes.push({
@@ -103,6 +128,9 @@ export async function readTownHomes(
         lot,
         character,
         ...(appearance && { appearance }),
+        ...(look && { look }),
+        ...(floor && { floor }),
+        ...(awards?.length && { awards }),
         ...(blueprint && { blueprint }),
         ...(level && { level }),
       })
@@ -114,12 +142,14 @@ export async function readTownHomes(
         (homes.some((h) => h.mine) && vacantLots.length > 0) ||
         !vacantLots.every(
           (lot: number, i: number) =>
-            validLot(lot, personal ? 1 : undefined) &&
-            lot > (i ? vacantLots[i - 1] : 0) &&
-            !lots.has(lot),
+            validLot(lot, personal ? 1 : undefined) && lot > (i ? vacantLots[i - 1] : 0) && !lots.has(lot),
         ))
     )
       return fail(502)
+    const closet = readCloset(body.closet)
+    const awards = readAwards(body.awards)
+    if (body.awards !== undefined && (!awards || !closet || personal)) return fail(502)
+    if (body.closet !== undefined && (!closet || !homes.some((h) => h.mine))) return fail(502)
     const wallet = readWallet(body.wallet)
     if (body.wallet !== undefined && (!wallet || homes.some((h) => h.mine && h.level !== wallet.level)))
       return fail(502)
@@ -131,6 +161,9 @@ export async function readTownHomes(
         homes,
         ...(vacantLots && { vacantLots }),
         ...(wallet && { wallet }),
+        ...(closet && { closet }),
+        ...(awards && { awards }),
+        ...(tag && /^"[a-f0-9]{64}"$/.test(tag) && { stamp: tag }),
       },
     }
   } catch {
@@ -143,13 +176,14 @@ export async function buildTownHome(
   input: Record<string, unknown>,
   current: () => boolean,
 ): Promise<OfficeReply> {
-  const { lot, org } = input
+  const { lot, org, style } = input
   if (!current()) return fail(401)
   if (
     typeof lot !== 'number' ||
     !validLot(lot, org === undefined ? 1 : undefined) ||
     (org !== undefined && !key(org)) ||
-    Object.keys(input).some((k) => !['action', 'org', 'lot'].includes(k))
+    (style !== undefined && !isHouseStyle(style)) ||
+    Object.keys(input).some((k) => !['action', 'org', 'lot', 'style'].includes(k))
   )
     return fail(400)
   const response = await account.messagingRequest(
@@ -157,7 +191,7 @@ export async function buildTownHome(
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ org, lot }),
+      body: JSON.stringify({ org, lot, style }),
     },
     AbortSignal.timeout(12_000),
   )
@@ -170,6 +204,91 @@ export async function buildTownHome(
     if (!current()) return fail(401)
     if (receipt.lot !== lot) return fail(502)
     return { status: 200, body: { lot } }
+  } catch {
+    return fail(current() ? 502 : 401)
+  }
+}
+
+export async function decorateTownHome(
+  account: Pick<AccountService, 'messagingRequest'>,
+  input: Record<string, unknown>,
+  current: () => boolean,
+): Promise<OfficeReply> {
+  const { org, lot, sku, price, version } = input
+  const item = findItem(sku)
+  if (!current()) return fail(401)
+  if (
+    !item ||
+    (org !== undefined && !key(org)) ||
+    typeof lot !== 'number' ||
+    !validLot(lot, org === undefined ? 1 : undefined) ||
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 0 ||
+    (price !== 0 && price !== item.cost) ||
+    Object.keys(input).some((k) => !['action', 'org', 'lot', 'sku', 'price', 'version'].includes(k))
+  )
+    return fail(400)
+  const response = await account.messagingRequest(
+    '/digital-office/decor',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ org, lot, sku, price, version }),
+    },
+    AbortSignal.timeout(12000),
+  )
+  if (!response.ok || !current()) {
+    await response.body?.cancel().catch(() => {})
+    return fail(current() ? response.status : 401)
+  }
+  try {
+    const receipt = JSON.parse(new TextDecoder().decode(await limitedResponse(response, 1024)))
+    if (!current()) return fail(401)
+    if (receipt.sku !== sku || (receipt.spent !== 0 && receipt.spent !== price)) return fail(502)
+    return { status: 200, body: { sku, spent: receipt.spent } }
+  } catch {
+    return fail(current() ? 502 : 401)
+  }
+}
+
+export async function furnishTownHome(
+  account: Pick<AccountService, 'messagingRequest'>,
+  input: Record<string, unknown>,
+  current: () => boolean,
+): Promise<OfficeReply> {
+  if (!current()) return fail(401)
+  const { org, lot, version } = input
+  const floor = input.floor === null ? null : readFloor(input.floor)
+  if (
+    floor === undefined ||
+    (org !== undefined && !key(org)) ||
+    typeof lot !== 'number' ||
+    !validLot(lot, org === undefined ? 1 : undefined) ||
+    typeof version !== 'number' ||
+    !Number.isSafeInteger(version) ||
+    version < 0 ||
+    Object.keys(input).some((k) => !['action', 'org', 'lot', 'version', 'floor'].includes(k))
+  )
+    return fail(400)
+  const response = await account.messagingRequest(
+    '/digital-office/floor',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ org, lot, version, floor }),
+    },
+    AbortSignal.timeout(12000),
+  )
+  if (!response.ok || !current()) {
+    await response.body?.cancel().catch(() => {})
+    return fail(current() ? response.status : 401)
+  }
+  try {
+    const receipt = JSON.parse(new TextDecoder().decode(await limitedResponse(response, 1024)))
+    if (!current()) return fail(401)
+    if (receipt.version !== version + 1) return fail(502)
+    return { status: 200, body: { version: receipt.version } }
   } catch {
     return fail(current() ? 502 : 401)
   }

@@ -1,4 +1,4 @@
-import { askTownGuard, buildTownHome, readTownHomes, upgradeHome } from './town-homes'
+import { askTownGuard, buildTownHome, decorateTownHome, furnishTownHome, readTownHomes, upgradeHome } from './town-homes'
 import { requestTalks } from './theater-talks'
 import { limitedResponse } from './messaging/attachments'
 import { matchesMediaHeader, maxNoticeBytes, maxNoticeFiles, validMediaId, validPlayback } from '../../packages/digital-efund/tools/notice-media.mjs'
@@ -32,6 +32,8 @@ const actions = new Set([
   'ask-guard',
   'build-home',
   'upgrade-home',
+  'decorate-home',
+  'furnish-home',
   'study-catalog',
   'notices',
   'notice-screen',
@@ -257,7 +259,7 @@ export function createDigitalOffice(
           const scope = input.officeSession
           return await requestTalks(account, input, () => theaterScope(owner,scope))
         }
-        if (action === 'ask-guard' || action === 'homes' || action === 'study-catalog' || action === 'build-home' || action === 'upgrade-home') {
+        if (action === 'ask-guard' || action === 'homes' || action === 'study-catalog' || action === 'build-home' || action === 'upgrade-home' || action === 'decorate-home' || action === 'furnish-home') {
           const generation = account.generation
           const current = () => !disposed && account.authenticated && account.accountId === id &&
             account.generation === generation && profile() === owner
@@ -265,7 +267,9 @@ export function createDigitalOffice(
           if (action === 'ask-guard') return await askTownGuard(account,input,current)
           if (action === 'build-home') return await buildTownHome(account,input,current)
           if (action === 'upgrade-home') return await upgradeHome(account,input,current)
-          if (action === 'homes') await syncUploads?.()
+          if (action === 'furnish-home') return await furnishTownHome(account,input,current)
+          if (action === 'decorate-home') return await decorateTownHome(account,input,current)
+          if (action === 'homes' && !input.stamp) await syncUploads?.()
           if (!current()) throw loggedOut()
           return await readTownHomes(account,input,current)
         }

@@ -147,3 +147,59 @@ it('建房请求仅发送选中的组织和地块，拒绝伪造身份、错误�
     expect((await f.request(cmd)).status).toBe(401)
   } finally { f.service.dispose() }
 })
+
+it('只缓存当前组织刚核验的住宅，访客只能收到陈列中的荣誉，账户变更时舍弃旧结果', async () => {
+  const f=officeFixture()
+  const id='12345678-abcd-1234-1234-123456789012'
+  const award={id,title:'年度协作奖',period:'2026',note:'',kind:'cup'}
+  const floor={pieces:[{kind:'cabinet',x:9,y:0,turn:0}],display:[{slot:1,grant:id}]}
+  const row={...occupant,look:{style:'bauhaus',room:'oak'},awards:[award],floor}
+  const stamp='"'+'c'.repeat(64)+'"'
+  const get=(patch={})=>f.request({action:'homes',org:organization.id,...patch})
+  let body:unknown={...plan,homes:[row]}
+  f.account.messagingRequest=async (_,init)=>new Headers(init.headers).has('if-none-match') ?
+    new Response(null,{status:304,headers:{etag:stamp}}) : Response.json(body,{headers:{etag:stamp}})
+  try{
+    expect((await get()).body).toMatchObject({stamp,homes:[{look:row.look,awards:[award],floor,mine:false}]})
+    expect((await get({stamp})).status).toBe(304)
+    expect((await get({stamp:'"invalid"'})).status).toBe(400)
+    expect((await get({stamp:'"'+'f'.repeat(64)+'"'})).status).toBe(502)
+    for(const patch of [{awards:undefined},{floor:undefined},{look:{style:'cedar'}},{floor:{...floor,pieces:[]}}]){
+      body={...plan,homes:[{...row,...patch}]}
+      expect((await get()).status).toBe(502)
+    }
+    body={...plan,homes:[row],awards:[award],closet:{version:1,owned:[]}}
+    expect((await get()).status).toBe(502)
+    body={...plan,homes:[{...row,id:'reader'}],awards:[award],closet:{version:1,owned:['office']}}
+    expect((await get()).body).toMatchObject({awards:[award],closet:{version:1,owned:['office']}})
+    f.account.messagingRequest=async()=>{f.account.generation++;return new Response(null,{status:304,headers:{etag:stamp}})}
+    expect((await get({stamp})).status).toBe(401)
+  }finally{f.service.dispose()}
+})
+
+it('限定房型、商品和房间方案，校验消费与保存回执',async()=>{
+  const f=officeFixture()
+  const home={org:organization.id,lot:24}
+  const build={...home,action:'build-home',style:'timber'}
+  const buy={...home,action:'decorate-home',version:3,price:20,sku:'concert'}
+  const edit={...home,action:'furnish-home',version:4,floor:{pieces:[{kind:'piano',x:9,y:0,turn:1}],display:[]}}
+  const sent:unknown[]=[]
+  let receipt:any
+  f.account.messagingRequest=async(path,init)=>{
+    sent.push([path,JSON.parse(String(init.body))])
+    return Response.json({...receipt,extra:true})
+  }
+  try{
+    for(const input of [{...build,style:'office'},{...buy,price:1},{...buy,sku:'invalid'},{...buy,user:'other'},
+      {...edit,version:-1},{...edit,floor:{}},{...edit,owner:'other'}])expect((await f.request(input)).status).toBe(400)
+    expect(sent).toHaveLength(0)
+    for(const [input,result,route] of [[build,{lot:24},'build'],[buy,{sku:'concert',spent:20},'decor'],[edit,{version:5},'floor']] as const){
+      receipt=result
+      expect(await f.request(input)).toEqual({status:200,body:result})
+      const {action,...data}=input
+      expect(sent.at(-1)).toEqual(['/digital-office/'+route,data])
+      receipt={}
+      expect((await f.request(input)).status).toBe(502)
+    }
+  }finally{f.service.dispose()}
+})
