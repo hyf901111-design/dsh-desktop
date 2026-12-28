@@ -139,6 +139,24 @@ it.runIf(annual)('offers a bounded annual comparison without requiring a catalog
  }
 })
 
+const metBrief=process.env.EWORK_MET_BRIEF
+it.runIf(metBrief)('submits the two real sites and the evolving rain window as one covered observation',async()=>{
+ const {request,schemas}=JSON.parse(readFileSync(metBrief,'utf8'))
+ const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const offer=text=>initialObservationContext({},schemas,text,planningBindings(text).views)
+ const brief=offer(request)
+ expect(brief.system).toContain('重叠')
+ const args=JSON.parse(brief.system.split('\n').find(s=>s.startsWith('{"title":')))
+ expect(args.panels).toEqual([{binding:'met-hourly',type:'market',title:expect.stringContaining('降水'),layout:'wide'}])
+ const plan=validateWorkbench(expandWorkbenchBindings({...args,originalRequest:request,requestId:'met-board'},request,[]))
+ expect(plan.panels[0].publicData.locations).toEqual(['广州','深圳'])
+ expect(plan.panels[0].publicData.intervalMinutes).toBe(60)
+ expect(panelComposition(plan.panels[0],request).rules.rows.map(r=>[r.a[2],r.op,r.b])).toEqual([['广州','lt',.5],['深圳','lt',.5]])
+ for(const more of ['请存档所有版本','保留历次预报供回看','把每次预报都留着','给出实际观测和预报对照','另外做一个小时气温图','导出预约行程']){
+  expect(offer(request+more+'。'),more).toBeUndefined()
+ }
+})
+
 const metPrior=process.env.EWORK_MET_PRIOR
 const metNext=process.env.EWORK_MET_REFRESH
 it.runIf(metPrior&&metNext)('compares only published overlapping rain slots from two measured MET responses',async()=>{

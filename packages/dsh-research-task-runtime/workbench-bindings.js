@@ -1002,7 +1002,8 @@ function hourlyAdvice(raw,view,rules){
  const cities=rows.map(r=>r.a[2])
  const limit=pairedRainLimit(view.publicData,rules)
  if(limit)return '两个地点逐小时降水量均'+limit+'。'+spans+
-  '按地点累计整个预报窗口内的降水量，原始值、连续时段和合计共用一次更新。按市区代表点解释，保留当前预报，不提供历次版本归档。'
+  '按地点累计整个预报窗口内的降水量，原始值、连续时段和合计共用一次更新。以市区代表点为准。'+
+  '收到新版预报时，用相同门槛比较与上次保存预报重叠的有效小时，可查看新增或减少的时段。首次只显示当前预报，不提供历次版本归档。'
  if((join!=='all'&&rows.length!==1)||!rows.every(r=>r.op==='eq'&&r.b===0)||
     new Set(cities).size!==cities.length)return spans
  const place=cities.join('、')
@@ -2068,6 +2069,7 @@ export function initialObservationContext(request,tools,raw,views){
      source.locations.length!==source.requests.length||source.requests.some(r=>r.source!=='met-weather')||
      !reading.rules||reading.rules.join!=='all'||requestsWindow(raw)||/[（(]/u.test(raw)||
      /最多|最少|平均|汇总|季节|温差|预测值|必须|极值|分段统计|按月|分位|[\d一二三四五六七八九十]+\s*(?:月|日|点钟)/u.test(raw))return
+  if(/存档|归档|历次|历史版本|回看|逐版|每(?:一)?次.{0,10}(?:留|存)|实测|实际观测|回测|误差|准确率|偏差/u.test(raw))return
   if(!pairedRainLimit(source,reading.rules)){
    const {weatherPair,rows:tests}=reading.rules
    if((weatherPair?2:1)!==source.locations.length||weatherPair&&weatherPair.other!==source.locations[1]||
@@ -2102,6 +2104,15 @@ export function initialObservationContext(request,tools,raw,views){
  const choice=scope&&directBindingTools(tools,views)
  if(!choice)return
  const [create,catalog]=choice
+ if(pairedRainLimit(source,reading.rules)){
+  const title=source.locations.join('、')
+  const offer=singleBindingPlan(view,{board:title+'逐小时降水预报',card:'两地累计降水与连续达标时段'})
+  return {...request,tools:choice,system:[request.system,view.description,scope,
+   '范围匹配时直接调用 research_workbench_create，只提交以下字段，可按用途调整标题。',
+   JSON.stringify(offer),
+   '无需预查或列出预报值；创建工具会同步核验两个地点的时间与单位。若还有未覆盖的口径、来源或表现形式，调用 research_workbench_source_catalog 继续规划。'
+  ].filter(Boolean).join('\n')}
+ }
  return {...request,tools:[{...create,description:'创建这一个联动组件，按用户的判断目标命名，宿主并发取数并核验完整性。'},catalog],
   system:[request.system,view.description,scope,
    '逐项核对范围。若全覆盖，一句话说清首屏能判断什么，直接调用 research_workbench_create。按需求写短标题，只交一个 type="market"、binding="'+view.id+'"、layout="wide" 的面板。无需预查、写代码或复制数据。',
