@@ -67,6 +67,84 @@ const active = { sessionId: 'research-a', active: true }
 const request = { sessionId: 'research-a', requestId: 'recording-a' }
 const composer = { sessionId: 'composer-a', requestId: 'dictation-a' }
 
+describe('Siren signed-in online-only phrase',()=>{
+  function single(){
+    const account=new AbortController()
+    let receive!:(e:HostedVoiceEvent)=>void
+    const local=vi.fn(()=>{throw Error('unexpected local reader')})
+    const writes:number[]=[]
+    const close=vi.fn(),finish=vi.fn()
+    const events:ResearchVoiceEvent[]=[]
+    const open=vi.fn(async(_signal:AbortSignal,sink:typeof receive)=>{
+      receive=sink
+      return {close,finish,write:(pcm:Uint8Array)=>writes.push(pcm.length)}
+    })
+    const f=setup('darwin',{commandSession:()=>account.signal,openComposerCloud:open,createCommandReader:local})
+    const startOnline=vi.fn((id:string)=>f.calls.push(['startOnline',id]))
+    const start=()=>f.controller.startOnlineCommand(request,e=>events.push(e))
+    const begin=()=>{
+      Object.assign(f.native,{startOnline})
+      expect(start()).toEqual({ok:true,source:'cloud'})
+      const id=startOnline.mock.calls.at(-1)![0]
+      expect(id).toMatch(/^command-online-/)
+      const send=(e:Record<string,unknown>)=>f.emit({...e,requestId:id})
+      send({type:'state',state:'listening'})
+      return send
+    }
+    return {...f,events,begin,start,account,local,close,finish,open,writes,heard:(e:HostedVoiceEvent)=>receive(e)}
+  }
+  it('requires the new microphone capability and a live account without falling back',()=>{
+    const f=single()
+    expect(f.start().ok).toBe(false)
+    Object.assign(f.native,{startOnline:()=>{throw Error('must not start')}})
+    f.account.abort()
+    expect(f.start().ok).toBe(false)
+    expect(f.calls.some(([name])=>name==='start'||name==='startOnline')).toBe(false)
+    expect(f.open).not.toHaveBeenCalled()
+    expect(f.local).not.toHaveBeenCalled()
+  })
+  it('only accepts an authenticated terminal after the complete audio and discards the local path',async()=>{
+    const f=single()
+    const send=f.begin()
+    expect(f.controller.startCommand(composer,()=>{}).ok).toBe(false)
+    expect(f.controller.allowsComposerMicrophone(f.window)).toBe(false)
+    send({type:'command-frame',commandPcm:new Uint8Array(3200)})
+    await vi.waitFor(()=>expect(f.writes).toEqual([3200]))
+    f.heard({type:'partial',text:'打开'})
+    expect(f.events.at(-1)).toMatchObject({type:'partial',source:'cloud',text:'打开'})
+    send({type:'command-end',commandPcm:new Uint8Array(1060)})
+    await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+    expect(f.writes).toEqual([3200,1060])
+    expect(f.events.at(-1)).toMatchObject({type:'state',state:'transcribing'})
+    f.heard({type:'final',text:'打开插件中心'})
+    await vi.waitFor(()=>expect(f.events.at(-1)).toMatchObject({type:'final',text:'打开插件中心'}))
+    expect(f.events.some(e=>'commandPcm'in e||e.type==='utterance')).toBe(false)
+    expect(f.local).not.toHaveBeenCalled()
+    expect(f.calls.some(([name])=>name==='start')).toBe(false)
+    expect(f.close).toHaveBeenCalled()
+  })
+  it('revokes an in-flight clip on account change, cancellation, premature end or unexpected transcription',async()=>{
+    for(const kind of ['account','cancel','early','foreign','gap','lost']){
+      const f=single()
+      const send=f.begin()
+      send({type:'command-frame',commandPcm:new Uint8Array(3200)})
+      await vi.waitFor(()=>expect(f.writes).toHaveLength(1))
+      if(kind==='account')f.account.abort()
+      if(kind==='cancel')f.controller.cancel(request)
+      if(kind==='early')f.heard({type:'final',text:'打开笔记'})
+      if(kind==='foreign')send({type:'final',text:'打开笔记'})
+      if(kind==='gap')send({type:'input-stalled'})
+      if(kind==='lost')f.heard({type:'error',code:'disconnect',message:'disconnected'})
+      await vi.waitFor(()=>expect(f.close).toHaveBeenCalled())
+      send({type:'command-end'})
+      f.heard({type:'final',text:'打开笔记'})
+      expect(f.events.some(e=>e.type==='final'||e.type==='utterance'),kind).toBe(false)
+      expect(f.calls.some(([key])=>key==='cancel'),kind).toBe(true)
+      expect(f.local).not.toHaveBeenCalled()
+    }
+  })
+})
+
 describe('temporary composer voice ownership', () => {
   it('starts without research registration and relays terminal text before releasing its temporary owner', () => {
     const f = setup()

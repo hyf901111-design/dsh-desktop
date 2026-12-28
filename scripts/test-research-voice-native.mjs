@@ -140,6 +140,19 @@ after(() => {
   rmSync(temporaryDirectory, { recursive: true, force: true })
 })
 
+test('online-only input has a separate channel and cancelling a permission request revokes it', async () => {
+  const requestId = 'command-online-explicit'
+  assert.throws(() => native.startOnline('command-cloud-usual'), /online request/)
+  native.startOnline(requestId)
+  native.cancel(requestId)
+  native.__testAuthorize(requestId)
+  await flush()
+  assert.deepEqual(events, [
+    { type:'state', requestId, state:'authorizing' },
+    { type:'cancelled', requestId }
+  ])
+})
+
 test('initialization does not authorize, and start remains independent of the Fn switch', async () => {
   await flush()
   assert.deepEqual(events, [])
