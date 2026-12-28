@@ -226,7 +226,8 @@ export function createHills(
       !desktop ||
       !homes ||
       !market.active ||
-      stage?.currentParcel ||
+      reading ||
+      editor.active ||
       leaving ||
       refreshing ||
       self?.lot !== lot ||
@@ -294,7 +295,8 @@ export function createHills(
     decorate,
     surfaces: () => surfaces,
     night: () => night,
-    returnLabel: () => directMarket ? '返回小镇' : '返回数字社区',
+    returnLabel: () => directMarket ? (visible ? '返回小镇' : '返回场景') : stage?.currentParcel ? '返回住宅' : '返回数字社区',
+    canVisit: () => visible && !stage?.currentParcel,
     visit: (person, arrange = false) => {
       if (!directMarket) {
         if (person) visit(person, arrange)
@@ -319,13 +321,14 @@ export function createHills(
     },
   })
   function openMarket() {
-    if (phase < 1 || !homes || !stage || stage.currentParcel || leaving || refreshing) return
+    if (phase < 1 || !homes || !stage || stage.constructing || sites.open || editor.active || reading ||
+        leaving || returning || refreshing) return
     controls.clearPicker()
     highlight()
     market.open(homes)
   }
   async function upgrade(level: HomeLevel) {
-    if (!desktop || !homes || !market.active || stage?.currentParcel || leaving || refreshing) return false
+    if (!desktop || !homes || !market.active || reading || editor.active || leaving || refreshing) return false
     const self = homes.homes.find((r) => r.mine)
     if (!self?.level || self.level + 1 !== level || self.level !== homes.wallet?.level) return false
     // Don't let a directory read taken before the debit undo the receipt.
@@ -803,6 +806,7 @@ export function createHills(
     if (visible && !document.hidden) paint([])
   }
   function hide() {
+    if (directMarket && modal.open && !visible) window.dispatchEvent(new Event('odyssey:town-market-closed'))
     const fromPark = directMarket || (stage?.page ?? 0) < 0
     directMarket = false
     returningHome = undefined
@@ -1101,6 +1105,12 @@ export function createHills(
         changeArea(area, true)
         if (choosing) schedule()
       } else refreshOverview()
+    },
+    shop() {
+      if (!modal.open) this.open(undefined, store)
+      else if (!market.active) openMarket()
+      else market.lobby()
+      return market.active
     },
     open(press?: PointerEvent, target?: HTMLElement) {
       if (signal.aborted || modal.open) return

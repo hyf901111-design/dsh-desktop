@@ -32,6 +32,7 @@ export function hillControls(
     market: () => void
   },
 ) {
+  const pinned = document.documentElement.hasAttribute('data-town-points')
   modal.innerHTML = `
     <div class="hill-canvas"></div>
     <div class="hill-pins"></div>
@@ -43,7 +44,7 @@ export function hillControls(
       <div class="hill-tools hill-glass" hidden>
         <button data-menu="org" type="button" hidden aria-label="切换组织"><span></span>${chevron}</button>
         <button data-menu="area" type="button" hidden aria-label="切换住宅用地"><span></span>${chevron}</button>
-        <button data-market type="button" hidden aria-label="市场" aria-haspopup="dialog" title="市场">${coin}<span></span></button>
+        <button data-market type="button" hidden aria-label="市场" aria-haspopup="dialog" title="市场">${pinned ? shop : coin}<span></span></button>
         <button data-menu="lot" type="button" hidden aria-label="选地建房" title="选地建房">${home}<span>选地建房</span></button>
         <button data-mine type="button" hidden aria-label="我的家" title="我的家">${home}<span>我的家</span></button>
         <button data-menu="lookup" type="button" title="查找住户" aria-label="查找住户">${search}</button>
@@ -241,7 +242,7 @@ export function hillControls(
       const self = next?.homes.find((r) => r.mine)
       tools.hidden = !!resident || !next
       market.hidden = !next
-      market.querySelector('span')!.textContent = next?.wallet ? next.wallet.balance.toLocaleString('zh-CN') : '市场'
+      market.querySelector('span')!.textContent = !pinned && next?.wallet ? next.wallet.balance.toLocaleString('zh-CN') : '市场'
       market.title = next?.wallet ? '市场 · ' + next.wallet.balance + ' 积分' : '市场'
       stall.hidden = !!resident || !ready || !next || !stall.hasAttribute('data-lit')
       zoom.hidden = !!resident || !next

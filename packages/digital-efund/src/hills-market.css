@@ -468,6 +468,9 @@
 #hills-market[data-zone='hall'] #hills-go-home {
   color: inherit;
 }
+:root[data-town-points] #hills-market[data-zone='hall'] .hm-balance {
+  display: none;
+}
 #hills-market[data-zone='hall'] .hm-close {
   width: 40px;
   padding: 0;

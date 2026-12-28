@@ -14,6 +14,7 @@ const names = ['一', '二', '三']
 type Callbacks = {
   trip: MarketTrip
   returnLabel: () => string
+  canVisit: () => boolean
   upgrade: (level: HomeLevel) => Promise<boolean>
   decorate: (item: HomeItem, price: number, version: number, lot: number) => Promise<boolean>
   visit: (resident?: Resident, arrange?: boolean) => void
@@ -293,7 +294,7 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     text('.hm-balance strong', wallet?.balance.toLocaleString('zh-CN') ?? '—')
     modal.toggleAttribute('data-busy', busy)
     leave.disabled = busy
-    visit.hidden = !owner && !data.vacantLots?.length
+    visit.hidden = !actions.canVisit() || (!owner && !data.vacantLots?.length)
     visit.disabled = busy
     modal.toggleAttribute('data-owner', !!owner)
     text('#hills-go-home span', !owner ? '选地建房' : zone === 'furniture' ? '回家布置' : '回家看看')
@@ -401,6 +402,9 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
       }
       modal.showModal()
       openZone(undefined, true)
+    },
+    lobby() {
+      if (zone && !busy) openZone()
     },
     theme() {
       if (modal.open && !zone && dark !== actions.night()) openZone()
