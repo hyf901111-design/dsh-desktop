@@ -1,3 +1,4 @@
+import { findItem, type HomeLook } from '../../../src/shared/town-decor'
 import type { HomeLevel } from '../../../src/shared/town-points'
 import { seedOf } from './identity'
 import { random } from './random'
@@ -38,7 +39,16 @@ export const blueprints = [
 ] as const
 type Blueprint = (typeof blueprints)[number]
 
-export function homeDesign(id: string, blueprint?: number, level: HomeLevel = 3) {
+// Values are material colours, lit with the same sun as the surrounding town.
+const facades: Record<string, number[]> = {
+  bauhaus: [0xf1efe9, 0x838c90, 0x343b41, 0xaa4731],
+  timber: [0xb57449, 0x394a4b, 0x513c30, 0x93512e],
+  minka: [0xf7e8cd, 0x454b52, 0x392f2b, 0x895334],
+  riviera: [0xfff4de, 0xbc5d3e, 0x485f6b, 0x26577b],
+  nordic: [0x9f4234, 0x343e48, 0xefe7d2, 0x895337],
+  modern: [0xe3dfd6, 0x474d52, 0x292f30, 0x905d41],
+}
+export function homeDesign(id: string, blueprint?: number, level: HomeLevel = 3, look: HomeLook = {}) {
   const fingerprint = seedOf('home/' + id)
   const seed = Math.imul(fingerprint ^ (fingerprint >>> 15), 0x85ebca6b) >>> 0
   const roll = random(seed)
@@ -93,7 +103,10 @@ export function homeDesign(id: string, blueprint?: number, level: HomeLevel = 3)
           : form === 'tudor'
             ? 0x563f36
             : roof
+  const material = look.style && facades[look.style]
+  const roofFinish = findItem(look.roof)
   const villa = {
+    look,
     index,
     level,
     form,
@@ -105,10 +118,15 @@ export function homeDesign(id: string, blueprint?: number, level: HomeLevel = 3)
     seed,
     style,
     palette,
-    wall: form === 'coast' || form === 'streamline' ? 0xfff6e4 : wall,
-    roof: roofTint,
-    trim,
-    wood,
+    wall: material ? material[0]! : form === 'coast' || form === 'streamline' ? 0xfff6e4 : wall,
+    roof:
+      roofFinish?.slot === 'roof' && roofFinish.cost
+        ? parseInt(roofFinish.color.slice(1), 16)
+        : material
+          ? material[1]!
+          : roofTint,
+    trim: material ? material[2]! : trim,
+    wood: material ? material[3]! : wood,
     cloth,
     accent,
     width,
@@ -120,6 +138,10 @@ export function homeDesign(id: string, blueprint?: number, level: HomeLevel = 3)
     gazebo: roll() > 0.5,
     porch: layout === 'terrace' ? -living : roll() > 0.5 ? 1 : -1,
     gallery: Math.floor(roll() * 4),
+  }
+  if (look.yard) {
+    villa.pool = false
+    villa.gazebo = false
   }
   if (level === 3) return villa
   // Preserve the owner's palette, handedness and detailing through both
@@ -147,6 +169,35 @@ export function homeDesign(id: string, blueprint?: number, level: HomeLevel = 3)
     gazebo: !small && villa.gazebo,
   }
 }
+export function interiorDesign(base: HomeDesign, custom: boolean): HomeDesign {
+  const { room, style } = base.look
+  const variants: Record<string, number[]> = {
+    oak: [0xf5edd8, 0xc69667, 0x849279, 0xc7ae87, 0x8a664c],
+    walnut: [0xe9d9bf, 0x714429, 0xb7623c, 0x47695f, 0x47332a],
+    mono: [0xe5e5e3, 0x474547, 0xbabbbf, 0x49525c, 0x312e2c],
+    washi: [0xefe6d5, 0xbfa27b, 0xf0dfc1, 0x9ca787, 0x785c3d],
+    linen: [0xf4f4ee, 0xc4ad94, 0x4d7c96, 0xb5d0db, 0x495964],
+  }
+  const woods: Record<string, string> = {
+    bauhaus: 'mono',
+    timber: 'walnut',
+    minka: 'washi',
+    riviera: 'linen',
+    nordic: 'oak',
+    modern: 'mono',
+  }
+  const colors = variants[room ?? woods[style ?? ''] ?? '']
+  const d = { ...base }
+  if (colors)
+    Object.assign(d, { wall: colors[0], wood: colors[1], cloth: colors[2], accent: colors[3], trim: colors[4] })
+  if (custom) {
+    d.sideStudy = false
+    d.libraryWall = { x: -d.width / 4, z: -d.depth / 2, yaw: 0 }
+    d.layout = 'classic'
+  }
+  return d
+}
+
 export function floorArea(design: HomeDesign) {
   return Math.round(design.width * design.depth)
 }

@@ -1,3 +1,4 @@
+import { styledHome, yardFeature } from './hills-styles'
 import { yardWidth, yardDepth } from './hills-plan'
 import { cottage } from './hills-cottages'
 import { customShell } from './hills-architecture'
@@ -162,8 +163,9 @@ function wing(k: Builder, d: HomeDesign, w: number, depth: number, upper: boolea
   cornice(k.at(0, 2.245, 0), d, w, depth, d.style)
 }
 
-export function shell(k: Builder, d: HomeDesign) {
-  canopy(k.at(0, -0.14, -houseZ), d)
+export function shell(k: Builder, d: HomeDesign, trees = true) {
+  if (trees) canopy(k.at(0, -0.14, -houseZ), d)
+  if (d.look.style) return styledHome(k, d)
   if (d.level < 3) return cottage(k, d)
   if (customShell(k, d)) return
   const w = d.width * houseScale,
@@ -232,6 +234,10 @@ export function shell(k: Builder, d: HomeDesign) {
 // The tall crowns in front of the sitting room peel away with its roof.
 export function canopy(k: Builder, d: HomeDesign) {
   const r = random(d.seed + 456)
+  if (d.look.yard) {
+    cypress(k.at(d.porch * 4.57, 0, 2.89), 3.18)
+    return
+  }
   if (d.level === 1) {
     if (d.garden % 2) jacaranda(k.at(d.porch * 4.461, 0, 2.938), 2.855, d.garden === 3)
     else cypress(k.at(-d.porch * 4.316, 0, 2.471), 2.975)
@@ -278,7 +284,8 @@ export function gardenFromAbove(k: Builder, d: HomeDesign) {
   k.box(side * 3.42, 0.344, 4.811, 3.98, 0.701, 1.01, hedge)
   if (d.garden !== 2) k.box(-side * 3.67, 0.299, -5.09, 3.66, 0.684, 0.799, 0x63834c)
   k.orb(-side * 4.72, 0.971, -4.69, 1.221, 1.45, 1.204, d.garden === 4 ? 0x7a9851 : 0x527c43)
-  if (d.pool) {
+  if (d.look.yard) yardFeature(k, d)
+  else if (d.pool) {
     const pool = k.at(-d.porch * 3.36, 0, 3.98)
     pool.box(0, -0.413, 0, 4.13, 0.93, 2.1, 0xe9dbbe)
     pool.box(0, 0.113, 0, 3.68, 0.078, 1.66, k.night ? 0x3387a1 : 0x4ebcc5, 'light')
@@ -299,7 +306,15 @@ export function gardenFromAbove(k: Builder, d: HomeDesign) {
 export function garden(k: Builder, d: HomeDesign, miniature = false) {
   const r = random(d.seed + 33)
   const left = d.porch
-  k.box(0, miniature ? -0.356 : -1.095, 0, yardWidth - 0.08, miniature ? 0.612 : 2.09, yardDepth - 0.09, miniature ? 0xb4956e : 0x9f9280)
+  k.box(
+    0,
+    miniature ? -0.356 : -1.095,
+    0,
+    yardWidth - 0.08,
+    miniature ? 0.612 : 2.09,
+    yardDepth - 0.09,
+    miniature ? 0xb4956e : 0x9f9280,
+  )
   k.box(0, -0.054, 0, yardWidth, 0.114, yardDepth, 0x80aa5f)
   // Five approaches: gravel and stepping stones, flush flagstones, a
   // rose-lined path, low timber fences, or an open limestone forecourt.
@@ -321,7 +336,7 @@ export function garden(k: Builder, d: HomeDesign, miniature = false) {
       for (let j = -1; j <= 1; j++)
         bed.orb(j * 0.31, 0.379, i * 0.881, 0.174, 0.196, 0.242, j === 1 ? 0xe6a653 : 0x60914d)
     }
-    if (!d.gazebo) {
+    if (!d.gazebo && !d.look.yard) {
       const patio = k.at(-d.porch * (w / 2 - 0.39), 0, stepZ + 0.545)
       patio.box(0, 0.058, 0, 2.13, 0.095, 1.499, d.wood)
       patio.post(0, 0.348, 0, 0.148, 0.517, d.trim)
@@ -375,7 +390,7 @@ export function garden(k: Builder, d: HomeDesign, miniature = false) {
           [0xf1bb75, 0xe47a8b, 0xe0b0ce, 0xf2efc8][d.gallery]!,
         )
     }
-    if (side === left || !d.pool) {
+    if (side === left || (!d.pool && !d.look.yard)) {
       for (let i = 0; i < 4; i++)
         k.orb((2 + i * 0.586) * side, 0.336, 4.23, 0.436, 0.378, 0.416, i % 2 ? 0x78a65e : 0x508054)
     }
@@ -388,6 +403,7 @@ export function garden(k: Builder, d: HomeDesign, miniature = false) {
   } else if (d.garden === 1) {
     for (const s of sides) palm(k.at(s * 4.539, 0, -5.08), 3.399 + r() * 1.23, r() * PI)
   } else for (const x of [-4.8, -2.44, 1.8, 4.34]) cypress(k.at(x, 0, -5.25), 2.72 + r() * 1.1)
+  if (d.look.yard) return yardFeature(k, d)
   if (d.pool) {
     const pool = k.at(-left * 3.36, 0, 3.98)
     if (d.garden === 2 || d.garden === 4) {

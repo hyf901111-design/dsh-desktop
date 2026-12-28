@@ -94,7 +94,7 @@ function roofs(homes: Resident[], night: boolean) {
       const street = models.at().at(center.x, 0, center.z, 0, lens.scale)
       for (const resident of residents) {
         const p = plotFor(resident.lot)
-        const design = homeDesign(resident.id, resident.blueprint ?? p.lot, resident.level)
+        const design = homeDesign(resident.id, resident.blueprint ?? p.lot, resident.level,resident.look)
         const lot = street.at(p.x, terrace(p), p.z, p.yaw)
         gardenFromAbove(lot, design)
         shell(lot.at(0, 0.14, houseZ), design)

@@ -824,7 +824,7 @@ export function district(homes: Resident[], night: boolean, page = 0) {
   }
   const parcels = homes.map((home) => {
     const plot = plotFor(home.lot)
-    const design = homeDesign(home.id, home.blueprint ?? home.lot, home.level)
+    const design = homeDesign(home.id, home.blueprint ?? home.lot, home.level,home.look)
     const y = terrace(plot)
     const yard = meadows.at(plot.x, y, plot.z, plot.yaw)
     pathsToDoors(yard, plot)
