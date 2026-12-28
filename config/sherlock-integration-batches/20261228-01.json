@@ -114,6 +114,36 @@
           "在线识别错字和隐含的上下文仍可能引起未命中。随机口语由在线合成，Skydive 未进入收音状态。"
         ],
         "generatedAt": "2026-12-28T16:02:02.003Z"
+      },
+      "merged": {
+        "mergeCommit": "bbfc450e5374e82dcfa79fa6ae85323d7908eef3",
+        "verificationCommit": "bbfc450e5374e82dcfa79fa6ae85323d7908eef3",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/free-data-sources.test.js",
+              "test/workbench-population-intent.test.js",
+              "test/workbench-bindings.test.js",
+              "test/workbench-reference-clock.test.js",
+              "test/workbench-refresh-scope.test.js",
+              "test/workbench-surface-intent.test.js",
+              "-t",
+              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
+            "verifiedCommit": "bbfc450e5374e82dcfa79fa6ae85323d7908eef3",
+            "completedAt": "2026-12-28T16:02:30.440Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-28T16:02:30.440Z"
       }
     }
   ],
