@@ -502,7 +502,7 @@ export class CommandController {
         const text = this.utterance === 'cancelled'||this.utterance==='interrupted' ? '' : cleanSpeech(event.text)
         const hint = text ? finalSpeechHint(text) : '没听清，请再说一次'
         this.clearSpeech(hint)
-        if (text && !hint) this.submit(text)
+        if (text && !hint) this.submit(text,true)
         break
       }
     }
@@ -1109,8 +1109,8 @@ export class CommandController {
     this.dispatch(text,true,preferClient)
   }
 
-  submit(value: string) {
-    if (!this.capture) this.dispatch(withoutAddress(value.trim(),this.execution.clientFocused?.()??false),false)
+  submit(value: string, voiceFinal=false) {
+    if (!this.capture) this.dispatch(withoutAddress(value.trim(),this.execution.clientFocused?.()??false),voiceFinal?'final':false)
   }
 
   // Manual input owns the client. Cancel late cloud finals, queued steps
@@ -1164,7 +1164,10 @@ export class CommandController {
     if(this.view.workResults)this.update({workResults:undefined,message:''})
   }
 
-  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.(), work?: WorkRequest,ui?:InterfaceCommand,navigation?:ConfirmedNavigation) {
+  private dispatch(text: string, source: boolean|'final', preferClient = this.execution.clientFocused?.(), work?: WorkRequest,ui?:InterfaceCommand,navigation?:ConfirmedNavigation) {
+    // Terminal microphone submissions share the typed command queue, but
+    // only speech may request a spelling check against visible results.
+    const spoken=source===true
     if (this.disposed || !text) return
     if (this.game.active || this.game.recognizes(text)) {
       // Keep the speaker's level reference across a run of game commands.
@@ -1185,7 +1188,7 @@ export class CommandController {
     this.latest = text
     // Keep the window context at the end of dictation. An earlier task may
     // move focus before a queued Odyssey command gets its turn.
-    if(!spoken && preferClient && this.admitsUI(text,this.workContext().mode))ui={text,binding:this.workspace?.current()}
+    if(!spoken && preferClient && this.admitsUI(text,this.workContext().mode))ui={text,binding:this.workspace?.current(),...(source==='final'&&{voiceFinal:true})}
     if(!spoken && preferClient && this.workspace && !ui) {
       const binding=this.workspace.current()
       if(officeAttempt(text)||workCandidate(text,binding?.mode)||this.workspace.acceptsChoice?.(text))work={text,binding}

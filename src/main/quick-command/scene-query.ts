@@ -210,7 +210,8 @@ export async function groundQuery(
   // A single unquoted final can contain a spoken 搜下 immediately
   // before a visible name. Do not invent a second reading or run
   // homophone/ending corrections without independent evidence.
-  const prefixOnly = !request.local || mode==='routed'
+  const fromSpeech=!!request.voiceFinal&&!request.local
+  const prefixOnly = !fromSpeech && (!request.local || mode==='routed')
   const prefix = prefixOnly && !answer && !!search?.value &&
     /^下\p{Script=Han}{2,15}$/u.test(search.value) && !/[啊呀哦哈呗]$/u.test(search.value) &&
     [request.text,request.local].every(raw=>!raw || raw.trim().replace(/[。！!]+$/u,'').endsWith('搜'+search.value))
@@ -259,7 +260,7 @@ export async function groundQuery(
       group = next.taskPreview.results
     }
   }
-  if (!request.local || mode==='routed') {
+  if (prefixOnly) {
     if (!prefix || !group || !group.count || group.count!==group.names.length ||
         group.count>120 || group.names.some(name=>!name || name.includes(word)) ||
         (view.facts.search!=='搜索框为空' && (!category || category.value===view.selected?.category))) return view
@@ -271,26 +272,28 @@ export async function groundQuery(
     }
     return view
   }
+  const readings: [string,string]|[string] = request.local?[request.text,request.local]:[request.text]
   const spokenList = literalOnly && steps.length === 1 && view.facts.search === '搜索框为空' &&
-    [request.text,request.local].every(raw => {
+    readings.every(raw => {
       const text = raw.trim().replace(/[。！!]+$/u,'')
       return text.endsWith(word) && /列表(?:里|中|内)(?:搜(?:索|一搜|搜)?|查找|检索)(?:一下|下)?$/u.test(text.slice(0,-word.length))
     })
-  const repeatedVerb = spokenList && [request.text,request.local].every(raw =>
+  const repeatedVerb = spokenList && readings.every(raw =>
     raw.trim().replace(/[。！!]+$/u,'').slice(0,-word.length).endsWith('搜搜'))
   const scoped = steps.some(step => ['status', 'type', 'category'].includes(step.field)) &&
     (view.facts.search === '搜索框为空' || (!!category && category.value !== view.selected?.category))
   const brief=literalOnly && steps.length===1 && view.facts.search==='搜索框为空' && /^[下看]/u.test(word)
-  const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb, scoped,
-    scoped || brief || (spokenList && /[啊呀哦哈]$/u.test(word)) ? [request.text, request.local] : undefined)
+  const particle=fromSpeech&&steps.length===1&&view.facts.search==='搜索框为空'&&/[啊呀哦哈]$/u.test(word)
+  const { term, other } = infer(word, group, literalOnly||fromSpeech, spokenList, repeatedVerb, scoped,
+    scoped || brief || particle || (spokenList && /[啊呀哦哈]$/u.test(word)) ? readings : undefined)
   if (answer && (!other || ![term, other].includes(answer.term) ||
       answer.heard && (answer.heard !== term || answer.term !== other))) throw Error(uncertain)
   if (other && !answer) {
     assertSearchLiteral(other)
     throw new LiteralQuestion(
       request.binding,
-      { field: 'list.query', revision: view.token, ...(mode === 'arrival' && { arrived: true }) },
-      [request.text, request.local],
+      { field: 'list.query', revision: view.token, ...((mode === 'arrival'||mode==='routed') && { arrived: true }) },
+      readings.length===1?readings[0]:readings,
       [term, other],
     )
   }

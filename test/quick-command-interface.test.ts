@@ -5173,6 +5173,91 @@ it('requires a real search scope or a spoken word count before turning 查 into 
   }finally{await page.close()}
 })
 
+it('keeps a single speech final distinct from typed input and checks both alternatives on the same list',async()=>{
+  const {page,navigate,probe,get,state}=await fixture('scheduled')
+  try{
+    const binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'tasks',generation:'first'}
+    const ui=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()})
+    const run=(text:string,voice=true)=>ui.run({text,binding,...(voice&&{voiceFinal:true as const})},new AbortController().signal,vi.fn())
+    const input=page.locator('.st-search input')
+    const before=(await get({})).selected
+    const phrase='嗯，帮我筛到，已暂停，再搜一下何燕。'
+    await expect(run(phrase)).rejects.toThrow(/何燕.*核验/)
+    expect(await input.inputValue()).toBe('')
+    expect((await state()).filter).toEqual(before?.status)
+    await run('用第二个')
+    expect(await input.inputValue()).toBe('核验')
+    expect((await get({})).selected?.status).toBe('paused')
+    await run('清空搜索框')
+    await run(phrase,false)
+    expect(await input.inputValue()).toBe('何燕')
+    await run('清空搜索框')
+    await run('搜一下“何燕”。')
+    expect(await input.inputValue()).toBe('何燕')
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('rechecks a single spoken search after arrival without repeating navigation or applying the old filter first',async()=>{
+  const {page,navigate,probe,get,state}=await fixture('plugin')
+  try{
+    let binding={mode:'integrations',ownerAccountId:'owner',sessionId:'tools',generation:'first'}
+    const go=async(target:Parameters<typeof navigate>[0])=>{
+      await navigate(target)
+      binding={...binding,mode:'scheduled',sessionId:'tasks',generation:'second'}
+    }
+    const ui=new ClientInterface(probe,go,()=>true,undefined,{current:()=>binding,acquire:vi.fn()})
+    const run=(text:string)=>ui.run({text,binding,voiceFinal:true},new AbortController().signal,vi.fn())
+    await expect(run('帮我去定时任务，只看已开启的在那搜校队。')).rejects.toThrow(/已打开目标页.*校队.*校对/)
+    const input=page.locator('.st-search input')
+    expect(await input.inputValue()).toBe('')
+    expect((await state()).filter).toBe('all')
+    await run('用第二个')
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(await input.inputValue()).toBe('校对')
+    expect((await get({})).selected?.status).toBe('enabled')
+    expect((await state()).violations).toEqual([])
+  }finally{await page.close()}
+})
+
+it('invalidates a single spoken spelling choice after a new renderer revision or another session',async()=>{
+  const {page,navigate,probe,get,state}=await fixture()
+  try{
+    let binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'tasks',generation:'first'}
+    const ui=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()})
+    const run=(text:string)=>ui.run({text,binding,voiceFinal:true},new AbortController().signal,vi.fn())
+    for(const change of ['token','session']){
+      await expect(run('嗯，帮我筛到已暂停，再搜一下何燕。')).rejects.toThrow(/何燕.*核验/)
+      if(change==='token')await get({})
+      else binding={...binding,sessionId:'other'}
+      await expect(run('用第二个')).rejects.toThrow()
+      expect(await page.locator('.st-search input').inputValue()).toBe('')
+      expect((await state()).filter).toBe('all')
+    }
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
+it('trims an unquoted particle only after a verified list term on a speech final',async()=>{
+  const {page,navigate,probe,get}=await fixture('plugin')
+  try{
+    const binding={mode:'integrations',ownerAccountId:'owner',sessionId:'tools',generation:'first'}
+    const ui=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()})
+    const run=(text:string,voice=true)=>ui.run({text,binding,...(voice&&{voiceFinal:true as const})},new AbortController().signal,vi.fn())
+    await run('应用分类麻烦切一下呗。')
+    const q=page.locator('.ig-search input[name=query]')
+    await run('搜一下产品目录呀。')
+    expect(await q.inputValue()).toBe('产品目录')
+    await run('清空搜索框')
+    await run('搜一下产品目录呀。',false)
+    expect(await q.inputValue()).toBe('产品目录呀')
+    await run('清空搜索框')
+    await run('搜一下“产品目录呀”。')
+    expect(await q.inputValue()).toBe('产品目录呀')
+    expect((await get({})).selected?.category).toBe('apps')
+  }finally{await page.close()}
+})
+
 it('checks an unquoted spoken prefix against the complete destination category even with a single final',async()=>{
   const {page,navigate,probe,get,state}=await fixture('scheduled')
   try{
