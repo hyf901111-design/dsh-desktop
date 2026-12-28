@@ -235,10 +235,35 @@ function directedEnd(verb: string, term: string) {
   return spokenSearchEnd(term)
 }
 
+// 把任务筛到某个状态 followed by a search is a view change only.
+// The keyword is opaque. Do not strip whitespace, reinterpret a second
+// command or use either sound-alike as a standalone verb.
+function filteredTaskPhrase(raw:string) {
+  if(raw.length>108||/[\r\n?？]/u.test(raw)||!/(?:筛|塞).{0,7}已(?:完成|暂停|开启)/u.test(raw))return
+  const words=raw.trim().replace(/[。！!]$/u,'')
+  const place=/^(?:你|您)?(?:(?:帮忙|帮我|给我|替我|麻烦你?|请你?|先)[，,]?){0,3}(?:去|前往|到|转到|进入|打开|切换?到)(定时任务|计划任务|任务中心)(?:那边|那儿|里面?|中|页面)?(?:去|看看)?[，,]?(?:嗯[，,]?)?先?/u.exec(words)
+  if(!place)return
+  const filter=/^(?:(?:任务)?状态)?只?(筛到|塞到|筛选?出|筛一下|筛选|筛)(已开启|已完成|已暂停)(?:的(?:任务)?)?[，,]?/u.exec(words.slice(place[0].length))
+  if(!filter)return
+  const lookup=/^(?:然后再?|接着|再)?[，,]?(?:在(?:里面|列表里面?|列表中))?(?:帮忙|帮我|给我|替我)?(?:搜一搜|(?:搜索|搜|查找)(?![框栏词])(?:一下)?|查一下|找一下)[，,]?/u.exec(words.slice(place[0].length+filter[0].length))
+  if(!lookup)return
+  const head=place[0]+filter[0]+lookup[0]
+  const term=words.slice(head.length)
+  const target=tabSelection(place[1]!,filter[2]!,'状态')
+  const exact=filter[1]!=='塞到'
+  const key=head.replace(/[，,]/gu,'').replace('塞到','筛到')
+  const route=target&&/^[\p{Script=Han}a-zA-Z\d_.-]{2,32}$/u.test(term)&&
+    !/原样|字面|这个词|这组词|[一二三四五六七八九十\d]个字|已暂停|已开启|已完成|全部类型|状态|筛选|类型|选中|分类|收起|再搜|再查/u.test(term)
+    ? checkedPageQuery(target,term,false) : null
+  return {key,exact,route}
+}
+
 // Pair a named list and one public option with a following lookup. Do
 // not split on punctuation inside the keyword. A scope ("在…里") is
 // not itself an action: both readings need the whole search imperative.
 function pageLookup(raw: string): Sequence | null | undefined {
+  const filtered=filteredTaskPhrase(raw)
+  if(filtered)return filtered.exact?filtered.route:null
   if (raw.length > 150 || !launch.test(raw) || /[\r\n]/u.test(raw)) return
   const words = raw.trim().replace(/[。!！]+$/u,'')
   // “查一下任务里状态为…的，筛选出包含…的条目” names a
@@ -720,7 +745,7 @@ function closedLookup(text: string, query?: string) {
   return hit[1]
 }
 
-// A Latin spelling is not itself a search verb. Accept it only in the
+// A sound-alike is not itself a search verb. Accept it only in the
 // same verb slot as a fully parsed page + selector + Chinese lookup.
 // No repair inside a keyword, across clauses or between two aliases.
 function sameLookupVerb(heard: string, other: string, query?: string) {
@@ -732,7 +757,12 @@ function sameLookupVerb(heard: string, other: string, query?: string) {
     return value.slice(0,-ending.length).replace(/[，, ]/gu,'')
   }
   const head=prefix(heard,'搜')
-  return !!head && /(?:分类|类别|任务|里|中|内)$/u.test(head) && prefix(other,'so')===head
+  if(!head)return false
+  if(/(?:分类|类别|任务|里|中|内)$/u.test(head) && prefix(other,'so')===head)return true
+  // A single 收 can only witness a literal 搜 after a fully named
+  // status. Never infer a search from 收起 or change a query spelling.
+  return !/^起/u.test(query)&&/(?:状态)(?:设[成为]|改[成为]|调到)已(?:开启|完成|暂停)再$/u.test(head)&&
+    prefix(other,'收')===head
 }
 
 // Undefined means the ordinary planner owns this phrase. Once either
@@ -755,6 +785,13 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
        urgent.route.change.value!==secondUrgent.route.change.value||urgent.route.query!==secondUrgent.route.query)
       throw Error('没有确认搜索词的结束位置和时间要求，未操作')
     return urgent.route
+  }
+  const filtered=filteredTaskPhrase(text),pairedFilter=local?filteredTaskPhrase(local):undefined
+  if(filtered||pairedFilter){
+    if(!filtered?.route||!pairedFilter?.route||(!filtered.exact&&!pairedFilter.exact)||
+       filtered.key!==pairedFilter.key||filtered.route.query!==pairedFilter.route.query)
+      throw Error('没有同时确认任务状态和完整搜索词，未操作')
+    return filtered.route
   }
   const route=destinationQuery(text), secondRoute=local ? destinationQuery(local) : undefined
   // Only one recognizer can substitute 再 for 在 at the start of a named

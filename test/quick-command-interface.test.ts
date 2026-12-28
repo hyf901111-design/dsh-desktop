@@ -4865,6 +4865,55 @@ it('grounds an appearance request in a fresh client theme, rechecks after the ow
   }
 })
 
+it('keeps a task state, its destination and trailing search together even across a filter homophone',async()=>{
+  const {page,navigate,probe,state}=await fixture('plugin')
+  try{
+    let binding={mode:'integrations',ownerAccountId:'owner',sessionId:'source',generation:'first'}
+    const go=async(target:Parameters<typeof navigate>[0])=>{
+      await navigate(target)
+      binding={...binding,mode:'scheduled',sessionId:'tasks',generation:'second'}
+    }
+    const ui=new ClientInterface(probe,go,()=>true,undefined,{current:()=>binding} as any)
+    const run=(text:string,local?:string)=>ui.run({text,local,binding},new AbortController().signal,()=>{})
+    const word='排班'
+    const clear='帮忙去定时任务，筛到已开启，然后在里面搜'+word+'。'
+    const heard='帮忙去定时任务塞到已开启然后在里面搜'+word
+    for(const other of [heard.replace('排班','排版'),heard.replace('已开启','已暂停'),heard.replace('塞到','改成'),
+      heard.replace('里面','知识库'),heard.replace('定时任务','插件中心'),heard.replace('去','不去'),
+      heard.replace('然后','还是'),heard+'再通知同事',heard+'吗？','听说'+heard,'明天'+heard,heard.slice(0,-2)]){
+      await expect(run(clear,other),other).rejects.toThrow()
+    }
+    await expect(run(heard,heard)).rejects.toThrow()
+    await expect(run(heard)).rejects.toThrow()
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('')
+    await run(clear,heard)
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(await page.locator('.st-search input').inputValue()).toBe(word)
+    expect((await state()).filter).toBe('enabled')
+    expect((await state()).violations).toEqual([])
+  }finally{await page.close()}
+})
+
+it('limits phonetic evidence to the search verb following one unambiguous task filter',async()=>{
+  const {choiceSequence}=await import('../src/main/quick-command/choice-sequence')
+  for(const [raw,word,status] of [
+    ['到定时任务里去，嗯，先筛已开启的，再给我搜校对。','校对','enabled'],
+    ['请去定时任务那边，筛出已完成的，再查一下展厅。','展厅','completed'],
+    ['你帮忙去定时任务里筛一下已暂停的，找一下核验。','核验','paused'],
+    ['帮我到任务中心，状态只筛已开启的，然后帮忙找一下排班。','排班','enabled']
+  ] as const){
+    expect(choiceSequence(raw,raw.replace(/[，。]/gu,'')),raw).toEqual({go:'scheduled',change:{field:'status',value:status},query:word})
+  }
+  const raw='帮我去定时任务里，把状态设成已完成，再搜展厅。'
+  const alt='帮我去定时任务里把状态设成已完成再收展厅'
+  for(const [a,b] of [[raw,alt],[alt,raw]] as const)
+    expect(choiceSequence(a,b)).toEqual({go:'scheduled',change:{field:'status',value:'completed'},query:'展厅'})
+  for(const b of [alt+'吧',alt.replace('已完成','已暂停'),alt.replace('展厅','展听'),alt.replace('状态','类型'),alt+'然后清空',alt.replace('再收','再收起')]){
+    expect(()=>choiceSequence(raw,b),b).toThrow()
+  }
+})
+
 it('confirms the named list, filter and entire keyword together before navigating', async () => {
   const {page, navigate, probe, state} = await fixture('plugin')
   try {
