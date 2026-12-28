@@ -45,3 +45,28 @@
 - Papers and open source · Filter journal articles by month and title, expand author lists and open the originals. Check GitHub repository metrics and latest pushes, and inspect daily npm downloads.
 - Siren beta · On Mac, chain navigation, searches and filters. Siren checks visible choices at each step and handles pauses, corrections, cancellations and similar-sounding words more reliably.
 - Voice editing · Name a card to move, rename or resize it, or update table rows and columns in batches. Undo checks the most recent edit to avoid changing the wrong card or cell.
+
+## 发布验证
+
+- 三个平台均从同一提交构建 `16b96df0e78d20d4caf00324a286e2aacc410b51`。Windows x64 沿用 Dev 预览通道，Linux x64 和 ARM64 使用 AppImage。已核对中英文更新说明、聊天和联系人，以及升级后的首次启动。
+- 使用隔离的 2.0.6 配置打开 2.1.0，验证四种构建的中英文小镇引导、静音循环视频和四个场景入口。关闭后以同一配置重启，均未再次自动弹出。
+- 两个独立客户端通过隔离服务联机，验证了场景发言与私聊分流、草稿恢复、知识库共享与撤回、演讲预约、主持交接、观众名单和看板交互同步。模型与合成语音使用测试响应，未向真实用户投放测试内容。
+- 管理台使用与线上一致的页面资源。只读检查了四个场景、公告与排期。另在隔离环境登录并验证公告轮播和剧院排期的发布、编辑、撤下与恢复。
+- macOS 安装包和两条升级通道均已核对签名，本次按要求跳过 Apple 公证。本机 Gatekeeper 对未公证的下载件作出拒绝评估。Windows Dev 安装器和程序没有 Authenticode 签名，预览更新清单已验签。
+- [统一下载页](https://updates.evanarts.com/download/ework-odyssey)核对了三平台的中英文页面及安装说明。四个桌面更新源与 Windows Dev 签名清单均指向 2.1.0，已检查 16 条资源路径的长度、缓存、摘要和单段 Range。Homebrew Cask 已更新至 2.1.0，DMG 的 SHA-256 为 `2cbb877e6583754967174c936a233cf4e5ba09a3d67729f7e3ce5a1d0deecc39`。
+
+## 差分更新
+
+以 2.0.6 为起点，另测两条 Windows Dev 跨版本路径。使用旧包和从公网分段获取的数据重建，逐一比对 SHA-512 和完整文件，未执行整包覆盖升级。Linux 的分块索引包含在 AppImage 中。下表按含新索引的传输量计算占比，最后一列统计升级包的单段 Range 请求。
+
+| 2.0.6 → 2.1.0 | 增量数据 MiB | 含新索引 MiB | 含新旧索引 MiB | 完整包 MiB | 含新索引占比 | 单段请求数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mac 标准通道 | 56.39 | 57.29 | 58.17 | 896.37 | 6.39% | 236 |
+| Mac 兼容通道 | 64.63 | 65.60 | 66.54 | 978.50 | 6.70% | 259 |
+| Linux x64 | 47.92 | 48.83 | 48.83 | 879.36 | 5.55% | 80 |
+| Linux ARM64 | 47.94 | 48.84 | 48.84 | 866.65 | 5.63% | 80 |
+| Windows Dev x64 | 58.86 | 59.66 | 60.44 | 804.29 | 7.42% | 63 |
+| Windows Dev x64（从 2.0.5） | 59.85 | 60.65 | 61.43 | 804.29 | 7.54% | 62 |
+| Windows Dev x64（从 2.0.1） | 67.96 | 68.76 | 69.53 | 804.29 | 8.55% | 75 |
+
+已将上一版四个独立下载包及 2.0.5 的 Windows Dev 预览安装器归档。保留 2.0.6 预览安装器、历史 Mac ZIP 和分块索引，归档后再次验证了 Windows Dev 从 2.0.5 升级的差分路径。
