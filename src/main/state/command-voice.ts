@@ -48,7 +48,7 @@ function possibleRevision(text:string) {
 }
 
 // Bare 看表呢 can be a question, or a location followed by 把 and a
-// batch of edits. Keep subsequent audio local until the complete topic,
+// named edit or batch. Keep later audio local until the complete topic,
 // axis, names and values are all present on the original sheet.
 const tableTopic = /^(看(?:这张)?表)格?呢[,，]?$/u
 function continuesTopic(lead: string, text: string) {
