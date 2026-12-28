@@ -238,6 +238,53 @@ const tasks: InterfaceSnapshot = {
   selected: { status: 'all', type: 'all' },
 }
 
+it('consumes conversational selector choices completely and preserves every other field',()=>{
+  for(const field of ['status','type','category'] as const) {
+    const noun={status:'任务状态',type:'任务类型',category:'分类'}[field]
+    const surface=field==='category'?'integrations':'scheduled'
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      for(const action of ['挑个','就点','帮我选一下','直接选中']){
+        const words='嗯，'+noun+'里'+action+label+'好了'
+        const command=pairedFilterRequest(words,words.replace('，','')+'。',surface)
+        expect(command,words).toBeTruthy()
+        expect(viewForm(command!,command!,surface)?.cells).toEqual([{field,id}])
+        for(const other of [words+'？',words+'再打开',words+'，等等',words+'还是算了','别'+words,
+          words+'然后搜排班',words+'再选'+label,words.replace(noun,'订单区域')]){
+          expect(pairedFilterRequest(other,words,surface),other).toBeUndefined()
+          expect(pairedFilterRequest(other,other,surface),other).toBeUndefined()
+        }
+        expect(pairedFilterRequest(words,words,'knowledge')).toBeUndefined()
+      }
+    }
+  }
+  for(const status of Object.values(interfaceFields.status))for(const type of Object.values(interfaceFields.type)){
+    const text='麻烦把状态改成'+status+'啊，任务类型选'+type+'就行嘞'
+    const command=pairedFilterRequest(text,text.replace('，','')+'！','scheduled')
+    expect(command).toEqual('状态选'+status+'，类型选'+type)
+    expect(pairedFilterRequest(text,text.split('，')[0]!,'scheduled')).toBeUndefined()
+    expect(pairedFilterRequest(text+'，然后呢',text,'scheduled')).toBeUndefined()
+  }
+})
+
+it('keeps an already selected group as a search constraint and never silently switches it',()=>{
+  const lookup=(a:string,b:string|undefined,v:InterfaceSnapshot)=>checkedSearch(a,b,v,()=>undefined)
+  for(const field of ['status','type','category'] as const)for(const [id,label] of Object.entries(interfaceFields[field])){
+    if(id==='all')continue
+    const cat=field==='category'
+    const active:InterfaceSnapshot={...tasks,surface:cat?'integrations':'scheduled',
+      fields:{[field]:Object.keys(interfaceFields[field]),search:[]},selected:{[field]:id}}
+    const phrase='在'+label+(cat?'分类':'的那些')+'里面，再搜下排班'
+    const other=phrase.replace('，再搜下','在搜一下')
+    expect(lookup(phrase,other,active)).toEqual([{field:'search',value:'排班'}])
+    for(const changed of [undefined,other.replace('排班','排版'),other+'再打开',other+'？',
+      other.replace(label,cat?'已完成':'应用'),other.replace('搜一下','查找')])
+      expect(()=>lookup(phrase,changed,active)).toThrow()
+    for(const changed of [{busy:true},{selected:{}},{selected:{[field]:'all'}},{fields:{search:[]}},
+      {fields:{[field]:Object.keys(interfaceFields[field])}}])
+      expect(()=>lookup(phrase,other,{...active,...changed})).toThrow()
+  }
+})
+
 it('treats spacing at a spoken clause break as syntax and keeps the full query literal',()=>{
   const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
   for(const [value,label] of Object.entries(interfaceFields.category)){

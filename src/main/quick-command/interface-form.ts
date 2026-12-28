@@ -685,6 +685,37 @@ function confirmedTaskSelector(device:string,hosted:string) {
   if(cells?.length===1&&(target===device||cells[0]!.id==='all'))return command
 }
 
+// Read conversational choices as complete assignments to the selector
+// actually named in this turn. No inferred field, row, search, toggle
+// or action survives a missing value. A second clause must consume a
+// different task selector on the same screen.
+function spokenMenuChoice(words:string, mode:string) {
+  const prefix=/^(?:嗯|哦|啊|好|嘿|喂|哎|嗨|对了|助手|搭档|请[你您]?|麻烦[你您]?|[你您]?(?:帮我|给我|替我)|快点儿?[啊呀]?|快|赶紧|现在|直接|立刻|先|顺手){0,5}/u
+  const tag=/(?:吧|呗|嘛|呀|啊|哈)?(?:好[了啦]|就[好行][了啦嘞]?|即可|麻烦一起选好)?$/u
+  const role=/^(?:在|从|把|将)?((?:任务)?(?:类型|状态)|分类|类别)(?:筛选[栏框]?|[这那](?:一?[栏项]|[边儿里]|个)|下拉(?:框|菜单)?|里(?:面)?|中|内)?/u
+  const choose=/^(?:先|就|只|还|也|直接|麻烦[你您]?|[你您]?(?:给我|帮我|替我)){0,3}(?:选[择上中]?|点|挑|筛选?|改[成为到]|切换?[为成到]|换[成到]|设(?:置)?[为成]|调整?[为成到])(?:一下|下|一?个|成|为|到)?/u
+  let rest=words.replace(prefix,'').replace(tag,'')
+  const result:string[]=[]
+  const seen=new Set<string>()
+  while(rest && seen.size<2){
+    if(seen.size)rest=rest.replace(/^(?:啊|嘛|呀)?(?:再|然后再?|同时|并且|接着)?/u,'')
+    const field=role.exec(rest)
+    if(!field)return
+    const key=selectorField(field[1]!)
+    if(seen.has(key)||(mode==='integrations')!==(key==='category'))return
+    const verb=choose.exec(rest.slice(field[0].length))
+    if(!verb)return
+    rest=rest.slice(field[0].length+verb[0].length)
+    const matches=filterLabels.filter(o=>o.field===key&&rest.startsWith(o.name))
+    if(matches.length!==1)return
+    const label=matches[0]!.name
+    rest=rest.slice(label.length).replace(/^[这那]一?[项个]/u,'')
+    result.push((key==='category'?'分类':key==='status'?'状态':'类型')+'选'+label)
+    seen.add(key)
+  }
+  if(!rest&&result.length)return result.join('，')
+}
+
 // A single public selector has a closed set of values. Keep this grammar
 // independent of row names and search strings. A null result means a
 // selector was explicitly assigned but its value belongs to no such field.
@@ -700,6 +731,10 @@ export function pairedFilterRequest(local: string, hosted: string, mode?: string
   // must literally request clearing this search input, including the suffix.
   const form = (s: string) => s.normalize('NFKC').replace(/[ ,]/gu,'').replace(/[。!]$/u,'')
   const aForm=form(local), bForm=form(hosted)
+  if(aForm===bForm&&![local,hosted].some(s=>/[,，]\s*$/u.test(s))){
+    const menu=spokenMenuChoice(aForm,mode)
+    if(menu)return menu
+  }
   const clear = /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|现在){0,3}[把将](?:搜索|检索|查找)(?:框|栏)(?:里面?|中|内)的字清(?:空|了|掉|除)(?:一下)?(?:吧|呗)?$/u
   for(const [exact,heard] of [[aForm,bForm],[bForm,aForm]] as const){
     if(exact===heard||exact.length!==heard.length||!clear.test(exact))continue

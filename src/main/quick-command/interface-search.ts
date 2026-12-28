@@ -294,7 +294,32 @@ function politeClear(raw: string) {
     return text
 }
 
+// “在已暂停的任务里再搜 …” names a constraint, not permission
+// to switch a filter. Keep the literal term and verify the selected
+// visible group, including for a follow-up with no pause in the audio.
+function searchInSelection(raw:string){
+  if(raw.length>72||/[\r\n?？]/u.test(raw))return
+  const words=raw.trim().replace(/[。!！]$/u,'')
+  const match=/^(?:(?:请你?|麻烦你?|帮我|给我|替我|然后|再|就)[，,]?){0,3}(?:在|从)(?:当前|这些|那些)?(已开启|已暂停|已完成|组件任务|全局任务|应用|插件|技能|MCP)(?:的)?(?:那些|这些|这批|那批)?(?:任务|项目|条目|分类|列表)?(?:里(?:面)?|中|内|当中)[，,]?(?:再|在|接着|然后)?(?:帮我|给我|直接)?(搜(?:索)?|查找|检索)(?:一?下)?([a-zA-Z0-9\p{Script=Han}]{2,20})$/u.exec(words)
+  if(!match)return
+  const [,label,verb,term]=match
+  if(!label||!verb||!term||!plainListTerm(term)||listInquiry.test(term)||
+     /^(?:一下|下|索|一搜|搜|查|含|带|包含|名字|相关|一下子)|怎么|哪个|哪些|还是|或者|再|把|请|然后|撤|取消|算了|不要|别|不是|帮我|搜索|查找|检索|任务|插件|分类|已开启|已完成|已暂停|列表|顺便|还要|改名|密码|授权|和|也|或者|发送|安装|删除|提交|接着|转账|支付|关闭|撤销|确认|显示|打开|启动|[的吗呢吧啊呗嘛呀]$/u.test(term))return
+  const field=label.startsWith('已')?'status':label.endsWith('任务')?'type':'category'
+  if(field==='category'?/任务/u.test(words):/分类/u.test(words))return
+  const id=Object.entries(interfaceFields[field]).find(([,name])=>name===label)?.[0]
+  if(id)return {field,id,term,verb} as const
+}
+
 function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot): InterfaceChange[] | undefined {
+  const scope=searchInSelection(a),otherScope=b&&searchInSelection(b)
+  if(scope||otherScope){
+    if(!scope||!otherScope||scope.term!==otherScope.term||scope.id!==otherScope.id||scope.field!==otherScope.field||
+        scope.verb!==otherScope.verb||view.busy||!view.fields.search||
+        view.surface!==(scope.field==='category'?'integrations':'scheduled')||
+        !view.fields[scope.field]?.some(value=>value===scope.id)||view.selected?.[scope.field]!==scope.id)throw Error(invalid)
+    return [{field:'search',value:scope.term}]
+  }
   const clear = politeClear(a), peer = b && politeClear(b)
   if (clear || peer) {
     if (!clear || clear !== peer || view.busy || !view.fields.search) throw Error(invalid)
