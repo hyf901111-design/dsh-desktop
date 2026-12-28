@@ -5794,6 +5794,45 @@ it('uses the named page, facet and literal term together and requires an imperat
   }
 })
 
+it('grounds named selectors on either side of a verb without rewriting the query',()=>{
+  const term=['日程','开支','华南','哈尔滨','下周','排版'][randomInt(6)]!
+  for(const [mode,field,label,page] of [['integrations','分类','技能','插件中心'],['scheduled','状态','已暂停','定时任务']] as const){
+    const scope=mode==='integrations'?'把分类切到技能':'状态改成已暂停'
+    const other=mode==='integrations'?'状态':'分类'
+    for(const locus of ['里','中','里面']){
+      expect(onlineControl('帮我在'+field+locus+'选'+label+'，然后在列表里搜'+term,mode)).toBe(scope+'，再搜一下'+term)
+      expect(onlineControl('嗯，选'+field+locus+'的'+label+'。',mode)).toBe('点击'+label+'标签')
+      for(const raw of ['先选'+other+locus+'的'+label,'选'+field+locus+'的'+label+'吗？','他选'+field+locus+'的'+label,
+        '在'+other+locus+'选'+label+'，搜'+term,'在'+field+locus+'选'+label+'，搜'+term+'然后删除']){
+        expect(onlineControl(raw,mode),raw).toBe(raw)
+      }
+    }
+    const route='先去'+page+'，'+field+'筛选选'+label+'，再搜'+term
+    const target='去'+page+'，选'+label+'，再搜索'+term
+    expect(onlineControl(route,'knowledge')).toBe(target)
+    expect(onlineControl('要找'+term+'的话，'+route,'knowledge')).toBe(target)
+    for(const raw of ['要找财报的话，'+route,route.replace(field,other),route+'吗？','如果想找'+term+'的话，'+route,route+'然后发给他']){
+      expect(onlineControl(raw,'knowledge'),raw).toBe(raw)
+    }
+  }
+  for(const field of ['标签','页签']){
+    const raw='那个，在'+field+'里选文件资料，然后搜'+term
+    expect(onlineControl(raw,'knowledge')).toBe('在文件资料里搜索'+term)
+    expect(onlineControl(raw,'integrations')).toBe(raw)
+    for(const other of [raw+'再上传',raw.replace('文件资料','经验记忆'),raw.replace(field,'分类'),raw+'吗？'])
+      expect(onlineControl(other,'knowledge')).toBe(other)
+  }
+})
+
+it('recognizes an explicit replacement of two verb-led selector values',()=>{
+  for(const [a,b,mode] of [['应用','技能','integrations'],['已完成','已开启','scheduled']] as const){
+    const text='刚才我说选'+a+'不对，改成选'+b
+    expect(onlineRevision(text,mode)).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+    for(const alt of [text+'吗？',text+'，别操作',text+'，再清空','他说'+text,text.replace('我','他'),text.replace(b,'文件资料')])
+      expect(onlineRevision(alt,mode),alt).toBeUndefined()
+  }
+})
+
 it('recognizes a fully restated selector and an explicit input-only reset in online speech',()=>{
   for(const [mode,a,b] of [['scheduled','已暂停','已完成'],['integrations','MCP','技能'],['knowledge','文件资料','经验记忆']]){
     const [from,to]=randomInt(2)?[a,b]:[b,a]

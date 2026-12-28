@@ -23,8 +23,8 @@ const compact = (s:string) => s.replace(/[ ，,]/gu,'').replace(/[。!.！]$/u,'
 const note = '(?:对不起|我?(?:说错了|说反了|说岔了|口误了?)|不对|错了)'
 const selfEdit = new RegExp('^(?:把)?(分类|状态|页签)?(?:先)?'+front+option+decoration+'(?:哎|啊|诶|哦)?'+note+
   '(?:我)?(?:现在|先|还是|应该)?(?:请|帮我|给我)?'+front+option+decoration+'$','iu')
-const restated = new RegExp('^(?:刚才|刚刚|方才)(?:我)?(?:说|选)?的(分类|状态|页签)?'+option+decoration+
-  note+'(?:现在|还是)?(?:换成|改成|改为|选中?|选择|切换?到)'+option+decoration+'$','iu')
+const restated = new RegExp('^(?:刚才|刚刚|方才)(?:我)?(?:(?:说|选)?的|说选[择中]?)(分类|状态|页签)?'+option+decoration+
+  note+'(?:现在|还是)?(?:(?:换成|改成|改为)(?:选[中择]?)?|选中?|选择|切换?到)'+option+decoration+'$','iu')
 const preferred = new RegExp('^(?:(?:我想看|我要看)的?)?不是'+option+decoration+'(?:而)?(分类|状态|页签)?'+
   '(?:是|改成|换成|选|切到|要看|要)'+option+decoration+'(?:按这个筛选?|就选这个|按这个选)?$','iu')
 const repeated = new RegExp('^(?:我要看|我想看|只看|选|切到)'+option+decoration+'不是'+option+decoration+
@@ -89,15 +89,42 @@ const select = (label:string,mode?:string,role?:string)=>{
 }
 const columns = new RegExp('^(?:把)?(?:任务)?(?:状态(?:那边|那儿|这里|栏)?)?(?:先)?(?:选[中择]?|筛选?[到出]?|[调条]成|换成|只留|只看)'+option+'的?(?:再|然后)?(?:把)?类型(?:嘛|那边|那儿|这里|栏)?(?:要|只留|只看|选[择中]?|切换?到|设为|改成)'+option+'$','iu')
 
+// A field can precede the verb ("在状态里选…") or follow it ("选状态里的…").
+// Resolve the complete selector against the current mode before letting a
+// following search use it. Never shorten the term to recover a selector.
+const namedScope = new RegExp('^(?:在(分类|状态|页签|标签)(?:筛选[栏框]?)?(?:里面?|中|内)选[中择]?|'+
+  '选[中择]?(分类|状态|页签|标签)(?:筛选[栏框]?)?(?:里面?|中|内)的)'+option+
+  '(?:(?:然后|接着|再)?(?:在(?:列表|结果)(?:里面?|中|内))?(?:搜索|搜一下|搜|查找|查一下|检索)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
+function explicitScope(spoken:string,mode:string,raw:string){
+  const hit=namedScope.exec(spoken.replace(/[，,]/gu,''))
+  if(!hit)return
+  const role=hit[1]??hit[2], slot=value(hit[3]!), term=hit[4]
+  if(!slot||slot.mode!==mode||fields[slot.field]!== (role==='标签'?'页签':role))return
+  if(!term)return select(slot.label,mode)
+  if(!plainNoun(term)||!raw.replace(/[。!.！]$/u,'').endsWith(term))return
+  if(slot.field==='library'){
+    // The file port independently checks the active library and revision.
+    if(slot.label==='文件资料'&&!/^(?:个|一下)|移动|改名|分享|上传|打开|发[给送]|复制|[和及并]且?/u.test(term))
+      return '在文件资料里搜索'+term
+    return
+  }
+  if(slot.field==='category')return '把分类切到'+slot.label+'，再搜一下'+term
+  if(slot.field==='status')return '状态改成'+slot.label+'，再搜一下'+term
+}
+
 const pageMode={插件中心:'integrations',知识库:'knowledge',计划任务:'scheduled',定时任务:'scheduled'} as const
 const pageOption=new RegExp('^(去|到|打开|切到|切换到|进入|进|倒)(?:一下|下)?(插件中心|知识库|定时任务|计划任务)'+
-  '(?:里|的|中|里面)?(?:再|然后)?(状态|分类|页签)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留|[\\p{Script=Han}])?'+option+
+  '(?:里|的|中|里面)?(?:再|然后)?(?:(状态|分类|页签)(?:筛选[栏框]?)?(?:里面?|中|内)?)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留|[\\p{Script=Han}])?'+option+
   '(分类|[这那]一?(?:栏|类|项)|页签|标签|的任务|的)?(?:再|然后|接着)?(?:在[那这](?:里|儿)?|在列表(?:里|中)|列表(?=搜|查|检索))?'+
   '(?:(?:搜索|查找|检索|搜一下|查一下|找一下|搜|查)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
 function routeAndSelect(text:string,raw:string){
-  const match=pageOption.exec(text)
+  // Accept a stated purpose only if followed by a complete imperative
+  // that repeats exactly the same keyword after the search verb.
+  const purpose=/^要(?:找|搜|查)([\p{Script=Han}A-Za-z0-9]{2,13})的话先(?=去|打开|进入|切到|切换到)/u.exec(text)
+  const match=pageOption.exec(purpose?text.slice(purpose[0].length):text)
   if(!match)return
   const [,verb,page,field,action,label,role,word]=match
+  if(purpose&&(!word||purpose[1]!==word||!field||!action))return
   // A misheard one-syllable verb needs both a literal field and a
   // value in the destination's selector. Never alter the query itself.
   if(action?.length===1&&!/^[选点筛]$/u.test(action)&&(!field||!sameLabel(action,'选')))return
@@ -193,6 +220,8 @@ export function onlineControl(raw:string, mode:string|undefined) {
   const route=routeAndSelect(spoken.replace(/[，,]/gu,''),raw)
   if(route)return route
   if(!mode||!['scheduled','integrations','knowledge'].includes(mode))return raw
+  const scoped=explicitScope(spoken,mode,raw)
+  if(scoped)return scoped
   // A leading one-syllable selector can share a pronunciation with a
   // noun. Accept it only when BOTH fields have literal, distinct roles.
   const controls=body.replace(/^我(?:手头|这边|现在)?(?:得|要|准备|想)(?:先)?(?:统计|登记|核对|汇总|排查|记录|整理|检查)(?:一下|下)?(?=状态)/u,'')
