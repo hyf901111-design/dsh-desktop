@@ -9,116 +9,68 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "Siren 搜索与撤销、研究数据源核验和首轮失败恢复",
+        "featureName": "Siren 连续筛选与单格编辑、看板首步取数和自动刷新排序",
         "branch": "codex/feat/siren-board-20261228",
-        "baseCommit": "acb99e20ff1abbe358799d14594cd6ff7cbf6536",
-        "tipCommit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
+        "baseCommit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
+        "tipCommit": "82a889bf4d4faa207197f9da473284c0c0b46088",
         "commits": [
           {
-            "commit": "845ba12d01605287c556ffe0245f16208cca38a0",
+            "commit": "117b13c54aae656cd6869e3551820a6cb6cb82c7",
             "parents": [
-              "acb99e20ff1abbe358799d14594cd6ff7cbf6536"
+              "9a46ab7803e55d63339f82f15a16296fd2d537c8"
             ],
-            "subject": "记录第十四轮同音频随机对照、提前执行与两处误搜索"
+            "subject": "跳转任务列表前双路核对完整筛选与搜索词，仅在动词位置复核筛与塞、搜与收"
           },
           {
-            "commit": "d24796a7b70bed2e409a1563713143c092a81b25",
+            "commit": "6b1d434e0d32e603bf68e2839b30995898f2b7e7",
             "parents": [
-              "845ba12d01605287c556ffe0245f16208cca38a0"
+              "117b13c54aae656cd6869e3551820a6cb6cb82c7"
             ],
-            "subject": "分辨搜索词后的具名筛选条件，保留引号中的字面查询和原有补语"
+            "subject": "补齐看表口语前缀后的单格修改，逐次核对原表、坐标和两路读数"
           },
           {
-            "commit": "4f2377a819108de000819815b1bf29b23434d514",
+            "commit": "8d9e2e9b90824093bc221df57f23bf91ccc29005",
             "parents": [
-              "d24796a7b70bed2e409a1563713143c092a81b25"
+              "6b1d434e0d32e603bf68e2839b30995898f2b7e7"
             ],
-            "subject": "区分实时地震目录与推送要求，按明确周期直接规划 USGS 联动地图"
+            "subject": "将研究单组件的开场合并到取数和创建步骤，按真实回执反馈进度"
           },
           {
-            "commit": "e03e48f7c4559ebeb3ade934cd8f7c64bf3035c8",
+            "commit": "82a889bf4d4faa207197f9da473284c0c0b46088",
             "parents": [
-              "4f2377a819108de000819815b1bf29b23434d514"
+              "8d9e2e9b90824093bc221df57f23bf91ccc29005"
             ],
-            "subject": "工作台首次调用缺少模型密钥时直显原因，允许切换模型并保留草稿"
-          },
-          {
-            "commit": "da0609fd4d2cb3a41029f1c9eba0042c0ee36ee6",
-            "parents": [
-              "e03e48f7c4559ebeb3ade934cd8f7c64bf3035c8"
-            ],
-            "subject": "阻止用证券组件查询地震，在来源、范围和频率均匹配时恢复联动地图"
-          },
-          {
-            "commit": "ad648a36eff4b65afd6f9cfcc617e7eab1f2f4bc",
-            "parents": [
-              "da0609fd4d2cb3a41029f1c9eba0042c0ee36ee6"
-            ],
-            "subject": "核对两路完整语音中的格与个，仅允许撤销同表最近一次单格写入"
-          },
-          {
-            "commit": "760ae34bfac1ea9b502f2f1327d7be1a69f76f6c",
-            "parents": [
-              "ad648a36eff4b65afd6f9cfcc617e7eab1f2f4bc"
-            ],
-            "subject": "按点名顺序从巨潮公开目录匹配沪深简称，继续以本轮真实报价逐项确认身份"
-          },
-          {
-            "commit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
-            "parents": [
-              "760ae34bfac1ea9b502f2f1327d7be1a69f76f6c"
-            ],
-            "subject": "记录流式 FireRedVAD 与本地音频收尾的配对实验及近音约束复核"
+            "subject": "按持久化用户编辑时间排列个人看板，行情与地图自动刷新不再置顶"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "docs/siren-random-control-2026-12-23.md"
+            "path": "packages/dsh-research-task-runtime/model-task-replies.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-bindings.js"
+            "path": "src/main/quick-command/choice-sequence.ts"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-execution-policy.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/workbench-issuer-directory.js"
+            "path": "src/main/quick-command/table-request.ts"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-library.js"
+            "path": "src/main/quick-command/workspace-intent.ts"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-measurement-intent.js"
+            "path": "src/main/research-boards-service.ts"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench.js"
+            "path": "src/main/state/command-voice.ts"
           },
           {
             "status": "M",
-            "path": "scripts/lib/conversation-failure-copy.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-batch.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/recent-edit.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/workspace.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/hosted-quota-notice.test.js"
+            "path": "src/main/state/research-boards-store.ts"
           },
           {
             "status": "M",
@@ -130,15 +82,15 @@
           },
           {
             "status": "M",
-            "path": "test/workbench-bindings.test.js"
+            "path": "test/research-boards-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/research-voice.test.ts"
           },
           {
             "status": "M",
             "path": "test/workbench-financial-handoff.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/workbench-observed-handoff.test.js"
           }
         ],
         "checks": [
@@ -147,13 +99,13 @@
               "git",
               "diff",
               "--check",
-              "acb99e20ff1abbe358799d14594cd6ff7cbf6536",
+              "9a46ab7803e55d63339f82f15a16296fd2d537c8",
               "HEAD"
             ],
             "outcome": "passed",
-            "summary": "8 个提交的差异检查通过",
-            "verifiedCommit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
-            "completedAt": "2026-12-28T02:42:32Z",
+            "summary": "4 个提交的差异检查通过",
+            "verifiedCommit": "82a889bf4d4faa207197f9da473284c0c0b46088",
+            "completedAt": "2026-12-28T03:19:47Z",
             "timeoutMs": 300000
           },
           {
@@ -166,13 +118,14 @@
               "--no-file-parallelism",
               "test/quick-command-interface.test.ts",
               "test/quick-command-workspace.test.ts",
+              "test/research-voice.test.ts",
               "-t",
-              "separates a trailing public selector|filters before and after|active search only inside|entire keyword|applies a replacement query|complete requests and one fresh|only for a single live write|undo|rollback"
+              "framed single-cell|single located edit after|tentative table topic|spoken sheet preface|trailing search together|phonetic evidence to the search verb|public selector from|terminal filter|arrival before filtering|scoped search against|spoken classifier or ending|filter and entire keyword|filters before and after|active search only inside"
             ],
             "outcome": "passed",
-            "summary": "语音搜索、筛选、撤销与连续控制聚焦检查通过",
-            "verifiedCommit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
-            "completedAt": "2026-12-28T02:42:42Z",
+            "summary": "语音搜索、筛选、单格与连续控制聚焦检查通过",
+            "verifiedCommit": "82a889bf4d4faa207197f9da473284c0c0b46088",
+            "completedAt": "2026-12-28T03:20:05Z",
             "timeoutMs": 300000
           },
           {
@@ -183,60 +136,34 @@
               "--dir",
               "test",
               "--no-file-parallelism",
-              "test/hosted-quota-notice.test.js"
+              "test/research-boards-service.test.ts",
+              "test/sidebar-session-recency.test.ts",
+              "test/sidebar-session-search.test.ts",
+              "-t",
+              "confirmed personal board edits|live quote refreshes|pending first fit|trusted data refresh|promotes actual canvas edits|persisted smart-create|menu bar visit|human prompt time|actual edit even|preserves manual order until|promotes a new session|workspace manual ordering"
             ],
             "outcome": "passed",
-            "summary": "配额、模型凭据与恢复入口检查通过",
-            "verifiedCommit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
-            "completedAt": "2026-12-28T02:42:44Z",
+            "summary": "个人看板编辑排序和真实行情刷新回归检查通过",
+            "verifiedCommit": "82a889bf4d4faa207197f9da473284c0c0b46088",
+            "completedAt": "2026-12-28T03:20:09Z",
             "timeoutMs": 300000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "重放实际任务的双路识别，核对 B4 写入和撤销。检查模型错误在真实组件内可读并可切换模型。用上版原生失败请求核对 USGS 原始 18 条数据与深度范围，腾讯重取六个实时证券名称、顺序、代码和报价。此阶段尚未计入更新后整版原生验收或 Skydive 对照。"
+          "summary": "复用原生客户端产生的真实地震和白酒行情请求，核验 USGS 18 条和腾讯 6 家实盘 54 字段。复现未编辑时的后台刷新升序，用两份不同的行情原文件回归，核对两路指令在实际列表的操作。单组件开场和收藏时钟的签名整包复测将在本次合并后另做。"
         },
         "acceptanceCriteria": [
-          "筛选不要误填入查询框，单格撤销必须有完整双路核对和未过期的同表回执。",
-          "按原始需求核对实时地震地图和沪深股票列表，未核验的代码不能直接成为行情组件。",
-          "模型缺少密钥时可见具体原因并可直接切换模型。"
+          "只打开看板、查看和定时取数保持已有侧栏顺序，真实编辑或提问按原时间记入。",
+          "新建行情组件直接查询，不提前宣称完成，不改变附带文件、等待确认和离线请求的处理。",
+          "跨页筛选与搜索词同时核对，明确指定的一行一列才允许按原表修改，撤回或歧义不动。"
         ],
         "risks": [
           "Skydive 尚无可用的已激活真实会话。现有两版语音对照采用相同的随机合成录音，只验证 Siren 已测版本。",
           "公开接口可能断流、延迟或暂停，保留截至时刻，研究复核页面回放已存的真实来源记录。",
           "此批只作本地集成，未经共享客户端的精确提交验收，不用于正式发布。"
         ],
-        "generatedAt": "2026-12-28T02:43:10.050Z"
-      },
-      "merged": {
-        "mergeCommit": "22fcc01e32cfb0349997c29b8410da263d674f5f",
-        "verificationCommit": "22fcc01e32cfb0349997c29b8410da263d674f5f",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/free-data-sources.test.js",
-              "test/workbench-population-intent.test.js",
-              "test/workbench-bindings.test.js",
-              "test/workbench-reference-clock.test.js",
-              "test/workbench-refresh-scope.test.js",
-              "test/workbench-surface-intent.test.js",
-              "-t",
-              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
-            "verifiedCommit": "22fcc01e32cfb0349997c29b8410da263d674f5f",
-            "completedAt": "2026-12-28T02:43:58.253Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-12-28T02:43:58.253Z"
+        "generatedAt": "2026-12-28T03:20:17.625Z"
       }
     }
   ],
