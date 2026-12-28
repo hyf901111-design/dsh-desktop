@@ -7,7 +7,7 @@ import { agreeOnNavigation } from './voice-labels'
 import { deterministicClientPlan, canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
-import { confirmedTranscript, unfinishedStep, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
+import { confirmedTranscript, finalSpeechHint, unfinishedStep, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 import { gridInspection } from './grid-inspection'
 import { alignTableNames } from './table-agreement'
@@ -500,8 +500,9 @@ export class CommandController {
       }
       case 'final': {
         const text = this.utterance === 'cancelled'||this.utterance==='interrupted' ? '' : cleanSpeech(event.text)
-        this.clearSpeech(text ? undefined : '没听清，请再说一次')
-        if (text) this.submit(text)
+        const hint = text ? finalSpeechHint(text) : '没听清，请再说一次'
+        this.clearSpeech(hint)
+        if (text && !hint) this.submit(text)
         break
       }
     }
