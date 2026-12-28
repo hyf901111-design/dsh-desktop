@@ -2,6 +2,7 @@ import { publicPageName, publicPages } from '../../shared/spoken-navigation'
 import { interfaceFields, type InterfaceField } from '../../shared/command-interface'
 import { fixedNavigation } from './choice-confirmation'
 import { sameLabel } from './interface-sounds'
+import { searchThenFilter } from './interface-batch'
 
 // Only normalize a complete instruction. Do not rewrite view titles,
 // free text or anything inside an explicit quote. The original utterance
@@ -30,13 +31,20 @@ const preferred = new RegExp('^(?:(?:我想看|我要看)的?)?不是'+option+de
 const repeated = new RegExp('^(?:我要看|我想看|只看|选|切到)'+option+decoration+'不是'+option+decoration+
   '(?:就|请|帮我)?'+front+option+decoration+'$','iu')
 
+const chooseInstead=new RegExp('^(状态|分类|页签)(?:筛选)?(?:不要|别)选[择中]?'+option+
+  '(?:改成|换成|就|请)?选[择中]?'+option+'$','iu')
+
 // A repair needs two distinct labels from the very same visible selector.
 // A page, a row name, an implicit "other one" and any extra instruction
 // cannot be interpreted as a replacement. Never apply the first option.
 export function onlineRevision(raw:string, mode:string|undefined) {
-  if (raw.length>56 || /[?？\r\n]/u.test(raw))return
+  if (raw.length>56 || /[\r\n]/u.test(raw))return
+  // Cloud punctuation can end “别选 A，选 B 吧” with a question mark.
+  // Never generalize this to a bare question, even about a visible option.
+  const instead=chooseInstead.exec(compact(raw.replace(/吧[?？]$/u,'')).replace(lead,''))
+  if(!instead&&/[?？]/u.test(raw))return
   const text=compact(raw).replace(lead,'').replace(/[。！!](?=(?:啊|哦|哎|诶)?(?:对不起|我?说[错反岔]了|我?口误|不对|错了))/gu,'')
-  const self=selfEdit.exec(text)??restated.exec(text), want=preferred.exec(text), again=repeated.exec(text)
+  const self=instead??selfEdit.exec(text)??restated.exec(text), want=preferred.exec(text), again=repeated.exec(text)
   if(!self&&!want&&!again)return
   const role=self?.[1] ?? want?.[2]
   const from=value((self?.[2]??want?.[1]??again?.[2])!)
@@ -87,6 +95,52 @@ const select = (label:string,mode?:string,role?:string)=>{
   if(!slot||slot.mode!==mode || (role&&role!==fields[slot.field]))return
   return slot.field==='type'?'类型选'+slot.label:'点击'+slot.label+'标签'
 }
+// A single online final may contain one sound-alike in a closed control.
+// The field must be literal. Never correct a label and its verb together,
+// a row title, or text inside a query. The live page still checks the value.
+const assignTask=/^(?:选[择中]?|设(?:置)?[为成]|改[为成]|切换?到|换成|筛选?|只看)$/u
+function taskClause(text:string){
+  const named=/^(?:把|将|在)?(?:任务)?(状态|类型)(?:筛选(?:框|栏)?)?(?:里面?|中|内)?([\p{Script=Han}]{3,8})$/u.exec(text)
+  if(!named||/(?:[没别不禁勿撤删拒]|停用)/u.test(text))return
+  const field:'status'|'type'=named[1]==='状态'?'status':'type'
+  const tail=named[2]!
+  const choices=Object.values(interfaceFields[field]).flatMap(label=>{
+    const action=tail.slice(0,-label.length),end=tail.slice(-label.length)
+    if(!action)return []
+    const verb=assignTask.test(action)
+    if(end===label){
+      if(!verb&&!['选','设成','设为','改成'].some(v=>sameLabel(v,action)))return []
+    }else if(!verb||label.length<4||[...label].filter((c,i)=>end[i]!==c).length!==1||!sameLabel(label,end))return []
+    return [{field,label,adjusted:!verb||label!==end} as const]
+  })
+  if(choices.length===1)return choices[0]
+}
+
+function namedTaskControls(body:string){
+  const text=body.replace(/(?:哦|啦)$/u,'')
+  const one=taskClause(text)
+  if(one)return select(one.label,'scheduled',fields[one.field])
+  // “全部类型” ends a value. It cannot also start a second field.
+  const split=/^(.{4,16}?)(?:接着|随后|然后再?|再|并且)?((?:把|将|在)?(?:任务)?(?:状态|(?<!全部)类型).{3,12})$/u.exec(text)
+  if(!split)return
+  const a=taskClause(split[1]!),b=taskClause(split[2]!)
+  if(!a||!b||a.field===b.field||a.adjusted&&b.adjusted)return
+  const [status,type]=a.field==='status'?[a,b]:[b,a]
+  return '状态选'+status.label+'，类型选'+type.label
+}
+
+// Two complete controls on the current task list can be checked together.
+// Require a spoken conjunction (not an ASR comma), and the same literal
+// word in the existing list grammar. A destination or row stays outside.
+function currentTaskSearch(spoken:string){
+  const parts=/^((?:在)?(?:当前|这个)?(?:任务)?列表(?:里面?|中|内)(?:搜索|搜一下|搜|检索|查找))([\p{Script=Han}A-Za-z0-9]{2,13})[，,]?(?:然后再?|再|接着)(?:在|把)?状态筛选(?:里面?|中|内)?(?:选[中择]?|设为|改成)[，,]?(已暂停|已开启|已完成|全部)$/u.exec(spoken)
+  if(!parts||!plainNoun(parts[2]!))return
+  const [,prefix,term,label]=parts
+  const check=searchThenFilter(prefix!+term+'，再把状态选'+label)
+  if(check?.boundary&&!check.go&&check.change.field==='status'&&check.query===term&&interfaceFields.status[check.change.value]===label)
+    return '状态改成'+label+'，再搜一下'+term
+}
+
 const columns = new RegExp('^(?:把)?(?:任务)?(?:状态(?:那边|那儿|这里|栏)?)?(?:先)?(?:选[中择]?|筛选?[到出]?|[调条]成|换成|只留|只看)'+option+'的?(?:再|然后)?(?:把)?类型(?:嘛|那边|那儿|这里|栏)?(?:要|只留|只看|选[择中]?|切换?到|设为|改成)'+option+'$','iu')
 
 // A field can precede the verb ("在状态里选…") or follow it ("选状态里的…").
@@ -104,7 +158,15 @@ function scopedSearch(raw:string,label:string,field:'category'|'status',word:str
   return (field==='category'?'把分类切到':'状态改成')+label+'，再搜一下'+word
 }
 function explicitScope(spoken:string,mode:string,raw:string){
-  const hit=namedScope.exec(spoken.replace(/[，,]/gu,''))
+  const plain=spoken.replace(/[，,]/gu,'')
+  if(mode==='scheduled'){
+    const withQuery=/^(.{4,15}?)(?:再|然后|接着)?(?:在)?列表(?:里|中|内)(?:搜索|搜一下|搜|检索|查找)([\p{Script=Han}A-Za-z0-9]{2,13})$/u.exec(plain)
+    const chosen=withQuery&&taskClause(withQuery[1]!)
+    const word=withQuery?.[2]
+    if(chosen?.field==='status'&&word&&plainNoun(word)&&raw.replace(/[。!.！]$/u,'').endsWith(word))
+      return scopedSearch(raw,chosen.label,'status',word)
+  }
+  const hit=namedScope.exec(plain)
   if(!hit)return
   const role=hit[1]??hit[2], slot=value(hit[3]!), term=hit[4]
   if(!slot||slot.mode!==mode||fields[slot.field]!== (role==='标签'?'页签':role))return
@@ -123,7 +185,7 @@ function explicitScope(spoken:string,mode:string,raw:string){
 const pageMode={插件中心:'integrations',知识库:'knowledge',计划任务:'scheduled',定时任务:'scheduled'} as const
 const pageOption=new RegExp('^(去|到|打开|切到|切换到|进入|进|倒)(?:一下|下)?(插件中心|知识库|定时任务|计划任务)'+
   '(?:里|的|中|里面)?(?:再|然后)?(?:(状态|分类|页签)(?:筛选[栏框]?)?(?:里面?|中|内)?)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留|[\\p{Script=Han}])?'+option+
-  '(分类|[这那]一?(?:栏|类|项)|页签|标签|的任务|的)?(?:再|然后|接着)?(?:在[那这](?:里|儿)?|在列表(?:里|中)|列表(?=搜|查|检索))?'+
+  '(分类|[这那]一?(?:栏|类|项)|页签|标签|的任务|的)?(?:再|然后|接着)?(?:在[那这](?:里|儿)?|在?列表(?:里面?|中|内)|列表(?=搜|查|检索))?'+
   '(?:(?:搜索|查找|检索|搜一下|查一下|找一下|搜|查)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
 function routeAndSelect(text:string,raw:string){
   // Accept a stated purpose only if followed by a complete imperative
@@ -149,6 +211,7 @@ function routeAndSelect(text:string,raw:string){
 // A homophone may stand in for “只清” only when the rest is a
 // literal search input and nothing else. Never rewrite its contents.
 function onlyClearInput(text:string) {
+  if(/^(?:只)?清(?:空|除|掉)搜索[框栏](?:里面?|中)?的(?:字|文字|内容)$/u.test(text))return true
   const clear=/^([\p{Script=Han}]{2})(?:空|除|掉)?搜索[框栏](?:里|中)的(?:字|文字|内容)$/u.exec(text)
   return !!clear && sameLabel(clear[1]!,'只清')
 }
@@ -232,6 +295,10 @@ export function onlineControl(raw:string, mode:string|undefined) {
   if(scoped)return scoped
   // A leading one-syllable selector can share a pronunciation with a
   // noun. Accept it only when BOTH fields have literal, distinct roles.
+  if(mode==='scheduled'){
+    const task=currentTaskSearch(spoken)??namedTaskControls(body)
+    if(task)return task
+  }
   const controls=body.replace(/^我(?:手头|这边|现在)?(?:得|要|准备|想)(?:先)?(?:统计|登记|核对|汇总|排查|记录|整理|检查)(?:一下|下)?(?=状态)/u,'')
   const action=controls.slice(0,1)
   const both=columns.exec(controls) ?? (sameLabel(action,'选') && columns.exec('选'+controls.slice(1)))
