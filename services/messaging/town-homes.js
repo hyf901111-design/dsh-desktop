@@ -1,4 +1,4 @@
-import { assignLots } from '../../packages/digital-efund/tools/home-lots.mjs'
+import { districtOf, districtSize } from '../../packages/digital-efund/tools/home-lots.mjs'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
 
@@ -36,76 +36,128 @@ function residence({ id, owner, character, appearance, level }, viewer, lot, blu
 // an administrative swap cannot inadvertently swap the two homes' designs.
 const serialize = (lots, designs) => JSON.stringify([...lots].map(([k, lot]) => [k, lot, designs.get(k)]))
 
-// The revision and current membership set are checked again on the write,
-// including automatic allocation. Two simultaneous first visits can never
-// displace an admin assignment or give out the same address twice.
+// Build and move share a single revision. Reads never grant a home. Every
+// referenced membership is checked again inside the atomic write. A deleted
+// membership cannot transfer its address to a replacement with the same name.
 export function homeWrite(db, org, revision, lots, designs, viewer = null) {
   return db
     .prepare(
-      `INSERT INTO digital_town_homes(organization_id,revision,lots,updated_at)
-    SELECT ?1,?3+1,?4,unixepoch() WHERE (?2 IS NULL OR ${member})
+      `INSERT INTO digital_town_homes(organization_id,revision,lots,built_lots,updated_at)
+    SELECT ?1,?3+1,'[]',?4,unixepoch() WHERE (?2 IS NULL OR ${member})
       AND EXISTS (SELECT 1 FROM yigoutong_organizations WHERE id=?1)
       AND (?3=0 OR EXISTS (SELECT 1 FROM digital_town_homes WHERE organization_id=?1 AND revision=?3))
-      AND (SELECT COUNT(*) ${eligible})=json_array_length(?4)
-      AND NOT EXISTS (SELECT m.membership_id ${eligible}
-        EXCEPT SELECT json_extract(value,'$[0]') FROM json_each(?4))
+      AND NOT EXISTS (SELECT json_extract(value,'$[0]') FROM json_each(?4)
+        EXCEPT SELECT m.membership_id ${eligible})
     ON CONFLICT(organization_id) DO UPDATE SET revision=excluded.revision,
-      lots=excluded.lots,updated_at=excluded.updated_at WHERE digital_town_homes.revision=?3`,
+      built_lots=excluded.built_lots,updated_at=excluded.updated_at WHERE digital_town_homes.revision=?3`,
     )
     .bind(org, viewer, revision, serialize(lots, designs))
 }
 
 export async function homePlan(db, org, viewer = null) {
-  for (let i = 0; i < 3; i++) {
-    const [groups, rows, settings] = await db.batch([
-      db
-        .prepare(
-          `SELECT id,name FROM yigoutong_organizations WHERE id=?1
-        AND (?2 IS NULL OR ${member})`,
-        )
-        .bind(org, viewer),
-      db
-        .prepare(
-          `SELECT m.membership_id AS key,${profileFields},
-        CASE WHEN ${contactAssistantEnabled} THEN 1 ELSE 0 END AS visible
-        ${eligible} AND (?2 IS NULL OR ${member}) ORDER BY m.created_at,u.id`,
-        )
-        .bind(org, viewer),
-      db
-        .prepare(
-          `SELECT revision,lots FROM digital_town_homes WHERE organization_id=?1
-        AND (?2 IS NULL OR ${member})`,
-        )
-        .bind(org, viewer),
-    ])
-    const organization = groups.results[0]
-    if (!organization) return null
-    const prior = settings.results[0]
-    let revision = prior?.revision ?? 0
-    const previous = JSON.parse(prior?.lots ?? '[]')
-    const lots = assignLots(
-      rows.results.map((r) => r.key),
-      previous,
-    )
-    const designs = assignLots(
-      [...lots.keys()],
-      previous.map(([key, , blueprint]) => [key, blueprint]),
-    )
-    if (serialize(lots, designs) !== (prior?.lots ?? '[]')) {
-      if (!(await homeWrite(db, org, revision, lots, designs, viewer).run()).meta.changes) continue
-      revision++
-    }
-    const homes = rows.results
-      .filter((r) => viewer === null || r.visible || r.id === viewer)
-      .map((r) =>
-        viewer === null
-          ? { lot: lots.get(r.key), owner: r.owner, id: r.id, private: !r.visible }
-          : residence(r, viewer, lots.get(r.key), designs.get(r.key)),
+  const [groups, rows, settings] = await db.batch([
+    db
+      .prepare(
+        `SELECT id,name FROM yigoutong_organizations WHERE id=?1
+          AND (?2 IS NULL OR ${member})`,
       )
-      .sort((a, b) => a.lot - b.lot)
-    return { organization, revision, homes, lots, designs, keys: new Map(rows.results.map((r) => [r.id, r.key])) }
+      .bind(org, viewer),
+    db
+      .prepare(
+        `SELECT m.membership_id AS key,${profileFields},
+          CASE WHEN ${contactAssistantEnabled} THEN 1 ELSE 0 END AS visible
+          ${eligible} AND (?2 IS NULL OR ${member}) ORDER BY m.created_at,u.id`,
+      )
+      .bind(org, viewer),
+    db
+      .prepare(
+        `SELECT revision,built_lots FROM digital_town_homes WHERE organization_id=?1
+          AND (?2 IS NULL OR ${member})`,
+      )
+      .bind(org, viewer),
+  ])
+  const organization = groups.results[0]
+  if (!organization) return null
+  const prior = settings.results[0]
+  const keys = new Map(rows.results.map((r) => [r.id, r.key]))
+  const active = new Set(keys.values())
+  const choices = JSON.parse(prior?.built_lots ?? '[]').filter(([key]) => active.has(key))
+  const lots = new Map(choices.map(([key, lot]) => [key, lot]))
+  const designs = new Map(choices.map(([key, , blueprint]) => [key, blueprint]))
+  const homes = rows.results
+    .filter((r) => lots.has(r.key) && (viewer === null || r.visible || r.id === viewer))
+    .map((r) =>
+      viewer === null
+        ? { lot: lots.get(r.key), owner: r.owner, id: r.id, private: !r.visible }
+        : residence(r, viewer, lots.get(r.key), designs.get(r.key)),
+    )
+    .sort((a, b) => a.lot - b.lot)
+  return { organization, revision: prior?.revision ?? 0, homes, lots, designs, keys }
+}
+
+// Open another 120 plots once all existing plots are claimed. Do not move
+// a remote home back to the first page when somebody leaves.
+function capacity(lots) {
+  let pages = Math.floor(lots.size / districtSize) + 1
+  for (const lot of lots.values()) pages = Math.max(pages, districtOf(lot) + 1)
+  return pages * districtSize
+}
+function available(lots) {
+  const occupied = new Set(lots.values())
+  return Array.from({ length: capacity(lots) }, (_, i) => i + 1).filter((lot) => !occupied.has(lot))
+}
+
+const personal = `FROM users u JOIN yigoutong_assistant_sync profile
+  ON profile.user_id=u.id AND profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'
+  WHERE u.id=?1 AND u.disabled=0 AND NOT EXISTS
+    (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=u.id)`
+
+export async function buildHome(db, user, data, { requireRequest, json, authError }) {
+  const { org, lot } = data
+  requireRequest(
+    Number.isSafeInteger(lot) &&
+      lot > 0 &&
+      (org === undefined || (typeof org === 'string' && /^[\w-]{1,128}$/.test(org))) &&
+      Object.keys(data).every((field) => field === 'org' || field === 'lot'),
+  )
+  const conflict = () => authError('TOWN_LOT_CHANGED', 409)
+  const denied = () => authError('FORBIDDEN', 403)
+  if (!org) {
+    requireRequest(lot <= districtSize)
+    const result = await db
+      .prepare(
+        `INSERT INTO digital_town_private_homes(owner_id,lot)
+        SELECT u.id,?2 ${personal} ON CONFLICT(owner_id) DO NOTHING`,
+      )
+      .bind(user, lot)
+      .run()
+    if (result.meta.changes) return json({ lot })
+    const prior = await db
+      .prepare(`SELECT (SELECT lot FROM digital_town_private_homes WHERE owner_id=?1) AS lot ${personal}`)
+      .bind(user)
+      .first()
+    if (!prior) return denied()
+    return prior.lot === lot ? json({ lot }) : conflict()
   }
-  throw Error('Housing roster changed')
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const plan = await homePlan(db, org, user)
+    const key = plan?.keys.get(user)
+    if (!key) return denied()
+    const { lots, designs, revision } = plan
+    if (lots.has(key)) return lots.get(key) === lot ? json({ lot }) : conflict()
+    requireRequest(lot <= capacity(lots))
+    if ([...lots.values()].includes(lot)) return conflict()
+    const used = new Set(designs.values())
+    let blueprint = lot
+    while (used.has(blueprint)) blueprint++
+    lots.set(key, lot)
+    designs.set(key, blueprint)
+    const result = await homeWrite(db, org, revision, lots, designs, user).run()
+    if (result.meta.changes) return json({ lot })
+    // A concurrent builder or administrator may have changed a different
+    // lot. Retry only the requested address against a fresh roster.
+  }
+  return conflict()
 }
 
 export async function townHomes(db, viewer, requested) {
@@ -118,25 +170,33 @@ export async function townHomes(db, viewer, requested) {
     .bind(viewer)
     .all()
   if (!requested && !organizations.length) {
-    // Do not pool people without an organization into a common neighbourhood.
     const own = await db
       .prepare(
-        `SELECT ${profileFields} FROM users u JOIN yigoutong_assistant_sync profile
-      ON profile.user_id=u.id AND profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'
-      WHERE u.id=?1 AND u.disabled=0 AND NOT EXISTS
-        (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=u.id)`,
+        `SELECT ${profileFields}, (SELECT lot FROM digital_town_private_homes WHERE owner_id=?1) AS lot ${personal}`,
       )
       .bind(viewer)
       .first()
-    return { organizations, homes: own ? [residence(own, viewer, 1, 1)] : [] }
+    return {
+      organizations,
+      homes: own?.lot ? [residence(own, viewer, own.lot, own.lot)] : [],
+      vacantLots: own && !own.lot ? available(new Map()) : [],
+    }
   }
   const org = requested || organizations[0].id
   if (!organizations.some((o) => o.id === org)) return null
   const plan = await homePlan(db, org, viewer)
   if (!plan) return null
-  const { organization, homes } = plan
-  return { organizations, organization, homes }
+  const { organization, homes, lots, keys } = plan
+  const key = keys.get(viewer)
+  return { organizations, organization, homes, vacantLots: key && !lots.has(key) ? available(lots) : [] }
 }
+
+// The same membership (not merely an account id) must still own a built home.
+const builtMember = `EXISTS (
+  SELECT 1 FROM digital_town_homes h
+  JOIN yigoutong_org_assignments a ON a.organization_id=h.organization_id
+  JOIN json_each(h.built_lots) choice ON json_extract(choice.value,'$[0]')=a.membership_id
+  WHERE a.user_id=u.id AND h.organization_id=?1)`
 
 // Only return revocable share identifiers to the trusted catalog, never file
 // contents or storage keys. A second org of the host does not grant entry.
@@ -148,9 +208,8 @@ export async function studyShares(db, viewer, org, resident) {
       AND profile.assistant_id='${primaryAssistant}'
     LEFT JOIN knowledge_shares k ON k.owner_id=u.id AND k.revoked_at IS NULL
     WHERE u.id=?3 AND u.disabled=0 AND (u.id=?2 OR (${contactAssistantEnabled}))
-    AND ((?1 IS NULL AND u.id=?2 AND NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=u.id))
-      OR (?1 IS NOT NULL AND ${member} AND EXISTS
-        (SELECT 1 FROM yigoutong_org_assignments WHERE organization_id=?1 AND user_id=u.id)))`,
+    AND ((?1 IS NULL AND u.id=?2 AND EXISTS (SELECT 1 FROM digital_town_private_homes WHERE owner_id=u.id) AND NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=u.id))
+      OR (?1 IS NOT NULL AND ${member} AND ${builtMember}))`,
     )
     .bind(org, viewer, resident)
     .all()

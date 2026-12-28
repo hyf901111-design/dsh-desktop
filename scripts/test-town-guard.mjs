@@ -61,6 +61,11 @@ export async function checkTownGuard({ run, transport, expect, call, db }) {
   const base = await expect(call(path))
   assert.equal(base.revision, 0)
   assert.equal(base.entries.length, 4)
+  assert.match(base.entries[0].content,/虚线.+确认建房/)
+  assert.doesNotMatch(JSON.stringify(base.entries),/自动分配/)
+  const construction=await probe('怎么选地建房，服务不可用')
+  assert.match(construction.text,/虚线.+确认建房/)
+  assert.deepEqual(construction.targets,[])
   const update = (entries, revision = 0) => ({
     entries,
     revision,

@@ -53,6 +53,11 @@ export async function townTransaction(db, owner, upload, data, { requireRequest,
       `INSERT INTO digital_town_points(owner_id,receipt,delta,level)
     SELECT ?1,'build:' || cast(?2 as integer),-?3,?2 WHERE
       EXISTS (SELECT 1 FROM yigoutong_assistant_sync WHERE user_id=?1 AND kind='profile' AND assistant_id=?4)
+      AND (EXISTS (SELECT 1 FROM yigoutong_org_assignments m
+        JOIN digital_town_homes h ON h.organization_id=m.organization_id
+        JOIN json_each(h.built_lots) choice ON json_extract(choice.value,'$[0]')=m.membership_id
+        WHERE m.user_id=?1) OR (EXISTS (SELECT 1 FROM digital_town_private_homes WHERE owner_id=?1)
+        AND NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=?1)))
       AND (SELECT coalesce(max(level),1) FROM digital_town_points WHERE owner_id=?1)=?2-1
       AND (SELECT coalesce(sum(delta),0) FROM digital_town_points WHERE owner_id=?1)>=?3
     ON CONFLICT(owner_id,receipt) DO NOTHING`,

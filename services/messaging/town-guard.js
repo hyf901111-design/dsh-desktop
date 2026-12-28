@@ -1,12 +1,12 @@
 import { askGuard } from '../../packages/digital-efund/src/hills-directions.ts'
 import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { townHomes } from './town-homes.js'
-import { readGuide, earningRule, upgradeRule } from './town-guide.js'
+import { readGuide, earningRule, upgradeRule, constructionRule } from './town-guide.js'
 
 const invalid = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u
 const clean = (s, n) => typeof s === 'string' && s.trim().length > 0 && s.length <= n && !invalid.test(s)
 const rules =
-  /积分|升[到级]|扩建|建材|购房|买房|赚分|装修|奖励|几分|多少分|别墅|洋房|小筑|二级|三级|上传|重传|计分|房型|房价/
+  /建房|建造|盖房|选地|地块|空地|入住|积分|升[到级]|扩建|建材|购房|买房|赚分|装修|奖励|几分|多少分|别墅|洋房|小筑|二级|三级|上传|重传|计分|房型|房价/
 const direction = /怎么走|带路|在哪|几号|号楼|谁家|拜访|门牌|住哪|带我|查找|住户|邻居|我家/
 const noAnswer = '社区资料里还没有这方面的说明。您可以问我住户位置、文档积分或住房升级。'
 
@@ -41,7 +41,10 @@ function context(scope, guide, { text, previous, lastLot }) {
   const references = passages(topic, guide.entries)
   const award = /上传|文档|赚|积分|奖励|上限|重传|计分|几分|每天/.test(topic)
   const purchase = /升级|扩建|建材|买房|购房|房价|升到|几级|变大|别墅|洋房|小筑|一级|二级|三级/.test(topic)
-  const policies = []
+  const building =
+    /建房|建造|盖房|选地|地块|空地|入住/.test(topic) ||
+    (scope.vacantLots.length > 0 && /我家|我的家|我的房子|我的住宅/.test(topic))
+  const policies = building ? [constructionRule] : []
   if (rules.test(topic)) {
     if (award && (!purchase || /赚|上传|文档|奖励/.test(topic))) policies.push(earningRule)
     if (purchase) policies.push(upgradeRule)
@@ -53,7 +56,8 @@ function context(scope, guide, { text, previous, lastLot }) {
   )
   // A mention of “my house” in a renovation question isn't a request for
   // directions. No inference output is ever used to look up a user.
-  const lookup = !rules.test(topic) && (matches.residents.length > 0 || (!references.length && direction.test(text)))
+  const lookup =
+    !building && !rules.test(topic) && (matches.residents.length > 0 || (!references.length && direction.test(text)))
   const residents = lookup ? matches.residents : []
   const targets = residents.map(({ id, lot }) => ({ id, lot }))
   const facts = lookup ? [] : references
@@ -88,6 +92,7 @@ function context(scope, guide, { text, previous, lastLot }) {
 }
 
 function supported(answer, ref) {
+  if (/自动(分配|入住|建房)|系统分配/.test(answer)) return false
   if (!clean(answer, 600) || /https?:|www\.|<[^>]+>|\d+\s*号|门牌[为是]|\[object Object\]/i.test(answer)) return false
   const { policies, facts, location } = ref.evidence
   if (location)

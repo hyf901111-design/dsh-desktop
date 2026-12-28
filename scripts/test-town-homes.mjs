@@ -2,7 +2,7 @@ import { checkTownPoints } from './test-town-points.mjs'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 
-export async function checkTownHomes({run,transport,expect,call,db}) {
+export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   const url = 'https://local.test/v1/messaging/digital-office/homes'
   const admin = '/api/digital-office/homes?organizationId=ef'
   const read = async (id='u0',query='?org=ef',status=200) => {
@@ -11,9 +11,31 @@ export async function checkTownHomes({run,transport,expect,call,db}) {
     assert.equal(response.status,status,JSON.stringify(value).slice(0,160))
     return value
   }
+  const place=(id,lot,org='ef',extra={})=>transport(id)(url.replace('/homes','/build'),{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...(org&&{org}),lot,...extra}),
+  })
+  async function build(id,lot,org='ef',status=200,extra={}) {
+    const reply=await place(id,lot,org,extra)
+    const result=await reply.json()
+    assert.equal(reply.status,status,JSON.stringify({id,lot,result}).slice(0,200))
+    if(status===200)assert.deepEqual(result,{lot})
+  }
+  const empty=await read()
+  assert.deepEqual(empty.homes,[])
+  assert.deepEqual(empty.vacantLots,Array.from({length:120},(_,i)=>i+1))
+  assert.deepEqual((await expect(call(admin))).homes,[])
+  assert.equal((await db.prepare("SELECT revision FROM digital_town_homes WHERE organization_id='ef'").first()).revision,3)
+  assert.deepEqual((await read('solo','')).homes,[])
+  assert.equal((await read('solo','')).vacantLots.length,120)
+  await read('solo','?mine=1',403)
+  await read('u0','?org=ef&resident=u1',403)
+  await build('solo',87,'ef',403)
+  await build('solo',87,'')
+  await build('solo',87,'')
+  await build('solo',4,'',409)
   const personal=await read('solo','')
   assert.deepEqual(personal.organizations,[])
-  assert.deepEqual(personal.homes.map(h=>[h.id,h.lot,h.mine]),[['solo',1,true]])
+  assert.deepEqual(personal.homes.map(h=>[h.id,h.lot,h.mine]),[['solo',87,true]])
   assert.deepEqual(await read('solo','?mine=1'),{mine:true,shares:[]})
   await read('solo','?org=ef',403)
   await read('u0','?mine=1',403)
@@ -26,6 +48,33 @@ export async function checkTownHomes({run,transport,expect,call,db}) {
   await read('u0','?org=ef&resident=u21',403)
   await read('u0','?org=ef&org=other',400)
   await read('u0','?resident=u1',400)
+  for(const lot of [0,1.5,-2,121,'13',null]) await build('u0',lot,'ef',400)
+  await build('u0',1,'ef',400,{owner:'u2'})
+  await build('u0',1,'ef',400,{level:3})
+  await build('u0',1,'other',403)
+  await build('u0',1,'',403)
+  await build('u21',1,'ef',403)
+  await build('u23',1,'ef',403)
+  assert.deepEqual((await read('u21')).vacantLots,[])
+  assert.deepEqual((await read()).homes,[])
+  const points=(path,data)=>transport('u4')(url.replace('/homes','/'+path),{
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data)})
+  assert.equal((await points('credits',{receipts:['1','2','3'].map(n=>n.repeat(64))})).status,200)
+  assert.equal((await points('upgrade',{level:2})).status,409)
+  assert.equal((await read('u4')).wallet.balance,30)
+  const sameLot=await Promise.all([place('u2',3),place('u3',3)])
+  assert.deepEqual(sameLot.map(r=>r.status).sort(),[200,409])
+  const winner=sameLot[0].ok?'u2':'u3'
+  const second=winner==='u2'?'u3':'u2'
+  await build(winner,3)
+  await build(winner,4,'ef',409)
+  assert.equal((await read(winner)).vacantLots.length,0)
+  assert.equal((await read(second)).vacantLots.length,119)
+  const double=await Promise.all([place(second,4),place(second,5)])
+  assert.deepEqual(double.map(r=>r.status).sort(),[200,409])
+  await build('u4',double[0].ok?5:4)
+  await Promise.all([build('u0',1),build('u1',2)])
+  for(let i=5;i<=20;i++)await build('u'+i,i+1)
   const [one,two] = await Promise.all([read('u0',''),read()])
   assert.deepEqual(one,two)
   assert.equal(one.homes.length,20)
@@ -36,6 +85,8 @@ export async function checkTownHomes({run,transport,expect,call,db}) {
   assert.equal(one.homes.find(r=>r.mine).id,'u0')
   assert.equal(one.homes.find(r=>r.id==='u1').appearance.outfit,9)
   assert.doesNotMatch(JSON.stringify(one),/private-persona|voice|membership|account23|secret-password/)
+  assert.deepEqual((await read('u23','')).homes,[])
+  await build('u23',1,'other')
   assert.deepEqual((await read('u23','')).homes.map(r=>r.id),['u23'])
   await checkTownPoints({transport, read, run})
   const list=await expect(call(admin))
@@ -60,6 +111,8 @@ export async function checkTownHomes({run,transport,expect,call,db}) {
   assert.equal((await db.prepare("SELECT count(*) AS n FROM admin_audit WHERE action='move-town-home'").first()).n,2)
   // Same display names, but different owners, and a direct dual member.
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',3)")
+  assert.equal((await read('u0','?org=other')).homes.some(h=>h.mine),false)
+  await build('u0',2,'other')
   const dual=await read('u0','?org=other')
   assert.equal(dual.organizations.length,2)
   assert.equal(dual.wallet.balance,10)
@@ -85,6 +138,21 @@ export async function checkTownHomes({run,transport,expect,call,db}) {
     SELECT 'villa-'||i,'villa'||i,'模拟住户'||i,'x',unixepoch(),'homes',0 FROM seq`)
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) SELECT 'ef',id,5 FROM users WHERE id LIKE 'villa-%'")
   await run(`INSERT INTO yigoutong_assistant_sync SELECT id,'athena:personal','profile',1,'{"character":"athena"}' FROM users WHERE id LIKE 'villa-%'`)
+  // Syncing 101 profiles must not put any homes onto the map.
+  assert.equal((await home()).length,20)
+  for(let i=1;i<=101;i++){
+    const id='villa-'+i
+    await signIn(id)
+    const vacant=(await read(id)).vacantLots
+    assert.ok(!vacant.includes(21)) // hidden twin's home cannot be overwritten
+    if(i===1){
+      assert.equal(vacant.length,99)
+      await build(id,21,'ef',409)
+      await build(id,121,'ef',400)
+    }
+    if(i===100)assert.equal(vacant[0],121)
+    await build(id,vacant[0])
+  }
   const full=await home()
   assert.equal(full.length,121)
   assert.equal(new Set(full.map(h=>h.blueprint)).size,121)
@@ -93,7 +161,8 @@ export async function checkTownHomes({run,transport,expect,call,db}) {
   assert.equal(full.find(h=>h.mine).lot,2)
   assert.equal(full.find(h=>h.id===one.homes[1].id).lot,fixed)
   await run("DELETE FROM yigoutong_org_assignments WHERE user_id LIKE 'villa-%'")
+  await run("DELETE FROM sessions WHERE user_id LIKE 'villa-%'")
   await run("UPDATE users SET disabled=1 WHERE id LIKE 'villa-%'")
   assert.equal((await home()).length,20)
-  console.log('社区住宅验证通过：121 位住户、自动补位、换房、并发与审计、同名分身、跨组织、撤权及共享撤回。')
+  console.log('社区住宅验证通过：121 位住户、确认选地、并发抢地、跨页建房、换房、并发与审计、同名分身、跨组织、撤权及共享撤回。')
 }

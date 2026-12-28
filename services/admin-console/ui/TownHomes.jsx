@@ -126,7 +126,7 @@ export function TownHomes({organization,onClose,onToast}) {
               <button key={h.key} type="button" aria-pressed={choice===h.key} disabled={loading}
                 onClick={()=>focus(h)}><small>{address(h.lot)}</small>{h.owner}{h.private?'（仅本人）':''}</button>)}
             {!!homes.length&&!matches.length&&<p>没有匹配的住户</p>}
-            {!homes.length&&<p>暂无数字分身</p>}
+            {!homes.length&&<p>还没有住户建房。住户选地建房后，可在这里调整位置。</p>}
           </div>
         </div>
       </div>}
