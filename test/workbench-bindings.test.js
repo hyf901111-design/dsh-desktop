@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { initialReferenceContext, bindingPlanningContext, checkProjectComparison, priceComparison, planningBindings, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import { normalizeBoundSourceHints, initialReferenceContext, bindingPlanningContext, checkProjectComparison, priceComparison, planningBindings, expandWorkbenchBindings, workbenchBindings } from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import { conditionIntent } from '../packages/dsh-research-task-runtime/workbench-condition-intent.js'
 import { cleanRules } from '../packages/dsh-research-task-runtime/condition-data.js'
 import { namedEconomies } from '../packages/dsh-research-task-runtime/workbench-economies.js'
@@ -665,6 +665,42 @@ it('only considers a closed, unambiguous annual income request and never binds u
   for(const other of [text.replace('至','和'),text.replace('年报','半年报'),text.replace('营业收入','营业总收入'),
    text+'附盈利预测',text+'按重述后的口径',text+'每年自动更新',text+'含扣非口径',text+'请用美元表示'])
    expect(incomeWindow(other)).toBeUndefined()
+})
+
+it('repairs misplaced source hints only on closed bindings and a covered daily ECB comparison',()=>{
+ const raw='出差前想看外币，帮我做个每天查询的汇率研究看板。用欧洲央行最近一个月的每日参考汇率，把100新加坡元、100瑞士法郎、100澳元、100日元都换算成人民币。以第一天为基准看相对涨跌，选日期能核对各币种实际换算结果，还要能翻每天的原始报价。'
+ const panel={binding:'ecb-cny-comparison',type:'chart',title:'100外币折合人民币日度对比',layout:'wide',size:'large'}
+ const hints={...panel,compose:['相对期初涨跌幅','逐日原始汇率','每日换算明细'],variant:'candlestick',dataMode:'source'}
+ const args={title:'外币汇率每日对比看板',panels:[hints]}
+ const fixed=normalizeBoundSourceHints(args,raw)
+ expect(fixed).toEqual({title:args.title,dataMode:'source',panels:[panel]})
+ expect(normalizeBoundSourceHints(fixed,raw)).toBe(fixed)
+ expect(args.panels[0].variant).toBe('candlestick')
+ const expand=options=>validateWorkbench(expandWorkbenchBindings({...options,originalRequest:raw,requestId:'daily-fx-hints'},raw))
+ const [chart]=expand(fixed).panels
+ expect(chart.publicData).toMatchObject({profile:'ecb-cny-comparison',intervalMinutes:1440,window:'1m',
+  amounts:['SGD','CHF','AUD','JPY'].map(currency=>({currency,amount:100}))})
+ expect(chart.publicData.requests.map(r=>[r.source,JSON.parse(r.parameters_json).currency])).toEqual(
+  ['SGD','CHF','AUD','JPY','CNY'].map(currency=>['ecb-fx',currency]))
+ expect(panelComposition(chart,raw,[chart])?.tabs).toEqual(['trace','rank','fixings'])
+ const valid=normalizeBoundSourceHints({...args,panels:[{...hints,compose:['rank']}]},raw)
+ expect(valid.panels[0].compose).toEqual(['rank'])
+ for(const extra of ['单独放一张明细表','看日K','还要 K 线','用蜡烛图','OHLC','解释风险']){
+  expect(normalizeBoundSourceHints(args,raw+extra)).toBe(args)
+ }
+ for(const conflict of [
+   {generationMode:'deferred'},{dataMode:'simulated'},{links:[]},{sharedDatasets:[]},{tabs:[]},{preset:'cn-hot-etf-live'},
+   {panels:[hints,panel]},{panels:[{...panel,dataMode:'source'},{type:'table'}]},
+   ...[{dataMode:'simulated'},{type:'market'},{title:'人民币K线'},{binding:'world-bank-trend'},
+    {publicData:chart.publicData},{prompt:'按收盘价换算'},{compose:['原始报价','计算对冲成本']}].map(over=>({panels:[{...hints,...over}]}))
+ ]){
+  const unsafe={...args,...conflict}
+  expect(normalizeBoundSourceHints(unsafe,raw)).toBe(unsafe)
+ }
+ const other={type:'chart',title:'年度对照',binding:'world-bank-trend'}
+ const moved=normalizeBoundSourceHints({...args,panels:[{...other,dataMode:'source'}]},raw)
+ expect(moved).toEqual({title:args.title,dataMode:'source',panels:[other]})
+ expect(()=>expand(moved)).toThrow('本轮没有该来源绑定')
 })
 
 it('uses one disclosed ECB reference series for dated conversions, rank and the daily record',()=>{
