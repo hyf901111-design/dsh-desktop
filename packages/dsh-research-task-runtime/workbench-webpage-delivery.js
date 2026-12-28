@@ -57,6 +57,44 @@ function completeFileRead(result, absolutePath, cwd) {
   }
 }
 
+// The last assistant message can be empty. Classify only closed results
+// belonging to this admitted turn. Never send model text, tool arguments,
+// provider errors or file paths to the planning card.
+export function missingWorkbenchReason({turn, events}) {
+  const calls = new Map()
+  let creation, source, end
+  for (const {type, data} of events) {
+    if (data?.turn !== turn) continue
+    if (type === 'turn/end') { end = data.reason?.kind; break }
+    if (type === 'tool/call' && data.callId) {
+      calls.set(data.callId, data)
+      continue
+    }
+    if (type !== 'tool/result' || data.message?.source?.kind !== 'tool') continue
+    const call = calls.get(data.message.source.callId)
+    if (!call || !Array.isArray(data.message.content)) continue
+    const receipt = data.message.content.find(b => b.type === 'tool-result' && b.toolCallId === call.callId)
+    if (!receipt) continue
+    calls.delete(call.callId)
+    if (call.name === 'research_workbench_create') {
+      if (!receipt.isError) { creation = 'unconfirmed'; continue }
+      const reason = receipt.content?.[0]?.text
+      creation = typeof reason === 'string' && /来源模式只填写在工作台上/u.test(reason) ? 'misplaced-source' :
+        typeof reason === 'string' && /请合并重复的/u.test(reason) ? 'duplicate-view' : 'creation-rejected'
+    } else if (call.name === 'public_data_query' || call.name === 'research_workbench_source_catalog') {
+      if (receipt.isError) { source = 'source-error'; continue }
+      let args = call.arguments
+      if (typeof args === 'string') {
+        try { args = JSON.parse(args) } catch { continue }
+      }
+      if (call.name === 'research_workbench_source_catalog' || args?.operation === 'catalog') source ??= 'catalog-only'
+      else if (args?.operation === 'query') source = 'source-only'
+    }
+  }
+  if (!end) return 'unconfirmed'
+  return end === 'completed' ? creation ?? source ?? 'no-plan' : 'interrupted'
+}
+
 export function completedResearchWebpages({turn, events, cwd}) {
   const end = events.find(event => event.type === 'turn/end' && event.data?.turn === turn)
   if (!end) return
