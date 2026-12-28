@@ -291,9 +291,16 @@ export class CommandController {
     const route=fixedNavigation(text)
     const answer=this.onlineUI?.acceptsChoice(text)
     const list=this.onlineUI && (answer || controlIntent(text) || interfaceCandidate(text,binding?.mode,true))
-    if(!route&&!list)return this.clearSpeech('在线单句可打开页面、切换侧栏和筛选列表')
-    this.clearSpeech(undefined,!!answer)
-    this.cancelTasks(false,!!answer)
+    if(!route&&!list){
+      this.clearSpeech('在线单句可打开页面、切换侧栏和筛选列表')
+      this.onlineUI?.unconfirmedList(text,binding)
+      return
+    }
+    // Preserve a missed filter as well as a spelling question until the
+    // next independent instruction. A new recording is not a new page.
+    const continuing=!!list && !route
+    this.clearSpeech(undefined,continuing)
+    this.cancelTasks(false,continuing)
     const navigation=route?{...route,origin:binding}:undefined
     const ui:InterfaceCommand|undefined=route?undefined:{text,binding,voiceFinal:true}
     this.latest=text
@@ -1342,6 +1349,7 @@ export class CommandController {
         } catch (error) {
           if (!task.signal.aborted) {
             if (error instanceof ManualTakeover) { this.takeOver(); continue }
+            if(online&&navigation)this.onlineUI?.unconfirmedList(text,navigation.origin)
             this.failureRevision++
             // Only a scope miss or verified, unchanged field/read may leave a
             // separately addressed assignment eligible. Never release an

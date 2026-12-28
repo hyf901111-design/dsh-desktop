@@ -5690,8 +5690,17 @@ it('executes an online phrase only through the scoped client controls and reject
       await say(phrase)
     expect(control).not.toHaveBeenCalled()
     expect(await input.inputValue()).toBe(name)
-    await say('清空搜索框')
+    await say('把刚才搜的词去掉')
     expect(await input.inputValue()).toBe('')
+    await say('搜索'+name)
+    await say('把分类切到还没上架的那一栏')
+    const diagnostic=()=>String(draw.mock.calls.at(-1)?.[0].message)
+    expect(draw.mock.calls.at(-1)?.[0].error,diagnostic()).toBe(true)
+    await say('然后在这搜个排版')
+    expect(diagnostic()).toContain('上次筛选或排序未确认')
+    expect(await input.inputValue()).toBe(name)
+    await say('清空搜索框')
+    expect(await input.inputValue(),diagnostic()).toBe('')
     await say('打开笔记')
     expect(control).toHaveBeenCalledWith('note',expect.any(AbortSignal))
     expect(control).toHaveBeenCalledOnce()
@@ -5759,7 +5768,7 @@ it.each(['scheduled','integrations'])('keeps a detached search from running in t
   try{
     const filter=task?'把状态改成已完成':'把分类改成技能'
     await expect(run(filter,task?'把状态改成已暂停':'把分类改成应用')).rejects.toThrow()
-    for(const phrase of ['然后在列表里搜目录呗','接着再给我查找周报','再把检索词改成录音','接下来就在这个列表里检索季度']){
+    for(const phrase of ['然后在列表里搜目录呗','接着再给我查找周报','再把检索词改成录音','接下来就在这个列表里检索季度','然后在这搜个排版','接着在这儿搜合同']){
       await expect(run(phrase+'。',phrase)).rejects.toThrow(/上次筛选或排序未确认/u)
     }
     expect(await input.inputValue()).toBe('')
