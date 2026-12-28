@@ -1623,6 +1623,46 @@ it('keeps recognition alive on an unresolved pair, including truncated audio and
   expect(viewForm('只筛会话生成的PDF', '只筛会话生成的PDF', 'knowledge')?.cells).toHaveLength(2)
 })
 
+it('limits online file lookups to the current revision and the literal search field',async()=>{
+  const {page,probe,state,navigate}=await fixture('knowledge')
+  const bridge=new KnowledgeViewBridge(message=>{
+    void page.evaluate((message:any)=> (window as any).knowledgeAction(message),message).then((result:any)=>result&&bridge.reply(result))
+  })
+  const client=new ClientCapabilityService({
+    owner:()=> 'local',canRead:()=>true,canWrite:()=>true,scheduled:()=>false,
+    canvasAvailable:()=>false,canvas:vi.fn(),window:vi.fn(),send:vi.fn(),
+    knowledge:current=>knowledgeCapabilityHandlers({} as any,{} as any,{} as any,bridge,current)
+  })
+  try{
+    await page.locator('.knowledge-file-title').first().waitFor({ timeout: 3500 })
+    expect((await probe({}, new AbortController().signal)).fields).toMatchObject({
+      library: ['files', 'memory'],
+      search: [],
+    })
+    client.bind({ sessionId: 'library-session', mode: 'knowledge', active: true })
+    const model = vi.fn()
+    const port = createWorkHost({ capabilities: client, model, undoPresentation: vi.fn() })
+    const binding = port.current()
+    const ui = new ClientInterface(probe, navigate, () => true, model, port).onlineControls()
+    const input=page.locator('.knowledge-search input')
+    const say=(raw:string)=>ui.run({text:onlineControl(raw,'knowledge'),voiceFinal:true,binding},new AbortController().signal,vi.fn())
+    const term=['远航','合同目录','研发计划','海岛清单'][randomInt(4)]
+    await say('麻烦到文件资料那一页查个'+term+'。')
+    expect(await input.inputValue()).toBe(term)
+    for(const raw of ['在文件资料里搜索远航然后删除','在文件资料里搜索密码','改按大小升序','把这些资料都改名',
+      '在文件资料里搜索研究，再筛出所有文件','文件资料里搜查财务并打开','发给别人','撤销搜索']){
+      await expect(say(raw),raw).rejects.toThrow()
+      expect(await input.inputValue()).toBe(term)
+    }
+    await say('把文件资料里的搜索框清空')
+    expect(await input.inputValue()).toBe('')
+    await say('麻烦到文件资料内一页查个海岛清单。')
+    expect(await input.inputValue()).toBe('海岛清单')
+    expect(model).not.toHaveBeenCalled()
+    expect((await state()).violations).toEqual([])
+  }finally{client.dispose();await page.close()}
+})
+
 it('counts across the real knowledge workspace pages, verifies combined filters, and rejects stale leases',async()=>{
   const {page,probe,state,navigate}=await fixture('knowledge')
   const bridge=new KnowledgeViewBridge(message=>{

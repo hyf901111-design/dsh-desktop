@@ -114,7 +114,18 @@ export function onlineControl(raw:string, mode:string|undefined) {
   const both=columns.exec(body) ?? (sameLabel(action,'选') && columns.exec('选'+body.slice(1)))
   if(mode==='scheduled'&&both&&value(both[1]!)?.field==='status'&&value(both[2]!)?.field==='type')
     return '状态选'+both[1]+'，类型选'+both[2]
-  if(mode==='knowledge')return raw
+  if(mode==='knowledge'){
+    const target='(?:当前)?文件资料(?:里(?:面)?|中|内|[这那内]一?页|这个页签|[这那]一?栏)?'
+    const files=new RegExp('^(?:到|去|在|从)?'+target+'[，,]?(?:请|帮我|给我|再)?'+
+      '(?:搜索|检索|查找|搜一下|查一下|找一下|(?:搜|查|找)个(?!人|体|税|性|别|股|头|案|数|资|位|子|唱|中|展)|搜|查|找)'+
+      '([\\p{Script=Han}A-Za-z0-9_-]{2,26})$','u').exec(spoken)
+    const word=files?.[1]
+    if(word&&raw.replace(/[。！.!]$/u,'').endsWith(word)&&plainNoun(word)&&
+        !/^(?:个|下|一[下个])|排序|移动|改名|分享|上传|打开|发[给送]|复制|[和及并]且?|^出/u.test(word))
+      return '在文件资料里搜索'+word
+    if(/^(?:把)?(?:当前)?文件资料(?:里|中)?(?:的)?搜索框(?:清空|清除)$/u.test(body))return '清空文件资料搜索框'
+    return raw
+  }
   if(mode==='integrations'){
     // Keep the order: the empty query belongs to the new category only.
     const cleared=/^(?:我(?:现在)?(?:腾不出手|没空操作))?(?:帮我|给我|替我)?(?:换到|切换?到|选中?)(技能|应用|插件|MCP)(?:分类|[这那]一?栏)?(?:顺便|然后|再|顺手)(?:清(?:一?下|空|除)|清理)(?:搜索[框栏]|搜索词)$/iu.exec(body)

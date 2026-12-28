@@ -10,6 +10,7 @@ import { scopedListReading, readCategory } from './interface-scope'
 import { fixedSidebars, sidebarTarget, layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
 import { sameBinding } from './workspace-intent'
+import { onlineFilePort } from './online-files'
 import { inspectHiddenName,recordDetails,recordHint,wantsRecordControl } from './scene-records'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription, statisticQuestion } from './interface-analysis'
@@ -157,11 +158,11 @@ export class ClientInterface {
 
   // A single cloud reading can navigate and filter public Odyssey
   // controls. Give it a separate dialogue, without a model interpreter,
-  // an editing lease, a free-form target or access to the desktop runner.
+  // document editing, a free-form target or access to the desktop runner.
   onlineControls() {
     let ticket:{token:string;signal:AbortSignal}|undefined
     const reject=()=>{throw Error('在线单句仅支持打开客户端页面、切换侧栏和筛选列表')}
-    const port:ViewPort|undefined=this.port?{current:()=>this.port!.current(),acquire:async()=>reject()}:undefined
+    const port=this.port&&onlineFilePort(this.port,this.current)
     const safe=(name:string)=>/^(?:category|library|status|type)\.|^(?:home|knowledge|scheduled|plugin|note|spreadsheet|presentation|research|image-factory|messaging|left|right|bottom)$/u.test(name)
     return new ClientInterface(async (request,signal)=>{
       ticket=undefined
