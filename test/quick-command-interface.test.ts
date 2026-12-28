@@ -6131,6 +6131,37 @@ it('recognizes an explicit replacement of two verb-led selector values',()=>{
   }
 })
 
+it('limits time-qualified corrections, omitted prepositions and spoken resets to the named public control',()=>{
+  for(const [mode,field,left,right] of [
+    ['scheduled','状态','已完成','已暂停'],['integrations','分类','技能','应用'],['knowledge','标签','经验记忆','文件资料']
+  ] as const){
+    const [a,b]=randomInt(2)?[left,right]:[right,left]
+    for(const text of ['刚才不是选'+a+'哦，是选'+b+'。','刚刚我不是选择'+a+'，而是选择'+b,
+      '方才不是选中'+a+'，是选中'+b+'哈。']){
+      expect(onlineRevision(text,mode),text).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+      for(const bad of [text+'吗？',text+'算了',text+'还是别改','你说'+text,'搜索'+text,text.replace(a,b),text.replace(b,'全部类型')])
+        expect(onlineRevision(bad,mode),bad).toBeUndefined()
+    }
+    for(const text of ['嗯，'+field+'里选'+a+'的项。',field+'中选择'+b+'这个选项',field+'里面选中'+b]){
+      expect(onlineControl(text,mode),text).toBe('点击'+(text.includes(a)?a:b)+'标签')
+      for(const bad of ['搜索'+text,'他说'+text,'先别'+text,text+'和资料',text+'？',text+'不要了',text.replace(field,'类型')])
+        expect(onlineControl(bad,mode),bad).toBe(bad)
+    }
+  }
+  for(const mode of ['scheduled','integrations']){
+    const role=['搜索框','搜索栏'][randomInt(2)]
+    for(const v of ['除','楚','空','掉']){
+      const text='就清'+v+role+'里的字'
+      expect(onlineQueryReset(text,mode),text).toBe('清空搜索框')
+      for(const bad of ['看'+text,'我'+text,'别'+text,'不'+text,text+'和记录',text+'吧？',text+'写了什么',text.replace('里','上'),text+'，算了'])
+        expect(onlineQueryReset(bad,mode),bad).toBeUndefined()
+      expect(onlineQueryReset(text,'knowledge')).toBeUndefined()
+    }
+    for(const bad of ['清楚搜索框里的字','看清楚搜索框里的字','就清楚搜索框里的字吗','就清楚搜索框里的内容','就清楚搜索记录','就清楚搜索框里的文字是什么'])
+      expect(onlineQueryReset(bad,mode)).toBeUndefined()
+  }
+})
+
 it('recognizes a fully restated selector and an explicit input-only reset in online speech',()=>{
   for(const [mode,a,b] of [['scheduled','已暂停','已完成'],['integrations','MCP','技能'],['knowledge','文件资料','经验记忆']]){
     const [from,to]=randomInt(2)?[a,b]:[b,a]
