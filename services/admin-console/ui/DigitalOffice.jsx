@@ -206,7 +206,7 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
     <Header title="易方达小镇" description={data.organization.name + ' · ' + (office
       ? '数字富凯按组织独立排座。分身前往其他场景时保留原工位。'
       : '分身随用户进入场景，仅同组织成员相互可见。')}>
-      <Button onClick={() => setDialog('homes')}>社区住房</Button>
+      <Button onClick={() => setDialog('homes')}>易方达数字社区</Button>
       <Button onClick={() => setDialog('notices')}>公告栏</Button>
       {venue === 'theater' && <Button onClick={() => setDialog('talks')}>剧院排期</Button>}
       {draft && <Button onClick={() => setDraft(undefined)}>撤销修改</Button>}

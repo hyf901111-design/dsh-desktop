@@ -1,6 +1,19 @@
 #community-map #town-hills {
-  aspect-ratio: 1.5;
-  --building: polygon(4% 41%, 20% 21%, 43% 2%, 65% 7%, 94% 30%, 97% 64%, 81% 79%, 57% 93%, 44% 93%, 18% 77%, 4% 66%);
+  z-index: 1;
+  filter: none;
+  --building: ellipse(42% 40% at 50% 50%);
+}
+#community-map #town-hills[data-lit] {
+  filter: brightness(1.105) saturate(1.07);
+}
+#town-hills canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#hills-view:not([data-ready]) .hill-pins {
+  display: none;
 }
 #hills-view {
   --gutter: clamp(9px, 1.5vw, 15px);

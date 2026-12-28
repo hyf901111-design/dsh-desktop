@@ -63,12 +63,18 @@ export function place(el: HTMLElement, x: number, y: number) {
 // Keep at least part of the central neighbourhood in reach at high zoom.
 export function viewLimits(w: number, h: number) {
   const minimum = max(w / (plan.width - 12), h / (plan.height - 12))
-  const fit = max(minimum, min(w / 78, h / 62))
+  const fit = max(minimum, min(w / 87, h / 90))
   return { fit, min: max(minimum, fit * 0.76), max: fit * 2.85 }
 }
 export function bounded(x: number, y: number, unit: number, w: number, h: number) {
   const limit = (v: number, maxDistance: number) => max(-maxDistance, min(maxDistance, v))
   const edge = (size: number, viewport: number, maxPan: number) =>
     max(0, min(maxPan * unit, (size * unit - viewport) / 2 - 3))
-  return { x: limit(x, edge(plan.width, w, 31)), y: limit(y, edge(plan.height, h, 25)) }
+  return { x: limit(x, edge(plan.width, w, 31)), y: max(-edge(plan.height, h, 25), min(y, edge(plan.height, h, 59))) }
+}
+
+// Fit the lakeside street and the plaza together. Keep the restaurant above
+// the bottom edge on very wide displays and the theatre inside narrow ones.
+export function townFraming(h: number, unit: number) {
+  return { x: -4.45 * unit, y: min(19.75 * unit, max(3.5 * unit, h / 2 - 25.25 * unit)) }
 }

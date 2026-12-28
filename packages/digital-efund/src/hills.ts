@@ -1,4 +1,4 @@
-import { depth, place, plan } from './community'
+import { place, plan } from './community'
 import { desktop } from './desktop'
 import { HillsStage } from './hills-stage'
 import { hillControls } from './hills-controls'
@@ -7,11 +7,10 @@ import type { Resident, TownHomes } from './resident'
 import type { Surfaces } from './surfaces'
 import type { MapView } from './town-camera'
 import { address, districtCount, districtOf } from '../tools/home-lots.mjs'
-import landmarkDay from '../assets/venues/hills-light.webp'
-import landmarkNight from '../assets/venues/hills-dark.webp'
+import { valley } from './hills-overview'
 import css from './hills.css?raw'
 
-const site = { x: 20.63, y: -25.31, width: 22.47 }
+const community = '易方达数字社区'
 const ease = (t: number) => t * t * (3 - 2 * t)
 const clamp = (n: number) => Math.max(0, Math.min(1, n))
 
@@ -27,21 +26,20 @@ export function createHills(
   style.textContent = css
   document.head.append(style)
   const button = document.createElement('button')
-  const image = new Image()
+  const image = document.createElement('canvas')
+  image.setAttribute('aria-hidden', 'true')
   button.id = 'town-hills'
   button.type = 'button'
-  button.setAttribute('aria-label', '山麓社区')
+  button.setAttribute('aria-label', community)
   button.setAttribute('aria-haspopup', 'dialog')
-  button.style.width = (site.width * 100) / plan.width + '%'
-  button.style.zIndex = String(depth(site.y + 4.71))
-  place(button, site.x, site.y)
-  image.draggable = false
-  image.alt = ''
+  button.style.width = (valley.width * 100) / plan.width + '%'
+  button.style.aspectRatio = valley.width + ' / ' + valley.height
+  place(button, valley.x, valley.y)
   button.append(image)
   map.insertBefore(button, near)
   const modal = document.createElement('dialog')
   modal.id = 'hills-view'
-  modal.setAttribute('aria-label', '山麓社区')
+  modal.setAttribute('aria-label', community)
   document.body.append(modal)
 
   let surfaces: Surfaces | undefined
@@ -63,6 +61,61 @@ export function createHills(
   let mouse: { id: number; x: number; y: number; previousX: number; previousY: number; moved: boolean } | undefined
   let hovering: Parcel | undefined
   const markers = new Map<Parcel, HTMLButtonElement>()
+
+  let visible = false
+  let picture = ''
+  let preferredOrg: string | undefined
+  let preferredArea = 0
+  function erase() {
+    image.width = 1
+    image.height = 1
+    picture = ''
+    image.removeAttribute('data-ready')
+  }
+  function paint(residents: Resident[], active?: HillsStage) {
+    if (!surfaces) return
+    const key = JSON.stringify([night, residents.map((r) => [r.id, r.blueprint, r.lot])])
+    if (picture === key) return
+    let temporary: HillsStage | undefined
+    try {
+      if (!active)
+        temporary = new HillsStage(
+          document.createElement('canvas'),
+          residents,
+          night,
+          surfaces,
+          reduced,
+          () => {},
+          true,
+        )
+      ;(active ?? temporary!).aerial(image, !!active)
+      picture = key
+      image.setAttribute('data-ready', '')
+    } catch (error) {
+      erase()
+      console.warn('社区全景暂时无法显示', error)
+    } finally {
+      temporary?.dispose()
+    }
+  }
+  function refreshOverview() {
+    if (!visible || modal.open || document.hidden || signal.aborted || !surfaces) return
+    window.clearTimeout(timer)
+    const turn = ++revision
+    void (async () => {
+      const response = await desktop?.request({ action: 'homes', org: preferredOrg }).catch(() => undefined)
+      if (turn !== revision || modal.open || !visible || signal.aborted) return
+      const data: TownHomes | undefined =
+        response?.status === 200 && Array.isArray(response.body?.homes) ? response.body : undefined
+      if (!data || preferredOrg !== data.organization?.id) {
+        preferredArea = districtOf(data?.homes.find((h) => h.mine)?.lot ?? 1)
+        preferredOrg = data?.organization?.id
+      }
+      preferredArea = Math.min(preferredArea, districtCount(data?.homes ?? []) - 1)
+      paint(data?.homes.filter((r) => districtOf(r.lot) === preferredArea) ?? [])
+      timer = window.setTimeout(refreshOverview, 30_000)
+    })()
+  }
 
   const controls = hillControls(modal, {
     back,
@@ -103,7 +156,7 @@ export function createHills(
     // the skyline or covering a nearer house when the map is zoomed out.
     const sorted = [...markers].sort(([a], [b]) => Number(b === hovering) - Number(a === hovering))
     for (const [p, node] of sorted) {
-      const q = stage.project(p.center, p.design.height + .22)
+      const q = stage.project(p.center, p.design.height + 0.22)
       const lit = hovering === p
       const label = stage.span < 85 && q.y > 97 && q.x > 60 && q.x < w - 60 && q.y < h + 5
       const obscured = !label || placed.some((z) => Math.abs(z.y - q.y) < 40 && Math.abs(z.x - q.x) < 126)
@@ -161,7 +214,7 @@ export function createHills(
     reading = false
     window.dispatchEvent(new Event('odyssey:leave-study'))
   }
-  function changeArea(index: number, keep = false, animate = false) {
+  function changeArea(index: number, keep = false) {
     if (!homes || !modal.open || !surfaces) return
     area = index
     const residents = homes.homes.filter((r) => districtOf(r.lot) === index)
@@ -175,10 +228,13 @@ export function createHills(
     controls.wrapper.replaceChildren(canvas)
     try {
       stage = new HillsStage(canvas, residents, night, surfaces, reduced, locate)
+      preferredArea = index
+      preferredOrg = homes.organization?.id
+      paint(residents, stage)
       if (keep && old && (!old.currentParcel || same)) {
         stage.restore(old, reading)
         if (reading) readyShelf()
-      } else if (animate) stage.intro()
+      }
       returning = false
       makeMarkers()
       menu()
@@ -247,18 +303,21 @@ export function createHills(
           ? districtOf(follow.lot)
           : same
             ? Math.min(districtCount(next.homes) - 1, area)
-            : districtOf(next.homes.find((h) => h.mine)?.lot ?? 1)
+            : preferredOrg === next.organization?.id
+              ? Math.min(preferredArea, districtCount(next.homes) - 1)
+              : districtOf(next.homes.find((h) => h.mine)?.lot ?? 1)
         if (!surfaces) area = nextPage
-        else changeArea(nextPage, same, !same)
+        else changeArea(nextPage, same)
       }
     } else {
+      invalidateRoster()
       clear()
       controls.message(error, () => void load())
     }
     schedule()
   }
   function visit(resident: Resident) {
-    if (!stage || !homes || stage.currentParcel || leaving || refreshing) return
+    if (phase < 1 || !stage || !homes || stage.currentParcel || leaving || refreshing) return
     const index = districtOf(resident.lot)
     if (area !== index) changeArea(index)
     const p = stage.parcels.find((p) => p.home.id === resident.id)
@@ -271,17 +330,20 @@ export function createHills(
   }
   function pose() {
     if (!modal.open) return
-    const { dx, dy, w, h, unit } = view()
-    const v = ease(phase),
-      zoom = 1 + (Math.min(w * 1.16, h * 1.46) / Math.max(site.width * unit, 1) - 1) * v
-    const x = dx * (1 - v) - site.x * unit * zoom * v
-    const y = dy * (1 - v) - site.y * unit * zoom * v
+    const mapSize = view()
+    stage?.resize(mapSize.w, mapSize.h)
+    const { x, y, zoom } = stage?.align(ease(phase), mapSize) ?? { x: mapSize.dx, y: mapSize.dy, zoom: 1 }
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
-    const opacity = ease(clamp((phase - 0.274) / 0.576))
+    const opacity = ease(clamp((phase - 0.31) / 0.543))
     modal.style.setProperty('--approach', String(opacity))
-    modal.style.setProperty('--controls', String(pending ? 1 : opacity))
-    stage?.resize(w, h)
+    modal.style.setProperty('--controls', String(!stage ? 1 : ease(clamp((phase - 0.715) / 0.26))))
     locate()
+  }
+  function invalidateRoster() {
+    preferredOrg = undefined
+    preferredArea = 0
+    erase()
+    if (visible && !document.hidden) paint([])
   }
   function hide() {
     revision++
@@ -293,6 +355,7 @@ export function createHills(
     pose()
     modal.close()
     pause(false)
+    if (visible && !signal.aborted) timer = window.setTimeout(refreshOverview, 30_000)
   }
   function tick(now: number) {
     const delta = Math.min(90, now - last)
@@ -300,9 +363,7 @@ export function createHills(
     // A slow directory read should hold on the landmark, never expose a
     // blank layer between the map and the first frame of the hillside.
     const waiting = !stage && !leaving && pending
-    phase = reduced.matches
-      ? Number(!leaving)
-      : Math.min(waiting ? 0.338 : 1, clamp(phase + delta / (leaving ? -745 : 873)))
+    phase = waiting ? 0 : reduced.matches ? Number(!leaving) : clamp(phase + delta / (leaving ? -795 : 977))
     if (leaving && !phase) return hide()
     pose()
     if (phase < 1 || leaving) frame = requestAnimationFrame(tick)
@@ -327,6 +388,7 @@ export function createHills(
     }
     if (returning) return
     leaving = true
+    modal.removeAttribute('data-ready')
     revision++
     window.clearTimeout(timer)
     cancelAnimationFrame(frame)
@@ -352,12 +414,12 @@ export function createHills(
 
   const ground = controls.wrapper
   ground.onpointerdown = (e) => {
-    if (e.button || !e.isPrimary || !stage || stage.currentParcel || leaving) return
+    if (phase < 1 || e.button || !e.isPrimary || !stage || stage.currentParcel || leaving) return
     ground.setPointerCapture(e.pointerId)
     mouse = { id: e.pointerId, x: e.clientX, y: e.clientY, previousX: e.clientX, previousY: e.clientY, moved: false }
   }
   ground.onpointermove = (e) => {
-    if (!stage || stage.currentParcel || leaving) return
+    if (phase < 1 || !stage || stage.currentParcel || leaving) return
     if (!mouse) return highlight(stage.pick(e.clientX, e.clientY))
     if (mouse.id !== e.pointerId) return
     mouse.moved ||= Math.hypot(mouse.x - e.clientX, mouse.y - e.clientY) >= 5
@@ -386,7 +448,7 @@ export function createHills(
     (e) => {
       if (e.target instanceof Element && e.target.closest('#hills-picker')) return
       e.preventDefault()
-      if (!stage || stage.currentParcel || mouse || leaving) return
+      if (phase < 1 || !stage || stage.currentParcel || mouse || leaving) return
       highlight()
       const { w, h } = view()
       const dy = e.deltaY * (e.deltaMode === 1 ? 17 : e.deltaMode === 2 ? h : 1)
@@ -414,7 +476,15 @@ export function createHills(
   document.addEventListener(
     'visibilitychange',
     () => {
-      if (!modal.open || leaving) return
+      if (!modal.open) {
+        if (document.hidden) {
+          window.clearTimeout(timer)
+          revision++
+          erase()
+        } else refreshOverview()
+        return
+      }
+      if (leaving) return
       if (document.hidden) {
         window.clearTimeout(timer)
         revision++
@@ -431,13 +501,22 @@ export function createHills(
       revision++
       pending = refreshing = false
       modal.removeAttribute('data-checking')
+      invalidateRoster()
       clear()
       controls.message('组织成员已变化，请重新进入', () => void load())
       schedule()
     },
     { signal },
   )
-  window.addEventListener('odyssey:office-session', hide, { signal })
+  window.addEventListener(
+    'odyssey:office-session',
+    () => {
+      hide()
+      invalidateRoster()
+      refreshOverview()
+    },
+    { signal },
+  )
   signal.addEventListener(
     'abort',
     () => {
@@ -450,21 +529,29 @@ export function createHills(
 
   return {
     button,
-    image,
     pose,
-    hide,
+    hide() {
+      visible = false
+      hide()
+      erase()
+    },
+    show() {
+      visible = true
+      refreshOverview()
+    },
     get active() {
       return modal.open
     },
     materials(s: Surfaces) {
       surfaces = s
-      if (modal.open && homes && !stage) changeArea(area, false, true)
+      if (modal.open && homes && !stage) changeArea(area)
+      else refreshOverview()
     },
     theme(dark: boolean) {
-      image.src = dark ? landmarkNight : landmarkDay
       if (dark === night) return
       night = dark
       if (stage && modal.open) changeArea(area, true)
+      else refreshOverview()
     },
     open() {
       if (signal.aborted || modal.open) return
@@ -477,7 +564,7 @@ export function createHills(
       controls.leave.focus({ preventScroll: true })
       last = performance.now()
       frame = requestAnimationFrame(tick)
-      void load()
+      void load(preferredOrg)
     },
   }
 }

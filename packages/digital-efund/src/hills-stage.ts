@@ -2,6 +2,8 @@ import * as T from 'three'
 import type { Resident } from './resident'
 import { district, districtLights, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
+import { streetYaw, pitch, valley, valleyFlight, aerialScale, featherVerge } from './hills-overview'
+import type { MapView } from './town-camera'
 import { groundHeight } from './hills-plan'
 import { interior } from './hills-interior'
 import { shell } from './hills-villas'
@@ -13,8 +15,6 @@ const { sin, cos, min, max } = Math
 const { clamp, smoothstep, lerp } = T.MathUtils
 const direction = (yaw: number, pitch: number) =>
   new T.Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
-const streetYaw = 0.41,
-  pitch = 0.762
 const eyeDistance = 740
 const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10)
 type Shot = { center: T.Vector3; span: number; yaw: number; pitch: number; indoors: number; reading: number }
@@ -121,6 +121,7 @@ export class HillsStage {
   private scene = new T.Scene()
   private readingLens = new T.PerspectiveCamera()
   private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 1600)
+  private outer: boolean
   private park: ReturnType<typeof district>
   private lights: ReturnType<typeof districtLights>
   private house?: ReturnType<typeof cutaway>
@@ -141,6 +142,7 @@ export class HillsStage {
     private surfaces: Surfaces,
     private reduced: MediaQueryList,
     private redraw: () => void,
+    aerial = false,
   ) {
     this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' })
     this.renderer.shadowMap.enabled = true
@@ -148,12 +150,13 @@ export class HillsStage {
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.setClearColor(night ? 0x142537 : 0x9eb78a)
     this.park = district(homes, night)
+    this.outer = this.parcels.some((p) => p.plot.band === 2)
     this.lights = districtLights(night, 98, new T.Vector3())
     this.scene.add(this.park.root, this.lights.root)
     this.w = canvas.clientWidth || 1
     this.h = canvas.clientHeight || 1
     this.current = this.street = mapShot(this.parcels, this.w / this.h)
-    this.resize(this.w, this.h, true)
+    if (!aerial) this.resize(this.w, this.h, true)
   }
   get parcels() {
     return this.park.parcels
@@ -326,9 +329,31 @@ export class HillsStage {
     }
     this.draw()
   }
-  intro() {
-    this.current = { ...this.street, span: this.street.span * 1.86, pitch: 0.989 }
-    this.fly(this.street, 992)
+  // Capture before opening a roof. Neither resident names nor file information
+  // are rasterized, and this transient canvas is never persisted.
+  aerial(target: HTMLCanvasElement, restore: boolean) {
+    if (this.house) return
+    const { w, h, current } = this
+    this.current = { ...this.street, center: new T.Vector3(), span: valley.height / aerialScale(this.outer) }
+    this.w = target.width = valley.width * 18
+    this.h = target.height = valley.height * 18
+    this.renderer.setPixelRatio(1)
+    this.renderer.setSize(this.w, this.h, false)
+    this.draw()
+    target.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0)
+    featherVerge(target, this.outer)
+    this.current = current
+    if (restore) this.resize(w, h, true)
+  }
+  align(t: number, view: MapView) {
+    const frame = valleyFlight(t, view, this.street, aerialScale(this.outer))
+    if (!this.house && (t < 1 || (this.current !== this.street && !this.flight))) {
+      this.flight = undefined
+      const { x, y, z } = frame.center
+      this.current = t === 1 ? this.street : { ...this.street, center: new T.Vector3(x, y, z), span: frame.span }
+      if (t > 0.19) this.draw()
+    }
+    return frame
   }
   overview() {
     this.street = mapShot(this.parcels, this.w / this.h)

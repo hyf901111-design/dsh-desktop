@@ -1,7 +1,7 @@
 import { districtSize } from '../tools/home-lots.mjs'
 
 export type Point = { x: number; z: number }
-export type Plot = Point & { lot: number; yaw: number; gate: Point }
+export type Plot = Point & { lot: number; band: number; yaw: number; gate: Point }
 const { sin, cos, PI, atan2, hypot } = Math
 const paths: Point[][] = []
 const plots: Plot[] = []
@@ -57,7 +57,7 @@ for (let band=0; band<3; band++) {
             z-=(4-clearance)*cos(yaw)
           }
         }
-        plots.push({x,z,gate,lot:0,yaw})
+        plots.push({x,z,gate,lot:0,yaw,band})
       }
     }
   }

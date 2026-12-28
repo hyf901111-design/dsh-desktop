@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { type Point, type Plot, distance, groundHeight, hillside, plotFor } from './hills-plan'
+import { promenade } from './hills-overview'
 import { Avenue, type Builder, streetFinishes } from './hills-kit'
 import { cypress, garden, jacaranda, lantern, palm, shell } from './hills-villas'
 import { homeDesign, houseZ } from './home-design'
@@ -78,6 +79,16 @@ function countryside(night: boolean) {
       i < 3,
     )
   }
+  strip(
+    promenade,
+    [
+      [-1.78, 0.078, stone],
+      [-1.47, 0.08, 0xf2cf94],
+      [1.47, 0.08, stone],
+      [1.78, 0.078, stone],
+    ],
+    false,
+  )
   // A paved elliptical walk and a darker center give the ornamental lake depth.
   const shore = Array.from({ length: 129 }, (_, i) => {
     const a = (i * TAU) / 128
@@ -198,6 +209,7 @@ function landscape(b: Builder) {
   const r = random(527)
   const trees: Point[] = []
   const awayFromRoad = (p: Point) => {
+    if (promenade.some((t) => distance(p, t) < 3.9)) return false
     for (const route of hillside.paths)
       for (const pt of route) if (abs(pt.x - p.x) < 5.6 && distance(p, pt) < 5.6) return false
     return true
@@ -293,6 +305,17 @@ function landscape(b: Builder) {
       else jacaranda(tree, 3.87, true)
       for (let j = -3; j <= 3; j++) tree.orb(0, 0.392, j * 0.556, 0.668, 0.429 + r() * 0.324, 0.69, 0x508450)
     }
+  }
+  for (const i of [7, 25, 43, 62, 76]) {
+    const p = promenade[i]!,
+      next = promenade[i + 1]!
+    const sign = i % 3 === 1 ? -1 : 1
+    const angle = Math.atan2(next.x - p.x, next.z - p.z)
+    const side = b.at(p.x, groundHeight(p.x, p.z), p.z, angle).at(2.32 * sign, 0.08, 0)
+    lantern(side, 3.27)
+    side.light(-sign, 0.03, 0, 6.95, 7.36, 0xffde92)
+    cypress(side.at(1.55 * sign, 0, -1.4), 3.91)
+    for (let j = 1; j <= 3; j++) side.orb(0.55 * sign, 0.41, j * 0.68, 0.67, 0.72, 0.67, 0x51794d)
   }
   waterfront(b)
 }

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { bounded, building, plan, project, viewLimits } from '../packages/digital-efund/src/community'
+import { bounded, building, plan, project, viewLimits, townFraming } from '../packages/digital-efund/src/community'
 import framing from '../packages/digital-efund/assets/venues/framing.json'
 import { pavilion } from '../packages/digital-efund/src/theater-plan'
 import { venues } from '../packages/digital-efund/src/venue-switch'
@@ -23,8 +23,9 @@ it('places the four shells and interiors on one camera axis and keeps their entr
       [1680, 620],
     ] as const) {
       const { fit } = viewLimits(width, height)
-      expect(Math.abs(box.x) * fit).toBeLessThan(width / 2)
-      expect(Math.abs(box.y + 3.52) * fit).toBeLessThan(height / 2)
+      const start = townFraming(height, fit)
+      expect(Math.abs(box.x * fit + start.x)).toBeLessThan(width / 2)
+      expect(Math.abs(box.y * fit + start.y)).toBeLessThan(height / 2)
     }
   }
 })

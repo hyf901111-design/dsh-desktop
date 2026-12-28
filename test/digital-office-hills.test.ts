@@ -1,46 +1,98 @@
-import { blueprints, homeDesign } from "../packages/digital-efund/src/home-design"
+import {
+  pitch,
+  streetYaw,
+  townPoint,
+  valleyFlight,
+  aerialScale,
+  promenade,
+} from '../packages/digital-efund/src/hills-overview'
+import { blueprints, homeDesign } from '../packages/digital-efund/src/home-design'
 import { expect, it } from 'vitest'
 import { distance, hillside, plotFor } from '../packages/digital-efund/src/hills-plan'
 import { districtCount, districtSize } from '../packages/digital-efund/tools/home-lots.mjs'
 
-it('120 个独立地块避开所有道路和邻居，第二街区沿用相同门牌坐标',()=>{
-  const {paths,plots}=hillside
-  const points=paths.flat()
+it('120 个独立地块避开所有道路和邻居，第二街区沿用相同门牌坐标', () => {
+  const { paths, plots } = hillside
+  const points = paths.flat()
   expect(plots).toHaveLength(districtSize)
   expect(districtSize).toBeGreaterThanOrEqual(100)
-  for(const plot of plots) {
-    expect(plotFor(plot.lot+districtSize)).toBe(plot)
-    expect(Math.min(...points.map(p=>distance(p,plot)))).toBeGreaterThan(11)
-    for(const edge of [-6.05,6.05]) for(const along of [-5.95,5.95]) {
-      const {sin,cos} = Math
-      const corner={x:plot.x+edge*cos(plot.yaw)+along*sin(plot.yaw),z:plot.z-edge*sin(plot.yaw)+along*cos(plot.yaw)}
-      expect(Math.min(...points.map(p=>distance(corner,p)))).toBeGreaterThan(3.67)
-    }
-    const others=plots.filter(p=>p!==plot)
-    expect(Math.min(...others.map(p=>distance(p,plot)))).toBeGreaterThan(15.7)
-    expect(others.every(p=>Math.abs(p.x-plot.x)>13.2||Math.abs(p.z-plot.z)>11.4)).toBe(true)
+  for (const plot of plots) {
+    expect(plotFor(plot.lot + districtSize)).toBe(plot)
+    expect(Math.min(...points.map((p) => distance(p, plot)))).toBeGreaterThan(11)
+    for (const edge of [-6.05, 6.05])
+      for (const along of [-5.95, 5.95]) {
+        const { sin, cos } = Math
+        const corner = {
+          x: plot.x + edge * cos(plot.yaw) + along * sin(plot.yaw),
+          z: plot.z - edge * sin(plot.yaw) + along * cos(plot.yaw),
+        }
+        expect(Math.min(...points.map((p) => distance(corner, p)))).toBeGreaterThan(3.67)
+      }
+    const others = plots.filter((p) => p !== plot)
+    expect(Math.min(...others.map((p) => distance(p, plot)))).toBeGreaterThan(15.7)
+    expect(others.every((p) => Math.abs(p.x - plot.x) > 13.2 || Math.abs(p.z - plot.z) > 11.4)).toBe(true)
   }
-  expect(districtCount([{lot:1},{lot:121}])).toBe(2)
+  expect(districtCount([{ lot: 1 }, { lot: 121 }])).toBe(2)
 })
 
 it('每批住宅先用不同外形，搬家保持设计，书房朝向与外墙一致', () => {
-  const build = (i:number) => homeDesign('resident-' + i, i + 1)
-  const designs = Array.from({length:240},(_,i)=>build(i))
+  const build = (i: number) => homeDesign('resident-' + i, i + 1)
+  const designs = Array.from({ length: 240 }, (_, i) => build(i))
   expect(blueprints.length).toBeGreaterThanOrEqual(16)
-  for (let i=0; i+blueprints.length<=designs.length; i+=blueprints.length)
-    expect(new Set(designs.slice(i,i+blueprints.length).map(d=>d.form)).size).toBe(blueprints.length)
-  expect(new Set(designs.map(d=>d.layout)).size).toBeGreaterThanOrEqual(8)
-  expect(new Set(designs.map(d=>[d.width,d.depth,d.form,d.palette].join('/'))).size).toBe(designs.length)
-  for (const [i,d] of designs.entries()) {
+  for (let i = 0; i + blueprints.length <= designs.length; i += blueprints.length)
+    expect(new Set(designs.slice(i, i + blueprints.length).map((d) => d.form)).size).toBe(blueprints.length)
+  expect(new Set(designs.map((d) => d.layout)).size).toBeGreaterThanOrEqual(8)
+  expect(new Set(designs.map((d) => [d.width, d.depth, d.form, d.palette].join('/'))).size).toBe(designs.length)
+  for (const [i, d] of designs.entries()) {
     expect(build(i)).toEqual(d)
-    const wall=d.libraryWall
+    const wall = d.libraryWall
     if (d.sideStudy) {
-      expect(Math.abs(wall.x)).toBeCloseTo(d.width/2)
-      expect(wall.x*Math.sin(wall.yaw)).toBeLessThan(0)
-      expect(Math.abs(wall.z)+2).toBeLessThan(d.depth/2)
+      expect(Math.abs(wall.x)).toBeCloseTo(d.width / 2)
+      expect(wall.x * Math.sin(wall.yaw)).toBeLessThan(0)
+      expect(Math.abs(wall.z) + 2).toBeLessThan(d.depth / 2)
     } else {
-      expect(wall.z).toBeCloseTo(-d.depth/2)
-      expect(Math.abs(wall.x)+2).toBeLessThan(d.width/2)
+      expect(wall.z).toBeCloseTo(-d.depth / 2)
+      expect(Math.abs(wall.x) + 2).toBeLessThan(d.width / 2)
     }
   }
+})
+
+it('在远景切入社区的每一帧中，真实住宅在小镇投影与三维镜头下的位置一致', () => {
+  const view = { dx: -72, dy: 96, w: 1072, h: 826, unit: 9.52 }
+  const target = { center: { x: 13, y: 1.3, z: 21 }, span: 56 }
+  const { cos, sin } = Math
+  let worst = 0
+  for (const outer of [true, false])
+    for (const t of [0, 0.21, 0.48, 0.77, 1]) {
+      const ratio = aerialScale(outer)
+      const shot = valleyFlight(t, view, target, ratio)
+      for (const plot of hillside.plots) {
+        const point = { ...plot, y: 1.67 }
+        const placed = townPoint(point, ratio)
+        const dx = point.x - shot.center.x,
+          dy = point.y - shot.center.y,
+          dz = point.z - shot.center.z
+        const x = ((dx * cos(streetYaw) - dz * sin(streetYaw)) * view.h) / shot.span
+        const y = (((dx * sin(streetYaw) + dz * cos(streetYaw)) * sin(pitch) - dy * cos(pitch)) * view.h) / shot.span
+        worst = Math.max(
+          worst,
+          Math.hypot(x - shot.x - placed.x * view.unit * shot.zoom, y - shot.y - placed.y * view.unit * shot.zoom),
+        )
+      }
+      if (t === 1) {
+        expect(shot.center.x).toBeCloseTo(target.center.x)
+        expect(shot.center.z).toBeCloseTo(target.center.z)
+        expect(shot.span).toBeCloseTo(target.span)
+      }
+    }
+  expect(worst).toBeLessThan(0.001)
+})
+it('从广场进社区的步道不穿过任何私家院落', () => {
+  for (const p of hillside.plots)
+    for (const q of promenade) {
+      const x = Math.abs((q.x - p.x) * Math.cos(p.yaw) - (q.z - p.z) * Math.sin(p.yaw))
+      const z = Math.abs((q.x - p.x) * Math.sin(p.yaw) + (q.z - p.z) * Math.cos(p.yaw))
+      if (x < 8 && z < 8)
+        expect(Math.hypot(Math.max(0, x - 6.05), Math.max(0, z - 5.95)), String(p.lot)).toBeGreaterThan(1.78)
+    }
 })

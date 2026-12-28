@@ -6,7 +6,7 @@ import type { Surfaces } from './surfaces'
 import type { Identity } from './identity'
 import { streetLife } from './community-walkers'
 import { createTownBoard } from './town-board'
-import { arrivalTiming, bounded, building, plan, place, viewLimits } from './community'
+import { arrivalTiming, bounded, building, plan, place, viewLimits, townFraming } from './community'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
 import nearDay from '../assets/venues/park-near-light.webp'
@@ -253,7 +253,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     limits = viewLimits(w, h)
     const scale = clamp(limits.fit * zoom, limits.min, limits.max)
     const ratio = unit ? scale / unit : 1
-    draw(dx * ratio, unit ? dy * ratio : 3.52 * scale, scale)
+    const start = townFraming(h, scale)
+    draw(unit ? dx * ratio : start.x, unit ? dy * ratio : start.y, scale)
     refreshStreet()
   }
   const bounds = new ResizeObserver(measure)
@@ -482,7 +483,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     },
     refreshStreet,
     async decodeMap() {
-      const layers = [ground, near, hills.image, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
+      const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
       await Promise.allSettled(layers.map(image => image.decode()))
     },
     attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderStreet: NonNullable<typeof street>) {
@@ -518,6 +519,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       }
       life?.show(current)
       board.show()
+      hills.show()
     },
     connect(onEnter: NonNullable<typeof commit>) {
       commit = onEnter

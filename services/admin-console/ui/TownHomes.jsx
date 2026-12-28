@@ -46,13 +46,13 @@ export function TownHomes({organization,onClose,onToast}) {
     lock.current=true; setBusy(true); report('')
     try {
       await api(path,{organizationId:organization.id,revision:data.revision,key:choice,lot:target,
-        operationId:crypto.randomUUID(),reason:'社区住房 · '+current.owner+' '+address(current.lot)+(other?' 与 '+other.owner+' 互换 ':' 搬至 ')+address(target)})
+        operationId:crypto.randomUUID(),reason:'易方达数字社区 · '+current.owner+' '+address(current.lot)+(other?' 与 '+other.owner+' 互换 ':' 搬至 ')+address(target)})
       onToast(other?'已互换两户位置':'已调整住房位置')
       aim(undefined); reload(v=>v+1)
     } catch(err){report(err.message)}
     finally {lock.current=false;setBusy(false)}
   }
-  return <Modal title={'社区住房 · '+organization.name} busy={busy} onClose={onClose}>
+  return <Modal title={'易方达数字社区 · '+organization.name} busy={busy} onClose={onClose}>
     <div className="homes-editor">
       <div className="homes-tools">
         <span>{data && homes.length+' 户 · '+count*districtSize+' 个地块'}</span>
