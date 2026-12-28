@@ -66,10 +66,10 @@ export async function connectHostedComposerVoice(options: HostedConnectionOption
   if (!options.retryOpening) return openVoiceSocket(options, 3500)
   const deadline = performance.now() + 4800
   let interrupted = false
-  // Keep at least 2.2 s of the existing budget for a clean second
-  // handshake. The underlying socket timeout measures inactivity and
-  // may include extra time spent establishing the transport.
-  const first = await openVoiceSocket(options, 2600, () => { interrupted = true })
+  // A fresh transport needs time for both TLS and the speech service.
+  // Leave 2.6 s of the shared budget for recovery. Never start it on
+  // a service response or once a connection has accepted any audio.
+  const first = await openVoiceSocket(options, 2200, () => { interrupted = true })
   if (first || !interrupted || options.signal.aborted || !options.retryOpening()) return first
   const remaining = Math.floor(deadline - performance.now())
   if (remaining >= 650 && !options.signal.aborted) return openVoiceSocket(options, Math.min(3000, remaining))
