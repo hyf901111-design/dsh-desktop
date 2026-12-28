@@ -9,84 +9,27 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "让自选成交额和行情时段适配卡片宽高，核对在线单句的目标、词尾与等待时间",
+        "featureName": "重开看板时恢复用户选定的每日检查时间",
         "branch": "codex/feat/siren-board-20261228",
-        "baseCommit": "df02200b2b7373db21033c6ef84eacecf7c809d8",
-        "tipCommit": "eebd69651db3485325d165fde5836cdb97b24009",
+        "baseCommit": "eebd69651db3485325d165fde5836cdb97b24009",
+        "tipCommit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
         "commits": [
           {
-            "commit": "52beeab4f4e2e2c103b57d9b21784df239bd1933",
+            "commit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
             "parents": [
-              "df02200b2b7373db21033c6ef84eacecf7c809d8"
+              "eebd69651db3485325d165fde5836cdb97b24009"
             ],
-            "subject": "在窄自选卡内成对显示现价和成交额，固定行情时段靠右并让矮卡优先显示价格走势"
-          },
-          {
-            "commit": "e0f7797c48cdee11b919f2dad6e048cbb433ca82",
-            "parents": [
-              "52beeab4f4e2e2c103b57d9b21784df239bd1933"
-            ],
-            "subject": "按当前页核对口头改选和列表查询，只在完整条目支持时识别检索尾字"
-          },
-          {
-            "commit": "c40dc702bb39ee4831a689baf579a3c116cae4ef",
-            "parents": [
-              "e0f7797c48cdee11b919f2dad6e048cbb433ca82"
-            ],
-            "subject": "按有效发声长度调整云端收尾时机，保留短句续说和最终撤回时间"
-          },
-          {
-            "commit": "eebd69651db3485325d165fde5836cdb97b24009",
-            "parents": [
-              "c40dc702bb39ee4831a689baf579a3c116cae4ef"
-            ],
-            "subject": "限制首次在线握手停滞时间，共享总时限并校验两次未应答后停止"
+            "subject": "重开看板时按已保存的每日时刻重算下一次取数，保留到期补查与来源默认时间"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "scripts/lib/financial-widget.css"
+            "path": "packages/dsh-research-task-runtime/component-data-refresh.js"
           },
           {
             "status": "M",
-            "path": "scripts/macos/command-audio.hpp"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-research-voice-native.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/main/hosted-composer-voice.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-batch.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-intent.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/online-control.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/scene-query.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/financial-index-layout-live.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/hosted-composer-voice.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/quick-command-interface.test.ts"
+            "path": "test/workbench-reference-clock.test.js"
           }
         ],
         "checks": [
@@ -95,13 +38,13 @@
               "git",
               "diff",
               "--check",
-              "df02200b2b7373db21033c6ef84eacecf7c809d8",
+              "eebd69651db3485325d165fde5836cdb97b24009",
               "HEAD"
             ],
             "outcome": "passed",
-            "summary": "核对四个变更提交的文件差异",
-            "verifiedCommit": "eebd69651db3485325d165fde5836cdb97b24009",
-            "completedAt": "2026-12-28T15:30:00Z",
+            "summary": "检查恢复调度的变更差异",
+            "verifiedCommit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
+            "completedAt": "2026-12-28T15:47:40Z",
             "timeoutMs": 300000
           },
           {
@@ -113,49 +56,15 @@
               "test",
               "--no-file-parallelism",
               "--testTimeout=72000",
-              "test/quick-command-interface.test.ts",
+              "test/workbench-reference-clock.test.js",
+              "test/workbench-daily-check.test.js",
               "-t",
-              "checks the complete selector across|requires an explicit destination or two|checks the full named selector|requires a literal two-option|grounds spoken endings|rejects an unresolved clause|checks both word orders|resolves a spoken field|requires a complete directed page|recognizes an explicit replacement|limits time-qualified corrections|recognizes a fully restated selector|keeps online repairs|composes complete online page|executes an online phrase|checks every addressed action|requires an independent positive selection|binds a spoken restart|verifies both controls|grounds named selectors|checks the current view before|keeps spoken sentence particles separate|blocks reports of completed searches|only trims a spoken classifier|rejects a page change|keeps explicit paired sidebar|resolves complete spoken selector clauses|supports a bounded|retains task status|keeps literal list searches|can count all tasks|corroborates a spoken keyword"
+              "restores the saved daily clock|runs the selected clock|pins a real daily Crossref binding|respects TARGET closures"
             ],
             "outcome": "passed",
-            "summary": "核对当前页、口语改选、列表词尾与问句限制",
-            "verifiedCommit": "eebd69651db3485325d165fde5836cdb97b24009",
-            "completedAt": "2026-12-28T15:30:13Z",
-            "timeoutMs": 300000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "--testTimeout=72000",
-              "test/financial-index-layout-live.test.js",
-              "-t",
-              "keeps market names|keeps the watchlist amounts"
-            ],
-            "outcome": "passed",
-            "summary": "从实际公开行情检查指数、自选成交额、关联行情控件与走势图",
-            "verifiedCommit": "eebd69651db3485325d165fde5836cdb97b24009",
-            "completedAt": "2026-12-28T15:30:32Z",
-            "timeoutMs": 300000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/hosted-composer-voice.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "验证共享连接总时限、取消、拒绝和不重复上传",
-            "verifiedCommit": "eebd69651db3485325d165fde5836cdb97b24009",
-            "completedAt": "2026-12-28T15:30:35Z",
+            "summary": "用三张已保存的真实看板核对指定时刻和默认发布时刻，核对实际在线取数",
+            "verifiedCommit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
+            "completedAt": "2026-12-28T15:47:53Z",
             "timeoutMs": 300000
           },
           {
@@ -166,89 +75,23 @@
             ],
             "outcome": "passed",
             "summary": "主进程类型检查通过",
-            "verifiedCommit": "eebd69651db3485325d165fde5836cdb97b24009",
-            "completedAt": "2026-12-28T15:30:59Z",
-            "timeoutMs": 300000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "--testTimeout=72000",
-              "test/hosted-command-connection.test.ts",
-              "test/research-voice.test.ts",
-              "test/quick-command-panel.test.js",
-              "-t",
-              "protects a new online recording|unavailable connection|transient retries|releases online capture|bounds an online partial|mounted command panel|online"
-            ],
-            "outcome": "passed",
-            "summary": "纯在线单句的录音与界面边界检查通过",
-            "verifiedCommit": "eebd69651db3485325d165fde5836cdb97b24009",
-            "completedAt": "2026-12-28T15:31:04Z",
-            "timeoutMs": 300000
-          },
-          {
-            "argv": [
-              "node",
-              "--test",
-              "--test-name-pattern=command audio retains|command endpoint and quiet tail|online-only input",
-              "scripts/test-research-voice-native.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "原生收音结束时机、片段边界与在线通道隔离",
-            "verifiedCommit": "eebd69651db3485325d165fde5836cdb97b24009",
-            "completedAt": "2026-12-28T15:31:09Z",
+            "verifiedCommit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
+            "completedAt": "2026-12-28T15:48:17Z",
             "timeoutMs": 300000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "已从隔离测试客户端提取真实行情并以 22 组尺寸重排。用公开报价的实际自选与联动行情核验周 K、成交额、右侧区间与主图位置。用语音控制窗口检查当前页、否定和实际查询框，未把语音回放当作用户验收。"
+          "summary": "用真实看板的持久化记录在隔离副本复核，核对 09:00、09:30 和央行默认日历。只调整下一次检查，未变更已有组件内容和取数规则。"
         },
         "acceptanceCriteria": [
-          "240 像素宽自选卡可读完整交易金额，宽行情卡让时段靠右，矮卡中价格走势与工具栏相邻。",
-          "搜索词优先尊重完整词，在真实列表中核对口语尾字。核实当前页、明确指令和否定再操作。",
-          "仅在在线连接尚未打开时恢复，保持总时限和已录音频，不提前执行或重复上传。"
+          "重新打开有指定每日时刻的看板时，下一次检查遵守已保存的选择。",
+          "保留默认发布时间，关闭画布不发起后台取数。"
         ],
         "risks": [
-          "行情取数和时效受公开来源限制，极矮的行情卡需在卡内滚动查看明细。",
-          "识别服务存在波动与同音字问题。真实在线转写使用合成口语，不能视作真人或 Skydive 配对实测。"
+          "数据是否更新仍取决于公开来源的发布时间，欧洲央行数据是每日参考价。"
         ],
-        "generatedAt": "2026-12-28T15:31:35.796Z"
-      },
-      "merged": {
-        "mergeCommit": "96badab1306ad5a6dd524b9618ffc5da22dcaf1d",
-        "verificationCommit": "96badab1306ad5a6dd524b9618ffc5da22dcaf1d",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/free-data-sources.test.js",
-              "test/workbench-population-intent.test.js",
-              "test/workbench-bindings.test.js",
-              "test/workbench-reference-clock.test.js",
-              "test/workbench-refresh-scope.test.js",
-              "test/workbench-surface-intent.test.js",
-              "-t",
-              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
-            "verifiedCommit": "96badab1306ad5a6dd524b9618ffc5da22dcaf1d",
-            "completedAt": "2026-12-28T15:32:03.801Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-12-28T15:32:03.801Z"
+        "generatedAt": "2026-12-28T15:48:32.315Z"
       }
     }
   ],
