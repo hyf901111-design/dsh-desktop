@@ -22,7 +22,7 @@ export const groundHeight = (x:number,z:number) => Math.max(0,-z-19)*.088 + Math
 
 for (let band=0; band<3; band++) {
   paths.push(Array.from({length:321},(_,i)=>contour(i*PI/160,band,0)))
-  const counts = [[8,14],[18,22],[27,31]][band]
+  const counts = ([[8,14],[18,22],[27,31]] as const)[band]!
   for (let end=0;end<2;end++) {
     for (const side of [-1,1]) {
       // Arc length spacing keeps bends planted and the ends clear of junctions.
@@ -32,17 +32,18 @@ for (let band=0; band<3; band++) {
       const at=(t:number)=>contour(t,band,side*11)
       for (let i=1;i<=256;i++) {
         const t=start+(stop-start)*i/256
-        lengths.push(lengths[i-1]+distance(at(t),at(samples[i-1])))
+        lengths.push(lengths[i-1]!+distance(at(t),at(samples[i-1]!)))
         samples.push(t)
       }
       const count=counts[side===1?1:0]
       const n=end===0?Math.floor(count/2):Math.ceil(count/2)
-      const length=lengths[256]
+      const length=lengths[256]!
       const margin = band===0 && side===-1 ? 11 : 14
       for (let j=0;j<n;j++) {
         const s=margin+(length-2*margin)*(j+.5)/n
         const k=lengths.findIndex(v=>v>=s)
-        const t=samples[k-1]+(samples[k]-samples[k-1])*(s-lengths[k-1])/(lengths[k]-lengths[k-1])
+        const fraction=(s-lengths[k-1]!)/(lengths[k]!-lengths[k-1]!)
+        const t=samples[k-1]!+(samples[k]!-samples[k-1]!)*fraction
         const {x,z}=contour(t,band,side*(11.45+.52*sin(37*t)))
         const gate=contour(t,band,0)
         plots.push({x,z,gate,lot:0,yaw:atan2(gate.x-x,gate.z-z)+.075*sin(12*t)})
@@ -66,4 +67,4 @@ const entrance={x:16,z:37}
 plots.sort((a,b)=>distance(a,entrance)-distance(b,entrance))
 plots.forEach((p,i)=>{p.lot=i+1})
 export const hillside={paths,plots}
-export function plotFor(lot: number) { return plots[(lot-1)%districtSize] }
+export function plotFor(lot: number) { return plots[(lot-1)%districtSize]! }
