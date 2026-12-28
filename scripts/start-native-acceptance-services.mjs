@@ -122,6 +122,23 @@ const resumableAccountMigrations = [
 ]
 const applyMigration = async name =>
   db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replace(/^--.*$/gm, '').replaceAll('\n', ' '))
+// The desktop uses this directory for both its town map and the
+// confirmation step. Bring pre-housing fixtures forward without replacing
+// existing homes, balances or awards on a later --resume.
+async function migrateTown() {
+  const tables = await db.prepare("SELECT name, sql FROM sqlite_master WHERE type='table' AND name LIKE 'digital_town_%'").all()
+  const schema = new Map(tables.results.map(row => [row.name, row.sql]))
+  if (!schema.has('digital_town_homes')) await applyMigration('0047_town_homes.sql')
+  if (!schema.has('digital_town_points')) await applyMigration('0048_town_points.sql')
+  if (!schema.has('digital_town_guide')) await applyMigration('0049_town_guide.sql')
+  const addresses = schema.get('digital_town_private_homes')
+  if (!addresses) await applyMigration('0050_town_construction.sql')
+  // Only 0050 used the old twelve-lot CHECK. Avoid rebuilding a newer table.
+  if (!addresses || addresses.includes('1200012')) await applyMigration('0051_residential_areas.sql')
+  if (!schema.has('digital_town_looks')) await applyMigration('0052_town_decor.sql')
+  if (!schema.has('digital_town_awards')) await applyMigration('0053_town_interiors.sql')
+}
+
 if (resume) {
   for (const name of resumableAccountMigrations) await applyMigration(name)
   if (messaging && !await db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'display_name'").first())
@@ -182,6 +199,7 @@ if (resume) {
       await applyMigration('0045_digital_office_talks.sql')
     if (!(await db.prepare("PRAGMA table_info(digital_office_notices)").all()).results.some(column => column.name === 'media'))
       await applyMigration('0046_town_notice_media.sql')
+    await migrateTown()
   }
 }
 if (!resume) {
@@ -197,6 +215,7 @@ if (!resume) {
     '0034_group_correction_round.sql', '0035_remove_deleted_group_assistants.sql', '0036_group_assistant_departures.sql', '0037_contact_assistant_participation.sql', '0041_digital_office.sql', '0042_digital_office_presence.sql', '0043_digital_office_library.sql',
     '0044_digital_office_notices.sql', '0045_digital_office_talks.sql', '0046_town_notice_media.sql')
   for (const name of migrations) await applyMigration(name)
+  if (messaging) await migrateTown()
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member
   // design and one rejected overflow member.
