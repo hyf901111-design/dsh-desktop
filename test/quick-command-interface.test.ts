@@ -5333,6 +5333,57 @@ it('separates an intended inspection from a later request for the actual menu',a
   }finally{await page.close()}
 })
 
+it('keeps spoken search boundaries on an empty category and never drops a literal initial 下',async()=>{
+  const {page,navigate,probe,state}=await fixture('integrations')
+  const binding={mode:'integrations',ownerAccountId:'owner',sessionId:'filters',generation:'connected'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(text:string)=>client.run({text,binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const input=page.locator('.ig-search input')
+  try{
+    const term=['亚洲','欧洲','日本'][randomInt(3)]!+['银行','数据','经济'][randomInt(3)]!
+    for(const keyword of new Set([term,'亚洲数据','日本经济'])){
+      await say('清空搜索框')
+      await say('分类选应用，帮我搜下'+keyword+'。')
+      expect(await input.inputValue()).toBe(keyword)
+    }
+    for(const literal of ['下周工作','下半年','下载工具','下一个月','下季度计划','下架应用','下厨房','下单记录','下降趋势','下划线','下班以后']){
+      await say('清空搜索框')
+      await say('帮我搜'+literal)
+      expect(await input.inputValue(),literal).toBe(literal)
+    }
+    for(const q of ['下'+term,'清点吧','核验相关的内容']){
+      await say('清空搜索框')
+      await say('搜索“'+q+'”')
+      expect(await input.inputValue(),q).toBe(q)
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it.each([
+  ['已暂停','何艳','核验','相关的内容'],
+  ['已完成','轻点','清点','吧'],
+])('asks about a same-sounding %s title before touching any query with a spoken ending',async(status,spoken,actual,ending)=>{
+  const {page,navigate,get,probe,state}=await fixture('scheduled')
+  const binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'actions',generation:'same'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(text:string)=>client.run({text,binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const input=page.locator('.st-search input')
+  try{
+    await say('状态选'+status)
+    const before=(await get({})).selected
+    const request=(ending==='吧'?'在这列表里搜一下，':'最后在列表里搜索一下')+spoken+ending+'。'
+    await expect(say(request)).rejects.toThrow(new RegExp('关键词有两种听法.*'+spoken+'.*'+actual))
+    expect(await input.inputValue()).toBe('')
+    // Inspect the DOM without issuing a new revision while the choice is pending.
+    expect((await state()).filter).toBe(before?.status)
+    await say('用第二个')
+    expect(await input.inputValue()).toBe(actual)
+    expect((await get({})).selected).toEqual(before)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('checks an unquoted spoken prefix against the complete destination category even with a single final',async()=>{
   const {page,navigate,probe,get,state}=await fixture('scheduled')
   try{
