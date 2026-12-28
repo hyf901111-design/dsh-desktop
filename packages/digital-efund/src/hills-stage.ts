@@ -439,8 +439,10 @@ export class HillsStage {
     }
     const { w, h, current } = this
     this.current = { ...this.street, center: new T.Vector3(), span: valley.height / valley.scale }
-    this.w = target.width = valley.width * 32
-    this.h = target.height = valley.height * 32
+    this.w = valley.width * 26
+    this.h = valley.height * 26
+    target.width = this.w / 2
+    target.height = this.h / 2
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(this.w, this.h, false)
     const { land } = this.park
@@ -448,7 +450,9 @@ export class HillsStage {
     this.shadowSpan = 0
     try {
       this.draw()
-      target.getContext('2d')!.drawImage(this.canvas, 0, 0)
+      const context = target.getContext('2d')!
+      context.imageSmoothingQuality = 'high'
+      context.drawImage(this.canvas, 0, 0, target.width, target.height)
       land.visible = false
       this.renderer.setClearAlpha(0)
       this.renderer.render(this.scene, this.camera)
@@ -456,6 +460,7 @@ export class HillsStage {
         target,
         this.canvas,
         this.parcels.map((p) => p.plot),
+        this.park.groves,
       )
     } finally {
       this.renderer.setClearAlpha(1)

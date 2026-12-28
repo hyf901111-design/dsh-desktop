@@ -5,7 +5,23 @@ import type { MapView } from './community'
 // Use the very same axis for the live camera and the small-scale model.
 export const streetYaw = 0.5 - Math.PI,
   pitch = 0.505
-export const valley = { x: -21.12, y: 33.04, width: 76, height: 48, scale: 0.194 }
+export const valley = { x: -20.7, y: 39.4, width: 104, height: 64, scale: 0.31 }
+// Interactive outline follows the neighbourhood, including the sweep of
+// its westernmost roof gables. The rest of the transparent atlas remains
+// available for park gestures and the buildings on the other bank.
+export const communityOutline = [
+  [7, 18],
+  [12, 9],
+  [47, 22],
+  [71, 33],
+  [83, 56],
+  [85, 76],
+  [84, 89],
+  [77, 91],
+  [39, 79],
+  [11, 64],
+  [7, 51],
+] as const
 const { sin, cos } = Math
 type Point = { x: number; y: number; z: number }
 
@@ -44,7 +60,7 @@ export function valleyFlight(t: number, { dx, dy, unit, h }: MapView, target: { 
 export const promenade = Array.from({ length: 89 }, (_, i) => {
   const d = i * 1.19
   const u = Math.min(1, Math.max(0, (d - 16) / 36))
-  const dx = 1.23 * sin(d / 13) + 0.58 * sin(d / 5) - 22.2 * u * u * (3 - 2 * u)
+  const dx = 1.23 * sin(d / 13) + 0.58 * sin(d / 5) - 17.48 * u * u * (3 - 2 * u)
   return {
     x: firstCrossing.x - sin(streetYaw) * d + dx * cos(streetYaw),
     z: firstCrossing.z - cos(streetYaw) * d - dx * sin(streetYaw),
@@ -71,12 +87,28 @@ export const greenways = [
   east.concat(trail(east.at(-1)!, [-141, 7], [-157, 19], [-172, 36]).slice(1)),
 ]
 
+// Continue the exits through the wooded hillside. At a wide zoom or
+// mid-flight the promenade and both walks must not end on a cut edge.
+export function throughWoods(path: Array<{ x: number; z: number }>) {
+  const end = path.at(-1)!,
+    before = path.at(-2)!
+  const heading = Math.atan2(end.x - before.x, end.z - before.z)
+  return path.concat(
+    Array.from({ length: 144 }, (_, i) => {
+      const d = (i + 1) * 3.9
+      const drift = 5 * (1 - cos(d / 14)) + 4 * (cos(d / 25) - 1)
+      return { x: end.x + d * sin(heading) + drift * cos(heading), z: end.z + d * cos(heading) - drift * sin(heading) }
+    }),
+  )
+}
+
 // Let the park show through between the homes. Preserve the lake, bridge
 // path and the park's own footpaths as landmarks across camera scales.
 export function featherVerge(
   canvas: HTMLCanvasElement,
   silhouettes: HTMLCanvasElement,
   occupied: typeof hillside.plots,
+  groves: Array<{ x: number; z: number }>,
 ) {
   const { scale } = valley
   const pixels = canvas.width / valley.width / 2
@@ -107,17 +139,24 @@ export function featherVerge(
       trace([p, p.gate])
       brush.stroke()
     }
+    // Keep contact shadows under each crown. The rest of the meadow
+    // remains the native town grass, including its painted highlights.
+    brush.lineWidth = pixels * scale * (11 + extra)
+    for (const t of groves) {
+      trace([t, { x: t.x + 1.7, z: t.z - 0.7 }])
+      brush.stroke()
+    }
     brush.lineWidth = pixels * (1.02 + extra * 0.065)
-    trace(promenade.filter((p) => townPoint({ ...p, y: 0 }).y > (extra ? 22.4 : 22)))
+    trace(promenade.slice(0, 20))
     brush.stroke()
   }
   const soft = document.createElement('canvas')
   soft.width = mask.width
   soft.height = mask.height
   const blend = soft.getContext('2d')!
-  draw(21)
-  blend.filter = 'blur(' + pixels * scale * 11.85 + 'px)'
-  blend.globalAlpha = 0.87
+  draw(9)
+  blend.filter = 'blur(' + pixels * scale * 6.1 + 'px)'
+  blend.globalAlpha = 0.64
   blend.drawImage(mask, 0, 0)
   brush.clearRect(0, 0, mask.width, mask.height)
   draw(0)
@@ -136,3 +175,5 @@ export function featherVerge(
 }
 
 export const entrance = { ...promenade[13]!, yaw: streetYaw }
+
+export const gatePin = townPoint({ ...entrance, y: groundHeight(entrance.x, entrance.z) + 4 })

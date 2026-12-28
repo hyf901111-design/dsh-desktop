@@ -1,5 +1,7 @@
 import { plazaFountain } from '../src/fountain'
 import { pavilion } from '../src/theater-plan'
+import { townPoint, greenways, promenade, valley } from '../src/hills-overview'
+import { hillside, groundHeight, workshopSite } from '../src/hills-plan'
 // Bake the park around the four room cutaways. Separate foreground foliage
 // keeps the promenade in front of the buildings. Coordinates are in metres.
 import * as T from 'three'
@@ -337,6 +339,58 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   ]
   const curve = (points) => new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, 0, z)))
   const centerlines = walks.map(([spine, w]) => [curve(spine), w])
+  // Invert the park's projection once so the bridge, garden walks and
+  // houses share exact coordinates in the baked and interactive views.
+  const survey = (p) => townPoint({ ...p, y: groundHeight(p.x, p.z) })
+  const ground = (u, v) => {
+    const d = (v + 0.155 * Math.cos(pitch)) / Math.sin(pitch)
+    return [u * Math.cos(yaw) + d * Math.sin(yaw), d * Math.cos(yaw) - u * Math.sin(yaw)]
+  }
+  const onPark = (p) => {
+    const q = survey(p)
+    return ground(q.x, q.y)
+  }
+  const [westLane, eastLane] = greenways
+  const [bridgeWalk, eastWalk, westWalk] = walks.slice(22, 25).map(([spine]) => spine)
+  const parkWalks = centerlines.slice()
+  // The original three park trails crossed the private gardens. Reconnect
+  // their outer ends to the gate and the two orchard paths instead.
+  parkWalks.splice(
+    22,
+    3,
+    [curve([...bridgeWalk.slice(0, 4), ...[46, 40, 34, 28, 22, 16, 12].map((i) => onPark(promenade[i]))]), 1.87],
+    [
+      curve([
+        ...[0, 10, 20, 30, 40].map((i) => onPark(eastLane[i])),
+        ground(23, 44.5),
+        ground(25.59, 36.44),
+        ...eastWalk.slice(4),
+      ]),
+      1.51,
+    ],
+    [
+      curve([
+        ...westWalk.slice(0, 4),
+        ground(-59.42, 8.4),
+        ground(-66.65, 17.62),
+        ground(-69.46, 26.2),
+        onPark(westLane[27]),
+      ]),
+      1.65,
+    ],
+    [curve([...[0, 10, 19, 27, 36, 51, 68].map((i) => onPark(westLane[i])), ground(-94, 40), ground(-104, 47)]), 1.45],
+    [
+      curve([
+        onPark(westLane[27]),
+        ground(-71.54, 40.32),
+        ground(-61.23, 56.7),
+        ground(-46.31, 62.74),
+        ground(-37.64, 69.7),
+        ground(-44.42, 81.47),
+      ]),
+      1.86,
+    ],
+  )
   const water = curve(creek)
   const riverWidth = (t) => 3.21 + 0.5 * Math.sin(47 * t) + 0.37 * Math.sin(92 * t) + 0.68 * Math.cos(28 * t)
   function landscape() {
@@ -388,13 +442,25 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       for (const p of sides[0].concat(sides[1].reverse())) ctx.lineTo(...p)
       ctx.fill()
     }
-    const trails = centerlines.map(([line, w]) => [line.getSpacedPoints(Math.ceil(line.getLength() * 2)), w])
+    const trails = parkWalks.map(([line, w]) => [line.getSpacedPoints(Math.ceil(line.getLength() * 2)), w])
     for (const [edge, color] of [
       [1.17, '#a1bb6e'],
       [0.32, '#cab27e'],
       [0, '#e9d5ac'],
     ]) {
-      for (const [p, w] of trails) line(p, w + edge, color)
+      for (const [i, [p, w]] of trails.entries()) {
+        if (i === 23 || i === 25) {
+          // Dissolve the two garden paths into grass where they become
+          // minor streets, which are only drawn by the closer camera.
+          const start = p[0],
+            end = p[20]
+          const fade = ctx.createLinearGradient(start.x, start.z, end.x, end.z)
+          fade.addColorStop(0, color + '00')
+          fade.addColorStop(0.55, color + '82')
+          fade.addColorStop(1, color)
+          line(p, w + edge, fade)
+        } else line(p, w + edge, color)
+      }
       blob(0.35, 0.92, 5.14 + edge * 0.46, 5.14 + edge * 0.46, color)
     }
     for (let n = 0; n < 68200; n++) {
@@ -684,10 +750,12 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [22.49, -33.11],
       [33.3, -1.82],
       [48, -8.3],
-      [22.32, 43.69],
+      ground(13.45,47.24),
+      ground(-65.46,34.06),
+      ground(25.77,38.39),
       [7.74, 37.25],
-      [-13.44, 43.94],
-      [-39, 37.07],
+      ground(-27.63,20.18),
+      ground(-64.81,17.63),
     ])
       lampPost(x, z, 2.98)
     footbridge(-32, 4, 1.745, 11)
@@ -776,6 +844,35 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       if (rand() > 0.39) lilacs(x - 0.42, z + 0.18, 0.49)
     }
   }
+  const lotsInPark = [...hillside.plots, workshopSite].map(survey)
+  const parkSamples = parkWalks
+    .slice(22, 27)
+    .map(([path, width]) => ({ samples: path.getSpacedPoints(Math.ceil(path.getLength() * 2)), r: width / 2 }))
+  function gardenScale(x, z, h) {
+    const u = x * Math.cos(yaw) - z * Math.sin(yaw)
+    const v = (x * Math.sin(yaw) + z * Math.cos(yaw)) * Math.sin(pitch) - 0.155 * Math.cos(pitch)
+    if (u < valley.x - 58 || u > valley.x + 46 || v < 10 || v > 80) return 1
+    const radius = Math.min(...lotsInPark.map((q) => Math.hypot(q.x - u, (q.y - v) * 1.36)))
+    const scale = Math.min(1, 0.62 + Math.max(0, radius - 3.4) * 0.054)
+    const height = h * scale
+    const cy = v - height * 0.48
+    if (
+      parkSamples.some(({ samples, r }) =>
+        samples.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (r + height * 0.31) ** 2),
+      )
+    )
+      return 0
+    // Reserve the actual yard, eave and shadow footprint for every home.
+    // Leave the original random sequence alone elsewhere in the park.
+    if (
+      lotsInPark.some(
+        (q) => Math.abs(q.x - u) < 2.47 + height * 0.32 && Math.abs(q.y - 0.35 - cy) < 1.56 + height * 0.39,
+      )
+    )
+      return 0
+    if (Math.hypot((u - valley.x) / 6.95, (cy - valley.y) / 3.46) < 1.09) return 0
+    return scale
+  }
   const paths = centerlines.map(([line, w]) => ({
     samples: line.getSpacedPoints(Math.ceil(line.getLength())),
     width: w / 2,
@@ -835,7 +932,8 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       // Leave a low garden along the reader's approach. Prune in place so
       // the seed, shadows and planting positions still match the map.
       const sign = plan.bulletin
-      const dx = x - sign.x, dz = z - sign.z
+      const dx = x - sign.x,
+        dz = z - sign.z
       const forward = dx * Math.sin(sign.turn) + dz * Math.cos(sign.turn)
       const across = dx * Math.cos(sign.turn) - dz * Math.sin(sign.turn)
       if (forward > -r - 1 && forward < 13 && Math.abs(across) < sign.width / 2 + r) {
@@ -847,7 +945,10 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
           z -= (1.85 + forward) * Math.cos(sign.turn)
         }
       }
+      const size = gardenScale(x, z, h)
+      h *= size
       front(z > 26 || x > 28 || (x > 2 && x < 6 && z > 4), () => {
+        const before = group.children.length
         if (kind < 0.27) lilacs(x, z, 0.39 + rand() * 0.55)
         else
           tree(
@@ -857,7 +958,8 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
             kind > 0.83 ? 'fir' : kind > 0.73 ? 'poplar' : 'leaf',
             rand() < 0.081 ? pick([0xe7a448, 0xbb8056, 0xe89a77]) : pick(leaf),
           )
-        if (kind > 0.48) ball(x + 0.45, 0.41, z + 0.5, rand() * 0.63 + 0.39, pick(leaf), 0.83)
+        if (kind > 0.48) ball(x + 0.45, 0.41, z + 0.5, (rand() * 0.63 + 0.39) * size, pick(leaf), 0.83)
+        if (!size) group.remove(...group.children.slice(before))
       })
     }
     for (let j = 0; j < 357; j++) {

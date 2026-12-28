@@ -1,5 +1,7 @@
+import { bounded, viewLimits, townFraming } from '../packages/digital-efund/src/community'
 import { askGuard } from '../packages/digital-efund/src/hills-directions'
 import {
+  communityOutline,
   pitch,
   streetYaw,
   townPoint,
@@ -166,20 +168,51 @@ it('整片南岸共用同一投影，所有街道、院落和屋顶始终留在�
   const projected = footprints.map((p) => townPoint({ ...p, y: groundHeight(p.x, p.z) }))
   const xs = projected.map((p) => p.x),
     ys = projected.map((p) => p.y)
-  expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(47)
+  // Keep the south garden between the two park paths and away from the
+  // four public buildings. A courtyard should be visible at town scale.
+  expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(71)
   expect(Math.min(...ys)).toBeGreaterThan(16)
-  expect(Math.max(...ys)).toBeLessThan(50)
-  expect(Math.max(...xs)).toBeLessThan(7)
-  expect(Math.min(...xs)).toBeGreaterThan(-52)
+  expect(Math.max(...ys)).toBeLessThan(65)
+  expect(Math.max(...xs)).toBeLessThan(15)
+  expect(Math.min(...xs)).toBeGreaterThan(-65)
+  function selectable(pos: { x: number; y: number }) {
+    const x = 50 + ((pos.x - valley.x) * 100) / valley.width
+    const y = 50 + ((pos.y - valley.y) * 100) / valley.height
+    let inside = false
+    for (const [i, a] of communityOutline.entries()) {
+      const b = communityOutline[(i + 1) % communityOutline.length]!
+      if (a[1] > y !== b[1] > y && x < a[0] + ((y - a[1]) * (b[0] - a[0])) / (b[1] - a[1])) inside = !inside
+    }
+    return inside
+  }
   for (const lot of hillside.plots) {
     expect(distance(lot, workshopSite)).toBeGreaterThan(14)
     for (const x of [-7, 7])
       for (const z of [-7, 7])
         for (const h of [0, 6.7]) {
           const pos = townPoint({ x: lot.x + x, z: lot.z + z, y: groundHeight(lot.x, lot.z) + h })
+          expect(selectable(pos), '可悬停的院落和屋顶 ' + lot.lot).toBe(true)
           expect(Math.abs(pos.x - valley.x)).toBeLessThan(valley.width / 2)
           expect(Math.abs(pos.y - valley.y)).toBeLessThan(valley.height / 2)
         }
+  }
+})
+
+it('标准视口展开侧栏或恢复宽度后，所有实际地块仍可直接访问', () => {
+  for (const [w, h] of [
+    [905, 831],
+    [1333, 831],
+    [970, 715],
+    [1040, 720],
+  ] as const) {
+    const { fit } = viewLimits(w, h)
+    const start = townFraming(h, fit)
+    const { x, y } = bounded(start.x, start.y, fit, w, h)
+    for (const p of hillside.plots) {
+      const q = townPoint({ ...p, y: groundHeight(p.x, p.z) + 2.1 })
+      expect(Math.abs(x + q.x * fit)).toBeLessThan(w / 2 - 8)
+      expect(Math.abs(y + q.y * fit)).toBeLessThan(h / 2 - 8)
+    }
   }
 })
 

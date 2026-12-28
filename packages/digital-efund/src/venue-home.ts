@@ -156,6 +156,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     dx = 0,
     dy = 0
   let limits = viewLimits(0, 0)
+  // Resizing a side panel may clamp the projection. Do not persist that
+  // temporary offset as a user pan when the pane is expanded again.
+  let manualView: { x: number; y: number; zoom: number } | undefined
   let lastTheme: boolean | undefined
   let life: ReturnType<typeof streetLife> | undefined
   let street: ((eye: PerspectiveCamera, night: boolean, waterTime?: number) => void) | undefined
@@ -232,8 +235,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     pin.hidden = false
     const rect = target.getBoundingClientRect()
     const pad = 10 + pin.offsetWidth / 2
-    pin.style.left = clamp(rect.left + rect.width / 2, pad, w - pad) + 'px'
-    pin.style.top = clamp(rect.top - (person ? 1 : 6), 10 + pin.offsetHeight, h - 9) + 'px'
+    const anchor = target === hills.button ? hills.anchor(rect) : { x: rect.left + rect.width / 2, y: rect.top }
+    pin.style.left = clamp(anchor.x, pad, w - pad) + 'px'
+    pin.style.top = clamp(anchor.y - (person ? 1 : 6), 10 + pin.offsetHeight, h - 9) + 'px'
   }
   function draw(x: number, y: number, scale = unit) {
     highlight()
@@ -247,16 +251,18 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     dy = offset.y
     map.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)'
   }
+  function rememberView() {
+    manualView = { x: dx / unit, y: dy / unit, zoom: unit / limits.fit }
+  }
   function measure() {
     if (!dialog.open || !dialog.clientWidth || !dialog.clientHeight) return
-    const zoom = unit && limits.fit ? unit / limits.fit : 1
     w = dialog.clientWidth
     h = dialog.clientHeight
     limits = viewLimits(w, h)
-    const scale = clamp(limits.fit * zoom, limits.min, limits.max)
-    const ratio = unit ? scale / unit : 1
+    const scale = clamp(limits.fit * (manualView?.zoom ?? 1), limits.min, limits.max)
     const start = townFraming(h, scale)
-    draw(unit ? dx * ratio : start.x, unit ? dy * ratio : start.y, scale)
+    if (manualView) draw(manualView.x * scale, manualView.y * scale, scale)
+    else draw(start.x, start.y, scale)
     refreshStreet()
   }
   const bounds = new ResizeObserver(measure)
@@ -404,7 +410,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     const node = targetAt(e.target)
     if (busy || drag || !node || (!node.dataset.peer && !fixtureAt(node))) return
     const rect = node.getBoundingClientRect()
-    if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h)
+    if (node === hills.button) {
+      const gate = hills.anchor(rect)
+      if (gate.x < 0 || gate.x > w || gate.y < 0 || gate.y > h) draw(dx + w / 2 - gate.x, dy + h / 2 - gate.y)
+    } else if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h)
       draw(dx + (w - rect.left - rect.right) / 2, dy + (h - rect.top - rect.bottom) / 2)
     highlight(node)
   }, { signal })
@@ -431,6 +440,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     drag.moved = true
     dialog.setAttribute('data-dragging', '')
     draw(drag.sx + x, drag.sy + y)
+    rememberView()
   }
   dialog.onpointerleave = () => highlight()
   dialog.onpointerover = (e) => {
@@ -464,6 +474,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       )
       const ratio = 1 - scale / unit
       draw(dx + (e.clientX - w / 2 - dx) * ratio, dy + (e.clientY - h / 2 - dy) * ratio, scale)
+      rememberView()
     },
     { passive: false },
   )

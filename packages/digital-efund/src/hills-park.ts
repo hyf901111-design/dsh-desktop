@@ -12,7 +12,7 @@ import {
   firstCrossing,
 } from './hills-plan'
 import { gatehouse } from './hills-entrance'
-import { entrance, promenade, greenways, townPoint } from './hills-overview'
+import { entrance, promenade, greenways, townPoint, throughWoods } from './hills-overview'
 import { Avenue, type Builder, streetFinishes } from './hills-kit'
 import { cypress, garden, jacaranda, lantern, palm, shell } from './hills-villas'
 import { homeDesign, houseZ } from './home-design'
@@ -24,6 +24,9 @@ const grass = 0x96b66b,
   stone = 0xd7cbb3,
   walk = 0xc7b99c
 const pavement = 0x929188
+
+const gateWalk = throughWoods(promenade)
+const gardenWalks = greenways.map(throughWoods)
 
 // A sealed, continuous surface, including out past the last row of plots.
 // Sample the exact slope changes so the drives and the verges don't flicker.
@@ -116,7 +119,7 @@ function countryside(night: boolean) {
     )
   }
   // The orchard walks widen as they merge with the two park paths.
-  for (const path of greenways)
+  for (const path of gardenWalks)
     strip(
       path,
       [
@@ -131,7 +134,7 @@ function countryside(night: boolean) {
     )
   const streetsEnd = faces.length
   strip(
-    promenade.slice(2),
+    gateWalk.slice(2),
     [
       [-1.78, 0.078, stone],
       [-1.47, 0.08, 0xf2cf94],
@@ -281,38 +284,67 @@ function waterfront(k: Builder) {
 
 // Taller pines and broad crowns carry the silhouette of the park through
 // gaps between the last homes. Stagger trunks so there is no tree wall.
-function orchard(k: Builder, h: number, choice: number) {
-  k.post(0, h * 0.26, 0, h * 0.039, h * 0.52, 0x634831)
-  k.shade(0, 0.079, 0, h * 1.05, h * 0.74)
-  if (choice < 0.36) {
+// The valley and park share five-lobed broadleaf crowns, poplars, and
+// three tiers of pine branches. Neighbouring trees form a grove, rather
+// than one marker at each vacant address.
+function gardenTree(k: Builder, h: number, kind: number, r: () => number) {
+  const cool = k.night
+  const leaf = cool
+    ? [0x253f37, 0x34503d, 0x405a3b, 0x294941, 0x32553f]
+    : [0x67904f, 0x75a05b, 0x97b461, 0x579072, 0x618d57]
+  const color = r() < 0.076 ? (cool ? 0x74563a : 0xf1a34e) : leaf[Math.floor(r() * leaf.length)]!
+  k.shade(0, 0.162, 0, h * 1.7, h * 1.38)
+  k.post(0, h * 0.27, 0, h * 0.045, h * 0.54, 0x745341)
+  if (kind > 0.8) {
     for (let j = 0; j < 3; j++) {
-      const r = h * (0.23 - j * 0.042)
-      k.shape('pine', 0, h * (0.47 + j * 0.169), 0, r, h * 0.48, r, [0x315e45, 0x35664d, 0x427952][j]!)
+      const radius = h * (0.263 - 0.04 * j)
+      k.shape(
+        'pine',
+        0,
+        h * (0.473 + 0.185 * j),
+        0,
+        radius,
+        h * 0.52,
+        radius,
+        (cool ? [0x12313a, 0x174036, 0x2c544c] : [0x356c55, 0x43805b, 0x589a6c])[j]!,
+      )
     }
-    return
+  } else {
+    const radius = kind > 0.66 ? 0.16 : 0.29,
+      height = kind > 0.66 ? 0.403 : 0.28
+    const tint = new T.Color(color)
+    for (let i = 0; i < 5; i++) {
+      const a = i * 2.4,
+        d = i === 4 ? 0 : h * radius * 0.48
+      const size = (i === 4 ? 0.86 : 0.65 + r() * 0.13) * h
+      const y = h * ((kind > 0.66 ? 0.56 : 0.58) + (i === 4 ? 0.19 : 0.06 * r()))
+      const branch = k.at(sin(a) * d, y, cos(a) * d, a, 1, 0, r() * 0.31)
+      branch.shape(
+        i % 2 ? 'ball' : 'crown',
+        0,
+        0,
+        0,
+        size * radius,
+        size * height,
+        size * radius,
+        tint
+          .clone()
+          .multiplyScalar(i === 4 ? 1.22 : i % 2 ? 0.99 : 0.8)
+          .getHex(),
+      )
+    }
   }
-  const radius = h * (choice > 0.87 ? 0.26 : 0.347)
-  const color = choice > 0.955 ? 0xaa7b42 : choice < 0.65 ? 0x386743 : 0x457449
-  k.orb(0, h * 0.657, 0, radius, h * 0.367, radius * 0.936, color)
-  k.orb(radius * 0.63, h * 0.552, radius * 0.43, radius * 0.62, h * 0.219, radius * 0.67, color)
-  k.orb(-radius * 0.7, h * 0.611, -radius * 0.19, radius * 0.46, h * 0.18, radius * 0.598, color)
+  if (r() < 0.24) k.orb(0.16 * h, 0.097 * h, 0.12 * h, 0.16 * h, 0.15 * h, 0.16 * h, color)
 }
 
-function edgeGrowth(p: Point) {
-  const { x, y } = townPoint({ ...p, y: groundHeight(p.x, p.z) })
-  const u = Math.abs(x + 23.1)
-  const v = Math.abs(y - 39.9 - x * 0.243)
-  return min(1, max(0, (u - 14.5) / 10.8, (v - 4.2) / 4.9))
-}
-
-function landscape(b: Builder, beyond: Builder) {
+function landscape(b: Builder, beyond: Builder, groves: Point[]) {
   const r = random(527)
   const trees: Point[] = []
   const lamps: Point[] = []
   const awayFromRoad = (p: Point) => {
-    if (greenways.some((path) => path.some((q, i) => distance(p, q) < 4.1 + Math.min(1, i / 37) ** 2 * 4.45)))
+    if (gardenWalks.some((path) => path.some((q, i) => distance(p, q) < 4.1 + Math.min(1, i / 37) ** 2 * 4.45)))
       return false
-    if (promenade.some((t) => distance(p, t) < 3.9)) return false
+    if (gateWalk.some((t) => distance(p, t) < 3.9)) return false
     for (const route of hillside.paths)
       for (const pt of route) if (abs(pt.x - p.x) < 5.6 && distance(p, pt) < 5.6) return false
     return true
@@ -393,32 +425,26 @@ function landscape(b: Builder, beyond: Builder) {
     )
       continue
     trees.push({ x, z })
-    // Trees on the opposite shore belong to the park in the overview.
-    // Separate their instances so neither shore draws through the other.
-    const pt = townPoint({ x, z, y: groundHeight(x, z) })
-    const bank = pt.y - 0.262 * pt.x - 39.47
-    const bend = 1.23 * sin(pt.x * 0.67) + 0.88 * cos(pt.y * 1.11)
-    const fringe = Math.max(bank - 9.8, Math.abs(pt.x + 23.8) - 23.9)
-    const field =
-      Math.abs(pt.x + 23.8) > 27.7 + bend || bank < -9.61 + bend * 0.38 || bank > 13.56 + bend * 0.82 || pt.y > 53.4
     const yaw = r() * TAU
     const choice = r()
-    const edge = edgeGrowth({ x, z })
     const height = 2.65 + r() * 3.9
-    // At town scale a wildflower would be a single high-contrast pixel.
-    // Only the tall canopies bridge the two scales.
-    const tree = (field || edge < 0.2 || choice > 0.21 * edge ? beyond : b).at(x, groundHeight(x, z), z, yaw)
-    const grove = sin(pt.x * 0.63 + 1.1) + 0.56 * cos(pt.y * 0.65) + 0.34 * sin(pt.x * 1.46)
-    if (!field && fringe > 0.38 && choice > 0.32 + 0.18 * grove) continue
-    if (
-      edge > 0.2 &&
-      choice < edge * (0.148 + 0.092 * grove) &&
-      !hillside.plots.some((lot) => distance({ x, z }, lot) < 15.5)
-    ) {
-      const rise = max(0, min(1, fringe / 3.5))
-      orchard(tree, height + (6.75 + 5.12 * rise + 6.57 * r()) * edge, r())
-    } else if (fringe > 0.82 && choice > 0.4 && !field) {
-      continue
+    // Carry small stands of trees through the zoom, including the two
+    // ends of the orchard paths and the shore beyond the lake. Leave the
+    // outer ring to the park's own trees and keep the river clear.
+    const grove = sin(x * 0.103 + z * 0.12) + 0.65 * cos(x * 0.22 - z * 0.04)
+    const edge = min(1, max(0, (abs(x) - 83) / 57, (abs(z) - 58) / 42))
+    const pt = townPoint({ x, z, y: groundHeight(x, z) })
+    const parkTree = abs(x) < 164 && z > -109 && z < 69 && pt.y > 26 + 0.22 * pt.x && pt.x > -64 && pt.x < 12
+    const waterside = hypot(x / 20, z / 15.56) < 1.51
+    const lasting =
+      parkTree &&
+      (waterside || choice < 0.34 + 0.11 * grove) &&
+      !groves.some((p) => distance({ x, z }, p) < 6) &&
+      !hillside.plots.some((lot) => distance({ x, z }, lot) < 10.6)
+    const tree = (lasting ? b : beyond).at(x, groundHeight(x, z), z, yaw)
+    if (lasting || (edge > 0.12 && choice < 0.27 + 0.12 * grove)) {
+      if (lasting) groves.push({ x, z })
+      gardenTree(tree, (waterside ? 4.9 : 5.81) + edge * 2.62 + r() * 2.77, r(), r)
     } else if (choice < 0.124) palm(tree, height, r() * TAU)
     else if (choice < 0.27) jacaranda(tree, height, r() > 0.62)
     else if (choice < 0.53) cypress(tree, height * 0.804)
@@ -560,6 +586,7 @@ export function district(homes: Resident[], night: boolean) {
     const center = new T.Vector3(plot.x + sin(plot.yaw) * houseZ, y + 0.14, plot.z + cos(plot.yaw) * houseZ)
     return { home, plot, design, center }
   })
+  const groves: Point[] = []
   for (const p of hillside.plots) {
     if (parcels.some(({ plot }) => p === plot)) continue
     const r = random(p.lot * 29364)
@@ -567,22 +594,34 @@ export function district(homes: Resident[], night: boolean) {
     // stay within the vacant plot and carry through the entire camera move.
     const x = p.x + (r() - 0.5) * 5.7
     const z = p.z + (r() - 0.5) * 5.2
-    const edge = edgeGrowth(p)
-    const canopy = r() < 0.34 + edge * 0.28
+    const grove = sin(x * 0.065 + z * 0.094) + 0.63 * cos(z * 0.13 - x * 0.05) + 0.38 * sin(x * 0.17 - z * 0.07)
+    const outer = Math.min(1, Math.max(0, (hypot(x, z) - 51) / 64))
+    const canopy = r() < 0.56 + grove * 0.27
     const tree = (canopy ? avenue : meadows).at(x, groundHeight(x, z), z, p.yaw + r() * PI)
-    if (canopy) orchard(tree, 7.12 + edge * (2.24 + 3.51 * r()) + r() * 2.46, r())
-    else if (r() < 0.51) jacaranda(tree, 3.35 + r() * 2.8, r() < 0.46)
+    if (canopy) {
+      const h = 5.98 + outer * 2.7 + r() * 3.17
+      gardenTree(tree, h, r(), r)
+      groves.push({ x, z })
+      if (grove > 0.36 && r() > 0.36) {
+        const buddy = p.x - Math.sign(x - p.x) * 3.28,
+          side = p.z - Math.sign(z - p.z) * 2.25
+        gardenTree(avenue.at(buddy, groundHeight(buddy, side), side, r() * PI), h * (0.51 + r() * 0.24), r(), r)
+        groves.push({ x: buddy, z: side })
+      }
+    } else if (r() < 0.51) jacaranda(tree, 3.35 + r() * 2.8, r() < 0.46)
     else for (const side of sides) cypress(tree.at(side * 2.4, 0, side * 1.14), 3 + r() * 1.66)
+    const hedge = meadows.at(x, groundHeight(x, z), z, p.yaw)
     for (let i = 0; i < 7; i++)
-      tree.orb(r() * 4 - 2, 0.289, i * 0.65 - 2, 0.62, 0.53, 0.526, i % 2 ? 0x67914d : 0x427356)
+      hedge.orb(r() * 4 - 2, 0.289, i * 0.65 - 2, 0.62, 0.53, 0.526, i % 2 ? 0x67914d : 0x427356)
   }
-  landscape(avenue.at(), meadows.at())
+  landscape(avenue.at(), meadows.at(), groves)
   const beyond = meadows.finish()
   const root = avenue.finish()
   root.add(land, beyond)
   return {
     root,
     land,
+    groves,
     setOverview(far: boolean) {
       showStreets(!far)
       beyond.visible = !far

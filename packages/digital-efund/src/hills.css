@@ -1,7 +1,6 @@
 #community-map #town-hills {
   z-index: 8001;
   filter: none;
-  --building: polygon(8% 27%, 15% 13%, 51% 26%, 77% 45%, 83% 64%, 82% 88%, 43% 77%, 13% 63%);
 }
 #town-hills canvas {
   display: block;

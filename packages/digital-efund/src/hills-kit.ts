@@ -5,6 +5,7 @@ type Form =
   | 'block'
   | 'post'
   | 'ball'
+  | 'crown'
   | 'pine'
   | 'hip'
   | 'gable'
@@ -58,6 +59,8 @@ function shape(form: Form): T.BufferGeometry {
       return new T.BoxGeometry()
     case 'post':
       return new T.CylinderGeometry(0.88, 1, 1, 9)
+    case 'crown':
+      return new T.IcosahedronGeometry(1, 1)
     case 'ball':
       return new T.IcosahedronGeometry(1)
     case 'pine':

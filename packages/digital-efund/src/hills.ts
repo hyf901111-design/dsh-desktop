@@ -11,7 +11,7 @@ import type { Resident, TownHomes } from './resident'
 import type { Surfaces } from './surfaces'
 import type { MapView } from './town-camera'
 import { address, districtCount, districtOf } from '../tools/home-lots.mjs'
-import { valley } from './hills-overview'
+import { valley, gatePin, communityOutline } from './hills-overview'
 import css from './hills.css?raw'
 
 const community = '易方达数字社区'
@@ -33,6 +33,10 @@ export function createHills(
   const image = document.createElement('canvas')
   image.setAttribute('aria-hidden', 'true')
   button.id = 'town-hills'
+  button.style.setProperty(
+    '--building',
+    'polygon(' + communityOutline.map(([x, y]) => x + '% ' + y + '%').join(', ') + ')',
+  )
   button.type = 'button'
   button.setAttribute('aria-label', community)
   button.setAttribute('aria-haspopup', 'dialog')
@@ -483,7 +487,14 @@ export function createHills(
     stage?.resize(mapSize.w, mapSize.h)
     const { x, y, zoom } = stage?.align(ease(phase), mapSize) ?? { x: mapSize.dx, y: mapSize.dy, zoom: 1 }
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
-    const opacity = ease(clamp((phase - 0.31) / 0.543))
+    const opacity = ease(clamp((phase - 0.409) / 0.432))
+    // Reveal the street around the camera target first. Keep the other
+    // riverbank intact above it until it has left the field of view.
+    const reveal = (phase - 0.55) * 294
+    controls.wrapper.style.maskImage =
+      phase > 0.34 && phase < 0.9
+        ? 'radial-gradient(ellipse 102% 89% at 50% 67%, #000 ' + reveal + '%, transparent ' + (reveal + 68) + '%)'
+        : ''
     modal.style.setProperty('--approach', String(opacity))
     modal.style.setProperty('--controls', String(!stage ? 1 : ease(clamp((phase - 0.715) / 0.26))))
     locate()
@@ -712,6 +723,12 @@ export function createHills(
 
   return {
     button,
+    anchor(rect: DOMRect) {
+      return {
+        x: rect.left + rect.width * (0.5 + (gatePin.x - valley.x) / valley.width),
+        y: rect.top + rect.height * (0.5 + (gatePin.y - valley.y) / valley.height),
+      }
+    },
     pose,
     leave: preview.leave,
     hide() {
