@@ -1,3 +1,4 @@
+import { decorateHome, inventory } from './town-decor.js'
 import { townGuard } from './town-guard.js'
 import { townTransaction, wallet } from './town-points.js'
 import { townHomes, studyShares, buildHome } from './town-homes.js'
@@ -578,7 +579,7 @@ export async function handleMessaging(request, env, ctx) {
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
     '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
     '/digital-office/notices': 'GET', '/digital-office/homes': 'GET', '/digital-office/build': 'POST', '/digital-office/guard': 'POST',
-    '/digital-office/credits': 'POST', '/digital-office/upgrade': 'POST',
+    '/digital-office/credits': 'POST', '/digital-office/upgrade': 'POST', '/digital-office/decor': 'POST',
     '/digital-office/talks': method === 'GET' ? 'GET' : 'POST', '/digital-office/talks/read': 'POST',
     '/digital-office/talks/members': 'GET',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
@@ -642,11 +643,12 @@ export async function handleMessaging(request, env, ctx) {
       }
       return await townGuard(env, user, await readJson(request, 6144), { json, authError, requireRequest, isId, isAccountId })
     }
-    if (path === '/digital-office/credits' || path === '/digital-office/upgrade') {
+    if (path === '/digital-office/credits' || path === '/digital-office/upgrade' || path === '/digital-office/decor') {
       if (env.MESSAGING_WRITE_LIMITER) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key:'town-points:'+user.id })
         if (!success) return authError('MESSAGING_SERVICE_BUSY',429)
       }
+      if (path === '/digital-office/decor') return await decorateHome(db,user.id,await readJson(request,1024),{ requireRequest,json,authError })
       return await townTransaction(db,user.id,path.endsWith('/credits'),await readJson(request,6144),
         { requireRequest, json, authError })
     }
@@ -656,10 +658,17 @@ export async function handleMessaging(request, env, ctx) {
       const homes = resident ? await studyShares(db,user.id,org,resident) : await townHomes(db,user.id,org)
       if (!homes) return authError('FORBIDDEN',403)
       if (resident) return json(homes)
-      const points = await wallet(db,user.id)
+      const [points,owned] = await Promise.all([wallet(db,user.id), homes.closet ? inventory(db,user.id) : []])
+      if (homes.closet) homes.closet.owned = owned
       const own = homes.homes.find(h => h.mine)
       if (own) own.level = points.level
-      return json({...homes, wallet:points})
+      // Compute the tag only after rechecking the caller's memberships,
+      // visibility rules and private wallet. Only unchanged data can be reused.
+      const payload = JSON.stringify({...homes, wallet:points})
+      const etag = '"' + hash(payload) + '"'
+      const headers = {...privateHeaders, etag}
+      if (request.headers.get('if-none-match') === etag) return new Response(null,{status:304,headers})
+      return new Response(payload,{headers:{...headers,'content-type':'application/json'}})
     }
     if (path === '/digital-office/notices') {
       if (url.searchParams.has('screen')) return json(await townPoster(db, user.id))

@@ -1,3 +1,5 @@
+import { isHouseStyle } from '../../src/shared/town-decor.ts'
+import { lookField, closetFor, publicLook, starterGrant } from './town-decor.js'
 import { districtOf, districtSize, outerAddresses, validLot } from '../../packages/digital-efund/tools/home-lots.mjs'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
@@ -17,7 +19,9 @@ const profileFields = `u.id,coalesce(nullif(trim(u.display_name),''),u.username)
     WHERE points.owner_id=u.id AND points.level>1),1) AS level,
   json_extract(profile.payload,'$.character') AS character,
   CASE WHEN json_type(profile.payload,'$.appearance')='object' THEN json_extract(profile.payload,'$.appearance') END AS appearance`
-function residence({ id, owner, character, appearance, level }, viewer, lot, blueprint) {
+function residence(row, viewer, lot, blueprint) {
+  const { id, owner, character, appearance, level } = row
+  const finish = publicLook(row)
   const look = appearance && readAppearance(JSON.parse(appearance))
   return {
     lot,
@@ -29,6 +33,7 @@ function residence({ id, owner, character, appearance, level }, viewer, lot, blu
     name: primaryName(owner),
     character: typeof character === 'string' ? character : '',
     ...(look && { appearance: look }),
+    ...(finish && { look: finish }),
   }
 }
 
@@ -64,7 +69,7 @@ export async function homePlan(db, org, viewer = null) {
       .bind(org, viewer),
     db
       .prepare(
-        `SELECT m.membership_id AS key,${profileFields},
+        `SELECT m.membership_id AS key,${profileFields},${lookField('m.membership_id')},
           CASE WHEN ${contactAssistantEnabled} THEN 1 ELSE 0 END AS visible
           ${eligible} AND (?2 IS NULL OR ${member}) ORDER BY m.created_at,u.id`,
       )
@@ -92,13 +97,15 @@ export async function homePlan(db, org, viewer = null) {
         : residence(r, viewer, lots.get(r.key), designs.get(r.key)),
     )
     .sort((a, b) => a.lot - b.lot)
-  return { organization, revision: prior?.revision ?? 0, homes, lots, designs, keys }
+  const closet = viewer && lots.has(keys.get(viewer)) ? closetFor(rows.results.find((r) => r.id === viewer)) : undefined
+  return { organization, revision: prior?.revision ?? 0, homes, lots, designs, keys, closet }
 }
 
 // Outer homes do not consume a street plot or cause another 120 addresses
 // to appear. Keep established pages available when someone moves away.
 function streetPages(lots) {
-  let n = 0, pages = 1
+  let n = 0,
+    pages = 1
   for (const lot of lots.values()) {
     const page = districtOf(lot)
     if (page < 0) continue
@@ -119,24 +126,32 @@ const personal = `FROM users u JOIN yigoutong_assistant_sync profile
     (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=u.id)`
 
 export async function buildHome(db, user, data, { requireRequest, json, authError }) {
-  const { org, lot } = data
+  const { org, lot, style } = data
   requireRequest(
     Number.isSafeInteger(lot) &&
       lot > 0 &&
       (org === undefined || (typeof org === 'string' && /^[\w-]{1,128}$/.test(org))) &&
-      Object.keys(data).every((field) => field === 'org' || field === 'lot'),
+      (style === undefined || isHouseStyle(style)) &&
+      Object.keys(data).every((field) => field === 'org' || field === 'lot' || field === 'style'),
   )
+  const commit = async (statement) => {
+    if (style === undefined) return statement.run()
+    // The grant selects only a built address belonging to this membership.
+    const [result] = await db.batch([statement, starterGrant(db, user, org, lot, style)])
+    return result
+  }
   const conflict = () => authError('TOWN_LOT_CHANGED', 409)
   const denied = () => authError('FORBIDDEN', 403)
   if (!org) {
     requireRequest(validLot(lot, 1))
-    const result = await db
-      .prepare(
-        `INSERT INTO digital_town_private_homes(owner_id,lot)
+    const result = await commit(
+      db
+        .prepare(
+          `INSERT INTO digital_town_private_homes(owner_id,lot)
         SELECT u.id,?2 ${personal} ON CONFLICT(owner_id) DO NOTHING`,
-      )
-      .bind(user, lot)
-      .run()
+        )
+        .bind(user, lot),
+    )
     if (result.meta.changes) return json({ lot })
     const prior = await db
       .prepare(`SELECT (SELECT lot FROM digital_town_private_homes WHERE owner_id=?1) AS lot ${personal}`)
@@ -158,7 +173,7 @@ export async function buildHome(db, user, data, { requireRequest, json, authErro
     while (used.has(blueprint)) blueprint++
     lots.set(key, lot)
     designs.set(key, blueprint)
-    const result = await homeWrite(db, org, revision, lots, designs, user).run()
+    const result = await commit(homeWrite(db, org, revision, lots, designs, user))
     if (result.meta.changes) return json({ lot })
     // A concurrent builder or administrator may have changed a different
     // lot. Retry only the requested address against a fresh roster.
@@ -178,12 +193,13 @@ export async function townHomes(db, viewer, requested) {
   if (!requested && !organizations.length) {
     const own = await db
       .prepare(
-        `SELECT ${profileFields}, (SELECT lot FROM digital_town_private_homes WHERE owner_id=?1) AS lot ${personal}`,
+        `SELECT ${profileFields}, ${lookField("''")}, (SELECT lot FROM digital_town_private_homes WHERE owner_id=?1) AS lot ${personal}`,
       )
       .bind(viewer)
       .first()
     return {
       organizations,
+      ...(own?.lot && { closet: closetFor(own) }),
       homes: own?.lot ? [residence(own, viewer, own.lot, own.lot)] : [],
       vacantLots: own && !own.lot ? available(new Map()) : [],
     }
@@ -194,7 +210,13 @@ export async function townHomes(db, viewer, requested) {
   if (!plan) return null
   const { organization, homes, lots, keys } = plan
   const key = keys.get(viewer)
-  return { organizations, organization, homes, vacantLots: key && !lots.has(key) ? available(lots) : [] }
+  return {
+    organizations,
+    organization,
+    homes,
+    ...(plan.closet && { closet: plan.closet }),
+    vacantLots: key && !lots.has(key) ? available(lots) : [],
+  }
 }
 
 // The same membership (not merely an account id) must still own a built home.

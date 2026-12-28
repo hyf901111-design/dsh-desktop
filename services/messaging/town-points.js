@@ -19,12 +19,16 @@ export function earnUploads(db, owner, receipts) {
     .bind(owner, JSON.stringify([...new Set(receipts)]), uploadPoints, dailyUploads)
 }
 
+// Upload credits, level upgrades and furniture purchases share one balance.
+export const balanceOf = (owner) => `((SELECT coalesce(sum(delta),0) FROM digital_town_points WHERE owner_id=${owner})
+  - (SELECT coalesce(sum(cost),0) FROM digital_town_purchases WHERE owner_id=${owner}))`
+
 export async function wallet(db, owner) {
   return db
     .prepare(
-      `SELECT coalesce(sum(delta),0) balance, coalesce(max(level),1) level,
+      `SELECT coalesce(sum(delta),0) - (SELECT coalesce(sum(cost),0) FROM digital_town_purchases WHERE owner_id=?1) AS balance, coalesce(max(level),1) level,
     count(*) FILTER(WHERE delta>0 AND created_at>=${midnight}) today
-    FROM digital_town_points WHERE owner_id=?`,
+    FROM digital_town_points WHERE owner_id=?1`,
     )
     .bind(owner)
     .first()
@@ -59,7 +63,7 @@ export async function townTransaction(db, owner, upload, data, { requireRequest,
         WHERE m.user_id=?1) OR (EXISTS (SELECT 1 FROM digital_town_private_homes WHERE owner_id=?1)
         AND NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=?1)))
       AND (SELECT coalesce(max(level),1) FROM digital_town_points WHERE owner_id=?1)=?2-1
-      AND (SELECT coalesce(sum(delta),0) FROM digital_town_points WHERE owner_id=?1)>=?3
+      AND ${balanceOf('?1')}>=?3
     ON CONFLICT(owner_id,receipt) DO NOTHING`,
     )
     .bind(owner, level, cost, primaryAssistant)

@@ -1,3 +1,4 @@
+import {checkTownDecor} from './test-town-decor.mjs'
 import { outerLots, outerAddresses, districtOf, address } from '../packages/digital-efund/tools/home-lots.mjs'
 import { checkTownPoints } from './test-town-points.mjs'
 import assert from 'node:assert/strict'
@@ -40,7 +41,7 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   await read('u0','?org=ef&resident=u1',403)
   await build('solo',87,'ef',403)
   await build('solo',sites.at(-1)+1,'',400)
-  await build('solo',sites.at(-1),'')
+  await build('solo',sites.at(-1),'',200,{style:'biscuit'})
   await build('solo',sites.at(-1),'')
   await build('solo',4,'',409)
   const personal=await read('solo','')
@@ -83,7 +84,9 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   const double=await Promise.all([place(second,4),place(second,5)])
   assert.deepEqual(double.map(r=>r.status).sort(),[200,409])
   await build('u4',double[0].ok?5:4)
-  await Promise.all([build('u0',1),build('u1',2)])
+  await build('u1',2,'ef',400,{style:'alien'})
+  await Promise.all([build('u0',1,'ef',200,{style:'mushroom'}),build('u1',2,'ef',200,{style:'moon'})])
+  await build('u1',2,'ef',200,{style:'balloon'})
   for(let i=5;i<=20;i++)await build('u'+i,i+1)
   const [one,two] = await Promise.all([read('u0',''),read()])
   assert.deepEqual(one,two)
@@ -123,7 +126,7 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',3)")
   assert.equal((await read('u0','?org=other')).homes.some(h=>h.mine),false)
   await build('u0',sites[0],'other',409)
-  await build('u0',sites[1],'other')
+  await build('u0',sites[1],'other',200,{style:'balloon'})
   await build('u0',2,'other',409)
   await build('u0',sites[1],'other')
   const revision = list.revision+2
@@ -138,6 +141,7 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   assert.equal(dual.homes.find(r=>r.mine).level,3)
   assert.deepEqual(dual.homes.map(h=>h.id),['u23','u0'])
   assert.equal((await home()).length,20)
+  await checkTownDecor({transport,read,run,db})
   const a='a'.repeat(32), b='b'.repeat(32)
   await run(`INSERT INTO knowledge_shares VALUES
     (?,'u1','one.pdf','科学','upload',2,'secret',1,NULL),(?,'u0','two.md','研究','upload',3,'private',1,NULL)`,a,b)
