@@ -9,6 +9,24 @@ const prose = text => typeof text === 'string'
 const instructions = text => prose(text).replace(/[“「][^”」]*[”」]/gu, '');
 const manualDirective = '宿主刷新设置：仅手动刷新（intervalMinutes=0）；首次取数正常执行，之后由用户手动触发。';
 
+const snapshotDirective = '宿主刷新设置：保留本次真实取数的固定快照（intervalMinutes=0），无需自动刷新。';
+const disabledDirective = '宿主刷新设置：不启用自动刷新（intervalMinutes=0），保留首次真实取数结果。';
+
+// Automatic polling, re-fetch on demand and keeping a dated result are
+// independent requirements. A disabled timer alone does not require a
+// second, replayable connector on a card calculated from observed data.
+function refreshSetting(text) {
+  const interval = requestedComponentRefreshInterval(text);
+  if (interval === undefined) return undefined;
+  if (interval > 0) return {interval,directive:`宿主刷新设置：每${interval}分钟自动刷新（intervalMinutes=${interval}）。`};
+  const request = instructions(text);
+  const manual = request.split(/[。；;，,\n]/u).some(clause =>
+    !/(?:不要|不用|无需|不必|禁止|不需要|禁用|关闭)\s*(?:再)?手动/iu.test(clause) &&
+    /手动(?:刷新|更新|重新取数|取数|拉取)|(?:仅|只)\s*(?:允许|支持|使用|需要|能)?\s*手动|\bmanual[- ](?:only|refresh|update)\b/iu.test(clause));
+  const fixed = /(?:固定|静态)快照|(?:数据|历史|时间)?区间(?:已(?:经)?)?固定|固定(?:的)?(?:历史|时间|数据)区间|只(?:查|看|取)(?:这|本)?一次/u.test(request);
+  return {interval,directive:manual ? manualDirective : fixed ? snapshotDirective : disabledDirective};
+}
+
 // A standalone choice applies to one card. Mentions in a question,
 // descriptions of a refresh button or a retained copy are not a schedule.
 const snapshotChoice = request => !/[?？]/u.test(request) &&
@@ -28,7 +46,7 @@ export function normalizeDataPulls(text) {
 
 export function requestedComponentRefreshInterval(text) {
   const request = normalizeDataPulls(instructions(text));
-  if (request.includes(manualDirective)) return 0;
+  if ([manualDirective,snapshotDirective,disabledDirective].some(directive=>request.includes(directive))) return 0;
   const hostInterval = /宿主刷新设置：每\d+分钟自动刷新（intervalMinutes=(\d+)）/u.exec(request)?.[1];
   if (hostInterval !== undefined) return Number(hostInterval);
   if (/(?:不要|不用|不需要)\s*(?:仅|只)\s*手动/u.test(request)) return undefined;
@@ -50,9 +68,8 @@ export function requestedComponentRefreshInterval(text) {
   return intervals.size===1 && Number.isInteger(interval) && interval>0 && interval<=10080 ? interval : undefined;
 }
 
-function configureRefresh(panel, interval) {
+function configureRefresh(panel, {interval,directive}) {
   const native = {refreshMinutes:interval,refreshEnabled:interval>0};
-  const directive = interval===0 ? manualDirective : `宿主刷新设置：每${interval}分钟自动刷新（intervalMinutes=${interval}）。`;
   // A refresh directive cannot stand in for a missing generation task.
   // Use the same title fallback as the compiler for already supplied data.
   const supplied = panel.content || panel.artifact || panel.view || panel.publicData || panel.library;
@@ -63,7 +80,7 @@ function configureRefresh(panel, interval) {
     ...(panel.profile!==undefined&&panel.requests!==undefined ? {intervalMinutes:interval} : {}),
     ...(panel.library?.id&&panel.library.id!=='builtin-calendar' ? {library:{...panel.library,options:{...panel.library.options,...native}}} : {}),
     ...(panel.artifact?.type==='financial-widget' ? {artifact:{...panel.artifact,...native}} : {}),
-    ...(typeof prompt === 'string' && prompt.trim() ? {prompt:`${prompt}\n${directive}`} : {}),
+    ...(typeof prompt === 'string' && prompt.trim() ? {prompt:prompt.endsWith('\n'+directive)?prompt:`${prompt}\n${directive}`} : {}),
   };
 }
 
@@ -80,25 +97,25 @@ export function preserveWorkbenchRefreshPreference(args, humanText) {
     return indexes.length===1?[{index:indexes[0],start:match.index,end:match.index+match[0].length}]:[];
   });
   const global= named.length ? request.slice(0,named[0].start) : request;
-  const interval=requestedComponentRefreshInterval(global);
+  const general=refreshSetting(global);
   // A request naming one card's setting is scoped. Each panel's own instruction
   // handles mixed settings; an explicit whole-board instruction may apply to all.
   const scoped= args.panels.length>1 && /第一|第二|第[一二三四五六七八九十\d]+(?:张|个)|其中|这张|这一个/u.test(global)
       && !/(?:全部|所有|每张|每个|整个工作台|所有组件).{0,16}(?:仅|只|不要|不用|关闭|禁用|每|自动)/u.test(global);
   const settings=new Map();
   named.forEach(({index,end},i)=>{
-    const local=requestedComponentRefreshInterval(request.slice(end,named[i+1]?.start));
+    const local=refreshSetting(request.slice(end,named[i+1]?.start));
     if(local!==undefined)settings.set(index,local);
   });
   // A local snapshot and an unrelated live panel can coexist. Do not
   // apply the same implicit choice to every panel in the workbench.
-  const localSnapshot = args.panels.length > 1 && interval === 0 && snapshotChoice(instructions(global)) &&
+  const localSnapshot = args.panels.length > 1 && general?.interval === 0 && snapshotChoice(instructions(global)) &&
     !/(?:全部|所有|每张|每个|整个工作台|所有组件|两张|两幅|两个)(?:组件|卡片|图表?|看板)?[，,。；;\s]*(?:请|就)?(?:只|仅)?(?:用|采用|使用)?(?:固定快照|静态快照|手动刷新)/u.test(global);
-  if((scoped||localSnapshot||interval===undefined)&&!settings.size)return args;
+  if((scoped||localSnapshot||general===undefined)&&!settings.size)return args;
   return {...args,panels:args.panels.map((panel,index)=>{
     // A board-wide cadence must not turn a closed period into a rolling feed.
     if(fixedPublicHistory(panel)&&!settings.has(index))return panel;
-    const setting=settings.get(index)??(scoped||localSnapshot?undefined:interval);
+    const setting=settings.get(index)??(scoped||localSnapshot?undefined:general);
     return setting===undefined?panel:configureRefresh(panel,setting);
   })};
 }

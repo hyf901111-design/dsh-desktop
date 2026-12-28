@@ -25,6 +25,40 @@ it('applies a standalone snapshot choice only when it is a refresh instruction',
   expect(requestedComponentRefreshInterval('不要固定快照，每30分钟更新。')).toBe(30);
 });
 
+it.runIf(process.env.EWORK_VERIFY_HISTORY_REFRESH)('does not turn an observed World Bank calculation into a second on-demand source', async()=>{
+  const {request,sequence}=JSON.parse(await readFile(process.env.EWORK_VERIFY_HISTORY_REFRESH,'utf8'))
+  const {expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+  const {workbenchPanelPrompt,workbenchPanelIntent,validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+  const {workbenchSourcePolicy}=await import('../packages/dsh-research-task-runtime/workbench-source-policy.js')
+  const {componentBindingRequested}=await import('../packages/dsh-research-task-runtime/component-source-binding.js')
+  const args=sequence.find(s=>s.name==='research_workbench_create').arguments
+  const expanded=expandWorkbenchBindings({...args,originalRequest:request,requestId:'wdi-real-replay'},request)
+  const input=preserveWorkbenchRefreshPreference(expanded,request)
+  const plan=validateWorkbench(input,{recoverPreparedArtifacts:true})
+  const [calculation,...annual]=plan.panels
+  expect(calculation.type).toBe('markdown')
+  expect(annual.map(p=>p.publicData.intervalMinutes)).toEqual([0,0,0])
+  const intent=workbenchPanelIntent(workbenchPanelPrompt(plan,calculation))
+  const policy=workbenchSourcePolicy(request,calculation)
+  expect(intent).toContain('固定快照')
+  expect(requestedComponentRefreshInterval(intent)).toBe(0)
+  expect(componentBindingRequested(intent)).toBe(false)
+  expect(componentBindingRequested(policy.preferenceRequest)).toBe(false)
+  expect(preserveWorkbenchRefreshPreference(input,request)).toEqual(input)
+  for(const [setting,refresh] of [['只用静态快照。',false],['不用自动刷新。',false],['不需要自动刷新，但需要手动更新。',true],
+    ['只手动刷新。',true],['只看一次，不要自动刷新，不要手动刷新。',false],['manual refresh only',true],['no automatic refresh',false]]){
+    const card=preserveWorkbenchRefreshPreference({panels:[expanded.panels[0]]},setting).panels[0]
+    expect(requestedComponentRefreshInterval(card.prompt),setting).toBe(0)
+    expect(componentBindingRequested(card.prompt),setting).toBe(refresh)
+  }
+  const scoped='「'+expanded.panels[0].title+'」固定快照。「'+expanded.panels[1].title+'」仅手动刷新。'
+  const [frozen,manual]=preserveWorkbenchRefreshPreference(expanded,scoped).panels
+  expect(componentBindingRequested(frozen.prompt)).toBe(false)
+  expect(requestedComponentRefreshInterval(frozen.prompt)).toBe(0)
+  expect(componentBindingRequested(manual.prompt)).toBe(true)
+  expect(requestedComponentRefreshInterval(manual.prompt)).toBe(0)
+})
+
 it('recognizes explicit manual intent without treating quoted examples or mixed frequencies as global settings', () => {
   for (const text of ['设置仅手动刷新，失败保留旧数据', '不要自动更新', 'manual refresh only'])
     expect(requestedComponentRefreshInterval(text)).toBe(0);
