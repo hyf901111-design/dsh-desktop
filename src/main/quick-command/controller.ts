@@ -952,6 +952,11 @@ export class CommandController {
               ...(witness && !readOnly && !paired && !pointing ? {searchWitness: witness, searchScene} : {}),
               preview,
               ...(guiding||pointing?{heardAt}:{}),
+              // A lookup can start before the previous filter returns, yet
+              // its transcript arrives after the failure. Keep the onset
+              // for a veto only, separate from any pointing reference.
+              ...(!guiding&&!pointing&&heardAt!==undefined&&
+                (detachedSearch(local)||detachedSearch(spoken))?{unscopedSearchAt:heardAt}:{}),
               readOnly,
               binding,
             })

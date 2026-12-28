@@ -23,7 +23,7 @@ export const uncertainScope = '上次筛选或排序未确认，下面是当前�
 export const noDependency = '上次筛选或排序未确认。请重新指定完整范围，已保留当前列表'
 
 export class ResultContext {
-  private missed?: { binding: WorkBinding; expires: number }
+  private missed?: { binding: WorkBinding; failedAt: number }
   clear() {
     this.missed = undefined
   }
@@ -36,17 +36,21 @@ export class ResultContext {
       lists.has(binding.mode) &&
       viewWords(request).some((s) => change.test(s) || /其[他它余].{0,10}(?:筛选|条件|顺序|排序).{0,6}(?:不动|照旧|保留|不变)/u.test(s))
     )
-      this.missed = { binding, expires: Date.now() + 30000 }
+      this.missed = { binding, failedAt: Date.now() }
   }
   prepare(request: InterfaceCommand) {
     const issue = this.missed
     if (!issue) return request
-    if (Date.now() >= issue.expires || !sameBinding(issue.binding, request.binding)) {
+    if (Date.now() - issue.failedAt >= 30000 || !sameBinding(issue.binding, request.binding)) {
       this.clear()
       return request
     }
     const words = viewWords(request)
     if (request.confirmed) return request
+    // A pause can omit “然后” entirely. If the lookup began before
+    // feedback it is not a fresh retry on the visible list.
+    if (request.unscopedSearchAt !== undefined && request.unscopedSearchAt <= issue.failedAt)
+      throw Error(noDependency)
     if (words.some(s => dependentSearch.test(s))) throw Error(noDependency)
     if (!words.some((s) => relative.test(s) && !standalone.test(s))) return request
     // A new explicit request can always recover. A reference to unconfirmed

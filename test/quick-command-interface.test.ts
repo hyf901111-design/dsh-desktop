@@ -5060,6 +5060,55 @@ it('keeps a list reference separate from one-use action tokens and invalidates i
   }
 })
 
+it.each(['integrations','scheduled'])('stops a bare search already in speech when the preceding filter fails on %s',async surface=>{
+  const {page,probe,navigate,state}=await fixture(surface)
+  const binding={mode:surface,sessionId:'A',ownerAccountId:'B',generation:'1'}
+  const ui=new ClientInterface(probe,navigate,()=>true)
+  const desk=vi.fn(async()=> 'unexpected')
+  const client=vi.spyOn(ui,'run')
+  let send!:(event:object,remote?:string)=>void
+  const c=new CommandController({
+    startCommand(req,deliver){
+      send=(event,remote)=>deliver({...req,...event} as Parameters<typeof deliver>[0],remote?async()=>remote:undefined)
+      return {ok:true,source:'cloud'}
+    },stop:vi.fn(),cancel:vi.fn(),
+  },{run:desk,clientFocused:()=>true,dispose:vi.fn()},vi.fn(),undefined,undefined,undefined,
+    {current:()=>binding,run:vi.fn()},ui)
+  const input=page.locator(surface==='integrations'?'.ig-search input':'.st-search input')
+  const phrase=surface==='integrations'?'状态改成已完成':'把分类改成技能'
+  const query=['目录','打卡','签到','校对'][randomInt(4)]!
+  const lookup=(randomInt(2)?'帮我搜一下':'搜索')+query
+  const speak=async(text:string)=>{
+    for(let i=0;i<6;i++)send({type:'level',level:.6})
+    send({type:'partial',text})
+    send({type:'utterance',text},text+'。')
+    await (c as any).recognition?.tail
+    await (c as any).draining
+  }
+  try{
+    c.microphone()
+    const run=ui.run.bind(ui)
+    let release!:()=>void
+    const pending=new Promise<void>(resolve=>{release=resolve})
+    client.mockImplementationOnce(async(...args)=>{await pending;return run(...args)})
+    const prior=speak(phrase)
+    await vi.waitFor(()=>expect(client).toHaveBeenCalledOnce())
+    send({type:'command-onset'})
+    release()
+    await prior
+    await expect(client.mock.results[0]!.value).rejects.toThrow()
+    await speak(lookup)
+    expect(await input.inputValue()).toBe('')
+    expect(navigate).not.toHaveBeenCalled()
+    // The same text spoken as a fresh request after feedback is independent.
+    send({type:'command-onset'})
+    await speak(lookup)
+    expect(await input.inputValue()).toBe(query)
+    expect(desk).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{c.dispose();await page.close()}
+})
+
 it.each(['scheduled','integrations'])('keeps a detached search from running in the wrong %s list after a rejected filter',async surface=>{
   const {page,probe,navigate,state,get}=await fixture(surface)
   const binding={mode:surface,sessionId:'A',ownerAccountId:'B',generation:'1'}

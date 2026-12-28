@@ -27,7 +27,7 @@ import { singleBoardUndo } from './recent-edit'
 import { similarSearchTerms, fileFilterStatus, fileField, undoTarget, clearOnly, protectedInterfaceRead, onlyFormats, undoFileFilter, undoSearchChange, viewDirective } from './interface-speech'
 
 export type ViewPort=Pick<WorkPort,'current'|'acquire'>
-export type InterfaceCommand={text:string;pixelUnits?:true;heardAt?:number;confirmed?:import('./literal-question').LiteralTarget;preview?:import('../../shared/command-guide').GuideSlot;local?:string;readOnly?:boolean;binding?:WorkBinding;unconfirmedList?:boolean;searchWitness?:string;searchScene?:number}
+export type InterfaceCommand={text:string;pixelUnits?:true;heardAt?:number;unscopedSearchAt?:number;confirmed?:import('./literal-question').LiteralTarget;preview?:import('../../shared/command-guide').GuideSlot;local?:string;readOnly?:boolean;binding?:WorkBinding;unconfirmedList?:boolean;searchWitness?:string;searchScene?:number}
 const changed='当前会话或视图已变更，请重新指定'
 const conflict='两次识别结果不同，没有更改当前内容'
 const documents=/知识库|文件|文档|资料|目录|文件夹|格式|PDF|PPT|Word|Excel|图片|表格|视频|音频|报告|Markdown|收藏|星标|筛选|排序|当前列表|搜索框|关键词|搜索词|搜|查找/iu
