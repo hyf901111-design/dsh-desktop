@@ -40,6 +40,25 @@ const grass = 0x96b66b,
   walk = 0xc7b99c
 const pavement = 0x929188
 const streetCrown = 0.103
+const boulevardCrown = 0.096
+const paint = 0xcac8ac
+
+// Section in metres, from centre line to verge. Use the same kerb, asphalt
+// and paving on every street, including the cut ends and rounded corners.
+// A broad road needs more samples across its width to follow the riverbank.
+type Band = [number, number, number]
+function paving(width: number, crown: number, edge: number, rim: number, sidewalk = 1.13) {
+  const half: Band[] = []
+  const n = Math.ceil(width / 2.2)
+  for (let i = 0; i <= n; i++) {
+    const t = i / n
+    half.push([t * width, crown + (edge - crown) * t, pavement])
+  }
+  half.push([width + 0.05, rim, stone], [width + 0.177, rim - 0.001, walk], [width + sidewalk, rim - 0.002, walk])
+  // Each strip takes its colour from its left boundary.
+  const left = half.slice(1).map<Band>(([w, y], j) => [-w, y, half[j]![2]])
+  return { section: [...left.reverse(), ...half], end: half }
+}
 
 type River = ReturnType<typeof southRiver>
 const gardenWalks = greenways.map(throughWoods)
@@ -149,38 +168,32 @@ function countryside(night: boolean, river: River | undefined, residents: Plot[]
   const streetsStart = faces.length
   if (local) {
     for (const { points, radius: r } of local.walks) {
-      // Subdivide the broad park trails to follow the same bank slope as
-      // the ground. Their warm sandstone ties back to the park rendering.
-      const path: [number, number, number][] = []
-      const n = 2 * Math.ceil(r / 2)
-      const rim = night ? 0x434a55 : 0xb7ab89
-      const sand = night ? 0x505966 : 0xdbcaac
-      const shoulder = night ? 0x46505b : 0xc2b699
-      for (let i = 0; i <= n; i++) {
-        const x = r * ((2 * i) / n - 1)
-        if (i === 0) path.push([x - 0.28, 0.037, rim])
-        const paint = i === 0 || i === n - 1 ? shoulder : sand
-        path.push([x, 0.045, i === n ? rim : paint])
-        if (i === n) path.push([x + 0.28, 0.037, rim])
-      }
-      const cap: [number, number, number][] = []
-      for (let i = 0; i <= n / 2; i++) cap.push([(r * 2 * i) / n, 0.043, sand])
-      roundedEnd(points[0]!, points[1]!, cap)
-      roundedEnd(points.at(-1)!, points.at(-2)!, cap)
-      strip(points, path)
+      // Preserve the surveyed outside edge. Keep the road above every
+      // joining pavement and below the river, even where two roads meet.
+      const sidewalk = Math.min(1.63, 0.84 + r * 0.078)
+      const road = paving(r + 0.28 - sidewalk, boulevardCrown, 0.091, 0.063, sidewalk)
+      roundedEnd(points[0]!, points[1]!, road.end)
+      roundedEnd(points.at(-1)!, points.at(-2)!, road.end)
+      strip(points, road.section)
     }
   }
   for (const [i, route] of roads.paths.entries()) {
-    // Stop the asphalt at the edge of the public promenade. At crossings
-    // both driving surfaces pass over the sidewalk, not through its curb.
-    const start = local && i === 0 ? route.findIndex((p) => !local.reserved(p, 0)) : 0
-    let stop = route.length - 1
-    if (local && i === 0) while (stop > start && local.reserved(route[stop]!, 0)) stop--
-    const points = route.slice(Math.max(0, start - 1), stop + 2)
+    // Extend the side street underneath the avenue as far as its asphalt.
+    // Both bounds are measured in metres, independent of spline density.
+    const entry = local && i === 0
+    let start = 0,
+      stop = route.length - 1
+    if (entry) {
+      while (start < stop && local.reserved(route[start]!, -2.4)) start++
+      while (stop > start && local.reserved(route[stop]!, -2.4)) stop--
+    }
+    const points = route.slice(start, stop + 1)
+    if (points.length < 2) continue
     const lift = local ? i * 0.002 : i < mains ? 0 : 0.042
     const center = local ? streetCrown : 0.064
     const edge = local ? 0.097 : 0.052
     const width = i < mains ? 2.18 : 1.63
+    const road = paving(width, center + lift, edge + lift, (local ? 0.076 : 0.088) + lift)
     // Wrap each end in the same curb and sidewalk, even before the last
     // resident moves in. The pavement follows the slope of its own street.
     if (i < mains) {
@@ -193,26 +206,10 @@ function countryside(night: boolean, river: River | undefined, residents: Plot[]
         )
           continue
         const prev = sign < 0 ? points[1]! : points.at(-2)!
-        roundedEnd(end, prev, [
-          [0, center + lift, pavement],
-          [width, edge + lift, pavement],
-          [width + 0.05, 0.088 + lift, stone],
-          [width + 0.177, 0.087 + lift, walk],
-          [width + 1.13, 0.086 + lift, walk],
-        ])
+        roundedEnd(end, prev, road.end)
       }
     }
-    strip(i < mains ? points : points.slice(4, -4), [
-      [-(width + 1.13), 0.086 + lift, walk],
-      [-(width + 0.177), 0.087 + lift, stone],
-      [-(width + 0.05), 0.088 + lift, pavement],
-      [-width, edge + lift, pavement],
-      [0, center + lift, pavement],
-      [width, edge + lift, pavement],
-      [width + 0.05, 0.088 + lift, stone],
-      [width + 0.177, 0.087 + lift, walk],
-      [width + 1.13, 0.086 + lift, walk],
-    ])
+    strip(i < mains ? points : points.slice(4, -4), road.section)
   }
   if (river) {
     // The orchard walks widen as they merge with the two park paths.
@@ -423,32 +420,72 @@ function awayFromRoad(p: Point, river: River) {
 // Keep the centre clear where another trail, a bridge or a driveway joins.
 function avenueGardens(k: Builder, local: LocalStreets, clear: ReturnType<typeof siteClearance>) {
   const { level, walks, paths } = local
+  // Repeat the market crossing at each real entrance. The crossing
+  // follows the slope of the feeder and sits beyond the main road's kerb.
+  const feeder = paths[0]!
+  for (const side of sides) {
+    const start = side > 0 ? 0 : feeder.length - 1
+    if (!walks.some((w) => w.points.some((q) => distance(q, feeder[start]!) < w.radius))) continue
+    for (let i = start; feeder[i + side]; i += side) {
+      const p = feeder[i]!,
+        next = feeder[i + side]!
+      if (local.reserved(p, 2.25)) continue
+      if (paths.slice(1).some((path) => path.some((q) => distance(q, p) < 4.75))) break
+      const bearing = Math.atan2(next.x - p.x, next.z - p.z)
+      for (let stripe = -3; stripe <= 3; stripe++) {
+        const x = p.x + stripe * 0.53 * cos(bearing)
+        const z = p.z - stripe * 0.53 * sin(bearing)
+        const grade = level(x - sin(bearing), z - cos(bearing)) - level(x + sin(bearing), z + cos(bearing))
+        k.at(x, level(x, z) + streetCrown + 0.013, z, bearing, 1, Math.atan2(grade, 2))
+          .box(0, 0, 0, 0.255, 0.012, 1.56, paint)
+      }
+      break
+    }
+  }
   for (const walk of walks) {
     const { points, radius } = walk
     let length = 0,
+      markings = 0,
       section = 0
     for (let i = 1; i < points.length - 1; i++) {
       const p = points[i]!,
         a = points[i - 1]!
-      length += distance(a, p)
-      if (length < 18) continue
-      length = 0
+      const step = distance(a, p)
+      length += step
+      markings += step
+      const island = length >= 18
+      const dash = markings >= 5.64
+      if (!island && !dash) continue
+      if (island) length = 0
+      if (dash) markings = 0
       if (
         Math.abs(p.x) > 212 ||
         Math.abs(p.z) > 212 ||
-        distance(p, points.at(-1)!) < 12 ||
+        distance(p, points.at(-1)!) < 5 ||
         walks.some((w) => w !== walk && w.points.some((q) => distance(p, q) < w.radius + 5)) ||
-        paths.some((path) => path.some((q) => distance(p, q) < 10)) ||
+        paths.some((path) => path.some((q) => distance(p, q) < 9)) ||
         local.rows.some(
           (row) => Math.abs(p.z - row.point.z) < row.half + 19 && distance(p, row.point) < row.half + 19,
-        ) ||
-        !clear(p.x, p.z, 4.9, 1.8)
+        )
       )
         continue
       const direction = Math.atan2(p.x - a.x, p.z - a.z)
+      // Follow both grades along the divided carriageway. Place dashes on
+      // the surface, so they don't disappear or float on a banked bend.
+      if (dash && radius > 5.65) {
+        for (const s of sides) {
+          const offset = radius * 0.51 * s
+          const x = p.x + offset * cos(direction)
+          const z = p.z - offset * sin(direction)
+          const slope = level(x - sin(direction), z - cos(direction)) - level(x + sin(direction), z + cos(direction))
+          k.at(x, level(x, z) + boulevardCrown + 0.012, z, direction, 1, Math.atan2(slope, 2))
+            .box(0, 0, 0, 0.105, 0.012, 1.47, paint)
+        }
+      }
+      if (!island || !clear(p.x, p.z, 4.9, 1.8) || distance(p, points.at(-1)!) < 12) continue
       const at = k.at(
         p.x,
-        level(p.x, p.z) + 0.059,
+        level(p.x, p.z) + 0.115,
         p.z,
         direction,
         1,
@@ -467,7 +504,7 @@ function avenueGardens(k: Builder, local: LocalStreets, clear: ReturnType<typeof
         at.light(0.48, 0.22, 1.13, 4, 6, 0xffda9f)
       } else {
         lantern(at, 4.05)
-        at.light(0, 0.245, 0, 14, 11, 0xffd699)
+        at.light(0, 0.34, 0, 13.2, 10.2, 0xffc879)
       }
     }
   }
@@ -499,13 +536,13 @@ function landscape(
       if (next < 5.64 || abs(p.x) > 245) continue
       next = 0
       if (layout.paths.some((path, k) => k !== index && path.some((t) => distance(p, t) < 6.32))) continue
-      if (local ? local.reserved(p, 2) : distance(p, firstCrossing) < 5.5) continue
+      if (local ? local.reserved(p, 5) : distance(p, firstCrossing) < 5.5) continue
       const y = level(p.x, p.z)
       const angle = Math.atan2(p.x - a.x, p.z - a.z)
       const slope = Math.atan2(level(a.x, a.z) - y, distance(a, p))
       beyond
         .at(p.x, y + (local ? streetCrown + 0.012 : index < avenueCount ? 0.076 : 0.122), p.z, angle, 1, slope)
-        .box(0, 0, 0, 0.081, 0.012, 1.26, 0xcac8ac)
+        .box(0, 0, 0, 0.095, 0.012, 1.26, paint)
     }
     let spent = 0
     for (const [i, p] of route.entries()) {

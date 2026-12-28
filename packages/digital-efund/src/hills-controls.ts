@@ -265,7 +265,7 @@ export function hillControls(
         ? resident.owner + '的家' + (resident.level ? ' · ' + homeLevels[resident.level - 1]!.name : '')
         : ''
       leave.hidden = reading
-      leave.querySelector('span')!.textContent = resident ? '返回住宅用地' : '返回小镇'
+      leave.querySelector('span')!.textContent = resident ? '返回数字社区' : '返回小镇'
       arrange.hidden = reading || !ready || !resident?.mine || !next?.closet
       awards.hidden = reading || !ready || !resident?.interior?.pieces.some((p) => p.kind === 'cabinet')
       study.hidden = study.disabled = reading || !ready || !resident

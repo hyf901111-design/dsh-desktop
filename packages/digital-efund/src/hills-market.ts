@@ -147,7 +147,7 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     display.hidden = !id || id === 'expand'
     leave.disabled = false
     modal.scrollTop = 0
-    text('.hm-back span', id ? '返回市场' : actions.direct() ? '返回小镇' : '返回住宅用地')
+    text('.hm-back span', id ? '返回市场' : actions.direct() ? '返回小镇' : '返回数字社区')
     text('h2', counters.find((c) => c.id === id)?.name ?? '市场')
     if (!id) {
       dark = actions.night()
