@@ -5120,6 +5120,8 @@ it('resolves complete spoken selector clauses on the visible task list without s
     const id=status==='已开启'?'enabled':'completed'
     for(const [phrase,expected] of [
       ['类型，呃，选全局任务好了。',{type:'global'}],
+      ['烦请帮我把状态选成已开启，类型选组件任务。',{type:'component',status:'enabled'}],
+      ['呃，类型还是选全局任务吧。',{type:'global'}],
       ['状态帮我改到，已暂停。',{status:'paused',type:'global'}],
       [status+'，类型挑组件任务。',{status:id,type:'component'}],
       ['把状态设为已暂停，类型帮我选全部类型。',{status:'paused',type:'all'}],
@@ -5255,6 +5257,37 @@ it('trims an unquoted particle only after a verified list term on a speech final
     await run('搜一下“产品目录呀”。')
     expect(await q.inputValue()).toBe('产品目录呀')
     expect((await get({})).selected?.category).toBe('apps')
+  }finally{await page.close()}
+})
+
+it('separates an intended inspection from a later request for the actual menu',async()=>{
+  const {page,probe,navigate,get,state}=await fixture('plugin')
+  try{
+    const ui=new ClientInterface(probe,navigate,()=>true)
+    const run=(text:string)=>ui.run({text,voiceFinal:true},new AbortController().signal,vi.fn())
+    for(const [name,id] of [['应用','apps'],['技能','skills'],['MCP','mcp']] as const){
+      const words=name+'那一项帮我选中。'
+      expect(interfaceCandidate(words,'integrations')).toBe(true)
+      await run(words)
+      expect((await get({})).selected?.category).toBe(id)
+    }
+    const q=page.locator('.ig-search input[name=query]')
+    await run('搜索档案')
+    for(const text of ['好了，把搜索历史删掉吧。','把搜索框里的档案删掉','搜索词删掉，再删掉第一条',
+      '你说把搜索词删掉吧','先别把搜索词删掉','把搜索词删掉？','把搜索词都删掉，再卸载插件']){
+      await run(text).catch(()=>{})
+      expect(await q.inputValue(),text).toBe('档案')
+    }
+    for(const words of ['好了，把搜索词删掉吧。','麻烦把搜索框里的字删掉。']){
+      if(!await q.inputValue())await run('搜档案')
+      expect(interfaceCandidate(words,'integrations')).toBe(true)
+      expect(interfaceVeto(words)).toBe(false)
+      await run(words)
+      expect(await q.inputValue()).toBe('')
+      expect((await get({})).selected?.category).toBe('mcp')
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   }finally{await page.close()}
 })
 

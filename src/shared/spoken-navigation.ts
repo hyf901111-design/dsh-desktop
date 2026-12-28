@@ -695,7 +695,24 @@ export function navigationPrefix(text: string) {
   return pageFragment(body,true)
 }
 
+// An intention followed by a request to go somewhere is not yet
+// an edit or a selection. Only consume a first-person reason for
+// that same destination, with a complete page-only second clause.
+export function visitForPurpose(raw: string) {
+  if (raw.length>48 || /[\r\n?？]/u.test(raw))return
+  const words=raw.replace(/ /gu,'').replace(/[吧啊呗呀]?[。.!！]?$/u,'')
+  const match=/^我(?:现在|还)?(?:想要?|得|要|准备)([^,，。]{2,14})[，,。]([^,，。]+)$/u.exec(words)
+  if (!match) return
+  const action=navigationBody(match[2]!)
+  const page=(pageRequest.exec(action)??shortVisit.exec(action))?.[1]
+  const task=match[1]!
+  if (page==='插件中心'&&/^(?:检查|查看|看看?|核对|盘点)(?:我|自己)?(?:已(?:经)?)?(?:安装|装|添加|接入)(?:了|过|好)?的(?:应用|技能|插件|MCP)$/iu.test(task))return page
+  if (page==='笔记'&&/^(?:记|写)(?:几|一|两|三|两三)(?:句|行|段|条)(?:话|字|笔记)?$/u.test(task))return page
+}
+
 export function fixedNavigationPhrase(text: string) {
+  const visit=visitForPurpose(text)
+  if (visit)return {kind:'page',phrase:'打开'+visit} as const
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
   const words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '').replace(/[，,]?快点$/u, '').replace(/[吧呀啊呗]$/u, '')
   const body = navigationBody(words.replace(/^(?:[嗨嘿喂][，,]?|请)搭档[，,]?(?=(?:快点?|赶紧|立刻|马上)?[把将](?:当前)?(?:界面|页面)切)/u,''))

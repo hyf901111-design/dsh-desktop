@@ -10,7 +10,13 @@ const searchBox = '(?:' + searchScope + '(?:关键[字词]|检索词)|(?:' + sea
   '(?:[里中]?(?:(?:刚刚?|之前)?(?:输入|填入?|打)的|的?)(?:文字|字|内容|关键[字词]))?))'
 const emptySearch = new RegExp('^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|顺手|先|再|现在){0,3}(?:清[空除掉]' + searchBox +
   '|(?:把|将)?' + searchBox + '都?(?:给我|帮我)?清(?:[空除掉了]|干净))(?:吧|呗|哈|就行)?[。.!！]?$', 'u')
+// The only deletable object is text inside the current input. No
+// names, search results, stored keywords or history may be targeted.
+export function eraseCurrentInput(raw:string) {
+  return raw.length<=40&&/^(?:好了?[，,]?)?(?:请你?|麻烦你?|帮我|给我|替我)?(?:把|将)(?:搜索词|搜索[框栏](?:里|中)(?:的)?(?:字|文字|内容|搜索词|关键字|关键词))(?:删掉|清掉|抹掉|擦掉)(?:吧|呗|就行)?[。.!！]?$/u.test(raw.replace(/ /gu,''))
+}
 export function searchResetTarget(raw: string) {
+  if(eraseCurrentInput(raw))return 'current'
   if (raw.length > 48 || !/搜|关键[字词]|检索词/u.test(raw)) return
   const text = raw.replace(/ /gu, '')
   // A deictic reference to the previous search has no new keyword.
@@ -510,7 +516,7 @@ function addressedCategory(body: string) {
   const label =
     /^(?:把|将)?插件中心(?:里|中|内)?的?(?:分类|类别)(?:切换?[到回]|换[到成]|改[为成]|选中?|调[到成])(.+)$/u.exec(text)?.[1] ??
     /^(?:我(?:想要?|要))?(?:在|从)?(?:分类|类别)(?:里面?|那里|那边|这里|下|中|内)?[,]?(?:我(?:想要?|要))?(?:给我|帮我|请你?|帮忙|直接|就){0,3}(?:选(?:上|中|择)?|点(?:开|选)?|看)(?:一下)?(?:那个|这个)?[,]?(.+)$/u.exec(text)?.[1] ??
-    /^(.+?)[这那]一?类[,]?(?:给我|帮我|替我|直接)?选(?:上|中)$/u.exec(text)?.[1]
+    /^(.+?)[这那]一?[类项栏][,]?(?:给我|帮我|替我|直接)?选(?:上|中)$/u.exec(text)?.[1]
   if (label) return Object.entries(interfaceFields.category)
     .find(([id, title]) => id !== 'all' && title.toLowerCase() === label)?.[0]
 }
@@ -1079,7 +1085,8 @@ export function spokenMenuEdits(raw:string) {
   if (raw.length>80 || /[\r\n?？]|[,，]\s*$/u.test(raw)) return
   const normalized=raw.normalize('NFKC').replace(/[ \t]/gu,'').replace(/[。.!]$/u,'')
     .replace(/^(?:嗯|呃|哎|哦),?/u,'')
-    .replace(/(状态|类型),?(?:嗯|呃|嘛),?/gu,'$1')
+    .replace(/^烦请/u,'请')
+    .replace(/(状态|类型),?(?:嗯|呃|嘛|还是),?/gu,'$1')
     .replace(/(状态|类型),?(?:挑选?|选择)(?=,?(?:已|全|组件))/gu,'$1选')
     .replace(/^(已(?:开启|暂停|完成)),?(?=(?:任务)?类型)/u,'状态选$1')
     .replace(/,?(?:好了|就好|就行|即可)[吧呀]?$/u,'')

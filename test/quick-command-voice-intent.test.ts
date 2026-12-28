@@ -95,6 +95,25 @@ it('distinguishes short spoken movement to a complete built-in page from an obje
     expect(fixedNavigationPhrase(text),text).toBeUndefined()
 })
 
+it('keeps a first person reason separate from the requested page and never uses it as a category or note edit',()=>{
+  for(const [text,name] of [
+    ['我要检查装过的应用，先去插件中心。','插件中心'],
+    ['我想看看已安装的技能，先打开插件中心。','插件中心'],
+    ['我得记两行，切到笔记去。','笔记'],
+    ['我想写几句，进下笔记。','笔记']
+  ] as const){
+    expect(fixedNavigationPhrase(text),text).toEqual({kind:'page',phrase:'打开'+name})
+    expect(directedSpeech(text,false,true),text).toBe(true)
+    expect(workCandidate(text,'spreadsheet'),text).toBe(false)
+    expect(workCandidate(text,'presentation'),text).toBe(false)
+    expect(workCandidate(text,'note'),text).toBe(false)
+  }
+  for(const text of ['我要卸载装过的应用，先去插件中心','我要检查装过的应用，先去插件中心再点应用',
+    '他想写几句，进下笔记','先别进笔记，我得记两行','我得记两行，切到笔记去吗？','我想写几句，去表格']){
+    expect(fixedNavigationPhrase(text),text).toBeUndefined()
+  }
+})
+
 it('keeps a complete page switch separate from a first-person aside or an immediate request',()=>{
   for(const name of ['工作首页','研究看板','插件中心','笔记','演示文稿','表格','图像工厂']){
     const ask='请帮我切换到'+name+'那边吧'
