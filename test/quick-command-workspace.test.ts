@@ -3045,6 +3045,36 @@ it('preserves questions, inspections, second commands and overlapping labels at 
     expect(amb.snapshot()).toEqual(before)
   }
 })
+it.each([false,true])('requires a complete framed single-cell command on the current sheet, rotated %s',async rotated=>{
+  const rows=[['片区','订单数','库存'],['江北',17,9],['岚山',92,34]]
+  const axis=rotated?'列':'行'
+  const value=100+Math.floor(Math.random()*700)
+  const full='看表呢，把江北那'+axis+'订单数改成'+value+'。'
+  const short=full.replace(/[，。]/gu,'')
+  const f=spokenMatrix(rows,rotated)
+  await f.say(full,short)
+  expect(await f.say('江北的订单数是多少')).toContain(String(value))
+  expect(await f.say('江北的库存是多少')).toContain('9')
+  expect(await f.say('岚山的订单数是多少')).toContain('92')
+  expect(f.model).not.toHaveBeenCalled()
+  const g=spokenMatrix(rows,rotated),before=g.snapshot()
+  for(const other of [short.replace('呢',''),short.replace('江北','岚山'),short.replace('订单数','库存'),
+    short.replace('那','这'),short.replace('改成','设为'),short.replace('订单数','的订单数'),
+    short.replace(String(value),String(value+1)),short+'吗',short+'岚山改成56']){
+    await g.say(full,other).catch(()=>{})
+    expect(g.snapshot(),other).toEqual(before)
+  }
+  for(const words of [short.replace(axis,rotated?'行':'列'),short.replace('看表呢','只看表呢'),
+    short.replace('看表呢','检查表格'),short+'吗？',short+'还是不要了',short+'先别动','听说'+short]){
+    await g.say(words).catch(()=>{})
+    expect(g.snapshot(),words).toEqual(before)
+  }
+  for(const label of ['呢把江北','江北那'+axis,'把江北那'+axis]){
+    const h=spokenMatrix([...rows,[label,11,15]],rotated),start=h.snapshot()
+    await h.say(full,short).catch(()=>{})
+    expect(h.snapshot(),label).toEqual(start)
+  }
+})
 it.each([false,true])('keeps a spoken sheet preface tied to a rename or to two confirmed row edits, rotated %s',async rotated=>{
   const axis=rotated?'列':'行'
   const field=rotated?'行':'列'

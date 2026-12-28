@@ -6752,6 +6752,45 @@ it('guards parallel slide assignments across the native caution boundary includi
   }
 })
 
+it('holds a single located edit after a tentative sheet preface until both full readings agree',async()=>{
+  for(const variant of ['same','changed name','changed amount','missing axis','stale sheet','second edit']){
+    const binding={mode:'spreadsheet',sessionId:'ledger',ownerAccountId:'qa',generation:'work'}
+    let current=binding
+    const run=vi.fn(async (_input:any)=>'Done')
+    const f=commandCapture({workspace:{current:()=>current,run}})
+    try{
+      const axis=Math.random()<.5?'行':'列'
+      const value=101+Math.floor(Math.random()*600)
+      const body='把河西这'+axis+'订单量改成'+value
+      const full='看表呢'+body
+      startPhrase(f,'看表')
+      const stream=f.turns[0]!
+      await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+      for(const text of ['看表呢','看表呢把',full,...(variant==='second edit'?[full+'江北改成58']:[])]){
+        f.emit({type:'partial',text})
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      }
+      if(variant==='stale sheet')current={...binding,sessionId:'other'}
+      expect(stream.frames).toHaveLength(1)
+      pause(f,variant==='missing axis'?full.replace('这'+axis,'的'):full)
+      if(variant==='same'||variant.startsWith('changed')){
+        await vi.waitFor(()=>expect(stream.finished).toBe(true))
+        const sentence='看表呢，'+body+'。'
+        stream.receive({type:'final',text:variant==='changed name'?sentence.replace('河西','河东'):
+          variant==='changed amount'?sentence.replace(String(value),String(value+1)):sentence})
+      }else expect(stream.frames).toHaveLength(1)
+      if(variant==='same'){
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.calls[0]![0]).toMatchObject({binding,local:full})
+        expect(run.mock.calls[0]![0].readOnly).not.toBe(true)
+      }else{
+        await new Promise(r=>setTimeout(r,60))
+        expect(run,variant).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
 it('keeps a tentative table topic local until both named rows and the original sheet are confirmed', async()=>{
   for(const variant of ['same','changed value','lost opener','question','withdrawal','one row','switch']){
     const binding={mode:'spreadsheet',sessionId:'talk',ownerAccountId:'qa',generation:'work'}

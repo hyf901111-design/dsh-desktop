@@ -158,7 +158,7 @@ export function inquiryOnly(request:WorkRequest) {
   if(calculationQuestion(request.text)||request.local&&calculationQuestion(request.local))return true
   // A spoken topic has to be intact on both channels, with a clause
   // break on at least one or the explicit 呢 + 把/将 frame for
-  // a group of named records. The table resolver still requires exact
+  // named records. The table resolver still requires exact
   // live headers and one bound writable cell. Keep all doubts read-only.
   if (request.binding?.mode==='spreadsheet') {
     const a=topicAssignment(request.text), b=request.local && topicAssignment(request.local)

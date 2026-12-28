@@ -40,6 +40,7 @@ import {
 } from './state/research-boards-store'
 import { firstResearchSidebarTitle, type ResearchSidebarProjection } from '../shared/research-session-projection.mjs'
 import type { ResearchCanvasStorage } from './state/research-canvas-storage'
+import { sidebarEditsKey, parseSidebarTimes } from '../shared/sidebar-session-storage.mjs'
 import { omitUnchangedTabRecovery, preserveSharedBoardTabMembership } from './state/research-board-tab-membership'
 import { boardTabsSpec } from '../../packages/dsh-research-task-runtime/board-tabs-contract.js'
 import {
@@ -3199,16 +3200,16 @@ export class ResearchBoardsService {
         return this.options.storage.setItem(key, value)
       } catch { return false }
     }
-    const before = this.options.storage.getItem(key)
     const saved = this.options.storage.setItem(key, value)
-    const match =
-      typeof key === 'string' &&
-      key.match(/^sherlock\.research\.canvas\.(?:files|artifacts)\.v1:(.+)$/)
-    if (saved && before !== value && match) {
+    // Canvas bytes also change when a quote refreshes, a grid is fitted
+    // or an existing board is restored. Only the persisted author clock
+    // distinguishes a real edit. A replay must keep its original time.
+    if (saved && key === sidebarEditsKey) {
       try {
-        if (this.store.touchFavorite(match[1]!)) this.emitState()
+        const edits = parseSidebarTimes(value)
+        if (edits?.length && this.store.recordFavoriteEdits(edits)) this.emitState()
       } catch {
-        /* Canvas was saved; a full metadata store must not discard it. */
+        /* The edit clock is durable even if the board index is full. */
       }
     }
     return saved
