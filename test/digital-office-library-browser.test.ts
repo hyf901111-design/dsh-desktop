@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { officeFixture } from './digital-office-fixture'
@@ -8,6 +10,7 @@ import { officeFixture } from './digital-office-fixture'
 import { boot, shell } from './digital-office-library-fixture'
 
 it('opens public shelves by a real pointer tap and reads only explicit choices in the session’s native right tab', async () => {
+  let batch: string | undefined
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const client = await build({
     stdin:{contents:boot,resolveDir:process.cwd()},loader:{'.css':'text'},define:{'process.env.NODE_ENV':'"production"'},
@@ -313,7 +316,13 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await dialog.getByRole('button',{name:'上传共享'}).click()
     // Reading or typing in the right pane during an upload must not
     // silently abandon the rest of a batch.
-    await picker.setInputFiles([file, file, {...file, name:'第二份.txt'}])
+    // Buffer uploads create a new File with a fresh modification time for
+    // each entry. Real repeated selections share a path and modification time.
+    batch = await mkdtemp(resolve(tmpdir(), 'town-shared-docs-'))
+    const firstFile = resolve(batch, file.name)
+    const secondFile = resolve(batch, '第二份.txt')
+    await Promise.all([writeFile(firstFile, file.buffer), writeFile(secondFile, file.buffer)])
+    await picker.setInputFiles([firstFile, firstFile, secondFile])
     await upload.getByText('已跳过重复选择的文件。').waitFor()
     await upload.getByRole('button',{name:'行业研究'}).click()
     delayImport=true
@@ -371,6 +380,7 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     if(errors.length) console.error(errors)
     throw error
   } finally {
+    if (batch) await rm(batch, { recursive: true, force: true })
     await browser.close()
     f.service.dispose()
   }
