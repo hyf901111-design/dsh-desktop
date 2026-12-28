@@ -4,7 +4,7 @@ import { homeLevels } from '../../../src/shared/town-points'
 import { plotFor, siteBoundary, sitePoint } from './hills-plan'
 import type { HillsStage } from './hills-stage'
 import { home } from './town-glyphs'
-import type { TownHomes } from './resident'
+import { offeredLots, type TownHomes } from './resident'
 
 const ns = 'http://www.w3.org/2000/svg'
 
@@ -111,8 +111,7 @@ export function constructionSites(
       sites.clear()
       overlay.replaceChildren()
       pin.hidden = true
-      if (!homes.vacantLots?.length || homes.homes.some((r) => r.mine)) return
-      for (const lot of homes.vacantLots) {
+      for (const lot of offeredLots(homes)) {
         if (districtOf(lot) !== page) continue
         const path = document.createElementNS(ns, 'path')
         path.dataset.lot = String(lot)

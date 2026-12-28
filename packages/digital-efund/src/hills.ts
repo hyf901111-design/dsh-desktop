@@ -9,7 +9,7 @@ import { HillsStage } from './hills-stage'
 import { hillControls } from './hills-controls'
 import type { Parcel } from './hills-park'
 import { constructionSites } from './hills-sites'
-import { townPages, type Resident, type TownHomes } from './resident'
+import { offeredLots, townPages, type Resident, type TownHomes } from './resident'
 import type { Surfaces } from './surfaces'
 import type { MapView } from './town-camera'
 import { address, districtOf, areaName } from '../tools/home-lots.mjs'
@@ -127,7 +127,7 @@ export function createHills(
   }
   function paint(residents: Resident[], available: number[] = [], active?: HillsStage) {
     if (!surfaces) return
-    south.hidden = residents.length > 0
+    south.hidden = residents.length > 0 || !available.length
     button.toggleAttribute('data-vacant', available.length > 0)
     const key = pictureKey(residents, available)
     if (picture === key && (parked || active)) return
@@ -170,7 +170,7 @@ export function createHills(
       preferredArea = Math.min(preferredArea, townPages(data) - 1)
       paint(
         data?.homes.filter((r) => districtOf(r.lot) === preferredArea) ?? [],
-        data?.vacantLots?.filter((lot) => districtOf(lot) === preferredArea),
+        offeredLots(data).filter((lot) => districtOf(lot) === preferredArea),
       )
       outer.paint(data, night)
       timer = window.setTimeout(refreshOverview, 30_000)
@@ -441,7 +441,8 @@ export function createHills(
     if (!same) loseStudy()
     mouse = undefined
     controls.wrapper.removeAttribute('data-dragging')
-    const available = homes.vacantLots?.filter((lot) => districtOf(lot) === index) ?? []
+    const offers = offeredLots(homes)
+    const available = offers.filter((lot) => districtOf(lot) === index)
     const reuse = !inPark && parked && pictureKey(residents, available) === picture ? parked : undefined
     if (reuse) parked = undefined
     release()
@@ -465,7 +466,7 @@ export function createHills(
       preferredOrg = homes.organization?.id
       if (inPark) {
         const locals = homes.homes.filter((r) => districtOf(r.lot) === preferredArea)
-        const empty = homes.vacantLots?.filter((lot) => districtOf(lot) === preferredArea) ?? []
+        const empty = offers.filter((lot) => districtOf(lot) === preferredArea)
         if (picture !== pictureKey(locals, empty)) paint(locals, empty)
       } else {
         preferredArea = index
@@ -479,9 +480,9 @@ export function createHills(
       returning = false
       makeMarkers()
       menu()
-      if (homes.vacantLots?.length)
+      if (offers.length)
         controls.message(
-          homes.vacantLots.some((lot) => districtOf(lot) === area)
+          available.length
             ? window.matchMedia('(hover:hover)').matches
               ? '移到草地上查看地块，点击即可选址'
               : '轻点路旁的草地，或用「选地建房」查找'

@@ -225,8 +225,10 @@ async function exercise(park: boolean) {
     expect(await vacant.count()).toBe(0)
     await leave.click()
     await hills.waitFor({ state: 'hidden' })
+    await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
+    expect(await scene.locator('.residential-marker:visible').count()).toBe(0)
+    expect(await scene.locator('#community-map [data-vacant]').count()).toBe(0)
     if (park) {
-      await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
       const mine = parcel(4)
       await scene.locator('canvas.park-roofs').waitFor()
       await mine.hover()

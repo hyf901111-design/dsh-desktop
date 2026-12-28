@@ -13,6 +13,12 @@ export type TownHomes = {
   wallet?: TownWallet
 }
 
+// A build offer belongs to the viewer in this organisation, not to the
+// resident list on the page currently being drawn. Fail closed on refresh.
+export function offeredLots(data?: TownHomes) {
+  return data?.homes.some((h) => h.mine) ? [] : data?.vacantLots ?? []
+}
+
 export function townPages(data?: TownHomes) {
   const occupied = districtCount(data?.homes ?? [])
   return data?.vacantLots?.reduce((pages, lot) => Math.max(pages, districtOf(lot) + 1), occupied) ?? occupied

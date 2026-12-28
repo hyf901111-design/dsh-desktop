@@ -8,7 +8,7 @@ import { districtLights, terrace } from './hills-park'
 import { gardenFromAbove, shell } from './hills-villas'
 import { homeDesign, houseZ } from './home-design'
 import { home } from './town-glyphs'
-import type { Resident, TownHomes } from './resident'
+import { offeredLots, type Resident, type TownHomes } from './resident'
 
 const ns = 'http://www.w3.org/2000/svg'
 type Address = { page: number; org?: string }
@@ -113,7 +113,7 @@ export function parkAddresses(map: HTMLElement, near: HTMLElement) {
   function paint(data: TownHomes | undefined, night: boolean) {
     if (!data) return clear()
     const org = data.organization?.id
-    const available = new Set(data.homes.some((r) => r.mine) ? [] : data.vacantLots)
+    const available = new Set(offeredLots(data))
     const residents = data.homes.filter((h) => districtOf(h.lot) < 0)
     const signature = JSON.stringify([
       org,
@@ -136,7 +136,7 @@ export function parkAddresses(map: HTMLElement, near: HTMLElement) {
       node.toggleAttribute('data-vacant', !occupied && area.lots.some((n) => available.has(n)))
       keys.set(node, { page: area.page, org })
       survey(node, area)
-      if (!occupied) node.append(residentialMarker())
+      if (node.hasAttribute('data-vacant')) node.append(residentialMarker())
       fragment.append(node)
     }
     if (residents.length) {
