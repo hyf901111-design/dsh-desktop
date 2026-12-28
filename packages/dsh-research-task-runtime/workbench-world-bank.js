@@ -40,6 +40,7 @@ const indicators = Object.freeze({
   'NY.GDP.MKTP.KD.ZG': ['实际 GDP 年增速', '% per year', '%', 1],
   'FP.CPI.TOTL.ZG': ['消费价格通胀率', '% per year', '%', 1],
   'SL.UEM.TOTL.ZS': ['失业率', '% of labor force', '%', 1],
+  'NE.CON.PRVT.ZS': ['住户及为住户服务的非营利机构最终消费支出占 GDP 比重', '% of GDP', '%', 1],
   'NY.GDP.MKTP.CD': ['名义 GDP', 'current USD', '亿美元', 1e8],
   'NY.GDP.PCAP.CD': ['人均 GDP', 'current USD/person', '美元/人', 1],
   'SP.DYN.CBRT.IN': ['粗出生率', 'births per 1,000 people', '‰', 1],

@@ -4,7 +4,7 @@ import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualBasis, annualBasisYear, annualEndpoints, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualBasis, annualBasisYear, annualEndpoints, repeatedAnnualComparison, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {repositoryWords} from './workbench-repository-metrics.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { indexCalendar, indexStudy } from './workbench-index-history.js'
@@ -40,7 +40,9 @@ const olderShare=new RegExp('(?:(?<![0-9])(?:65|六十五)(?:周?岁(?:及|或|�
 const urbanShare=new RegExp('(?:城[市镇]化率|城[市镇]人口的?'+populationShare+
  '|urban population *\\(% of total population\\)|\\bSP\\.URB\\.TOTL\\.IN\\.ZS\\b)','iu')
 
+const householdConsumption=/(?:居民|住户|家庭)(?:和|与|及)?(?:为住户服务的非营利机构)?(?:的)?最终消费支出(?:的)?(?:占|在)\s*(?:GDP|国内生产总值)\s*(?:中)?(?:的)?(?:比重|比例|占比|份额|百分比)|households and NPISHs final consumption expenditure \(% of GDP\)|\bNE\.CON\.PRVT\.ZS\b/iu
 const macroConcepts=[
+ ['NE.CON.PRVT.ZS','住户及为住户服务的非营利机构最终消费支出占 GDP 比重（%）',householdConsumption],
  ['NY.GDP.MKTP.KD.ZG','实际 GDP 年增速',/(?:实际|不变价)?\s*(?:GDP|国内生产总值)\s*(?:年度?|的)?\s*(?:增速|增长率|增长速度|增长|growth)/iu],
  ['NY.GDP.MKTP.CD','名义 GDP（美元）',/(?:名义|当年价|现价|nominal)\s*(?:GDP|国内生产总值)/iu],
  ['NY.GDP.PCAP.CD','人均 GDP（美元）',/人均\s*(?:GDP|国内生产总值)|GDP per capita/iu],
@@ -101,6 +103,8 @@ function annualViews(text){
  if(indicator.startsWith('IS.')&&
     /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(absolute??text))return []
  // Electricity generation and final energy consumption have different denominators.
+ if(indicator==='NE.CON.PRVT.ZS'&&
+    /人均|家庭户|剔除|不含|不包括|排除|仅(?:限)?(?:居民|住户|家庭)|政府|名义|增长率|增速|总额|不变价|现价|美元|per capita|excluding|government|constant prices/iu.test(text))return []
  if(indicator==='EG.ELC.RNEW.ZS'&&
     /装机|能耗|消费|用电量|一次能源|终端能源|总能源|非水|不含水|剔除水|风电|光伏|核电|千瓦时|度电|亿度|人均发电|(?:G|M|T)Wh|consumption|capacity|excluding hydro/iu.test(text))return []
  if(indicator==='FP.CPI.TOTL.ZG'&&
@@ -295,9 +299,18 @@ function journalViews(text,observed){
 // Offer only matching public capabilities. Clarifying a scope, requesting
 // custom calculations or using an attachment must not forfeit the ordinary
 // tools. A user-specified cadence must not be replaced with a product default.
+// "Use only what we retrieve this time" describes retention, not
+// a second provider. Leave actual source restrictions and attachments
+// intact, including references to records the user retrieved earlier.
+function annualSnapshot(raw){
+ if(typeof raw!=='string'||raw.length>2000||!/世界银行|世行|world bank|WDI\b/iu.test(raw))return raw
+ return raw.replace(/(?:这次|本次)只(?:用|保留)(?:本次|这次)?(?:查到|查询到|取得|获取)的(?:真实)?(?:数据|结果|记录)(?=[,，。；;\s]|$)/gu,'固定快照')
+  .replace(/(?:不要|不用|不需要|无需)自动同步(?=[,，。；;\s]|$)/gu,'不自动更新')
+}
+
 function eligibleText(raw,measurement=false){
  if(typeof raw!=='string'||raw.length>2000)return
- const text=raw.normalize('NFKC')
+ const text=annualSnapshot(raw).normalize('NFKC')
  if(/https?:|[\x60|]|\uFFFC|\t|上传|附件|文档|原型|粘贴|我给的|仅供示例|离线|禁止联网|不联网|(?:不要|不许|不得|无需|不用|不能|不允许)联网|自定义数据源|指定来源|内部数据|插件|读取文件|\b(?:API|MCP|CSV|PDF|xlsx?|offline|attachment)\b/iu.test(text)||
     /东方财富|火山|通联|同花顺|彭博|路透|新浪|雅虎|万得|币安|欧易|人民银行|中国银行|外汇交易中心|国际货币基金|国家统计局|交易所官网|\b(?:wind|bloomberg|reuters|tushare|eastmoney|bitfinex|binance|okx|coinbase|fred|imf|oecd)\b/iu.test(text)||
     !measurement&&/(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十]+|半)\s*(?:个?小时|分|秒|日|天|周)|仅手动|手动刷新|毫秒|秒级|每秒/iu.test(text))return
@@ -2072,6 +2085,7 @@ function fixedAnnualBasis(raw,views){
 // Two observations per series over one fixed interval. Preserve a
 // repeated reference to the starting year when ranking the final count.
 function initialAnnualComparison(request,tools,raw,views){
+ raw=repeatedAnnualComparison(annualSnapshot(raw))
  const year=fixedAnnualBasis(raw,views)
  if(year)return fixedAnnualPlan(request,tools,raw,views,'每个经济体以各自 '+year+' 年的观测值为 100%，点年份对照原数和比例，可核对基年后低点及回升量。缺测或分母为零不会推算。')
  const order=annualEndpoints(views[0],raw)

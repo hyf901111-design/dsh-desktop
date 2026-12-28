@@ -16,6 +16,8 @@
 ## 世界银行 Indicators（world-bank）
 比较多国同一指标时，可按[官方批量格式](https://datahelpdesk.worldbank.org/knowledgebase/articles/898581-api-basic-call-structures)把大写三字代码用英文分号连接，一次查询最多 12 国、合计 100 个国家年度组合。按国家代码和年份对齐，检查 `coverage.missing`。缺值保留为空，不用零填补。展示数据版本日期和观察年份，明确固定历史区间与滚动更新的区别。
 
+住户最终消费支出占 GDP 比重用 [NE.CON.PRVT.ZS](https://api.worldbank.org/v2/indicator/NE.CON.PRVT.ZS?source=2&format=json)。世界银行的这一指标同时包含为住户服务的非营利机构。比较年份时用后一年减前一年，差额单位为百分点。要求剔除非营利机构时，需另查合适的指标。
+
 可再生能源发电占比用 [EG.ELC.RNEW.ZS](https://api.worldbank.org/v2/indicator/EG.ELC.RNEW.ZS?source=2&format=json)。分母是总发电量，原数为百分比，首末之差用百分点。装机容量、终端能源消费和发电量属于不同口径。指定年份缺测时保留缺口，允许读者自行选择共同有值的年份。
 
 [官方来源/文档](https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api-documentation)；全球国家宏观年度指标。访问类型：official-open，认证：none。年度数据可能缺失或修订；不是实时指标。世界银行数据通常CC BY 4.0，按具体数据集例外核实：https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets。

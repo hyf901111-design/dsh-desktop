@@ -6654,6 +6654,57 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_HOUSEHOLD_WDI)('checks the disclosed household and NPISH consumption basis and compares the repeated endpoint years',async()=>{
+    const path=process.env.EWORK_VERIFY_HOUSEHOLD_WDI
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const observed=JSON.parse(readFileSync(path+'/observed.json','utf8')).sequence
+    const {initialAnnualContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {views}=planningBindings(request)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+    expect(offer(request)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const q of ['2010 比 2024','2023 比 2010','2024 比 2012','2024 相对 2011'])
+      expect(offer(request.replace('2024 比 2010',q)),q).toBeUndefined()
+    for(const term of ['政府最终消费支出','居民最终消费支出总额','居民最终消费支出（不含非营利机构）','食品支出',
+      '居民消费同比增速','人均居民最终消费支出','居民最终消费支出和政府支出'])
+      expect(offer(request.replace('居民最终消费支出',term)),term).toBeUndefined()
+    for(const suffix of ['只用我上次查到的数据。','只用附件。','导入全部自定义数据源。','另外做一张排名表。'])
+      expect(offer(request+suffix),suffix).toBeUndefined()
+    expect(offer(request.replace('分别变了','别计算变化了'))).toBeUndefined()
+    const [{publicData,type}]=views
+    expect(JSON.parse(publicData.requests[0].parameters_json)).toEqual({
+      indicator:'NE.CON.PRVT.ZS',country:'CHN;JPN;KOR',start:2010,end:2024})
+    const reading=panelComposition(views[0],request)
+    expect(reading.rows).toEqual(['endpoints'])
+    const result=await preparePublicDataPanel({type,title:'居民最终消费占比',publicData,reading},client)
+    expect(result.fixedHistory).toBe(true)
+    expect(result.recipe).toBeUndefined()
+    const {data}=result
+    expect(data.unit).toBe('%')
+    expect(data.note).toContain('非营利机构')
+    expect(data.note).toContain('NE.CON.PRVT.ZS')
+    const receipts=observed.filter(item=>item.arguments?.source==='world-bank'&&!item.error).flatMap(item=>item.result.records)
+    for(const [i,id] of ['CHN','JPN','KOR'].entries()){
+      const series=receipts.filter(r=>r.countryCode===id&&r.indicatorCode==='NE.CON.PRVT.ZS')
+      expect(series).toHaveLength(15)
+      for(const row of series)expect(data.series[i].values[data.labels.indexOf(row.time)]).toBe(row.value)
+    }
+    await verify(result,async(f,_,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=name=>host.locator('[data-key="'+name+'"]')
+      for(const [a,b]of [[0,14],[3,12]]){
+        await key('end-from').selectOption({label:data.labels[a]})
+        await key('end-to').selectOption({label:data.labels[b]})
+        for(const [i,s] of data.series.entries()){
+          const change=Number(await key('end-row-'+i).locator('b').textContent())
+          expect(change).toBeCloseTo(s.values[b]-s.values[a],1)
+        }
+        expect(await host.locator('.end-fields').innerText()).toContain('百分点')
+        expect(await host.evaluate(e=>e.scrollWidth<=e.clientWidth+1),String(width)).toBe(true)
+      }
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_SELECTED_YEARS)('compares two selected years in signed points with the recorded WDI series and original table',async()=>{
     const path=process.env.EWORK_VERIFY_SELECTED_YEARS
     const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
