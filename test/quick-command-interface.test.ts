@@ -537,6 +537,28 @@ it('keeps both literal list searches after a tab switch even when the connector 
   } finally { await page.close() }
 })
 
+it('keeps a word beginning with 录 only after explicit list searches on both sides',async()=>{
+  const {page,run,get,state}=await fixture('integrations')
+  try{
+    const subject=['音','像','屏','制'][randomInt(4)]!
+    const word='录'+subject+['','工具','助手','软件'][randomInt(4)]!
+    const phrase='把分类改成应用，然后再列表里搜'+word+'。'
+    const peer=phrase.replace(/[，。]/gu,'')
+    const field=page.locator('.ig-search input[name=query]')
+    for(const other of [peer.replace('搜','收'),peer.replace('再','在').replace('搜','收'),peer.replace('列表里','列表'),peer+'算了',peer+'并且安装']){
+      for(const [left,right]of [[phrase,other],[other,phrase],[other,other]]){
+        await run(left!,right!).catch(()=>{})
+        expect((await get({})).selected?.category,other).toBe('plugins')
+        expect(await field.inputValue(),other).toBe('')
+      }
+    }
+    await run(phrase,peer)
+    expect((await get({})).selected?.category).toBe('apps')
+    expect(await field.inputValue()).toBe(word)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('binds a located selector to the same spoken query and never loses its second condition',async()=>{
   const {page,run,get,state}=await fixture()
   try{
