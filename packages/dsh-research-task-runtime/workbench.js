@@ -1,4 +1,4 @@
-import {admittedResearchTurn, completedResearchWebpages} from './workbench-webpage-delivery.js'
+import {admittedResearchTurn, completedResearchWebpages, missingWorkbenchReason} from './workbench-webpage-delivery.js'
 import {workbenchRequestedStyle} from './workbench-request-style.js';
 import {eventTrackingWorkbenchPanels,taskManagementWorkbenchPanels} from './workbench-layout.js';
 import {WORKBENCH_COMPANY_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_IDS,bindWorkbenchLibraryLinks,consolidateDailyNewsFeeds,includeFuturesInformationSources,workbenchLinksRequested} from './workbench-library.js';
@@ -897,7 +897,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         if (!end) return 'pending';
         if (['cancelled','canceled','aborted','interrupted'].includes(end.data.reason?.kind)) return 'stopped';
         const panels = completedResearchWebpages(round);
-        if (!panels?.length) return 'unavailable';
+        if (!panels?.length) return {deliveryStatus:'unavailable',planningIssue:missingWorkbenchReason(round)};
         const requestId = 'auto-' + createHash('sha256').update(round.human.messageId).digest('hex');
         const receipt = await create({requestId, title:panels[0].title, panels}, {agent}, {id:parentSessionId, header:session.header, events:round.events});
         return receipt?.planId ? 'accepted' : 'unavailable';
@@ -975,7 +975,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 const prior=(includeRecovery===true||includeRecovery==='readings')&&!delivery&&!mounted.length&&!acknowledged.length&&
                     recoverableWorkbench(plans,parentSessionId,runtime.tasks);
                 send(200, {
-                    ...(deliveryStatus ? {deliveryStatus} : {}),
+                    ...(typeof deliveryStatus === 'object' ? deliveryStatus : deliveryStatus ? {deliveryStatus} : {}),
                     ...(prior ? {recoverable:includeRecovery==='readings'?archivedTableReadings(prior,runtime.tasks):canvasDelivery(prior,runtime)} : {}),
                     plans:localPlans.filter(p=>!p.applied).map(p=>canvasDelivery(p,runtime))
                 });

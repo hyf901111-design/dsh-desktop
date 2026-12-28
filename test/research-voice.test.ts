@@ -5094,6 +5094,103 @@ it('waits for the whole card undo on the active board when a final syllable foll
 })
 
 
+it('checks a repeated column name with the entire clip and live sheet before writing',async()=>{
+  const local='发表格里记划量这一列的名字改成当日计划量'
+  const hosted='把表格里计划量这一列的名字改成当日计划量。'
+  for(const phase of ['ok','host','axis','different name','missing','cancelled','moved','partial','old label','prefix','other verb','replaced','withdrawn','absent reader']){
+    const expected=phase==='different name'?hosted.replace('当日','今日'):phase==='axis'?hosted.replace('这一列','这一行'):
+      phase==='missing'?'':phase==='old label'?hosted.replace('计划量','完成量'):hosted
+    const reader={ready:phase!=='absent reader',prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>expected)}
+    let binding={mode:'spreadsheet' as const,sessionId:'local',ownerAccountId:'qa',generation:'before'}
+    const edit=vi.fn(async (_request:import('../src/main/quick-command/workspace-intent').WorkRequest)=>'已处理')
+    const f=commandCapture({workspace:{current:()=>binding,run:edit},reader})
+    try{
+      const partial=(text:string)=>f.emit({type:'partial',text})
+      startPhrase(f,'发表格里')
+      const stream=f.turns[0]!
+      if(phase==='prefix')partial('发表格里完成量这一列的名字改成')
+      if(phase==='other verb')partial('发表格里记划量这一列的名字删除')
+      if(phase==='withdrawn')partial(local+'先别改')
+      if(phase!=='partial')partial(local)
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,3)})
+      if(phase!=='replaced')stream.receive({type:'partial',text:hosted.slice(0,-1)})
+      pause(f,local)
+      await new Promise(r=>setImmediate(r))
+      expect(edit).not.toHaveBeenCalled()
+      if(phase==='moved')binding={...binding,generation:'after'}
+      if(stream.finished)stream.receive({type:'final',text:phase==='host'?hosted.replace('当日','累计'):phase==='cancelled'?hosted+'别改了':hosted})
+      if(phase==='ok'){
+        await vi.waitFor(()=>expect(edit).toHaveBeenCalledOnce())
+        expect(edit.mock.calls[0]?.[0]).toMatchObject({binding,reviewedHeader:true,local,readOnly:false})
+        expect(reader.decode).toHaveBeenCalledOnce()
+      }else{
+        await new Promise(r=>setTimeout(r,48))
+        expect(edit.mock.calls.some(([req])=>req.reviewedHeader),phase).toBe(false)
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
+it('keeps one witnessed reversal bound to the first speech scene through the full read',async()=>{
+  const head='请先把刚刚修改卡片的这一步'
+  const final=head+'撤回来'
+  for(const variant of ['stable','revised','restore','card','number','negative','cancel','moved','question','switched','withdrawn','extra','short','lost','alternate'] as const){
+    const binding={mode:'research',sessionId:'voice-card',ownerAccountId:'qa',generation:'live'}
+    let current=binding
+    const run=vi.fn(async (_r:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'核对回执')
+    const editor=vi.fn()
+    const f=commandCapture({workspace:{current:()=>current,run:editor},ui:{run}})
+    try{
+      const emit=(text:string)=>f.emit({type:'partial',text})
+      const restoring=variant==='restore'
+      const text=restoring?'把刚刚这一次修改撤销恢复原先的样子':final
+      const witness=restoring?text:final.slice(0,-1)
+      startPhrase(f,restoring?'把刚刚':'请先把刚刚')
+      if(restoring){
+        for(const tail of ['修改','修改撤销','修改撤销恢复','修改撤销恢复原先'])emit('把刚刚这一次'+tail)
+      }else{
+        if(variant!=='stable'){
+          emit(head.replace('卡片','卡').slice(0,-3))
+          emit(head.slice(0,-3))
+          emit(head.slice(0,-1)+'撤销')
+          emit(head.slice(0,-1)+'项撤销')
+          emit(head+'撤销')
+        }
+        if(variant==='card')emit(head.replace('卡片','组件'))
+        if(variant==='number')emit(head.replace('这一步','这两步'))
+        if(variant==='moved')emit(head.replace('修改','移动'))
+        if(variant==='negative')emit(head+'别撤')
+        if(variant==='cancel')emit(head+'撤销算了')
+        if(variant==='question')emit(head+'撤销吗')
+      }
+      emit(witness)
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,9)})
+      if(!restoring){
+        const peer=variant==='lost'?'':variant==='alternate'?text.replace('这一步','那一下'):text+'。'
+        f.emit({type:'command-reset',witness,peer,reviewTail:Buffer.alloc(3200,8)})
+        f.emit({type:'state',state:'transcribing'})
+        if(variant==='switched')current={...binding,sessionId:'other'}
+        if(variant!=='short')emit(text)
+        if(variant==='withdrawn')emit(text+'不对停下')
+        f.emit({type:'utterance',text})
+      }else pause(f,text)
+      await new Promise(resolve=>setImmediate(resolve))
+      expect(run).not.toHaveBeenCalled()
+      for(const t of f.turns)if(t.finished)t.receive({type:'final',text:(variant==='extra'?text+'再改标题':text)+'。'})
+      if(['stable','revised','restore'].includes(variant)){
+        await vi.waitFor(()=>expect(run,variant).toHaveBeenCalledOnce(),{timeout:520})
+        expect(run.mock.calls[0]![0]).toMatchObject({binding,local:text,readOnly:false})
+      }else{
+        await new Promise(resolve=>setTimeout(resolve,30))
+        expect(run,variant).not.toHaveBeenCalled()
+      }
+      expect(editor,variant).not.toHaveBeenCalled()
+      expect(f.run,variant).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
 it('keeps tentative card undo audio on device until an unchanged full preview and final',async()=>{
   const head='请把刚才对组件做的调整'
   const text=head+'撤销一下'

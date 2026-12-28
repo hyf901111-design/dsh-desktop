@@ -74,6 +74,17 @@ export function priceRankingText(raw){
  return text.replace(/([,。;])(?:涨跌金?额(?:也|还)要(?:有|显示|列出)|(?:也|还|并|同时)(?:要)?(?:显示|列出|保留|带上)涨跌金?额)(?=$|[,。;])/gu,'$1')
   .replace(/涨跌幅排(?=$|[,。;])/gu,'涨跌幅排序')
 }
+// A source-published daily move and a computed return are distinct.
+// Never let the order of prices in a detail list choose a denominator.
+export function publishedPriceRank(raw){
+ if(typeof raw!=='string'||raw.length>350)return false
+ const text=raw.normalize('NFKC').replace(/\s/gu,'')
+ if(!/最新价|现价|当前价|报价/u.test(text)||
+    !/(?:按|根据)(?:行情|当日|实时|今日|盘中)?涨跌幅(?:排序|排[名序]|排个序|从高到低|由高到低|降序|看(?:谁|哪(?:家|只))最强)/u.test(text)||
+    /(?:相对|相比|较(?:今|昨|开|前|当)|(?:开盘|今开|昨收)以来|从低到高|由低到高|升序|最弱|跌得|跌幅最|绝对值|百分位|阈值|筛选|涨停|换手|量比|走势|成交金额|成交额|成交价|成交(?:时间|时刻)|逐笔|成交股数|以股为单位|累计收益|只在|别用|不看|不需要|不要|不用|不按|不想|无需|禁止|而非|并非|改成|不必|切换|改为)/u.test(text))return false
+ return !priceReference(text)
+}
+
 export function priceReference(raw){
  if(typeof raw!=='string')return
  const text=priceRankingText(raw)

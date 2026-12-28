@@ -139,6 +139,155 @@ it.runIf(annual)('offers a bounded annual comparison without requiring a catalog
  }
 })
 
+const nativeTurns=process.env.EWORK_VERIFY_PUBLIC_TURNS
+it.runIf(nativeTurns)('recovers only an empty public planning step after fully accounted catalogues or preflight rejection',async()=>{
+ const {workbenchCreationRequest,emptyPublicStep}=await import('../packages/dsh-research-task-runtime/workbench-execution-policy.js')
+ const files=JSON.parse(nativeTurns)
+ const outcomes=[]
+ for(const file of files){
+  const events=JSON.parse(readFileSync(file,'utf8'))
+  const human=workbenchCreationRequest({events})
+  expect(human?.researchComposer).toBe(true)
+  const start=events.find(e=>e.type==='turn/start').data.turn
+  const check=(past,turn=start,id=human.messageId)=>emptyPublicStep(past,turn,id)
+  // All incomplete prefixes are negative controls, including a submitted
+  // creation without a result, and an empty message before step/end.
+  for(let i=0;i<events.length;i++)expect(check(events.slice(0,i)),file+' '+i).toBeUndefined()
+  expect(check(events,start+1)).toBeUndefined()
+  expect(check(events,start,'')).toBeUndefined()
+  const last=check(events)
+  outcomes.push(last)
+  if(!last)continue
+  expect(last).toBe(events.at(-1).data.step)
+  for(const [i,e]of events.entries()){
+   if(!['assistant/message','assistant/chunk','tool/result','tool/call','step/start','step/end','user/message'].includes(e.type))continue
+   expect(check(events.filter((_,j)=>j!==i)),e.type+' '+i).toBeUndefined()
+  }
+ }
+ expect(outcomes).toEqual([2,3,undefined,undefined,undefined])
+})
+
+const metBrief=process.env.EWORK_MET_BRIEF
+it.runIf(metBrief)('submits the two real sites and the evolving rain window as one covered observation',async()=>{
+ const {request,schemas}=JSON.parse(readFileSync(metBrief,'utf8'))
+ const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const offer=text=>initialObservationContext({},schemas,text,planningBindings(text).views)
+ const brief=offer(request)
+ expect(brief.system).toContain('重叠')
+ const args=JSON.parse(brief.system.split('\n').find(s=>s.startsWith('{"title":')))
+ expect(args.panels).toEqual([{binding:'met-hourly',type:'market',title:expect.stringContaining('降水'),layout:'wide'}])
+ const plan=validateWorkbench(expandWorkbenchBindings({...args,originalRequest:request,requestId:'met-board'},request,[]))
+ expect(plan.panels[0].publicData.locations).toEqual(['广州','深圳'])
+ expect(plan.panels[0].publicData.intervalMinutes).toBe(60)
+ expect(panelComposition(plan.panels[0],request).rules.rows.map(r=>[r.a[2],r.op,r.b])).toEqual([['广州','lt',.5],['深圳','lt',.5]])
+ for(const more of ['请存档所有版本','保留历次预报供回看','把每次预报都留着','给出实际观测和预报对照','另外做一个小时气温图','导出预约行程']){
+  expect(offer(request+more+'。'),more).toBeUndefined()
+ }
+})
+
+const metPrior=process.env.EWORK_MET_PRIOR
+const metNext=process.env.EWORK_MET_REFRESH
+it.runIf(metPrior&&metNext)('compares only published overlapping rain slots from two measured MET responses',async()=>{
+ const {nextMeasurement}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+ const {rainChanges}=await import('../packages/dsh-research-task-runtime/rain-schedule.js')
+ const {acceptArtifactOutput}=await import('../packages/dsh-research-task-runtime/artifact-output.js')
+ const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+ const {readTemplateModel}=await import('../packages/dsh-research-task-runtime/component-template-registry.js')
+ const earlier=JSON.parse(readFileSync(metPrior,'utf8'))
+ const {prompt,results,pc,data,recipe}=JSON.parse(readFileSync(metNext,'utf8'))
+ const prior=Object.values(earlier.plan.publicResults)[0].model.data
+ expect(prompt).toBe(earlier.prompt)
+ expect(recipe.intervalMinutes).toBe(60)
+ expect(results.map(r=>r.data.dataTime)).toEqual(data.exploration.published)
+ expect(data.rows).toHaveLength(24)
+ for(const [i,row]of data.rows.entries()){
+  const observations=results.map(r=>r.data.records[i])
+  for(const record of observations)expect(Date.parse(record.time)).toBe(Date.parse(row[0].replace(' ','T')+'+08:00'))
+  expect(row.slice(1)).toEqual(observations.map(r=>r.precipitation_1h??'缺测'))
+ }
+ const fresh=nextMeasurement(prior,data)
+ expect(fresh.exploration.previousRain).toEqual({published:prior.exploration.published,rows:prior.rows})
+ expect(data.exploration.previousRain).toBeUndefined()
+ const output=composeOutput(acceptArtifactOutput(JSON.stringify(fresh)),pc)
+ const measured=readTemplateModel(JSON.parse(output)).data
+ expect(measured.exploration).toEqual(fresh.exploration)
+ const sites=pc.rules.rows.map(r=>r.a[2]),{op,b}=pc.rules.rows[0]
+ const report=d=>rainChanges(d,sites,op,b,d.rows.map(r=>r[0]))
+ const shared=data.rows.filter(row=>prior.rows.some(old=>old[0]===row[0]))
+ expect(shared.length).toBeGreaterThan(0)
+ expect(shared.length).toBeLessThan(data.rows.length)
+ expect(report(data)).toBeUndefined()
+ const change=report(measured)
+ expect(change.overlap).toBe(shared.length)
+ expect(change.period.map(i=>data.rows[i][0])).toEqual(shared.map(r=>r[0]))
+ const pass=row=>row.slice(1).every(value=>Number.isFinite(value)&&value<b)
+ expect(change.gained).toEqual(change.period.filter(i=>pass(data.rows[i])&&!pass(prior.rows.find(r=>r[0]===data.rows[i][0]))))
+ expect(change.lost).toEqual(change.period.filter(i=>!pass(data.rows[i])&&pass(prior.rows.find(r=>r[0]===data.rows[i][0]))))
+ expect(report(nextMeasurement(measured,data))).toEqual(change)
+ expect(report(nextMeasurement(data,data))).toBeUndefined()
+ expect(()=>nextMeasurement(data,prior)).toThrow(/预报发布较早/)
+ expect(rainChanges(measured,sites,'gt',b,data.rows.map(r=>r[0]))).toBeUndefined()
+})
+
+const referenceDelivery=process.env.EWORK_VERIFY_ECB_DAILY
+it.runIf(referenceDelivery)('reconciles every date, cross-rate and relative return with the observed ECB feed',()=>{
+ const {plan,recipe,data,results}=JSON.parse(readFileSync(referenceDelivery,'utf8'))
+ expect(plan.dataMode).not.toBe('simulated')
+ expect(recipe.intervalMinutes).toBe(1440)
+ const currencies=plan.panels[0].publicData.amounts
+ const fixings=new Map()
+ for(const {data:source} of results){
+  expect(new URL(source.sourceUrl).hostname).toBe('www.ecb.europa.eu')
+  expect(source.sourceId).toBe('ecb-fx')
+  for(const {time,currency,value,base} of source.records){
+   expect(base).toBe('EUR')
+   expect(value).toBeGreaterThan(0)
+   fixings.set(time+currency,value)
+  }
+ }
+ expect(data.labels.length).toBeGreaterThan(10)
+ expect(data.labels).toEqual([...new Set(data.detailRows.map(r=>r[0]))].sort())
+ expect(data.asOf).toBe(data.labels.at(-1))
+ const n=currencies.length
+ expect(data.series.map(s=>s.name)).toEqual(currencies.map(c=>c.currency+'/CNY'))
+ const yuan=(date,i)=>currencies[i].amount*fixings.get(date+'CNY')/fixings.get(date+currencies[i].currency)
+ for(const [index,row] of data.detailRows.entries()){
+  const date=data.labels[index]
+  expect(row[0]).toBe(date)
+  expect(row.slice(1+n*2)).toEqual([...currencies.map(c=>fixings.get(date+c.currency)),fixings.get(date+'CNY')])
+  for(let i=0;i<n;i++){
+   const amount=yuan(date,i)
+   expect(row[1+n+i]).toBeCloseTo(amount,7)
+   expect(row[1+i]).toBeCloseTo((amount/yuan(data.labels[0],i)-1)*100,4)
+   expect(data.series[i].values[index]).toBe(row[1+i])
+  }
+ }
+})
+
+const nativeReference=process.env.EWORK_VERIFY_ECB_BRIEF
+it.runIf(nativeReference)('offers the daily reference table inside the observed exchange comparison without dropping new work',async()=>{
+ const {request,schemas}=JSON.parse(readFileSync(nativeReference,'utf8'))
+ const {initialReferenceContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const context=text=>initialReferenceContext({},schemas,text,planningBindings(text).views)
+ const offer=context(request)
+ expect(offer?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const panel=offer.tools[0].parameters.properties.panels.items
+ expect(panel.additionalProperties).toBe(false)
+ expect(Object.keys(panel.properties).sort()).toEqual(['binding','layout','title','type'])
+ expect(panel.properties.binding.enum).toEqual(['ecb-cny-comparison'])
+ expect(offer.system).toContain('欧洲央行')
+ expect(offer.system).toContain('原表')
+ expect(JSON.stringify(offer.tools).length).toBeLessThan(JSON.stringify(schemas).length/8)
+ const base=request.slice(0,request.lastIndexOf('，'))
+ for(const label of ['还想查原始参考汇率','顺便看每日的换算明细','还要可以核对逐日原始报价']){
+  expect(context(base+'，'+label+'。')?.tools[0].name,label).toBe('research_workbench_create')
+ }
+ for(const more of ['还要能翻每天的原始报价并计算均值','还要能翻每天的原始报价和手续费','还要能翻银行卖出价',
+   '还要显示每日汇率预测','还要单独一张原始报价表','顺便看每日的换算明细，另外生成风险报告','还要导出原始报价']){
+  expect(context(base+'，'+more+'。'),more).toBeUndefined()
+ }
+})
+
 it.runIf(annual)('binds only explicitly requested ECB budget totals and retains the three original denominations',async()=>{
  const {schemas,submitted,reader}=readReceipt(annual)
  const {initialReferenceContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')

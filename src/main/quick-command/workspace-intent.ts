@@ -34,6 +34,7 @@ export type WorkRequest = {
   local?: string
   binding?: WorkBinding
   reviewedRow?: true
+  reviewedHeader?: true
   readOnly?: boolean
   observed?: { at:number; pointedAt?:number; binding?: WorkBinding; office?: boolean }
   following?: WorkTransition

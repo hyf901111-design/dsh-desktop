@@ -9,6 +9,7 @@ import { slideAddress } from './slide-address'
 import { deckCheck, sameDeckCheck, type DeckCheck } from './editor-inspection'
 import { addsPage, dictatedPage } from './slide-append'
 import { alignTableNames } from './table-agreement'
+import { reviewedHeader } from './table-header-review'
 import { reviewedRow } from './table-row-review'
 import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
@@ -372,6 +373,20 @@ export class WorkspaceRunner {
       }
       // Parse nouns and operands before acquiring the editor. Bind to
       // actual headers only once we hold the document revision.
+      if(request.reviewedHeader){
+        if(!request.local||request.reviewedRow||request.observed?.office||request.readOnly||
+           request.following||request.opening||inquiryOnly(request))return
+        const review=reviewedHeader(request.local,request.text)
+        const header=review&&tableRequest(request.text)
+        if(!review||header?.kind!=='label'||header.axis!=='column'||!header.qualifier||
+           header.target!==review.target||header.value!==review.value||!header.prefix||!review.prefix.endsWith(header.prefix)||
+           header.wording!==review.expected)return
+        const scope=parseScope('{"intent":"edit","actions":["write"]}',request)
+        const rename={...header,heard:{target:review.heard,prefix:review.originalPrefix,place:review.place}}
+        if(scope?.mode==='spreadsheet'&&scope.intent==='edit'&&!scope.selected&&!scope.ranges.length)
+          return {...scope,tableRequest:rename}
+        return
+      }
       if(request.reviewedRow){
         if(!request.local||request.readOnly||request.following||request.opening||inquiryOnly(request))return
         // Only the already corroborated pair may reach the live resolver.

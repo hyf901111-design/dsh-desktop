@@ -533,6 +533,8 @@ export class ResearchVoiceController {
         if (read.localRevision) consume.localRevision = read.localRevision
         if (read.rowConfirmed) consume.rowConfirmed = (device, hosted) =>
           used && this.capture === capture && this.currentActive(capture.active) && read.rowConfirmed!(device,hosted)
+        if (read.headerConfirmed) consume.headerConfirmed = (device, hosted) =>
+          used && this.capture === capture && this.currentActive(capture.active) && read.headerConfirmed!(device,hosted)
         if (read.pixelsConfirmed) consume.pixelsConfirmed = (device, hosted) =>
           used && this.capture === capture && this.currentActive(capture.active) && read.pixelsConfirmed!(device,hosted)
         if (read.amountConflict) consume.amountConflict = signal => {

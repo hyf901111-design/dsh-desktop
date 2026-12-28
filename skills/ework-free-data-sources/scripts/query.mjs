@@ -96,6 +96,17 @@ const WB_UNITS = {
   'SP.DYN.CBRT.IN': 'births per 1,000 people', 'NY.GDP.MKTP.CD': 'current USD', 'NY.GDP.PCAP.CD': 'current USD/person', 'SP.POP.TOTL': 'persons', 'FP.CPI.TOTL.ZG': '% per year', 'NY.GDP.MKTP.KD.ZG': '% per year', 'SL.UEM.TOTL.ZS': '% of labor force' };
 const chineseIndex = symbol => /^(?:sh000\d{3}|sz399\d{3})$/.test(symbol);
 const quoteUnit = symbol => chineseIndex(symbol) ? 'points' : symbol.startsWith('hk') ? 'HKD' : symbol.startsWith('us') ? 'USD' : 'CNY';
+// This CNY/lot tuple is specific to mainland A-share quotes. The feed
+// rounds to whole lots. Never infer an exact share count from that value.
+function mainlandVolume(symbol, f) {
+  if (!/^(?:sh(?:60[0135]|688)|sz(?:00[0-3]|30[01]))\d{3}$/.test(symbol) ||
+      symbol.slice(2) !== f[2] || !/^\d{1,15}$/.test(f[6] ?? '') || f[6] !== f[36]) return {};
+  const tuple = f[35]?.split('/');
+  if (tuple?.length !== 3 || num(tuple[0]) !== num(f[3]) || tuple[1] !== f[6] ||
+      !/^\d{1,15}(?:\.\d+)?$/.test(tuple[2]) || !/^\d{1,12}(?:\.\d+)?$/.test(f[37] ?? '') ||
+      Math.abs(Number(f[37]) * 10000 - Number(tuple[2])) > 10000) return {};
+  return {volumeLots: Number(f[6]), volumeUnit: '手'};
+}
 const krakenUsd = Object.freeze({
   XBTUSD: ['XXBTZUSD','BTC'], ETHUSD: ['XETHZUSD','ETH'], SOLUSD: ['SOLUSD','SOL'],
   XRPUSD: ['XXRPZUSD','XRP'], XDGUSD: ['XDGUSD','DOGE'], LTCUSD: ['XLTCZUSD','LTC'],
@@ -458,8 +469,8 @@ export function prepareRequest(sourceId, p = {}, at = Date.now()) {
     const symbols = p.symbols; if (!Array.isArray(symbols) || !symbols.length || symbols.length > 12 || symbols.some(s => typeof s !== 'string' || !/^(?:sh\d{6}|sz\d{6}|hk\d{5}|us[A-Z][A-Z0-9.]{0,9})$/.test(s))) fail('symbols必须为1–12个合规交易代码');
     endpoint = url('https://qt.gtimg.cn/', { q: symbols.join(',') }); headers.referer = 'https://gu.qq.com/';
     normalize = body => {
-      const records = [...body.matchAll(/v_([A-Za-z0-9.]+)="([^"\r\n]*)"/g)].map(m => { const f = m[2].split('~'); const t = f[30]; return { symbol: m[1], name: clean(f[1]), code: f[2], price: num(f[3]), previousClose: num(f[4]), open: num(f[5]), change: num(f[31]), changePercent: num(f[32]), high: num(f[33]), low: num(f[34]), time: /^\d{14}$/.test(t ?? '') ? `${t.slice(0,4)}-${t.slice(4,6)}-${t.slice(6,8)} ${t.slice(8,10)}:${t.slice(10,12)}:${t.slice(12,14)}` : null, timezone: m[1].startsWith('us') ? '来源未确认时区' : 'Asia/Shanghai', priceUnit: quoteUnit(m[1]), currency: chineseIndex(m[1]) ? null : quoteUnit(m[1]) }; }).filter(r => symbols.includes(r.symbol) && r.price !== null && r.price > 0);
-      if (!records.length) throw Error('no valid quotes'); return { records, units: { price: '各记录priceUnit；指数为points，证券为报价币种', changePercent: '%' }, dataTime: latest(records), missingSymbols: symbols.filter(s => !records.some(r => r.symbol === s)), timeMeaning: '各证券最后报价时间；不把获取时间当交易时间，不同市场不能共用时区' };
+      const records = [...body.matchAll(/v_([A-Za-z0-9.]+)="([^"\r\n]*)"/g)].map(m => { const f = m[2].split('~'); const t = f[30]; return { symbol: m[1], name: clean(f[1]), code: f[2], price: num(f[3]), previousClose: num(f[4]), open: num(f[5]), change: num(f[31]), changePercent: num(f[32]), ...mainlandVolume(m[1], f), high: num(f[33]), low: num(f[34]), time: /^\d{14}$/.test(t ?? '') ? `${t.slice(0,4)}-${t.slice(4,6)}-${t.slice(6,8)} ${t.slice(8,10)}:${t.slice(10,12)}:${t.slice(12,14)}` : null, timezone: m[1].startsWith('us') ? '来源未确认时区' : 'Asia/Shanghai', priceUnit: quoteUnit(m[1]), currency: chineseIndex(m[1]) ? null : quoteUnit(m[1]) }; }).filter(r => symbols.includes(r.symbol) && r.price !== null && r.price > 0);
+      if (!records.length) throw Error('no valid quotes'); return { records, units: { price: '各记录priceUnit；指数为points，证券为报价币种', changePercent: '%', ...(records.some(r => r.volumeLots !== undefined) ? {volumeLots:'手，仅沪深 A 股报价，来源按整手取整'} : {}) }, dataTime: latest(records), missingSymbols: symbols.filter(s => !records.some(r => r.symbol === s)), timeMeaning: '各证券最后报价时间；不把获取时间当交易时间，不同市场不能共用时区' };
     };
   } else if (sourceId === 'sina-index-months') {
     const symbol = token(p,'symbol',/^(?:sh000(?:001|010|016|300|688|698|852|905)|sz399(?:001|006|330|673))$/);

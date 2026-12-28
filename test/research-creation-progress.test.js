@@ -82,7 +82,31 @@ it('主会话结束推断仅显示结果待同步，明确错误和停止文案�
   finish('s','ended')
   expect(render()).toMatchObject({phaseOverride:'本轮执行已结束，组件暂未显示',detailOverride:'可查看右侧对话，生成结果会继续同步'})
   finish('s',true);expect(render().phaseOverride).toBe('生成失败 · 未形成组件计划')
+  expect(render().detailOverride).toBe('未收到创建结果，原需求已保留。')
+  for(const [code,reason] of [['catalog-only','只查了数据源目录'],['source-error','查询数据失败'],['misplaced-source','数据源填错了位置'],['duplicate-view','相同组件'],['no-plan','未提交组件计划'],['toString','未收到创建结果']]){
+    intents.set('s',{...intents.get('s'),planningIssue:code})
+    expect(render().detailOverride).toContain(reason)
+  }
+  expect(extract('ResearchCreationPlanningCard')).not.toContain('原因见右侧对话')
+  expect(source).toContain("if (intent && deliveryStatus === 'unavailable')")
+  expect(source).toContain('odysseyCreationIntents.set(sessionId,{...intent,planningIssue});')
   finish('s','stopped');expect(render().phaseOverride).toBe('已停止生成')
+})
+
+const rejectedTurns=process.env.EWORK_VERIFY_CLOSED_TURNS
+it.runIf(rejectedTurns)('explains six observed missing workbench receipts using only the admitted turn',async()=>{
+  const {admittedResearchTurn,missingWorkbenchReason}=await import('../packages/dsh-research-task-runtime/workbench-webpage-delivery.js')
+  const reasons=[]
+  for(const dir of JSON.parse(rejectedTurns)){
+    const [header,...events]=JSON.parse(readFileSync(dir+'/closed-commands.json','utf8'))
+    const {session,request,start}=JSON.parse(readFileSync(dir+'/observed.json','utf8'))
+    expect(header.id).toEqual(session)
+    const round=admittedResearchTurn({header,events},{request,startedAt:start})
+    expect(round).toBeDefined()
+    reasons.push(missingWorkbenchReason(round))
+    expect(missingWorkbenchReason({...round,events:round.events.slice(0,-1)})).toBe('unconfirmed')
+  }
+  expect(reasons).toEqual(['misplaced-source','catalog-only','no-plan','no-plan','source-error','duplicate-view'])
 })
 
 it('规划卡片缩放时沿用网格坐标，仅移动时采用浮动坐标',async()=>{

@@ -141,7 +141,8 @@ export function publishResearchWorkbenchProgress(target,sessionId,artifacts,acti
   if(recoveryMode)status='partial'
   const coverage=recoveryMode==='incomplete-scope'?researchSourceCoverage(node.containerSpec,node):undefined
   const delivery=status==='completed'?researchDeliveryCounts(node.containerSpec):undefined
-  current.set(node.id,{id:node.id,planId:node.workbenchId,status,...(delivery?{delivery}:{}),...(coverage?{coverage}:{}),...(recoveryMode?{recoveryMode}:{}),...(node.containerSpec?.type==='financial-widget'?{builtin:true}:{}),...(typeof node.generationTaskId==='string'?{taskId:node.generationTaskId}:{})})
+  const completedAt=node.generationCompletedAt
+  current.set(node.id,{id:node.id,planId:node.workbenchId,status,...((status==='completed'||coverage)&&Number.isSafeInteger(completedAt)&&completedAt>0?{completedAt}:{}),...(delivery?{delivery}:{}),...(coverage?{coverage}:{}),...(recoveryMode?{recoveryMode}:{}),...(node.containerSpec?.type==='financial-widget'?{builtin:true}:{}),...(typeof node.generationTaskId==='string'?{taskId:node.generationTaskId}:{})})
  }
  const nodes=[...current.values()].sort((a,b)=>a.id.localeCompare(b.id)),prior=cache.get(sessionId)
  if(prior?.active===active&&prior.retryAvailable===retryAvailable&&JSON.stringify(prior.nodes)===JSON.stringify(nodes))return prior
@@ -237,9 +238,12 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
  const rows=new Map((refreshSnapshot?.rows??[]).map(row=>[row.nodeId,row])),refreshGroups=new Map(), summaries=new Map()
  for(const node of nodes.filter(node=>node.status==='completed'||node.coverage)){
   const row=rows.get(node.id),lastObserved=snapshot.active===false||row?.lastObserved===true||!row?.native&&refreshSnapshot?.ready!==true
-  let label,brief
+  let label,brief,confirmed=Boolean(row)
   if(!row){
-   const fixed=!node.builtin&&refreshSnapshot?.observed&&refreshSnapshot.complete===true
+   const checked=refreshSnapshot?.checkedThrough
+   const covered=!node.completedAt||(Number.isSafeInteger(checked)?checked>=node.completedAt:refreshSnapshot?.ready===true)
+   const fixed=covered&&!node.builtin&&refreshSnapshot?.observed&&refreshSnapshot.complete===true
+   confirmed=fixed
    label=fixed?say('静态内容','Static content'):say('刷新状态待确认','Refresh status unverified')
    brief=fixed?say('静态快照','Static snapshot'):label
   }
@@ -258,7 +262,7 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
    brief=[automatic?say(frequency+'刷新',frequency):label,briefOutcome].filter(Boolean).join(' · ')
    if(outcome)label+=say('，',', ')+outcome
   }
-  if(lastObserved&&(row||refreshSnapshot?.observed))label=say('上次观察：','Last observed: ')+label
+  if(lastObserved&&confirmed)label=say('上次观察：','Last observed: ')+label
   refreshGroups.set(label,(refreshGroups.get(label)??0)+1)
   const summary=summaries.get(label)
   if(!summary)summaries.set(label,{brief,node})
@@ -411,8 +415,7 @@ function ResearchWorkbenchProgress({sessionId,plans,footer=false}) {
     react_jsx_runtime.jsx('dt',{children:label},label),
     react_jsx_runtime.jsxs('dd',{children:[value,note?react_jsx_runtime.jsx('span',{'data-workbench-missing':'',children:note}):null]},label+'-value')
    ])}):null,
-   state.refreshHistory?react_jsx_runtime.jsx('div',{'data-refresh-history':true,children:state.refreshHistory}):null,
-   react_jsx_runtime.jsx('div',{'data-refresh-groups':true,style:{display:measured?'grid':'flex',flexWrap:'wrap',columnGap:14,rowGap:measured?4:2},children:(measured?state.compactRefresh:state.refreshLines).map((line,index)=>react_jsx_runtime.jsx('span',{'data-refresh-group':true,style:{display:'block',maxWidth:'100%'},children:line},index))})
+   react_jsx_runtime.jsx('div',{'data-refresh-groups':true,style:{display:measured?'grid':'flex',flexWrap:'wrap',columnGap:14,rowGap:measured?4:2},children:(measured?state.compactRefresh:state.refreshLines).map((line,index)=>react_jsx_runtime.jsxs('span',{'data-refresh-group':true,style:{display:'block',maxWidth:'100%'},children:[index===0&&state.refreshHistory?react_jsx_runtime.jsx('span',{'data-refresh-history':true,children:state.refreshHistory}):null,line]},index))})
   ]}),
   measured?null:react_jsx_runtime.jsxs('div',{style:{gridColumn:2,gridRow:'1 / span 2',alignSelf:'center',display:'flex',alignItems:'center',gap:10,flexShrink:0,whiteSpace:'nowrap'},children:[
    generating?react_jsx_runtime.jsxs('svg',{width:18,height:18,viewBox:'0 0 20 20',role:'img','aria-label':say('正在生成组件','Generating components'),style:{display:'block',width:18,height:18,flexShrink:0},children:[

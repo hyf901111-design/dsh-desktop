@@ -19,7 +19,7 @@ import {fundCalendar} from './workbench-fund-close.js'
 import {dailyEcbReference} from './workbench-reference-clock.js'
 import {afterFundClose,checkCloseInterval,isFundClose,nextComponentCheck,nextFundClose} from './workbench-fund-clock.js'
 import {materializeObservedWorkbenchRefresh} from './workbench-observed-refresh.js'
-import {assertObservationProgress} from './workbench-measurements.js'
+import {nextMeasurement} from './workbench-measurements.js'
 import {includesRequestCredentials} from './component-request-credentials.js'
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const forbidden=new Set(['__proto__','constructor','prototype'])
@@ -741,10 +741,10 @@ export class ComponentDataRefresh {
    if(crypto&&!results.some(([,response])=>response.records?.length))throw Error('所有交易对本次均未取得行情；已保留上次内容')
    const observed=b.requests.map(request=>({tool:request.toolId,args:request.args,response:responses[request.key]}))
    const projected=materializeComponentMapping(b.mapping,responses,new Date(startedAt),observed)
-   const data={...filterScopedNewsArtifact(projected,observed,b.newsScope??'',{general:generalNewsScope(b.newsScope??model.data.title)}),title:model.data.title}
+   let data={...filterScopedNewsArtifact(projected,observed,b.newsScope??'',{general:generalNewsScope(b.newsScope??model.data.title)}),title:model.data.title}
    if(close&&data.asOf<model.data.asOf)throw Error('本次收盘记录较早，保留上次数据')
    if(b.mapping.observedWorkbench?.kind==='ecb-cross-rate'&&data.asOf<model.data.asOf)throw Error('本次汇率早于上次公布日，已保留较新的数据')
-   if(b.mapping.observedWorkbench?.kind==='measurements')assertObservationProgress(model.data,data)
+   if(b.mapping.observedWorkbench?.kind==='measurements')data=nextMeasurement(model.data,data)
    // A source recipe updates data; it cannot silently discard the chosen layout.
    if(model.data.layoutProfile!==undefined)data.layoutProfile=model.data.layoutProfile
    if(templateFor(data)?.id!==b.templateId)throw Error('新数据与当前组件类型不匹配')

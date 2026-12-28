@@ -576,19 +576,29 @@ function pickedTabSearch(phrase: string) {
   const assignment = assignedTab(prefix)
   if (assignment === undefined) return
   const query=spokenSearchEnd(term!)
-  if (!assignment || !validTabTerm(query,true) || deferredQuery.test(query) || /^(?:成|框|词|栏|记录|历史|功能|范围|集|取|回|存|款|件|货)/u.test(term!))
+  // 收录 can be a different verb. Only a literal search verb in a fully
+  // located list can bind a following word starting with 录. Both readings
+  // must pass this check separately, before their keys can be compared.
+  const literal=!!(scope&&link&&!list!.endsWith('列表')&&!verb!.startsWith('收'))
+  if (!assignment || !validTabTerm(query,true,literal) || deferredQuery.test(query) || /^(?:成|框|词|栏|记录|历史|功能|范围|集|取|回|存|款|件|货)/u.test(term!))
     return {blocked:true} as const
   const key = ['pick',prefix.replace(/[，,]/gu,''),link,list,verb!.replace(/^收/u,'搜'),term].join('|')
-  const alias = (scope ? at !== '在' : at !== '再') || verb!.startsWith('收')
+  // 然后再 + 列表里 + 搜 is also a complete second instruction.
+  // Require both literal search verbs for that reading. In particular,
+  // it cannot supply the missing 在 for a separate 收/搜 correction.
+  const reprise = !!(scope && link && at==='再' && !list!.endsWith('列表') &&
+    !term!.startsWith('下') && !verb!.startsWith('收'))
+  const alias = reprise ? 'reprise' as const : (scope ? at !== '在' : at !== '再') || verb!.startsWith('收')
   return {blocked:false,key,alias,change:assignment.change,query,report:undefined,go:undefined} as const
 }
 
 const commentary = /(?:才对|对吧|才行|嘛|行吗|才好|来着|怎么样|就对了|的时候|以后|之后|之类|的意思|该不该|会怎样|这件事|这条命令|能做到|会发生)/u
 const deferredQuery = /撤|先(?:停|不|等|缓|放)|等(?:一?等|我|一?会)|停一?停|缓一?缓|且慢|待会|之前|以前|如果|的话|照旧|保持|不变|这句话|问问|只是|没说完|有没|了没|可以不|[算停]了|不对|说错|改天|暂时|过[两几些]天|打住|稍后|不用|不改|好不好|行不行/u
-function validTabTerm(term: string,spoken=false) {
+function validTabTerm(term: string,spoken=false,literal=false) {
+  if (term.startsWith('录') && (!literal || term.length===1)) return false
   const commandWords = spoken && searchWordEnding.test(term) ? term.slice(0,-1) : term
   return plainListTerm(term) && clearPoliteQuery(term) && !extra.test(commandWords) && !commentary.test(term) &&
-    !/^(?:到|出来|一?下|索|起|藏|集|录)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)
+    !/^(?:到|出来|一?下|索|起|藏|集)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)
 }
 
 // An explicit search inside a named tab can require two controls.
@@ -864,7 +874,7 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   const witness = local ? searchWithin(local,cue) : undefined
   if (inside || witness) {
     if (!inside || !witness || inside.blocked || witness.blocked || inside.key !== witness.key ||
-        (inside.alias && witness.alias))
+        (inside.alias && witness.alias && !(inside.alias==='reprise' && witness.alias==='reprise')))
       throw Error('没有确认要搜索的分类和原词，已保留当前列表')
     return {change:inside.change,query:inside.query,report:inside.report,go:inside.go}
   }

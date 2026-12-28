@@ -18,13 +18,22 @@ function ComponentDataSettings({sessionId,canvasRoot}) {
   const root=canvasRoot?.current,bridge=window.dshDesktop?.componentData;
   if(!root||!sessionId||sherlockShared(sessionId)||typeof bridge?.setVisible!=='function')return;
   let intersects=true;
-  const monitor=createComponentDataStatusMonitor({sessionId,bridge,store:componentDataStatusStore,
+  const deliveredThrough=()=>window.__sherlockWorkbenchGenerationV1?.get?.(sessionId)?.nodes?.reduce((at,node)=>Math.max(at,node.completedAt||0),0)??0;
+  let latest=deliveredThrough();
+  const monitor=createComponentDataStatusMonitor({sessionId,bridge,store:componentDataStatusStore,deliveredThrough,
    isVisible:()=>intersects&&document.visibilityState!=='hidden'&&root.isConnected&&root.getClientRects().length>0,
    isMounted:id=>typeof id==='string'&&!!root.querySelector('[data-research-node-id="'+CSS.escape(id)+'"]')?.getClientRects().length});
   const send=()=>void monitor.refresh();
+  const delivered=event=>{
+   if(event.detail?.sessionId!==sessionId)return;
+   const at=deliveredThrough();
+   if(at>latest)send();
+   latest=at;
+  };
+  window.addEventListener('sherlock:workbench-generation',delivered);
   const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{intersects=entries.some(e=>e.isIntersecting);send();}):null;
   observer?.observe(root);document.addEventListener('visibilitychange',send);window.addEventListener('sherlock:component-data-changed',send);
-  return()=>{monitor.dispose();observer?.disconnect();document.removeEventListener('visibilitychange',send);window.removeEventListener('sherlock:component-data-changed',send);};
+  return()=>{window.removeEventListener('sherlock:workbench-generation',delivered);monitor.dispose();observer?.disconnect();document.removeEventListener('visibilitychange',send);window.removeEventListener('sherlock:component-data-changed',send);};
  },[sessionId,canvasRoot]);
  const owns=value=>{const root=canvasRoot?.current,owner=value?.owner;return value?.sessionId===sessionId&&root?.isConnected&&owner?.nodeType===1&&owner.isConnected&&root.contains(owner)&&owner.dataset.researchNodeId===value.nodeId&&(!value.trigger||value.trigger.closest?.('[data-research-node-id]')===owner)&&!sherlockShared(sessionId)};
  react.useEffect(()=>{const open=e=>{const value=e.detail,root=canvasRoot?.current;if(value?.sessionId!==sessionId||(value.surface??'research')!=='research'||value.kind==='financial-widget'||!['settings','refresh'].includes(value.action)||typeof value.nodeId!=='string')return;const owner=value.owner||value.trigger?.closest?.('[data-research-node-id]')||root?.querySelector('[data-research-node-id="'+CSS.escape(value.nodeId)+'"]'),next={...value,owner};if(!owns(next))return;current.current=next;setTarget(next);setError('');setBusy(false);setBinding(null);setLoading(true)};window.addEventListener('sherlock:component-data-open',open);return()=>{current.current=null;window.removeEventListener('sherlock:component-data-open',open)}},[sessionId,canvasRoot]);

@@ -36,7 +36,7 @@ import { cleanRules, conditionSpace } from './condition-data.js'
 import { drawCondition, conditionStyle } from './condition-view.js'
 import { drawHourConditions, hourStyle } from './condition-hours.js'
 import { drawTemperatureBand, bandStyle } from './temperature-window.js'
-import { drawRainSchedule, rainWindowStyle } from './rain-schedule.js'
+import { drawRainSchedule, rainChanges, rainWindowStyle } from './rain-schedule.js'
 import { dateBrushStyle, dateWindow, drawDateBrush } from './date-brush.js'
 
 const css=`
@@ -592,6 +592,42 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 .quote-title,.quote-id,.quote-id>div,.quote-meta>div{
  display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px
 }
+.quote-detail .quote-meta{gap:5px}
+@container reading (min-width:694px){
+ .quote-rank .quote-detail.with-rail{row-gap:clamp(7px,1.2cqi,13px)}
+ .with-rail .prices dd{font-size:17px}
+}
+.quote-activity .row:not(.labels){min-height:35px}
+.quote-activity .row .value{font-variant-numeric:tabular-nums}
+.quote-activity .row.signed .value{color:color-mix(in srgb,var(--ink) 64%,var(--sherlock-text))}
+.quote-activity .track{height:7px}
+.quote-activity .row .value{white-space:nowrap}
+@container (min-width:245px) and (max-width:390px){
+ .row-list-bars.quote-activity .row:not(.labels){
+  grid-template-columns:minmax(0,34%) minmax(0,1fr) auto;align-items:center;gap:5px;padding:4px;min-height:32px
+ }
+ .row-list-bars.quote-activity .row .bar{grid-column:auto;order:1}
+ .row-list-bars.quote-activity .row .value{order:2;min-width:58px}
+}
+.quote-rail{display:grid;grid-template-columns:auto minmax(24px,1fr) auto;align-items:center;gap:9px;
+ font-size:12px;font-variant-numeric:tabular-nums}
+.quote-rail .track{height:4px;border-radius:2px}
+.quote-rail .mark-price{position:absolute;top:50%;width:9px;height:9px;border-radius:50%;
+ background:var(--action);box-shadow:0 0 0 2px var(--paper);transform:translate(-50%,-50%)}
+.quote-rail b{font-weight:550;margin-inline-start:4px;color:var(--sherlock-text)}
+.quote-rail .measured b{color:var(--action)}
+@container quote (min-width:230px) and (width<286px){
+ .with-rail .record.quote-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 10px}
+ .with-rail .record.quote-facts.prices{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .with-rail .record.quote-facts>div{display:grid;row-gap:2px}
+ .with-rail .record.quote-facts dt{font-size:11px}
+ .with-rail .record.quote-facts dd{margin-inline-start:0}
+ .with-rail .record.quote-facts>div+div::before{display:block;inset-inline-start:-6px}
+}
+@container quote (min-width:286px){
+ .with-rail .quote-facts:not(.prices)>div{display:flex;flex-wrap:wrap;gap:0 10px;align-items:baseline}
+ .with-rail .quote-facts:not(.prices) dt{align-self:baseline}
+}
 .quote-detail .record{margin:0;font-size:12px;line-height:1.42}
 .quote-title strong{font-size:15px}
 .quote-title .quote-id{flex-basis:auto;gap:2px 12px}
@@ -804,7 +840,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,readPairs,drawPairs,pairCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,rainChanges,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,readPairs,drawPairs,pairCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -1516,7 +1552,17 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  // Daily NAVs and prices often differ beyond cents. Preserve the
  // source scale across the headline, rows and selected comparison;
  // a basis such as "收盘价" belongs in the field name, not each unit.
+ function quoteActivity(d){
+  return d.record?.quote&&data.columns.includes('成交量（手）')
+ }
+ function quoteNumber(value){
+  if(!finite(value))return '—'
+  const fixed=value.toFixed(2)
+  // Subtraction of two published quotes can leave a binary rounding tail.
+  return Math.abs(Number(fixed)-value)<=4*Number.EPSILON*Math.max(1,Math.abs(value))?fixed:fmt(value)
+ }
  function rankScale(d,s){
+  if(quoteActivity(d)&&['元','%'].includes(s.unit))s.formatValue=quoteNumber
   if(temporal&&s.unit==='%'&&s.people.every(p=>p.values.every(v=>!finite(v)||Number(v.toFixed(4))===v)))
    s.formatValue=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:4}).format
   if(temporal&&s.unit==='美元/人'){
@@ -1612,6 +1658,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const group=el(p,'div','record-list')
   if(!showContext&&fields.length===3&&['name','bar','value'].every(f=>fields.includes(f)))group.classList.add('row-list-bars')
   const projects=recipe===repoRank
+  const activity=quoteActivity(d)&&group.classList.contains('row-list-bars')
+  const signed=activity&&['行情涨跌幅','涨跌额'].includes(d.name)
   const order=key==='rank'?rankedRows(s):s.people
   const cols={name:'minmax(60px,1.35fr)',value:'minmax(54px,auto)',change:'minmax(60px,auto)',bar:'minmax(58px,1.9fr)',spark:'minmax(68px,2fr)',span:'minmax(62px,1.6fr)'}
   const caption={name:key==='rank'&&!span?.insufficient?'排名':'对象',value:s.unit||'数值',change:'较期初'+(s.differenceUnit?' · '+s.differenceUnit:''),bar:'数值比较',spark:'区间走势',span:'区间位置'}
@@ -1649,6 +1697,12 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      caption.value='下载量（次）'
     }
    }
+  if(activity){
+   group.classList.add('quote-activity')
+   caption.name=key==='rank'?'排名 · 证券':'证券'
+   caption.bar=signed?'涨跌对比':d.name
+   caption.value=d.name.replace(/^行情/u,'')+'（'+s.unit+'）'
+  }
   if(projects){
    group.classList.add('repository-list')
    cols.name='minmax(0,min(52%,254px))'
@@ -1670,6 +1724,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const hit=btn(group,'row','',()=>choose(r.i,current),'row-'+key+'-'+r.i)
    hit.style.setProperty('--ink',group.classList.contains('row-list-bars')?plotTone(r.i):pigment(r.i))
    hit.setAttribute('aria-pressed',String(person===r.i))
+   if(activity){
+    const move=signed&&finite(r.level)&&r.level!==0
+    if(move)hit.classList.add('signed')
+    hit.style.setProperty('--ink',!move?'var(--action)':r.level>0?
+     'var(--sherlock-price-up,var(--sherlock-market-positive,#d14343))':
+     'var(--sherlock-price-down,var(--sherlock-market-negative,#198364))')
+   }
    if(temporal)hit.addEventListener('keydown',e=>navigate(e,r.i))
    const rank=key==='rank'&&!span?.insufficient&&finite(r.level)?1+s.ranked.findIndex(a=>a.level===r.level):null
    named(hit,[rank&&'第'+rank+'名',r.name,valueLabel(s,r.level),temporal&&'较期初 '+withUnit(r.change,s.differenceUnit,true),
@@ -1682,7 +1743,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      else el(cell,'span','',r.name)
     }else if(f==='value'||f==='change'){
      if(f==='change')el(cell,'small','narrow','较期初 ')
-     const amount=el(cell,'b','',f==='value'?valueText(s,r.level):fmt(r.change,true))
+     const amount=el(cell,'b','',f==='value'?(signed&&r.level>0?'+':'')+valueText(s,r.level):fmt(r.change,true))
      if(span&&s.unit==='%'&&f==='value'&&finite(r.level))
       amount.title=d.ticks[current]+' · '+r.name+' '+reported(r.level,s.unit)
      if(!span||finite(r.level))el(cell,'small','narrow',f==='value'?s.unit:s.differenceUnit)
@@ -2260,12 +2321,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  function quoteFields(d){
   if(chart||temporal||d.ledger||d.ranking||!data.columns)return
   const identity=[],moves=[],session=[]
-  let last,time,code
+  let last,time,code,volume
   for(let i=1;i<data.columns.length;i++){
    const heading=data.columns[i]
    const key=heading.replace(/[（(](?:元|CNY|%|％)[）)]$/u,'')
    if(/^(?:证券|股票)?代码$/u.test(heading)&&!code){code=i;identity.push(i)}
    else if(heading==='单位')identity.push(i)
+   else if(heading==='成交量（手）'&&!volume&&d.record?.quote)volume=i
    else if(/^(?:最后报价|最新行情时间|行情时间|报价时间)(?:[（(](?:北京时间|Asia\/Shanghai|UTC)[）)])?$/u.test(heading)&&!time)time=i
    else if(/^(?:现价|最新价)$/u.test(key)&&!last)last=i
    else if(/^(?:(?:较|相对)(?:今开|开盘价?|昨收(?:盘价?)?)|行情)?涨跌(?:额|幅)?$/u.test(key))moves.push(i)
@@ -2273,12 +2335,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    else return
   }
   if(!code||!last||!time||!moves.length||moves.length>2||session.length<2||session.length>4)return
-  if(![last,...moves,...session].includes(d.column))return
-  return {identity,prices:[last,...moves],session,time:[time]}
+  if(![last,...moves,...session,volume].includes(d.column))return
+  return {identity,prices:[last,...moves],session,time:volume?[volume,time]:[time]}
  }
  function quoteDetail(box,r,s,d,fields,record){
   box.classList.add('quote-detail')
-  if(body.classList.contains('rank-board')&&s.people.length<=5&&body.querySelector('.rank-totals')?.childElementCount===1)
+  if(quoteActivity(d))box.style.setProperty('--ink','var(--action)')
+  if(body.classList.contains('rank-board')&&s.people.length<=(quoteActivity(d)?8:5)&&body.querySelector('.rank-totals')?.childElementCount===1)
    body.classList.add('quote-rank')
   const group=(parent,style,columns)=>{
    const dl=el(parent,'dl','record '+style)
@@ -2286,11 +2349,14 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     const term=el(dl,'div',i===d.column?'measured':'')
     term.dataset.field=String(i)
     const label=data.columns[i],dt=el(term,'dt','hint')
-    const split=label.match(/^(.+?)(涨跌.*)$/u)??label.match(/^((?:日内|当日)?(?:最高|最低)价?)([（(](?:元|CNY)[）)])$/u)
+    const split=quoteActivity(d)&&/^行情涨跌/u.test(label)?null:label.match(/^(.+?)(涨跌.*)$/u)??label.match(/^((?:日内|当日)?(?:最高|最低)价?)([（(](?:元|CNY)[）)])$/u)
     if(split){el(dt,'span','',split[1]);el(dt,'span','',split[2])}
-    else dt.textContent=label
+    else dt.textContent=quoteActivity(d)?label.replace(/^行情涨跌/u,'涨跌'):label
     const pending=d.record?.quote&&record[i]===0&&(fields.session.includes(i)||i===fields.prices[0])
-    el(term,'dd','',pending?'—':record[i]??'—')
+    const v=record[i]
+    const value=label==='成交量（手）'&&Number.isSafeInteger(v)?v.toLocaleString('zh-CN'):
+     quoteActivity(d)&&finite(v)?(/涨跌/u.test(label)&&v>0?'+':'')+quoteNumber(v):v
+    el(term,'dd','',pending?'—':value??'—')
    }
   }
   const heading=el(box,'div','quote-title')
@@ -2301,7 +2367,26 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    el(box,'span','hint','与'+other.name+'相差 '+valueLabel(s,Math.abs(r.level-other.level),s.differenceUnit))
   }
   group(box,'quote-facts prices',fields.prices)
-  group(box,'quote-facts',fields.session)
+  const [last]=fields.prices,[open,close,high,low]=fields.session
+  if(quoteActivity(d)&&data.columns[high]==='最高价（元）'&&data.columns[low]==='最低价（元）'&&
+    [low,last,high].every(i=>finite(record[i])&&record[i]>0)&&record[high]>record[low]&&record[last]>=record[low]&&record[last]<=record[high]){
+   box.classList.add('with-rail')
+   group(box,'quote-facts',[open,close])
+   const rail=el(box,'div','quote-rail')
+   rail.setAttribute('role','img')
+   const range='最低 '+quoteNumber(record[low])+' 元，最新价 '+quoteNumber(record[last])+' 元，最高 '+quoteNumber(record[high])+' 元'
+   rail.setAttribute('aria-label',range)
+   rail.title=range
+   const bound=(i,label)=>{
+    const span=el(rail,'span','hint'+(i===d.column?' measured':''),label)
+    span.dataset.field=String(i)
+    el(span,'b','',quoteNumber(record[i]))
+   }
+   bound(low,'最低')
+   const track=el(rail,'i','track')
+   el(track,'i','mark-price').style.left=scale(record[last],record[low],record[high])*100+'%'
+   bound(high,'最高')
+  }else group(box,'quote-facts',fields.session)
   group(box,'quote-meta',fields.time)
  }
  function detail(s){
@@ -3221,7 +3306,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        root.querySelector('.predicate-matches [aria-current=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
       }
       renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit,
-       hours:clock?(p,h,o)=>hourly(p,h,{...o,city:d.city},rainSchedule,temperature):undefined,zone:d.zone,
+       hours:clock?(p,h,o)=>hourly(p,h,{...o,city:d.city,data,rainChanges},rainSchedule,temperature):undefined,zone:d.zone,
        locations:mapped&&!kinds.includes('map')?locations:undefined})
      }
      else if(part==='trends')ledgerView(slot,observation,peer,null,null,{custom:area=>plotFilings(area,{...observation,pigment:plotTone},initial.name)})
@@ -3509,6 +3594,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  relation:[',',samePeriod.toString(),',',drawSamePeriod.toString(),',',JSON.stringify(samePeriodStyle),',',connectDatedRows.toString()].join(''),
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
  temperature:[',',drawTemperatureBand.toString(),',',JSON.stringify(bandStyle)].join(''),
+ rainChanges:','+rainChanges.toString(),
  rain:[',',drawRainSchedule.toString(),',',JSON.stringify(rainWindowStyle)].join(''),
  ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
  trends:[',',filingTrends.toString(),',',drawFilingTrends.toString(),',',JSON.stringify(filingTrendStyle)].join(''),
@@ -3540,6 +3626,7 @@ export function enhanceComposition(html) {
     (tag.includes('"series":[')&&tag.includes('"labels":[')?COMPOSITION_RUNTIME.relation:',undefined,undefined,undefined,undefined')+
     (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
     (tag.includes('"clock":0')&&tag.includes('下一小时降水量')?COMPOSITION_RUNTIME.rain:',undefined,undefined')+
+    (tag.includes('"previousRain":{')?COMPOSITION_RUNTIME.rainChanges:',undefined')+
     (tag.includes('"clock":0')&&tag.includes('气温')?COMPOSITION_RUNTIME.temperature:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
     (tag.includes('"columns":["公司"')&&tag.includes('"年报"')?COMPOSITION_RUNTIME.filings:',undefined,undefined')+

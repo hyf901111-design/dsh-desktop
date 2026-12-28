@@ -467,6 +467,98 @@ it('keeps a requested task subset and replacement search together across both re
   } finally {await page.close()}
 })
 
+it('accepts a pause after a named task selector only when the full list assignment agrees',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    await run('只看已开启的组件任务')
+    const query=['小组材料','排班备忘','年度对账','路演回顾'][randomInt(4)]!
+    const field=page.locator('.st-search input')
+    const text='帮我把列表里搜索词改成'+query+'状态筛选，先选已暂停。'
+    const peer=text.replace(/[，。]/gu,'')
+    for(const [a,b] of [[peer,peer],[text,peer.replace(query,'招待')],[text,peer.replace('已暂停','已完成')],
+      [text,peer.replace('筛选','')],[text,peer.replace('先选','选')],[text,peer+'别改'],
+      [text,peer.replace('列表里','')],[text,peer.replace('状态','类型')],[text,peer+'再运行']]){
+      await run(a!,b!).catch(()=>{})
+      expect((await get({})).selected,b).toMatchObject({status:'enabled',type:'component'})
+      expect(await field.inputValue(),b).toBe('')
+    }
+    await run(text,peer)
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'component'})
+    expect(await field.inputValue()).toBe(query)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally { await page.close() }
+})
+
+it('keeps an emphatic erase scoped to the input contents after an explicit filter assignment',async()=>{
+  const {page,run,get,state}=await fixture()
+  try{
+    await run('只看已暂停的全局任务')
+    const query=['夜班','报销','自检','周会'][randomInt(4)]!
+    await run('搜索'+query)
+    const field=page.locator('.st-search input')
+    const object=randomInt(2)?'检索栏里的文字':'搜索框里的字'
+    const text='把状态改成已完成'+object+'，统统清了。'
+    const peer=text.replace(/[，。]/gu,'')
+    for(const key of ['我统统清了','统统清了吗','统统清了算了','已经清了','顺便清了','和历史统统清了','清了','统统别清了']){
+      const blocked=peer.replace('统统清了',key)
+      for(const other of [blocked,text])await run(blocked,other).catch(()=>{})
+      expect((await get({})).selected,key).toMatchObject({status:'paused',type:'global'})
+      expect(await field.inputValue(),key).toBe(query)
+    }
+    for(const other of [peer.replace('完成','开启'),peer.replace(object,'搜索结果里的记录'),peer.replace('把',''),peer+'并运行']){
+      await run(text,other).catch(()=>{})
+      expect((await get({})).selected,other).toMatchObject({status:'paused',type:'global'})
+      expect(await field.inputValue(),other).toBe(query)
+    }
+    await run(text,peer)
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'global'})
+    expect(await field.inputValue()).toBe('')
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally { await page.close() }
+})
+
+it('keeps both literal list searches after a tab switch even when the connector ends in 再',async()=>{
+  const {page,run,get,state}=await fixture('integrations')
+  try{
+    const query=['目录','录音','日历','云盘'][randomInt(4)]!
+    const field=page.locator('.ig-search input[name=query]')
+    const text='把分类改成应用，然后再列表里搜'+query+'。'
+    const peer=text.replace(/[，。]/gu,'')
+    for(const other of [peer.replace('应用','技能'),peer.replace(query,'文件'),peer+'再安装',peer+'算了',
+      peer.replace('搜','收'),peer.replace('列表里','列表'),peer.replace('搜','搜下')]){
+      await run(text,other).catch(()=>{})
+      expect((await get({})).selected?.category,other).toBe('plugins')
+      expect(await field.inputValue(),other).toBe('')
+    }
+    await run(text,peer)
+    expect((await get({})).selected?.category).toBe('apps')
+    expect(await field.inputValue()).toBe(query)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  } finally { await page.close() }
+})
+
+it('keeps a word beginning with 录 only after explicit list searches on both sides',async()=>{
+  const {page,run,get,state}=await fixture('integrations')
+  try{
+    const subject=['音','像','屏','制'][randomInt(4)]!
+    const word='录'+subject+['','工具','助手','软件'][randomInt(4)]!
+    const phrase='把分类改成应用，然后再列表里搜'+word+'。'
+    const peer=phrase.replace(/[，。]/gu,'')
+    const field=page.locator('.ig-search input[name=query]')
+    for(const other of [peer.replace('搜','收'),peer.replace('再','在').replace('搜','收'),peer.replace('列表里','列表'),peer+'算了',peer+'并且安装']){
+      for(const [left,right]of [[phrase,other],[other,phrase],[other,other]]){
+        await run(left!,right!).catch(()=>{})
+        expect((await get({})).selected?.category,other).toBe('plugins')
+        expect(await field.inputValue(),other).toBe('')
+      }
+    }
+    await run(phrase,peer)
+    expect((await get({})).selected?.category).toBe('apps')
+    expect(await field.inputValue()).toBe(word)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('binds a located selector to the same spoken query and never loses its second condition',async()=>{
   const {page,run,get,state}=await fixture()
   try{

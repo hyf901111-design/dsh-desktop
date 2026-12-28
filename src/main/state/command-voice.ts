@@ -699,6 +699,8 @@ export class CommandVoice {
       read.amountConflict = async signal => this.active() && choice.amountConflict(reader, finalText, signal)
       read.rowConfirmed = (device,hosted) => this.active() && stream.closed && !attribution.reported &&
         device === finalText && choice.rowConfirmed(device,hosted)
+      read.headerConfirmed = (device,hosted) => this.active() && stream.closed && !attribution.reported &&
+        device === finalText && choice.headerConfirmed(device,hosted)
       read.pixelsConfirmed = (device,hosted) => this.active() && stream.closed && !attribution.reported &&
         device === finalText && choice.pixelsConfirmed(device,hosted)
     }
