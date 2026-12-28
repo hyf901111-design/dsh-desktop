@@ -6688,6 +6688,59 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('compares observed annual volumes with the same series in a fixed base year outside the new window',async()=>{
+    const text='取世界银行 2015 到 2023 年中国、日本、韩国每年的航空客运量（人次）。看各自从低谷恢复了多少，以 2019 年为基准比较恢复比例，点年份看人次、占 2019 年的百分比，也能翻每年原数。历史区间固定，不用定时刷新。'
+    const {views}=planningBindings(text)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const panel={type:'chart',title:'航空客运量',publicData:views[0].publicData}
+    const reading=panelComposition(panel,text)
+    expect(reading.rows).toEqual(['baseline: 2019'])
+    const result=await preparePublicDataPanel({...panel,reading},client)
+    expect(result.fixedHistory).toBe(true)
+    await verify(result,async(f,data)=>{
+      const host=f.locator('[data-reading-composition]')
+      const control=k=>host.locator('[data-key="'+k+'"]')
+      const raw=data.detailRows
+      expect(raw).toHaveLength(9)
+      expect(raw.every(row=>row.length===4&&row.slice(1).every(Number.isFinite))).toBe(true)
+      const ratio=(i,j)=>(raw[j][i+1]/raw[4][i+1]*100).toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})+'%'
+      const amount=(i,j)=>raw[j][i+1].toLocaleString('zh-CN')
+      expect(await control('original').textContent()).toBe('年度走势')
+      expect(await control('original-matrix').textContent()).toBe('逐年原数')
+      for(let j=0;j<raw.length;j++){
+        await control('basis-tick-'+j).click()
+        expect(await control('date').inputValue()).toBe(String(j))
+        expect(await host.locator('.base-point[aria-pressed=true]').evaluate(b=>{
+          const r=b.getBoundingClientRect()
+          return r.left>=0&&r.right<=innerWidth+1
+        })).toBe(true)
+        for(let i=0;i<3;i++){
+          const row=control('basis-row-'+i)
+          expect(await row.locator('.base-rate').textContent()).toBe(ratio(i,j))
+          expect(await row.locator('.base-level').textContent()).toBe(amount(i,j))
+        }
+      }
+      await control('basis-row-1').click()
+      await control('basis-row-1').press('ArrowDown')
+      const low=Math.min(...raw.slice(5).map(row=>row[3]))
+      expect(await host.locator('.base-title').textContent()).toContain(amount(2,8))
+      const stats=await host.locator('.base-stats').textContent()
+      expect(stats).toContain(low.toLocaleString('zh-CN'))
+      expect(stats).toContain((raw[8][3]-low).toLocaleString('zh-CN'))
+      await control('date-range').click()
+      await control('date-from').selectOption('5')
+      expect(await host.locator('.base-point').count()).toBe(4)
+      await control('basis-tick-0').click()
+      await control('basis-tick-0').press('ArrowRight')
+      expect(await host.locator('.base-title').textContent()).toContain(amount(2,6))
+      expect(await control('basis-row-2').locator('.base-rate').textContent()).toBe(ratio(2,6))
+      expect(await host.locator('.base-stats').textContent()).toContain(amount(2,4))
+      await control('original-matrix').click()
+      await control('original').click()
+      expect(await f.locator('svg.template-chart').isVisible()).toBe(true)
+    })
+  },60000)
+
   it('keeps one coordinated chart per question and carries the observed year across comparisons',async()=>{
     const text='比较2016到2024年中国、美国和日本的实际 GDP 年度增速。用世界银行数据，想看三条轨迹和各年差距，保留原始明细可以核对，只复盘这段历史。'
     const offer=planningBindings(text).views.find(v=>v.id==='world-bank-trend')

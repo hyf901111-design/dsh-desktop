@@ -161,6 +161,34 @@ export function annualRangeRanking(panel,text){
 
 export const endLevelOrder=/(?:按|依|根据)(?:期末|末年|最后一年|结束年)的?(?:值|总人口|人口总数|人数|水平)?(?:降序|从高到低|由高到低)?(?:排名|排序|排行)/u
 
+// Match a ratio to the SAME series at an explicit year. A change,
+// a share of another total and the level of a rate have different units.
+// Keep unmatched text for each provider's existing exclusions.
+export function annualBasis(text,{indicator,start,end}){
+ const unit=worldBankIndicatorUnit(indicator)
+ if(!unit||unit==='%'||unit==='‰'||typeof text!=='string'||!(end>start))return
+ const compact=text.normalize('NFKC').replace(/\s+/gu,'')
+ if(/增长|涨跌|跌幅|增减|上升|下降|降幅|变化率|变动率|增幅|百分点|增速|同比|环比|累计|净增|翻倍|倍数|份额|合计|总和|平均|中位|两两|相差|差额|差值|差距|加权|跨国|统一以|共同以|仅以|只以|改用|不要|不以|不能|插值|补零|填充|排名|排序|复合|门槛|阈值|超过|达到|首次/u.test(compact))return
+ const references=new Set()
+ let ratio=false
+ const rest=compact.replace(/(?:以|用|把|按|将)(?:各自的?)?((?:19|20)\d\d)年?(?:的?(?:数值|值|水平))?(?:设为|定为|算作|为|作(?:为)?|当作)(基(?:年|准|期|数)(?:年)?(?:[(:=]100%?\)?)?|100%?(?![\d.]))|占(?:各自的?)?((?:19|20)\d\d)年(?:的?(?:数值|值|水平))?的?(百分比|百分之几|比例|比重|几成)|(?<![\d\p{Letter}])((?:19|20)\d\d)年?=100%?(?![\d.])/gu,
+  (_,base,label,share,word,index)=>{
+   references.add(Number(base||share||index))
+   if(share||index||label.includes('100'))ratio=true
+   return ''
+  }).replace(/(?:恢复|还原)(?:到的?)?(?:比例|比重|百分比|率)/gu,()=>{ratio=true;return ''})
+ const [year]=references
+ if(!ratio||references.size!==1||year<start||year>end||
+    [...rest.matchAll(/(?:19|20)\d\d/gu)].some(m=>![start,end].includes(Number(m[0])))||
+    /(?:占|分母|百分|%|几成|比重|比例|基年|基期|基准|参照|对照国|参考国|之比|比值|归一|指数|折算|人均化)/u.test(rest))return
+ return {year,rest}
+}
+
+export function annualBasisYear(panel,text){
+ if(panel?.publicData?.profile!=='world-bank-trend'||panel.compose?.length)return
+ try{return annualBasis(text,JSON.parse(panel.publicData.requests[0].parameters_json))?.year}catch{return}
+}
+
 // A signed difference between dates within each series, not the gap
 // between two countries on one date or the largest absolute movement.
 export function annualEndpoints(panel,text){
@@ -254,7 +282,8 @@ export function cleanComposition(value) {
   for(const col of cols) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
-   if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&['down','last'].includes(fields[0])))row.push(fields.length?'endpoints: '+fields[0]:'endpoints')
+   if(kind==='baseline'&&value.length===1&&cols.length===1&&fields.length===1&&/^(?:19|20)\d{2}$/u.test(fields[0]))row.push('baseline: '+fields[0])
+   else if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&['down','last'].includes(fields[0])))row.push(fields.length?'endpoints: '+fields[0]:'endpoints')
    else if(kind==='outlay'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&fields[0]==='total'))
     row.push(fields.length?'outlay: total':'outlay')
    else if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
@@ -496,6 +525,11 @@ function compositionPlan(panel,request,neighbors){
    return {rows,first:explicit||ownTable||!compare&&!requested?'original':'composed',...(metric>0?{metric}:{})}
   }
  }
+ const basis=type==='chart'&&annualBasisYear(panel,request)
+ if(basis&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===panel.publicData.profile).length<=1)){
+  const first=/(?:先看|第一眼|优先|默认).{0,4}(?:原图|原表|原始|年度走势|折线)/u.test(request)?'original':'composed'
+  return {rows:['baseline: '+basis],first}
+ }
  const firstHit=type==='chart'&&firstAnnualTarget(panel,request)
  if(firstHit&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===panel.publicData.profile).length<=1)){
   const first=/(?:先看|第一眼|优先|默认).{0,4}(?:原图|原表|原始|年度走势|折线)/u.test(request)?'original':'composed'
@@ -720,7 +754,7 @@ export function panelComposition(panel,request,neighbors){
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
  if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){
-  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','outlay','endpoints','growth','trends'].includes(v.split(':')[0])))
+  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','outlay','endpoints','baseline','growth','trends'].includes(v.split(':')[0])))
   // Never synthesize a threshold or a price baseline from tab names.
   // Preserve the actual recipe, and require the named sequence to include it.
   const movement=panel.publicData?.profile==='equity-prices'&&plan.rows.length===1&&

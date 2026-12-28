@@ -5,6 +5,31 @@ import { panelComposition } from '../packages/dsh-research-task-runtime/workbenc
 const plan=question=>planningBindings('使用世界银行数据做个研究工作台，中国、日本、韩国 2014 到 2024 年的'+question).views
 const args=view=>JSON.parse(view.publicData.requests[0].parameters_json)
 
+it('uses the same series as the annual denominator only for a fixed reference and level',()=>{
+  for(const [request,year] of [
+    ['总人口，按占2018年的百分比查看原数',2018],
+    ['港口集装箱吞吐量（TEU），各自以 2017 年为 100%，保留原数',2017],
+    ['铁路运营里程（公里），2016 年 = 100',2016],
+    ['航空客运量，以 2019 年为基准比较恢复比例，也能查看人次和占 2019 年的百分比',2019],
+  ]){
+    const views=plan(request)
+    expect(views.map(v=>v.id),request).toEqual(['world-bank-trend'])
+    expect(panelComposition(views[0],request)?.rows).toEqual(['baseline: '+year])
+  }
+  for(const request of [
+    '航空客运量，比较占2010年的百分比','航空客运量，以2019年为100%，对比同比增速',
+    '总人口，以2019年为100%还要看占全球人口的比例','总人口，按占中国2015年的百分比查看',
+    '城镇人口占比，以2017年为100%','失业率，以2018年为100%',
+    '航空客运量，以2019年为100%，占2020年的百分比','总人口，按2015年为100%，并按增长率排序',
+    '港口集装箱吞吐量，以2016年为基准，比较占全球的比例','航空客运量，比较从低点恢复了多少',
+  ]){
+    for(const view of plan(request)){
+      const rows=panelComposition(view,request)?.rows??[]
+      expect(rows.some(row=>row.startsWith('baseline:')),request).toBe(false)
+    }
+  }
+})
+
 it('selects a population share independently of its denominator and uses points for a change in share',()=>{
   for (const [indicator,phrases] of [
     ['SP.POP.65UP.TO.ZS',['65 岁及以上人口占总人口的比例','65岁及以上人口占比','65+人口比重',

@@ -3,7 +3,7 @@ import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualBasis, annualBasisYear, annualEndpoints, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {repositoryWords} from './workbench-repository-metrics.js'
 import {conditionIntent} from './workbench-condition-intent.js'
 import { indexCalendar, indexStudy } from './workbench-index-history.js'
@@ -85,10 +85,11 @@ function annualViews(text){
  if(!countries.length || concepts.length!==1 ||
     concepts[0][0]==='NY.GDP.MKTP.KD.ZG' && /名义|人均|nominal|per capita/iu.test(text))return []
  const [[indicator,measure]]=concepts
+ const absolute=annualBasis(text,{indicator,start,end})?.rest
  // An age band, fraction or subgroup without a known WDI series must
  // not turn into a successful-looking chart of the full population.
  if((indicator.startsWith('SP.POP.')||indicator==='SP.URB.TOTL.IN.ZS')&&
-    /岁|老龄化|老年|儿童|未成年|青少年|抚养|性别|男[性女]|女性|城[市镇]人口|农村人口|乡村人口|劳动力|人口密度|户籍|常住人口|人口增速|生育率|出生率|死亡率|占总人口|总人口中|人口占|占人口|人口总[数量]中|占比|比重|比例|of total population|population (?:growth|under|over|aged?)|aged? \d|by sex/iu.test(remainder))return []
+    /岁|老龄化|老年|儿童|未成年|青少年|抚养|性别|男[性女]|女性|城[市镇]人口|农村人口|乡村人口|劳动力|人口密度|户籍|常住人口|人口增速|生育率|出生率|死亡率|占总人口|总人口中|人口占|占人口|人口总[数量]中|占比|比重|比例|of total population|population (?:growth|under|over|aged?)|aged? \d|by sex/iu.test(absolute??remainder))return []
  // Never silently replace an explicitly different WDI series, a
  // national subcategory, a flow on a route, or a derived quantity.
  if([...text.matchAll(/\b[A-Z]{2}(?:\.[A-Z0-9]{1,8}){2,7}\b/giu)].some(m=>m[0].toUpperCase()!==indicator))return []
@@ -97,7 +98,7 @@ function annualViews(text){
  if(indicator==='IS.AIR.GOOD.MT.K1'&&
     /吨|按重量|货物运输量|换算/u.test(text.replace(/(?<![十百千万亿\d])百万吨[·⋅・]?\s*公里(?!\s*[每/])/gu,'')))return []
  if(indicator.startsWith('IS.')&&
-    /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(text))return []
+    /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(absolute??text))return []
  // Electricity generation and final energy consumption have different denominators.
  if(indicator==='EG.ELC.RNEW.ZS'&&
     /装机|能耗|消费|用电量|一次能源|终端能源|总能源|非水|不含水|剔除水|风电|光伏|核电|千瓦时|度电|亿度|人均发电|(?:G|M|T)Wh|consumption|capacity|excluding hydro/iu.test(text))return []
@@ -1173,6 +1174,8 @@ function planningOptions(raw,observed){
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
 
+ const basis=trend&&fixedAnnualBasis(raw,views)
+ if(basis)return {views:[trend],note:'只需一个 world-bank-trend，type="chart"，layout="wide"，省略 compose。逐年原数和各自以 '+basis+' 年为 100% 的比例在同一个组件，支持点年份看数和从基年后低点的恢复情况。'}
  if(trend&&annualRangeRanking(trend,raw)&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
     !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张|原始表格/u.test(text)){
   return {views:[trend],note:'一个 world-bank-trend，type="chart"，layout="wide"，省略 compose。可选年份，同屏核对当年最高、最低、两者之差和每个经济体的走势与排名，内含逐年原数。无需额外读取或分成三个面板。'}
@@ -1976,9 +1979,20 @@ function knownAnnualScope(raw,views){
  return {country,indicator,start,end,metric,ids}
 }
 
+function fixedAnnualBasis(raw,views){
+ const year=annualBasisYear(views[0],raw)
+ if(!year||!views.every(v=>v.id.startsWith('world-bank-'))||pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ const scope=raw.replace(/(?:不用|不需要|无需|不)(?:定时|自动)?(?:更新|刷新)/gu,'')
+ if(extraDelivery.test(scope)||/最新|近期|滚动|跟踪|追踪|实时|刷新|更新|图例|地图|附[表图]|分[组类屏栏]|分开|报告|小结|摘要|归因|趋势预测|并排|另列|独立|换算|拟合|回归|其他来源|地区总计|行业|性别|来源不限|区域内|按月|按季|按周|另[做放加]|各一|[两二三四2-4]张/u.test(scope)||
+    !knownAnnualScope(raw,views))return
+ return year
+}
+
 // Two observations per series over one fixed interval. Preserve a
 // repeated reference to the starting year when ranking the final count.
 function initialAnnualComparison(request,tools,raw,views){
+ const year=fixedAnnualBasis(raw,views)
+ if(year)return fixedAnnualPlan(request,tools,raw,views,'每个经济体以各自 '+year+' 年的观测值为 100%，点年份对照原数和比例，可核对基年后低点及回升量。缺测或分母为零不会推算。')
  const order=annualEndpoints(views[0],raw)
  const finalCount=order==='endpoints: last'
  const years=raw.match(/(?:19|20)\d{2}/gu)??[]
@@ -1995,6 +2009,10 @@ function initialAnnualComparison(request,tools,raw,views){
     /图例|地图|附[表图]|页签|标签页|分页|并排|分[组类屏栏]|分开|报告|结论|分析|列表|另列|专题|摘要/u.test(scope)||
     /按年(?:度)?对比|绝对|基准|参考国|参照|两两|加权|平均|中位|环比|同比|阈值|超过|门槛|交叉|增速|速率|合计|插值|估算|填充|换算|回归/u.test(scope)||
     /占劳动力|利率|细分|性别|调查|行业|非农|青年|食品|核心|城乡|另一个|其他来源|来源不限|数据源不限/u.test(scope))return
+ return fixedAnnualPlan(request,tools,raw,views,'同一视图可调整起止年份，首屏对照两端原值，'+(finalCount?'按期末人口降序排列，列出期末减期初的净增减，按国查看准确人数':'按末值减初值的百分点变化降序排列')+'，缺值不推算。年度趋势、逐年原数与原始来源均可查看。')
+}
+
+function fixedAnnualPlan(request,tools,raw,views,description){
  const checked=knownAnnualScope(raw,views)
  if(!checked)return
  const {metric,indicator,country,start,end,ids}=checked
@@ -2005,7 +2023,7 @@ function initialAnnualComparison(request,tools,raw,views){
  const panels=[{binding:views[0].id,type:views[0].type,layout:'wide',title}]
  return {...request,tools:choice,system:[request.system,
    '世界银行 '+indicator+' · '+ids.map(economyLabel).join('、')+'（'+country+'）· '+period+'，固定历史。',
-   '同一视图可调整起止年份，首屏对照两端原值，'+(finalCount?'按期末人口降序排列，列出期末减期初的净增减，按国查看准确人数':'按末值减初值的百分点变化降序排列')+'，缺值不推算。年度趋势、逐年原数与原始来源均可查看。',
+   description,
    '先核对国家、指标、时间、顺序和额外要求。完全符合则直接调用 research_workbench_create 一次，可改短标题。取数完成前不猜测数值或宣称成功。如有遗漏或需要自定义，调用 research_workbench_source_catalog 继续规划。',
    JSON.stringify({title,panels})].filter(Boolean).join('\n')}
 }
