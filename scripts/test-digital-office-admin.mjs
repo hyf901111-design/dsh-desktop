@@ -1,3 +1,4 @@
+import {checkTownHomes} from './test-town-homes.mjs'
 // Exercise both production handlers against one throwaway D1. Never use a
 // real credential, send messages, call a model or contact the live service.
 import assert from 'node:assert/strict'
@@ -31,7 +32,7 @@ try {
   const apply = async file => db.exec((await readFile(dir+file,'utf8')).replace(/^--.*$/gm,'').replaceAll('\n',' '))
   for (const file of (await readdir(dir)).sort()) {
     const n = parseInt(file,10)
-    if (n <= 4 || (n >= 10 && n <= 37 && n !== 18)) await apply(file)
+    if (n <= 4 || file === '0006_knowledge_shares.sql' || (n >= 10 && n <= 37 && n !== 18)) await apply(file)
   }
   const run = (sql,...params) => db.prepare(sql).bind(...params).run()
   await run('INSERT INTO admin_accounts(id,username,password_hash,created_at) VALUES(?,?,?,unixepoch())',
@@ -84,6 +85,7 @@ try {
   await apply('0044_digital_office_notices.sql')
   await apply('0045_digital_office_talks.sql')
   await apply('0046_town_notice_media.sql')
+  await apply('0047_town_homes.sql')
   assert.deepEqual(await locations(),old)
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','invalid',1,121)"))
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('missing','library',1,121)"))
@@ -96,6 +98,7 @@ try {
     headers.set('authorization','Bearer '+tokens.get(id))
     return mf.dispatchFetch(url,{...init,headers})
   }
+  await checkTownHomes({run,transport,expect,call,db})
   const read = async (id,office=true) => {
     const r=await transport(id)('https://local.test/v1/messaging/directory',{method:'GET',headers:office?{'x-ework-digital-office':'1'}:{}})
     assert.equal(r.status,200)

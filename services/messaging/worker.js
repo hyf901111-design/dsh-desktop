@@ -1,3 +1,4 @@
+import { townHomes, studyShares } from './town-homes.js'
 import { applyOfficeDirectory, officeOrganizations, isVenue, setOfficePresence, townNotices, townPoster } from './digital-office.js'
 import { officeReply } from './office-reply.js'
 import { markTalks, schedule, talkInbox } from './theater-talks.js'
@@ -574,7 +575,7 @@ export async function handleMessaging(request, env, ctx) {
   const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
     '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
-    '/digital-office/notices': 'GET',
+    '/digital-office/notices': 'GET', '/digital-office/homes': 'GET',
     '/digital-office/talks': method === 'GET' ? 'GET' : 'POST', '/digital-office/talks/read': 'POST',
     '/digital-office/talks/members': 'GET',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
@@ -597,6 +598,7 @@ export async function handleMessaging(request, env, ctx) {
   if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
+      (path === '/digital-office/homes' && /^\?org=[a-zA-Z0-9_-]{1,128}(?:&resident=[a-zA-Z0-9_-]{1,128})?$/.test(url.search)) ||
       (path === '/digital-office/notices' && /^\?(?:before=[1-9]\d{0,15}|screen=1|media=[1-9]\d{0,15}-[1-9]\d{0,15}-\d)$/.test(url.search)) ||
       (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
@@ -622,6 +624,12 @@ export async function handleMessaging(request, env, ctx) {
       }
       return await schedule(db, request, user, method === 'GET' ? null : await readJson(request),
         { requireRequest, json, authError, isId, members: path.endsWith('/members') })
+    }
+    if (path === '/digital-office/homes') {
+      const org = url.searchParams.get('org')
+      const resident = url.searchParams.get('resident')
+      const homes = resident ? await studyShares(db,user.id,org,resident) : await townHomes(db,user.id,org)
+      return homes ? json(homes) : authError('FORBIDDEN',403)
     }
     if (path === '/digital-office/notices') {
       if (url.searchParams.has('screen')) return json(await townPoster(db, user.id))
