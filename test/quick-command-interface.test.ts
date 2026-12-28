@@ -1,4 +1,6 @@
 import { randomInt } from 'node:crypto'
+import { onlineControl, onlinePageCandidate, onlineRevision } from '../src/main/quick-command/online-control'
+import type { LiveScene } from '../src/shared/command-live'
 import { batchCandidate } from '../src/main/quick-command/interface-batch'
 import { fileRead } from '../src/main/quick-command/interface-file-fields'
 import { viewForm } from '../src/main/quick-command/interface-form'
@@ -5638,13 +5640,39 @@ it('keeps a list reference separate from one-use action tokens and invalidates i
   }
 })
 
+it('keeps online repairs on one literal selector and never repairs a name, quote or a withdrawal',()=>{
+  const modes=['scheduled','knowledge','integrations']
+  const pairs=[['全部','已完成'],['文件资料','经验记忆'],['技能','应用']]
+  for(const [i,labels]of pairs.entries()){
+    const [a,b]=randomInt(2)?labels:[...labels].reverse()
+    const text='先选'+a+'，哎，不对，改成'+b
+    expect(onlineRevision(text,modes[i])).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+    for(const s of [text+'，先别动',text+'，其实不用了','他说'+text,'搜索“'+text+'”',text+'吗？','如果'+text,
+      '不是'+a,'我要看'+a+'不是'+b+'切到'+b,'不是'+a+'是'+a])
+      expect(onlineRevision(s,modes[i]),s).toBeUndefined()
+    expect(onlineRevision(text,modes[(i+1)%modes.length])).toBeUndefined()
+  }
+  for(const text of ['搜索“工作守夜”','听说打开表格','帮我去表哥','我问尽一下知识库','别打开知识库','取消，进一下知识库','去工作守夜找人','不对，全部状态，还是不要搜']){
+    expect(onlinePageCandidate(text),text).toBeUndefined()
+    expect(onlineControl(text,'scheduled'),text).toBe(text)
+  }
+  for(const text of ['全部状态里帮我找下东区，西区','只看已暂停的再搜“文案”','进插件中心再帮我删东西','在类型里把状态改成已完成','搜索技能这一类','选应用，再搜个人','不要展开左侧栏','按他说的把右边栏折起来'])
+    expect(onlineControl(text,'scheduled'),text).toBe(text)
+  expect(onlinePageCandidate('那个先回工作守夜吧')?.target).toBe('home')
+  expect(onlineControl('快把左边栏折起来','scheduled')).toBe('收起左侧栏')
+  expect(onlineControl('类型筛选恢复到全部类型','scheduled')).toBe('类型选全部类型')
+})
+
 it('executes an online phrase only through the scoped client controls and rejects stale, interrupted and unsafe finals',async()=>{
-  const {page,probe,navigate}=await fixture('integrations')
+  const {page,probe,navigate,get}=await fixture('integrations')
   const binding={mode:'integrations',ownerAccountId:'owner',sessionId:'list',generation:'a'}
   let focused=true
   const acquire=vi.fn(),editor=vi.fn(),desktop=vi.fn(),plan=vi.fn(),fallback=vi.fn(),cancel=vi.fn()
   const read=vi.fn(()=>binding)
-  const ui=new ClientInterface(probe,navigate,()=>focused,plan,{current:read,acquire})
+  const targets=[{area:'center',name:'category.plugins'},{area:'center',name:'category.apps'},
+    {area:'center',name:'category.skills'},{area:'rail',name:'note'}] as const
+  const scene:LiveScene={sequence:42,targets,wait:async()=>{}}
+  const ui=new ClientInterface(probe,navigate,()=>focused,plan,{current:read,acquire},scene)
   let send!:(event:object)=>void
   const control=vi.fn(async()=>{})
   const draw=vi.fn()
@@ -5701,7 +5729,14 @@ it('executes an online phrase only through the scoped client controls and reject
     expect(await input.inputValue()).toBe(name)
     await say('清空搜索框')
     expect(await input.inputValue(),diagnostic()).toBe('')
-    await say('打开笔记')
+    const destination=randomInt(2)?['技能','skills']:['应用','apps']
+    for(const invalid of ['先选插件，哦不对，改成MCP','我问的是不是插件，是技能吗？','插件，不对，还是算了','不要选应用','听说现在应该选技能','尽一下知识库'])
+      await say(invalid)
+    expect(control).not.toHaveBeenCalled()
+    expect((await get({})).selected?.category).toBe('plugins')
+    await say('先选插件，哎，不对，改成'+destination[0])
+    expect((await get({})).selected?.category,diagnostic()).toBe(destination[1])
+    await say('咱们去下笔记')
     expect(control).toHaveBeenCalledWith('note',expect.any(AbortSignal))
     expect(control).toHaveBeenCalledOnce()
     for(const blocked of [fallback,desktop,acquire,editor,plan])expect(blocked).not.toHaveBeenCalled()

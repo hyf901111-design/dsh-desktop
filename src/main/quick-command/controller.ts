@@ -4,6 +4,7 @@ import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
 import { agreeOnNavigation } from './voice-labels'
+import { onlineControl, onlinePageCandidate, onlineRevision } from './online-control'
 import { deterministicClientPlan, canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
@@ -282,14 +283,24 @@ export class CommandController {
 
   private onlineResult(raw:string) {
     const binding=this.onlineOrigin?.binding
-    const text=withoutAddress(cleanSpeech(raw),true)
-    const hint=text?finalSpeechHint(text):'没听清，请再说一次'
+    const words=withoutAddress(cleanSpeech(raw),true)
     if(this.utterance==='cancelled'||this.utterance==='interrupted'||!this.execution.clientFocused?.()||
         !sameBinding(binding,this.workspace?.current()))return this.clearSpeech('当前窗口或页面已变化，未执行指令')
-    if(hint||interfaceVeto(text)||this.game.recognizes(text)||officeAttempt(text))
+    // The only exception for a spoken retraction is an exact, fully
+    // specified replacement between two controls in one live selector.
+    const repair=onlineRevision(words,binding?.mode)
+    const scene=repair&&this.onlineUI?.visibleChoice(repair.before)
+    if(repair && (scene===undefined||scene!==this.onlineUI?.visibleChoice(repair.after)))
+      return this.clearSpeech('请重新说要选的那一项')
+    const instruction=repair?.after??words
+    const hint=instruction?finalSpeechHint(instruction):'没听清，请再说一次'
+    if(hint||interfaceVeto(instruction)||this.game.recognizes(instruction)||officeAttempt(instruction))
       return this.clearSpeech(hint||'未确认客户端操作，已跳过')
-    const route=fixedNavigation(text)
-    const answer=this.onlineUI?.acceptsChoice(text)
+    const answer=this.onlineUI?.acceptsChoice(instruction)
+    const text=answer||repair ? instruction : onlineControl(instruction,binding?.mode)
+    const exact=fixedNavigation(text)
+    const heard=!exact&&!answer&&!repair ? onlinePageCandidate(instruction) : undefined
+    const route=exact??(heard&&typeof heard.target==='string'&&this.onlineUI?.hasVisiblePage(heard.target)?heard:undefined)
     const list=this.onlineUI && (answer || controlIntent(text) || interfaceCandidate(text,binding?.mode,true))
     if(!route&&!list){
       this.clearSpeech('在线单句可打开页面、切换侧栏和筛选列表')

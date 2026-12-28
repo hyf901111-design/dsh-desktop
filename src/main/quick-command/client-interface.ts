@@ -191,6 +191,9 @@ export class ClientInterface {
     expires:number
     expected:Parameters<typeof observed>[1][]
   }
+  hasVisiblePage(name:string) {
+    return this.current() && this.live?.targets?.filter(t=>t.name===name&&t.area==='rail').length===1
+  }
   unconfirmedList(text:string,binding?:InterfaceCommand['binding']){
     this.results.lost({text,binding})
   }
