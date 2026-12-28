@@ -14,6 +14,7 @@ import { KnowledgeSharing } from './knowledge/sharing'
 import { KnowledgeViewBridge } from './knowledge/view-bridge'
 import { knowledgeCapabilityHandlers, sharedKnowledgeCapabilityHandlers } from './knowledge/capabilities'
 import { KnowledgeFilePreview } from './knowledge/file-preview'
+import { reportTownImports } from './knowledge/town-uploads'
 import { KnowledgeStore } from './knowledge/store'
 import { installKnowledgeIpc } from './knowledge/ipc'
 import { installCloudKnowledgeIpc, readCloudKnowledgePage, readCloudKnowledgePreview, validCloudKnowledgeId } from './knowledge/cloud-knowledge-ipc'
@@ -949,7 +950,8 @@ const factoryProfile = () => {
   return owner === null ? null : createHash('sha256').update(owner).digest('hex')
 }
 function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews,
-  messaging: Pick<ReturnType<typeof registerMessaging>['service'], 'primaryAppearance' | 'primaryVoice' | 'refreshAnnouncements'>): void {
+  messaging: Pick<ReturnType<typeof registerMessaging>['service'], 'primaryAppearance' | 'primaryVoice' | 'refreshAnnouncements'>,
+  knowledge: KnowledgeStore): void {
   const userData = app.getPath('userData')
   const wallpapers = new CustomHomeWallpaperStore(userData)
   registerHomeThemePreferences(ipcMain, () => mainWindow, userData, id => wallpapers.has(id))
@@ -1011,7 +1013,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
         return voice ? { voice, readAloud: audio.readAloud } : null
       } catch { return null }
     }, null)
-  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, id => messaging.primaryAppearance(id), factoryProjects.officeStore)
+  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, id => messaging.primaryAppearance(id), factoryProjects.officeStore, () => knowledge.syncTownUploads())
   app.once('will-quit', () => digitalOffice?.dispose())
   ipcMain.removeAllListeners('digital-office:theater')
   ipcMain.on('digital-office:theater', (event, value:{owner?:unknown;session?:unknown}) => {
@@ -1685,7 +1687,7 @@ async function bootstrap(): Promise<void> {
       historyScanChangeTimer = undefined
       sendKnowledgeChange()
     }, 150)
-  })
+  }, (identity,receipts) => reportTownImports(accountService!)(identity,receipts))
   registerTrustedMainWindowHandler(ipcMain, 'knowledge:document-compare-guide-sources', () => mainWindow, async () => {
     const identity = knowledgeIdentity()
     const seeds = await Promise.all((['old', 'new'] as const).map(side =>
@@ -2433,7 +2435,9 @@ async function bootstrap(): Promise<void> {
   knowledgeShared = new KnowledgeSharing({ client: collaborationClient, authenticated: () => accountService?.authenticated === true })
   const knowledgePreviewCache = await mkdtemp(join(tmpdir(), 'ework-knowledge-preview-'))
   knowledgeFilePreview = new KnowledgeFilePreview(knowledgePreviewCache, knowledgeIdentity, knowledge, knowledgeShared)
+  void knowledge.syncTownUploads()
   accountService.subscribeSessionChanged(() => {
+    void knowledge.syncTownUploads()
     canvasActions.resetResident()
     knowledgeFilePreview?.reset()
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('knowledge:account-changed')
@@ -2940,7 +2944,7 @@ async function bootstrap(): Promise<void> {
     void factoryBundles?.releaseDraft(owner,id,session.defaultSession,mainWindow?.webContents)?.catch(()=>console.warn('无法清理临时应用预览。'))
   })
   app.once('before-quit',()=>chatReviews.cancel())
-  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews, disposeMessaging.service)
+  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews, disposeMessaging.service, knowledge)
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))
   isScheduledSession = id => scheduledStore.list().some(task => task.sessionId === id || task.runs.some(run => run.sessionId === id))
   let scheduledLoadError: unknown

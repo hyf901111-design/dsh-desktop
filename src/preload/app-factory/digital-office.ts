@@ -78,6 +78,11 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) document.addEventListener('click', event => {
     if (!event.isTrusted || !(event.target instanceof Element)) return
+    const upgrade = event.target.closest<HTMLButtonElement>('#hills-market[open] #hills-upgrade')
+    if (upgrade && !upgrade.disabled) {
+      authorize('upgrade-home', upgrade.dataset.level)
+      return
+    }
     const study = event.target.closest<HTMLButtonElement>('#hills-view[open] #hills-study')
     if (study && !study.disabled) {
       send({openStudy: {org:study.dataset.org, resident:study.dataset.resident}, revision})
@@ -184,6 +189,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       })
       const command = data as Record<string, unknown>
       const authorized = !!gesture && gesture.action === command.action &&
+        (command.action !== 'upgrade-home' || (typeof command.level === 'number' && gesture.text === String(command.level))) &&
         (command.action !== 'post' || (typeof gesture.text === 'string' && gesture.text === command.text))
       if (authorized) gesture = undefined
       send({ id, data, revision, authorized })
@@ -964,6 +970,16 @@ export function mountDigitalOffice(
       const result = available() && allowed
         ? await request({ ...data.data, officeSession:scope }).catch(() => unavailable)
         : closed
+      if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
+      return
+    }
+    if (action === 'upgrade-home') {
+      const {level} = data.data
+      const available = () => active() && !entered && !study && attempt === revision && scope === sessionId
+      const own = neighborhood?.homes.find(h=>h.mine)
+      const allowed = data.authorized && scene.frame.clientWidth && scene.frame.clientHeight &&
+        own?.level && own.level === neighborhood?.wallet?.level && level === own.level + 1
+      const result = available() && allowed ? await request({action,level}).catch(()=>unavailable) : closed
       if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
       return
     }

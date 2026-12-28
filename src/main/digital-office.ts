@@ -1,4 +1,4 @@
-import { readTownHomes } from './town-homes'
+import { readTownHomes, upgradeHome } from './town-homes'
 import { requestTalks } from './theater-talks'
 import { limitedResponse } from './messaging/attachments'
 import { matchesMediaHeader, maxNoticeBytes, maxNoticeFiles, validMediaId, validPlayback } from '../../packages/digital-efund/tools/notice-media.mjs'
@@ -29,6 +29,7 @@ const actions = new Set([
   'status',
   'community',
   'homes',
+  'upgrade-home',
   'study-catalog',
   'notices',
   'notice-screen',
@@ -162,6 +163,7 @@ export function createDigitalOffice(
   profile: () => string | null,
   primaryAppearance?: (accountId: string) => unknown,
   storage?: () => DigitalOfficeStore,
+  syncUploads?: () => Promise<void>,
 ) {
   let session: Session | undefined
   let disposed = false
@@ -253,10 +255,15 @@ export function createDigitalOffice(
           const scope = input.officeSession
           return await requestTalks(account, input, () => theaterScope(owner,scope))
         }
-        if (action === 'homes' || action === 'study-catalog') {
+        if (action === 'homes' || action === 'study-catalog' || action === 'upgrade-home') {
           const generation = account.generation
-          return await readTownHomes(account, data as Record<string,unknown>, () =>
-            !disposed && account.authenticated && account.accountId === id && account.generation === generation && profile() === owner)
+          const current = () => !disposed && account.authenticated && account.accountId === id &&
+            account.generation === generation && profile() === owner
+          const input = data as Record<string,unknown>
+          if (action === 'upgrade-home') return await upgradeHome(account,input,current)
+          if (action === 'homes') await syncUploads?.()
+          if (!current()) throw loggedOut()
+          return await readTownHomes(account,input,current)
         }
         if (action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
           const generation = account.generation

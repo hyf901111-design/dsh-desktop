@@ -1,3 +1,4 @@
+import { isHomeLevel, readWallet, homeLevels } from '../shared/town-points'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import type { Neighborhood, Resident } from '../../packages/digital-efund/src/resident'
 import type { OfficeReply } from '../shared/digital-office'
@@ -75,7 +76,8 @@ export async function readTownHomes(
       users = new Set<string>(),
       homes: Resident[] = []
     for (const row of body.homes) {
-      const { id, owner, character, lot, blueprint } = row
+      const { id, owner, character, lot, blueprint, level } = row
+      if (level !== undefined && !isHomeLevel(level)) return fail(502)
       if (personal && (id !== account.accountId || lot !== 1)) return fail(502)
       if (blueprint !== undefined && (!Number.isSafeInteger(blueprint) || blueprint < 1)) return fail(502)
       if (
@@ -101,9 +103,49 @@ export async function readTownHomes(
         character,
         ...(appearance && { appearance }),
         ...(blueprint && { blueprint }),
+        ...(level && { level }),
       })
     }
-    return { status: 200, body: { organizations, ...(organization && { organization }), homes } }
+    const wallet = readWallet(body.wallet)
+    if (body.wallet !== undefined && (!wallet || homes.some((h) => h.mine && h.level !== wallet.level)))
+      return fail(502)
+    return {
+      status: 200,
+      body: { organizations, ...(organization && { organization }), homes, ...(wallet && { wallet }) },
+    }
+  } catch {
+    return fail(current() ? 502 : 401)
+  }
+}
+
+export async function upgradeHome(
+  account: Pick<AccountService, 'messagingRequest'>,
+  input: Record<string, unknown>,
+  current: () => boolean,
+): Promise<OfficeReply> {
+  const { level } = input
+  if (!current()) return fail(401)
+  if ((level !== 2 && level !== 3) || Object.keys(input).length !== 2) return fail(400)
+  const response = await account.messagingRequest(
+    '/digital-office/upgrade',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ level }),
+    },
+    AbortSignal.timeout(12_000),
+  )
+  if (!response.ok || !current()) {
+    await response.body?.cancel().catch(() => {})
+    return fail(current() ? response.status : 401)
+  }
+  try {
+    const body = JSON.parse(new TextDecoder().decode(await limitedResponse(response, 2048)))
+    const wallet = readWallet(body.wallet)
+    if (!current()) return fail(401)
+    if (!wallet || wallet.level !== level || (body.spent !== 0 && body.spent !== homeLevels[level - 1]!.cost))
+      return fail(502)
+    return { status: 200, body: { wallet, spent: body.spent } }
   } catch {
     return fail(current() ? 502 : 401)
   }
