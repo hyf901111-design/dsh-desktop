@@ -100,7 +100,7 @@ function meetingRow(task: Task) {
   return `<button class="task-row" type="button" data-meeting="${esc(task.id)}">
     <span class="task-name">${esc(task.text)}</span>
     <small>${time} · ${mode} · ${progress}${task.parts.length ? ' · ' + count + '/' + task.parts.length + ' 已回复' : ''}</small>
-    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 2l7 6-7 6Z"/></svg>
   </button>`
 }
 function taskHtml(task: Task) {

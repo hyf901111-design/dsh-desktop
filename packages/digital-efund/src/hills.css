@@ -363,7 +363,6 @@
 #hills-view .hill-tools [data-market] svg {
   width: 18px;
   height: 18px;
-  stroke: none;
 }
 @media (max-width: 600px) {
   #hills-view .hill-tools [data-market] span {
@@ -414,7 +413,6 @@
 #hills-view #hills-guard header svg {
   width: 21px;
   height: 21px;
-  stroke-width: 1.55;
 }
 #hills-guard [role='log'] {
   position: relative;

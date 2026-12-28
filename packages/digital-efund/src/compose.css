@@ -117,12 +117,7 @@ input,
   transform: translateY(1px);
 }
 .send svg {
-  stroke: currentColor;
-  fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
   width: 19px;
-  stroke-width: 2.4;
 }
 .clip {
   overflow: hidden;

@@ -2,27 +2,7 @@ import { homeLevels } from '../../../src/shared/town-points'
 import type { Resident, TownHomes } from './resident'
 import { address, addressRange, districtCount, districtOf } from '../tools/home-lots.mjs'
 
-export const icon = (d: string) =>
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true"><path d="' +
-  d +
-  '"/></svg>'
-export const coin =
-  '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#d58824"/><circle cx="12" cy="11" r="10" stroke="#ffe2a0" stroke-width="1.75" fill="#f7bd4a"/><path d="M12 3.8Q13.2 10 19.5 11Q13 12 12 18.6Q10.8 12 4.5 11Q10.7 10 12 3.8" fill="#fff8d2"/></svg>'
-const shop = icon(
-  'M3 10v11h18V10M2 9l2.4-6h15.2L22 9a3.4 3.4 0 0 1-6.66 0 3.35 3.35 0 0 1-6.68 0A3.4 3.4 0 0 1 2 9ZM9 21v-6h6v6',
-)
-export const shield = icon(
-  'M12 2c3 2 6 2.9 8 3.4V11c0 5.3-4 9.1-8 11-4-1.9-8-5.7-8-11V5.4C6 4.9 9 4 12 2ZM12 7.5l1.1 2.6 2.8.3-2.1 1.8.6 2.7-2.4-1.5-2.4 1.5.6-2.7-2.1-1.8 2.8-.3Z',
-)
-const back = icon('m10 5-7 7 7 7M4 12h16')
-const search = icon('M17 10.5a6.8 6.8 0 1 1-13.6 0 6.8 6.8 0 0 1 13.6 0ZM15.2 15.5l5.8 5.7')
-const chevron = icon('m6 9 6 6 6-6')
-const home = icon('m2 11 10-8.3L22 11M5 10v10h5v-6h4v6h5V10')
-const map = icon('m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2ZM9 3v16M15 5v16')
-const book = icon('M12 6C8 3 5 3 2 4v14q5-1 10 2 5-3 10-2V4q-5-1-10 2Zm0 0v14')
-const check = icon('m5 12 4 5L20 6')
-const plus = icon('M5 12h14M12 5v14')
-const minus = icon('M5 12h14')
+import { coin, shop, shield, back, search, chevron, home, map, book, check, plus, minus } from './town-glyphs'
 
 type Menu = 'lookup' | 'org' | 'area'
 export function hillControls(

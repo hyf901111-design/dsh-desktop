@@ -2,11 +2,9 @@ import { dailyUploads, uploadPoints, homeLevels, type HomeLevel } from '../../..
 import type { Resident, TownHomes } from './resident'
 import { homeDesign, floorArea } from './home-design'
 import { displayModels } from './hills-models'
-import { coin, icon } from './hills-controls'
+import { coin, close, rotate } from './town-glyphs'
 import styles from './hills-market.css?raw'
 
-const close = icon('M5 5l14 14M19 5 5 19')
-const rotate = icon('M8 6c-4.1.8-6.5 2.4-6.5 5s4.7 5 10.5 5 10.5-2.2 10.5-5c0-2.1-2.6-4.2-6.7-5M9 12l4 4-4 4')
 const names = ['一', '二', '三']
 type Callbacks = { upgrade: (level: HomeLevel) => Promise<boolean>; visit: (resident: Resident) => void }
 

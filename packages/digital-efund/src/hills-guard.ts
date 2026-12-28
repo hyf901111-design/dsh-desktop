@@ -1,5 +1,5 @@
 import { askGuard } from './hills-directions'
-import { icon, shield } from './hills-controls'
+import { send as arrow, forward, shield } from './town-glyphs'
 import { address } from '../tools/home-lots.mjs'
 import type { Resident } from './resident'
 
@@ -16,7 +16,7 @@ export function guardPanel(parent: HTMLDialogElement, guide: (r: Resident) => vo
     <div role="log" aria-live="polite" aria-relevant="additions"></div>
     <div class="guard-input">
       <input type="text" aria-label="向保安问路" autocomplete="off" spellcheck="false" maxlength="96" placeholder="姓名或门牌号">
-      <button type="button" disabled aria-label="发送提问">${icon('M12 20V4M5 11l7-7 7 7')}</button>
+      <button type="button" disabled aria-label="发送提问">${arrow}</button>
     </div>`
   parent.append(card)
   const log = card.querySelector<HTMLElement>('[role=log]')!
@@ -42,7 +42,7 @@ export function guardPanel(parent: HTMLDialogElement, guide: (r: Resident) => vo
     for (const r of options) {
       const visit = document.createElement('button')
       visit.type = 'button'
-      visit.innerHTML = '<span></span><small></small>' + icon('m9 5 7 7-7 7')
+      visit.innerHTML = '<span></span><small></small>' + forward
       visit.querySelector('span')!.textContent = options.length === 1 ? '带我过去' : r.owner
       visit.querySelector('small')!.textContent = address(r.lot) + ' 号'
       visit.onclick = () => guide(r)
