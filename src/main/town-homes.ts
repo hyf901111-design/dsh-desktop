@@ -1,4 +1,4 @@
-import { districtSize } from '../../packages/digital-efund/tools/home-lots.mjs'
+import { validLot } from '../../packages/digital-efund/tools/home-lots.mjs'
 import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { isHomeLevel, readWallet, homeLevels } from '../shared/town-points'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
@@ -80,14 +80,13 @@ export async function readTownHomes(
     for (const row of body.homes) {
       const { id, owner, character, lot, blueprint, level } = row
       if (level !== undefined && !isHomeLevel(level)) return fail(502)
-      if (personal && (id !== account.accountId || lot > districtSize)) return fail(502)
+      if (personal && id !== account.accountId) return fail(502)
       if (blueprint !== undefined && (!Number.isSafeInteger(blueprint) || blueprint < 1)) return fail(502)
       if (
         !key(id) ||
         !title(owner) ||
         users.has(id) ||
-        !Number.isSafeInteger(lot) ||
-        lot < 1 ||
+        !validLot(lot, personal ? 1 : undefined) ||
         lots.has(lot) ||
         typeof character !== 'string' ||
         !/^[a-z-]{0,36}$/u.test(character)
@@ -115,10 +114,9 @@ export async function readTownHomes(
         (homes.some((h) => h.mine) && vacantLots.length > 0) ||
         !vacantLots.every(
           (lot: number, i: number) =>
-            Number.isSafeInteger(lot) &&
+            validLot(lot, personal ? 1 : undefined) &&
             lot > (i ? vacantLots[i - 1] : 0) &&
-            !lots.has(lot) &&
-            (!personal || lot <= districtSize),
+            !lots.has(lot),
         ))
     )
       return fail(502)
@@ -149,9 +147,8 @@ export async function buildTownHome(
   if (!current()) return fail(401)
   if (
     typeof lot !== 'number' ||
-    !Number.isSafeInteger(lot) ||
-    lot < 1 ||
-    (org !== undefined ? !key(org) : lot > districtSize) ||
+    !validLot(lot, org === undefined ? 1 : undefined) ||
+    (org !== undefined && !key(org)) ||
     Object.keys(input).some((k) => !['action', 'org', 'lot'].includes(k))
   )
     return fail(400)

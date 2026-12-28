@@ -14,5 +14,6 @@ export type TownHomes = {
 }
 
 export function townPages(data?: TownHomes) {
-  return Math.max(districtCount(data?.homes ?? []), districtOf(data?.vacantLots?.at(-1) ?? 1) + 1)
+  const occupied = districtCount(data?.homes ?? [])
+  return data?.vacantLots?.reduce((pages, lot) => Math.max(pages, districtOf(lot) + 1), occupied) ?? occupied
 }

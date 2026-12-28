@@ -1,4 +1,4 @@
-import { districtOf, districtSize } from '../../packages/digital-efund/tools/home-lots.mjs'
+import { districtOf, districtSize, outerLots, validLot } from '../../packages/digital-efund/tools/home-lots.mjs'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
 
@@ -95,16 +95,22 @@ export async function homePlan(db, org, viewer = null) {
   return { organization, revision: prior?.revision ?? 0, homes, lots, designs, keys }
 }
 
-// Open another 120 plots once all existing plots are claimed. Do not move
-// a remote home back to the first page when somebody leaves.
-function capacity(lots) {
-  let pages = Math.floor(lots.size / districtSize) + 1
-  for (const lot of lots.values()) pages = Math.max(pages, districtOf(lot) + 1)
-  return pages * districtSize
+// Outer homes do not consume a street plot or cause another 120 addresses
+// to appear. Keep established pages available when someone moves away.
+function streetPages(lots) {
+  let n = 0, pages = 1
+  for (const lot of lots.values()) {
+    const page = districtOf(lot)
+    if (page < 0) continue
+    n++
+    pages = Math.max(pages, page + 1)
+  }
+  return Math.max(pages, Math.floor(n / districtSize) + 1)
 }
 function available(lots) {
   const occupied = new Set(lots.values())
-  return Array.from({ length: capacity(lots) }, (_, i) => i + 1).filter((lot) => !occupied.has(lot))
+  const streets = Array.from({ length: streetPages(lots) * districtSize }, (_, i) => i + 1)
+  return streets.concat(outerLots.map((site) => site.lot)).filter((lot) => !occupied.has(lot))
 }
 
 const personal = `FROM users u JOIN yigoutong_assistant_sync profile
@@ -123,7 +129,7 @@ export async function buildHome(db, user, data, { requireRequest, json, authErro
   const conflict = () => authError('TOWN_LOT_CHANGED', 409)
   const denied = () => authError('FORBIDDEN', 403)
   if (!org) {
-    requireRequest(lot <= districtSize)
+    requireRequest(validLot(lot, 1))
     const result = await db
       .prepare(
         `INSERT INTO digital_town_private_homes(owner_id,lot)
@@ -145,7 +151,7 @@ export async function buildHome(db, user, data, { requireRequest, json, authErro
     if (!key) return denied()
     const { lots, designs, revision } = plan
     if (lots.has(key)) return lots.get(key) === lot ? json({ lot }) : conflict()
-    requireRequest(lot <= capacity(lots))
+    requireRequest(validLot(lot, streetPages(lots)))
     if ([...lots.values()].includes(lot)) return conflict()
     const used = new Set(designs.values())
     let blueprint = lot

@@ -1,3 +1,4 @@
+import { outerLots } from '../packages/digital-efund/tools/home-lots.mjs'
 import { checkTownPoints } from './test-town-points.mjs'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -20,22 +21,24 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
     assert.equal(reply.status,status,JSON.stringify({id,lot,result}).slice(0,200))
     if(status===200)assert.deepEqual(result,{lot})
   }
+  const sites = outerLots.map(p=>p.lot)
   const empty=await read()
   assert.deepEqual(empty.homes,[])
-  assert.deepEqual(empty.vacantLots,Array.from({length:120},(_,i)=>i+1))
+  assert.deepEqual(empty.vacantLots,Array.from({length:120},(_,i)=>i+1).concat(sites))
   assert.deepEqual((await expect(call(admin))).homes,[])
   assert.equal((await db.prepare("SELECT revision FROM digital_town_homes WHERE organization_id='ef'").first()).revision,3)
   assert.deepEqual((await read('solo','')).homes,[])
-  assert.equal((await read('solo','')).vacantLots.length,120)
+  assert.equal((await read('solo','')).vacantLots.length,120+sites.length)
   await read('solo','?mine=1',403)
   await read('u0','?org=ef&resident=u1',403)
   await build('solo',87,'ef',403)
-  await build('solo',87,'')
-  await build('solo',87,'')
+  await build('solo',sites.at(-1)+1,'',400)
+  await build('solo',sites[0],'')
+  await build('solo',sites[0],'')
   await build('solo',4,'',409)
   const personal=await read('solo','')
   assert.deepEqual(personal.organizations,[])
-  assert.deepEqual(personal.homes.map(h=>[h.id,h.lot,h.mine]),[['solo',87,true]])
+  assert.deepEqual(personal.homes.map(h=>[h.id,h.lot,h.mine]),[['solo',sites[0],true]])
   assert.deepEqual(await read('solo','?mine=1'),{mine:true,shares:[]})
   await read('solo','?org=ef',403)
   await read('u0','?mine=1',403)
@@ -48,7 +51,7 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   await read('u0','?org=ef&resident=u21',403)
   await read('u0','?org=ef&org=other',400)
   await read('u0','?resident=u1',400)
-  for(const lot of [0,1.5,-2,121,'13',null]) await build('u0',lot,'ef',400)
+  for(const lot of [0,1.5,-2,121,sites.at(-1)+1,'13',null]) await build('u0',lot,'ef',400)
   await build('u0',1,'ef',400,{owner:'u2'})
   await build('u0',1,'ef',400,{level:3})
   await build('u0',1,'other',403)
@@ -69,7 +72,7 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   await build(winner,3)
   await build(winner,4,'ef',409)
   assert.equal((await read(winner)).vacantLots.length,0)
-  assert.equal((await read(second)).vacantLots.length,119)
+  assert.equal((await read(second)).vacantLots.length,119+sites.length)
   const double=await Promise.all([place(second,4),place(second,5)])
   assert.deepEqual(double.map(r=>r.status).sort(),[200,409])
   await build('u4',double[0].ok?5:4)
@@ -86,7 +89,7 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   assert.equal(one.homes.find(r=>r.id==='u1').appearance.outfit,9)
   assert.doesNotMatch(JSON.stringify(one),/private-persona|voice|membership|account23|secret-password/)
   assert.deepEqual((await read('u23','')).homes,[])
-  await build('u23',1,'other')
+  await build('u23',sites[0],'other')
   assert.deepEqual((await read('u23','')).homes.map(r=>r.id),['u23'])
   await checkTownPoints({transport, read, run})
   const list=await expect(call(admin))
@@ -112,7 +115,16 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   // Same display names, but different owners, and a direct dual member.
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',3)")
   assert.equal((await read('u0','?org=other')).homes.some(h=>h.mine),false)
-  await build('u0',2,'other')
+  await build('u0',sites[0],'other',409)
+  await build('u0',sites[1],'other')
+  await build('u0',2,'other',409)
+  await build('u0',sites[1],'other')
+  const revision = list.revision+2
+  await expect(call(admin,job(sites[0],{revision})))
+  const outside = (await home()).find(h=>h.mine)
+  assert.deepEqual([outside.lot,outside.level,outside.blueprint],[sites[0],3,one.homes.find(h=>h.mine).blueprint])
+  assert.equal((await read('u23','')).homes[0].id,'u23')
+  await expect(call(admin,job(2,{revision:revision+1})))
   const dual=await read('u0','?org=other')
   assert.equal(dual.organizations.length,2)
   assert.equal(dual.wallet.balance,10)
@@ -146,7 +158,7 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
     const vacant=(await read(id)).vacantLots
     assert.ok(!vacant.includes(21)) // hidden twin's home cannot be overwritten
     if(i===1){
-      assert.equal(vacant.length,99)
+      assert.equal(vacant.length,99+sites.length)
       await build(id,21,'ef',409)
       await build(id,121,'ef',400)
     }
@@ -164,5 +176,5 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   await run("DELETE FROM sessions WHERE user_id LIKE 'villa-%'")
   await run("UPDATE users SET disabled=1 WHERE id LIKE 'villa-%'")
   assert.equal((await home()).length,20)
-  console.log('社区住宅验证通过：121 位住户、确认选地、并发抢地、跨页建房、换房、并发与审计、同名分身、跨组织、撤权及共享撤回。')
+  console.log('社区住宅验证通过：121 位住户、外圈和社区互迁、确认选地、并发抢地、跨页建房、换房、并发与审计、同名分身、跨组织、撤权及共享撤回。')
 }

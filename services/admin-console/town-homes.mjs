@@ -1,6 +1,6 @@
 import { AdminError } from './repository.mjs'
 import { homePlan, homeWrite } from '../messaging/town-homes.js'
-import { address, districtSize, districtCount } from '../../packages/digital-efund/tools/home-lots.mjs'
+import { address, validLot, districtCount } from '../../packages/digital-efund/tools/home-lots.mjs'
 
 const conflict = '社区成员或位置已变化，请刷新后重试。'
 async function load(repo, org) {
@@ -30,7 +30,7 @@ export async function moveHome(repo, org, input) {
   const { key, lot } = input
   if (input.revision !== revision || !lots.has(key)) throw new AdminError(conflict, 409)
   const from = lots.get(key)
-  if (!Number.isSafeInteger(lot) || lot < 1 || lot > districtCount(homes) * districtSize || lot === from)
+  if (!validLot(lot, districtCount(homes)) || lot === from)
     throw new AdminError('请选择其他有效地块。', 400)
   const other = [...lots].find(([, n]) => n === lot)
   if (other) lots.set(other[0], from)

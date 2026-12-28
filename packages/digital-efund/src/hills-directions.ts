@@ -1,4 +1,4 @@
-import { address } from '../tools/home-lots.mjs'
+import { address, outerLot, outerLots } from '../tools/home-lots.mjs'
 import { plotFor } from './hills-plan'
 import { entrance, streetYaw } from './hills-overview'
 
@@ -29,6 +29,8 @@ function houseNumber(raw: string) {
 // Give directions as seen on the map. Numbers are actual assigned lots,
 // so changing a person's address updates the answer without retraining.
 export function directions(lot: number) {
+  const outside = outerLot(lot)
+  if (outside) return outside.landmark
   const p = plotFor(lot)
   const dx = p.x - entrance.x,
     dz = p.z - entrance.z
@@ -92,6 +94,12 @@ export function askGuard<T extends Neighbor>(question: string, neighbors: T[], l
       ),
     )
     return select(mentioned.filter((r) => names(r).some((n) => n.length === longest && refersTo(n))))
+  }
+  const outer = q.match(/外圈(?:第)?(\d{1,7}|[零〇一二两三四五六七八九十百千]{1,7})/u)
+  if (outer) {
+    const target = outerLots[houseNumber(outer[1]!) - 1]
+    const r = target && neighbors.find(r => r.lot === target.lot)
+    return r ? found(r) : respond('没有查到这个门牌的住户。')
   }
   const no =
     q.match(/(\d{1,7}|[零〇一二两三四五六七八九十百千]{1,7})(?:号|栋|幢|宅|室)/u) ??

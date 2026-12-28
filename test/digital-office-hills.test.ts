@@ -272,6 +272,11 @@ it('保安仅在当前社区查找住户，能按门牌、姓名和分身名指�
   for (const q of ['云舟在哪', '请带我去云舟家', '麻烦问一下，００２ 号住的是谁？', '二号', '零零二'])
     expect(find(q)).toEqual([room])
   expect(find('一百二十一号住哪位？')).toEqual([other])
+  const outer = { ...room, lot: 1200001 }
+  expect(askGuard('外圈 01 号在哪里', [me, outer]).residents).toEqual([outer])
+  expect(askGuard('外圈一号', [me, outer]).line).toContain('林间岔路')
+  expect(askGuard('外圈一号', [me]).residents).toEqual([])
+  expect(askGuard('一号是谁家', [me, outer]).residents).toEqual([me])
   expect(find('林川家在哪？')).toEqual([room, other])
   expect(find('有哪些住户')).toEqual(homes)
   expect(askGuard('她家怎么走', homes, room).residents).toEqual([room])
