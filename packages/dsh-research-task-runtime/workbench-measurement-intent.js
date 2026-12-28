@@ -554,6 +554,14 @@ export function measurementOffer(raw,eligible,observed){
  let text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
   .replace(/(只用|仅用|限用|必须用|严格用|只采用|只从|只允许用)\s+(?=GitHub\b|npm\b|MET\s+Norway\b|USGS\b|挪威气象局)/giu,'$1')
  if(/(?:不|别|禁止|拒绝|排除)(?:要|能|需|必)?\s*(?:再|采用|允许|用|从|访问|读取|接入|看|使用|依据|参考|通过|\s)*(?:挪威气象局|MET Norway|USGS|GitHub|npm)/iu.test(text))return
+ // In a daily series, the review routine and the selected row are
+ // independent of both the aggregation period and the refresh cadence.
+ if(/\bnpm\b/iu.test(text)&&/下载/u.test(text)){
+  if(/每(?:天|日)(?:自动)?(?:同步|更新|刷新|拉取|检查)/u.test(text))
+   text=text.replace(/每[周月]复盘(?=(?:用的?|的)(?:研究)?(?:工作台|看板|仪表盘))/gu,'查看')
+  text=text.replace(/((?:最近|过去|近)\s*(?:的)?\s*(?:[一二两三四五六七八九十]+|\d{1,2}))\s*个?\s*(?:完整的?)?自然日/gu,'$1天')
+   .replace(/(?:点选|选择|选中|选|切换到)(?:其中|任意)?(?:一|某|1)(?:天|日)(?=(?:就)?(?:能|可以|来)?(?:查|看|核对|对比|对照|比较|显示))/gu,'选日期')
+ }
  if(!eligible(text,true)||fixedPeriod.test(text)||/历史|复盘|昨日|离线|上个月|近一年|截至\s*\d|写入|下载文件|实时推送|秒级|OpenWeather|Open-Meteo|Gitee|GitLab|PyPI|Crossref|世界银行|ECB|腾讯|Kraken/iu.test(text))return
  const kind=city?[sourceNames[3]]:sourceNames.filter(re=>re.test(text))
  const both=kind.length===2&&kind[0]===sourceNames[0]&&kind[1]===sourceNames[1]

@@ -2332,6 +2332,9 @@ export function initialDownloadContext(request,tools,raw,views){
     !views[0].separate&&!separateReadings(raw)&&!explicitCards.test(raw)){
   const [view]=views
   const q=raw.normalize('NFKC').replace(/下载(?:量|次数|数|趋势|走势|情况|记录)/gu,'')
+   // A purpose clause about choosing a library does not request another
+   // page or chart. Preserve all actual delivery clauses for the guard.
+   .replace(/^(?:为了?|我想|想)?(?:给|为)?(?:网页|网站|前端|项目)(?:挑选|选|选择)(?:可视化|图表|绘图|前端)?(?:库|框架)(?=[,。;\s])/u,'')
   if(extraDelivery.test(q)||/分组|周末|周内|结构|变化率|排序规则|指标|同期|速度|异常|摘要|总结|选型建议|推荐|理由|评估|评测|结论|阈值|筛选|基准|基期|页签|选项卡|分别[画做]|翻译|热力|日历|报告|说明|见解|写|提取|导入|独立|费用|比较优缺点/u.test(q))return
   const choice=directBindingTools(tools,views)
   if(!choice)return
