@@ -14,7 +14,7 @@ import {prepareWorkbenchWebpages, saveWorkbenchWebpages, WEBPAGE_SCHEMA} from '.
 import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
-import { checkProjectComparison, expandWorkbenchBindings, liveFinancialPages, livePricePlan } from './workbench-bindings.js';
+import { catalogueMapPlan, checkProjectComparison, expandWorkbenchBindings, liveFinancialPages, livePricePlan } from './workbench-bindings.js';
 import { omitEmptyJournalDuplicate } from './workbench-journals.js';
 import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
@@ -435,8 +435,10 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const fund=closing&&observedFundClose(originalRequest,observedSources,incomeReader?.name,comparisonReferenceTime);
         if(closing&&(!fund||args.panels.length!==1||args.tabs))
             throw Error('收盘对照需单独提交，并核实基金名称、代码、共同交易日与日线数据。');
-        if(useBindings || livePlan){
-            args=expandWorkbenchBindings(livePlan||args,originalRequest,observedSources,incomeReader?.name,comparisonReferenceTime);
+        const eventPlan = !useBindings && !livePlan && !documentPaths && args?.panels?.[0]?.library?.id==='builtin-quote' &&
+            canBind() && catalogueMapPlan(args,sourceSchemas);
+        if(useBindings || livePlan || eventPlan){
+            args=expandWorkbenchBindings(livePlan||eventPlan||args,originalRequest,observedSources,incomeReader?.name,comparisonReferenceTime);
         }
         if (captureSources) args=omitEmptyJournalDuplicate(args,originalRequest,observedSources);
         const sourceViewReferences=new Map();

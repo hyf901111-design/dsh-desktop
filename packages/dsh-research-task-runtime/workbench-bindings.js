@@ -2222,6 +2222,39 @@ export function initialTabContext(request,tools,raw,views){
   ].filter(Boolean).join('\n')}
 }
 
+// A catalogue identifier in a ticker field is not a quote. Only repair
+// one otherwise empty map submission if the same authored request and
+// current tool set independently qualify for the complete linked map.
+// The model contributes a title, never a source, region, row or cadence.
+export function catalogueMapPlan(args,tools){
+ const raw=args?.originalRequest
+ if(typeof raw!=='string'||!Array.isArray(args.panels)||args.panels.length!==1||
+    args.dataMode!==undefined&&args.dataMode!=='source'||
+    Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','panels'].includes(k)))return
+ const [card]=args.panels, library=card?.library, options=library?.options
+ const mapTitle=/^(?:USGS\s*)?(?:全球|世界)?(?:地震|震中)(?:监测|分布|实时)?(?:地图|分布|工作台|看板)$/iu
+ if(typeof args.title!=='string'||!mapTitle.test(args.title)||
+    card?.type!=='market'||library?.id!=='builtin-quote'||!Array.isArray(options?.symbols)||
+    options.symbols.length!==1||typeof card.title!=='string'||!mapTitle.test(card.title)||!/(?:地图|分布)$/u.test(card.title)||
+    Object.keys(card).some(k=>!['type','title','size','layout','library'].includes(k))||
+    Object.keys(library).some(k=>!['id','options'].includes(k))||
+    Object.keys(options).some(k=>!['symbols','dataSource','period','adjustment'].includes(k))||
+    options.adjustment!==undefined&&options.adjustment!=='none')return
+ const [entry]=options.symbols
+ if(typeof entry?.code!=='string'||typeof entry.market!=='string'||typeof options.dataSource!=='string'||
+    !/^USGS$/iu.test(entry.code)||!/^(?:earthquake|earthquakes|usgs)$/iu.test(entry?.market)||
+    !/^usgs(?:-earthquakes)?$/iu.test(options.dataSource)||
+    Object.keys(entry).some(k=>!['code','market','name'].includes(k))||
+    entry.name!==undefined&&(typeof entry.name!=='string'||!/^(?:全球地震|地震|USGS)$/iu.test(entry.name))||
+    !Array.isArray(tools)||!tools.some(t=>t?.name==='public_data_query'))return
+ const {views}=planningBindings(raw)
+ const [view]=views
+ if(view?.id!=='usgs-earthquakes'||!initialObservationContext({},tools,raw,views)||
+    !eventMapScope(raw,view)||!view.publicData?.intervalMinutes||
+    options.period!==undefined&&options.period!==view.publicData.intervalMinutes+'m')return
+ return {...args,panels:[{type:view.type,binding:view.id,title:card.title,layout:'wide'}]}
+}
+
 export function singleBindingPlan(view,suggestion){
  return {title:suggestion.board,panels:[{binding:view.id,type:view.type,title:suggestion.card,layout:'wide'}]}
 }
