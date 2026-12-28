@@ -2123,6 +2123,13 @@ function spendingInstruction(view,raw){
    '需要其他来源或额外功能时调用 research_workbench_source_catalog 继续完整规划。符合请求时可用以下参数。',JSON.stringify(proposal)].join('\n')
 }
 
+// The dated table is part of the same ECB comparison. Only discount a
+// final, fully covered lookup. A second metric, source, export or visual
+// request must still be visible to the full planner.
+function extraReferenceDelivery(raw){
+ const lookup=/(?:还要|还想|顺便)(?:能|可以)?(?:翻看?|查看?|看|核对|查阅)(?:每天的?|每日的?|逐日的?|各公布日的?)?(?:原始(?:参考汇率|汇率|报价)|换算明细|折算明细)(?:[。！!]\s*)?$/u
+ return extraDelivery.test(raw.trim().replace(lookup,''))
+}
 export function initialReferenceContext(request,tools,raw,views){
  if(views.length===1&&views[0].id==='ecb-cny-comparison'&&!views[0].separate&&raw?.length<=380&&
     referenceSpending(raw,views[0].publicData?.amounts)&&eligibleText(raw)&&
@@ -2132,12 +2139,13 @@ export function initialReferenceContext(request,tools,raw,views){
  }
  if(views.length!==1||views[0].id!=='ecb-cny-comparison'||views[0].separate||
     !(views[0].publicData?.amounts?.length>1)||!dailyReferenceRequest(raw)||raw.length>380||
-    explicitCards.test(raw)||separateReadings(raw)||extraDelivery.test(raw)||
+    explicitCards.test(raw)||separateReadings(raw)||extraReferenceDelivery(raw)||
     /另|独立|分开|并排|对冲|预算|开销|波动|风险|建议|报告|归因|换位|最高|最低|费用|成本|汇差|价差|[分页]签|摘要|热力|转换器|换算器|输入|自选|可改|调[整节]金额|提醒|阈值|触发|复盘|原因|推送|邮件|图解|均[价值]|排序规则/u.test(raw))return
  const choice=directBindingTools(tools,views)
  if(!choice)return
  return {...request,tools:choice,system:[request.system,views[0].description,
-  '匹配时直接调用 research_workbench_create，提交一个 type="chart"、binding="ecb-cny-comparison"、layout="wide" 的面板，省略 compose。按欧洲央行公布日更新，折算人民币、以首个公布日为基准的涨跌排名与逐日明细共用日期，已内置切换和原表核验，无需额外脚本或静态表。',
+  '匹配时直接调用 research_workbench_create，只提交以下字段，可调整短标题。'+JSON.stringify({title:'外币兑人民币 · 欧洲央行参考汇率',panels:[{type:'chart',binding:views[0].id,title:'逐日折算与期初比较',layout:'wide'}]}),
+  '按欧洲央行公布日更新，折算人民币、以首个公布日为基准的涨跌排名与逐日明细共用日期，已内置切换和原表核验，无需额外脚本或静态表。',
   '明确标注来源为欧洲央行参考汇率。没有当日公布值时只标实际最近公布日，不得称作实时成交价或银行报价。提交前不要猜数。口径或任务不符时调用 research_workbench_source_catalog 继续完整规划。'
  ].join('\n')}
 }

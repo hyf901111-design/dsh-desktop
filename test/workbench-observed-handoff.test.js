@@ -139,6 +139,65 @@ it.runIf(annual)('offers a bounded annual comparison without requiring a catalog
  }
 })
 
+const referenceDelivery=process.env.EWORK_VERIFY_ECB_DAILY
+it.runIf(referenceDelivery)('reconciles every date, cross-rate and relative return with the observed ECB feed',()=>{
+ const {plan,recipe,data,results}=JSON.parse(readFileSync(referenceDelivery,'utf8'))
+ expect(plan.dataMode).not.toBe('simulated')
+ expect(recipe.intervalMinutes).toBe(1440)
+ const currencies=plan.panels[0].publicData.amounts
+ const fixings=new Map()
+ for(const {data:source} of results){
+  expect(new URL(source.sourceUrl).hostname).toBe('www.ecb.europa.eu')
+  expect(source.sourceId).toBe('ecb-fx')
+  for(const {time,currency,value,base} of source.records){
+   expect(base).toBe('EUR')
+   expect(value).toBeGreaterThan(0)
+   fixings.set(time+currency,value)
+  }
+ }
+ expect(data.labels.length).toBeGreaterThan(10)
+ expect(data.labels).toEqual([...new Set(data.detailRows.map(r=>r[0]))].sort())
+ expect(data.asOf).toBe(data.labels.at(-1))
+ const n=currencies.length
+ expect(data.series.map(s=>s.name)).toEqual(currencies.map(c=>c.currency+'/CNY'))
+ const yuan=(date,i)=>currencies[i].amount*fixings.get(date+'CNY')/fixings.get(date+currencies[i].currency)
+ for(const [index,row] of data.detailRows.entries()){
+  const date=data.labels[index]
+  expect(row[0]).toBe(date)
+  expect(row.slice(1+n*2)).toEqual([...currencies.map(c=>fixings.get(date+c.currency)),fixings.get(date+'CNY')])
+  for(let i=0;i<n;i++){
+   const amount=yuan(date,i)
+   expect(row[1+n+i]).toBeCloseTo(amount,7)
+   expect(row[1+i]).toBeCloseTo((amount/yuan(data.labels[0],i)-1)*100,4)
+   expect(data.series[i].values[index]).toBe(row[1+i])
+  }
+ }
+})
+
+const nativeReference=process.env.EWORK_VERIFY_ECB_BRIEF
+it.runIf(nativeReference)('offers the daily reference table inside the observed exchange comparison without dropping new work',async()=>{
+ const {request,schemas}=JSON.parse(readFileSync(nativeReference,'utf8'))
+ const {initialReferenceContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const context=text=>initialReferenceContext({},schemas,text,planningBindings(text).views)
+ const offer=context(request)
+ expect(offer?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const panel=offer.tools[0].parameters.properties.panels.items
+ expect(panel.additionalProperties).toBe(false)
+ expect(Object.keys(panel.properties).sort()).toEqual(['binding','layout','title','type'])
+ expect(panel.properties.binding.enum).toEqual(['ecb-cny-comparison'])
+ expect(offer.system).toContain('欧洲央行')
+ expect(offer.system).toContain('原表')
+ expect(JSON.stringify(offer.tools).length).toBeLessThan(JSON.stringify(schemas).length/8)
+ const base=request.slice(0,request.lastIndexOf('，'))
+ for(const label of ['还想查原始参考汇率','顺便看每日的换算明细','还要可以核对逐日原始报价']){
+  expect(context(base+'，'+label+'。')?.tools[0].name,label).toBe('research_workbench_create')
+ }
+ for(const more of ['还要能翻每天的原始报价并计算均值','还要能翻每天的原始报价和手续费','还要能翻银行卖出价',
+   '还要显示每日汇率预测','还要单独一张原始报价表','顺便看每日的换算明细，另外生成风险报告','还要导出原始报价']){
+  expect(context(base+'，'+more+'。'),more).toBeUndefined()
+ }
+})
+
 it.runIf(annual)('binds only explicitly requested ECB budget totals and retains the three original denominations',async()=>{
  const {schemas,submitted,reader}=readReceipt(annual)
  const {initialReferenceContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
