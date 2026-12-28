@@ -15,6 +15,7 @@ import { projectFilingResults } from './workbench-income.js'
 import {fundNavScope} from './workbench-fund-nav.js'
 import { fundPlanningContext,registerFundHandoff,navPlanningContext } from './workbench-fund-planning.js'
 import { fundCloseScope } from './workbench-fund-close.js'
+import { withIssuerHints } from './workbench-issuer-directory.js'
 import { projectPriceResults } from './workbench-planning-receipts.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
@@ -650,7 +651,13 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       const offerReads=bindingOfferReads(human.text,reads,turnEvents,observedSources)
       if(!reads.length&&!availableSources.length){
         const discovery=priceDiscoveryContext(request,tools,human.text)
-        if(discovery)return discovery
+        if(discovery){
+          const offer=await withIssuerHints(discovery,human.text,state.signal)
+          if(currentPlanning(agent)!==state||state.allowedTools!==allowed||state.sourceSchemas!==tools||
+             workbenchCreationRequest(agent.session)?.messageId!==human.messageId)
+            throw Error('工作台需求已更新，请按当前消息继续。')
+          return offer
+        }
       }
       const prices=pricePlanningOffer(human.text,offerReads,observedSources)
       if(prices&&!prices.views.length&&!availableSources.length)return bindingPlanningContext(request,tools,[],prices.hint)

@@ -539,8 +539,56 @@ it.runIf(standalone)('retains the creation tool after discovery and projects exa
  expect(JSON.stringify(events)).toBe(before)
 })
 
-// Compare actual submissions with their corresponding live quote receipts.
-// No prices or guessed identities from the proposal enter the rebuilt card.
+// Read the same request, public CNINFO list, quotes, and actual invalid
+// local-model submission. No generated symbols or prices stand in for them.
+const quoteDirectory=process.env.EWORK_VERIFY_ISSUER_DIRECTORY
+it.runIf(quoteDirectory)('offers an ordered issuer list but still requires one matching live quote response',async()=>{
+ const {priceDiscoveryContext,priceComparison}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {listedSymbols,withIssuerHints}=await import('../packages/dsh-research-task-runtime/workbench-issuer-directory.js')
+ const read=name=>JSON.parse(readFileSync(quoteDirectory+'/'+name+'.json','utf8'))
+ const {request,schemas}=read('initial')
+ const {sequence}=read('observed')
+ const list=read('directory-1')
+ const live=read('verified')
+ const names=live.response.records.map(r=>r.name.replace(/\s/gu,''))
+ const symbols=live.response.records.map(r=>r.symbol)
+ expect(symbols.length).toBe(6)
+ expect(new Set(symbols).size).toBe(symbols.length)
+ const discovery=priceDiscoveryContext({},schemas,request)
+ const original=JSON.stringify(discovery)
+ const offer=await withIssuerHints(discovery,request)
+ for(const tool of discovery.tools){
+  const subset={...discovery,tools:discovery.tools.filter(t=>t!==tool)}
+  expect(await withIssuerHints(subset,request)).toBe(subset)
+ }
+ expect(offer.tools.slice(1)).toEqual(discovery.tools.slice(1))
+ const field=offer.tools[0].parameters.properties.parameters_json
+ expect(field.enum).toEqual([live.args.parameters_json])
+ expect(JSON.stringify(discovery)).toBe(original)
+ expect(listedSymbols(request,list)).toEqual(symbols)
+ const group=names.slice(0,-1).join('、')+'和'+names.at(-1)
+ expect(request).toContain(group)
+ const reverse=names.toReversed()
+ expect(listedSymbols(request.replace(group,reverse.join('、')),list)).toEqual(symbols.toReversed())
+ const wrong=sequence[0]
+ expect(priceComparison(request,[{tool:wrong.name,args:wrong.arguments,response:wrong.result}])?.views).toHaveLength(0)
+ expect(priceComparison(request,[])?.views).toHaveLength(0)
+ const [view]=priceComparison(request,[live]).views
+ expect(view.publicData.requests).toEqual([{source:live.args.source,parameters_json:live.args.parameters_json}])
+ expect(view.publicData.intervalMinutes).toBe(1)
+ for(const phrase of [
+  request.replace(names[2],names[1]),request.replace(names[0],names[0].slice(1)),request.replace(names[1],names[1].slice(0,-1)),
+  request.replace('六家','四家'),request.replace('和','或'),request+'另外还要查王府井。',request+'只使用腾讯财经。',request+'不要访问巨潮资讯。',
+  request+'核对代码 600859。',request.replace(names[0],names[0]+'B'),request+'以我的券商为准。',
+  request+'仅允许使用我上传的数据。',request+'不要接入外部报价。'
+ ])expect(listedSymbols(phrase,list),phrase).toBeUndefined()
+ expect(listedSymbols(request,{stockList:list.stockList.filter(row=>row.zwjc!==names.at(-1))})).toBeUndefined()
+ const cancel=new AbortController()
+ cancel.abort()
+ await expect(withIssuerHints(discovery,request,cancel.signal)).rejects.toMatchObject({name:'AbortError'})
+},12000)
+
+// Compare actual live and static submissions from the same logged turn.
 const priceSplit=process.env.EWORK_VERIFY_PRICE_SPLIT
 it.runIf(priceSplit)('keeps the verified comparison after a denied guide and joins a split live table and snapshot',async()=>{
  const {bindingOfferReads,pricePlanningOffer,priceDiscoveryContext,livePricePlan}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
