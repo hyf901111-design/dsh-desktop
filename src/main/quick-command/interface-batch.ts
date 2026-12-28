@@ -759,15 +759,23 @@ function queryBeforeFilter(raw: string) {
     return false
   const boundary = left !== word || /^[把将]/u.test(target)
   const ending = clause.slice(target.length).replace(/[，, ]/gu, '')
-  return { cells: [cells[0]!, filter.cell], boundary, list: head.includes('列表'), ending }
+  // A pause can land on the far side of the selector label. Only this
+  // closed label followed by an imperative can attest to a shifted break.
+  // Keep the entire reading for comparison, not just the interpreted IDs.
+  const moved = /^(?:任务)?(?:状态|类型)筛选[，,](?=先(?:选|改[成为]|切到|换成|设为))/u.test(target)
+  return { cells: [cells[0]!, filter.cell], boundary, list: head.includes('列表'), ending,
+    moved, words: text.replace(/[，,]/gu,'') }
 }
 
 function pairedQueryFirst(raw: string, local: string | undefined) {
   const a = queryBeforeFilter(raw), b = local ? queryBeforeFilter(local) : undefined
   if (a === undefined && b === undefined) return
-  if (!a || !b || a.ending !== b.ending || JSON.stringify(a.cells) !== JSON.stringify(b.cells) ||
-      (!a.boundary && !b.boundary && (!a.list || !b.list || !a.ending)))
+  if (!a || !b || a.ending !== b.ending || JSON.stringify(a.cells) !== JSON.stringify(b.cells))
     throw Error(noScope)
+  if (!a.boundary && !b.boundary) {
+    const shifted = (a.moved || b.moved) && a.words === b.words
+    if (!a.list || !b.list || (!a.ending && !shifted)) throw Error(noScope)
+  }
   return a.cells
 }
 
@@ -1279,6 +1287,15 @@ export function clearFilteredInput(raw:string): InputReset | undefined {
   const text=raw.normalize('NFKC').replace(/ /gu,'').replace(/[。!]$/u,'')
   const scoped=retainedTaskClear(text)
   if(scoped)return scoped
+  // A fronted object can share the previous imperative. Do not accept
+  // a bare 清了, a report (已经/我清了), or any object outside the input.
+  const order=/^([把将](?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|设为|换成)[^,。]{2,6}),?((?:搜索|检索)[框栏](?:里面?|中|内)的(?:字|文字|内容|关键[字词])),?统统(清了|清空|清掉)$/u.exec(text)
+  if(order){
+    const field=literalFilter(order[1]!)
+    if(field&&['status','type','category'].includes(field.field))
+      return {field,id:'',key:text.replace(/,/gu,''),literal:true}
+    return
+  }
   const match=/^([^,。]{3,32})[,。]?(?:然后再?|接着再?|顺便|再|并且)[,。]?(?:请你?|帮我|给我|替我)?[把将]((?:搜索|检索)[框栏])(?:里面?|中|内)(?:剩下?|输入|填入)?的(字儿?|文字|内容|关键[字词])(?:全都|都|全部)?(?:给我)?(删掉|删除|清空|清掉|抹掉|清除)[吧啊呀呗]?$/u.exec(text)
   if (!match) return
   const lead=match[1]!.replace(/^(?:先|请你?|帮我|给我|替我|麻烦你?){0,3}(?:选(?:择|中|一下)?|切换?到|点开)(MCP|插件|技能|应用)(?:分类|类别)$/iu,'分类选$1')

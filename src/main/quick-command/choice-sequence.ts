@@ -579,7 +579,12 @@ function pickedTabSearch(phrase: string) {
   if (!assignment || !validTabTerm(query,true) || deferredQuery.test(query) || /^(?:成|框|词|栏|记录|历史|功能|范围|集|取|回|存|款|件|货)/u.test(term!))
     return {blocked:true} as const
   const key = ['pick',prefix.replace(/[，,]/gu,''),link,list,verb!.replace(/^收/u,'搜'),term].join('|')
-  const alias = (scope ? at !== '在' : at !== '再') || verb!.startsWith('收')
+  // 然后再 + 列表里 + 搜 is also a complete second instruction.
+  // Require both literal search verbs for that reading. In particular,
+  // it cannot supply the missing 在 for a separate 收/搜 correction.
+  const reprise = !!(scope && link && at==='再' && !list!.endsWith('列表') &&
+    !term!.startsWith('下') && !verb!.startsWith('收'))
+  const alias = reprise ? 'reprise' as const : (scope ? at !== '在' : at !== '再') || verb!.startsWith('收')
   return {blocked:false,key,alias,change:assignment.change,query,report:undefined,go:undefined} as const
 }
 
@@ -864,7 +869,7 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   const witness = local ? searchWithin(local,cue) : undefined
   if (inside || witness) {
     if (!inside || !witness || inside.blocked || witness.blocked || inside.key !== witness.key ||
-        (inside.alias && witness.alias))
+        (inside.alias && witness.alias && !(inside.alias==='reprise' && witness.alias==='reprise')))
       throw Error('没有确认要搜索的分类和原词，已保留当前列表')
     return {change:inside.change,query:inside.query,report:inside.report,go:inside.go}
   }
