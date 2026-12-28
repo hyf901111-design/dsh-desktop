@@ -69,6 +69,47 @@ it.runIf(clockBoard&&process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1')('runs the 
  expect(nextComponentCheck(mapping,intervalMinutes,at)).toBe(Date.parse('2026-12-28T16:05Z'))
 },30000)
 
+
+// Reload the actual saved bindings at the completion time recorded for
+// each task. They predate clock-aware scheduling in the desktop process.
+// No requests, prices, workspace identities or schedules are fabricated.
+const savedClocks=process.env.EWORK_VERIFY_ECB_TIMERS
+it.runIf(savedClocks)('restores the saved daily clock without fetching or editing a workbench',async()=>{
+ const {ComponentDataRefresh}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
+ const read=file=>JSON.parse(readFileSync(file,'utf8'))
+ const cases=JSON.parse(savedClocks)
+ expect(cases.some(x=>!x.label)).toBe(true)
+ expect(cases.filter(x=>x.label).length).toBeGreaterThanOrEqual(2)
+ for(const {record,bindings,label} of cases){
+  const [task]=read(record)
+  expect(task.state).toBe('completed')
+  const row=read(bindings).find(r=>r.sessionId===task.parentSessionId&&r.nodeId===task.canvasNodeId)
+  const plan=row.mapping.observedWorkbench
+  expect(plan.kind).toBe('ecb-cross-rate')
+  expect(plan.dailyCheck?.time??null).toBe(label)
+  const now=task.completedAt
+  expect(row.nextRun).toBeGreaterThan(now+5000)
+  const unexpected=()=>{throw Error('Opening an existing session must not trigger a write or request')}
+  const service=new ComponentDataRefresh({owner:()=>row.ownerAccountId,now:()=>now,
+   load:async()=>[structuredClone(row)],save:unexpected,execute:unexpected,apply:unexpected})
+  try{
+   await service.load()
+   const [loaded]=service.list(row.sessionId)
+   if(!label)expect(loaded.nextRun).toBe(row.nextRun)
+   else {
+    const time=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})
+    expect(time.format(loaded.nextRun)).toBe(label)
+    expect(loaded.nextRun).toBeGreaterThan(now)
+    expect(loaded.nextRun).toBeLessThanOrEqual(now+86400000)
+   }
+   expect(loaded.viewPaused).toBe(true)
+   expect(loaded.revision).toBe(row.revision)
+   expect(loaded.mapping).toEqual(row.mapping)
+   expect(loaded.requests).toEqual(row.requests)
+  }finally{await service.dispose()}
+ }
+})
+
 const file=process.env.EWORK_VERIFY_REFERENCE_BOARD
 it.runIf(file)('uses the saved source recipe only for the daily ECB cadence',()=>{
  const {recipe}=JSON.parse(readFileSync(file,'utf8'))
