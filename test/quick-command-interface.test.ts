@@ -1,4 +1,6 @@
 import { randomInt } from 'node:crypto'
+import { onlineControl, onlinePageCandidate, onlineQueryReset, onlineRevision } from '../src/main/quick-command/online-control'
+import type { LiveScene } from '../src/shared/command-live'
 import { batchCandidate } from '../src/main/quick-command/interface-batch'
 import { fileRead } from '../src/main/quick-command/interface-file-fields'
 import { viewForm } from '../src/main/quick-command/interface-form'
@@ -1619,6 +1621,46 @@ it('keeps recognition alive on an unresolved pair, including truncated audio and
     expect(() => viewForm(text, text, 'knowledge')).toThrow()
   }
   expect(viewForm('只筛会话生成的PDF', '只筛会话生成的PDF', 'knowledge')?.cells).toHaveLength(2)
+})
+
+it('limits online file lookups to the current revision and the literal search field',async()=>{
+  const {page,probe,state,navigate}=await fixture('knowledge')
+  const bridge=new KnowledgeViewBridge(message=>{
+    void page.evaluate((message:any)=> (window as any).knowledgeAction(message),message).then((result:any)=>result&&bridge.reply(result))
+  })
+  const client=new ClientCapabilityService({
+    owner:()=> 'local',canRead:()=>true,canWrite:()=>true,scheduled:()=>false,
+    canvasAvailable:()=>false,canvas:vi.fn(),window:vi.fn(),send:vi.fn(),
+    knowledge:current=>knowledgeCapabilityHandlers({} as any,{} as any,{} as any,bridge,current)
+  })
+  try{
+    await page.locator('.knowledge-file-title').first().waitFor({ timeout: 3500 })
+    expect((await probe({}, new AbortController().signal)).fields).toMatchObject({
+      library: ['files', 'memory'],
+      search: [],
+    })
+    client.bind({ sessionId: 'library-session', mode: 'knowledge', active: true })
+    const model = vi.fn()
+    const port = createWorkHost({ capabilities: client, model, undoPresentation: vi.fn() })
+    const binding = port.current()
+    const ui = new ClientInterface(probe, navigate, () => true, model, port).onlineControls()
+    const input=page.locator('.knowledge-search input')
+    const say=(raw:string)=>ui.run({text:onlineControl(raw,'knowledge'),voiceFinal:true,binding},new AbortController().signal,vi.fn())
+    const term=['远航','合同目录','研发计划','海岛清单'][randomInt(4)]
+    await say('麻烦到文件资料那一页查个'+term+'。')
+    expect(await input.inputValue()).toBe(term)
+    for(const raw of ['在文件资料里搜索远航然后删除','在文件资料里搜索密码','改按大小升序','把这些资料都改名',
+      '在文件资料里搜索研究，再筛出所有文件','文件资料里搜查财务并打开','发给别人','撤销搜索']){
+      await expect(say(raw),raw).rejects.toThrow()
+      expect(await input.inputValue()).toBe(term)
+    }
+    await say('把文件资料里的搜索框清空')
+    expect(await input.inputValue()).toBe('')
+    await say('麻烦到文件资料内一页查个海岛清单。')
+    expect(await input.inputValue()).toBe('海岛清单')
+    expect(model).not.toHaveBeenCalled()
+    expect((await state()).violations).toEqual([])
+  }finally{client.dispose();await page.close()}
 })
 
 it('counts across the real knowledge workspace pages, verifies combined filters, and rejects stale leases',async()=>{
@@ -5638,6 +5680,190 @@ it('keeps a list reference separate from one-use action tokens and invalidates i
   }
 })
 
+it('retains task status when searching and checks spoken classifiers against an entire visible category',async()=>{
+  for(const mode of ['scheduled','integrations']){
+    const {page,navigate,get,probe}=await fixture(mode)
+    const binding={mode,ownerAccountId:'owner',sessionId:'tasks',generation:'one'}
+    const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+    const say=(raw:string)=>client.run({text:onlineControl(raw,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
+    const query=page.locator(mode==='scheduled'?'.st-search input':'.ig-search input')
+    try{
+      if(mode==='scheduled'){
+        const word=['周报','排班','东区'][randomInt(3)]!
+        await say('把状态改成已暂停')
+        await say('嗯，全部状态里给我找下'+word+'。')
+        expect((await get({})).selected?.status).toBe('all')
+        expect(await query.inputValue()).toBe(word)
+        const pair=randomInt(2)?['已开启','enabled']:['已完成','completed']
+        await say('旋'+pair[0]+'类型要全局任务。')
+        expect((await get({})).selected).toMatchObject({status:pair[1],type:'global'})
+        expect(await query.inputValue()).toBe(word)
+      }else{
+        await say('搜索临时')
+        await say('帮我换到技能，顺便清下搜索框。')
+        expect((await get({})).selected?.category).toBe('skills')
+        expect(await query.inputValue()).toBe('')
+        const term=['手册','排版','剪辑'][randomInt(3)]!
+        await say('然后在这搜个'+term)
+        expect(await query.inputValue()).toBe(term)
+        for(const text of ['个人报表','个股','个体','个性化','个税','个'+term]){
+          await say('清空搜索框')
+          await say('搜索“'+text+'”')
+          expect(await query.inputValue()).toBe(text)
+        }
+        await say('清空搜索框')
+        await expect(say('博客这俩字搜一下。')).rejects.toThrow(/博客.*播客/u)
+        expect(await query.inputValue()).toBe('')
+        await say('用第二个')
+        expect(await query.inputValue()).toBe('播客')
+      }
+    }finally{await page.close()}
+  }
+})
+
+it('keeps online repairs on one literal selector and never repairs a name, quote or a withdrawal',()=>{
+  const modes=['scheduled','knowledge','integrations']
+  const pairs=[['全部','已完成'],['文件资料','经验记忆'],['技能','应用']]
+  for(const [i,labels]of pairs.entries()){
+    const [a,b]=randomInt(2)?labels:[...labels].reverse()
+    const text='先选'+a+'，哎，不对，改成'+b
+    expect(onlineRevision(text,modes[i])).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+    for(const s of [text+'，先别动',text+'，其实不用了','他说'+text,'搜索“'+text+'”',text+'吗？','如果'+text,
+      '不是'+a,'我要看'+a+'不是'+b+'切到'+b,'不是'+a+'是'+a])
+      expect(onlineRevision(s,modes[i]),s).toBeUndefined()
+    expect(onlineRevision(text,modes[(i+1)%modes.length])).toBeUndefined()
+  }
+  for(const text of ['搜索“工作守夜”','听说打开表格','帮我去表哥','我问尽一下知识库','别打开知识库','取消，进一下知识库','去工作守夜找人','不对，全部状态，还是不要搜']){
+    expect(onlinePageCandidate(text),text).toBeUndefined()
+    expect(onlineControl(text,'scheduled'),text).toBe(text)
+  }
+  for(const text of ['全部状态里帮我找下东区，西区','只看已暂停的再搜“文案”','进插件中心再帮我删东西','在类型里把状态改成已完成','搜索技能这一类','选应用，再搜个人','不要展开左侧栏','按他说的把右边栏折起来'])
+    expect(onlineControl(text,'scheduled'),text).toBe(text)
+  expect(onlinePageCandidate('那个先回工作守夜吧')?.target).toBe('home')
+  expect(onlineControl('快把左边栏折起来','scheduled')).toBe('收起左侧栏')
+  expect(onlineControl('类型筛选恢复到全部类型','scheduled')).toBe('类型选全部类型')
+})
+
+it('composes complete online page and selector requests without carrying a question, role or second action across',()=>{
+  const pages=['聊天','知识库','笔记','插件中心','演示文稿','定时任务','工作首页','研究看板']
+  for(const name of pages){
+    for(const request of ['能帮我转到'+name+'页面吗？',name+'我得用，切过去吧。','麻烦去'+name+'那一页。'])
+      expect(onlineControl(request,'integrations'),request).toBe('打开'+name)
+    for(const s of [name+'在哪里？','能帮我转到'+name+'吗？还是算了','明天帮我转到'+name+'页面吗？',
+      '能帮我转到'+name+'然后发文件吗？','他让我打开'+name,'“'+name+'我得用，切过去吧”'])
+      expect(onlineControl(s,'knowledge'),s).toBe(s)
+  }
+  const word=['预算','排班','档案','展厅'][randomInt(4)]!
+  for(const label of ['插件','应用','MCP','技能']){
+    const spoken=label==='MCP'?'MC p':label
+    expect(onlineControl('给我挑'+spoken+'这个分类。','integrations')).toBe('点击'+label+'标签')
+    expect(onlineControl(spoken+'分类，快选一下。','integrations')).toBe('点击'+label+'标签')
+    expect(onlineControl('去插件中心的'+spoken+'那一类查'+word+'。','scheduled')).toBe('去插件中心，选'+label+'，再搜索'+word)
+    expect(onlineControl('分类选'+spoken+'以前输入的搜索词给我清空。','integrations')).toBe('把分类切到'+label+'，再清空搜索框')
+    for(const s of ['给我挑'+spoken+'这个分类。','类型选'+spoken+'这个分类','去定时任务的'+spoken+'那一类查'+word,
+      '去插件中心选'+spoken+'再搜“'+word+'”','去插件中心选'+spoken+'再搜'+word+'然后安装','我说去插件中心选'+spoken]){
+      expect(onlineControl(s,'scheduled'),s).toBe(s)
+    }
+  }
+  for(const status of ['全部','已完成','已暂停','已开启']){
+    expect(onlineControl(status+'的任务里，搜'+word+'。','scheduled')).toBe('状态改成'+status+'，再搜一下'+word)
+    for(const type of ['全局任务','组件任务','全部类型']){
+      const request='我这边要统计，状态调成'+status+'，类型那儿只留'+type
+      expect(onlineControl(request,'scheduled')).toBe('状态选'+status+'，类型选'+type)
+      for(const s of ['明天'+request,request+'先别操作','状态选'+type+'，类型选'+status]){
+        expect(onlineControl(s,'scheduled'),s).toBe(s)
+      }
+    }
+  }
+  expect(onlineRevision('选经验记忆。哦，说错了，选文件资料。','knowledge')?.after).toBe('点击文件资料标签')
+  expect(onlineRevision('选经验记忆。哦，说错了，选文件资料。先别动。','knowledge')).toBeUndefined()
+  expect(onlineControl('把左侧栏和右侧栏都折叠一下','knowledge')).toBe('收起左侧栏，收起右侧栏')
+  expect(onlineControl('左侧的栏展一下呗。','knowledge')).toBe('展开左侧栏')
+  expect(onlineQueryReset('好了，清空搜索的内容，别动筛选。','scheduled')).toBe('清空搜索框')
+  for(const s of ['帮我清空搜索的内容，别动','好了清空搜索框，别动筛选，算了','他说清空搜索框别动筛选','清空搜索框，别动筛选？'])
+    expect(onlineQueryReset(s,'integrations')).toBeUndefined()
+})
+
+it('executes an online phrase only through the scoped client controls and rejects stale, interrupted and unsafe finals',async()=>{
+  const {page,probe,navigate,get}=await fixture('integrations')
+  const binding={mode:'integrations',ownerAccountId:'owner',sessionId:'list',generation:'a'}
+  let focused=true
+  const acquire=vi.fn(),editor=vi.fn(),desktop=vi.fn(),plan=vi.fn(),fallback=vi.fn(),cancel=vi.fn()
+  const read=vi.fn(()=>binding)
+  const targets=[{area:'center',name:'category.plugins'},{area:'center',name:'category.apps'},
+    {area:'center',name:'category.skills'},{area:'rail',name:'note'}] as const
+  const scene:LiveScene={sequence:42,targets,wait:async()=>{}}
+  const ui=new ClientInterface(probe,navigate,()=>focused,plan,{current:read,acquire},scene)
+  let send!:(event:object)=>void
+  const control=vi.fn(async()=>{})
+  const draw=vi.fn()
+  const controller=new CommandController({
+    startOnlineCommand(req,deliver){
+      send=e=>deliver({...e,...req} as Parameters<typeof deliver>[0])
+      send({type:'state',state:'listening'})
+      return {ok:true,source:'cloud'}
+    },startCommand:fallback,stop:vi.fn(),cancel
+  },{run:desktop,clientFocused:()=>focused,control,dispose:vi.fn()},draw,undefined,undefined,plan,
+    {current:read,run:editor},ui)
+  const input=page.locator('.ig-search input')
+  const say=async(text:string,before?:()=>void)=>{
+    controller.onlinePhrase()
+    expect(draw.mock.calls.at(-1)?.[0].onlineOnly).toBe(true)
+    send({type:'command-onset'})
+    send({type:'partial',source:'cloud',text})
+    send({type:'state',state:'transcribing'})
+    before?.()
+    send({type:'final',text})
+    await (controller as any).draining
+  }
+  try{
+    const name=['管理','阅读','目录','记录'][randomInt(4)]!
+    await say('搜索'+name)
+    expect(await input.inputValue()).toBe(name)
+    controller.onlinePhrase()
+    expect(controller.handlingOnline).toBe(true)
+    controller.key(true)
+    expect(controller.handlingOnline).toBe(false)
+    controller.key(false)
+    send({type:'final',text:'清空搜索框'})
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(draw.mock.calls.at(-1)?.[0].onlineOnly).toBeUndefined()
+    await say('清空搜索框',()=>controller.takeOver())
+    expect(cancel).toHaveBeenCalled()
+    await say('清空搜索框',()=>{focused=false})
+    focused=true
+    await say('清空搜索框',()=>{binding.generation='b'})
+    await say('清空搜索框',()=>controller.sceneChanged('obscured'))
+    expect(await input.inputValue()).toBe(name)
+    for(const phrase of ['帮我删除所有文件','给总经理发一封邮件','打开浏览器','请把第一行字加粗','不要打开笔记','她说打开笔记','算了，别搜了'])
+      await say(phrase)
+    expect(control).not.toHaveBeenCalled()
+    expect(await input.inputValue()).toBe(name)
+    await say('把刚才搜的词去掉')
+    expect(await input.inputValue()).toBe('')
+    await say('搜索'+name)
+    await say('把分类切到还没上架的那一栏')
+    const diagnostic=()=>String(draw.mock.calls.at(-1)?.[0].message)
+    expect(draw.mock.calls.at(-1)?.[0].error,diagnostic()).toBe(true)
+    await say('然后在这搜个排版')
+    expect(diagnostic()).toContain('上次筛选或排序未确认')
+    expect(await input.inputValue()).toBe(name)
+    await say('清空搜索框')
+    expect(await input.inputValue(),diagnostic()).toBe('')
+    const destination=randomInt(2)?['技能','skills']:['应用','apps']
+    for(const invalid of ['先选插件，哦不对，改成MCP','我问的是不是插件，是技能吗？','插件，不对，还是算了','不要选应用','听说现在应该选技能','尽一下知识库'])
+      await say(invalid)
+    expect(control).not.toHaveBeenCalled()
+    expect((await get({})).selected?.category).toBe('plugins')
+    await say('先选插件，哎，不对，改成'+destination[0])
+    expect((await get({})).selected?.category,diagnostic()).toBe(destination[1])
+    await say('咱们去下笔记')
+    expect(control).toHaveBeenCalledWith('note',expect.any(AbortSignal))
+    expect(control).toHaveBeenCalledOnce()
+    for(const blocked of [fallback,desktop,acquire,editor,plan])expect(blocked).not.toHaveBeenCalled()
+  }finally{controller.dispose();await page.close()}
+})
+
 it.each(['integrations','scheduled'])('stops a bare search already in speech when the preceding filter fails on %s',async surface=>{
   const {page,probe,navigate,state}=await fixture(surface)
   const binding={mode:surface,sessionId:'A',ownerAccountId:'B',generation:'1'}
@@ -5687,6 +5913,39 @@ it.each(['integrations','scheduled'])('stops a bare search already in speech whe
   }finally{c.dispose();await page.close()}
 })
 
+it.each(['integrations','scheduled'])('protects a new online recording until the missed %s selector is acknowledged',async mode=>{
+  const {page,navigate,get,probe,state}=await fixture(mode)
+  let binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(text:string)=>client.run({text,binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const task=mode==='scheduled'
+  const query=page.locator(task?'.st-search input':'.ig-search input')
+  const term=(task?['东区','排班','清点']:['档案','排版','手册'])[randomInt(3)]!
+  try{
+    const initial=(await get({})).selected
+    const missed=task?'类型那栏挑组件任务':'给我挑 MCP 这个分类'
+    client.unconfirmedList(missed,binding)
+    for(const phrase of ['给我搜下','帮我查一下','找一下','检索','搜索']){
+      await expect(say(phrase+term+'。')).rejects.toThrow('上次筛选或排序未确认')
+      expect(await query.inputValue()).toBe('')
+      expect((await get({})).selected).toMatchObject(initial!)
+    }
+    await say(task?'状态改成已完成':'把分类改成技能')
+    if(!task){
+      await expect(say('搜索排班')).rejects.toThrow('关键词有两种听法')
+      expect(await query.inputValue()).toBe('')
+    }
+    await say('搜索'+term)
+    expect(await query.inputValue()).toBe(term)
+    await say('清空搜索框')
+    client.unconfirmedList(missed,binding)
+    binding={...binding,generation:'two'}
+    await say('搜索'+term)
+    expect(await query.inputValue()).toBe(term)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it.each(['scheduled','integrations'])('keeps a detached search from running in the wrong %s list after a rejected filter',async surface=>{
   const {page,probe,navigate,state,get}=await fixture(surface)
   const binding={mode:surface,sessionId:'A',ownerAccountId:'B',generation:'1'}
@@ -5698,7 +5957,7 @@ it.each(['scheduled','integrations'])('keeps a detached search from running in t
   try{
     const filter=task?'把状态改成已完成':'把分类改成技能'
     await expect(run(filter,task?'把状态改成已暂停':'把分类改成应用')).rejects.toThrow()
-    for(const phrase of ['然后在列表里搜目录呗','接着再给我查找周报','再把检索词改成录音','接下来就在这个列表里检索季度']){
+    for(const phrase of ['然后在列表里搜目录呗','接着再给我查找周报','再把检索词改成录音','接下来就在这个列表里检索季度','然后在这搜个排版','接着在这儿搜合同']){
       await expect(run(phrase+'。',phrase)).rejects.toThrow(/上次筛选或排序未确认/u)
     }
     expect(await input.inputValue()).toBe('')

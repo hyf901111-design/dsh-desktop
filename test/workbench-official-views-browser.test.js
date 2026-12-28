@@ -5740,6 +5740,70 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },45000)
 
+  // The two paths must contain the rejected tool call and a completed
+  // online client receipt for the same request. Never fill in missing rates.
+  it.runIf(process.env.EWORK_VERIFY_REJECTED_FX&&process.env.EWORK_VERIFY_RECOVERED_FX)('replays a rejected ECB binding against its real online chart and dated quotes',async()=>{
+    const read=path=>JSON.parse(readFileSync(path,'utf8'))
+    const {request,sequence}=read(process.env.EWORK_VERIFY_REJECTED_FX)
+    const rejected=sequence.find(t=>t.name==='research_workbench_create'&&t.message?.includes('来源模式只填写'))
+    expect(rejected).toBeDefined()
+    const dir=process.env.EWORK_VERIFY_RECOVERED_FX
+    expect(read(dir+'/observed.json').request).toBe(request)
+    const [saved]=read(dir+'/native.json')
+    expect(saved.state).toBe('completed')
+    const {normalizeBoundSourceHints,expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const fixed=normalizeBoundSourceHints(rejected.arguments,request)
+    const plan=validateWorkbench(expandWorkbenchBindings({...fixed,originalRequest:request,requestId:'ecb-replay'},request))
+    expect(plan.panels).toHaveLength(1)
+    const [panel]=plan.panels
+    expect(panel.publicData).toEqual(saved.publicData)
+    expect(panel.publicData.intervalMinutes).toBe(1440)
+    const reading=panelComposition(panel,request,[panel])
+    expect(reading).toEqual(saved.reading)
+    const {data}=readTemplateModel(JSON.parse(saved.finalOutput))
+    expect(data.sources.some(s=>new URL(s.url).hostname.endsWith('.ecb.europa.eu'))).toBe(true)
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    const {amounts}=panel.publicData
+    const quote=(currency,j)=>data.detailRows[j][data.detailColumns.indexOf('EUR/'+currency)]
+    const value=({amount,currency},j)=>amount*quote('CNY',j)/quote(currency,j)
+    expect(data.labels.length).toBeGreaterThan(1)
+    await verify({data,output},async f=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      const date=key('date')
+      const entries=host.locator('.trace-fixings button')
+      await entries.first().waitFor()
+      expect(await entries.count()).toBe(amounts.length)
+      for(const [j,day] of data.labels.entries()){
+        await date.selectOption(String(j))
+        expect(data.detailRows[j][0]).toBe(day)
+        const values=await entries.locator('.converted').allTextContents()
+        for(const [i,item] of amounts.entries()){
+          const amount=value(item,j)
+          expect(values[i]).toBe(amount.toFixed(4))
+          expect(data.detailRows[j][1+amounts.length+i]).toBeCloseTo(amount,7)
+          expect(data.series[i].values[j]).toBeCloseTo(100*(amount/value(item,0)-1),3)
+        }
+      }
+      const j=Math.floor(data.labels.length/2)
+      await date.selectOption(String(j))
+      await key('angle-rank').click()
+      const order=data.series.map((s,i)=>({i,n:s.values[j]})).sort((a,b)=>b.n-a.n)
+      expect(await host.locator('button.fix-order-line').evaluateAll(rows=>rows.map(r=>r.dataset.key))).toEqual(order.map(r=>'fix-order-'+r.i))
+      await key('angle-fixings').click()
+      expect(await host.locator('.fixing-report tbody tr').count()).toBe(data.labels.length)
+      expect(await host.locator('.fixing-scroll tr[aria-current]').textContent()).toContain(data.labels[j])
+      await host.getByRole('button',{name:'汇率走势',exact:true}).click()
+      expect(await date.inputValue()).toBe(String(j))
+      await f.locator('button.component-reading-toggle').click()
+      await f.locator('button[data-source-day]').click()
+      expect(await f.locator('.source-calendar select').inputValue()).toBe(data.labels[j])
+      expect(await f.locator('.source-fixing .source-base').textContent()).toContain(quote('CNY',j)+' CNY')
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_DAILY_FX)('keeps genuine ECB labels, amounts and codes together across the table breakpoints',async()=>{
     const {cards}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_DAILY_FX,'utf8'))
     const {output}=cards.find(c=>c.type==='chart'&&c.status==='completed')

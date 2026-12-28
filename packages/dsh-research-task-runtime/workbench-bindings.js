@@ -2264,6 +2264,46 @@ function extraReferenceDelivery(raw){
  const lookup=/(?:还要|还想|顺便)(?:能|可以)?(?:翻看?|查看?|看|核对|查阅)(?:每天的?|每日的?|逐日的?|各公布日的?)?(?:原始(?:参考汇率|汇率|报价)|换算明细|折算明细)(?:[。！!]\s*)?$/u
  return extraDelivery.test(raw.trim().replace(lookup,''))
 }
+function directReferenceComparison(raw,views){
+ return !(views.length!==1||views[0].id!=='ecb-cny-comparison'||views[0].separate||
+    !(views[0].publicData?.amounts?.length>1)||!dailyReferenceRequest(raw)||raw.length>380||
+    explicitCards.test(raw)||separateReadings(raw)||extraReferenceDelivery(raw)||
+    /另|独立|分开|并排|对冲|预算|开销|波动|风险|建议|报告|归因|换位|最高|最低|费用|成本|汇差|价差|[分页]签|摘要|热力|转换器|换算器|输入|自选|可改|调[整节]金额|提醒|阈值|触发|复盘|原因|推送|邮件|图解|均[价值]|排序规则/u.test(raw))
+}
+
+// Repair only redundant hints on an already authorized, closed binding.
+// The caller still has to resolve every binding against the user's text.
+// Never carry source parameters or free-form composition into the plan.
+const referenceLabel=/^(?:(?:相对|较|相比)?(?:期初|首日|第一天)(?:涨跌幅?|变化)|(?:逐日|每日|每天的?)?(?:原始(?:汇率|报价|参考汇率)|(?:换算|折算)(?:明细|结果)))$/u
+const candleRequest=/[KＫ]\s*线|[日周月][KＫ]|蜡烛|阴阳线|开高低收|开盘|收盘|candlestick|ohlc/iu
+export function normalizeBoundSourceHints(args,raw){
+ const panels=args?.panels
+ if(!Array.isArray(panels)||!panels.length||!raw||
+    args.dataMode!==undefined&&args.dataMode!=='source'||
+    args.generationMode!==undefined||args.preset!==undefined||args.sharedDatasets!==undefined||
+    args.links!==undefined||args.tabs!==undefined||
+    !panels.some(p=>p?.dataMode!==undefined||p?.variant==='candlestick')||
+    panels.some(p=>!overall(p?.binding,80)||p.dataMode!==undefined&&p.dataMode!=='source'||
+     Object.keys(p).some(k=>!basicKeys.includes(k)&&k!=='variant'&&k!=='dataMode')))return args
+ const [first]=panels
+ if(panels.some(p=>p.variant==='candlestick')){
+  // A daily ECB fixing is one observation, never an OHLC bar. Remove a
+  // contradictory renderer hint only if the native chart covers the request.
+  if(panels.length!==1||first.binding!=='ecb-cny-comparison'||first.type!=='chart'||
+     first.prompt!==undefined||!overall(first.title,80)||!overall(args.title,80)||
+     [raw,args.title,first.title].some(t=>candleRequest.test(t))||
+     !directReferenceComparison(raw,planningBindings(raw).views))return args
+  const {dataMode,variant,compose,...chart}=first
+  if(compose!==undefined){
+   if(bindingRows(compose))chart.compose=compose
+   else if(!Array.isArray(compose)||!compose.length||compose.length>4||
+    compose.some(row=>typeof row!=='string'||row.length>30||!referenceLabel.test(row.trim())))return args
+  }
+  return {...args,dataMode:'source',panels:[chart]}
+ }
+ return {...args,dataMode:'source',panels:panels.map(({dataMode,...panel})=>panel)}
+}
+
 export function initialReferenceContext(request,tools,raw,views){
  if(views.length===1&&views[0].id==='ecb-cny-comparison'&&!views[0].separate&&raw?.length<=380&&
     referenceSpending(raw,views[0].publicData?.amounts)&&eligibleText(raw)&&
@@ -2271,10 +2311,7 @@ export function initialReferenceContext(request,tools,raw,views){
   const choice=directBindingTools(tools,views)
   if(choice)return {...request,tools:choice,system:[request.system,views[0].description,spendingInstruction(views[0],raw)].join('\n')}
  }
- if(views.length!==1||views[0].id!=='ecb-cny-comparison'||views[0].separate||
-    !(views[0].publicData?.amounts?.length>1)||!dailyReferenceRequest(raw)||raw.length>380||
-    explicitCards.test(raw)||separateReadings(raw)||extraReferenceDelivery(raw)||
-    /另|独立|分开|并排|对冲|预算|开销|波动|风险|建议|报告|归因|换位|最高|最低|费用|成本|汇差|价差|[分页]签|摘要|热力|转换器|换算器|输入|自选|可改|调[整节]金额|提醒|阈值|触发|复盘|原因|推送|邮件|图解|均[价值]|排序规则/u.test(raw))return
+ if(!directReferenceComparison(raw,views))return
  const choice=directBindingTools(tools,views)
  if(!choice)return
  return {...request,tools:choice,system:[request.system,views[0].description,

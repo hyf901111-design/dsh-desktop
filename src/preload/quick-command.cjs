@@ -41,10 +41,19 @@ window.addEventListener('DOMContentLoaded', () => {
   function render() {
     const text = !state.speech && !!input.value.trim()
     const message = input.value || state.speech && state.speech !== 'listening' ? '' : state.speechHint || state.message || ''
-    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:state.streaming || state.recognition === 'cloud' && state.cloudTurn === state.turn ? '正在聆听 · 豆包 Seed ASR' : state.recognition === 'fallback' ? '正在聆听 · 本机识别' : '正在聆听…', transcribing:'正在识别…'})[state.speech]
+    input.placeholder = message ? '' : state.speech ? ({authorizing:'正在开启麦克风…', listening:state.onlineOnly ? '请说，停顿后执行' : state.streaming || state.recognition === 'cloud' && state.cloudTurn === state.turn ? '正在聆听 · 豆包 Seed ASR' : state.recognition === 'fallback' ? '正在聆听 · 本机识别' : '正在聆听…', transcribing:'正在识别…'})[state.speech]
       : '控制电脑'
     $('send').hidden = !text
-    $('mic').hidden = text
+    const online = $('online')
+    online.hidden = text || !!state.running || process.platform !== 'darwin' || !cloud || (!!state.speech && !state.onlineOnly)
+    online.disabled = !!state.onlineOnly && state.speech !== 'listening'
+    online.setAttribute('aria-pressed', String(!!state.onlineOnly))
+    online.querySelector('span').textContent = !state.onlineOnly ? '在线单句' : state.speech === 'listening' ? '说完了' : '在线'
+    online.querySelector('span').hidden = !!message && !state.onlineOnly
+    online.setAttribute('aria-label',state.onlineOnly ? '结束录音并在线识别' : '在线单句')
+    online.title = state.onlineOnly ? '结束录音并识别本句，按 Esc 取消' :
+      '仅用豆包在线识别本句 · 可打开 EWork 页面、切换侧栏或筛选列表，停顿后执行'
+    $('mic').hidden = text || !!state.onlineOnly
     $('stop').hidden = !(state.speech || state.running)
     $('send').title = state.running ? '停止当前任务并发送新指令' : '发送指令'
     $('mic').classList.toggle('active', !!state.speech)
@@ -58,7 +67,7 @@ window.addEventListener('DOMContentLoaded', () => {
       : state.recognition === 'paired' ? ' · 本机双路核对完成'
       : state.recognition === 'waiting' ? ' · 等待豆包识别结果' : state.recognition === 'fallback' ? ' · 本次使用本机识别' : ''
     $('mic').title = state.speech ? '停止监听' + recognition + (state.streaming ? ' · 豆包 Seed ASR 流式识别中' : '') :
-      (shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话') + (cloud ? ' · 登录后使用豆包 Seed ASR 识别指令' : '')
+      (shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话') + (cloud ? ' · 含本机识别，仅在线请点云朵' : '')
     $('status').textContent = message
     $('status').dataset.result = message && !state.speechHint && state.error ? 'error' : ''
     $('status').classList.toggle('busy', !!state.running)
@@ -80,6 +89,7 @@ window.addEventListener('DOMContentLoaded', () => {
   })
   input.oninput = render
   $('send').onclick = submit
+  $('online').onclick = () => { if (cloud && !$('online').hidden) dispatch('online') }
   $('mic').onclick = () => dispatch('mic')
   $('stop').onclick = () => dispatch('stop')
   $('more').onclick = () => expand($('full').hidden)
@@ -91,7 +101,7 @@ window.addEventListener('DOMContentLoaded', () => {
       else dispatch('close')
     }
     if (event.key === 'Enter' && event.target === input) {
-      if (state.speech) dispatch('mic')
+      if (state.speech) dispatch(state.onlineOnly ? 'online' : 'mic')
       else submit()
     }
   })

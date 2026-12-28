@@ -7,7 +7,8 @@ import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-tru
 import type { CommandReader } from './siren-reader'
 import { CommandVoice, type CommandAdmission } from './command-voice'
 import { CommandQuotation } from './command-quotation'
-import { type CommandTranscriber, type HostedComposerVoice, type OpenHostedVoice } from '../hosted-composer-voice'
+import type { CommandTranscriber, HostedComposerVoice, OpenHostedVoice } from '../hosted-composer-voice'
+import { OnlineCommandPhrase } from './online-command'
 import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
 import type { ResearchVoiceActiveRequest, ResearchVoiceEvent, ResearchVoiceNativeEvent, ResearchVoiceRequest, ResearchVoiceResult, ResearchVoiceState } from '../../shared/research-voice'
 
@@ -27,6 +28,7 @@ export type ResearchVoiceNative = {
   init(listener: (event: ResearchVoiceNativeEvent) => void): void
   commandKey?(owner: string): boolean
   setEnabled(enabled: boolean): void
+  startOnline?(requestId: string): void
   start(requestId: string, locale: string): void
   stop(requestId: string): void
   cancel(requestId: string): void
@@ -60,6 +62,7 @@ type Capture = ResearchVoiceRequest & {
   nativeRequestId: string
   active: ActiveResearch
   state: ResearchVoiceState
+  online?: {session:AbortSignal;open:OpenHostedVoice;stream?:OnlineCommandPhrase}
   commands?: CommandVoice
   quotation?: CommandQuotation
   startedPhrase?: boolean
@@ -124,6 +127,96 @@ export class ResearchVoiceController {
   private canCaptureCommands(session?: AbortSignal) {
     return this.platform === 'darwin' && !!this.options.openComposerCloud &&
       (this.options.commandSession ? session?.aborted === false : this.options.cloudAvailable?.() === true)
+  }
+
+  // Explicitly requested online phrase. This is a separate microphone
+  // capability, never an automatic fallback from hands-free listening.
+  // No renderer audio, Apple transcription or offline reader is involved.
+  startOnlineCommand(value: ResearchVoiceRequest, command: NonNullable<ActiveResearch['command']>): ResearchVoiceResult {
+    const window = this.options.getMainWindow()
+    const session = this.options.commandSession?.()
+    if (!window || window.isDestroyed() || window.webContents.isDestroyed() || this.disposed) return invalid()
+    if (this.capture) return { ok:false, error:'其他语音输入正在使用麦克风。' }
+    if (!session || !this.canCaptureCommands(session) || !this.options.openComposerCloud)
+      return { ok:false, error:'请先登录并连接在线语音服务。' }
+    const native = this.ensureNative()
+    if (!native?.startOnline) return { ok:false, error:'当前版本不支持纯在线语音，请更新客户端。' }
+    this.attachWindow(window)
+    const { processId, routingId } = window.webContents.mainFrame
+    const active = {sessionId:value.sessionId, window, frame:{processId,routingId}, command}
+    const capture: Capture = { ...value, nativeRequestId:'command-online-'+randomUUID(), active, state:'authorizing',
+      online:{session,open:this.options.openComposerCloud} }
+    const revoke = () => { if (this.capture === capture) this.cancelCapture() }
+    session.addEventListener('abort',revoke,{once:true})
+    capture.detachSession = () => session.removeEventListener('abort',revoke)
+    this.composer = active
+    this.capture = capture
+    this.updateShortcut()
+    if (this.capture !== capture || session.aborted) { revoke(); return invalid() }
+    this.send(active,{...value,type:'state',state:'authorizing'})
+    if (this.capture !== capture) return invalid()
+    try {
+      native.startOnline(capture.nativeRequestId)
+      return {ok:true,source:'cloud'}
+    } catch {
+      if (this.capture === capture) this.cancelCapture(false)
+      return {ok:false,error:'无法开启在线语音，请检查麦克风权限。'}
+    }
+  }
+
+  private endOnline(capture: Capture, text?: string, reason?: string) {
+    if (this.capture !== capture) return
+    const {active,sessionId,requestId,online} = capture
+    const valid = online && !online.session.aborted && this.currentActive(active)
+    this.cancelCapture(false)
+    if (!valid || !active.command) return
+    const words = text?.trim()
+    if (capture.state === 'transcribing' && words && words.length<=2000)
+      active.command({type:'final',text:words,sessionId,requestId})
+    else active.command({type:'error',sessionId,requestId,code:'online-phrase-incomplete',
+      message:reason || (text === undefined?'在线识别中断，未执行指令。':'未收到完整的在线识别结果，请再说一次。')})
+  }
+
+  private onlineFrame(capture: Capture, event: ResearchVoiceNativeEvent) {
+    const {online,active,sessionId,requestId}=capture
+    if (!online || online.session.aborted || !this.currentActive(active)) return this.cancelCapture()
+    const send = (event:ResearchVoiceEvent) => this.send(active,event)
+    if (event.type==='cancelled') return this.cancelCapture()
+    if (event.type==='error') return this.endOnline(capture,undefined,event.message?.slice(0,200))
+    if (event.type==='state' && capture.state==='authorizing'){
+      if (event.state==='authorizing') return
+      if (event.state!=='listening') return this.endOnline(capture)
+      const stream = online.stream = new OnlineCommandPhrase(online.open)
+      capture.state = 'listening'
+      stream.partial = text => {
+        if (this.capture===capture && this.currentActive(active) && !online.session.aborted)
+          send({type:'partial',source:'cloud',text:text.slice(0,2000),sessionId,requestId})
+      }
+      void stream.result.then(text=>this.endOnline(capture,text))
+      send({type:'state',state:'listening',sessionId,requestId})
+      return
+    }
+    if (event.type==='level' && Number.isFinite(event.level)){
+      send({type:'level',level:Math.max(0,Math.min(1,event.level)),sessionId,requestId})
+      return
+    }
+    const stream = online.stream
+    if (!stream || stream.closed || capture.state!=='listening' ||
+        event.type!=='command-frame' && event.type!=='command-end') return this.endOnline(capture)
+    const packet = event.commandPcm
+    if (packet?.byteLength){
+      if (!capture.startedPhrase){
+        capture.startedPhrase = true
+        send({type:'command-onset',sessionId,requestId})
+        if (this.capture !== capture) return
+      }
+    } else if (!capture.startedPhrase || event.type!=='command-end') return this.endOnline(capture)
+    const last = event.type==='command-end'
+    if (last){
+      capture.state='transcribing'
+      send({type:'state',state:'transcribing',sessionId,requestId})
+    }
+    if (this.capture === capture) stream.frame(packet,event.quietAfterSample,last)
   }
 
   /** The main-process command panel owns this capture even when another app has focus. */
@@ -429,7 +522,9 @@ export class ResearchVoiceController {
       return
     }
     const capture = this.capture
-    if (!capture || event.requestId !== capture.nativeRequestId || !this.currentActive(capture.active)) return
+    if (!capture || event.requestId !== capture.nativeRequestId) return
+    if (capture.online) return this.onlineFrame(capture,event)
+    if (!this.currentActive(capture.active)) return
     const identity = { sessionId: capture.sessionId, requestId: capture.requestId }
     const quote = capture.quotation
     // A short lead can hold an outstanding result, nothing else. In
@@ -593,6 +688,7 @@ export class ResearchVoiceController {
 
   private closeCloud(capture: Capture): void {
     capture.detachSession?.()
+    capture.online?.stream?.cancel()
     capture.commands?.dispose()
     capture.cloud?.abort.abort()
     try { capture.cloud?.connection?.close() } catch { /* The capture is already revoked. */ }

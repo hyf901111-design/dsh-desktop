@@ -21,7 +21,7 @@ export function searchResetTarget(raw: string) {
   const text = raw.replace(/ /gu, '')
   // A deictic reference to the previous search has no new keyword.
   // Require a directive or a separate instruction to retain the filters.
-  const prior=/^((?:请你?|帮我|给我|替我|麻烦你?|把|将){0,3})(?:刚才|刚刚|先前|之前|上次)我?搜(?:索)?(?:过|了)?的(?:那|这)?(?:个词|个关键[字词]|几个字|些字|关键[字词]|搜索词)(?:都|给我|帮我)?(?:清[了掉除空]|擦掉|抹掉)(?:吧|就行|呗)?([，,]?(?:其他|其它|别的|剩下的)(?:的)?(?:选项|条件|筛选|筛选条件)(?:都|给我|帮我|先)?(?:留着|保留|照旧|不动|保持不变))?[。.!！]?$/u.exec(text)
+  const prior=/^((?:请你?|帮我|给我|替我|麻烦你?|把|将){0,3})(?:刚才|刚刚|先前|之前|上次)我?搜(?:索)?(?:过|了)?的(?:那|这)?(?:个?词|个关键[字词]|几个字|些字|关键[字词]|搜索词)(?:都|给我|帮我)?(?:清[了掉除空]|擦掉|抹掉|去掉)(?:吧|就行|呗)?([，,]?(?:其他|其它|别的|剩下的)(?:的)?(?:选项|条件|筛选|筛选条件)(?:都|给我|帮我|先)?(?:留着|保留|照旧|不动|保持不变))?[。.!！]?$/u.exec(text)
   if(prior&&(prior[1]||prior[2]))return 'current'
   if (!emptySearch.test(text)) return
   return text.includes('插件中心') ? 'integrations' : /定时任务|任务列表/u.test(text) ? 'scheduled' : 'current'

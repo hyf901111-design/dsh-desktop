@@ -59,6 +59,24 @@ test('command audio retains soft tails, counts real silence and never decodes a 
         assert(!a.eligible());
         a.reset();
         assert(!a.eligible() && a.quiet()==0);
+        // Online captures start a new session, including its own room floor.
+        a = CommandAudio{};
+        a.prepare(16000);
+        feed(.01,30);
+        feed(0,21);
+        auto mark=a.onlinePause();
+        assert(mark && !a.onlineEnded());
+        feed(0,31); // a short prefix can still introduce a second clause
+        assert(a.onlinePause()==mark && !a.onlineEnded());
+        feed(.01,22);
+        assert(!a.onlinePause() && !a.onlineEnded());
+        feed(0,38);
+        assert(a.onlinePause() && a.onlinePause()!=mark && !a.onlineEnded());
+        feed(0,10);
+        assert(a.onlineEnded());
+        const float next[]={.15f,-.15f};
+        a.append(next,2);
+        assert(!a.onlineEnded());
       }
     `})
   execFileSync(output)
@@ -138,6 +156,19 @@ beforeEach(() => {
 after(() => {
   native.dispose()
   rmSync(temporaryDirectory, { recursive: true, force: true })
+})
+
+test('online-only input has a separate channel and cancelling a permission request revokes it', async () => {
+  const requestId = 'command-online-explicit'
+  assert.throws(() => native.startOnline('command-cloud-usual'), /online request/)
+  native.startOnline(requestId)
+  native.cancel(requestId)
+  native.__testAuthorize(requestId)
+  await flush()
+  assert.deepEqual(events, [
+    { type:'state', requestId, state:'authorizing' },
+    { type:'cancelled', requestId }
+  ])
 })
 
 test('initialization does not authorize, and start remains independent of the Fn switch', async () => {

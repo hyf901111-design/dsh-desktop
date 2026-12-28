@@ -545,7 +545,7 @@ function panelSequence(words:string):string[]|undefined {
 // One explicit change of view. This closed subset is also used to check
 // eligibility for corroborated local navigation. Never strip unknown tails
 // here, even if the more general spoken planner can understand them.
-const publicPages = ['工作首页','首页','笔记','电子表格','表格','演示文稿','研究看板','知识库','插件中心','定时任务','计划任务','图像工厂','聊天']
+export const publicPages: readonly string[] = ['工作首页','首页','笔记','电子表格','表格','演示文稿','研究看板','知识库','插件中心','定时任务','计划任务','图像工厂','聊天']
 export const publicPageName = '(?:' + publicPages.join('|') + ')'
 const paneName = '(?:[左右](?:[边侧]的)?(?:侧边?栏|边栏)|右侧屏|底部面板)'
 const closingPane = new RegExp('^(?:(?:关闭|关掉|关上)(?:一下)?' + paneName + '|(?:把|将)?' + paneName + '(?:关掉|关闭|关上))$', 'u')

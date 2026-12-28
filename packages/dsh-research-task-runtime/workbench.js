@@ -14,7 +14,7 @@ import {prepareWorkbenchWebpages, saveWorkbenchWebpages, WEBPAGE_SCHEMA} from '.
 import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
-import { catalogueMapPlan, checkProjectComparison, expandWorkbenchBindings, liveFinancialPages, livePricePlan } from './workbench-bindings.js';
+import { catalogueMapPlan, checkProjectComparison, expandWorkbenchBindings, liveFinancialPages, livePricePlan, normalizeBoundSourceHints } from './workbench-bindings.js';
 import { omitEmptyJournalDuplicate } from './workbench-journals.js';
 import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
@@ -348,14 +348,13 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         args = normalizePanelNotes(useArtifactPanelTitles(args));
         const pairedSource=Array.isArray(args.panels)&&args.panels.length===2&&args.tabs===undefined&&
             args.panels.some(p=>p?.binding==='income-ledger')&&args.panels.some(p=>p?.variant==='table'&&p.artifact?.sourceId==='tencent-quotes');
-        const misplacedSource=Array.isArray(args.panels)&&args.panels.some(p=>p?.dataMode!==undefined);
         const validatePlacement=()=>{
+            const misplacedSource=Array.isArray(args.panels)&&args.panels.some(p=>p?.dataMode!==undefined);
             if(misplacedSource)throw Error('来源模式只填写在工作台上。请省略面板 dataMode，按本轮已核对的范围填写 binding。');
             if(Array.isArray(args.panels)&&args.panels.some(p=>p?.variant!==undefined&&
                 (p.variant==='candlestick' ? p.binding!==undefined||p.type!=='market'||p.library?.id!=='builtin-quote' : p.binding===undefined)))
                 throw Error('请省略面板顶层 variant。原生行情用 type=market 和 library.id=builtin-quote，普通卡片按需填写 view.variant、artifact.variant 或 publicData.profile。');
         };
-        if(!pairedSource)validatePlacement();
         // Snapshot the current authored creation before queueing or canvas mounting.
         // A later status question and unrelated chat memory cannot replace this scope.
         const originalHumanRequest = workbenchCreationRequest(planningSession);
@@ -374,6 +373,10 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             ctx.tools.schemas?.(exec.agent)?.some(tool=>tool.name==='public_data_query');
         if (useBindings && !canBind())
             throw Error('本次请求不使用来源简写，请按已授权范围提交普通面板配置。');
+        if (!pairedSource) {
+            if (useBindings) args = normalizeBoundSourceHints(args,originalRequest);
+            validatePlacement();
+        }
         if (originalRequest && planningDataIntent(originalRequest).sourceOnly && args?.dataMode === 'simulated')
             throw Error('用户要求真实数据，不能降级为模拟模式。保持dataMode:"source"；省略未取得的artifact及不匹配的publicData，只提交原需求的title/prompt/type/size，由独立面板真实取数，缺失如实标注。');
         if (originalRequest) args = { ...args, originalRequest };
