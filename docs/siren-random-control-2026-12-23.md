@@ -193,6 +193,14 @@ e3f064dbd 的四轮共 242 项、308 段录音。两侧都尚未使用 X-ASR。1
 
 ## 近几天开源实现带来的取舍
 
+### 12 月 28 日复查
+
+- **断句与复用。** [fusion-speech 的动态收尾](https://github.com/dahai80/fusion-speech/commit/89bdcc0095ce4891ac0c6d3586b3b6be6a314fd7)和[中间识别结果门控](https://github.com/dahai80/fusion-speech/commit/2171f9be028fb9e78a00e174d6b5788ef9eaa02f)针对句尾调整等待。Siren 在原生录音端单独识别两种未说完的编辑请求。卡片标题、列名后面还缺新名字时，或者第一条表格赋值的数字突然带上多组三位零时，等本段静音满 900 毫秒再判断。等待时间取上限，不累加到原计时中。没有修改识别出的数字，也不在中间结果上提交操作。
+- [Astering 的收尾结果复用](https://github.com/KanameMadoka520/Astering/commit/4019fc02563e9a0223b5b14d1bf2e0c091e0227a)和[连续识别](https://github.com/KanameMadoka520/Astering/commit/e53fa5e271f39c7279683f8663d4336e50962993)提供了另一种加速思路。检查 Siren 的历史录音后发现，去重规则会把“左边”接“边栏”误当作重复。现在保留这个词界，仍须两路完整读法一致，改口、撤回、截断或换边均不可凭中间结果执行。72 条满足回查条件的记录中，通过提前核对的由 17 条增至 19 条，新增两条来自同一段音频的两次运行。这只表示新增了可复用的机会，未计成两条独立新指令或实测的端到端加速。
+- **连续控制。** [linger-skydive 的起声时刻](https://github.com/simplexai-labs/linger-skydive/commit/2698671985460a8f04f252875a3876e092a21962)、[连续动作边界](https://github.com/simplexai-labs/linger-skydive/commit/d48d9bf21176030661ea896fdcdb7ee508058db0)和[AirCue 的发声时刻回溯](https://github.com/YuyanYYt/AirCue/commit/8bbbeb3b02bcb67118608abc3f54a7e213c4b801)用于复查跨句目标。Siren 只用已有的开始说话时间和列表身份作否决检查。上一句筛选失败时，已经在说且未指定页面的搜索不会落到原页面。等待提示后重新发起的独立搜索仍可执行。未录屏或新增画面缓存。
+- **暂不接入的实现。** [StarDive 的语义断句](https://github.com/starixs/StarDive/commit/2baf8f66d11895e7cee801e4aba96d3e2d07070d)与[按帧拆分耗时](https://github.com/starixs/StarDive/commit/d0d1cda6e64cca2f170d848c8a6d4ecd318df67e)供行为对照。[CrispASR 的回合判断](https://github.com/CrispStrobe/CrispASR/commit/5a16c9a4c1f20ddc2be7a8c9c02a03c73ff2f3c4)涉及额外模型，需要单独确认授权、资源开销和中文停顿表现。[Astering](https://github.com/KanameMadoka520/Astering/commit/e53fa5e271f39c7279683f8663d4336e50962993) 的仓库为 AGPL，StarDive 为 PolyForm Noncommercial 1.0.0，AirCue 未核实独立许可文本。fusion-speech 为 Apache 2.0，linger-skydive 为 MIT。本轮独立编写实现，未引入这些项目的源码、权重或额外运行服务。
+- [Velora 的词表提示](https://github.com/0x5446/velora/commit/640cac024465be8d4600618516e582edac77e1a2)也做了单独试验。118 段随机合成语音，Apple 本地识别按所在页面追加公开控件词后，整句完全一致由 56 段降至 54 段，字符错误率由 7.005% 升至 7.153%。这组离线结果不足以支持默认启用。没有把对照文本或随机评测答案送给识别器。
+
 ### 12 月 27 日复查
 
 - [openSkydive 对完整名称与可用状态的检查](https://github.com/ThinkFlowLab/openSkydive/commit/469bbb68e72c832cacabbc87bb608e977bc8033e)和 [OpenDive 对当前控件标记的更新](https://github.com/elreco/opendive/commit/d5afc034cd35812384560e424182623fb5164804)用于复核重名、页面切换和选区失效。Siren 只在当前页面提供的选项中解释分类和状态，卡片方位与真实标题冲突时保留原内容。
