@@ -1,6 +1,12 @@
+// Require both a market-session qualifier and a repeating one-minute
+// action. A one-off request or "within a minute" has no such cadence.
+const minuteSession=/(?:开盘时(?:间|段)?|交易时(?:段|间)(?:内)?|盘中)[，,、\s]*(?:(?:按分钟|每隔?\s*(?:[一1]\s*)?分钟)\s*(?:自动)?(?:检查|更新|刷新|同步)(?:一次)?|[一1]\s*分钟\s*(?:自动)?(?:检查|更新|刷新?|同步)一[次遍回])/u
 export function marketHoursRequested(text){
-  return /(?:开盘时(?:间|段)?|交易时段(?:内)?|盘中)[，,、\s]*(?:按分钟|每(?:隔)?\s*(?:[一1]\s*)?分钟)(?:自动)?(?:检查|更新|刷新|同步)/u.test(text)&&
-    !/(?:全天|全[天日]候|休市.{0,9}(?:也|继续)|盘后.{0,8}(?:也|继续)|不只|不限|24\s*小时|不在交易时段)/u.test(text)
+  if(typeof text!=='string'||!minuteSession.test(text))return false
+  return !/(?:全天|全[天日]候|(?:休市|盘后|收盘后).{0,9}(?:也|继续)|不只|不限|24\s*小时|(?:别|不(?:要|用|必|需要)?|无需|禁止|非|取消|关闭|停止)(?:再|等|在|按|只在|仅在)?(?:开盘|交易时|盘中))/u.test(text)
+}
+export function priceMinuteScope(text){
+  return marketHoursRequested(text)?text.replace(minuteSession,'每分钟更新'):text
 }
 
 export const fixedPeriod=/(?:^|[^\d])(?:19|20)\d{2}\s*(?:[-/.年]\d{1,2}|年|[Q季][1-4]|\d{4}(?!\d))|(?:固定|指定)(?:的)?(?:日期|区间|窗口|时点)|回测|复盘|历史快照|历史报告|(?:年报|季报|财务报告|研报|研究报告)(?!更新|监控)|\b(?:backtest|as of \d|historical snapshot|fixed (?:date|period))\b/iu

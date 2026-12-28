@@ -1,6 +1,6 @@
 import { priceRequestContent } from './workbench-tabs.js'
 import { incomeWindow } from './workbench-income-scope.js'
-import { panelTimeScope, orderedPricePages, marketHoursRequested } from './workbench-refresh-scope.js'
+import { panelTimeScope, orderedPricePages, priceMinuteScope } from './workbench-refresh-scope.js'
 import { priceRankingText, priceReference, publishedPriceRank } from './workbench-price-reference.js'
 
 // Only an explicit board page pair may bind a later "these companies".
@@ -179,7 +179,7 @@ export function coversCurrentPrices(raw,symbols){
   text=text.replace(/(?:这|上述|以上)?([两二三四五六七八九十]|[1-9]\d?)只(?=股票|个股|证券)/gu,
    (phrase,n)=>symbols.length===(n==='两'?2:Number(n)||'〇一二三四五六七八九十'.indexOf(n))?'':phrase)
    .replace(/(?:成交额(?:[(]元[)])?|成交量(?:[(]手[)])?|涨跌额)(?=和|与|及|、|[,。;!]|$)/gu,'')
-  if(marketHoursRequested(text))text=text.replace(/(?:开盘时(?:间|段)?|交易时段(?:内)?|盘中)(?=每分钟)/u,'')
+  text=priceMinuteScope(text)
  }
  if(publishedPriceRank(text)){
   // Industry is a caption for the verified list, not an invitation
