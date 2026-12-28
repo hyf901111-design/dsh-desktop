@@ -321,12 +321,26 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await expect.poll(()=>!!finishImport).toBe(true)
     await tab.locator('#odyssey-right-workspace-panel').click()
     expect(await upload.isVisible()).toBe(true)
+    // A background tap in the isolated scene can reach the host *after*
+    // both files finish. Hold just that message to exercise this ordering.
+    await view.evaluate(() => {
+      const proto = MessagePort.prototype as any
+      const post = proto.postMessage
+      proto.postMessage = function(message:any,...rest:any[]) {
+        if (!message?.libraryHide) return post.call(this,message,...rest)
+        proto.postMessage = post
+        ;(window as any).releaseTap = () => post.call(this,message,...rest)
+      }
+    })
     await view.click({position:{x:5,y:5}})
     expect(await upload.getAttribute('aria-busy')).toBe('true')
     delayImport=false
     finishImport!()
     finishImport=undefined
     await upload.getByText(/2 份文件已同步/).waitFor()
+    await view.evaluate(() => (window as any).releaseTap())
+    await tab.waitForTimeout(120)
+    expect(await upload.isVisible()).toBe(true)
     expect(publications.slice(-2)).toEqual(['2 行业研究','3 行业研究'])
     await upload.getByRole('button',{name:'完成'}).click()
     await trigger.waitFor()

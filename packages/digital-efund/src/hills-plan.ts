@@ -9,6 +9,37 @@ export function distance(a: Point, b: Point) {
 export const groundHeight = (x: number, z: number) =>
   Math.max(0, -z - 19) * 0.075 + Math.max(0, Math.abs(x) - 35) * 0.032
 
+// Local coordinates of a cleared parcel. The soil mesh and the clickable
+// survey share the same footprint and slope, irrespective of camera zoom.
+export const siteGrid = [0, 0.028, 0.23, 0.5, 0.77, 0.972, 1]
+export const siteRise = 0.057
+export function sitePoint(plot: Plot, u: number, v: number) {
+  const across = (u - 0.5) * 11.96
+  const along = v * 11.39 - 5.35
+  const x = plot.x + across * cos(plot.yaw) + along * sin(plot.yaw)
+  const z = plot.z - across * sin(plot.yaw) + along * cos(plot.yaw)
+  return { x, z, y: groundHeight(x, z) + siteRise }
+}
+
+export function siteBoundary(plot: Plot) {
+  const vertices = []
+  for (const [u, v, du, dv] of [
+    [0, 0, 1, 0],
+    [1, 0, 0, 1],
+    [1, 1, -1, 0],
+    [0, 1, 0, -1],
+  ] as const) {
+    const a = sitePoint(plot, u, v)
+    const b = sitePoint(plot, u + du, v + dv)
+    vertices.push(a)
+    // Only at a change of grade does the terrain need intermediate
+    // vertices to match its edge. Most parcels have four straight sides.
+    if (Math.abs(sitePoint(plot, u + du / 2, v + dv / 2).y - (a.y + b.y) / 2) < 1e-6) continue
+    for (const t of siteGrid.slice(1, -1)) vertices.push(sitePoint(plot, u + du * t, v + dv * t))
+  }
+  return vertices
+}
+
 // Survey in metres. Frontages on each side are independently staggered. A
 // break in a row is a real junction, a public garden, or the gate square.
 // Numbering and setbacks never depend on who currently occupies the block.

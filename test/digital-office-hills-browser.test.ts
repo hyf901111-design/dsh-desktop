@@ -314,6 +314,7 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     const folder = shelf.getByRole('button', { name: '行业研究' })
     await folder.waitFor()
     expect(await shelf.innerText()).not.toContain('内部存档')
+    expect(await shelf.getByRole('button', { name: /上传共享|我的共享/ }).count()).toBe(0)
     await capture('study')
     await tab.evaluate(() => {
       document.documentElement.dataset.odysseyTheme = 'dark'

@@ -6,14 +6,18 @@ import { desktop } from './desktop'
 import { HillsStage } from './hills-stage'
 import { hillControls } from './hills-controls'
 import type { Parcel } from './hills-park'
-import type { Resident, TownHomes } from './resident'
+import { constructionSites } from './hills-sites'
+import { townPages, type Resident, type TownHomes } from './resident'
 import type { Surfaces } from './surfaces'
 import type { MapView } from './town-camera'
-import { address, districtCount, districtOf } from '../tools/home-lots.mjs'
+import { address, districtOf } from '../tools/home-lots.mjs'
 import { valley, gatePin, communityOutline } from './hills-overview'
 import css from './hills.css?raw'
 
 const community = '易方达数字社区'
+function defaultPage(data?: TownHomes) {
+  return districtOf(data?.homes.find((h) => h.mine)?.lot ?? data?.vacantLots?.[0] ?? 1)
+}
 const ease = (t: number) => t * t * (3 - 2 * t)
 const clamp = (n: number) => Math.max(0, Math.min(1, n))
 
@@ -72,7 +76,9 @@ export function createHills(
     frame = 0,
     last = 0,
     shelfTurn = 0
-  let mouse: { id: number; x: number; y: number; previousX: number; previousY: number; moved: boolean } | undefined
+  let mouse:
+    | { id: number; x: number; y: number; previousX: number; previousY: number; moved: boolean; lot?: number }
+    | undefined
   let hovering: Parcel | 'market' | 'guard' | undefined
   const markers = new Map<Parcel, HTMLButtonElement>()
 
@@ -92,18 +98,27 @@ export function createHills(
     picture = ''
     image.removeAttribute('data-ready')
   }
-  function pictureKey(residents: Resident[]) {
-    return JSON.stringify([night, residents])
+  function pictureKey(residents: Resident[], available: number[]) {
+    return JSON.stringify([night, residents, available])
   }
-  function paint(residents: Resident[], active?: HillsStage) {
+  function paint(residents: Resident[], available: number[] = [], active?: HillsStage) {
     if (!surfaces) return
-    const key = pictureKey(residents)
+    const key = pictureKey(residents, available)
     if (picture === key && (parked || active)) return
     release()
     try {
       const scene =
         active ??
-        (parked = new HillsStage(document.createElement('canvas'), residents, night, surfaces, reduced, locate, true))
+        (parked = new HillsStage(
+          document.createElement('canvas'),
+          residents,
+          night,
+          surfaces,
+          reduced,
+          locate,
+          true,
+          available,
+        ))
       scene.aerial(image, !!active)
       picture = key
       image.setAttribute('data-ready', '')
@@ -122,11 +137,14 @@ export function createHills(
       const data: TownHomes | undefined =
         response?.status === 200 && Array.isArray(response.body?.homes) ? response.body : undefined
       if (!data || preferredOrg !== data.organization?.id) {
-        preferredArea = districtOf(data?.homes.find((h) => h.mine)?.lot ?? 1)
+        preferredArea = defaultPage(data)
         preferredOrg = data?.organization?.id
       }
-      preferredArea = Math.min(preferredArea, districtCount(data?.homes ?? []) - 1)
-      paint(data?.homes.filter((r) => districtOf(r.lot) === preferredArea) ?? [])
+      preferredArea = Math.min(preferredArea, townPages(data) - 1)
+      paint(
+        data?.homes.filter((r) => districtOf(r.lot) === preferredArea) ?? [],
+        data?.vacantLots?.filter((lot) => districtOf(lot) === preferredArea),
+      )
       timer = window.setTimeout(refreshOverview, 30_000)
     })()
   }
@@ -211,7 +229,71 @@ export function createHills(
     await load(homes.organization?.id, true)
     return false
   }
+  const sites = constructionSites(signal, build, () => {
+    stage?.frameLot()
+    schedule()
+  })
+  function choose(lot: number) {
+    if (
+      !homes?.vacantLots?.includes(lot) ||
+      !stage ||
+      stage.currentParcel ||
+      phase < 1 ||
+      !modal.open ||
+      leaving ||
+      asking ||
+      refreshing ||
+      sites.open ||
+      market.active
+    )
+      return
+    highlight()
+    preview.reset()
+    controls.clearPicker()
+    if (districtOf(lot) !== area) changeArea(districtOf(lot))
+    if (!stage || !sites.choose(lot, homes)) return
+    // Freeze a pending poll while choosing. The actual claim rechecks availability.
+    revision++
+    pending = false
+    window.clearTimeout(timer)
+    stage.frameLot(lot)
+  }
+  async function build(lot: number) {
+    if (!sites.open || !desktop || !homes?.vacantLots?.includes(lot) || !stage || leaving) {
+      sites.close()
+      stage?.frameLot()
+      return schedule()
+    }
+    const order = ++revision
+    const org = homes.organization?.id
+    const result = await desktop.request({ action: 'build-home', org, lot }).catch(() => undefined)
+    if (order !== revision || !modal.open || leaving || signal.aborted) return
+    stage.holdLot()
+    // The claim may have succeeded even when its receipt was lost. The
+    // directory is authoritative for occupancy, design, level and ownership.
+    await load(org, true)
+    if (!homes || !stage || homes.organization?.id !== org || !modal.open || leaving || revision !== order + 1) return
+    sites.close()
+    const own = homes.homes.find((r) => r.mine)
+    if (own && districtOf(own.lot) !== area) changeArea(districtOf(own.lot))
+    const built = stage?.parcels.find((p) => p.home.mine)
+    if (built) {
+      controls.message(
+        built.home.lot === lot ? '新家已建好，点击房屋即可进入' : '你已在 ' + address(built.home.lot) + ' 号地块建房',
+      )
+      stage.guide(built, () => {
+        if (stage?.parcels.includes(built)) controls.message()
+      })
+    } else {
+      if (result?.status === 409 && !homes.vacantLots?.includes(lot)) {
+        controls.message('这块地已被选走，请选择其他虚线地块')
+      } else {
+        controls.message('暂时无法确认建房结果，请刷新后再试', () => void load(org))
+      }
+    }
+  }
   const controls = hillControls(modal, {
+    choose,
     market: openMarket,
     guard: openGuard,
     back,
@@ -250,6 +332,7 @@ export function createHills(
     { signal },
   )
   function highlight(p?: Parcel | 'market' | 'guard') {
+    if (p) sites.hover()
     if (hovering === p) return
     if (typeof hovering === 'object') markers.get(hovering)?.removeAttribute('data-lit')
     hovering = p
@@ -265,6 +348,7 @@ export function createHills(
   function locate() {
     if (!stage || asking) return
     const { w, h } = view()
+    sites.locate(stage, w, h)
     const study = stage.study()
     if (study) {
       Object.assign(controls.study.style, {
@@ -374,14 +458,17 @@ export function createHills(
     if (!same) loseStudy()
     mouse = undefined
     controls.wrapper.removeAttribute('data-dragging')
-    const reuse = parked && pictureKey(residents) === picture ? parked : undefined
+    const available = homes.vacantLots?.filter((lot) => districtOf(lot) === index) ?? []
+    const reuse = parked && pictureKey(residents, available) === picture ? parked : undefined
     if (reuse) parked = undefined
     release()
     const canvas = reuse?.canvas ?? document.createElement('canvas')
     canvas.setAttribute('aria-label', '住宅地图，可拖动或滚轮缩放')
+    sites.close()
     controls.wrapper.replaceChildren(canvas)
+    sites.bind(controls.wrapper, homes, index)
     try {
-      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate)
+      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, false, available)
       if (reuse) stage.arrive(view().w, view().h)
       // Follow the exact garden that was clicked. The old projection is
       // usable only after the same organization and residents are verified.
@@ -389,7 +476,7 @@ export function createHills(
       destination = undefined
       preferredArea = index
       preferredOrg = homes.organization?.id
-      paint(residents, stage)
+      paint(residents, available, stage)
       if (keep && old && (!old.currentParcel || same)) {
         stage.restore(old, reading)
         if (reading) readyShelf()
@@ -397,7 +484,14 @@ export function createHills(
       returning = false
       makeMarkers()
       menu()
-      if (!residents.length) controls.message(homes.organizations.length ? '这里还没有住户' : '加入组织后即可拜访同事')
+      if (homes.vacantLots?.length)
+        controls.message(
+          homes.vacantLots.some((lot) => districtOf(lot) === area)
+            ? '点击虚线地块，选择新家的位置'
+            : '这里已住满，可通过「选地建房」查找空地',
+        )
+      else if (!residents.length)
+        controls.message(homes.vacantLots ? '创建并同步数字分身后即可选地建房' : '这里还没有住户')
       else controls.message()
     } catch (error) {
       if (stage !== old) stage?.dispose()
@@ -414,6 +508,7 @@ export function createHills(
     pose()
   }
   function clear() {
+    sites.close()
     if (asking) guardVisit(false)
     asking = false
     market.close()
@@ -469,10 +564,10 @@ export function createHills(
         const nextPage = follow
           ? districtOf(follow.lot)
           : same
-            ? Math.min(districtCount(next.homes) - 1, area)
+            ? Math.min(townPages(next) - 1, area)
             : preferredOrg === next.organization?.id
-              ? Math.min(preferredArea, districtCount(next.homes) - 1)
-              : districtOf(next.homes.find((h) => h.mine)?.lot ?? 1)
+              ? Math.min(preferredArea, townPages(next) - 1)
+              : defaultPage(next)
         if (!surfaces) area = nextPage
         else changeArea(nextPage, same)
       }
@@ -607,6 +702,9 @@ export function createHills(
       shelfTurn = open ? turn : 0
       stage.read(open, () => {
         if (open) readyShelf()
+        // Sync credits on the way out instead of making an owner wait for
+        // the periodic poll before visiting the market.
+        else if (stage?.currentParcel?.home.mine && !pending) void load(homes?.organization?.id, true)
         menu()
       })
       menu()
@@ -618,14 +716,28 @@ export function createHills(
   ground.onpointerdown = (e) => {
     if (asking || phase < 1 || e.button || !e.isPrimary || !stage || stage.currentParcel || leaving) return
     ground.setPointerCapture(e.pointerId)
-    mouse = { id: e.pointerId, x: e.clientX, y: e.clientY, previousX: e.clientX, previousY: e.clientY, moved: false }
+    const lot = e.target instanceof SVGPathElement ? Number(e.target.dataset.lot) : undefined
+    mouse = {
+      lot,
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      previousX: e.clientX,
+      previousY: e.clientY,
+      moved: false,
+    }
   }
   ground.onpointermove = (e) => {
     if (asking || phase < 1 || !stage || stage.currentParcel || leaving) return
-    if (!mouse) return highlight(stage.pick(e.clientX, e.clientY))
+    if (!mouse) {
+      const picked = stage.pick(e.clientX, e.clientY)
+      sites.hover(!picked && e.target instanceof SVGPathElement ? Number(e.target.dataset.lot) : undefined)
+      return highlight(picked)
+    }
     if (mouse.id !== e.pointerId) return
     mouse.moved ||= Math.hypot(mouse.x - e.clientX, mouse.y - e.clientY) >= 5
     if (!mouse.moved) return
+    sites.hover()
     highlight()
     preview.reset()
     ground.setAttribute('data-dragging', '')
@@ -633,13 +745,17 @@ export function createHills(
     mouse.previousX = e.clientX
     mouse.previousY = e.clientY
   }
-  ground.onpointerleave = () => highlight()
+  ground.onpointerleave = () => {
+    sites.hover()
+    highlight()
+  }
   ground.onpointerup =
     ground.onpointercancel =
     ground.onlostpointercapture =
       (e) => {
         if (!mouse || mouse.id !== e.pointerId) return
         const tap = e.type === 'pointerup' && !mouse.moved && Math.hypot(mouse.x - e.clientX, mouse.y - e.clientY) < 5
+        const lot = mouse.lot
         mouse = undefined
         ground.removeAttribute('data-dragging')
         if (ground.hasPointerCapture(e.pointerId)) ground.releasePointerCapture(e.pointerId)
@@ -647,11 +763,13 @@ export function createHills(
         if (p === 'guard') openGuard()
         else if (p === 'market') openMarket()
         else if (p) visit(p.home)
+        else if (tap && lot) choose(lot)
       }
   modal.addEventListener(
     'wheel',
     (e) => {
       if (e.target instanceof Element && e.target.closest('#hills-picker')) return
+      sites.hover()
       e.preventDefault()
       if (asking || phase < 1 || !stage || stage.currentParcel || mouse || leaving) return
       highlight()
@@ -695,6 +813,7 @@ export function createHills(
         window.clearTimeout(timer)
         revision++
         refreshing = true
+        sites.close()
         closeGuard()
         market.close()
         modal.setAttribute('data-checking', '')
@@ -772,8 +891,11 @@ export function createHills(
     theme(dark: boolean) {
       if (dark === night) return
       night = dark
-      if (stage && modal.open) changeArea(area, true)
-      else refreshOverview()
+      if (stage && modal.open) {
+        const choosing = sites.open
+        changeArea(area, true)
+        if (choosing) schedule()
+      } else refreshOverview()
     },
     open(press?: PointerEvent) {
       if (signal.aborted || modal.open) return

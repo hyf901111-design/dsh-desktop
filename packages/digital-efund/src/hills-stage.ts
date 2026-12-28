@@ -5,7 +5,7 @@ import { district, districtLights, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
 import { streetYaw, pitch, valley, valleyFlight, featherVerge, overviewFrame } from './hills-overview'
 import type { MapView } from './town-camera'
-import { firstCrossing, groundHeight, workshopSite } from './hills-plan'
+import { firstCrossing, groundHeight, plotFor, workshopSite } from './hills-plan'
 import { interior } from './hills-interior'
 import { shell } from './hills-villas'
 import { houseScale } from './home-design'
@@ -188,6 +188,7 @@ export class HillsStage {
     private reduced: MediaQueryList,
     private redraw: () => void,
     aerial = false,
+    available: number[] = [],
   ) {
     this.renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
     this.renderer.localClippingEnabled = true
@@ -195,7 +196,7 @@ export class HillsStage {
     this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.setClearColor(night ? 0x142537 : 0x9eb78a, 1)
-    this.park = district(homes, night)
+    this.park = district(homes, night, available)
     this.lights = districtLights(night, 98, new T.Vector3())
     this.guard = attendant(night)
     this.scene.add(this.park.root, this.lights.root, this.guard.root)
@@ -541,6 +542,22 @@ export class HillsStage {
   }
   speak() {
     this.speakingUntil = performance.now() + 1240
+  }
+  // Centre the chosen parcel in the clear space above the confirmation sheet.
+  // Keep the browsing camera intact so cancelling always restores its framing.
+  frameLot(lot?: number) {
+    if (!lot) return this.fly(this.street, 490)
+    const { x, z } = plotFor(lot)
+    const span = max(34, (25 * this.h) / this.w)
+    const down = (min(0.22, 98 / this.h) * span) / sin(pitch)
+    const center = new T.Vector3(x + sin(streetYaw) * down, groundHeight(x, z), z + cos(streetYaw) * down)
+    this.fly({ ...this.street, center, span }, 610)
+  }
+  holdLot() {
+    // Preserve the exact shot across the directory rebuild. A long flight
+    // from the address picker can still be in progress at confirmation.
+    this.flight = undefined
+    this.street = this.current
   }
   guide(p: Parcel, done: () => void) {
     this.asking = false

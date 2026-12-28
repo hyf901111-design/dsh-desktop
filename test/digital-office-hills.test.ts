@@ -22,9 +22,43 @@ import {
   hillside,
   groundHeight,
   plotFor,
+  siteBoundary,
+  siteRise,
+  siteGrid,
+  sitePoint,
   workshopSite,
 } from '../packages/digital-efund/src/hills-plan'
+import { townPages } from '../packages/digital-efund/src/resident'
 import { districtCount, districtSize } from '../packages/digital-efund/tools/home-lots.mjs'
+
+it('空地的点击边界贴合坡地土层，未入住用户可选择新开放的街区', () => {
+  for (const plot of hillside.plots) {
+    const vertices = siteBoundary(plot)
+    const corners = [sitePoint(plot, 0, 0), sitePoint(plot, 1, 0), sitePoint(plot, 1, 1), sitePoint(plot, 0, 1)]
+    for (const corner of corners) expect(vertices).toContainEqual(corner)
+    for (const p of vertices) expect(p.y).toBeCloseTo(groundHeight(p.x, p.z) + siteRise)
+    for (const t of siteGrid) {
+      for (const point of [
+        sitePoint(plot, t, 0),
+        sitePoint(plot, t, 1),
+        sitePoint(plot, 0, t),
+        sitePoint(plot, 1, t),
+      ]) {
+        const aligned = vertices.some((a, index) => {
+          const b = vertices[(index + 1) % vertices.length]!
+          const ratio = distance(a, point) / distance(a, b)
+          return (
+            Math.abs(distance(a, b) - distance(point, a) - distance(point, b)) < 1e-6 &&
+            Math.abs(a.y + (b.y - a.y) * ratio - point.y) < 1e-6
+          )
+        })
+        expect(aligned).toBe(true)
+      }
+    }
+  }
+  expect(townPages({ organizations: [], homes: [], vacantLots: [1, 120] })).toBe(1)
+  expect(townPages({ organizations: [], homes: [], vacantLots: [121, 240] })).toBe(2)
+})
 
 it('120 个独立地块避开所有道路和邻居，后续门牌范围沿用相同坐标', () => {
   const { paths, plots } = hillside

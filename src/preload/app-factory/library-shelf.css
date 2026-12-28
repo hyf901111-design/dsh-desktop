@@ -281,3 +281,24 @@
   .af-library .library-case .shelf-book:is(:enabled:hover,:focus-visible),
   .af-library .library-case[data-study] .shelf-book { transform: none !important; }
 }
+
+.af-library .library-case .shelf-tools button.study-share {
+  width: auto;
+  padding-inline: 10px;
+  font-weight: 550;
+  font-size: 13px;
+}
+.af-library .shelf-tools button.study-share:first-child { background: #ffc66b21; }
+.af-library[data-study-panel] {
+  background: #160f0a4d;
+  backdrop-filter: blur(5px);
+  pointer-events: auto;
+}
+.af-library[data-study-panel] section {
+  overflow: hidden;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 #bc9766, 0 3px 0 #f3ddb6, 0 0 0 8px #573b2c, 0 15px 60px #150e0aaa;
+}
+@container (max-width: 360px) {
+  .af-library .shelf-tools button.study-share span { display: none; }
+}

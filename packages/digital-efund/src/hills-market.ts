@@ -131,7 +131,9 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     const tip = !wallet
       ? '暂时无法读取积分'
       : !owner
-        ? '创建数字分身后即可拥有住宅'
+        ? homes.vacantLots?.length
+          ? '在社区选择虚线地块，免费建设住宅'
+          : '请先创建并同步数字分身'
         : !next
           ? '山景别墅已是最高等级'
           : !gap

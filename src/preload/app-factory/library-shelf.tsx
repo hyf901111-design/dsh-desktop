@@ -5,6 +5,7 @@ import { KnowledgeIcon, KnowledgeItemIcon } from '../knowledge/icons'
 
 type ShelfProps = {
   study?: string
+  manageStudy?: (panel:'upload' | 'register') => void
   files?: LibraryFile[]
   error: string
   selected: string
@@ -128,6 +129,16 @@ export function LibraryShelf(props: ShelfProps) {
   return <div className="library-case" data-study={study ? true : undefined} role="dialog" aria-label={props.study ? props.study+'的书房' : '共享书架'} tabIndex={-1} onKeyDown={keys} ref={shelf}>
     {chosen ? <Dossier {...props} category={chosen[0]} files={chosen[1]} back={back}/> : <>
       <div className="shelf-tools">
+        {props.manageStudy && <>
+          <button type="button" className="study-share" aria-label="上传共享" title="上传共享" aria-haspopup="dialog"
+            onClick={event => { if (event.isTrusted) props.manageStudy?.('upload') }}>
+            <KnowledgeIcon name="upload"/><span>上传共享</span>
+          </button>
+          <button type="button" className="study-share" aria-label="我的共享" title="我的共享" aria-haspopup="dialog"
+            onClick={event => { if (event.isTrusted) props.manageStudy?.('register') }}>
+            <KnowledgeIcon name="shared"/><span>我的共享</span>
+          </button>
+        </>}
         <button type="button" aria-label={study ? '刷新书房' : '刷新他人共享'} title="刷新" onClick={refresh} disabled={!files && !error}>
           <KnowledgeIcon name="refresh"/>
         </button>
@@ -135,7 +146,7 @@ export function LibraryShelf(props: ShelfProps) {
       </div>
       {error || !categories.length ? <div className="shelf-ticket" role={error?'alert':'status'}>
         <KnowledgeIcon name="received"/>
-        <span>{error || (files ? props.study ? '暂时没有共享文件' : '暂时没有他人共享的文件' : '正在查找共享文件…')}</span>
+        <span>{error || (files ? props.manageStudy ? '上传共享文件后，就能在这里按分类查看' : props.study ? '暂时没有共享文件' : '暂时没有他人共享的文件' : '正在查找共享文件…')}</span>
         {error && <button type="button" onClick={refresh}>重试</button>}
       </div> : <div className="shelf-facing" role="group" aria-label="共享分类">
         {[0,1].map(row => <div className="shelf-row" key={row}>

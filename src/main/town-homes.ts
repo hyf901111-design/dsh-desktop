@@ -1,3 +1,4 @@
+import { districtSize } from '../../packages/digital-efund/tools/home-lots.mjs'
 import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { isHomeLevel, readWallet, homeLevels } from '../shared/town-points'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
@@ -79,7 +80,7 @@ export async function readTownHomes(
     for (const row of body.homes) {
       const { id, owner, character, lot, blueprint, level } = row
       if (level !== undefined && !isHomeLevel(level)) return fail(502)
-      if (personal && (id !== account.accountId || lot !== 1)) return fail(502)
+      if (personal && (id !== account.accountId || lot > districtSize)) return fail(502)
       if (blueprint !== undefined && (!Number.isSafeInteger(blueprint) || blueprint < 1)) return fail(502)
       if (
         !key(id) ||
@@ -107,13 +108,71 @@ export async function readTownHomes(
         ...(level && { level }),
       })
     }
+    const { vacantLots } = body
+    if (
+      vacantLots !== undefined &&
+      (!Array.isArray(vacantLots) ||
+        (homes.some((h) => h.mine) && vacantLots.length > 0) ||
+        !vacantLots.every(
+          (lot: number, i: number) =>
+            Number.isSafeInteger(lot) &&
+            lot > (i ? vacantLots[i - 1] : 0) &&
+            !lots.has(lot) &&
+            (!personal || lot <= districtSize),
+        ))
+    )
+      return fail(502)
     const wallet = readWallet(body.wallet)
     if (body.wallet !== undefined && (!wallet || homes.some((h) => h.mine && h.level !== wallet.level)))
       return fail(502)
     return {
       status: 200,
-      body: { organizations, ...(organization && { organization }), homes, ...(wallet && { wallet }) },
+      body: {
+        organizations,
+        ...(organization && { organization }),
+        homes,
+        ...(vacantLots && { vacantLots }),
+        ...(wallet && { wallet }),
+      },
     }
+  } catch {
+    return fail(current() ? 502 : 401)
+  }
+}
+
+export async function buildTownHome(
+  account: Pick<AccountService, 'messagingRequest'>,
+  input: Record<string, unknown>,
+  current: () => boolean,
+): Promise<OfficeReply> {
+  const { lot, org } = input
+  if (!current()) return fail(401)
+  if (
+    typeof lot !== 'number' ||
+    !Number.isSafeInteger(lot) ||
+    lot < 1 ||
+    (org !== undefined ? !key(org) : lot > districtSize) ||
+    Object.keys(input).some((k) => !['action', 'org', 'lot'].includes(k))
+  )
+    return fail(400)
+  const response = await account.messagingRequest(
+    '/digital-office/build',
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ org, lot }),
+    },
+    AbortSignal.timeout(12_000),
+  )
+  if (!response.ok || !current()) {
+    await response.body?.cancel().catch(() => {})
+    return fail(current() ? response.status : 401)
+  }
+  try {
+    const receipt = JSON.parse(new TextDecoder().decode(await limitedResponse(response, 1024)))
+    if (!current()) return fail(401)
+    if (receipt.lot !== lot) return fail(502)
+    return { status: 200, body: { lot } }
   } catch {
     return fail(current() ? 502 : 401)
   }

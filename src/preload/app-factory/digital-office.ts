@@ -80,6 +80,11 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) document.addEventListener('click', event => {
     if (!event.isTrusted || !(event.target instanceof Element)) return
+    const confirmation = event.target.closest<HTMLButtonElement>('#hills-build[open] #hills-confirm')
+    if (confirmation && !confirmation.disabled) {
+      authorize('build-home', JSON.stringify([confirmation.dataset.org, Number(confirmation.dataset.lot)]))
+      return
+    }
     const upgrade = event.target.closest<HTMLButtonElement>('#hills-market[open] #hills-upgrade')
     if (upgrade && !upgrade.disabled) {
       authorize('upgrade-home', upgrade.dataset.level)
@@ -195,6 +200,8 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       })
       const command = data as Record<string, unknown>
       const authorized = !!gesture && gesture.action === command.action &&
+        (command.action !== 'build-home' || (typeof command.lot === 'number' &&
+          gesture.text === JSON.stringify([command.org, command.lot]))) &&
         (command.action !== 'upgrade-home' || (typeof command.level === 'number' && gesture.text === String(command.level))) &&
         (command.action !== 'post' || (typeof gesture.text === 'string' && gesture.text === command.text))
       if (authorized) gesture = undefined
@@ -205,7 +212,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   const rememberNote = (note: MeetingNote) => send({ meetingNote: note, revision })
   // The 3D frame can point at a shelf during a real tap, never enumerate,
   // identify or open a file. All file interactions stay in the native host.
-  let shelfGesture = false
+  let shelfGesture = 0
   if (!conversation) {
     // The scene hit-tests the geometry. Keep even category names in the
     // trusted desktop layer and only read the catalog on real interaction.
@@ -236,24 +243,25 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     })
     window.addEventListener('keydown', e => {
       if (e.isTrusted && e.key === 'Escape' && document.documentElement.hasAttribute('data-reading-desk'))
-        send({ libraryHide:true, revision })
+        send({ libraryHide:true, at:performance.timeOrigin + e.timeStamp, revision })
     })
     window.addEventListener('pointerdown', event => {
       unhover()
-      if (event.isTrusted && document.documentElement.dataset.odysseyVenue === 'library') send({ libraryHide: true, revision })
+      if (event.isTrusted && document.documentElement.dataset.odysseyVenue === 'library')
+        send({ libraryHide: true, at:performance.timeOrigin + event.timeStamp, revision })
     }, true)
     window.addEventListener('pointerup', event => {
       if (!event.isTrusted || event.button !== 0 || !event.isPrimary ||
           !(event.target instanceof HTMLCanvasElement) || event.target.id !== 'view' ||
           document.documentElement.dataset.odysseyVenue !== 'library') return
-      shelfGesture = true
-      setTimeout(() => { shelfGesture = false }, 0)
+      shelfGesture = performance.timeOrigin + event.timeStamp
+      setTimeout(() => { shelfGesture = 0 }, 0)
     }, true)
   }
   const library = (index: number) => {
     if (shelfGesture && Number.isInteger(index)) {
-      shelfGesture = false
-      send({ libraryLookup: index, revision })
+      send({ libraryLookup: index, at:shelfGesture, revision })
+      shelfGesture = 0
     }
   }
   const projection = canProject ? {
@@ -689,8 +697,8 @@ export function mountDigitalOffice(
   function openStudy(org: unknown, resident: unknown) {
     if (!active() || entered || study || (org !== undefined && typeof org !== 'string') || typeof resident !== 'string' ||
         !library || !neighborhood || neighborhood.organization?.id !== org) return
-    const owner = neighborhood.homes.find(h => h.id === resident && (org || (h.mine && !neighborhood!.organizations.length)))?.owner
-    if (!owner) return
+    const home = neighborhood.homes.find(h => h.id === resident && (org || (h.mine && !neighborhood!.organizations.length)))
+    if (!home) return
     const visit = {org, resident}
     study = visit
     const browsing = () => active() && !entered && study === visit
@@ -704,9 +712,9 @@ export function mountDigitalOffice(
         queueMicrotask(() => shelf.dispose())
       }
     })
-    shelf.study({owner, async access() {
+    shelf.study({owner:home.owner, mine:!!home.mine, async access() {
       const reply = await request({action:'study-catalog', org, resident})
-      if (!browsing() || reply.status !== 200 || !Array.isArray(reply.body.shares)) {
+      if (!browsing() || reply.status !== 200 || reply.body.mine !== !!home.mine || !Array.isArray(reply.body.shares)) {
         if (browsing() && (reply.status === 401 || reply.status === 403)) {
           forgetHomes()
           scene.port.postMessage({homesExpired:true, revision})
@@ -988,8 +996,8 @@ export function mountDigitalOffice(
     }
     if (data?.libraryHide || Number.isInteger(data?.libraryLookup)) {
       if (reading()) {
-        if (data.libraryHide) catalog?.hide()
-        else catalog?.lookup(data.libraryLookup)
+        if (data.libraryHide) catalog?.hide(data.at)
+        else catalog?.lookup(data.libraryLookup, data.at)
       }
       return
     }
@@ -1045,6 +1053,20 @@ export function mountDigitalOffice(
       const result = available() && allowed
         ? await request({ ...data.data, officeSession:scope }).catch(() => unavailable)
         : closed
+      if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
+      return
+    }
+    if (action === 'build-home') {
+      const {org, lot} = data.data
+      const available = () => active() && !entered && !study && !guard && attempt === revision &&
+        scope === sessionId && neighborhood && neighborhood.organization?.id === org
+      const allowed = data.authorized && scene.frame.clientWidth && scene.frame.clientHeight &&
+        neighborhood?.vacantLots?.includes(lot) && !neighborhood.homes.some(h => h.mine)
+      const result = available() && allowed ? await request({action,org,lot}).catch(() => unavailable) : closed
+      if (available() && allowed && result.status === 200 && neighborhood) {
+        homesRead++
+        neighborhood.vacantLots = []
+      }
       if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
       return
     }

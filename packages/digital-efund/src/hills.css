@@ -428,3 +428,180 @@
     transition: none !important;
   }
 }
+
+/* The plot survey belongs only to the street camera. It never covers a
+   dwelling, a bookcase, a guard conversation or the distant town view. */
+#hills-view .hill-sites,
+#hills-view .hill-lot-pin {
+  display: none;
+  pointer-events: none;
+  position: absolute;
+  transition: opacity 180ms ease;
+}
+#hills-view[data-ready][data-level='map'] .hill-sites {
+  display: block;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 1px 1px #47361d9c);
+}
+#hills-view .hill-sites path {
+  fill: transparent;
+  stroke: #fffffff2;
+  stroke-width: 1.8;
+  stroke-dasharray: 6 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: visiblePainted;
+  cursor: pointer;
+  transition:
+    stroke 150ms ease,
+    fill 150ms ease,
+    opacity 150ms ease;
+}
+#hills-view .hill-sites path[data-hover] {
+  stroke: #fff;
+  stroke-width: 2.3;
+  fill: #ffeac52b;
+}
+#hills-view[data-ready][data-level='map'] .hill-lot-pin {
+  display: block;
+  transform: translate(-50%, -50%);
+  font-size: 13px;
+  line-height: 1;
+  padding: 8px 11px;
+  white-space: nowrap;
+  border-radius: 10px;
+  font-variant-numeric: tabular-nums;
+  background: #10273ee8;
+  color: white;
+  box-shadow: 0 2px 12px #081e3633;
+}
+#hills-view .hill-canvas[data-choosing] .hill-sites path:not([data-hover]),
+#hills-view:has(.hill-canvas[data-choosing]) > :not(.hill-canvas),
+#hills-view:not([data-level='map']) .hill-note:has(button[hidden]) {
+  opacity: 0;
+  pointer-events: none;
+}
+#hills-view .hill-tools [data-menu='lot'] {
+  color: #a9d2ff;
+  background: #61a8ff24;
+}
+:root[data-odyssey-theme='light'] #hills-view .hill-tools [data-menu='lot'] {
+  color: #155eac;
+}
+@media (max-width: 710px) {
+  #hills-view .hill-tools [data-menu='lot'] span {
+    display: none;
+  }
+}
+#hills-build {
+  position: fixed;
+  inset: auto 0 clamp(14px, 6vh, 58px);
+  width: min(408px, calc(100vw - 28px));
+  max-width: none;
+  max-height: calc(100vh - 30px);
+  margin: auto;
+  padding: 20px 22px;
+  box-sizing: border-box;
+  border: 1px solid #ffffff26;
+  border-radius: 21px;
+  background: #171e26df;
+  color: #fcfdff;
+  font: 500 14px/1.5 var(--ui-font, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+  backdrop-filter: blur(26px) saturate(1.18);
+  box-shadow: 0 8px 42px #07112542;
+  -webkit-app-region: no-drag;
+  text-align: center;
+}
+#hills-build::backdrop {
+  background: linear-gradient(0deg, #000b1c54, transparent 69%);
+}
+#hills-build .hill-site-copy {
+  display: grid;
+  gap: 5px;
+}
+#hills-build strong {
+  font-size: 18px;
+  font-weight: 650;
+}
+#hills-build-info {
+  opacity: 0.76;
+  font-variant-numeric: tabular-nums;
+}
+#hills-build .hill-site-actions {
+  display: flex;
+  margin-top: 18px;
+  gap: 10px;
+}
+#hills-build button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  min-height: 39px;
+  cursor: pointer;
+  color: inherit;
+  border: 0;
+  border-radius: 11px;
+  background: #ffffff1c;
+  font: inherit;
+  font-weight: 600;
+}
+#hills-build button svg {
+  width: 17px;
+  height: 17px;
+}
+#hills-build #hills-confirm {
+  background: #176dde;
+  color: white;
+}
+#hills-build button:enabled:hover {
+  filter: brightness(1.14);
+}
+#hills-build button:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+#hills-build button:focus-visible {
+  outline: 2px solid #8bbfff;
+  outline-offset: 2px;
+}
+:root[data-odyssey-theme='light'] #hills-build {
+  background: #f9fbfff0;
+  color: #1c2834;
+}
+:root[data-odyssey-theme='light'] #hills-build button:not(#hills-confirm) {
+  background: #14273b10;
+}
+@media (max-height: 480px) {
+  #hills-build {
+    padding: 12px 15px;
+    bottom: 10px;
+  }
+  #hills-build .hill-site-actions {
+    margin-top: 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #hills-view .hill-sites path {
+    transition: none;
+  }
+}
+
+#hills-build .hill-site-copy small {
+  font-size: 12px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.68;
+  min-width: 0;
+}
+#hills-build .hill-site-copy {
+  grid-template-columns: minmax(0, 1fr);
+}
+:root:not([data-odyssey-theme]):not([data-night]) #hills-view .hill-tools [data-menu='lot'] {
+  color: #155eac;
+}

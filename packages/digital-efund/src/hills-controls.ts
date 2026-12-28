@@ -1,15 +1,16 @@
 import { homeLevels } from '../../../src/shared/town-points'
-import type { Resident, TownHomes } from './resident'
-import { address, addressRange, districtCount, districtOf } from '../tools/home-lots.mjs'
+import { townPages, type Resident, type TownHomes } from './resident'
+import { address, addressRange, districtOf } from '../tools/home-lots.mjs'
 
 import { coin, shop, shield, back, search, chevron, home, map, book, check, plus, minus } from './town-glyphs'
 
-type Menu = 'lookup' | 'org' | 'area'
+type Menu = 'lot' | 'lookup' | 'org' | 'area'
 export function hillControls(
   modal: HTMLDialogElement,
   actions: {
     back: () => void
     org: (org: string) => void
+    choose: (lot: number) => void
     area: (index: number) => void
     visit: (r: Resident) => void
     zoom: (factor: number) => void
@@ -30,6 +31,7 @@ export function hillControls(
         <button data-menu="org" type="button" hidden aria-label="切换组织"><span></span>${chevron}</button>
         <button data-menu="area" type="button" hidden aria-label="切换门牌范围"><span></span>${chevron}</button>
         <button data-market type="button" hidden aria-label="建材市场" aria-haspopup="dialog" title="建材市场">${coin}<span></span></button>
+        <button data-menu="lot" type="button" hidden aria-label="选地建房" title="选地建房">${home}<span>选地建房</span></button>
         <button data-mine type="button" hidden aria-label="我的家" title="我的家">${home}<span>我的家</span></button>
         <button data-menu="lookup" type="button" title="查找住户" aria-label="查找住户">${search}</button>
       </div>
@@ -53,6 +55,7 @@ export function hillControls(
   const leave = find('#hills-return')
   const owner = find<HTMLDivElement>('#hills-owner')
   const tools = find<HTMLDivElement>('.hill-tools')
+  const build = find('[data-menu=lot]')
   const mine = find('[data-mine]')
   const market = find('[data-market]')
   const gate = find('#hills-guard-pin')
@@ -114,10 +117,22 @@ export function hillControls(
       choices.append(el)
     }
     if (menu === 'area')
-      for (let i = 0; i < districtCount(homes.homes); i++) option(addressRange(i), () => actions.area(i), i === page)
+      for (let i = 0; i < townPages(homes); i++) option(addressRange(i), () => actions.area(i), i === page)
     if (menu === 'org')
       for (const group of homes.organizations)
         option(group.name, () => actions.org(group.id), group.id === homes.organization?.id)
+    if (menu === 'lot') {
+      const q = input.value.trim()
+      for (const lot of homes.vacantLots ?? []) {
+        if (!address(lot).includes(q)) continue
+        option(address(lot) + ' 号地块', () => actions.choose(lot))
+      }
+      if (!choices.childNodes.length) {
+        const empty = document.createElement('p')
+        empty.textContent = '没有匹配的空地'
+        choices.append(empty)
+      }
+    }
     if (menu === 'lookup') {
       const q = input.value.trim().toLocaleLowerCase()
       for (const resident of homes.homes) {
@@ -136,7 +151,10 @@ export function hillControls(
   input.oninput = renderPicker
   input.onkeydown = (e) => {
     if (e.isComposing) return
-    if (e.key === 'Enter') rows.querySelector('button')?.click()
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      if (!e.repeat) rows.querySelector('button')?.click()
+    }
     if (e.key === 'ArrowDown') rows.querySelector('button')?.focus()
   }
   rows.onkeydown = (e) => {
@@ -158,7 +176,9 @@ export function hillControls(
       menu = node.dataset.menu as Menu
       node.setAttribute('aria-expanded', 'true')
       picker.hidden = false
-      input.hidden = menu !== 'lookup'
+      input.hidden = menu !== 'lookup' && menu !== 'lot'
+      input.placeholder = menu === 'lot' ? '输入地块编号' : '姓名或门牌号'
+      input.setAttribute('aria-label', menu === 'lot' ? '搜索可建地块' : '搜索姓名或门牌号')
       renderPicker()
       if (input.hidden) rows.querySelector('button')?.focus({ preventScroll: true })
       else input.focus({ preventScroll: true })
@@ -191,7 +211,7 @@ export function hillControls(
       homes = next
       page = index
       const self = next?.homes.find((r) => r.mine)
-      const count = districtCount(next?.homes ?? [])
+      const count = townPages(next)
       tools.hidden = asking || !!resident || !next
       market.hidden = !next
       market.querySelector('span')!.textContent = next?.wallet
@@ -207,6 +227,7 @@ export function hillControls(
       org.title = next?.organization?.name ?? ''
       area.hidden = count <= 1
       area.querySelector('span')!.textContent = addressRange(index)
+      build.hidden = !!self || !next?.vacantLots?.length
       mine.hidden = !self
       mine.onclick = self ? () => actions.visit(self) : null
       owner.hidden = !resident || reading

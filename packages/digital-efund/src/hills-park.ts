@@ -8,6 +8,10 @@ import {
   groundHeight,
   hillside,
   plotFor,
+  sitePoint,
+  siteBoundary,
+  siteRise,
+  siteGrid,
   workshopSite,
   avenueCount,
   firstCrossing,
@@ -20,6 +24,7 @@ import {
   canopyLimit,
   valley,
   throughWoods,
+  townPoint,
   overviewLens,
   inOrchard,
   type Lens,
@@ -41,7 +46,7 @@ const gardenWalks = greenways.map(throughWoods)
 
 // A sealed, continuous surface, including out past the last row of plots.
 // Sample the exact slope changes so the drives and the verges don't flicker.
-function countryside(night: boolean, river: River, residents: Plot[]) {
+function countryside(night: boolean, river: River, residents: Plot[], vacant: Plot[]) {
   const lots: Point[] = [...residents, workshopSite, firstCrossing]
   const frontages = [...residents.map((p) => p.gate), firstCrossing]
   const positions: number[] = [],
@@ -187,6 +192,33 @@ function countryside(night: boolean, river: River, residents: Plot[]) {
     [2.59, 0.088, stone],
   ]
   strip(river.farWalk, crossing, false)
+  // Graded ochre soil receives the same light and cast shadows as the
+  // pavement. Keep it in the street draw range, out of the aerial view.
+  for (const plot of vacant) {
+    const sample = random(34271 * plot.lot)
+    const shade = 0.92 + sample() * 0.054
+    const soil = night ? 0xad783d : 0xb59b69
+    for (const [j, v] of siteGrid.entries()) {
+      for (const [i, u] of siteGrid.entries()) {
+        const { x, z } = sitePoint(plot, u, v)
+        const edge = u === 0 || u === 1 || v === 0 || v === 1
+        if (i && j) quad(positions.length / 3 - 1 - siteGrid.length, siteGrid.length)
+        push(x, z, siteRise, soil, (edge ? 0.68 : shade) + sample() * 0.107)
+      }
+    }
+    // Small, sparse flecks of darker and lighter earth keep the surface
+    // legible at street level without a repeating texture or more draws.
+    for (let i = 0; i < 48; i++) {
+      const { x, z } = sitePoint(plot, 0.032 + 0.936 * sample(), 0.032 + 0.936 * sample())
+      const size = 0.043 + sample() * 0.114
+      const tint = shade * (sample() < 0.5 ? 0.82 : 1.18)
+      const n = positions.length / 3
+      push(x - size, z, siteRise + 0.009, soil, tint)
+      push(x + size, z - 0.035, siteRise + 0.009, soil, tint)
+      push(x + size * 0.38, z + size * 0.66, siteRise + 0.009, soil, tint)
+      faces.push(n, n + 2, n + 1)
+    }
+  }
   const streetsEnd = faces.length
   strip(
     river.walk.slice(2),
@@ -392,6 +424,48 @@ function gardenTree(k: Builder, h: number, kind: number, r: () => number) {
   if (r() < 0.24) k.orb(0.16 * h, 0.097 * h, 0.12 * h, 0.16 * h, 0.15 * h, 0.16 * h, color)
 }
 
+// Leave space not only for the roots, but for the silhouette seen from
+// the oblique street camera. The same viewpoint is used at every zoom.
+const siteEdges = hillside.plots.map((p) => {
+  const points = siteBoundary(p).map((v) => townPoint(v))
+  return points.map((a, i) => [a, points[(i + 1) % points.length]!] as const)
+})
+function clearOfSites(x: number, z: number, height: number, radius: number) {
+  const base = townPoint({ x, z, y: groundHeight(x, z) })
+  const r = radius * valley.scale
+  const top = base.y - height * valley.scale
+  for (const edges of siteEdges) {
+    if (Math.abs(base.x - edges[0]![0].x) > r + 17 * valley.scale) continue
+    let upper = Infinity,
+      lower = -Infinity
+    for (const [a, b] of edges) {
+      if (max(a.x, b.x) < base.x - r || min(a.x, b.x) > base.x + r) continue
+      const dx = b.x - a.x
+      const at = (edge: number) => (dx === 0 ? a.y : a.y + (b.y - a.y) * max(0, min(1, (edge - a.x) / dx)))
+      const y1 = at(base.x - r),
+        y2 = dx === 0 ? b.y : at(base.x + r)
+      upper = min(upper, y1, y2)
+      lower = max(lower, y1, y2)
+    }
+    if (top <= lower && base.y + r * 0.5 >= upper) return false
+  }
+  return true
+}
+
+function awayFromRoad(p: Point, river: River) {
+  if (gardenWalks.some((path) => path.some((q, i) => distance(p, q) < 4.1 + Math.min(1, i / 37) ** 2 * 4.45)))
+    return false
+  if (
+    river.walk.some((t) => distance(p, t) < 3.9) ||
+    river.farWalk.some((t) => distance(p, t) < 5.2) ||
+    river.wet(p, 3.5)
+  )
+    return false
+  for (const route of hillside.paths)
+    for (const pt of route) if (abs(pt.x - p.x) < 5.6 && distance(p, pt) < 5.6) return false
+  return true
+}
+
 function landscape(
   b: Builder,
   beyond: Builder,
@@ -404,19 +478,6 @@ function landscape(
   const r = random(527)
   const trees: Point[] = []
   const lamps: Point[] = []
-  const awayFromRoad = (p: Point) => {
-    if (gardenWalks.some((path) => path.some((q, i) => distance(p, q) < 4.1 + Math.min(1, i / 37) ** 2 * 4.45)))
-      return false
-    if (
-      river.walk.some((t) => distance(p, t) < 3.9) ||
-      river.farWalk.some((t) => distance(p, t) < 5.2) ||
-      river.wet(p, 3.5)
-    )
-      return false
-    for (const route of hillside.paths)
-      for (const pt of route) if (abs(pt.x - p.x) < 5.6 && distance(p, pt) < 5.6) return false
-    return true
-  }
   for (const [index, route] of hillside.paths.entries()) {
     // Median studs and pairs of short curb cuts at the mouths of the lanes.
     let next = 0
@@ -477,8 +538,8 @@ function landscape(
     light.light(0, 0.23, 0.54, 7.51, 7.39, 0xffdb9d)
     for (let i = 0; i < 3; i++) light.orb(0.5 * i - 0.6, 0.281, -0.41, 0.385, 0.372, 0.31, 0x588357)
   }
-  // Plots remain meadows until a real resident moves in. Their hedges and
-  // driveways can appear without chopping through the permanent trees.
+  // Keep planting in the greenways and outside the surveyed ground,
+  // including the future yards of residents who have not moved in yet.
   // Keep the survey and each crown on independent seeds. A moved house
   // may clear its own sight line, without reshuffling the rest of the park.
   const position = random(527)
@@ -490,7 +551,7 @@ function landscape(
       hypot(x / 20, z / 15.56) < 1.1 ||
       distance({ x, z }, entrance) < 8.4 ||
       distance({ x, z }, workshopSite) < 9.48 ||
-      !awayFromRoad({ x, z }) ||
+      !awayFromRoad({ x, z }, river) ||
       hillside.plots.some((lot) => distance({ x, z }, lot) < 9.79) ||
       trees.some((t) => abs(t.x - x) < 3.89 && distance({ x, z }, t) < 3.89)
     )
@@ -512,11 +573,14 @@ function landscape(
     const lasting =
       crown >= 4.1 &&
       parkTree &&
-      (waterside || choice < 0.28 + 0.18 * grove) &&
+      (waterside || choice < 0.39 + 0.22 * grove) &&
       !groves.some((p) => distance({ x, z }, p) < 7.3) &&
       !hillside.plots.some((lot) => distance({ x, z }, lot) < 10.6)
+    const tall = lasting || (edge > 0.12 && choice < 0.27 + 0.12 * grove)
+    const size = lasting ? crown : tall ? natural : height
+    if (!clearOfSites(x, z, size * 1.15, max(2.1, size * 0.39))) continue
     const tree = (lasting ? b : beyond).at(x, groundHeight(x, z), z, yaw)
-    if (lasting || (edge > 0.12 && choice < 0.27 + 0.12 * grove)) {
+    if (tall) {
       if (lasting) groves.push({ x, z })
       gardenTree(tree, lasting ? crown : natural, r(), r)
     } else if (choice < 0.124) palm(tree, height, r() * TAU)
@@ -556,6 +620,7 @@ function landscape(
         hillside.paths.slice(avenueCount).some((path) => path.some((q) => distance(q, { x, z }) < 5.1))
       )
         continue
+      if (!clearOfSites(x, z, 8.7, 2.12)) continue
       const tree = beyond.at(x, groundHeight(x, z), z, Math.atan2(p.x - prev.x, p.z - prev.z))
       if (r() > 0.288) palm(tree, r() * 2.5 + 5.51, r() * TAU)
       else jacaranda(tree, 3.87, true)
@@ -607,8 +672,8 @@ function landscape(
       green.orb(0, 0.275, 0, 0.714, 0.49 + 0.13 * sin(a * 4), 0.64, i % 3 ? 0x527949 : 0x60873a)
       if (i % 3 === 1) green.orb(0.15, 0.733, 0.12, 0.18, 0.143, 0.19, i % 2 ? 0xffe6af : 0xf9a19b)
     }
-    const row = b.at(entrance.x, 0.04, entrance.z, entrance.yaw).at(side * 6.59, 0, -0.48)
-    palm(row, 5.44 + side * 0.39, 0.77)
+    const row = b.at(entrance.x, 0.04, entrance.z, entrance.yaw).at(side < 0 ? -4.43 : 5.42, 0, 0.41)
+    palm(row, 4.26 + side * 0.25, 0.77)
     row.light(0, 0.137, 0, 4.27, 5.32, 0xffdfa9)
     for (let i = 0; i < 4; i++) row.orb(0.061, 0.318, i * 0.88 - 0.95, 0.67, 0.492, 0.63, 0x689151)
   }
@@ -648,7 +713,7 @@ function pathsToDoors(k: Builder, p: Plot) {
   }
 }
 
-export function district(homes: Resident[], night: boolean) {
+export function district(homes: Resident[], night: boolean, available: number[] = []) {
   const finishes = streetFinishes()
   const avenue = new Avenue(night, finishes)
 
@@ -681,51 +746,11 @@ export function district(homes: Resident[], night: boolean) {
   const groves: Point[] = []
   const occupied = new Set(parcels.map(({ plot }) => plot))
   const lens = overviewLens([...occupied])
-  const limit = canopyLimit(occupied)
+  const limit = canopyLimit(hillside.plots)
   const river = southRiver(lens)
-  const { land, showStreets } = countryside(night, river, [...occupied])
+  const vacant = available.map(plotFor).filter((p) => !occupied.has(p))
+  const { land, showStreets } = countryside(night, river, [...occupied], vacant)
   river.decorate(meadows.at())
-  for (const p of hillside.plots) {
-    if (occupied.has(p)) continue
-    const r = random(p.lot * 29364)
-    // Break up the survey grid in empty meadows. Tree groups follow the
-    // slope, with open glades and more undergrowth near the footpaths.
-    // A plot's seed is independent of move-ins on neighbouring streets.
-    const x = p.x + (r() - 0.5) * 7.4
-    const z = p.z + (r() - 0.5) * 7.9
-    const grove = sin(x * 0.07 + z * 0.094) + 0.78 * cos(z * 0.13 - x * 0.06) + 0.4 * sin(x * 0.17 - z * 0.07)
-    const outer = Math.min(1, Math.max(0, (hypot(x, z) - 51) / 64))
-    const chance = 0.347 + 0.331 * grove + 1.32 * (lens.scale - valley.scale)
-    // Continue the planted shore uphill through vacant plots. Leave
-    // gaps between the groups and open sight lines to the entrance.
-    const lakeside = p.z > 25 && p.z < 36 && abs(p.x) < 26
-    const wantsTree = r() < chance || lakeside
-    const h = limit(x, z, (lakeside ? 5.1 : 7.43) + outer * 3.21 + r() * 3.43)
-    const canopy = wantsTree && h > 4.1 && inOrchard(x, z, lens) && !river.wet({ x, z }, 4)
-    const tree = (canopy ? avenue : meadows).at(x, groundHeight(x, z), z, p.yaw + r() * PI)
-    if (canopy) {
-      gardenTree(tree, h, r(), r)
-      groves.push({ x, z })
-      if (lakeside || (grove > 0.21 && r() < 0.76)) {
-        const buddy = p.x - Math.sign(x - p.x) * (1.9 + 1.69 * r()),
-          side = p.z - Math.sign(z - p.z) * (1.42 + 1.28 * r())
-        const small = limit(buddy, side, h * (0.57 + r() * 0.26))
-        if (small > 3.2 && inOrchard(buddy, side, lens) && !river.wet({ x: buddy, z: side }, 3.5)) {
-          gardenTree(avenue.at(buddy, groundHeight(buddy, side), side, r() * PI), small, r(), r)
-          groves.push({ x: buddy, z: side })
-        }
-        if (lakeside || grove > 0.78) {
-          const bush = avenue.at(buddy + 1, groundHeight(buddy + 1, z), z, r() * PI)
-          bush.orb(0, 1.23, 0, 1.86, 1.69, 1.76, night ? 0x335335 : 0x619656)
-          bush.orb(0.9, 0.91, 1.08, 1.25, 1.25, 1.31, night ? 0x345349 : 0x82a355)
-        }
-      }
-    } else if (r() < 0.37) jacaranda(tree, 3.35 + r() * 2.8, r() < 0.46)
-    else if (r() < 0.64) for (const side of sides) cypress(tree.at(side * 2.4, 0, side * 1.14), 3 + r() * 1.66)
-    const hedge = meadows.at(x, groundHeight(x, z), z, p.yaw)
-    for (let i = 0; i < 7; i++)
-      hedge.orb(r() * 4 - 2, 0.289, i * 0.65 - 2, 0.62, 0.53, 0.526, i % 2 ? 0x67914d : 0x427356)
-  }
   landscape(avenue.at(), meadows.at(), groves, lens, occupied, river, limit)
   const beyond = meadows.finish()
   const overhead = gardens.finish()

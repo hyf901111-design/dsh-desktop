@@ -92,3 +92,52 @@ it('保安问询绑定当前账号，不转发模型参数、目录或历史，�
     expect(f.delivered).toEqual([])
   }finally{f.service.dispose()}
 })
+
+it('只展示未占用的合法地块，个人住宅也可自主选择位置', async () => {
+  const f = officeFixture()
+  let body: unknown
+  f.account.messagingRequest = async () => Response.json(body)
+  const read = () => f.request({ action:'homes' })
+  try {
+    for (const vacantLots of [[102], [0], [3, 3], [4, 3], [1.5], ['4'], null]) {
+      body = {...plan, vacantLots}
+      expect((await read()).status).toBe(502)
+    }
+    body = {...plan, vacantLots:[1, 2, 121]}
+    expect((await read()).body.vacantLots).toEqual([1, 2, 121])
+    body = {organizations:[],homes:[],vacantLots:[121]}
+    expect((await read()).status).toBe(502)
+    const mine = [{...occupant, id:'reader', lot:87}]
+    body = {organizations:[],homes:mine,vacantLots:[1]}
+    expect((await read()).status).toBe(502)
+    body = {organizations:[],homes:mine,vacantLots:[]}
+    expect((await read()).body.homes).toMatchObject([{mine:true,lot:87}])
+  } finally { f.service.dispose() }
+})
+
+it('建房请求仅发送选中的组织和地块，拒绝伪造身份、错误回执和过期会话', async () => {
+  const f = officeFixture()
+  const cmd = {action:'build-home', org:organization.id, lot:87}
+  const calls: unknown[] = []
+  let reply = () => Response.json({lot:87, private:'omit'})
+  f.account.messagingRequest = async (path, init) => {
+    expect(path).toBe('/digital-office/build')
+    expect(init.method).toBe('POST')
+    calls.push(JSON.parse(String(init.body)))
+    return reply()
+  }
+  try {
+    for (const invalid of [{lot:0}, {lot:'87'}, {org:'a/b'}, {lot:1.5}, {resident:'other'}, {org:undefined, lot:121}])
+      expect((await f.request({...cmd,...invalid})).status).toBe(400)
+    expect(calls).toHaveLength(0)
+    expect(await f.request(cmd)).toEqual({status:200,body:{lot:87}})
+    expect((await f.request({action:cmd.action,lot:87})).status).toBe(200)
+    expect(calls).toEqual([{org:organization.id,lot:87}, {lot:87}])
+    reply = () => Response.json({lot:86})
+    expect((await f.request(cmd)).status).toBe(502)
+    reply = () => new Response(null, {status:409})
+    expect((await f.request(cmd)).status).toBe(409)
+    reply = () => { f.account.generation++; return Response.json({lot:87}) }
+    expect((await f.request(cmd)).status).toBe(401)
+  } finally { f.service.dispose() }
+})
