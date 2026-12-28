@@ -261,6 +261,20 @@
   opacity: 0.7;
   font-variant-numeric: tabular-nums;
 }
+#hills-view #hills-picker .hill-area-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 6px;
+  padding: 7px 9px;
+}
+#hills-view #hills-picker .hill-area-option small {
+  grid-area: 2/1;
+  white-space: normal;
+  line-height: 1.4;
+}
+#hills-view #hills-picker .hill-area-option svg {
+  grid-area: 1/2/3;
+}
 #hills-view #hills-picker .hill-site-option {
   flex-direction: column;
   align-items: flex-start;
@@ -305,7 +319,8 @@
   gap: 6px;
   padding: 8px 14px;
   min-height: 38px;
-  max-width: 80vw;
+  width: max-content;
+  max-width: calc(100vw - 128px);
 }
 #hills-view .hill-note button {
   font-weight: 650;
@@ -332,14 +347,17 @@
 }
 @media (max-width: 360px) {
   #hills-view .hill-tools [data-menu='area'] span {
-    max-width: 38px;
+    display: none;
+  }
+  #hills-view .hill-tools [data-menu='area']::before {
+    content: attr(data-short);
   }
   #hills-view #hills-return {
     padding: 0 7px;
     gap: 3px;
   }
 }
-#hills-view :is(#hills-market-pin, #hills-guard-pin) {
+#hills-view #hills-market-pin {
   position: absolute;
   transform: translate(-50%, -100%);
   min-height: 27px;
@@ -350,16 +368,16 @@
   gap: 4px;
   padding: 3px 10px;
 }
-:is(#hills-market-pin, #hills-guard-pin) svg {
+#hills-market-pin svg {
   width: 14px;
   height: 14px;
 }
-#hills-view :is(#hills-market-pin, #hills-guard-pin):is(:hover, [data-lit]) {
+#hills-view #hills-market-pin:is(:hover, [data-lit]) {
   color: #3b3220;
   background: #fff0c4;
 }
-#hills-view:not([data-level='map']) :is(#hills-market-pin, #hills-guard-pin),
-#hills-view:not([data-ready]) :is(#hills-market-pin, #hills-guard-pin) {
+#hills-view:not([data-level='map']) #hills-market-pin,
+#hills-view:not([data-ready]) #hills-market-pin {
   display: none;
 }
 #hills-view .hill-tools [data-market] {
@@ -374,27 +392,6 @@
   #hills-view .hill-tools [data-market] span {
     display: none;
   }
-}
-
-#hills-view #hills-guard-pin {
-  background: #132b40ea;
-  color: #d3eaff;
-}
-#hills-view #hills-guard-pin:is(:hover, [data-lit]) {
-  background: #d3eaff;
-  color: #122634;
-}
-#hills-view #hills-guard-pin[data-docked] {
-  top: auto;
-  left: var(--gutter);
-  bottom: var(--gutter);
-  transform: none;
-  padding: 5px 12px;
-  min-height: 34px;
-  font-size: 13px;
-}
-#hills-view[data-level='guard'] .hill-note {
-  display: none;
 }
 
 #venue-home:has(#town-hills[data-preview]) #venue-pin {
@@ -440,52 +437,102 @@
 }
 
 /* The plot survey belongs only to the street camera. It never covers a
-   dwelling, a bookcase, a guard conversation or the distant town view. */
+   dwelling, a bookcase or the distant town view. */
 #hills-view .hill-sites,
 #hills-view .hill-lot-pin {
   display: none;
   pointer-events: none;
   position: absolute;
-  transition: opacity 180ms ease;
+  transition: opacity 120ms ease;
 }
 #hills-view[data-ready][data-level='map'] .hill-sites {
   display: block;
   inset: 0;
   width: 100%;
   height: 100%;
-  filter: drop-shadow(0 1px 1px #47361d9c);
 }
+/* A mown lawn and a hairline make plots discoverable when walking a street.
+   Expose the construction survey only under the pointer or confirmation. */
 #hills-view .hill-sites path {
-  fill: transparent;
-  stroke: #fffffff2;
-  stroke-width: 1.8;
-  stroke-dasharray: 6 5;
+  fill: #75c96335;
+  stroke: #f2ffed96;
+  stroke-width: 1.15;
   stroke-linecap: round;
   stroke-linejoin: round;
-  pointer-events: visiblePainted;
+  pointer-events: all;
   cursor: pointer;
   transition:
-    stroke 150ms ease,
-    fill 150ms ease,
-    opacity 150ms ease;
+    fill 125ms ease,
+    stroke 125ms ease;
+}
+:root:is([data-odyssey-theme='dark'], [data-night]:not([data-odyssey-theme]))
+  #hills-view
+  .hill-sites
+  path:not([data-hover]) {
+  fill: #74cf9a14;
+  stroke: #d1ffea70;
 }
 #hills-view .hill-sites path[data-hover] {
-  stroke: #fff;
-  stroke-width: 2.3;
-  fill: #ffeac52b;
+  fill: #e9bc76cc;
+  stroke: #f6fff2;
+  stroke-width: 1.95;
+  stroke-dasharray: 6 4;
+  filter: drop-shadow(0 0 1px #208452) drop-shadow(0 0 4px #67ffadaa);
 }
 #hills-view[data-ready][data-level='map'] .hill-lot-pin {
-  display: block;
-  transform: translate(-50%, -50%);
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  transform: translate(-50%, calc(-100% - 23px));
   font-size: 13px;
-  line-height: 1;
-  padding: 8px 11px;
+  line-height: 1.35;
+  padding: 9px 14px 9px 10px;
   white-space: nowrap;
-  border-radius: 10px;
+  border-radius: 14px;
   font-variant-numeric: tabular-nums;
-  background: #10273ee8;
+  background: #fbfffd;
+  color: #16374c;
+  filter: drop-shadow(0 3px 8px #03252342);
+}
+#hills-view .hill-lot-pin::after {
+  position: absolute;
+  bottom: -6px;
+  left: calc(50% - 7px + var(--stem, 0px));
+  width: 14px;
+  height: 14px;
+  transform: rotate(45deg);
+  background: inherit;
+  border-radius: 2px;
+  content: '';
+}
+#hills-view .hill-lot-pin i {
+  display: grid;
+  place-content: center;
+  width: 31px;
+  height: 31px;
+  border-radius: 50%;
   color: white;
-  box-shadow: 0 2px 12px #081e3633;
+  background: #229964;
+}
+#hills-view .hill-lot-pin svg {
+  width: 18px;
+  height: 18px;
+}
+#hills-view .hill-lot-pin small {
+  color: #16714a;
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+}
+#hills-view[data-ready][data-level='map'] .hill-lot-pin[data-below] {
+  transform: translate(-50%, 23px);
+}
+#hills-view .hill-lot-pin[data-below]::after {
+  top: -6px;
+  bottom: auto;
+}
+#hills-view .hill-canvas[data-choosing] .hill-lot-pin {
+  opacity: 0;
 }
 #hills-view .hill-canvas[data-choosing] .hill-sites path:not([data-hover]),
 #hills-view:has(.hill-canvas[data-choosing]) > :not(.hill-canvas),
@@ -617,7 +664,7 @@
 }
 
 /* The riverside addresses sit in the town itself. Their hit targets cover
-   only the surveyed soil or villa, leaving the rest of the park draggable. */
+   only the residential footprint, leaving the rest of the park draggable. */
 #community-map .park-addresses {
   position: absolute;
   inset: 0;
@@ -628,8 +675,13 @@
 #community-map .park-addresses button {
   filter: drop-shadow(0 1px 1px #634a2929);
 }
-#community-map .park-addresses svg,
-#community-map .park-addresses canvas {
+/* The roof group is framed on screen axes. Its eaves can project
+   above the tilted ground survey, especially on the far side. */
+#community-map .park-addresses [data-occupied]::before {
+  inset: -30% -12% -12%;
+  clip-path: inset(0 round 12%);
+}
+#community-map .park-addresses button > svg {
   display: block;
   position: absolute;
   width: 100%;
@@ -638,80 +690,142 @@
   overflow: visible;
   pointer-events: none;
 }
-#community-map .park-addresses polygon {
-  fill: #d4ae70;
-  stroke: #fff9e8;
-  stroke-width: 1.35;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 3.1 3.3;
-  vector-effect: non-scaling-stroke;
-}
-#community-map .park-addresses[data-night] polygon {
-  fill: #82613b;
-  stroke: #ffedc4db;
-}
-#community-map .park-addresses button[data-lit] polygon {
-  fill: #e8bd75;
-  stroke: #fff;
-  stroke-width: 1.85;
-}
-#community-map .park-addresses .park-home {
-  aspect-ratio: 1;
-  --building: polygon(12% 34%, 41% 4%, 64% 4%, 89% 32%, 92% 66%, 56% 86%, 11% 67%);
-}
-#community-map .park-home:not([data-cut]) .venue-roof {
-  opacity: 1;
-}
-#community-map .park-home canvas:first-child {
-  opacity: 0;
-  transition: opacity 260ms ease-out;
-}
-#community-map .park-home[data-lit][data-cut] canvas:first-child {
-  opacity: 1;
-  transition: opacity 325ms 35ms ease-in-out;
-}
-#hills-view[data-outer] .hill-canvas {
-  background: transparent;
-}
-#hills-view[data-outer] .hill-canvas::before {
-  content: '';
+#community-map .park-roofs {
   position: absolute;
-  inset: 0;
-  background: var(--hill-bg);
-  opacity: calc(var(--inside, 0) * 0.9);
+  transform: translate(-50%, -50%);
   pointer-events: none;
 }
-#hills-view[data-outer][data-level='map'] .hill-sites {
-  display: block;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+#community-map .park-addresses polygon {
+  opacity: 0;
+  fill: #b4fda33b;
+  stroke: #fff;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  transition: opacity 145ms ease-out;
 }
-#community-map .park-addresses .park-lanes {
-  transform: translate(-50%, -50%);
+#community-map .park-addresses [data-vacant] polygon {
+  fill: #f0cb86bb;
+  stroke-dasharray: 4 3;
 }
-
-@property --park-roof-opacity {
-  syntax: '<number>';
-  inherits: false;
-  initial-value: 1;
+#community-map .park-addresses button:is([data-lit], :focus-visible) polygon {
+  opacity: 1;
+  filter: drop-shadow(0 0 2px #66fc8d);
 }
-#hills-view[data-outer] .hill-canvas:has(.hill-patch) > canvas:first-child {
-  mask-image: radial-gradient(
-    circle var(--roof-radius) at var(--roof-center),
-    rgb(0 0 0 / var(--park-roof-opacity)) 68%,
-    #000 99%
-  );
-  transition: --park-roof-opacity 260ms ease-out;
+#community-map #town-hills .residential-marker {
+  opacity: var(--park-lots, 1);
+  top: 55%;
 }
-#hills-view[data-outer] .hill-canvas:has(.hill-patch[data-open]) > canvas:first-child {
-  --park-roof-opacity: 0;
-  transition: --park-roof-opacity 325ms 35ms ease-in-out;
+#community-map .residential-marker[hidden] {
+  display: none;
+}
+#community-map .residential-marker {
+  pointer-events: auto;
+  cursor: pointer;
+  transform-origin: bottom center;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -85%);
+  display: grid;
+  place-content: center;
+  width: 17px;
+  height: 17px;
+  color: white;
+  background: #2b855d;
+  box-shadow: inset 0 0 0 1.6px #f5fffb;
+  border-radius: 50%;
+  filter: drop-shadow(0 2px 2px #19321566);
+  transition: transform 150ms ease;
+}
+#community-map .residential-marker::before {
+  content: '';
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  left: calc(50% - 3px);
+  bottom: -1.5px;
+  background: #f5fffb;
+  transform: rotate(45deg);
+  z-index: -1;
+}
+/* Keep the pin clickable even where it extends above the projected lot. */
+#community-map .residential-marker::after {
+  content: '';
+  position: absolute;
+  inset: -3px -4px -5px;
+}
+#community-map .residential-marker svg {
+  pointer-events: none;
+  width: 10px;
+  height: 10px;
+}
+#community-map button:is([data-lit], :focus-visible) .residential-marker {
+  transform: translate(-50%, -85%) scale(1.18);
+}
+#community-map #town-market {
+  z-index: 8004;
+  width: 32px;
+  height: 30px;
+  cursor: pointer;
+  pointer-events: auto;
+  filter: drop-shadow(0 2px 4px #0a28354c);
+  opacity: var(--park-lots, 1);
+}
+#community-map #town-market[hidden] {
+  display: none;
+}
+#community-map #town-market span {
+  position: absolute;
+  bottom: 113%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 20px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font: 650 12px/1.2 var(--ui-font, sans-serif);
+  color: #214365;
+  background: #fbfdff;
+  white-space: nowrap;
+  transition: transform 180ms ease;
+}
+#community-map #town-market span::before {
+  position: absolute;
+  content: '';
+  width: 38px;
+  height: 8px;
+  left: calc(50% - 19px);
+  top: 100%;
+}
+#community-map #town-market span::after {
+  content: '';
+  position: absolute;
+  background: inherit;
+  bottom: -3px;
+  width: 8px;
+  height: 8px;
+  left: calc(50% - 4px);
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+#community-map #town-market svg {
+  width: 14px;
+  height: 14px;
+  color: #2874c6;
+}
+#community-map #town-market:is([data-lit], :focus-visible) span {
+  transform: translate(-50%, -3px) scale(1.05);
+}
+#hills-view[data-store] .hill-canvas {
+  visibility: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
-  #hills-view[data-outer] .hill-canvas:has(.hill-patch) > canvas:first-child,
-  #community-map .park-home canvas {
-    transition: none !important;
+  #community-map .park-addresses polygon,
+  #community-map .residential-marker,
+  #community-map #town-market span {
+    transition: none;
   }
 }

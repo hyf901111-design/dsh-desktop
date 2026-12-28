@@ -1,4 +1,4 @@
-import { outerLots } from '../packages/digital-efund/tools/home-lots.mjs'
+import { outerLots, outerAddresses, districtOf, address } from '../packages/digital-efund/tools/home-lots.mjs'
 import { checkTownPoints } from './test-town-points.mjs'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
@@ -21,7 +21,14 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
     assert.equal(reply.status,status,JSON.stringify({id,lot,result}).slice(0,200))
     if(status===200)assert.deepEqual(result,{lot})
   }
-  const sites = outerLots.map(p=>p.lot)
+  const sites = outerAddresses
+  assert.equal(sites.length,288)
+  assert.equal(new Set(sites.map(address)).size,288)
+  for(const [i,site] of outerLots.entries()){
+    assert.equal(districtOf(1200001+i),-1-i)
+    assert.equal(site.lots.length,24)
+    assert.deepEqual(site.lots,sites.filter(lot=>districtOf(lot)===site.page))
+  }
   const empty=await read()
   assert.deepEqual(empty.homes,[])
   assert.deepEqual(empty.vacantLots,Array.from({length:120},(_,i)=>i+1).concat(sites))
@@ -33,12 +40,12 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   await read('u0','?org=ef&resident=u1',403)
   await build('solo',87,'ef',403)
   await build('solo',sites.at(-1)+1,'',400)
-  await build('solo',sites[0],'')
-  await build('solo',sites[0],'')
+  await build('solo',sites.at(-1),'')
+  await build('solo',sites.at(-1),'')
   await build('solo',4,'',409)
   const personal=await read('solo','')
   assert.deepEqual(personal.organizations,[])
-  assert.deepEqual(personal.homes.map(h=>[h.id,h.lot,h.mine]),[['solo',sites[0],true]])
+  assert.deepEqual(personal.homes.map(h=>[h.id,h.lot,h.mine]),[['solo',sites.at(-1),true]])
   assert.deepEqual(await read('solo','?mine=1'),{mine:true,shares:[]})
   await read('solo','?org=ef',403)
   await read('u0','?mine=1',403)
@@ -99,7 +106,7 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   await expect(call(admin,job(50),'stale'),403)
   await expect(call(admin,job(50,{organizationId:'other'})),400)
   await expect(call(admin,job(50,{key:'removed'})),409)
-  for(const n of [0,1,121,1.5,'10']) await expect(call(admin,job(n)),400)
+  for(const n of [0,1,121,sites.at(-1)+1,1.5,'10']) await expect(call(admin,job(n)),400)
   const attempts=await Promise.all([call(admin,job(120)),call(admin,job(119))])
   assert.deepEqual(attempts.map(r=>r.status).sort(),[200,409])
   const home=async()=> (await read()).homes

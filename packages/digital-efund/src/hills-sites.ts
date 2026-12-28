@@ -26,6 +26,8 @@ export function constructionSites(
   const pin = document.createElement('span')
   pin.className = 'hill-lot-pin'
   pin.setAttribute('aria-hidden', 'true')
+  pin.innerHTML = '<i>' + home + '</i><span><b></b><small>免费建房</small></span>'
+  const number = pin.querySelector('b')!
   let chosen: number | undefined
   let hover: number | undefined
   let busy = false
@@ -47,7 +49,7 @@ export function constructionSites(
     hover = lot
     if (hover) {
       sites.get(hover)?.path.setAttribute('data-hover', '')
-      pin.textContent = address(hover) + ' 号地块'
+      number.textContent = address(hover) + ' 号地块'
     }
     pin.hidden = !lot
   }
@@ -93,7 +95,10 @@ export function constructionSites(
     { once: true },
   )
   function position(x: number, y: number) {
-    pin.style.left = x + 'px'
+    const left = Math.max(76, Math.min(window.innerWidth - 76, x))
+    pin.style.left = left + 'px'
+    pin.style.setProperty('--stem', Math.max(-46, Math.min(46, x - left)) + 'px')
+    pin.toggleAttribute('data-below', y < 145)
     pin.style.top = y + 'px'
   }
   return {

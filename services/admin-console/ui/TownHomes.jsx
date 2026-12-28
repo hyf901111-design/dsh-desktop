@@ -2,9 +2,9 @@ import {TownGuide} from './TownGuide'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {api, useResource} from './api'
 import {Button, Feedback, Modal} from './components'
-import {address, addressRange, districtCount, districtOf, districtSize, outerLots, outerPage} from '../../../packages/digital-efund/tools/home-lots.mjs'
-import {avenueCount,hillside, workshopSite} from '../../../packages/digital-efund/src/hills-plan'
-import {entrance,promenade} from '../../../packages/digital-efund/src/hills-overview'
+import {address, areaName, districtCount, districtOf, districtSize, outerLots, outerAddresses} from '../../../packages/digital-efund/tools/home-lots.mjs'
+import {avenueCount,hillside, residentialAreas, workshopSite} from '../../../packages/digital-efund/src/hills-plan'
+import {promenade} from '../../../packages/digital-efund/src/hills-overview'
 import {plan as layout, project} from '../../../packages/digital-efund/src/community'
 import {townWalks} from '../../../packages/digital-efund/src/town-sites'
 import {creek} from '../../../packages/digital-efund/src/town-stream'
@@ -36,11 +36,11 @@ function Perimeter() {
         <text textAnchor="middle" y=".65" fontSize="2.05" fill="white">{label}</text>
       </g>
     })}
-    <text textAnchor="middle" x="-17" y="34" fontSize="2.4" fill="var(--lot-ink)">易方达数字社区</text>
+
   </svg>
 }
 
-const roads = hillside.paths.map(path=>path.map(p=>p.x.toFixed(1)+','+p.z.toFixed(1)).join(' '))
+const roadLines = paths => paths.map(path=>path.map(p=>p.x.toFixed(1)+','+p.z.toFixed(1)).join(' '))
 
 export function TownHomes({organization,onClose,onToast}) {
   const path='/api/digital-office/homes?organizationId='+encodeURIComponent(organization.id)
@@ -63,8 +63,12 @@ export function TownHomes({organization,onClose,onToast}) {
   const data=result.data
   const homes=data?.homes ?? []
   const count=districtCount(homes)
-  const page=Math.min(district,count-1)
-  const outer=page===outerPage
+  const overview=district===null
+  const page=overview ? 0 : Math.min(district,count-1)
+  const local=page<0 ? residentialAreas[-page-1] : undefined
+  const streets=local ?? hillside
+  const roads=roadLines(streets.paths)
+  function moveTo(n){go(n);aim(undefined)}
   const current=homes.find(h=>h.key===choice)
   const occupants=new Map(homes.map(h=>[h.lot,h]))
   const other=occupants.get(target)
@@ -87,15 +91,15 @@ export function TownHomes({organization,onClose,onToast}) {
     lock.current=true; setBusy(true); report('')
     try {
       await api(path,{organizationId:organization.id,revision:data.revision,key:choice,lot:target,
-        operationId:crypto.randomUUID(),reason:'易方达数字社区 · '+current.owner+' '+address(current.lot)+(other?' 与 '+other.owner+' 互换 ':' 搬至 ')+address(target)})
+        operationId:crypto.randomUUID(),reason:'住宅用地 · '+current.owner+' '+address(current.lot)+(other?' 与 '+other.owner+' 互换 ':' 搬至 ')+address(target)})
       onToast(other?'已互换两户位置':'已调整住房位置')
       aim(undefined); reload(v=>v+1)
     } catch(err){report(err.message)}
     finally {lock.current=false;setBusy(false)}
   }
-  return <Modal title={'易方达数字社区 · '+organization.name} busy={busy||writing} onClose={()=>dirty?promptDiscard(true):onClose()}>
+  return <Modal title={'住宅用地 · '+organization.name} busy={busy||writing} onClose={()=>dirty?promptDiscard(true):onClose()}>
     <div className="homes-editor">
-      <nav className="homes-sections" aria-label="社区管理">
+      <nav className="homes-sections" aria-label="住宅管理">
         <button type="button" aria-pressed={section==='homes'} disabled={busy||writing} onClick={()=>changeSection('homes')}>住房位置</button>
         <button type="button" aria-pressed={section==='guide'} disabled={busy||writing} onClick={()=>changeSection('guide')}>社区知识库{dirty?' ·':''}</button>
       </nav>
@@ -110,10 +114,11 @@ export function TownHomes({organization,onClose,onToast}) {
       </div>}
       <div hidden={section!=='homes'}>
       <div className="homes-tools">
-        <span>{data && homes.length+' 户 · '+(count*districtSize+outerLots.length)+' 个地块'}</span>
-        <select aria-label="门牌范围" value={page} disabled={busy} onChange={e=>{go(+e.target.value);aim(undefined)}}>
-          {Array.from({length:count},(_,i)=><option value={i} key={i}>{addressRange(i)}</option>)}
-          <option value={outerPage}>{addressRange(outerPage)}</option>
+        <span>{data && homes.length+' 户 · '+(count*districtSize+outerAddresses.length)+' 个地块'}</span>
+        <select aria-label="门牌范围" value={overview?'all':page} disabled={busy} onChange={e=>moveTo(e.target.value==='all'?null:+e.target.value)}>
+          <option value="all">全部住宅用地</option>
+          {Array.from({length:count},(_,i)=><option value={i} key={i}>{areaName(i)}</option>)}
+          {outerLots.map(p=><option key={p.lot} value={p.page}>{areaName(p.page)}</option>)}
         </select>
         <Button onClick={()=>enlarge(!zoom)}>{zoom?'全览':'放大'}</Button>
         <Button onClick={reset} disabled={busy||result.loading}>刷新</Button>
@@ -121,32 +126,34 @@ export function TownHomes({organization,onClose,onToast}) {
       <Feedback {...result}/>
       {data && <div className="homes-grid">
         <div className="homes-window">
-          <div ref={plan} className="homes-plan" data-zoom={zoom} data-outer={outer}>
-            {outer ? <Perimeter/> : <svg viewBox="-193 -93 386 224" aria-hidden="true">
+          <div ref={plan} className="homes-plan" data-zoom={zoom} data-outer={overview} data-local={!!local}>
+            {overview ? <>
+              <Perimeter/>
+              {outerLots.map(p=><button type="button" key={p.lot} title={p.landmark} aria-label={areaName(p.page)}
+                style={outerPosition(p)} disabled={busy} onClick={()=>moveTo(p.page)}>{String(-p.page).padStart(2,'0')} 号</button>)}
+              <button type="button" style={{left:'37%',top:'86%'}} disabled={busy} onClick={()=>moveTo(0)}>南桥</button>
+            </> : <svg viewBox={local?"-88 -69 176 138":"-193 -93 386 224"} aria-hidden="true">
               <g transform="rotate(180)">
-              <polyline points={promenade.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="var(--road)" strokeWidth="3.6"/>
-              <g transform={`translate(${entrance.x} ${entrance.z}) rotate(${-entrance.yaw*180/Math.PI})`}>
-                <title>社区大门 · 保安</title>
-                <path d="M-5.5 2V-2h4v4ZM-2-1h4v1h-4ZM1-2h2v4H1Z" fill="#368b96"/>
-              </g>
+              {!local&&<><polyline points={promenade.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="var(--road)" strokeWidth="3.6"/>
               <g transform={`translate(${workshopSite.x} ${workshopSite.z}) rotate(${-workshopSite.yaw*180/Math.PI})`}>
                 <title>建材市场</title>
                 <rect x="-5.5" y="-4.5" width="11" height="9" fill="#deb477" rx="1"/>
                 <path d="M-4 2v-5h8v5z" fill="#347a71"/>
                 <path d="M-1.5-3v5m3-5v5" stroke="#f3d8a5" strokeWidth=".66"/>
               </g>
-              {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="var(--road)" strokeWidth={i<avenueCount?6.4:5.4}/>)}
+              </>}
+              {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="var(--road)" strokeWidth={i<(local?.avenues??avenueCount)?6.4:5.4}/>)}
               {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="#ffffff7a" strokeDasharray="3 3" strokeWidth=".7"/>)}
               </g>
             </svg>}
-            {(outer ? outerLots : hillside.plots).map(plot=>{
-              const lot=outer ? plot.lot : page*districtSize+plot.lot
+            {!overview&&streets.plots.map(plot=>{
+              const lot=local ? plot.lot : page*districtSize+plot.lot
               const home=occupants.get(lot)
               const name=address(lot)+' · '+(home?.owner||'空地')+(home?.private?'（仅本人）':'')
               return <button type="button" key={lot} title={name} aria-label={name}
                 disabled={loading||(!current&&!home)}
                 data-state={target===lot?'target':current?.lot===lot?'selected':home?'occupied':'free'}
-                style={outer?outerPosition(plot):{left:(193-plot.x)/3.86+'%',top:(93-plot.z)/2.24+'%'}}
+                style={local?{left:(88-plot.x)/1.76+'%',top:(69-plot.z)/1.38+'%'}:{left:(193-plot.x)/3.86+'%',top:(93-plot.z)/2.24+'%'}}
                 onClick={()=>{if(!current||current.lot===lot)focus(current?undefined:home);else aim(lot)}}>
                 {address(lot)}
               </button>

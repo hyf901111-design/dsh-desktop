@@ -1,6 +1,8 @@
 import { bounded, viewLimits, townFraming } from '../packages/digital-efund/src/community'
 import { askGuard } from '../packages/digital-efund/src/hills-directions'
 import {
+  areaFraming,
+  areaLens,
   communityOutline,
   canopyLimit,
   overviewLens,
@@ -20,6 +22,7 @@ import {
   avenueCount,
   distance,
   hillside,
+  residentialAreas,
   groundHeight,
   plotFor,
   siteBoundary,
@@ -29,7 +32,13 @@ import {
   workshopSite,
 } from '../packages/digital-efund/src/hills-plan'
 import { townPages } from '../packages/digital-efund/src/resident'
-import { districtCount, districtSize } from '../packages/digital-efund/tools/home-lots.mjs'
+import {
+  districtCount,
+  districtSize,
+  outerAddresses,
+  districtOf,
+  address,
+} from '../packages/digital-efund/tools/home-lots.mjs'
 
 it('空地的点击边界贴合坡地土层，未入住用户可选择新开放的街区', () => {
   for (const plot of hillside.plots) {
@@ -58,6 +67,75 @@ it('空地的点击边界贴合坡地土层，未入住用户可选择新开放�
   }
   expect(townPages({ organizations: [], homes: [], vacantLots: [1, 120] })).toBe(1)
   expect(townPages({ organizations: [], homes: [], vacantLots: [121, 240] })).toBe(2)
+})
+
+it('12 片住宅用地各有 24 个可独立选择的门牌，避开道路、邻居和工具栏', () => {
+  const lots = residentialAreas.flatMap((r) => r.plots.map((p) => p.lot))
+  expect(residentialAreas).toHaveLength(12)
+  expect(lots.slice().sort((a, b) => a - b)).toEqual(outerAddresses)
+  expect(new Set(lots.map(address)).size).toBe(288)
+  for (const { area, plots, paths, avenues } of residentialAreas) {
+    expect(plots).toHaveLength(24)
+    expect(plots[0]!.lot).toBe(area.lot)
+    const lens = areaLens(area, plots)
+    expect(lens.roofs.size).toBeGreaterThan(1)
+    expect(lens.scale).toBeGreaterThan(0.19)
+    expect(lens).toEqual(areaLens(area, [...plots].reverse()))
+    expect(areaLens(area, []).roofs.size).toBe(0)
+    expect([...areaLens(area, plots.slice(-1)).roofs]).toEqual([plots.at(-1)!.lot])
+    for (const plot of plots) {
+      expect(plotFor(plot.lot)).toBe(plot)
+      expect(districtOf(plot.lot)).toBe(area.page)
+      const corners = siteBoundary(plot)
+      for (const p of corners) {
+        expect(p.y).toBeCloseTo(groundHeight(p.x, p.z) + siteRise)
+      }
+      const c = Math.cos(plot.yaw),
+        s = Math.sin(plot.yaw)
+      for (const [i, path] of paths.entries()) {
+        const nearest = Math.min(
+          ...path.map((p) => {
+            const dx = p.x - plot.x,
+              dz = p.z - plot.z
+            return Math.hypot(
+              Math.max(0, Math.abs(dx * c - dz * s) - 6.05),
+              Math.max(0, Math.abs(dx * s + dz * c) - 6.05),
+            )
+          }),
+        )
+        expect(nearest, address(plot.lot) + ' 院落应避开人行道').toBeGreaterThan((i < avenues ? 3.31 : 2.76) + 0.62)
+      }
+      for (const p of plots) {
+        if (plot === p) continue
+        const separated = [plot.yaw, p.yaw].some((angle) => {
+          const a = Math.abs(Math.cos(plot.yaw - p.yaw)),
+            b = Math.abs(Math.sin(plot.yaw - p.yaw))
+          const x = p.x - plot.x,
+            z = p.z - plot.z
+          return (
+            Math.abs(x * Math.cos(angle) - z * Math.sin(angle)) > 6.05 * (1 + a) + 5.95 * b + 0.62 ||
+            Math.abs(z * Math.cos(angle) + x * Math.sin(angle)) > 5.95 * (1 + a) + 6.05 * b + 0.62
+          )
+        })
+        if (!separated) throw Error(address(plot.lot) + ' 与 ' + address(p.lot) + ' 院落相交')
+      }
+    }
+    for (const [w, h] of [
+      [1400, 840],
+      [835, 768],
+      [385, 840],
+      [1400, 450],
+    ] as const) {
+      const shot = areaFraming(plots, w, h)
+      const at = townPoint(shot.center, lens)
+      for (const p of plots.flatMap(siteBoundary)) {
+        const q = townPoint(p, lens)
+        const x = w / 2 + ((q.x - at.x) * h) / shot.span / lens.scale
+        const y = h / 2 + ((q.y - at.y) * h) / shot.span / lens.scale
+        if (x < 12 || x > w - 12 || y < 62 || y > h - 60) throw Error(area.page + ' 地块超出初始取景 ' + [w, h, x, y])
+      }
+    }
+  }
 })
 
 it('120 个独立地块避开所有道路和邻居，后续门牌范围沿用相同坐标', () => {

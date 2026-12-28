@@ -2,14 +2,14 @@ import { it, expect } from 'vitest'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { outerLots } from '../packages/digital-efund/tools/home-lots.mjs'
+import { outerLots, outerAddresses } from '../packages/digital-efund/tools/home-lots.mjs'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { boot, shell } from './digital-office-library-fixture'
 import { officeFixture } from './digital-office-fixture'
 
 it('选地只在本人确认后建房，冲突时更新空地，屋主可在书房上传、分类和撤回个人共享', () => exercise(false), 120000)
 
-it('从小镇总图选外圈空地，取消不占地，重查后可经社区换地建房、悬停去顶和进入书房', () => exercise(true), 120000)
+it('从小镇总图拉近外圈住宅用地，悬停选址、取消、重查、跨区建房和进入书房', () => exercise(true), 120000)
 
 async function exercise(park: boolean) {
   const pw = await import(
@@ -63,7 +63,7 @@ async function exercise(park: boolean) {
     const vacantLots = homes.some((h) => h.id === 'reader')
       ? []
       : Array.from({ length: 120 }, (_, i) => i + 1)
-          .concat(park ? outerLots.map((p) => p.lot) : [])
+          .concat(park ? outerAddresses : [])
           .filter((lot) => !homes.some((h) => h.lot === lot))
     return Response.json({ organization, organizations: [organization], homes, vacantLots, wallet })
   }
@@ -112,23 +112,53 @@ async function exercise(park: boolean) {
     const sheet = scene.locator('#hills-build[open]')
     const confirm = sheet.getByRole('button', { name: '确认建房' })
     const vacant = hills.locator('.hill-sites path')
+    const vacancy = () =>
+      vacant.evaluateAll((paths) => ({
+        lots: paths.length,
+        lit: paths.filter((p) => getComputedStyle(p).strokeDasharray !== 'none').length,
+      }))
     const lot = (n: number) => hills.locator('.hill-sites path[data-lot="' + n + '"]')
     const own = hills.getByRole('button', { name: '我的家' })
     const leave = hills.locator('#hills-return')
     await town.locator('canvas[data-ready]').waitFor()
     const outside = scene.locator('[data-outer-lot]')
     const parcel = (n: number) => scene.locator('[data-outer-lot="' + outerLots[n - 1]!.lot + '"]')
-    const place = hills.getByRole('button', { name: '切换门牌范围' })
+    const place = hills.getByRole('button', { name: '切换住宅用地' })
     if (park) {
       const ninth = parcel(9)
       await ninth.waitFor()
       expect(await outside.count()).toBe(12)
-      await ninth.click()
+      expect(await scene.locator('.residential-marker:visible').count()).toBe(13)
+      await scene.locator('#town-market span').click()
+      await scene.locator('#hills-market[open]').getByRole('button', { name: '选地建房' }).click()
+      await hills.waitFor()
+      expect(await vacancy()).toEqual({ lots: 120, lit: 0 })
+      expect(await sheet.count()).toBe(0)
+      await leave.click()
+      await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
+      const idle = scene.locator('.park-addresses polygon')
+      expect(await idle.evaluateAll((paths) => paths.every((p) => getComputedStyle(p).opacity === '0'))).toBe(true)
+      const marker = ninth.locator('.residential-marker')
+      await marker.hover({ position: { x: 8, y: 2 } })
+      await expect.poll(() => ninth.locator('polygon').evaluate((p) => getComputedStyle(p).opacity)).toBe('1')
+      await marker.click({ position: { x: 8, y: 2 } })
+      await hills.waitFor()
+      expect(await vacancy()).toEqual({ lots: 24, lit: 0 })
+      expect(await sheet.count()).toBe(0)
+      const target = lot(outerLots[8]!.lots[0]!)
+      const frontage = await target.boundingBox()
+      await target.hover()
+      await hills.locator('.hill-lot-pin').filter({ hasText: '免费建房' }).waitFor()
+      expect(await vacancy()).toEqual({ lots: 24, lit: 1 })
+      await capture('hover')
+      await tab.mouse.move(4, 4)
+      expect(await vacancy()).toEqual({ lots: 24, lit: 0 })
+      await target.click()
       await confirm.waitFor()
-      expect(await sheet.innerText()).toContain('外圈 09 号地块')
+      expect(await sheet.innerText()).toContain('09-01 号地块')
       await capture('direct')
       await sheet.getByRole('button', { name: '取消' }).click()
-      expect(await vacant.count()).toBe(12)
+      expect(await vacant.count()).toBe(24)
       await leave.click()
       await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
       expect(claims).toEqual([])
@@ -136,9 +166,14 @@ async function exercise(park: boolean) {
       // an unrelated house even if the address hasn't changed.
       homes.push({ id: 'moved', owner: '林间', character: 'helen', lot: outerLots[8]!.lot, level: 1 })
       await ninth.click()
-      await hills.getByText(/地块信息已变化/).waitFor()
+      await hills.waitFor()
+      // At street scale distant names stay hidden until the roof is hovered.
+      // Aim at the old lot to verify the newly occupied address didn't move.
+      await tab.mouse.move(frontage.x + frontage.width / 2, frontage.y + frontage.height * 0.38)
+      await hills.locator('.hill-pins button[aria-label*="林间"]').waitFor()
+      expect(await lot(outerLots[8]!.lot).count()).toBe(0)
       expect(await sheet.count()).toBe(0)
-      expect(await vacant.count()).toBe(11)
+      expect(await vacant.count()).toBe(23)
       expect(claims).toEqual([])
       await place.click()
       await hills.getByText('001–120 号', { exact: true }).click()
@@ -176,28 +211,32 @@ async function exercise(park: boolean) {
     expect(claims).toEqual([2])
     await hills.getByRole('button', { name: '选地建房' }).click()
     const search = hills.getByRole('searchbox', { name: '搜索可建地块' })
-    await search.fill(park ? '外圈4号' : '087')
+    await search.fill(park ? '04-24' : '087')
     await search.press('Enter')
     await confirm.waitFor()
-    expect(await sheet.innerText()).toContain(park ? '外圈 04 号地块' : '087 号地块')
+    expect(await sheet.innerText()).toContain(park ? '04-24 号地块' : '087 号地块')
     await confirm.click()
     await own.waitFor()
-    expect(claims).toEqual([2, park ? outerLots[3]!.lot : 87])
+    expect(claims).toEqual([2, park ? outerLots[3]!.lots[23] : 87])
     expect(await vacant.count()).toBe(0)
     await leave.click()
     await hills.waitFor({ state: 'hidden' })
     if (park) {
       await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
       const mine = parcel(4)
+      await scene.locator('canvas.park-roofs').waitFor()
       await mine.hover()
-      await mine.locator('canvas[data-ready]').waitFor()
       await scene
         .locator('#venue-pin')
-        .filter({ hasText: /演练用户/ })
+        .filter({ hasText: /住宅用地 04/ })
         .waitFor()
-      expect(await outside.count()).toBe(2)
+      expect(await outside.count()).toBe(12)
       await capture('occupied')
       await mine.click()
+      await hills.waitFor()
+      expect(await hills.locator('.hill-pins button').count()).toBe(1)
+      expect(await vacant.count()).toBe(0)
+      await own.click()
     } else {
       await town.click()
       await own.click()

@@ -6,7 +6,11 @@ import { coin, close, rotate } from './town-glyphs'
 import styles from './hills-market.css?raw'
 
 const names = ['一', '二', '三']
-type Callbacks = { upgrade: (level: HomeLevel) => Promise<boolean>; visit: (resident: Resident) => void }
+type Callbacks = {
+  upgrade: (level: HomeLevel) => Promise<boolean>
+  visit: (resident?: Resident) => void
+  dismiss: () => void
+}
 
 export function createMarket(signal: AbortSignal, actions: Callbacks) {
   const modal = document.createElement('dialog')
@@ -66,7 +70,10 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
   let message = ''
   function closeMarket() {
     change++
-    if (modal.open) modal.close()
+    if (modal.open) {
+      modal.close()
+      queueMicrotask(actions.dismiss)
+    }
     series = message = ''
     homes = owner = undefined
     clearModels?.()
@@ -119,7 +126,8 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
       el.toggleAttribute('data-current', !!owner && rank === level)
       el.toggleAttribute('data-built', !!owner && !!level && rank <= level)
     }
-    visit.hidden = !owner || (!message && !!next) || busy
+    visit.hidden = busy || (owner ? !message && !!next : !homes.vacantLots?.length)
+    visit.textContent = owner ? '回家看看' : '选地建房'
     upgrade.hidden = !next || !owner || !wallet
     upgrade.disabled = busy || gap > 0 || upgrade.hidden
     if (next && owner && wallet) {
@@ -132,7 +140,7 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
       ? '暂时无法读取积分'
       : !owner
         ? homes.vacantLots?.length
-          ? '在社区选择虚线地块，免费建设住宅'
+          ? '在住宅用地选择空地，免费建房'
           : '请先创建并同步数字分身'
         : !next
           ? '山景别墅已是最高等级'
@@ -152,7 +160,7 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     modal.toggleAttribute('data-busy', busy)
   }
   visit.onclick = () => {
-    if (!owner || busy) return
+    if (busy || visit.hidden) return
     const person = owner
     closeMarket()
     actions.visit(person)

@@ -15,7 +15,7 @@ const fail = (status: number): OfficeReply => ({
   status,
   body: {
     error:
-      status === 401 ? '请先登录小镇。' : status === 403 ? '成员关系已变化，请重新进入社区。' : '暂时无法读取社区。',
+      status === 401 ? '请先登录小镇。' : status === 403 ? '成员关系已变化，请重新进入住宅用地。' : '暂时无法读取住宅信息。',
   },
 })
 

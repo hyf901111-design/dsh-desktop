@@ -1,16 +1,28 @@
-import { address, outerLots } from '../tools/home-lots.mjs'
+import * as T from 'three'
+import { areaName, districtOf, outerLots } from '../tools/home-lots.mjs'
 import { place, plan } from './community'
-import { outerLens, townPoint } from './hills-overview'
-import { plotFor, siteBoundary } from './hills-plan'
-import { HillsStage, portraitSpan } from './hills-stage'
+import { areaLens, outerLens, pitch, pointAt, streetYaw, townPoint } from './hills-overview'
+import { plotFor, siteBoundary, townFootprint } from './hills-plan'
+import { Avenue, streetFinishes } from './hills-kit'
+import { districtLights, terrace } from './hills-park'
+import { gardenFromAbove, shell } from './hills-villas'
+import { homeDesign, houseZ } from './home-design'
+import { home } from './town-glyphs'
 import type { Resident, TownHomes } from './resident'
-import type { Surfaces } from './surfaces'
 
 const ns = 'http://www.w3.org/2000/svg'
-type Address = { lot: number; org?: string; resident?: string }
+type Address = { page: number; org?: string }
 
-function survey(node: HTMLButtonElement, lot: number) {
-  const corners = siteBoundary(plotFor(lot)).map((p) => townPoint(p, outerLens))
+export function residentialMarker() {
+  const pin = document.createElement('i')
+  pin.className = 'residential-marker'
+  pin.setAttribute('aria-hidden', 'true')
+  pin.innerHTML = home
+  return pin
+}
+
+function survey(node: HTMLButtonElement, area: (typeof outerLots)[number]) {
+  const corners = siteBoundary(townFootprint(area)).map((p) => townPoint(p, outerLens))
   const x = corners.map((p) => p.x),
     y = corners.map((p) => p.y)
   const x0 = Math.min(...x),
@@ -32,112 +44,110 @@ function survey(node: HTMLButtonElement, lot: number) {
   node.append(svg)
 }
 
-export function parkAddresses(map: HTMLElement, near: HTMLElement, reduced: MediaQueryList) {
+// One atlas for the residential areas. Only render the visible roofs and
+// gardens, never build twelve street scenes or allocate twelve contexts.
+function roofs(homes: Resident[], night: boolean) {
+  const sheet = document.createElement('canvas')
+  const width = 128,
+    height = 96
+  sheet.width = width * 18
+  sheet.height = height * 18
+  sheet.className = 'park-roofs'
+  sheet.style.width = (width * 100) / plan.width + '%'
+  sheet.style.height = (height * 100) / plan.height + '%'
+  place(sheet, 0, 0)
+  const canvas = document.createElement('canvas')
+  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
+  const finishes = streetFinishes()
+  const models = new Avenue(night, finishes)
+  const lights = districtLights(night, 128, new T.Vector3())
+  try {
+    for (const area of outerLots) {
+      const residents = homes.filter((h) => districtOf(h.lot) === area.page)
+      if (!residents.length) continue
+      const lens = areaLens(
+        area,
+        residents.map((h) => plotFor(h.lot)),
+      )
+      const center = pointAt({ x: 0, y: 0, scale: 1 }, lens.x, lens.y, 0)
+      const street = models.at().at(center.x, 0, center.z, 0, lens.scale)
+      for (const resident of residents) {
+        if (!lens.roofs.has(resident.lot)) continue
+        const p = plotFor(resident.lot)
+        const design = homeDesign(resident.id, resident.blueprint ?? p.lot, resident.level)
+        const lot = street.at(p.x, terrace(p), p.z, p.yaw)
+        gardenFromAbove(lot, design)
+        shell(lot.at(0, 0.14, houseZ), design)
+      }
+    }
+    const scene = new T.Scene()
+    scene.add(models.finish(), lights.root)
+    const camera = new T.OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 0.1, 700)
+    camera.position
+      .set(Math.sin(streetYaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(streetYaw) * Math.cos(pitch))
+      .multiplyScalar(320)
+    camera.lookAt(0, 0, 0)
+    renderer.setSize(sheet.width, sheet.height, false)
+    renderer.render(scene, camera)
+    sheet.getContext('2d')!.drawImage(canvas, 0, 0)
+    return sheet
+  } finally {
+    models.dispose()
+    lights.dispose()
+    finishes.dispose()
+    renderer.dispose()
+    renderer.forceContextLoss()
+  }
+}
+
+export function parkAddresses(map: HTMLElement, near: HTMLElement) {
   const layer = document.createElement('div')
   layer.className = 'park-addresses'
   map.insertBefore(layer, near)
   const keys = new WeakMap<HTMLElement, Address>()
-  let camera: HillsStage | undefined
   let picture = ''
-  let timer = 0
-  function release() {
-    clearTimeout(timer)
-    camera?.dispose()
-    camera = undefined
-  }
   function clear() {
-    release()
     picture = ''
     layer.replaceChildren()
   }
-  function paint(data: TownHomes | undefined, night: boolean, materials?: Surfaces) {
-    if (!data || !materials) return clear()
+  function paint(data: TownHomes | undefined, night: boolean) {
+    if (!data) return clear()
     const org = data.organization?.id
     const available = new Set(data.homes.some((r) => r.mine) ? [] : data.vacantLots)
-    const homes = new Map(data.homes.map((h) => [h.lot, h]))
-    const sites = outerLots.filter((p) => homes.has(p.lot) || available.has(p.lot))
-    const residents = sites.map((p) => homes.get(p.lot)).filter((p): p is Resident => !!p)
-    const signature = JSON.stringify([org, night, residents, sites.map((p) => p.lot)])
+    const residents = data.homes.filter((h) => districtOf(h.lot) < 0)
+    const signature = JSON.stringify([
+      org,
+      night,
+      residents,
+      outerLots.map((p) => p.lots.some((n) => available.has(n))),
+    ])
     if (picture === signature) return
     clear()
     layer.toggleAttribute('data-night', night)
     const fragment = document.createDocumentFragment()
-    // One shared context regardless of the number of occupied plots.
-    const stage = () =>
-      (camera ??= new HillsStage(
-        document.createElement('canvas'),
-        residents,
-        night,
-        materials,
-        reduced,
-        () => {},
-        true,
-        [],
-        true,
-      ))
-    try {
-      const unit = 16
-      const street = document.createElement('canvas')
-      const base = street.getContext('2d')!
-      if (residents.length) {
-        street.width = 128 * unit
-        street.height = 96 * unit
-        street.className = 'park-lanes'
-        street.style.width = (128 * 100) / plan.width + '%'
-        street.style.height = (96 * 100) / plan.height + '%'
-        place(street, outerLens.x, outerLens.y)
-        stage().streetSheet(street, unit)
-        fragment.append(street)
-      }
-      for (const { lot } of sites) {
-        const home = homes.get(lot)
-        const node = document.createElement('button')
-        node.type = 'button'
-        node.dataset.outerLot = String(lot)
-        node.setAttribute('aria-haspopup', 'dialog')
-        node.setAttribute(
-          'aria-label',
-          home ? home.owner + '的家 · ' + address(lot) + ' 号' : address(lot) + ' 号地块 · 选地建房',
-        )
-        keys.set(node, { lot, org, resident: home?.id })
-        if (!home) survey(node, lot)
-        else {
-          const plot = plotFor(lot)
-          const { x, y } = townPoint({ ...plot, y: 1.25 }, outerLens)
-          const size = portraitSpan * outerLens.scale
-          place(node, x, y)
-          node.className = 'park-home'
-          node.style.width = (size * 100) / plan.width + '%'
-          const roof = document.createElement('canvas')
-          roof.className = 'venue-roof'
-          const cut = document.createElement('canvas')
-          const side = (roof.width = roof.height = size * unit)
-          const left = Math.round(street.width / 2 + (x - outerLens.x) * unit - side / 2)
-          const top = Math.round(street.height / 2 + (y - outerLens.y) * unit - side / 2)
-          roof.getContext('2d')!.drawImage(street, left, top, side, side, 0, 0, side, side)
-          base.clearRect(left, top, side, side)
-          node.append(cut, roof)
-          node.onpointerenter = node.onfocus = () => {
-            if (cut.hasAttribute('data-ready')) return
-            clearTimeout(timer)
-            timer = window.setTimeout(() => {
-              if (!node.isConnected || !node.hasAttribute('data-lit')) return
-              const model = stage()
-              const parcel = model.parcels.find((p) => p.home.lot === lot)!
-              model.portrait(parcel, cut)
-              cut.setAttribute('data-ready', '')
-              node.setAttribute('data-cut', '')
-            }, 55)
-          }
-        }
-        fragment.appendChild(node)
-      }
-      layer.append(fragment)
-      picture = signature
-    } catch (error) {
-      clear()
-      console.warn('小镇外圈暂时无法显示', error)
+    for (const area of outerLots) {
+      const node = document.createElement('button')
+      node.type = 'button'
+      node.dataset.outerLot = String(area.lot)
+      node.setAttribute('aria-haspopup', 'dialog')
+      node.setAttribute('aria-label', areaName(area.page))
+      const occupied = residents.some((h) => districtOf(h.lot) === area.page)
+      node.toggleAttribute('data-occupied', occupied)
+      node.toggleAttribute('data-vacant', !occupied && area.lots.some((n) => available.has(n)))
+      keys.set(node, { page: area.page, org })
+      survey(node, area)
+      if (!occupied) node.append(residentialMarker())
+      fragment.append(node)
     }
+    if (residents.length) {
+      try {
+        fragment.append(roofs(residents, night))
+      } catch (error) {
+        console.warn('住宅远景暂时无法显示', error)
+      }
+    }
+    layer.append(fragment)
+    picture = signature
   }
-  return { paint, clear, release, pick: (target: HTMLElement) => keys.get(target) }
+  return { paint, clear, pick: (target: HTMLElement) => keys.get(target) }
 }

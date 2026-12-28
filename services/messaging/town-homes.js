@@ -1,4 +1,4 @@
-import { districtOf, districtSize, outerLots, validLot } from '../../packages/digital-efund/tools/home-lots.mjs'
+import { districtOf, districtSize, outerAddresses, validLot } from '../../packages/digital-efund/tools/home-lots.mjs'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
 
@@ -110,7 +110,7 @@ function streetPages(lots) {
 function available(lots) {
   const occupied = new Set(lots.values())
   const streets = Array.from({ length: streetPages(lots) * districtSize }, (_, i) => i + 1)
-  return streets.concat(outerLots.map((site) => site.lot)).filter((lot) => !occupied.has(lot))
+  return streets.concat(outerAddresses).filter((lot) => !occupied.has(lot))
 }
 
 const personal = `FROM users u JOIN yigoutong_assistant_sync profile

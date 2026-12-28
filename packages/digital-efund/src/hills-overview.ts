@@ -1,4 +1,5 @@
-import { groundHeight, outerScale, firstCrossing, hillside, workshopSite, type Plot } from './hills-plan'
+import type { OuterLot } from '../tools/home-lots.mjs'
+import { groundHeight, siteBoundary, outerScale, firstCrossing, hillside, workshopSite, type Plot } from './hills-plan'
 import { plan, type MapView } from './community'
 
 // The entrance promenade points back towards the south bridge of the plaza.
@@ -38,6 +39,41 @@ export function townPoint(p: Point, lens: Lens = valley) {
   }
 }
 
+// The footprint and the camera share a single anchor. A second tap in
+// the destination view is always necessary to select a specific lot.
+export function areaLens(area: OuterLot, occupied: readonly Plot[] = []): Lens & { roofs: Set<number> } {
+  const at = townPoint({ x: area.x / outerScale, z: area.z / outerScale, y: 0 }, outerLens)
+  const roofs = new Set<number>()
+  if (!occupied.length) return { ...at, scale: 0.077, roofs }
+  // At town scale, framing an entire street would turn each home into a pixel.
+  // Pick a compact group of real neighbours. Retain their relative positions
+  // and use the same projection for the flight, even if the roster is reordered.
+  const points = occupied
+    .map((p) => ({
+      ...townPoint({ ...p, y: groundHeight(p.x, p.z) }, { x: 0, y: 0, scale: 1 }),
+      lot: p.lot,
+    }))
+    .sort((a, b) => a.lot - b.lot)
+  let group = points.slice(0, 1)
+  for (const left of points) {
+    for (const top of points) {
+      const block = points.filter((p) => p.x >= left.x && p.x - left.x <= 23 && p.y >= top.y && p.y - top.y <= 15)
+      if (block.length > group.length || (block.length === group.length && block[0]!.lot < group[0]!.lot)) group = block
+    }
+  }
+  for (const p of group) roofs.add(p.lot)
+  const x = group.map((p) => p.x),
+    y = group.map((p) => p.y)
+  const l = Math.min(...x),
+    r = Math.max(...x),
+    t = Math.min(...y),
+    b = Math.max(...y)
+  const scale = Math.min(0.394, 7.48 / (r - l + 15), 5.43 / (b - t + 11))
+  return { x: at.x - ((l + r) * scale) / 2, y: at.y - ((t + b) * scale) / 2, scale, roofs }
+}
+
+export const marketPin = (lens: Lens = valley) => townPoint({ ...workshopSite, y: 2.42 }, lens)
+
 // Frame the occupied streets as one neighbourhood around the south bridge.
 // Each limit is a line in park metres (ax + by + c >= 0), inset from the
 // banks and paths by the space needed for a roof. No per-house scaling,
@@ -73,6 +109,24 @@ export function pointAt(lens: Lens, x: number, y: number, height: number) {
   const v = ((y - lens.y) / lens.scale + height * cos(elevation)) / sin(elevation)
   return { x: u * cos(angle) + v * sin(angle), y: height, z: v * cos(angle) - u * sin(angle) }
 }
+// Measure the projected corner points, including the rise of each garden.
+// Both the toolbar and the selection tip must sit outside the visible sites.
+export function areaFraming(plots: readonly Plot[], width: number, height: number) {
+  const lens = { x: 0, y: 0, scale: 1 }
+  const points = plots.flatMap(siteBoundary).map((p) => townPoint(p, lens))
+  const xs = points.map((p) => p.x)
+  const ys = points.map((p) => p.y)
+  const left = Math.min(...xs),
+    right = Math.max(...xs)
+  const top = Math.min(...ys) - 3.5,
+    bottom = Math.max(...ys)
+  const span = Math.max(
+    ((right - left) * height) / Math.max(width * 0.86, width - 84),
+    ((bottom - top) * height) / Math.max(height * 0.59, height - 142),
+  )
+  return { center: pointAt(lens, (left + right) / 2, (top + bottom) / 2, 1.2), span }
+}
+
 export function overviewFrame(lens: Lens) {
   return { center: pointAt(lens, valley.x, valley.y, 0), span: valley.height / lens.scale }
 }

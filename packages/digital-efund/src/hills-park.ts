@@ -8,21 +8,18 @@ import {
   groundHeight,
   hillside,
   plotFor,
-  sitePoint,
   siteBoundary,
-  siteRise,
-  siteGrid,
+  residentialAreas,
   workshopSite,
   avenueCount,
   firstCrossing,
 } from './hills-plan'
-import { gatehouse } from './hills-entrance'
 import {
   entrance,
   promenade,
   greenways,
   canopyLimit,
-  outerLens,
+  areaLens,
   valley,
   throughWoods,
   townPoint,
@@ -45,8 +42,6 @@ const pavement = 0x929188
 type River = ReturnType<typeof southRiver>
 const gardenWalks = greenways.map(throughWoods)
 
-// Both districts have the same graded ochre soil, edge profile and
-// irregular flecks. On the riverbank the underlying park is already baked.
 function terrainBuffer(night: boolean, level: typeof groundHeight) {
   const positions: number[] = [],
     colors: number[] = [],
@@ -62,33 +57,6 @@ function terrainBuffer(night: boolean, level: typeof groundHeight) {
   function quad(start: number, step: number) {
     faces.push(start, start + step, start + 1, start + 1, start + step, start + step + 1)
   }
-  function laySites(vacant: Plot[]) {
-    for (const plot of vacant) {
-      const sample = random(34271 * plot.lot)
-      const shade = 0.92 + sample() * 0.054
-      const soil = night ? 0xad783d : 0xb59b69
-      for (const [j, v] of siteGrid.entries()) {
-        for (const [i, u] of siteGrid.entries()) {
-          const { x, z } = sitePoint(plot, u, v)
-          const edge = u === 0 || u === 1 || v === 0 || v === 1
-          if (i && j) quad(positions.length / 3 - 1 - siteGrid.length, siteGrid.length)
-          push(x, z, siteRise, soil, (edge ? 0.68 : shade) + sample() * 0.107)
-        }
-      }
-      // Small, sparse flecks of darker and lighter earth keep the surface
-      // legible at street level without a repeating texture or more draws.
-      for (let i = 0; i < 48; i++) {
-        const { x, z } = sitePoint(plot, 0.032 + 0.936 * sample(), 0.032 + 0.936 * sample())
-        const size = 0.043 + sample() * 0.114
-        const tint = shade * (sample() < 0.5 ? 0.82 : 1.18)
-        const n = positions.length / 3
-        push(x - size, z, siteRise + 0.009, soil, tint)
-        push(x + size, z - 0.035, siteRise + 0.009, soil, tint)
-        push(x + size * 0.38, z + size * 0.66, siteRise + 0.009, soil, tint)
-        faces.push(n, n + 2, n + 1)
-      }
-    }
-  }
   function finish(indices = faces) {
     const geometry = new T.BufferGeometry()
     geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
@@ -100,15 +68,19 @@ function terrainBuffer(night: boolean, level: typeof groundHeight) {
     land.receiveShadow = true
     return land
   }
-  return { positions, faces, push, quad, laySites, finish }
+  return { positions, faces, push, quad, finish }
 }
 
 // A sealed, continuous surface, including out past the last row of plots.
 // Sample the exact slope changes so the drives and the verges don't flicker.
-function countryside(night: boolean, river: River, residents: Plot[], vacant: Plot[]) {
-  const lots: Point[] = [...residents, workshopSite, firstCrossing]
-  const frontages = [...residents.map((p) => p.gate), firstCrossing]
-  const { positions, faces, push, quad, laySites, finish } = terrainBuffer(night, groundHeight)
+type LocalStreets = (typeof residentialAreas)[number]
+function countryside(night: boolean, river: River | undefined, residents: Plot[], local?: LocalStreets) {
+  const roads = local ?? hillside
+  const mains = local?.avenues ?? avenueCount
+  const lots: Point[] = local ? residents : [...residents, workshopSite, firstCrossing]
+  const frontages = residents.map((p) => p.gate)
+  if (!local) frontages.push(firstCrossing)
+  const { positions, faces, push, quad, finish } = terrainBuffer(night, groundHeight)
   const xs = [-1200, -510, -310, ...Array.from({ length: 153 }, (_, i) => -228 + 3 * i), 310, 510, 1200, -35, 35]
   const zs = [-1200, -500, -280, ...Array.from({ length: 133 }, (_, i) => -198 + 3 * i), 280, 500, 1200, -19]
   xs.sort((a, b) => a - b)
@@ -158,12 +130,12 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
     }
   }
   const streetsStart = faces.length
-  for (const [i, points] of hillside.paths.entries()) {
-    const lift = i < avenueCount ? 0 : 0.042
-    const width = i < avenueCount ? 2.18 : 1.63
+  for (const [i, points] of roads.paths.entries()) {
+    const lift = i < mains ? 0 : 0.042
+    const width = i < mains ? 2.18 : 1.63
     // Wrap each end in the same curb and sidewalk, even before the last
     // resident moves in. The pavement follows the slope of its own street.
-    if (i < avenueCount) {
+    if (i < mains) {
       for (const sign of [-1, 1]) {
         const end = sign < 0 ? points[0]! : points.at(-1)!
         const prev = sign < 0 ? points[1]! : points.at(-2)!
@@ -183,7 +155,7 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
         }
       }
     }
-    strip(i < avenueCount ? points : points.slice(4, -4), [
+    strip(i < mains ? points : points.slice(4, -4), [
       [-(width + 1.13), 0.086 + lift, walk],
       [-(width + 0.177), 0.087 + lift, stone],
       [-(width + 0.05), 0.088 + lift, pavement],
@@ -195,70 +167,73 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
       [width + 1.13, 0.086 + lift, walk],
     ])
   }
-  // The orchard walks widen as they merge with the two park paths.
-  for (const path of gardenWalks)
-    strip(
-      path,
-      [
-        [-2.45, 0.093, stone],
-        [-2.23, 0.098, walk],
-        [0, 0.094, walk],
-        [2.23, 0.098, stone],
-        [2.45, 0.093, stone],
-      ],
-      1.57,
-    )
-  const border: [number, number][] = [
-    [-1.11, night ? 0x293c2e : 0x89ae66],
-    [-1.025, night ? 0x625836 : 0xd8bd82],
-    [-1, night ? 0x1b495c : 0x72c4b1],
-    [-0.84, night ? 0x1b4160 : 0x4db5ba],
-    [-0.52, night ? 0x17365d : 0x4ba5b1],
-    [0.52, night ? 0x17365d : 0x469fac],
-    [0.84, night ? 0x1b4160 : 0x4db5ba],
-    [1, night ? 0x1b495c : 0x72c4b1],
-    [1.025, night ? 0x625836 : 0xd8bd82],
-    [1.11, night ? 0x293c2e : 0x89ae66],
-  ]
-  for (const [i, { left, right }] of river.rows.entries()) {
-    for (const [j, [v, col]] of border.entries()) {
-      if (i && j) quad(positions.length / 3 - 1 - border.length, border.length)
-      const t = (1 + v) / 2
-      push(left.x + (right.x - left.x) * t, left.z + (right.z - left.z) * t, 0.129, col)
+  if (river) {
+    // The orchard walks widen as they merge with the two park paths.
+    for (const path of gardenWalks)
+      strip(
+        path,
+        [
+          [-2.45, 0.093, stone],
+          [-2.23, 0.098, walk],
+          [0, 0.094, walk],
+          [2.23, 0.098, stone],
+          [2.45, 0.093, stone],
+        ],
+        1.57,
+      )
+    const border: [number, number][] = [
+      [-1.11, night ? 0x293c2e : 0x89ae66],
+      [-1.025, night ? 0x625836 : 0xd8bd82],
+      [-1, night ? 0x1b495c : 0x72c4b1],
+      [-0.84, night ? 0x1b4160 : 0x4db5ba],
+      [-0.52, night ? 0x17365d : 0x4ba5b1],
+      [0.52, night ? 0x17365d : 0x469fac],
+      [0.84, night ? 0x1b4160 : 0x4db5ba],
+      [1, night ? 0x1b495c : 0x72c4b1],
+      [1.025, night ? 0x625836 : 0xd8bd82],
+      [1.11, night ? 0x293c2e : 0x89ae66],
+    ]
+    for (const [i, { left, right }] of river.rows.entries()) {
+      for (const [j, [v, col]] of border.entries()) {
+        if (i && j) quad(positions.length / 3 - 1 - border.length, border.length)
+        const t = (1 + v) / 2
+        push(left.x + (right.x - left.x) * t, left.z + (right.z - left.z) * t, 0.129, col)
+      }
     }
+    const crossing: [number, number, number][] = [
+      [-2.59, 0.088, stone],
+      [0, 0.092, walk],
+      [2.59, 0.088, stone],
+    ]
+    strip(river.farWalk, crossing)
+    strip(river.drive, [
+      [-2.03, 0.081, stone],
+      [-1.78, 0.083, 0xf2cf94],
+      [1.78, 0.083, stone],
+      [2.03, 0.081, stone],
+    ])
   }
-  const crossing: [number, number, number][] = [
-    [-2.59, 0.088, stone],
-    [0, 0.092, walk],
-    [2.59, 0.088, stone],
-  ]
-  strip(river.farWalk, crossing)
-  strip(river.drive, [
-    [-2.03, 0.081, stone],
-    [-1.78, 0.083, 0xf2cf94],
-    [1.78, 0.083, stone],
-    [2.03, 0.081, stone],
-  ])
-  laySites(vacant)
   const streetsEnd = faces.length
-  strip(river.walk.slice(2), [
-    [-1.78, 0.078, stone],
-    [-1.47, 0.08, 0xf2cf94],
-    [1.47, 0.08, stone],
-    [1.78, 0.078, stone],
-  ])
-  strip(
-    Array.from({ length: 21 }, (_, i) => {
-      const t = i / 20
-      return { x: workshopSite.x + 0.36 * t, z: workshopSite.z - (4.49 + 4.04 * t) }
-    }),
-    [
-      [-1.25, 0.091, walk],
-      [-1.079, 0.093, stone],
-      [1.079, 0.093, walk],
-      [1.25, 0.091, walk],
-    ],
-  )
+  if (river) {
+    strip(river.walk.slice(2), [
+      [-1.78, 0.078, stone],
+      [-1.47, 0.08, 0xf2cf94],
+      [1.47, 0.08, stone],
+      [1.78, 0.078, stone],
+    ])
+    strip(
+      Array.from({ length: 21 }, (_, i) => {
+        const t = i / 20
+        return { x: workshopSite.x + 0.36 * t, z: workshopSite.z - (4.49 + 4.04 * t) }
+      }),
+      [
+        [-1.25, 0.091, walk],
+        [-1.079, 0.093, stone],
+        [1.079, 0.093, walk],
+        [1.25, 0.091, walk],
+      ],
+    )
+  }
   // Staggered dashes of grass and flower petals soften the broad meadows.
   // Keep the small triangles in the terrain buffer, below every road surface.
   for (let i = 0; i < 16200; i++) {
@@ -337,32 +312,34 @@ function gardenTree(k: Builder, h: number, kind: number, r: () => number) {
 
 // Leave space not only for the roots, but for the silhouette seen from
 // the oblique street camera. The same viewpoint is used at every zoom.
-const siteEdges = hillside.plots.map((p) => {
-  const points = siteBoundary(p).map((v) => townPoint(v))
-  return points.map((a, i) => [a, points[(i + 1) % points.length]!] as const)
-})
-function clearOfSites(x: number, z: number, height: number, radius: number) {
-  const base = townPoint({ x, z, y: groundHeight(x, z) })
-  const r = radius * valley.scale
-  const top = base.y - height * valley.scale
-  for (const edges of siteEdges) {
-    if (Math.abs(base.x - edges[0]![0].x) > r + 17 * valley.scale) continue
-    let upper = Infinity,
-      lower = -Infinity
-    for (const [a, b] of edges) {
-      if (max(a.x, b.x) < base.x - r || min(a.x, b.x) > base.x + r) continue
-      const dx = b.x - a.x
-      const at = (edge: number) => (dx === 0 ? a.y : a.y + (b.y - a.y) * max(0, min(1, (edge - a.x) / dx)))
-      const y1 = at(base.x - r),
-        y2 = dx === 0 ? b.y : at(base.x + r)
-      upper = min(upper, y1, y2)
-      lower = max(lower, y1, y2)
+function siteClearance(plots: Plot[]) {
+  const siteEdges = plots.map((p) => {
+    const points = siteBoundary(p).map((v) => townPoint(v))
+    return points.map((a, i) => [a, points[(i + 1) % points.length]!] as const)
+  })
+  return function clearOfSites(x: number, z: number, height: number, radius: number) {
+    const base = townPoint({ x, z, y: groundHeight(x, z) })
+    const r = radius * valley.scale
+    const top = base.y - height * valley.scale
+    for (const edges of siteEdges) {
+      if (Math.abs(base.x - edges[0]![0].x) > r + 17 * valley.scale) continue
+      let upper = Infinity,
+        lower = -Infinity
+      for (const [a, b] of edges) {
+        if (max(a.x, b.x) < base.x - r || min(a.x, b.x) > base.x + r) continue
+        const dx = b.x - a.x
+        const at = (edge: number) => (dx === 0 ? a.y : a.y + (b.y - a.y) * max(0, min(1, (edge - a.x) / dx)))
+        const y1 = at(base.x - r),
+          y2 = dx === 0 ? b.y : at(base.x + r)
+        upper = min(upper, y1, y2)
+        lower = max(lower, y1, y2)
+      }
+      if (top <= lower && base.y + r * 0.5 >= upper) return false
     }
-    if (top <= lower && base.y + r * 0.5 >= upper) return false
+    return true
   }
-  return true
 }
-
+const clearOfSites = siteClearance(hillside.plots)
 function awayFromRoad(p: Point, river: River) {
   if (gardenWalks.some((path) => path.some((q, i) => distance(p, q) < 4.1 + Math.min(1, i / 37) ** 2 * 4.45)))
     return false
@@ -384,13 +361,16 @@ function landscape(
   groves: Point[],
   lens: Lens,
   occupied: Set<Plot>,
-  river: River,
+  river: River | undefined,
   limit: ReturnType<typeof canopyLimit>,
+  local?: LocalStreets,
 ) {
-  const r = random(527)
+  const layout = local ?? hillside
+  const clear = local ? siteClearance(local.plots) : clearOfSites
+  const r = random(local ? -local.area.page * 353 : 527)
   const trees: Point[] = []
   const lamps: Point[] = []
-  for (const [index, route] of hillside.paths.entries()) {
+  for (const [index, route] of layout.paths.entries()) {
     // Median studs and pairs of short curb cuts at the mouths of the lanes.
     let next = 0
     for (let i = 1; i < route.length; i++) {
@@ -399,13 +379,13 @@ function landscape(
       next += distance(a, p)
       if (next < 5.64 || abs(p.x) > 245) continue
       next = 0
-      if (hillside.paths.some((path, k) => k !== index && path.some((t) => distance(p, t) < 6.32))) continue
+      if (layout.paths.some((path, k) => k !== index && path.some((t) => distance(p, t) < 6.32))) continue
       if (distance(p, firstCrossing) < 5.5) continue
       const y = groundHeight(p.x, p.z)
       const angle = Math.atan2(p.x - a.x, p.z - a.z)
       const slope = Math.atan2(groundHeight(a.x, a.z) - y, distance(a, p))
       beyond
-        .at(p.x, y + (index < avenueCount ? 0.076 : 0.122), p.z, angle, 1, slope)
+        .at(p.x, y + (index < (local?.avenues ?? avenueCount) ? 0.076 : 0.122), p.z, angle, 1, slope)
         .box(0, 0, 0, 0.081, 0.012, 1.26, 0xcac8ac)
     }
     let spent = 0
@@ -419,9 +399,11 @@ function landscape(
       const j = (i + index) % 2 === 0 ? 1 : -1
       const x = p.x + ((j * (p.z - a.z)) / delta) * 3.97,
         z = p.z - ((j * (p.x - a.x)) / delta) * 3.97
-      if (promenade.some((t) => distance({ x, z }, t) < 4) || distance({ x, z }, workshopSite) < 8.7) continue
-      if (hillside.plots.some((lot) => distance({ x, z }, lot.gate) < 3.35 || distance({ x, z }, lot) < 8.15)) continue
-      if (hillside.paths.some((path, k) => k !== index && path.some((t) => distance({ x, z }, t) < 4.1))) continue
+      if (!local && (promenade.some((t) => distance({ x, z }, t) < 4) || distance({ x, z }, workshopSite) < 8.7))
+        continue
+      if (local && !clear(x, z, 3.7, 0.51)) continue
+      if (layout.plots.some((lot) => distance({ x, z }, lot.gate) < 3.35 || distance({ x, z }, lot) < 8.15)) continue
+      if (layout.paths.some((path, k) => k !== index && path.some((t) => distance({ x, z }, t) < 4.1))) continue
       const side = beyond.at(x, groundHeight(x, z) + 0.009, z)
       lamps.push({ x, z })
       lantern(side, 3.7)
@@ -430,6 +412,45 @@ function landscape(
     }
   }
 
+  if (local) {
+    // A loose woodland edge frames each street. Test projected crowns,
+    // not just trunk positions, against every future front garden.
+    const plant = (x: number, z: number, h: number, kind: number) => {
+      const spot = { x, z }
+      if (
+        layout.plots.some((p) => distance(p, spot) < 9.6) ||
+        lamps.some((p) => distance(p, spot) < 3.9) ||
+        trees.some((p) => distance(p, spot) < 4.75) ||
+        layout.paths.some((path) => path.some((p, i) => i % 4 === 0 && distance(p, spot) < 6))
+      )
+        return
+      const height = limit(x, z, h)
+      if (height < 1.65 || !clear(x, z, height * 1.13, height * 0.37)) return
+      const bed = b.at(x, groundHeight(x, z), z)
+      trees.push(spot)
+      if (kind < 0.12) jacaranda(bed, height, true)
+      else if (kind < 0.21) cypress(bed, height)
+      else gardenTree(bed, height, kind, r)
+    }
+    for (let i = 0; i < 1270; i++) {
+      const t = i < 540 ? 103 : 198
+      plant((r() * 2 - 1) * t, (r() * 2 - 1) * t, 3.1 + 4.9 * r(), r())
+    }
+    for (const p of local.plots) {
+      const spot = { x: p.x + cos(p.yaw) * 7.95 + sin(p.yaw) * 6.82, z: p.z - sin(p.yaw) * 7.95 + cos(p.yaw) * 6.82 }
+      if (
+        !clear(spot.x, spot.z, 1.3, 0.71) ||
+        lamps.some((a) => distance(a, spot) < 2.9) ||
+        layout.paths.some((path) => path.some((a, i) => i % 3 === 0 && distance(a, spot) < 4.31))
+      )
+        continue
+      const patch = b.at(spot.x, groundHeight(spot.x, spot.z), spot.z, p.yaw)
+      patch.orb(0, 0.38, 0, 1.018, 0.84, 1.02, 0x507447)
+      patch.orb(-0.17, 0.74, 0.28, 0.38, 0.25, 0.29, r() < 0.5 ? 0xfbceb2 : 0xf6d775)
+    }
+    return
+  }
+  if (!river) return
   // Pools of light along the occupied footways. Keep them clear of
   // driveways, intersections and the approaches to the public buildings.
   for (const lot of hillside.plots) {
@@ -610,8 +631,7 @@ function landscape(
     cypress(side.at(1.55 * sign, 0, -1.4), 3.91)
     for (let j = 1; j <= 3; j++) side.orb(0.55 * sign, 0.41, j * 0.68, 0.67, 0.72, 0.67, 0x51794d)
   }
-  // The street crossing lines up with the guard walk, with a shaded
-  // space on both sides so the booth never stands alone on a lawn.
+  // Match the south path with a planted pedestrian crossing beside the market.
   const crossing = b.at(firstCrossing.x + 0.78, 0.077, firstCrossing.z, -0.083)
   // A small paved apron at the end of the walk, below the road surface.
   crossing.shape('disc', 0, -0.052, 2.51, 2.36, 0.043, 2.38, walk)
@@ -633,7 +653,6 @@ function landscape(
     row.light(0, 0.137, 0, 4.27, 5.32, 0xffdfa9)
     for (let i = 0; i < 4; i++) row.orb(0.061, 0.318, i * 0.88 - 0.95, 0.67, 0.492, 0.63, 0x689151)
   }
-  gatehouse(b)
   const yard = b.at(workshopSite.x, 0, workshopSite.z, workshopSite.yaw)
   workshop(yard)
   lantern(yard.at(3.91, 0, 5.39), 2.897)
@@ -643,7 +662,6 @@ function landscape(
 }
 
 export const terrace = (p: Plot) => {
-  if (p.band < 0) return 0.111
   const y = groundHeight(p.x, p.z)
   // The highest of the four corners determines the grade of this specific plot.
   let top = y
@@ -658,32 +676,6 @@ export const terrace = (p: Plot) => {
 }
 
 function pathsToDoors(k: Builder, p: Plot) {
-  if (p.band < 0) {
-    // Meet the public footpath at its surveyed centre. No floating steps
-    // or deep foundations below the transparent park surface.
-    const run = distance(p, p.gate) - 6
-    k.shade(0, -0.52, 0.3, 17.8, 18.7)
-    for (const side of sides) {
-      for (let i = -1; i <= 1; i++) {
-        k.shade(side * 5.58, -0.16, i * 3.97, 3.19, 8.45)
-        k.shade(i * 3.97, -0.16, side * 5.64, 8.45, 3.19)
-      }
-    }
-    k.box(0, -0.093, 6 + run / 2, 1.65, 0.075, run + 0.11, 0x9f9078)
-    const n = Math.ceil(run / 0.94)
-    for (let i = 0; i < n; i++)
-      k.box(
-        0,
-        -0.045,
-        6 + ((i + 0.5) * run) / n,
-        1.57,
-        0.034,
-        run / n - 0.021,
-        k.night ? 0x9a8d7f : i % 3 ? 0xcab794 : 0xc6b390,
-      )
-    k.light(0, 0.034, 6.6, 5.1, 4.36, 0xffce91)
-    return
-  }
   const run = distance(p, p.gate) - 6 - 3
   const rise = groundHeight(p.gate.x, p.gate.z) + 0.079 - terrace(p)
   k.light(0, rise + 0.128, 6 + run, 5.1, 4.36, 0xffce91)
@@ -696,14 +688,15 @@ function pathsToDoors(k: Builder, p: Plot) {
   }
 }
 
-export function district(homes: Resident[], night: boolean, available: number[] = [], outer = false) {
+export function district(homes: Resident[], night: boolean, page = 0) {
+  const local = residentialAreas[-page - 1]
   const finishes = streetFinishes()
   const avenue = new Avenue(night, finishes)
 
   const meadows = new Avenue(night, finishes)
   const gardens = new Avenue(night, finishes)
-  if (!outer) {
-    // At town scale the crossing, the guard walk and the market entrance
+  if (!local) {
+    // At town scale the crossing, the promenade and the market entrance
     // read as a single forecourt. Use stone and lawn without traffic markings.
     const square = gardens.at(firstCrossing.x - 3.53, 0, firstCrossing.z - 0.01, -0.127)
     square.shape('disc', 0, 0.035, 0, 11.67, 0.049, 4.14, 0xb6b38a)
@@ -722,59 +715,20 @@ export function district(homes: Resident[], night: boolean, available: number[] 
     const y = terrace(plot)
     const yard = meadows.at(plot.x, y, plot.z, plot.yaw)
     pathsToDoors(yard, plot)
-    garden(yard, design, outer)
-    if (!outer) gardenFromAbove(gardens.at(plot.x, y, plot.z, plot.yaw), design)
+    garden(yard, design)
+    if (!local) gardenFromAbove(gardens.at(plot.x, y, plot.z, plot.yaw), design)
     shell(avenue.at(plot.x, y, plot.z, plot.yaw, home.lot).at(0, 0.14, houseZ), design)
     const center = new T.Vector3(plot.x + sin(plot.yaw) * houseZ, y + 0.14, plot.z + cos(plot.yaw) * houseZ)
     return { home, plot, design, center }
   })
   const groves: Point[] = []
-  if (outer) {
-    // This layer sits on the live town map. The terraces, windows and
-    // cutaways use exactly the same geometry as on the community streets.
-    const root = avenue.finish()
-    const yards = meadows.finish()
-    // Receive the same oblique sunlight as the baked map, without painting
-    // another lawn or a rectangular boundary around the neighbourhood.
-    const shadow = new T.ShadowMaterial({ color: 0x142113, opacity: night ? 0.11 : 0.26, depthWrite: false })
-    if (parcels.length) {
-      const plane = new T.Mesh(new T.PlaneGeometry(350, 320), shadow)
-      plane.rotation.x = -Math.PI / 2
-      plane.position.y = -0.055
-      plane.receiveShadow = true
-      root.add(plane)
-    }
-    const ground = terrainBuffer(night, () => 0)
-    ground.laySites(available.map(plotFor))
-    const land = ground.finish()
-    root.add(yards, land)
-    return {
-      root,
-      land,
-      groves,
-      lens: outerLens,
-      parcels,
-      setOverview(_far: boolean) {},
-      roof: (lot = 0) => avenue.cutaway(lot),
-      dispose() {
-        yards.removeFromParent()
-        shadow.dispose()
-        land.material.dispose()
-        meadows.dispose()
-        gardens.dispose()
-        avenue.dispose()
-        finishes.dispose()
-      },
-    }
-  }
   const occupied = new Set(parcels.map(({ plot }) => plot))
-  const lens = overviewLens([...occupied])
-  const limit = canopyLimit(hillside.plots)
-  const river = southRiver(lens)
-  const vacant = available.map(plotFor).filter((p) => !occupied.has(p))
-  const { land, showStreets } = countryside(night, river, [...occupied], vacant)
-  river.decorate(meadows.at())
-  landscape(avenue.at(), meadows.at(), groves, lens, occupied, river, limit)
+  const lens = local ? areaLens(local.area, [...occupied]) : overviewLens([...occupied])
+  const limit = canopyLimit((local ?? hillside).plots)
+  const river = local ? undefined : southRiver(lens)
+  const { land, showStreets } = countryside(night, river, [...occupied], local)
+  river?.decorate(meadows.at())
+  landscape(avenue.at(), meadows.at(), groves, lens, occupied, river, limit, local)
   const beyond = meadows.finish()
   const overhead = gardens.finish()
   overhead.visible = false

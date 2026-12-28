@@ -1,5 +1,4 @@
 import { expect, it } from 'vitest'
-import { askGuard } from '../packages/digital-efund/src/hills-directions'
 import { plotFor, groundHeight } from '../packages/digital-efund/src/hills-plan'
 import { townPoint, valley, overviewLens } from '../packages/digital-efund/src/hills-overview'
 import { build } from 'esbuild'
@@ -47,28 +46,8 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     revoked = false,
     solo = false
   const queries: string[] = []
-  let releaseReply: (() => void) | undefined
   f.account.messagingRequest = async (path, init) => {
-    if (path === '/digital-office/guard') {
-      const { id, org, text, lastLot } = JSON.parse(String(init.body))
-      const roster = (org === 'same' ? residents : second).map((r) => ({ ...r, mine: r.id === 'reader' }))
-      const result = askGuard(
-        text,
-        roster,
-        roster.find((r) => r.lot === lastLot),
-      )
-      if (text === '最后一户')
-        await new Promise<void>((resolve) => {
-          releaseReply = resolve
-        })
-      const rules = text.includes('积分')
-      return Response.json({
-        id,
-        text: rules ? '每份有效文档可获得 10 积分。' : result.line,
-        model: 'deepseek-v4.1-flash',
-        targets: rules ? [] : result.residents.map(({ id, lot }) => ({ id, lot })),
-      })
-    }
+    if (path === '/digital-office/guard') throw Error('Removed booth cannot ask for directions')
     if (path === '/digital-office/upgrade') {
       const { level } = JSON.parse(String(init.body))
       upgrades.push(level)
@@ -161,9 +140,17 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     const canvas = hills.locator('.hill-canvas > canvas:not(.hill-patch)')
     await scene.locator('#view[data-ready]').waitFor()
     await landmark.locator('canvas[data-ready]').waitFor()
+    const directMarket = scene.locator('#town-market')
+    await directMarket.click()
+    const shopWindow = scene.locator('#hills-market[open]')
+    await shopWindow.locator('canvas').waitFor()
+    expect(await hills.locator('.hill-canvas canvas').count()).toBe(0)
+    await capture('market-on-map')
+    await shopWindow.getByRole('button', { name: '关闭建材市场' }).click()
+    await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
     const box = await landmark.boundingBox()
     await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
-    await scene.getByText('易方达数字社区', { exact: true }).waitFor()
+    await scene.locator('#venue-pin').filter({ hasText: '南桥住宅用地' }).waitFor()
     await capture('town')
     if (process.env.OFFICE_CAPTURE) {
       for (const theme of ['light', 'dark']) {
@@ -211,43 +198,10 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     expect(await hills.locator('.hill-pins button').count()).toBe(8)
     expect(await hills.innerText()).not.toContain('兰汀')
     await capture('map')
-    const gate = hills.locator('#hills-guard-pin')
-    await tab.evaluate(() => {
-      for (const action of ['show', 'hide']) {
-        document.addEventListener('sherlock:app-factory-' + action + '-chat', () => {
-          document.body.dataset.odysseyGlobalRightOpen = String(action === 'show')
-          window.dispatchEvent(new CustomEvent('sherlock:global-right-panel-state'))
-        })
-      }
-    })
-    const guard = tab.locator('[data-research-conversation-panel][data-office-guard] > #hills-guard')
-    const question = guard.getByRole('textbox')
-    const go = guard.getByRole('button', { name: /带我过去/ })
-    const ask = async (q: string) => {
-      await question.fill(q)
-      await question.press('Enter')
-      await expect.poll(() => guard.locator('[role=log]').getAttribute('aria-busy')).toBe('false')
-    }
-    await gate.click()
-    await question.waitFor()
-    expect(await hills.locator('#hills-guard').count()).toBe(0)
-    expect(await tab.locator('body').getAttribute('data-odyssey-global-right-open')).toBe('true')
-    await guard.getByRole('button', { name: '怎么升级住宅' }).click()
-    await guard.getByText(/每份有效文档/).waitFor()
-    await ask('请问小岚家怎么走？')
-    await go.waitFor()
-    expect(await guard.innerText()).toContain('002 号')
-    expect(await hills.innerText()).not.toContain('兰汀')
-    await tab.waitForTimeout(1000)
-    await capture('guard')
-    await go.click()
-    await hills.locator('.hill-pins button[data-lit][aria-label*="小岚"]').waitFor()
+    expect(await hills.locator('#hills-guard-pin').count()).toBe(0)
     expect(await study.isVisible()).toBe(false)
     expect(queries).toEqual([])
-    expect(await guard.count()).toBe(0)
-    expect(await tab.locator('body').getAttribute('data-odyssey-global-right-open')).toBe('false')
-    await capture('route')
-    await hills.getByRole('button', { name: '回到社区中心' }).click()
+    await hills.getByRole('button', { name: '查看住宅全景' }).click()
     await tab.waitForTimeout(860)
     const market = scene.locator('#hills-market[open]')
     const stall = hills.locator('#hills-market-pin')
@@ -401,44 +355,10 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     expect(await hills.locator('.hill-pins button').count()).toBe(1)
     expect(await hills.innerText()).not.toContain('小岚')
     expect(await mineButton.isVisible()).toBe(false)
-    await gate.click()
-    await question.waitFor()
-    expect(await guard.innerText()).not.toContain('小岚')
-    await ask('小岚住在哪里')
-    expect(await guard.innerText()).toContain('没找到')
-    expect(await go.count()).toBe(0)
-    await ask('三号是哪一家')
-    expect(await guard.innerText()).toContain('兰汀')
-    await question.press('Escape')
-    await guard.waitFor({ state: 'hidden' })
-    expect(await guard.count()).toBe(0)
-    // A host-side panel collapse discards an in-flight reply. Reopening
-    // must start a fresh visit, even if the same organization is active.
-    await gate.click()
-    await question.fill('最后一户')
-    await question.press('Enter')
-    await expect.poll(() => !!releaseReply).toBe(true)
-    await tab.evaluate(() => document.dispatchEvent(new CustomEvent('sherlock:app-factory-hide-chat')))
-    await guard.waitFor({ state: 'detached' })
-    await tab.evaluate(() => {
-      const toggle = document.createElement('button')
-      toggle.dataset.odysseyPanelEntry = 'right'
-      toggle.setAttribute('aria-expanded', 'false')
-      toggle.onclick = () => document.dispatchEvent(new CustomEvent('sherlock:app-factory-show-chat'))
-      document.querySelector('header')!.append(toggle)
-    })
-    await tab.locator('header [data-odyssey-panel-entry="right"]').click()
-    expect(await tab.locator('body').getAttribute('data-odyssey-global-right-open')).toBe('true')
-    await gate.click()
-    await question.waitFor()
-    releaseReply?.()
-    await ask('三号是哪一家')
-    expect(await guard.innerText()).toContain('兰汀')
-    expect(await guard.innerText()).not.toContain('最后一户')
-    expect(await guard.locator('.tg-reply').count()).toBe(2)
-    await guard.getByRole('button', { name: '结束问询' }).click()
-    await guard.waitFor({ state: 'detached' })
-    expect(await tab.locator('body').getAttribute('data-odyssey-global-right-open')).toBe('true')
+    await search.click()
+    await list.getByRole('searchbox').fill('小岚')
+    expect(await list.getByRole('button').count()).toBe(0)
+    await list.getByRole('searchbox').press('Escape')
     await search.click()
     await list.getByRole('searchbox').fill('003')
     await list.getByText('兰汀').click()
@@ -490,11 +410,9 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await back.click()
     await expect.poll(() => hills.locator('[data-menu="area"]').innerText()).toContain('121–240 号')
     expect(await hills.locator('.hill-pins button').count()).toBe(1)
-    await gate.click()
-    await ask('我家在哪')
-    await capture('guard-small')
-    await go.click()
-    await hills.locator('.hill-pins button[data-lit][data-self]').waitFor()
+    await hills.locator('[data-menu="area"]').click()
+    await list.getByText('南桥住宅用地', { exact: true }).click()
+    await capture('south-small')
     expect(await hills.locator('.hill-pins button').count()).toBe(120)
     await mineButton.click()
     await study.waitFor()

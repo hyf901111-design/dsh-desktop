@@ -6,7 +6,7 @@ import { southRiver } from '../packages/digital-efund/src/hills-river'
 import { entranceWalks } from '../packages/digital-efund/src/town-sites'
 import { outerLots } from '../packages/digital-efund/tools/home-lots.mjs'
 import { creek, riverWidth, southBridge } from '../packages/digital-efund/src/town-stream'
-import { hillside, groundHeight, plotFor, siteBoundary, outerScale } from '../packages/digital-efund/src/hills-plan'
+import { hillside, groundHeight, townFootprint, siteBoundary, outerScale } from '../packages/digital-efund/src/hills-plan'
 import { outerLens as lotLens, pointAt, overviewLens, gatePin, townPoint, valley, entrance } from '../packages/digital-efund/src/hills-overview'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { streetCamera, boardFlight, fountainFlight } from '../packages/digital-efund/src/town-camera'
@@ -791,7 +791,7 @@ it('keeps every outer home on dry, walkable land free of vegetation, props and o
   for (const garden of [low, high]) garden.updateMatrixWorld(true)
   const conflicts = []
   for (const { lot, x, z, turn, gateX, gateZ } of outerLots) {
-    const plot = plotFor(lot)
+    const plot = townFootprint(outerLots.find(p => p.lot === lot))
     const center = townPoint({ ...plot, y: 0 }, lotLens)
     expect(center).toEqual(projectMap(x, z, .155))
     for (const p of siteBoundary(plot)) {

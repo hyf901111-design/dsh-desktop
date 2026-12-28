@@ -107,7 +107,9 @@ it('只展示未占用的合法地块，个人住宅也可自主选择位置', a
     expect((await read()).body.vacantLots).toEqual([1, 2, 121])
     body = {organizations:[],homes:[],vacantLots:[1,1200001,1200012]}
     expect((await read()).body.vacantLots).toEqual([1,1200001,1200012])
-    body = {organizations:[],homes:[],vacantLots:[1200013]}
+    body = {organizations:[],homes:[],vacantLots:[1200013,1200288]}
+    expect((await read()).body.vacantLots).toEqual([1200013,1200288])
+    body = {organizations:[],homes:[],vacantLots:[1200289]}
     expect((await read()).status).toBe(502)
     body = {organizations:[],homes:[],vacantLots:[121]}
     expect((await read()).status).toBe(502)

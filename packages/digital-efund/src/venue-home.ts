@@ -219,6 +219,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     selected = key
     dialog.dataset.selected = key
   }
+  const residentialTarget = (node?: HTMLElement) => node?.matches('[data-outer-lot], #town-market')
   function highlight(target?: HTMLElement) {
     if (lit === target) return
     if (lit === hills.button) hills.leave()
@@ -229,6 +230,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       return
     }
     target.setAttribute('data-lit', '')
+    if (target.id === 'town-market') { pin.hidden = true; return }
     const person = target.dataset.walker
     pin.toggleAttribute('data-person', !!person)
     pin.textContent = (target.dataset.outerLot ? target : fixtureAt(target)?.button)?.getAttribute('aria-label') || person || venueNames[target.dataset.venue as Venue]
@@ -392,7 +394,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
         if (e.repeat) return
         const node = targetAt(e.target)
         const prop = fixtureAt(node)
-        if (node?.dataset.outerLot) visit(hills, undefined, node)
+        if (residentialTarget(node)) visit(hills, undefined, node)
         else if (prop) visit(prop)
         else if (targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
         else void accept(selected)
@@ -405,12 +407,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   )
   function targetAt(target: EventTarget | null) {
     return target instanceof Element
-      ? (target.closest<HTMLElement>('[data-venue], [data-walker], [data-outer-lot], #town-board, #town-fountain, #town-hills') ?? undefined)
+      ? (target.closest<HTMLElement>('[data-venue], [data-walker], [data-outer-lot], #town-market, #town-board, #town-fountain, #town-hills') ?? undefined)
       : undefined
   }
   map.addEventListener('focusin', (e) => {
     const node = targetAt(e.target)
-    if (busy || drag || !node || (!node.dataset.peer && !node.dataset.outerLot && !fixtureAt(node))) return
+    if (busy || drag || !node || (!node.dataset.peer && !residentialTarget(node) && !fixtureAt(node))) return
     const rect = node.getBoundingClientRect()
     if (node === hills.button) {
       const gate = hills.anchor(rect)
@@ -419,11 +421,11 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       draw(dx + (w - rect.left - rect.right) / 2, dy + (h - rect.top - rect.bottom) / 2)
     highlight(node)
   }, { signal })
-  map.addEventListener('focusout', e => { if ((lit?.dataset.peer || lit?.dataset.outerLot || fixtureAt(lit)) && lit === e.target) highlight() }, { signal })
+  map.addEventListener('focusout', e => { if ((lit?.dataset.peer || residentialTarget(lit) || fixtureAt(lit)) && lit === e.target) highlight() }, { signal })
   map.onclick = e => {
     if (busy || drag || e.detail) return
     const node = targetAt(e.target)
-    if (node?.dataset.outerLot) visit(hills, undefined, node)
+    if (residentialTarget(node)) visit(hills, undefined, node)
     else if (node?.dataset.peer) desktop?.openPeer?.(e)
   }
   dialog.onpointerdown = (e) => {
@@ -462,7 +464,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     if (!target?.isConnected) return
     const prop = fixtureAt(target)
     if (prop) visit(prop, press)
-    else if (target.dataset.outerLot) visit(hills, press, target)
+    else if (residentialTarget(target)) visit(hills, press, target)
     else if (target.dataset.peer) desktop?.openPeer?.(press)
     else if (target.dataset.venue) void accept(target.dataset.venue as Venue)
   }

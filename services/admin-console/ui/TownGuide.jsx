@@ -90,7 +90,7 @@ export function TownGuide({ organization, onToast, saving, setSaving, onDirty })
       commit(next)
       setDraft(null)
       onDirty(false)
-      onToast('已更新社区知识库，保安下次回答时生效')
+      onToast('已更新本组织的社区知识库')
     } catch (e) {
       setError(e.message)
     } finally {
@@ -102,7 +102,7 @@ export function TownGuide({ organization, onToast, saving, setSaving, onDirty })
     <div className="town-guide">
       <div className="homes-tools">
         <span>
-          已启用 {count} / {entries.length} 条 · 仅供本组织的社区保安回答问题
+          已启用 {count} / {entries.length} 条 · 仅限本组织使用，地图上的保安亭已暂时移除
         </span>
         <Button disabled={blocked || entries.length >= 32} onClick={add}>
           新增知识
