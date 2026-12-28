@@ -7,6 +7,29 @@ import {measurementProjection,measurementRows,nextMeasurement} from '../packages
 import {compositionData} from '../packages/dsh-research-task-runtime/composition-data.js'
 
 import {quoteWindow,nextComponentCheck} from '../packages/dsh-research-task-runtime/workbench-fund-clock.js'
+const courier=process.env.EWORK_VERIFY_COURIER
+it.runIf(courier)('respects a spoken one-minute trading window in an online two-source submission',async()=>{
+ const {request,provider,sequence}=JSON.parse(readFileSync(join(courier,'observed.json'),'utf8'))
+ expect(provider).toBe('ework-ark')
+ const {marketHoursRequested}=await import('../packages/dsh-research-task-runtime/workbench-refresh-scope.js')
+ const {title,requestId,panels:[card]}=sequence.find(s=>s.name==='research_workbench_create').arguments
+ const quote=sequence.find(s=>s.arguments?.source==='tencent-quotes').result
+ const {panels:[panel]}=validateWorkbench({title,requestId,originalRequest:request,panels:[card]})
+ expect(panel.publicData).toMatchObject({profile:'equity-prices',intervalMinutes:1,marketHours:true})
+ const {mapping,data}=measurementProjection(panel,panel.publicData,[quote])
+ expect(data.note).toContain('09:30')
+ const instant=s=>Date.parse('2026-12-28T'+s+':00+08:00')
+ expect(nextComponentCheck(mapping,1,instant('11:30'))).toBe(instant('13:00'))
+ expect(nextComponentCheck(mapping,1,instant('15:00'))).toBe(instant('09:30')+86_400_000)
+ for(const pace of ['交易时段内每隔 1 分钟自动刷新','交易时间内一分钟刷一次','盘中1分钟同步一次','开盘时，每分钟更新','盘中按分钟检查']){
+  expect(marketHoursRequested(request.replace('交易时段一分钟更新一次',pace)),pace).toBe(true)
+ }
+ for(const pace of ['盘中每五分钟检查','交易日开盘更新一次','非交易时段每分钟更新','不要盘中每分钟刷新',
+    '交易时段只刷新一次','交易时间内十分钟更新一次','交易时段一分钟内更新','盘中每分钟更新，盘后继续','交易时段每分钟更新，但不限交易时间']){
+  expect(marketHoursRequested(request.replace('交易时段一分钟更新一次',pace)),pace).toBe(false)
+ }
+})
+
 const dir=process.env.EWORK_VERIFY_INDUSTRIAL
 const receipt=file=>JSON.parse(readFileSync(join(dir,file+'.json'),'utf8'))
 const submitted=()=>{

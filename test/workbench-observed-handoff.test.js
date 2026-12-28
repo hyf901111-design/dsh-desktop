@@ -24,6 +24,50 @@ function readReceipt(file){
 // One small local model returned a financial quote configuration for an
 // explicit USGS request. Read the actual failed submission and the same
 // client's tool directory, without manufacturing prices or event rows.
+const independentDaily=process.env.EWORK_VERIFY_INDEPENDENT_DAILY
+it.runIf(independentDaily)('keeps both independent daily series on the requested board, with no duplicate snapshots',async()=>{
+ const {request:raw,schemas}=JSON.parse(readFileSync(independentDaily,'utf8'))
+ const {initialDailyPairContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const context=text=>initialDailyPairContext({},schemas,text,planningBindings(text).views)
+ const expected=['treasury-curve','ecb-cny-comparison']
+ expect(planningBindings(raw).views.map(o=>o.id)).toEqual(expected)
+ const offer=context(raw)
+ expect(offer.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const next=JSON.parse(offer.system.split('\n').at(-1))
+ expect(next.panels.map(p=>p.binding)).toEqual(expected)
+ expect(next.panels.map(p=>p.type)).toEqual(['market','chart'])
+ const {panels}=expandWorkbenchBindings(next,raw)
+ expect(panels.map(p=>p.publicData.profile)).toEqual(expected)
+ expect(panels[0].publicData.intervalMinutes).toBe(1440)
+ expect(panels[1].publicData.amounts).toEqual([{currency:'USD',amount:100},{currency:'EUR',amount:100}])
+ expect(panels[1].publicData.window).toBe('1m')
+ expect(()=>expandWorkbenchBindings({...next,panels:next.panels.slice(0,1)},raw)).toThrow()
+ const create=next.panels
+ expect(()=>expandWorkbenchBindings({...next,panels:[create[0],create[0]]},raw)).toThrow()
+ expect(()=>expandWorkbenchBindings({...next,panels:[...create].reverse()},raw)).toThrow()
+ const blocks=raw.split('。')
+ const reversed=[blocks[0],blocks[2].replace('下面','上面'),blocks[1].replace('上面','下面'),...blocks.slice(3)].join('。')
+ const swap=JSON.parse(context(reversed).system.split('\n').at(-1))
+ expect(swap.panels.map(p=>p.binding)).toEqual([...expected].reverse())
+ expect(expandWorkbenchBindings(swap,reversed).panels.map(p=>p.type)).toEqual(['chart','market'])
+ for(const change of ['改成周更','一次性快照','每个工作日更新','每天早上八点自动同步','上面每天更新，下面这次不再刷新',
+    '固定到昨天','每天同步，额外导出文件','每天同步，联动筛选','每天同步，另查昨天的黄金报价']){
+  const text=raw.replace('每天同步',change)
+  expect(context(text),text).toBeUndefined()
+ }
+ for(const [before,after]of [
+  ['上面是','上面不要用'],['最近两个公布日','最近三个公布日'],['10 年减 2 年','2 年减 10 年'],
+  ['每日参考汇率','每小时即期牌价'],['100 美元','可调整金额的美元'],['按第一天比较','按昨天比较'],
+  ['按第一天比较','不按第一天比较'],['按第一天比较','按昨天的收盘价比较'],
+  ['下面用','下面不用'],['下面用','下面再用美联储和'],['独立','需要相关性分析'],['独立','合并成同一张图'],
+  ['下面用','下面在新的页签用'],['跟进海外','导入附件跟进海外']
+ ]){
+  const text=raw.replace(before,after)
+  expect(text).not.toBe(raw)
+  expect(context(text),text).toBeUndefined()
+ }
+})
+
 const eventHandoff=process.env.EWORK_VERIFY_EVENT_HANDOFF
 it.runIf(eventHandoff)('keeps a USGS catalogue out of quote widgets and recovers one authorized global map',async()=>{
  const {request,submitted}=JSON.parse(readFileSync(eventHandoff,'utf8'))

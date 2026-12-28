@@ -5800,6 +5800,105 @@ it('uses the named page, facet and literal term together and requires an imperat
   }
 })
 
+it('checks the full named selector before correcting one spoken control word',()=>{
+  for(const [raw,expected]of [
+    ['帮个忙，状态筛选选已开启，类型筛选设为组建任务。','状态选已开启，类型选组件任务'],
+    ['把类型筛选改成全部类型，再把状态选已暂停。','状态选已暂停，类型选全部类型'],
+    ['那个类型筛选，射程全部类型哦。','类型选全部类型'],
+    ['状态筛选旋已完成。','点击已完成标签'],
+    ['哎，状态旋已暂停，列表里搜东区。','状态改成已暂停，再搜一下东区'],
+    ['去定时任务，状态旋已开启，列表里搜下季度。','去定时任务，选已开启，再搜索下季度'],
+  ] as const)expect(onlineControl(raw,'scheduled'),raw).toBe(expected)
+  for(const raw of ['状态全已暂停','状态不选已完成','类型筛选射程组建任务','类型筛选选已暂停',
+    '状态筛选选组件任务','状态筛选选已开启，类型别动','类型选组件任务再启动它','状态选已暂停，状态改为已完成',
+    '类型射程全部类型吗？','他说类型筛选射程全部类型','类型筛选选组建项目','类型筛选选组建任务并删除',
+    '先搜索状态旋已暂停','搜「类型筛选设为组建任务」','在列表搜索类型选组建任务','状态旋已暂停，列表里搜然后打开']){
+    expect(onlineControl(raw,'scheduled'),raw).toBe(raw)
+  }
+  expect(onlineControl('状态筛选选已开启，类型筛选设为组建任务。','integrations')).toBe('状态筛选选已开启，类型筛选设为组建任务。')
+})
+it('requires a literal two-option correction with a positive ending',()=>{
+  for(const [field,a,b,mode] of [['状态','已暂停','已完成','scheduled'],['分类','应用','技能','integrations'],['页签','经验记忆','文件资料','knowledge']] as const){
+    const change=field+'别选'+a+'，选'+b
+    for(const ask of [change,'嗯，'+field+'筛选别选，'+a+'选'+b+'吧？',field+'不要选'+a+'，改成选'+b+'。'])
+      expect(onlineRevision(ask,mode),ask).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+    for(const ask of [change+'吗？',change+'？',change+'，算了',change+'别操作',change+'然后搜一下',change.replace(a,b),
+      '别选'+a+'，选'+b+'吧？','他们说'+change,change.replace(field,'类型'),field+'别选'+a+'，也别选'+b])
+      expect(onlineRevision(ask,mode),ask).toBeUndefined()
+  }
+})
+it('verifies both controls for a spoken search followed by an explicit filter or reset',async()=>{
+  const {page,navigate,get,probe,state}=await fixture()
+  const mode='scheduled',binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(raw:string)=>client.run({text:onlineControl(raw,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const search=page.locator('.st-search input')
+  try{
+    const sample=['东区','下季度','周报','季度清单'][randomInt(4)]!
+    await say('类型选全局任务')
+    await say('先在列表里搜'+sample+'，再在状态筛选里选，已完成。')
+    expect((await get({})).selected).toMatchObject({status:'completed',type:'global'})
+    expect(await search.inputValue()).toBe(sample)
+    await say('状态筛选选已暂停，清掉搜索框的字。')
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'global'})
+    expect(await search.inputValue()).toBe('')
+    await say('状态筛选选已开启，类型筛选设为组建任务。')
+    expect((await get({})).selected).toMatchObject({status:'enabled',type:'component'})
+    const ask='列表里搜'+sample+'，再在状态筛选里选已完成'
+    for(const v of [ask+'再删除',ask+'吗？','他说'+ask,ask.replace('已完成','组件任务'),
+      ask.replace('，再在',''),ask.replace(sample,'本周，下周'),ask.replace('状态','分类'),
+      ask.replace('搜'+sample,'搜索框'),ask.replace('列表','文件'),ask.replace('，再在','，再删除后在')]){
+      expect(onlineControl(v,mode),v).toBe(v)
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+})
+
+it('resolves a spoken field and its repeated option only in the named, active selector',()=>{
+  const one=<T,>(values:readonly T[])=>values[randomInt(values.length)]!
+  for(const [mode,field,a,b] of [['integrations','分类','应用','MCP'],['scheduled','状态','已完成','已开启'],['knowledge','标签','经验记忆','文件资料']] as const){
+    const [from,to]=randomInt(2)?[a,b]:[b,a]
+    const opening=one(['帮我在这些','麻烦你在','现在在','在那个'])
+    const suffix=one(['这个选项','那个'+field,'的选项'])
+    const ask=opening+field+one(['里面','筛选那里','选项里','中'])+'选，'+to+suffix+one(['呀？','哦。','，哈。','就好'])
+    expect(onlineControl(ask,mode),ask).toBe('点击'+to+'标签')
+    const other=mode==='scheduled'?'integrations':'scheduled'
+    expect(onlineControl(ask,other)).toBe(ask)
+    const revision=one(['不要选','别选'])+from+one(['哦','啊',''])+'，'+one(['改成','换成','切换到'])+to+'啦。'
+    expect(onlineRevision(revision,mode)).toEqual({before:'点击'+from+'标签',after:'点击'+to+'标签'})
+    for(const raw of [revision+'别点',revision.replace(from,to),revision.replace('啦。','吗？'),revision+'再打开', '他说'+revision,'请搜索'+revision]){
+      expect(onlineRevision(raw,mode),raw).toBeUndefined()
+    }
+    expect(onlineRevision(revision,other)).toBeUndefined()
+    for(const raw of ['他让我'+ask,'如果'+ask,'取消，'+ask,'搜索「'+ask+'」',ask+'帮我发给同事',ask.replace(suffix,field==='分类'?'这个状态':'这个分类')]){
+      expect(onlineControl(raw,mode),raw).toBe(raw)
+    }
+  }
+})
+it('requires a complete directed page, preserving literal terms and explicit reset boundaries',()=>{
+  const term=['月报','签约','一季度','发动机','下沉','研究组'][randomInt(6)]!
+  for(const [page,field,label] of [['插件中心','分类','MCP'],['定时任务','状态','已暂停']] as const){
+    for(const ask of ['麻烦帮我跳转到'+page+'页面呀？','我现在要去'+page+'的页面啊。',page+'，对，去'+page+'那边。']){
+      expect(onlineControl(ask,'knowledge')).toBe('打开'+page)
+      for(const raw of ['昨天'+ask,'如果'+ask,'搜索'+ask,ask+'吗？',ask+'不用了'])expect(onlineControl(raw,'knowledge'),raw).toBe(raw)
+    }
+    const route=['找','帮个忙，前往','跳转到'][randomInt(3)]!+page+'，在'+field+'中选'+label+'，列表里搜索'+term
+    expect(onlineControl(route,'knowledge')).toBe('去'+page+'，选'+label+'，再搜索'+term)
+    for(const raw of [route.replace(term,'“'+term+'”'),route+'然后发给他',route.replace(field,field==='分类'?'状态':'分类')]){
+      expect(onlineControl(raw,'knowledge'),raw).toBe(raw)
+    }
+  }
+  const ask='我想看看工作，守业，你带我过去啊？'
+  expect(onlinePageCandidate(ask)?.target).toBe('home')
+  for(const s of ['搜索'+ask,'他问'+ask,ask+'不用了',ask.replace('守业','守卫'),ask.replace('你带我过去','在哪里')])
+    expect(onlinePageCandidate(s),s).toBeUndefined()
+  const clear='在状态筛选里选已开启，把搜索框的字清掉'
+  expect(onlineControl(clear,'scheduled')).toBe('把任务状态改成已开启，再清空搜索框')
+  for(const s of [clear+'，再删任务',clear.replace('搜索框','列表'),clear.replace('搜索框的字','任务')])
+    expect(onlineControl(s,'scheduled'),s).toBe(s)
+})
+
 it('grounds named selectors on either side of a verb without rewriting the query',()=>{
   const term=['日程','开支','华南','哈尔滨','下周','排版'][randomInt(6)]!
   for(const [mode,field,label,page] of [['integrations','分类','技能','插件中心'],['scheduled','状态','已暂停','定时任务']] as const){

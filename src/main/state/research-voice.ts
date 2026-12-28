@@ -62,7 +62,7 @@ type Capture = ResearchVoiceRequest & {
   nativeRequestId: string
   active: ActiveResearch
   state: ResearchVoiceState
-  online?: {session:AbortSignal;open:OpenHostedVoice;stream?:OnlineCommandPhrase}
+  online?: {session:AbortSignal;open:OpenHostedVoice;stream?:OnlineCommandPhrase;deadline?:ReturnType<typeof setTimeout>}
   commands?: CommandVoice
   quotation?: CommandQuotation
   startedPhrase?: boolean
@@ -155,6 +155,7 @@ export class ResearchVoiceController {
     if (this.capture !== capture || session.aborted) { revoke(); return invalid() }
     this.send(active,{...value,type:'state',state:'authorizing'})
     if (this.capture !== capture) return invalid()
+    this.limitOnlineCapture(capture, 'authorizing')
     try {
       native.startOnline(capture.nativeRequestId)
       return {ok:true,source:'cloud'}
@@ -164,10 +165,34 @@ export class ResearchVoiceController {
     }
   }
 
+  // Neither the permission dialog nor an early cloud final guarantees a
+  // terminal native event. Bound both phases independently. Repeated
+  // authorizing, audio and level events must not extend either deadline.
+  private limitOnlineCapture(capture: Capture, phase: 'authorizing' | 'listening') {
+    const { online } = capture
+    if (!online) return
+    clearTimeout(online.deadline)
+    const starting = phase === 'authorizing'
+    // Match the existing Mac permission window. Native online recording
+    // itself ends by 22 s. Leave three seconds for the final tap to drain.
+    online.deadline = setTimeout(() => {
+      if (this.capture !== capture || capture.state !== phase) return
+      this.endOnline(capture, undefined, starting
+        ? '麦克风启动超时，请检查权限后重试。'
+        : '没有收到录音结束信号，已停止录音，未执行指令。')
+    }, starting ? 60_000 : 25_000)
+  }
+
+  private currentOnline(capture: Capture) {
+    const session = capture.online?.session
+    return this.capture === capture && !!session && !session.aborted &&
+      session === this.options.commandSession?.() && this.currentActive(capture.active)
+  }
+
   private endOnline(capture: Capture, text?: string, reason?: string) {
     if (this.capture !== capture) return
-    const {active,sessionId,requestId,online} = capture
-    const valid = online && !online.session.aborted && this.currentActive(active)
+    const {active,sessionId,requestId} = capture
+    const valid = this.currentOnline(capture)
     this.cancelCapture(false)
     if (!valid || !active.command) return
     const words = text?.trim()
@@ -179,17 +204,23 @@ export class ResearchVoiceController {
 
   private onlineFrame(capture: Capture, event: ResearchVoiceNativeEvent) {
     const {online,active,sessionId,requestId}=capture
-    if (!online || online.session.aborted || !this.currentActive(active)) return this.cancelCapture()
+    if (!online || !this.currentOnline(capture)) return this.cancelCapture()
     const send = (event:ResearchVoiceEvent) => this.send(active,event)
     if (event.type==='cancelled') return this.cancelCapture()
     if (event.type==='error') return this.endOnline(capture,undefined,event.message?.slice(0,200))
     if (event.type==='state' && capture.state==='authorizing'){
       if (event.state==='authorizing') return
       if (event.state!=='listening') return this.endOnline(capture)
-      const stream = online.stream = new OnlineCommandPhrase(online.open)
       capture.state = 'listening'
+      this.limitOnlineCapture(capture, 'listening')
+      // A resumed utterance may wait for its first socket to close. A
+      // navigation or logout in that gap invalidates the next connection.
+      const stream = online.stream = new OnlineCommandPhrase(async (signal, receive) => {
+        if (signal.aborted || !this.currentOnline(capture)) return
+        return online.open(signal, receive)
+      })
       stream.partial = text => {
-        if (this.capture===capture && this.currentActive(active) && !online.session.aborted)
+        if (this.currentOnline(capture))
           send({type:'partial',source:'cloud',text:text.slice(0,2000),sessionId,requestId})
       }
       void stream.result.then(text=>this.endOnline(capture,text))
@@ -213,6 +244,8 @@ export class ResearchVoiceController {
     } else if (!capture.startedPhrase || event.type!=='command-end') return this.endOnline(capture)
     const last = event.type==='command-end'
     if (last){
+      // The hosted stream owns its own shorter final-response deadline.
+      clearTimeout(online.deadline)
       capture.state='transcribing'
       send({type:'state',state:'transcribing',sessionId,requestId})
     }
@@ -688,6 +721,7 @@ export class ResearchVoiceController {
 
   private closeCloud(capture: Capture): void {
     capture.detachSession?.()
+    clearTimeout(capture.online?.deadline)
     capture.online?.stream?.cancel()
     capture.commands?.dispose()
     capture.cloud?.abort.abort()

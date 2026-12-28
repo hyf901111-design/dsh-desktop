@@ -52,12 +52,13 @@ it('switches the real source settings and fixed topic error live without changin
  const html='<p>用户保存的中文新闻原文</p>'
  await f.act(async()=>{const node=f.workspace.createFinancialWidget('watchlist');binding.nodeId=node.id;f.workspace.setArtifacts([{...node,title:'用户中文标题',containerPrompt:'用户中文研究需求',containerSpec:{version:1,type:'html',title:'用户中文标题',html}}]);f.document.documentElement.dataset.odysseyLocale='en'})
  await f.event('click',f.host.querySelector('[data-workbench-more]'))
- const source=[...f.document.querySelectorAll('[role=menuitem]')].find(el=>el.textContent.includes('Data sources and auto refresh'))
+ await f.event('click',f.document.querySelector('[role=menu] [aria-label="Component settings"]'))
+ const source=[...f.document.querySelectorAll('[role=menu][aria-label="Component settings"] [role=menuitem]')].find(el=>el.textContent.includes('Data sources and auto refresh'))
  expect(source).toBeDefined();await f.event('click',source)
  await f.act(async()=>{await vi.waitFor(()=>expect(f.document.querySelector('.odyssey-data-settings [role=alert]')?.textContent).toContain('Regenerate this component'))})
  const panel=f.document.querySelector('.odyssey-data-settings')
  expect(panel.textContent).toContain('Refresh interval');expect(panel.textContent).toContain('Waiting for next refresh')
- expect(panel.querySelector('select').textContent).toContain('Every 1 hour')
+ expect(panel.querySelector('select').textContent).toContain('Hourly')
  expect(panel.textContent).toContain('用户中文来源');expect(panel.textContent).toContain('用户保存的数据说明')
  expect(panel.querySelector('[data-ui-preserve]').textContent).toBe('用户中文标题')
  await f.act(async()=>{f.document.documentElement.dataset.odysseyLocale='zh';await new Promise(resolve=>setTimeout(resolve,10))})
@@ -69,7 +70,7 @@ it('switches the real source settings and fixed topic error live without changin
 it('updates an open generation receipt and retry action immediately when the UI language changes',async()=>{
  const f=await financialClientFixture();current=f
  const require=createRequire(import.meta.url),React=require('react'),{createRoot}=require('react-dom/client')
- const source=readFileSync('scripts/lib/research-workbench-feedback.mjs','utf8'),start=source.indexOf('function ResearchWorkbenchProgress('),end=source.indexOf('\nexport function patchResearchWorkbenchFeedback',start)
+ const source=readFileSync('scripts/lib/research-workbench-feedback.mjs','utf8'),start=source.indexOf('function ResearchWorkbenchProgress('),end=source.indexOf('\nexport function ',start)
  const Component=new Function('react','react_jsx_runtime','window','document','MutationObserver','observeResearchWorkbenchProgress','workbenchProgressState','requestResearchWorkbenchRetry','componentDataStatusStore','return '+source.slice(start,end))(React,require('react/jsx-runtime'),f.win,f.document,f.win.MutationObserver,observeResearchWorkbenchProgress,workbenchProgressState,requestResearchWorkbenchRetry,createComponentDataStatusStore())
  const snapshot=publishResearchWorkbenchProgress(f.win,'receipt-locale',[{id:'failed',kind:'generated-container',workbenchId:'p',generationStatus:'failed',title:'用户中文标题',generationError:'用户提供的失败说明'}])
  const host=f.document.createElement('div');f.document.body.append(host);const root=createRoot(host)

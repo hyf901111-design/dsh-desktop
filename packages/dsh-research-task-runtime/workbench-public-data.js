@@ -13,6 +13,7 @@ import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
 import { checkedMonthRange, readIndexHistory, indexMonthWindow } from './workbench-index-history.js'
 import { journalArticles, journalWindow } from './workbench-journals.js'
 import {marketHoursRequested} from './workbench-refresh-scope.js'
+import {readDailyCheck} from './workbench-daily-check.js'
 import { measurementPanel, measurementProjection, mainlandTradeSymbol } from './workbench-measurements.js'
 
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
@@ -408,6 +409,9 @@ function mappingFor(panel, responses) {
 
 export async function preparePublicDataPanel(panel, client, signal, now = new Date()) {
   const result=await renderSourcePanel(panel,client,signal,now)
+  const check=readDailyCheck(panel.dailyCheck)
+  const observed=result.recipe?.mapping?.observedWorkbench
+  if(check&&observed&&result.recipe.intervalMinutes===1440)observed.dailyCheck=check
   return panel.reading ? {...result,output:composeOutput(result.output,panel.reading)} : result
 }
 

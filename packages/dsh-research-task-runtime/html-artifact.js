@@ -653,6 +653,15 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
                 const cap=fields&&pixels(getComputedStyle(fields).getPropertyValue('--reader-cap'));
                 if(cap&&visible(fields))height+=Math.max(0,Math.min(cap,fields.scrollHeight)-fields.clientHeight);
               }
+              // Use the curve's preferred aspect ratio when arranging cards.
+              // The plot takes the remaining space in a shared row, including
+              // when a manual resize makes that row shorter than recommended.
+              const plot=element.matches('[data-dated-reader="curve"]')&&element.shadowRoot?.querySelector('.plot');
+              if(plot&&visible(plot)&&plot.nextElementSibling?.classList.contains('detail')){
+                const frame=plot.getBoundingClientRect();
+                const tail=element.getBoundingClientRect().bottom-plot.nextElementSibling.getBoundingClientRect().bottom;
+                height+=Math.max(142,Math.min(202,.30*frame.width))-frame.height-Math.max(0,tail);
+              }
               // A calendar in a shared grid row distributes the spare
               // height over weeks. Do not feed that space back into Arrange.
               const days=element.matches('[data-dated-reader="trading-calendar"]')&&element.shadowRoot?.querySelector('.days');

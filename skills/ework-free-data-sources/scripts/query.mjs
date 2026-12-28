@@ -89,6 +89,7 @@ const WB_UNITS = {
   'SP.POP.65UP.TO.ZS': '% of total population',
   'SP.URB.TOTL.IN.ZS': '% of total population',
   'EG.ELC.RNEW.ZS': '% of total electricity output',
+  'NE.CON.PRVT.ZS': '% of GDP',
   'IS.SHP.GOOD.TU': 'TEU',
   'IS.AIR.PSGR': 'passengers',
   'IS.AIR.GOOD.MT.K1': 'million ton-km',

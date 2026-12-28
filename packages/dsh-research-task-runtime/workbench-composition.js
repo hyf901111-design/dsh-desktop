@@ -128,7 +128,7 @@ export function firstAnnualTarget(panel,raw){
  let params
  try{params=JSON.parse(panel.publicData.requests[0].parameters_json)}catch{return}
  const unit=params.indicator==='SP.DYN.CBRT.IN'?'‰':
-  ['NY.GDP.MKTP.KD.ZG','FP.CPI.TOTL.ZG','SL.UEM.TOTL.ZS','EG.ELC.RNEW.ZS'].includes(params.indicator)?'%':''
+  ['NY.GDP.MKTP.KD.ZG','FP.CPI.TOTL.ZG','SL.UEM.TOTL.ZS','EG.ELC.RNEW.ZS','NE.CON.PRVT.ZS'].includes(params.indicator)?'%':''
  if(!unit||typeof params.country!=='string'||params.country.split(';').length>1&&!/(?:各国|每个国家|每国|分别|各自|各地区|各经济体|每个经济体|各在哪|逐国|每一国)/u.test(text))return
  const ops={'严格低于':'lt','低于':'lt','小于':'lt','不到':'lt','跌破':'lt','低过':'lt','<':'lt','不高于':'lte','不超过':'lte','<=':'lte','≤':'lte',
   '高于':'gt','大于':'gt','超过':'gt','突破':'gt','>':'gt','不低于':'gte','达到':'gte','>=':'gte','≥':'gte'}
@@ -191,13 +191,24 @@ export function annualBasisYear(panel,text){
 
 // A signed difference between dates within each series, not the gap
 // between two countries on one date or the largest absolute movement.
+// A repeated end-minus-start question may reference the same two
+// years already used to define the series. Do not infer a direction for
+// a reversed interval or collapse a request for an interior year.
+export function repeatedAnnualComparison(text){
+ if(typeof text!=='string'||text.length>2000)return text
+ const years=text.match(/(?:19|20)\d{2}/gu)
+ if(years?.length!==4||years[0]>=years[1]||years[0]!==years[3]||years[1]!==years[2])return text
+ return text.replace(/((?:19|20)\d{2})\s*年?\s*(?:比|较|相比于?|相较于?)\s*((?:19|20)\d{2})\s*年?\s*(分别|各自|各)?(?:变(?:化)?了?|变动了?)(?=多少个?(?:百分|千分)点)/u,
+  (all,to,from,each)=>to===years[1]&&from===years[0]?'期末比期初'+(each||'')+'变化了':all)
+}
+
 export function annualEndpoints(panel,text){
  if(panel?.publicData?.profile!=='world-bank-trend'||typeof text!=='string')return
  let params
  try{params=JSON.parse(panel.publicData.requests[0].parameters_json)}catch{return}
  if(!params||typeof params.country!=='string'||params.country.split(';').length<2||
     !Number.isInteger(params.start)||!Number.isInteger(params.end)||params.end<=params.start)return
- const raw=text.normalize('NFKC').replace(/\s+/gu,'')
+ const raw=repeatedAnnualComparison(text).normalize('NFKC').replace(/\s+/gu,'')
  // Ranking a population level and reading a change is different
  // from ranking changes. Do not convert a growth rate, a different
  // reference year, or a second ranking into this two-date view.
@@ -219,7 +230,7 @@ export function annualEndpoints(panel,text){
  const pointsChange=/(?:变化|变动|增加|减少|上升|下降|提高|降低)(?:的|了)?(?:多少个?|几个)?(?:百分|千分)点/u.test(raw)
  const changeText=pointsChange?raw.replace(/累计(?=变化|变动|增加|减少|上升|下降|提高|降低)/u,''):raw
  if(/同比|年均|复合|累计|增长率|回撤|转折|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|每一?年(?:中|内)|按年度看谁|逐年(?:排|比较|对比|看)|年际|两两|净增加率|翻倍|倍数|比上年|峰值|谷值|最高年|最低年/u.test(changeText))return
- if(/(?:不看|不要|别|不必|不用|无需|不需要|排除|不比较).{0,8}(?:首尾|首末|两端|[涨跌降升增减]幅|上升|下降|增减|变化|变动|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
+ if(/(?:不看|不要|(?<!分)别|不必|不用|无需|不需要|排除|不比较).{0,8}(?:首尾|首末|两端|[涨跌降升增减]幅|上升|下降|增减|变化|变动|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
  // A fall in a rate can mean a relative percentage or a difference
  // in points. Only the latter has the same scale as the observations.
  if(/相对(?:增|降|升|变|跌|减)|百分之|百分比(?:变化|变动|计算)|按(?:百分比|%)/u.test(raw))return
@@ -245,7 +256,7 @@ export function annualEndpoints(panel,text){
   const dates=/(?:选(?:择|取)?|切换|指定|挑(?:选)?)(?:任意)?[两二2]个?年份|(?:选(?:择)?|调整|指定|切换)起止年(?:份)?/u
   if(dates.test(span)){
    const intent=span.replace(/(?:不用|不要|无需|不必|不需要)自动(?:更新|刷新)/gu,'')
-   if(/(?:不要|不必|不用|无需|别|禁止|不想|不能|不允许|不需要|不比较|不)[^,。;]{0,10}(?:选|指定|切换|调整|挑|变动|增加|减少|提高|降低|上升|下降)/u.test(intent))return
+   if(/(?:不要|不必|不用|无需|(?<!分)别|禁止|不想|不能|不允许|不需要|不比较|不)[^,。;]{0,10}(?:选|指定|切换|调整|挑|变动|增加|减少|提高|降低|上升|下降)/u.test(intent))return
    if(/跨国差|差距|相差|之间|以.+为基准|差额|基年|逐期|涨幅|增幅|降幅|增速|平均|每隔/u.test(span))return
    if(!/(?:各(?:个)?(?:国|经济体|地区)|每一?个(?:国家|经济体|地区)|分别|各自)/u.test(span))return
    const years=span.match(/(?:19|20)\d{2}/gu)??[]

@@ -105,6 +105,7 @@ import { registerCanvasUseTasks } from './canvas-use-tasks.js'
 import { freeDataInstruction, POLICY_SOURCE_GUIDANCE } from './free-data-skill.js'
 import { registerPublicDataTool } from './public-data-tool.js'
 import { createPublicDataClient } from './public-data-client.js'
+import { readDailyCheck } from './workbench-daily-check.js'
 import { preparePublicDataPanel, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType } from './workbench-public-data.js'
 import {composeOutput, cleanComposition, panelComposition} from './workbench-composition.js'
 import {newsSourceScopeIssue,newsScopeInstruction,generalNewsScope} from './news-source-scope.js'
@@ -1065,7 +1066,7 @@ function taskDocument(task) {
     ...(task.detail === undefined ? {} : { detail: task.detail }),
     ...(task.sources === undefined ? {} : { sources: task.sources }),
     ...(task.prompt === undefined ? {} : { prompt: task.prompt }),
-    ...(task.publicData ? { publicData: task.publicData, title: task.title, type: task.type, publicDataPrompt: task.publicDataPrompt, reading:task.reading } : {}),
+    ...(task.publicData ? { publicData: task.publicData, title: task.title, type: task.type, publicDataPrompt: task.publicDataPrompt, reading:task.reading, ...(task.dailyCheck && {dailyCheck:task.dailyCheck}) } : {}),
     ...(task.preparedRequirement === undefined ? {} : {preparedRequirement:task.preparedRequirement}),
     ...(task.viewEditSource === undefined ? {} : {viewEditSource:task.viewEditSource}),
     state: task.state,
@@ -1225,6 +1226,7 @@ function restoredTask(raw, now) {
     task.publicData = validatePublicDataPanel(stored.publicData, stored.type)
     task.title = requiredString(stored.title, 80, '免费源组件标题无效')
     task.type = stored.type
+    if (readDailyCheck(stored.dailyCheck)) task.dailyCheck = readDailyCheck(stored.dailyCheck)
     task.publicDataPrompt = typeof stored.publicDataPrompt === 'string' ? stored.publicDataPrompt : stored.prompt
     if (cleanComposition(stored.reading?.rows)) task.reading = stored.reading
   }
@@ -1449,7 +1451,8 @@ export class ResearchTaskRuntime {
         }
         else return (await this.startPublicDataBatch({ parentSessionId: request.parentSessionId, panels: [{
           canvasNodeId: request.canvasNodeId, prompt: original.prompt, publicDataPrompt: original.publicDataPrompt,
-          title: original.title, type: original.type, publicData: original.publicData, reading: original.reading
+          title: original.title, type: original.type, publicData: original.publicData, reading: original.reading,
+          ...(original.dailyCheck && {dailyCheck:original.dailyCheck})
         }] }))[0]
       }
     }
@@ -1626,6 +1629,7 @@ export class ResearchTaskRuntime {
       ...validateResearchTaskStart({ parentSessionId: parent, canvasNodeId: panel.canvasNodeId, kind: 'container', prompt: panel.prompt }),
       publicData: validatePublicDataPanel(panel.publicData, panel.type), title: requiredString(panel.title, 80, '免费源组件标题无效'), type: panel.type,
       publicDataPrompt: panel.publicDataPrompt ?? panel.prompt,
+      ...(readDailyCheck(panel.dailyCheck) && {dailyCheck:readDailyCheck(panel.dailyCheck)}),
       ...(panel.reading ? {reading:panel.reading} : {})
     }))
     if (new Set(requests.map(r => r.canvasNodeId)).size !== requests.length) throw new ResearchTaskError('INVALID_REQUEST', '组件标识重复')

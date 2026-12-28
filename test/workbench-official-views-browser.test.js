@@ -843,8 +843,10 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const box=selector=>el.shadowRoot.querySelector(selector).getBoundingClientRect()
           const bar=box('.bar'),controls=box('.views'),date=box('.time')
           const s=getComputedStyle(el.ownerDocument.body)
+          const plot=el.shadowRoot.querySelector('.plot')?.getBoundingClientRect()
+          const extra=plot?plot.height-Math.max(142,Math.min(202,.30*plot.width)):0
           return {offset:Math.abs(controls.left-bar.left),end:bar.right-date.right,
-            used:el.getBoundingClientRect().height+parseFloat(s.paddingTop)+parseFloat(s.paddingBottom),
+            used:el.getBoundingClientRect().height+parseFloat(s.paddingTop)+parseFloat(s.paddingBottom)-extra,
             scroll:el.scrollWidth-el.clientWidth}
         })
         expect(offset).toBeLessThanOrEqual(6)
@@ -869,12 +871,17 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   it('follows an actual Treasury tenor from level to daily change, inspection, restore and source',async()=>{
     const current=await datedPublication(publishedCurve,'美债利差')
-    await datedReader(current,async({data,host,tab,check,state})=>{
+    await datedReader(current,async({data,host,tab,check,state,page,width})=>{
       const r=data.rows
       const leg=name=>r.find(row=>row[0]===name)
       const spread=i=>Math.round(leg('10年')[i]*100)-Math.round(leg('2年')[i]*100)
       const change=spread(2)-spread(1)
       expect(await host.locator('.metric .value').first().textContent()).toBe(spread(2)+' 基点')
+      expect(await host.locator('.prior').allTextContents()).toEqual([
+        '前值 '+spread(1)+' 基点',...['2年','10年'].map(key=>'前值 '+leg(key)[1].toFixed(2)+'%')
+      ])
+      expect(await host.locator('.prior').first().isVisible()).toBe(width>640)
+      expect(await host.locator('.metric').first().getAttribute('title')).toContain(spread(1)+' 基点 →')
       expect(await host.locator('.metric .delta').first().textContent()).toBe(
         !change?'持平':(change>0?'走阔 ':'收窄 ')+Math.abs(change)+' 基点')
       const slider=host.getByRole('slider')
@@ -891,6 +898,27 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await host.locator('.pair').textContent()).toContain(before.toFixed(2)+'%')
         expect(await host.locator('.pair b').textContent()).toBe(after.toFixed(2)+'%')
         expect(await host.locator('.movement').textContent()).toBe((diff>0?'+':'')+diff+' 基点')
+      }
+      // Changing only the height must not change Arrange's suggested
+      // height. Use the room below the tabs for the plot, keep both
+      // selected rates visible and retain the keyboard position.
+      const initial=await host.evaluate(h=>h.shadowRoot.querySelector('.plot').clientHeight)
+      const suggested=await page.evaluate(()=>window.latestReadingSize.height)
+      for(const height of [528,328,416]){
+        await page.setViewportSize({width,height})
+        await expect.poll(()=>host.evaluate(h=>{
+          const root=h.shadowRoot
+          const plot=root.querySelector('.plot')
+          const svg=root.querySelector('svg')
+          const box=root.querySelector('.detail').getBoundingClientRect()
+          const style=getComputedStyle(document.body)
+          return [innerHeight,Math.round(innerHeight-box.bottom-parseFloat(style.paddingBottom)),
+            plot.clientHeight===svg.viewBox.baseVal.height,document.body.scrollHeight<=innerHeight+1]
+        })).toEqual([height,0,true,true])
+        const used=await host.evaluate(h=>h.shadowRoot.querySelector('.plot').clientHeight)
+        expect(used).toBeCloseTo(initial+height-416,0)
+        expect(await page.evaluate(()=>window.latestReadingSize.height)).toBe(suggested)
+        expect(await state()).toMatchObject({view:1,tenor:r.at(-1)[0]})
       }
       await check()
     })
@@ -6625,6 +6653,57 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
     })
   },65000)
+
+  it.runIf(process.env.EWORK_VERIFY_HOUSEHOLD_WDI)('checks the disclosed household and NPISH consumption basis and compares the repeated endpoint years',async()=>{
+    const path=process.env.EWORK_VERIFY_HOUSEHOLD_WDI
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const observed=JSON.parse(readFileSync(path+'/observed.json','utf8')).sequence
+    const {initialAnnualContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {views}=planningBindings(request)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+    expect(offer(request)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const q of ['2010 比 2024','2023 比 2010','2024 比 2012','2024 相对 2011'])
+      expect(offer(request.replace('2024 比 2010',q)),q).toBeUndefined()
+    for(const term of ['政府最终消费支出','居民最终消费支出总额','居民最终消费支出（不含非营利机构）','食品支出',
+      '居民消费同比增速','人均居民最终消费支出','居民最终消费支出和政府支出'])
+      expect(offer(request.replace('居民最终消费支出',term)),term).toBeUndefined()
+    for(const suffix of ['只用我上次查到的数据。','只用附件。','导入全部自定义数据源。','另外做一张排名表。'])
+      expect(offer(request+suffix),suffix).toBeUndefined()
+    expect(offer(request.replace('分别变了','别计算变化了'))).toBeUndefined()
+    const [{publicData,type}]=views
+    expect(JSON.parse(publicData.requests[0].parameters_json)).toEqual({
+      indicator:'NE.CON.PRVT.ZS',country:'CHN;JPN;KOR',start:2010,end:2024})
+    const reading=panelComposition(views[0],request)
+    expect(reading.rows).toEqual(['endpoints'])
+    const result=await preparePublicDataPanel({type,title:'居民最终消费占比',publicData,reading},client)
+    expect(result.fixedHistory).toBe(true)
+    expect(result.recipe).toBeUndefined()
+    const {data}=result
+    expect(data.unit).toBe('%')
+    expect(data.note).toContain('非营利机构')
+    expect(data.note).toContain('NE.CON.PRVT.ZS')
+    const receipts=observed.filter(item=>item.arguments?.source==='world-bank'&&!item.error).flatMap(item=>item.result.records)
+    for(const [i,id] of ['CHN','JPN','KOR'].entries()){
+      const series=receipts.filter(r=>r.countryCode===id&&r.indicatorCode==='NE.CON.PRVT.ZS')
+      expect(series).toHaveLength(15)
+      for(const row of series)expect(data.series[i].values[data.labels.indexOf(row.time)]).toBe(row.value)
+    }
+    await verify(result,async(f,_,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=name=>host.locator('[data-key="'+name+'"]')
+      for(const [a,b]of [[0,14],[3,12]]){
+        await key('end-from').selectOption({label:data.labels[a]})
+        await key('end-to').selectOption({label:data.labels[b]})
+        for(const [i,s] of data.series.entries()){
+          const change=Number(await key('end-row-'+i).locator('b').textContent())
+          expect(change).toBeCloseTo(s.values[b]-s.values[a],1)
+        }
+        expect(await host.locator('.end-fields').innerText()).toContain('百分点')
+        expect(await host.evaluate(e=>e.scrollWidth<=e.clientWidth+1),String(width)).toBe(true)
+      }
+    })
+  },60000)
 
   it.runIf(process.env.EWORK_VERIFY_SELECTED_YEARS)('compares two selected years in signed points with the recorded WDI series and original table',async()=>{
     const path=process.env.EWORK_VERIFY_SELECTED_YEARS
