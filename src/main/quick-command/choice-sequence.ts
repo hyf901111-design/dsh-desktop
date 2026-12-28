@@ -601,11 +601,32 @@ function validTabTerm(term: string,spoken=false,literal=false) {
     !/^(?:到|出来|一?下|索|起|藏|集)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)
 }
 
+// A locative may omit 分类, or use 从…里找一下 instead of a switch
+// followed by a search. Bind both words to the current list. As with
+// searchWithin, an urgency suffix needs a boundary in one of the reads.
+function locativeCategory(phrase: string, urgency?: string) {
+  const match=/^((?:请你?|麻烦你?|帮我|给我|替我|先){0,3})(在|从)( *[mｍ] *[cｃ] *[pｐ] *|技能|插件|应用)((?:[这那]个)?(?:分类|类别))?(里面?|中|内)[，,]?(查找|查一下|查|找一下|找找)(.+)$/iu.exec(phrase)
+  if (!match) return
+  const [,intro,at,label,role,where,verb,literal]=match
+  const name=label!.normalize('NFKC').replace(/ /gu,'').toUpperCase()
+  const value=Object.entries(interfaceFields.category).find(([,title])=>title===name)?.[0]
+  const query=urgency ? literal!.slice(0,-urgency.length).replace(/[，,]$/u,'') : literal!
+  if (!value || (urgency && !literal!.endsWith(urgency)) || !validTabTerm(query) ||
+      !replacementTerm(query) || deferredQuery.test(query) ||
+      /^(?:看|到|一?下|找|有没有|有没|有几|哪个|什么)|是否|如何|怎么|运行|启用|费用|安装|权限/u.test(query))
+    return {blocked:true} as const
+  const key=['locative',intro,at,name,role,where,verb,query,urgency].join('|')
+  const change={field:'category',value} as InterfaceChange
+  return {blocked:false,key,alias:false,change,query,report:undefined,go:undefined} as const
+}
+
 // An explicit search inside a named tab can require two controls.
 // Keep the scope separate from user data, even without punctuation.
 // A bare inquiry about a tab, its state or its search feature is inert.
 function searchWithin(raw: string, urgency?: string) {
-  if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查查|查找|找找|查一下|so/iu.test(raw)) return
+  if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查|找|so/iu.test(raw)) return
+  const located=locativeCategory(raw.trim().replace(/[。！!]$/u,''),urgency)
+  if (located) return located
   if (raw.includes('列表搜索词') && categoryKeyword(raw)) return
   const picked = pickedTabSearch(raw.trim().replace(/[。！!]$/u,''))
   if (picked) return picked

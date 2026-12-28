@@ -846,6 +846,31 @@ it('never spreads a search reset to another named assignment when the spoken pau
   } finally {await page.close()}
 })
 
+it('requires the same spoken category, search term and urgency when locating a list item',async()=>{
+  const {page,get,state,navigate,run}=await fixture('plugin')
+  try{
+    const term=['报表','发票','行程','预算'][randomInt(4)]!
+    const a='帮我在 MC p 里查'+term+'，快点。'
+    const peer='帮我在MCP里查'+term+'快点'
+    const b='帮我从插件这个分类里找一下日历。'
+    for(const [words,other] of [[a,peer],[b,b.slice(0,-1)]] as const){
+      const old=await get({})
+      for(const s of [other.replace(/MCP|插件/u,'技能'),other.replace(/日历|报表|发票|行程|预算/u,'别的'),
+        other+'先别操作',other+'，然后运行','找一下'+term,other.slice(0,-1)]){
+        await run(words,s).catch(()=>{})
+        expect((await get({})).selected,s).toEqual(old.selected)
+        expect((await get({})).facts,s).toEqual(old.facts)
+      }
+      await run(words,other)
+      const current=await get({})
+      expect(current.selected?.category).toBe(words===a?'mcp':'plugins')
+      expect((await get({token:current.token,matchSearch:words===a?term:'日历'})).searchMatches).toBe(true)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('joins letter spacing only in the leading integration category, never in the search term',async()=>{
   const {page,run,get,state}=await fixture('plugin')
   try{
