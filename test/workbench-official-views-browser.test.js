@@ -831,7 +831,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
   },60000)
 
 
-  async function datedReader({result},inspect){
+  async function datedReader({result,view},inspect){
     await verify(result,async(f,data,width,page)=>{
       const host=f.locator('[data-dated-reader]')
       await host.waitFor()
@@ -844,7 +844,13 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const bar=box('.bar'),controls=box('.views'),date=box('.time')
           const s=getComputedStyle(el.ownerDocument.body)
           const plot=el.shadowRoot.querySelector('.plot')?.getBoundingClientRect()
-          const extra=plot?plot.height-Math.max(142,Math.min(202,.30*plot.width)):0
+          let extra=plot?plot.height-Math.max(142,Math.min(202,.30*plot.width)):0
+          if(el.dataset.datedReader==='releases'){
+            extra=el.getBoundingClientRect().bottom-box('.coverage').bottom
+            for(const slot of el.shadowRoot.querySelectorAll('.release-slot:not([hidden])')){
+              extra+=slot.clientHeight-slot.firstElementChild.offsetHeight
+            }
+          }
           return {offset:Math.abs(controls.left-bar.left),end:bar.right-date.right,
             used:el.getBoundingClientRect().height+parseFloat(s.paddingTop)+parseFloat(s.paddingBottom)-extra,
             scroll:el.scrollWidth-el.clientWidth}
@@ -866,7 +872,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await state()).toEqual(saved)
       await check()
       expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
-    })
+    },view.kind==='releases'?[[556,'light'],[316,'dark']]:[])
   }
 
   it('follows an actual Treasury tenor from level to daily change, inspection, restore and source',async()=>{
@@ -938,16 +944,30 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       const ages=data.rows.map(r=>r[3])
       if(Math.max(...ages)>Math.min(...ages)){
-        const lengths=await host.locator('.progress').evaluateAll(nodes=>nodes.map(n=>[
-          n.getBoundingClientRect().width,parseFloat(n.style.getPropertyValue('--mark'))]))
+        const lengths=await host.locator('.progress').evaluateAll(nodes=>nodes.map(n=>{
+          const {width,top,left}=n.getBoundingClientRect()
+          const age=n.parentElement.querySelector('.age').getBoundingClientRect()
+          const date=n.parentElement.querySelector('.published').getBoundingClientRect()
+          return [width,parseFloat(n.style.getPropertyValue('--mark')),top>=age.bottom&&top>=date.bottom,left>=date.right&&left+width<=age.left]
+        }))
         expect(lengths).toHaveLength(ages.length)
-        lengths.forEach(([w,percentage],i)=>{
-          expect(w>0).toBe(width>=700)
+        lengths.forEach(([w,percentage,below,beside],i)=>{
+          expect(w).toBeGreaterThan(145)
+          expect(width>=700?beside:below).toBe(true)
           expect(w).toBe(lengths[0][0])
           expect(percentage).toBeCloseTo(100*ages[i]/Math.max(...ages),4)
         })
       }
+      const natural=await page.evaluate(()=>window.latestReadingSize.height)
+      const previous=page.viewportSize()
+      await page.setViewportSize({width,height:680})
+      await expect.poll(()=>host.evaluate(el=>el.clientHeight)).toBeGreaterThan(610)
+      await check()
+      expect(await page.evaluate(()=>window.latestReadingSize.height)).toBe(natural)
+      await page.setViewportSize(previous)
       const input=host.getByRole('spinbutton')
+      const count=await host.locator('.filter .count').boundingBox()
+      expect(count.x+count.width).toBeLessThan((await input.boundingBox()).x)
       const items=host.locator('.release:not(.heading):visible')
       const limit=data.rows.map(r=>r[3]).sort((a,b)=>a-b).find(n=>n>0&&n<=3650)??1
       await input.fill(String(limit))
@@ -1736,9 +1756,9 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   },45000)
 
-  async function verify({data,output},check){
+  async function verify({data,output},check,extraSizes=[]){
     const html=JSON.parse(output).html
-    for(const [width,theme] of [[740,'light'],[354,'dark']]){
+    for(const [width,theme] of [[740,'light'],[354,'dark'],...extraSizes]){
       const page=await browser.newPage({viewport:{width,height:416},colorScheme:theme,reducedMotion:'reduce'})
       const errors=[]
       page.setDefaultTimeout(5000)

@@ -662,6 +662,17 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
                 const tail=element.getBoundingClientRect().bottom-plot.nextElementSibling.getBoundingClientRect().bottom;
                 height+=Math.max(142,Math.min(202,.30*frame.width))-frame.height-Math.max(0,tail);
               }
+              // In a shared row the release slots grow while their contents
+              // keep their own height. Arrange to the contents, including
+              // wrapped tags, the active filter and each actual separator.
+              const releases=element.matches('[data-dated-reader="releases"]')&&element.shadowRoot;
+              const note=releases&&releases.querySelector('.coverage');
+              if(note&&visible(note)){
+                height-=Math.max(0,element.getBoundingClientRect().bottom-note.getBoundingClientRect().bottom);
+                for(const slot of releases.querySelectorAll('.release-slot:not([hidden])')){
+                  height-=Math.max(0,slot.getBoundingClientRect().height-insets(slot)-slot.firstElementChild.getBoundingClientRect().height);
+                }
+              }
               // A calendar in a shared grid row distributes the spare
               // height over weeks. Do not feed that space back into Arrange.
               const days=element.matches('[data-dated-reader="trading-calendar"]')&&element.shadowRoot?.querySelector('.days');

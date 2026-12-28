@@ -92,6 +92,8 @@ function mount(plan,style){
  function save(notify){
   host.dataset.workbenchChartView=JSON.stringify({view:active,...detail.read()})
   if(notify)host.dispatchEvent(new Event('input',{bubbles:true}))
+  // A filter can remove rows without resizing this flex-filled host.
+  if(plan.kind==='releases')window.dispatchEvent(new Event('sherlock-presentation-change'))
  }
  function select(i,notify=true){
   active=i
@@ -185,6 +187,7 @@ function mount(plan,style){
   let threshold,summary,reset
   if(limited){
    const filter=el(panel,'div','filter')
+   summary=attr(el(filter,'span','count'),{role:'status'})
    const label=el(filter,'label','','超过')
    threshold=attr(el(label,'input'),{type:'number',min:1,max:3650,step:1,'aria-label':'未发布天数上限'})
    label.append('天未发布')
@@ -200,7 +203,6 @@ function mount(plan,style){
    })
    reset=attr(el(filter,'button','reset','还原'),{type:'button',title:'恢复到 '+plan.limit+' 天'})
    reset.addEventListener('click',()=>{days=plan.limit;paint();save(true);threshold.focus()})
-   summary=attr(el(filter,'span','count'),{role:'status'})
   }
   const list=el(panel,'div','releases')
   // Fixed scale across filters. A single release (or identical ages)
@@ -218,7 +220,8 @@ function mount(plan,style){
   }
   el(heading,'span','','距今')
   const entries=rows.map(([name,tag,time,age],i)=>{
-   const row=el(list,'div','release')
+   const slot=el(list,'div','release-slot')
+   const row=el(slot,'div','release')
    const [owner,project]=name.split('/')
    const repo=el(row,'div','repo')
    el(repo,'b','',project)
@@ -236,22 +239,22 @@ function mount(plan,style){
    const since=el(row,'div','age')
    el(since,'b','',age+' 天')
    const status=el(since,'span','sub')
-   return {row,status,age}
+   return {slot,status,age}
   })
   const empty=el(list,'div','empty')
   const coverage=el(panel,'div','coverage')
-  coverage.textContent='取各仓库前 5 条发布中最新的正式数字版本，天数按自然日计算。'
+  coverage.textContent='取各仓库前 5 条发布中最新的正式数字版本。'+(compare?'横条表示距今的自然日数，最长 '+max+' 天。':'天数按自然日计算。')
   function valid(n){return Number.isInteger(n)&&n>0&&n<=3650}
   function paint(){
    let n=0
    const only=limited&&active===1
    list.classList.toggle('has-limit',limited&&compare&&days<max)
    if(compare)list.style.setProperty('--cut',Math.min(100,100*days/max)+'%')
-   for(const {age,row,status} of entries){
+   for(const {age,slot,status} of entries){
     const over=limited&&age>days
     if(over)n++
-    row.hidden=only&&!over
-    row.classList.toggle('over',over)
+    slot.hidden=only&&!over
+    slot.classList.toggle('over',over)
     status.textContent=over?'超出 '+(age-days)+' 天':''
    }
    if(limited){
@@ -552,12 +555,14 @@ const style=`
  .filter{padding-block:8px;border-bottom:1px solid var(--rule);gap:4px}
  .filter label{display:flex;align-items:center;white-space:nowrap;gap:5px}
  .filter input{width:54px;background:var(--wash);border:0;height:27px;padding:1px 4px;font:inherit;color:var(--sherlock-text);text-align:center;border-radius:4px;font-variant-numeric:tabular-nums}
- .count{margin-left:auto}
+ .count{margin-right:auto;white-space:nowrap}
  .reset{padding-inline:5px;color:var(--ink)}
+ :host([data-dated-reader=releases]) .panel{display:flex;flex-direction:column;flex:1 0 auto}
+ .releases{display:contents}
+ .release-slot{display:grid;flex:1 0 auto;min-height:max-content;max-height:76px;align-content:center;border-top:1px solid var(--fine)}
  .release{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(70px,1fr) minmax(86px,1fr) minmax(78px,.72fr);
   align-items:center;column-gap:12px;padding:10px 0;overflow-wrap:anywhere}
- .release+.release{border-top:1px solid var(--fine)}
- .release:not(.heading):hover{background:var(--wash)}
+ .release-slot:hover{background:var(--wash)}
  .heading{font-size:11px;padding-block:7px}
  .release .sub{display:block;font-size:11px;margin-top:1px}
  .heading span:nth-child(n+3),.published,.age{text-align:right;white-space:nowrap}
@@ -565,16 +570,21 @@ const style=`
  .tag{color:var(--ink);text-decoration:none;justify-self:start;padding-block:5px}
  .tag:hover{text-decoration:underline;text-underline-offset:3px}
  .tag .arrow{margin-left:3px}
- .progress,.scale{display:none}
+ .scale{display:none}
  @container detail (min-width:680px){
   .compare .release{column-gap:clamp(14px,2.3cqi,32px);grid-template-columns:minmax(120px,1.25fr) minmax(72px,.7fr) minmax(102px,.82fr) minmax(154px,2.25fr) minmax(82px,.58fr)}
   .scale{display:flex;justify-content:space-between;align-items:center}
   .scale::before{content:"距今天数";order:1;flex:1;margin-inline:7px;text-align:center}
   .scale>span:last-child{order:2}
-  .progress{display:block;position:relative;height:5px;background:var(--fine);border-radius:2px}
-  .progress::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--mark);background:var(--ink);border-radius:2px}
-  .over .progress::before{background:linear-gradient(90deg,var(--ink) var(--cut),var(--neg) var(--cut));width:100%;clip-path:inset(0 calc(100% - var(--mark)) 0 0 round 2px)}
-  .has-limit .progress::after{content:"";position:absolute;inset:-5px auto -5px var(--cut);border-left:1px dashed var(--quiet)}
+ }
+ .progress{display:block;position:relative;height:5px;background:var(--fine);border-radius:2px}
+ .progress::before{content:"";position:absolute;inset:0 auto 0 0;width:var(--mark);background:var(--ink);border-radius:2px}
+ .over .progress::before{background:linear-gradient(90deg,var(--ink) var(--cut),var(--neg) var(--cut));width:100%;clip-path:inset(0 calc(100% - var(--mark)) 0 0 round 2px)}
+ .has-limit .progress::after{content:"";position:absolute;inset:-5px auto -5px var(--cut);border-left:1px dashed var(--quiet)}
+ @container detail (width < 680px){
+  .compare .release-slot{max-height:96px}
+  .compare .release{row-gap:7px}
+  .progress{grid-row:2;grid-column:1/-1;height:4px}
  }
  .empty{padding-block:14px}
  .coverage{font-size:11px;line-height:1.55;color:var(--quiet);padding-top:7px;border-top:1px solid var(--rule)}
@@ -592,13 +602,15 @@ const style=`
   .time .short{display:block}
   .heading{display:none}
   .release:not(.heading){grid-template-columns:minmax(0,1fr) auto;row-gap:3px;column-gap:6px}
-  .release:nth-child(2){border-top:none}
+  .release-slot:nth-child(2){border-top:none}
+  .release-slot .release{padding-block:6px}
+  .progress{grid-row:3;margin-top:1px}
   .repo{grid-column:1;grid-row:1}
   .repo b{margin-right:6px}
   .repo .sub,.published .sub{display:inline-block}
   .published{grid-row:2;grid-column:1;text-align:left;font-size:11px;color:var(--quiet)}
   .published .sub{margin-left:5px}
-  .release .tag{grid-row:1;grid-column:2;justify-self:end}
+  .release .tag{min-height:24px;padding-block:2px;grid-row:1;grid-column:2;justify-self:end}
   .age{grid-row:2;grid-column:2;font-size:12px}
   .age .sub:not(:empty){display:inline-block;margin-left:6px}
  }
