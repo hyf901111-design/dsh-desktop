@@ -144,7 +144,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     selected: Venue = 'office'
   let back = false,
     busy = false
-  let commit: ((venue: Venue, resume: boolean) => Promise<boolean>) | undefined
+  let commit: ((venue: Venue, resume: boolean) => Promise<boolean | undefined>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
   let journey: { key: Venue; duration: number; returning: boolean; began?: number } | undefined
   let drag: { press: PointerEvent; sx: number; sy: number; moved: boolean } | undefined
@@ -327,7 +327,14 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       return
     }
     try {
-      if (await commit(key, resuming)) {
+      const entered = await commit(key, resuming)
+      if (entered === undefined) {
+        busy = false
+        cards.get(key)!.button.removeAttribute('data-opening')
+        dialog.removeAttribute('aria-busy')
+        return
+      }
+      if (entered) {
         if (signal.aborted || !dialog.open) return
         if (reduced.matches || document.hidden) return finishEntry()
         journey = { key, duration: resuming ? 1050 : 1290, returning: false }

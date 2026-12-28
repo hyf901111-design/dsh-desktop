@@ -1,3 +1,4 @@
+import { chooseTheater } from './theater-choice'
 import { broadcastId, mentions } from '../tools/address.mjs'
 import { reportBody, reviewNote } from './report'
 import { arrow } from './compose'
@@ -1228,7 +1229,10 @@ export function mountChat(
       // roster. A failed load must never reveal the previous venue's cast.
       entering = true
       try {
-        const result = await call({ action: 'enter-venue', venue: next })
+        const rooms = next === 'theater' ? state.presence?.theaters : undefined
+        const theaterOrg = rooms && await chooseTheater(rooms, signal)
+        if (rooms && !theaterOrg) return false
+        const result = await call({ action: 'enter-venue', venue: next, ...(theaterOrg && { theaterOrg }) })
         if (!result.agents || (result.area?.venue ?? result.venue) !== next) throw Error('场景名单未更新。')
         if (next !== venue) {
           // Replace the conversation atomically. Rendering a signed-out
@@ -1350,7 +1354,7 @@ export function mountChat(
         const placement = state.presence
         if (!placement) return
         if (!placement.allowed.includes(venue))
-          return `「${venueNames[venue]}」暂未开放给你的分身，请联系管理员。`
+          return '场景连接已变化，请返回小镇重新进入。'
         if (placement.venue !== venue) return `请返回小镇，重新进入「${venueNames[venue]}」后再入座。`
         return '当前未找到你的分身，请重新进入场景。'
       }

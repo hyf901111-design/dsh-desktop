@@ -452,7 +452,7 @@ async function start() {
       if (signal.aborted) return false
       // Confirm even a preloaded scene. Opening the app, previewing a building
       // and returning to the lobby must have no presence side effects.
-      await chat.enterVenue(next)
+      if ((await chat.enterVenue(next)) === false) return undefined
       if (signal.aborted) return false
       if (next === venue) return true
       readAtDesk(false)
@@ -509,7 +509,8 @@ async function start() {
   }
   locate()
   home.connect(async (next, resuming) => {
-    if (!(await change(next))) return false
+    const result = await change(next)
+    if (!result) return result
     if (!resuming) {
       chat.showOwner()
       // A visitor without a seated twin uses the same aisle, never another person's seat.

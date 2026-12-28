@@ -148,6 +148,7 @@ type Session = {
   link: EWork
   ready: Promise<Office>
   office?: Office
+  auditorium?: string
   loaded: Map<string, Set<VenueId>>
 }
 
@@ -210,6 +211,10 @@ export function createDigitalOffice(
       return { org: 'private:' + accountId, area: 'private', generation: session.generation }
     }
     if (presence.venue !== 'theater' || !area?.id) return
+    const room = presence.theaters?.find(t => t.org === session!.auditorium)
+    if (room) return { org: room.org, area: room.area, generation: session.generation }
+    // Losing membership must stop the link. Never redirect a running show.
+    if (presence.theaters || (session.auditorium && session.auditorium !== orgId)) return
     return { org: orgId, area: area.id, generation: session.generation }
   }
   return {
@@ -268,7 +273,7 @@ export function createDigitalOffice(
         // from the cached session. Concurrent first loads share one request.
         const input = data as {
           officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean; venue?:unknown; fromVenue?:unknown
-          nativeSidebar?:unknown
+          nativeSidebar?:unknown; theaterOrg?:unknown
         }
         const venue = input.venue === undefined
           ? (action === 'attach' ? 'office' : session?.office?.venue ?? 'office')
@@ -299,8 +304,17 @@ export function createDigitalOffice(
           if (current !== office.venue || org !== office.directory.orgId) return failure(409,'场景已切换。')
           return { status: 200, body: { visitors } }
         }
-        if (action === 'enter-venue') await office.command(data)
-        else if (reopening || action === 'refresh' || changedVenue) await office.refresh(current)
+        if (action === 'enter-venue') {
+          const chosen = input.theaterOrg
+          const validChoice = () => {
+            const rooms = current === 'theater' && office.directory.presence?.theaters
+            return rooms ? rooms.some(t => t.org === chosen) : chosen === undefined
+          }
+          if (!validChoice()) return failure(403,'请选择当前所属组织的剧院。')
+          await office.command(data)
+          if (!validChoice()) return failure(409,'所属组织已更新，请重新进入剧院。')
+          used.auditorium = typeof chosen === 'string' ? chosen : undefined
+        } else if (reopening || action === 'refresh' || changedVenue) await office.refresh(current)
         if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
         if (current !== office.venue) return failure(409,'场景已切换，请重新打开。')
         const scope = db?.bind(owner,org,input.officeSession,current)

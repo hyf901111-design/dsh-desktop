@@ -668,9 +668,21 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
       scenes: { theater: { mode: 'selected', members: [], seats: [] } },
     }
     await local.run("INSERT INTO digital_office_settings VALUES('hall',1,'main',?,unixepoch())", JSON.stringify([area]))
+    // Empty seat plans leave both clients online and the lectern usable.
+    for (const client of [a, b]) {
+      await client.scene.locator('#community-map button[data-venue=theater]').click()
+      await client.role('ready')
+    }
+    await a.media.click()
+    await a.role('host')
+    await b.role('audience')
+    await a.back()
+    await b.role('ready')
+    await b.back()
+    await local.run("UPDATE digital_office_presence SET venue='office' WHERE user_id='u0'")
     await local.run("UPDATE sessions SET expires_at=unixepoch()-1 WHERE user_id='u1'")
     for (const [client, label, hint] of [
-      [a, '暂无联机权限', '核对剧院名单'],
+      [a, '联机已断开', '确认当前组织'],
       [b, '登录已失效', '重新登录'],
     ] as const) {
       await client.scene.locator('#community-map button[data-venue=theater]').click()
@@ -684,6 +696,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
       await client.shot('blocked-entry')
       await client.back()
     }
+    await local.run("UPDATE digital_office_presence SET venue='theater' WHERE user_id='u0'")
     area.scenes.theater.mode = 'inherit'
     await local.run(
       "UPDATE digital_office_settings SET revision=2, areas=? WHERE organization_id='hall'",

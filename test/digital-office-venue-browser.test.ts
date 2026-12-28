@@ -43,7 +43,9 @@ it('changes the managed roster and home positions with the live venue, leaving t
   const f = officeFixture([], undefined, undefined, true)
   const transport = f.account.messagingRequest.bind(f.account)
   const visits: string[] = [], moves: string[] = []
-  const presence = { venue:'theater', revision:0, allowed:['office','theater'] }
+  const presence = { venue:'theater', revision:0, allowed:['office','theater'], theaters:[
+    {org:'same',area:'main'}, {org:'second',area:'other'}
+  ] }
   const layouts = {
     office: { layout:'efund-v1', seats:[{userId:'reader',floor:2,deskId:'director'},{userId:'u0',floor:1,deskId:'d32'}] },
     mcdonalds: { layout:'mcdonalds-v1', seats:[{userId:'u1',floor:2,deskId:'rail5'}] },
@@ -126,6 +128,17 @@ it('changes the managed roster and home positions with the live venue, leaving t
       expect(moves).toEqual(before)
       if (id === 'mcdonalds') await preview.press('Space')
       else await preview.click()
+      if (id === 'theater') {
+        const choices = scene.locator('#theater-choice')
+        await choices.waitFor()
+        expect(await choices.locator(':scope > button').allInnerTexts()).toEqual(['易方达','第二组织'])
+        if (!moves.includes('theater')) {
+          await choices.getByRole('button',{name:'取消'}).click()
+          expect(moves).toEqual(before)
+          await preview.click()
+        }
+        await choices.getByRole('button',{name:'第二组织'}).click()
+      }
       await home.waitFor({state:'hidden'})
       await back.waitFor()
       expect(await back.innerText()).toBe('返回小镇')
@@ -251,7 +264,7 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await go('theater')
     await scene.locator('#chairs').click()
     await hint.waitFor()
-    expect(await hint.innerText()).toBe('「方达剧院」暂未开放给你的分身，请联系管理员。')
+    expect(await hint.innerText()).toBe('场景连接已变化，请返回小镇重新进入。')
     expect(await side.locator('body').innerText()).not.toContain('直接发消息')
     expect(await side.locator('#room-feed').innerText()).toBe('')
     expect(moves).toEqual(['office','theater','office','office'])

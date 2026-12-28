@@ -53,9 +53,6 @@ export function areaForVenue(office, venue) {
   return { id:area.id, name:area.name, ...(scenes?.[venue] ??
     { layout:plan.layout, mode:'inherit', members:[], seats:[] }) }
 }
-export function withOfficeMembers(area, office) {
-  return area.mode === 'inherit' ? {...area, mode:office.mode, members:office.members} : area
-}
 export function deskLabel(id) {
   const reader = /^reading-([abc])([1-6])$/.exec(id)
   if (reader) return (reader[1] === 'c' ? '窗' : reader[1].toUpperCase()) + '0' + reader[2]
@@ -82,15 +79,13 @@ export function emptyArea(id, name) {
   return { id, name, layout: layoutId, mode: 'selected', members: [], seats: [] }
 }
 
-// A removed and re-added user has a different membershipId. Neither an old
-// invitation to appear nor a fixed desk should follow them into the new one.
-export function arrange(area, members, office = area) {
-  area = withOfficeMembers(area, office)
+// Legacy mode/members remain readable for editing old plans. They never
+// gate a seat. Rejoining the organization assigns a new membership id.
+export function arrange(area, members) {
   const plan = Object.values(venuePlans).find(p => p.layout === (area.layout ?? layoutId))
   if (!plan) throw new Error('未知的场景布局。')
   const homes = plan.automaticDesks
-  const allowed = new Set(area.members)
-  const people = members.filter(m => m.available && (area.mode === 'all' || allowed.has(m.membershipId)))
+  const people = members.filter(m => m.available)
   const pins = new Map(area.seats.map(s => [s.memberId, s]))
   const counts = new Map(), occupied = new Set(), result = []
   function seat(person, floor, deskId, fixed) {

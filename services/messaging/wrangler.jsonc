@@ -6,10 +6,6 @@
   "account_id": "d5e49bcb8e44fb51208bd0023bb9ee01",
   "workers_dev": false,
   "preview_urls": false,
-  "vars": {
-    "DIGITAL_FUKAI_ORGANIZATION_ID": "9aab6b6c-1c95-49c4-8004-dea0096852ff",
-    "DIGITAL_PRIVATE_OFFICE_ORGANIZATION_ID": "e0e75e57-2fb8-4697-9e41-afddf1a4b86a"
-  },
   "routes": [
     { "pattern": "updates.evanarts.com/v1/messaging/*", "zone_id": "6f467b786713bdf33ed46e8a89d780d9" }
   ],

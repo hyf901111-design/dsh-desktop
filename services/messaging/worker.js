@@ -1,5 +1,5 @@
 import { townHomes, studyShares } from './town-homes.js'
-import { applyOfficeDirectory, officeOrganizations, isVenue, setOfficePresence, townNotices, townPoster } from './digital-office.js'
+import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices, townPoster } from './digital-office.js'
 import { officeReply } from './office-reply.js'
 import { markTalks, schedule, talkInbox } from './theater-talks.js'
 import { primaryName, outfitCount } from '../../packages/digital-efund/tools/appearance.mjs'
@@ -652,7 +652,7 @@ export async function handleMessaging(request, env, ctx) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `office-presence:${user.id}` })
         if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
       }
-      const status = await setOfficePresence(db, user.id, venue, revision, officeOrganizations(env))
+      const status = await setOfficePresence(db, user.id, venue, revision)
       if (status === 'denied') return authError('OFFICE_VENUE_UNAVAILABLE', 403)
       if (status === 'stale') return authError('OFFICE_PRESENCE_CHANGED', 409)
       return json({ venue, revision: revision + 1 })
@@ -662,7 +662,7 @@ export async function handleMessaging(request, env, ctx) {
       if (request.headers.get('x-ework-digital-office') === '1') {
         const venue = request.headers.get('x-ework-digital-venue') ?? 'office'
         requireRequest(isVenue(venue))
-        await applyOfficeDirectory(db, directory, venue, officeOrganizations(env))
+        await applyOfficeDirectory(db, directory, venue)
         if (venue !== 'library' && request.headers.get('x-ework-digital-library') !== '1') {
           // Three-venue clients reject the whole roster on unknown enum values.
           // Their presence check only distinguishes "here" from "elsewhere".

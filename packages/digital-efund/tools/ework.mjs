@@ -67,6 +67,15 @@ export function scope(directory, profile, expected, venue = 'office') {
       new Set(presence.allowed).size === presence.allowed.length &&
       (!seats.has(expected) || (venue === presence.venue && presence.allowed.includes(venue))), invalid, 403)
   }
+  let theaters
+  if (presence?.theaters !== undefined) {
+    const list = presence.theaters
+    ensure(Array.isArray(list) && list.length === shared.size && list.length > 1 &&
+      list.every(t => shared.has(t?.org) && typeof t.area === 'string' && idPattern.test(t.area)) &&
+      new Set(list.map(t => t.org)).size === list.length &&
+      list.some(t => t.org === org.id && t.area === office.id), invalid, 403)
+    theaters = list.map(({org, area}) => ({org, area, name: clean(orgs.find(o => o.id === org).name)}))
+  }
   const people = new Map()
   for (const contact of directory.contacts ?? []) {
     if (!idPattern.test(contact.id) || !clean(contact.name) || contact.id === self.id) continue
@@ -97,7 +106,7 @@ export function scope(directory, profile, expected, venue = 'office') {
     organizationIds: [...shared].sort(),
     me: clean(self.name),
     orgId: org?.id ?? 'private:' + expected,
-    ...(presence && { presence: { venue: presence.venue, revision: presence.revision, allowed: presence.allowed } }),
+    ...(presence && { presence: { venue: presence.venue, revision: presence.revision, allowed: presence.allowed, ...(theaters && { theaters }) } }),
     ...(office && { area: { id: office.id, name: clean(office.name), venue } }),
     agents: [...agents.values()],
   }
@@ -126,7 +135,7 @@ function reason(status, code) {
     return '主智能体暂不可联系，请刷新组织。'
   if (code === 'MESSAGE_RECALLED') return '消息已撤回。'
   if (code === 'OFFICE_PRESENCE_CHANGED') return '分身位置已在其他设备上更新，请重新选择。'
-  if (code === 'OFFICE_VENUE_UNAVAILABLE') return '分身暂时不能进入这个场景，请核对显示范围。'
+  if (code === 'OFFICE_VENUE_UNAVAILABLE') return '场景连接已变化，请返回小镇重新进入。'
   if (code === 'OFFICE_SPEAKER_UNAVAILABLE') return '场景成员或分身设置已变化，这次没有回应。'
   if (status === 403) return '当前账号没有此项权限。'
   if (status === 402 || code?.includes?.('QUOTA')) return 'EWork 模型额度暂不可用。'

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 
-// The shared digital-office fixture gives only u18 and u19 admission to this
-// theater. Both are inside, u0 is outside, u23 belongs to a different org.
+// u18 and u19 are in the theater, u0 is outside and u23 is in another org.
 export async function checkTalks({ mf, call, expect, tokens, area, db }) {
   const endpoint = '/api/digital-office/talks?organizationId=ef&areaId=' + area
   const api = async (id, body, endpoint = '/digital-office/talks', headers = {}) => {
@@ -56,9 +55,12 @@ export async function checkTalks({ mf, call, expect, tokens, area, db }) {
   await expect(call(endpoint, admin({ areaId: 'other' })), 409)
   await expect(call(endpoint, admin({ title: '  ' })), 400)
   const choose = '/digital-office/talks/members'
-  assert.deepEqual((await expect(api('u18', undefined, choose))).members, [{ id: 'u19', name: '用户19' }])
+  const candidates = (await expect(api('u18', undefined, choose))).members
+  assert.ok(candidates.some(m=>m.id==='u19' && m.name==='用户19'))
+  for (const id of ['u0','u20','u21']) assert.ok(candidates.some(m=>m.id===id))
+  assert.ok(!candidates.some(m=>['u18','u23','u2'].includes(m.id)))
   await expect(api('u0', undefined, choose), 403)
-  for (const who of ['u23', 'u0', 'u20']) await expect(api('u18', { ...book(), recipients: [who] }), 409)
+  for (const who of ['u23', 'u2', 'missing']) await expect(api('u18', { ...book(), recipients: [who] }), 409)
   for (const ids of [['u18'], ['u19', 'u19']]) await expect(api('u18', { ...book(), recipients: ids }), 400)
   const booking = { ...book(), recipients: ['u19'] }
   await expect(api('u18', booking), 201)

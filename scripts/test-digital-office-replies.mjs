@@ -28,7 +28,7 @@ const calls = []
 let pending
 const mf = new Miniflare(convertV4MiniflareOptions({workers:[{
   modules:true, script:bundle.outputFiles[0].text, compatibilityDate:'2026-08-27', compatibilityFlags:['nodejs_compat'],
-  bindings:{DIGITAL_FUKAI_ORGANIZATION_ID:'ef'}, d1Databases:{ACCOUNTS_DB:'office-replies'},
+  d1Databases:{ACCOUNTS_DB:'office-replies'},
   r2Buckets:['MESSAGING_ATTACHMENTS'],
   serviceBindings:{async GENERATE(request) {
     const input = await request.json()
@@ -104,10 +104,12 @@ try {
   const membership=await db.prepare("SELECT membership_id FROM yigoutong_org_assignments WHERE user_id='u0'").first()
   await run("INSERT INTO digital_office_settings VALUES('ef',1,'test',?,unixepoch())",
     JSON.stringify([{id:'test',name:'指定席',mode:'selected',members:[membership.membership_id],seats:[]}]))
-  assert.equal((await request()).status,403)
-  assert.equal((await request({ownerId:'u0'},'u1')).status,403)
-  await run("DELETE FROM digital_office_settings WHERE organization_id='ef'")
   assert.equal(calls.length,0)
+  assert.equal((await request()).status,200)
+  assert.equal((await request({ownerId:'u0'},'u1')).status,200)
+  assert.equal(calls.length,2)
+  calls.length=0
+  await run("DELETE FROM digital_office_settings WHERE organization_id='ef'")
   const link = new EWork(transport('u0'))
   const directory = await link.attach('u0')
   assert.equal(directory.officeReplies,true)

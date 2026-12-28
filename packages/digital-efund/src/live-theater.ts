@@ -6,7 +6,7 @@ import style from './live-theater.css?raw'
 type Person = { id: string; name: string }
 const disconnects = {
   login: { label: '登录已失效', help: '请重新登录，再进入剧院。' },
-  access: { label: '暂无联机权限', help: '请返回小镇重新进入。若仍无法联机，请联系管理员核对剧院名单。' },
+  access: { label: '联机已断开', help: '请返回小镇，确认当前组织后重新进入剧院。' },
   ended: { label: '已离开放映', help: '请返回小镇重新进入剧院。' },
 }
 type Stage = {
@@ -166,7 +166,7 @@ export function liveTheater(
     let text: string, help: string
     if (personal) {
       text = '仅本机放映'
-      help = '只有你能看到银幕。请登录并确认已加入组织的剧院名单，联机后同场成员可同步观看。'
+      help = '只有你能看到银幕。登录并加入组织后，可以与同组织的观众同步放映。'
     } else if (blocked) {
       text = blocked.label
       help = blocked.help

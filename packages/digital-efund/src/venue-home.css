@@ -258,3 +258,17 @@
   #town-fountain path {animation:town-jet .62s infinite linear}
   @keyframes town-jet {to {stroke-dashoffset:-1.278}}
 }
+
+#theater-choice {
+  position:fixed; margin:auto; padding:20px; width:min(328px,calc(100% - 44px)); max-height:80%;
+  overflow:auto; border:1px solid #ffffff24; border-radius:19px; font-size:14px; line-height:1.5;
+  font-family:inherit; color:#f1f5fa; background:rgb(34 37 42 / .88);
+  backdrop-filter:blur(26px); box-shadow:0 12px 42px #05091244;
+}
+#theater-choice::backdrop { background:#1016204a; backdrop-filter:blur(5px) }
+#theater-choice header { display:flex; align-items:center; justify-content:space-between; font-size:17px; font-weight:600 }
+#theater-choice p { margin:4px 0 15px; color:#bac4d1; font-size:13px }
+#theater-choice button { background:#ffffff0d; color:inherit; border:0; cursor:pointer; font:inherit }
+#theater-choice header button { width:25px; height:25px; padding:0; border-radius:50%; text-align:center; line-height:24px }
+#theater-choice > button { display:block; width:100%; padding:11px 14px; margin-top:5px; border-radius:10px; text-align:left; overflow-wrap:anywhere }
+#theater-choice button:is(:hover,:focus-visible) { background:#569aff36; color:#b4d4ff; outline:none }

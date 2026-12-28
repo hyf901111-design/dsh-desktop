@@ -1,6 +1,6 @@
 import { playback, noticeMediaResponse } from '../../packages/digital-efund/tools/notice-media.mjs'
 import {
-  arrange, areaForVenue, efundOrganization, emptyArea, floorCapacity, isVenue, venuePlans, withOfficeMembers,
+  arrange, areaForVenue, efundOrganization, emptyArea, floorCapacity, isVenue, venuePlans,
 } from '../../packages/digital-efund/tools/seating.mjs'
 import { primaryName, readAppearance, readVoice } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
@@ -94,7 +94,7 @@ const peers = `
   JOIN users u ON u.id=m.user_id AND u.disabled=0
   JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND ${publicProfile}
   LEFT JOIN digital_office_presence p ON p.user_id=u.id
-  WHERE mine.user_id=?1 AND (?2 IS NULL OR m.organization_id IN (SELECT value FROM json_each(?2)))
+  WHERE mine.user_id=?1
     AND ${contactAssistantEnabled} ORDER BY m.organization_id,u.id`
 
 function activeOffice(row) {
@@ -103,21 +103,9 @@ function activeOffice(row) {
   return { ...row, office, members: [], present: new Set() }
 }
 
-// These are independent office plans. Only a viewer's own memberships can
-// match them. An organization name or a request parameter never grants access.
-export function officeOrganizations(env) {
-  return [env.DIGITAL_FUKAI_ORGANIZATION_ID, env.DIGITAL_PRIVATE_OFFICE_ORGANIZATION_ID].filter(Boolean)
-}
-
-function admits(group, venue, officeIds) {
-  if (venue === 'office' && !officeIds.includes(group.orgId)) return false
-  const area = withOfficeMembers(areaForVenue(group.office, venue), group.office)
-  return area.mode === 'all' || area.members.includes(group.membershipId)
-}
-
 // Resolve the pair in one read. Two independent grants (or an existing
 // contact room) must never substitute for a shared, active venue grant.
-export async function officeSpeaker(db, self, owner, venue, officeIds) {
+export async function officeSpeaker(db, self, owner, venue) {
   if (self === owner) return
   const { results } = await db.prepare(`
     SELECT mine.*, peer.membership_id AS peerId, me.revision AS myLocation,
@@ -133,9 +121,6 @@ export async function officeSpeaker(db, self, owner, venue, officeIds) {
     WHERE coalesce(p.venue,'office')=?3 AND ${contactAssistantEnabled}
     ORDER BY mine.orgId`).bind(self,owner,venue).all()
   for (const row of results) {
-    const area = activeOffice(row)
-    if (!admits(area, venue, officeIds) ||
-        !admits({...area,membershipId:row.peerId}, venue, officeIds)) continue
     const [persona, model, skillIds, instructionSkills] = JSON.parse(row.settings)
     return {
       name: primaryName(row.speakerName), profile: { persona, model, skillIds, instructionSkills },
@@ -145,30 +130,20 @@ export async function officeSpeaker(db, self, owner, venue, officeIds) {
   }
 }
 
-// A change is a preference, not a grant. Check both the profile and the
-// membership that allowed this venue in the same statement as the write.
-export async function setOfficePresence(db, userId, venue, revision, officeIds) {
-  const { results } = await db.prepare(activeAreas).bind(userId).all()
-  const grants = results.map(activeOffice).filter(group => admits(group, venue, officeIds))
-    .map(({ membershipId, revision }) => ({ membershipId, revision }))
-  if (!grants.length && (results.length || venue === 'office')) return 'denied'
+// Entering a scene is independent of seating and of the owner's choice
+// to make their assistant visible. Only enabled profiles populate peers.
+export async function setOfficePresence(db, userId, venue, revision) {
   const changed = await db.prepare(`
     INSERT INTO digital_office_presence(user_id,venue,revision,updated_at)
     SELECT u.id,?2,?3+1,unixepoch() FROM users u
-    JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND ${publicProfile}
-    WHERE u.id=?1 AND u.disabled=0 AND ${contactAssistantEnabled}
-      AND ((?4='[]' AND NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=u.id))
-        OR EXISTS (SELECT 1 FROM json_each(?4) g JOIN yigoutong_org_assignments m
-          ON m.membership_id=json_extract(g.value,'$.membershipId') AND m.user_id=u.id
-          LEFT JOIN digital_office_settings s ON s.organization_id=m.organization_id
-          WHERE coalesce(s.revision,0)=json_extract(g.value,'$.revision')))
+    WHERE u.id=?1 AND u.disabled=0
       AND (?3=0 OR EXISTS (SELECT 1 FROM digital_office_presence WHERE user_id=u.id AND revision=?3))
     ON CONFLICT(user_id) DO UPDATE SET venue=excluded.venue,revision=excluded.revision,updated_at=excluded.updated_at
       WHERE digital_office_presence.revision=?3
-    RETURNING revision`).bind(userId, venue, revision, JSON.stringify(grants)).first()
+    RETURNING revision`).bind(userId, venue, revision).first()
   if (changed) return 'saved'
   const me = await db.prepare(myPresence).bind(userId).first()
-  return me?.available ? 'stale' : 'denied'
+  return me ? 'stale' : 'denied'
 }
 
 // Merge independent floor plans without moving an unconflicted fixed desk.
@@ -196,31 +171,25 @@ export function combineSeats(candidates, venue) {
   return [...placed.values()]
 }
 
-// Intersect the chat directory with current shared assignments, the current
-// area's allowlist and the owner's single account-wide scene. External contacts,
-// private chats and shared rooms are not organization memberships.
-export async function applyOfficeDirectory(db, directory, venue = 'office', officeIds) {
+// A membership is never transitive. Preserve independently fixed positions
+// in the directly shared organisations, then seat everyone else automatically.
+export async function applyOfficeDirectory(db, directory, venue = 'office') {
   const self = directory.self.id
-  const fukai = venue === 'office'
-  // Keep all of the viewer's grants for the venue switcher, but fetch peer
-  // profiles only from shared organizations that can populate this scene.
   const [mine, areas, people] = await db.batch([
     db.prepare(myPresence).bind(self),
     db.prepare(activeAreas).bind(self),
-    db.prepare(peers).bind(self, fukai ? JSON.stringify(officeIds) : null),
+    db.prepare(peers).bind(self),
   ])
   const me = mine.results[0]
   if (!me) throw Error('Inactive account')
   const orgs = directory.organizations ?? (directory.organization ? [directory.organization] : [])
-  const eligible = fukai ? orgs.filter(o => officeIds.includes(o.id)) : orgs
-  const anchor = efundOrganization(eligible) ?? eligible[0] ?? efundOrganization(orgs) ?? orgs[0]
+  const anchor = efundOrganization(orgs) ?? orgs[0]
   const groups = new Map(areas.results.map(row => [row.orgId, activeOffice(row)]))
   if (orgs.length !== groups.size || !orgs.every(org => groups.has(org.id))) throw Error('Organization changed')
   const contacts = new Map(directory.contacts.map(c => [c.id, c.organizationIds ?? (orgs.length === 1 ? [anchor.id] : [])]))
   const assistants = new Set(directory.contactAssistants?.filter(a => !a.unavailable).map(a => a.ownerId))
   const voices = new Map()
   for (const person of people.results) {
-    if (fukai && !officeIds.includes(person.orgId)) continue
     const group = groups.get(person.orgId)
     group.members.push(person)
     if (person.venue !== venue) continue
@@ -229,28 +198,15 @@ export async function applyOfficeDirectory(db, directory, venue = 'office', offi
     if (readVoice(person.voice)) voices.set(person.id, person.voice)
   }
   const ordered = [...groups.values()].sort((a, b) => Number(b.orgId === anchor?.id) - Number(a.orgId === anchor?.id))
-  const plansForVenue = fukai ? ordered.filter(group => officeIds.includes(group.orgId)) : ordered
-  const office = plansForVenue[0]?.office ?? emptyArea('private', fukai ? venuePlans.office.name : '个人空间')
-  const allowed = me.available ? Object.keys(venuePlans).filter(id =>
-    ordered.length ? ordered.some(g => admits(g, id, officeIds)) : id !== 'office') : []
-  const candidates = plansForVenue.flatMap(group =>
-    arrange(areaForVenue(group.office, venue), group.members, group.office).filter(seat => group.present.has(seat.userId)))
-  if (!fukai && !ordered.length && me.available && me.venue === venue)
+  const office = ordered[0]?.office ?? emptyArea('private', '个人空间')
+  const allowed = Object.keys(venuePlans)
+  const candidates = ordered.flatMap(group =>
+    arrange(areaForVenue(group.office, venue), group.members).filter(seat => group.present.has(seat.userId)))
+  if (!ordered.length && me.available && me.venue === venue)
     candidates.push({ userId: self, floor: 1, deskId: venuePlans[venue].automaticDesks[0], fixed: false })
   const seats = combineSeats(candidates, venue)
   const visible = new Set(seats.map(s => s.userId))
   directory.contacts = directory.contacts.filter(c => visible.has(c.id))
-  if (fukai && eligible.length) {
-    directory.organization = anchor
-    if (directory.self.organizationIds) directory.self.organizationIds = eligible.map(o => o.id)
-    if (eligible.length === 1) {
-      delete directory.organizations
-      for (const contact of directory.contacts) delete contact.organizationIds
-    } else {
-      directory.organizations = eligible
-      for (const contact of directory.contacts) contact.organizationIds = contact.organizationIds.filter(id => officeIds.includes(id))
-    }
-  }
   directory.externalContacts = []
   delete directory.personalContacts
   directory.rooms = []
@@ -259,6 +215,9 @@ export async function applyOfficeDirectory(db, directory, venue = 'office', offi
     .map(a => voices.has(a.ownerId) ? { ...a, voice: voices.get(a.ownerId) } : a)
   directory.digitalOffice = {
     id: office.id, name: office.name, organizationId: anchor?.id ?? null, layout: venuePlans[venue].layout, seats,
-    presence: { venue: me.venue, revision: me.revision, allowed },
+    presence: { venue: me.venue, revision: me.revision, allowed,
+      ...(ordered.length>1 && { theaters:ordered.map(group=>({
+        org:group.orgId, name:orgs.find(o=>o.id===group.orgId).name, area:group.office.id
+      })) }) },
   }
 }

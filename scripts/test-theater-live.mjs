@@ -91,7 +91,7 @@ try {
   assert.equal((await fetch(url + '?other=1')).status, 404)
   await enter('missing', { expected: 401 })
   await enter('u6', { expected: 401 })
-  for (const id of ['u3', 'u4', 'u5']) await enter(id, { expected: 403 })
+  for (const id of ['u3', 'u4']) await enter(id, { expected: 403 })
   await enter('u0', { area: 'other', expected: 403 })
   const a = await enter('u0'),
     b = await enter('u1'),
@@ -210,12 +210,23 @@ try {
       },
     ]),
   )
+  // An empty legacy selection and an unpublished assistant do not block the stage.
+  const unseated = await enter('u5')
+  duplicate.send('take')
+  await waitFor(() => duplicate.mine && unseated.host, 'unseated viewer could not join')
+  const departing = duplicate.host.id
+  duplicate.show(1, 77)
+  await waitFor(() => unseated.frames.includes(77), 'missing frames without configured seats')
+  assert.equal(other.frames.includes(77), false)
+  await local.run("DELETE FROM yigoutong_org_assignments WHERE organization_id='hall' AND user_id=?", departing)
   duplicate.send('ping')
-  await waitFor(() => duplicate.closed === 4003, 'revoked membership ignored')
-  await enter('u1', { expected: 403 })
+  await waitFor(() => duplicate.closed === 4003 && !unseated.host, 'revoked membership ignored')
+  await enter(departing, { expected: 403 })
+  unseated.send('take')
+  await waitFor(() => unseated.mine, 'an unpublished assistant blocked presenting')
   const { n } = await local.db.prepare('SELECT COUNT(*) AS n FROM yigoutong_account_history').first()
   assert.equal(n, 0)
-  console.log('presence and allowlist revocation, disconnect and zero chat writes passed')
+  console.log('unseated playback, presence and organization revocation, disconnect and zero chat writes passed')
 } finally {
   sockets.forEach((s) => s.terminate())
   await local.close()

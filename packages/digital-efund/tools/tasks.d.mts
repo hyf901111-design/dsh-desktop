@@ -22,7 +22,7 @@ export class Office {
     organizationIds: string[]
     agents: unknown[]
     area?: {id:string; venue?: import('./seating.mjs').VenueId}
-    presence?: { venue: import('./seating.mjs').VenueId; revision: number; allowed: import('./seating.mjs').VenueId[] }
+    presence?: { venue: VenueId; revision: number; allowed: VenueId[]; theaters?: {org:string; area:string; name:string}[] }
   }
   readonly venue: VenueId
   readonly version: string
