@@ -5913,6 +5913,34 @@ it.each(['integrations','scheduled'])('stops a bare search already in speech whe
   }finally{c.dispose();await page.close()}
 })
 
+it.each(['scheduled','integrations'])('checks a spoken destination before a search can touch the current %s list',async mode=>{
+  const {page,navigate,get,probe,state}=await fixture(mode)
+  const binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(text:string)=>client.run({text,binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const task=mode==='scheduled'
+  const search=page.locator(task?'.st-search input':'.ig-search input')
+  const term=(task?['晨报','东区','轮值']:['手册','档案','排版'])[randomInt(3)]!
+  const scope=task?'插件中心':'任务列表'
+  try{
+    const initial=await get({})
+    for(const ask of ['在'+scope+'里搜索'+term+'这个词','麻烦从'+scope+'中查找'+term,
+      '在文件资料列表里搜'+term, task?'在分类栏里选技能':'在页面的状态筛选栏里选已暂停']){
+      await expect(say(ask),ask).rejects.toThrow(/请先.*已保留/)
+      expect(await search.inputValue()).toBe('')
+      expect((await get({})).selected).toEqual(initial.selected)
+      await expect(say('搜索'+term)).rejects.toThrow('上次筛选或排序未确认')
+    }
+    await say(task?'状态改成已完成':'把分类改成技能')
+    await say('搜索'+term)
+    expect(await search.inputValue()).toBe(term)
+    await say('清空搜索框')
+    await say('搜索'+scope)
+    expect(await search.inputValue()).toBe(scope)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it.each(['integrations','scheduled'])('protects a new online recording until the missed %s selector is acknowledged',async mode=>{
   const {page,navigate,get,probe,state}=await fixture(mode)
   let binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
