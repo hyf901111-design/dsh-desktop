@@ -843,8 +843,10 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const box=selector=>el.shadowRoot.querySelector(selector).getBoundingClientRect()
           const bar=box('.bar'),controls=box('.views'),date=box('.time')
           const s=getComputedStyle(el.ownerDocument.body)
+          const plot=el.shadowRoot.querySelector('.plot')?.getBoundingClientRect()
+          const extra=plot?plot.height-Math.max(142,Math.min(202,.30*plot.width)):0
           return {offset:Math.abs(controls.left-bar.left),end:bar.right-date.right,
-            used:el.getBoundingClientRect().height+parseFloat(s.paddingTop)+parseFloat(s.paddingBottom),
+            used:el.getBoundingClientRect().height+parseFloat(s.paddingTop)+parseFloat(s.paddingBottom)-extra,
             scroll:el.scrollWidth-el.clientWidth}
         })
         expect(offset).toBeLessThanOrEqual(6)
@@ -869,12 +871,17 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   it('follows an actual Treasury tenor from level to daily change, inspection, restore and source',async()=>{
     const current=await datedPublication(publishedCurve,'美债利差')
-    await datedReader(current,async({data,host,tab,check,state})=>{
+    await datedReader(current,async({data,host,tab,check,state,page,width})=>{
       const r=data.rows
       const leg=name=>r.find(row=>row[0]===name)
       const spread=i=>Math.round(leg('10年')[i]*100)-Math.round(leg('2年')[i]*100)
       const change=spread(2)-spread(1)
       expect(await host.locator('.metric .value').first().textContent()).toBe(spread(2)+' 基点')
+      expect(await host.locator('.prior').allTextContents()).toEqual([
+        '前值 '+spread(1)+' 基点',...['2年','10年'].map(key=>'前值 '+leg(key)[1].toFixed(2)+'%')
+      ])
+      expect(await host.locator('.prior').first().isVisible()).toBe(width>640)
+      expect(await host.locator('.metric').first().getAttribute('title')).toContain(spread(1)+' 基点 →')
       expect(await host.locator('.metric .delta').first().textContent()).toBe(
         !change?'持平':(change>0?'走阔 ':'收窄 ')+Math.abs(change)+' 基点')
       const slider=host.getByRole('slider')
@@ -891,6 +898,27 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         expect(await host.locator('.pair').textContent()).toContain(before.toFixed(2)+'%')
         expect(await host.locator('.pair b').textContent()).toBe(after.toFixed(2)+'%')
         expect(await host.locator('.movement').textContent()).toBe((diff>0?'+':'')+diff+' 基点')
+      }
+      // Changing only the height must not change Arrange's suggested
+      // height. Use the room below the tabs for the plot, keep both
+      // selected rates visible and retain the keyboard position.
+      const initial=await host.evaluate(h=>h.shadowRoot.querySelector('.plot').clientHeight)
+      const suggested=await page.evaluate(()=>window.latestReadingSize.height)
+      for(const height of [528,328,416]){
+        await page.setViewportSize({width,height})
+        await expect.poll(()=>host.evaluate(h=>{
+          const root=h.shadowRoot
+          const plot=root.querySelector('.plot')
+          const svg=root.querySelector('svg')
+          const box=root.querySelector('.detail').getBoundingClientRect()
+          const style=getComputedStyle(document.body)
+          return [innerHeight,Math.round(innerHeight-box.bottom-parseFloat(style.paddingBottom)),
+            plot.clientHeight===svg.viewBox.baseVal.height,document.body.scrollHeight<=innerHeight+1]
+        })).toEqual([height,0,true,true])
+        const used=await host.evaluate(h=>h.shadowRoot.querySelector('.plot').clientHeight)
+        expect(used).toBeCloseTo(initial+height-416,0)
+        expect(await page.evaluate(()=>window.latestReadingSize.height)).toBe(suggested)
+        expect(await state()).toMatchObject({view:1,tenor:r.at(-1)[0]})
       }
       await check()
     })

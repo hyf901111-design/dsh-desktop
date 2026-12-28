@@ -275,19 +275,19 @@ function mount(plan,style){
   const percent=value=>value.toFixed(2)+'%'
   const tone=n=>n>0?'up':n<0?'down':''
   const metrics=el(panel,'div','metrics')
-  function cell(label,amount,delta,n){
+  function cell(label,amount,delta,n,prior){
    const box=el(metrics,'div','metric')
-   el(box,'span','label',label)
+   const heading=el(box,'span','label',label)
+   el(heading,'span','prior','前值 '+prior)
+   box.title=label+' · '+plan.a+' '+prior+' → '+plan.b+' '+amount
    el(box,'b','value',amount)
    el(box,'span','delta '+tone(n),delta)
-   return box
   }
   const direction=change===0?'持平':(change>0?'走阔 ':'收窄 ')+Math.abs(change)+' 基点'
-  const answer=cell('10 年 − 2 年',spread(2)+' 基点',direction,change)
-  answer.title=plan.a+' 为 '+spread(1)+' 基点，'+plan.b+' 为 '+spread(2)+' 基点'
+  cell('10 年 − 2 年',spread(2)+' 基点',direction,change,spread(1)+' 基点')
   for(const index of [xi,yi]){
-   const [name,,value,diff]=rows[index]
-   cell(name.slice(0,-1)+' 年收益率',percent(value),signed(diff)+' 基点',diff)
+   const [name,before,value,diff]=rows[index]
+   cell(name.slice(0,-1)+' 年收益率',percent(value),signed(diff)+' 基点',diff,percent(before))
   }
   const top=el(panel,'div','legend')
   const unit=el(top,'span')
@@ -348,7 +348,8 @@ function mount(plan,style){
    const diff=active===1
    const levels=rows.flatMap(r=>diff?[0,r[3]]:[bp(r[1]),bp(r[2])])
    const extent=Math.max(...levels)-Math.min(...levels)
-   const minStep=Math.max(1,extent/5),order=10**Math.floor(Math.log10(minStep))
+   const intervals=Math.min(5,Math.max(2,Math.floor((h-34)/18)-1))
+   const minStep=Math.max(1,extent/intervals),order=10**Math.floor(Math.log10(minStep))
    const step=[1,2,2.5,5,10].map(n=>Math.ceil(n*order)).find(n=>n>=minStep)
    let lo=Math.floor(Math.min(...levels)/step)*step,hi=Math.ceil(Math.max(...levels)/step)*step
    if(lo===hi){lo-=step;hi+=step}
@@ -431,6 +432,8 @@ const style=`
  .metric+.metric{border-left:1px solid var(--rule)}
  .metric>*{white-space:nowrap}
  .metric .label{width:100%}
+ .metric .prior{margin-left:11px;font-size:11px;font-weight:400}
+ @container detail (max-width:639px){.metric .prior{display:none}}
  .value{font-size:clamp(16px,3.3cqi,21px);line-height:1.35;font-weight:620}
  .delta{font-size:12px}
  .up{color:var(--pos);fill:currentColor}
@@ -440,7 +443,9 @@ const style=`
  .past,.present{display:flex;align-items:center;gap:5px}
  .past::before,.present::before{content:"";width:19px;border-top:2px solid var(--ink)}
  .past::before{border-top:2px dashed var(--quiet)}
- .plot{height:clamp(142px,30cqi,202px);cursor:crosshair;touch-action:pan-y}
+ :host([data-dated-reader=curve]) .panel{display:flex;flex:1 0 auto;flex-direction:column}
+ .plot{flex:1 0 112px;min-height:112px;max-height:clamp(376px,80cqi,530px);position:relative;cursor:crosshair;touch-action:pan-y}
+ .plot>svg{position:absolute;inset:0}
  svg{display:block;width:100%;height:100%;pointer-events:none}
  svg text{font-size:11px;fill:var(--quiet)}
  polyline,.rim{fill:none;stroke:var(--ink);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}

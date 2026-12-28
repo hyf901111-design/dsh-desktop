@@ -37,7 +37,7 @@ export function installTableReader(html,encoded,plan,mount,style,tableStyle=''){
  body[data-period-view]{height:auto!important;min-height:100%!important;overflow:auto!important;reading-flow:flex-visual}
  body[data-period-view]>section[data-period-reader]{flex:none!important;max-width:100%!important;display:block!important}
  body[data-period-view=values]>:is(.terminal-table-toolbar,.market-table-wrap,.terminal-table-pagination,.terminal-table-readout,[data-row-reader],details:has(.terminal-table-readout)){display:none!important}
- body[data-period-view=values]>section[data-period-reader][data-dated-reader=trading-calendar]{
+ body[data-period-view=values]>section[data-period-reader]:is([data-dated-reader=trading-calendar],[data-dated-reader=curve]){
   display:flex!important;flex-direction:column;flex:1 0 auto!important
  }
  /* Allocate the space left by the actual controls and note. A fixed
