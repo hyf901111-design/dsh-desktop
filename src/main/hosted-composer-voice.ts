@@ -66,7 +66,10 @@ export async function connectHostedComposerVoice(options: HostedConnectionOption
   if (!options.retryOpening) return openVoiceSocket(options, 3500)
   const deadline = performance.now() + 4800
   let interrupted = false
-  const first = await openVoiceSocket(options, 3000, () => { interrupted = true })
+  // Keep at least 2.2 s of the existing budget for a clean second
+  // handshake. The underlying socket timeout measures inactivity and
+  // may include extra time spent establishing the transport.
+  const first = await openVoiceSocket(options, 2600, () => { interrupted = true })
   if (first || !interrupted || options.signal.aborted || !options.retryOpening()) return first
   const remaining = Math.floor(deadline - performance.now())
   if (remaining >= 650 && !options.signal.aborted) return openVoiceSocket(options, Math.min(3000, remaining))
@@ -83,10 +86,12 @@ function openVoiceSocket(options: HostedConnectionOptions, handshakeTimeout: num
       perMessageDeflate: false
     })
     let opened = false, closed = false, answered = false
-    socket.once('upgrade', () => { answered = true })
+    let deadline: ReturnType<typeof setTimeout> | undefined
+    socket.once('upgrade', () => { answered = true; clearTimeout(deadline) })
     const close = () => {
       if (closed) return
       closed = true
+      clearTimeout(deadline)
       options.signal.removeEventListener('abort', abort)
       socket.terminate()
       if (!opened) resolve(undefined)
@@ -100,6 +105,13 @@ function openVoiceSocket(options: HostedConnectionOptions, handshakeTimeout: num
       if (closed) return
       close()
       if (opened) options.receive({ type: 'cancelled' })
+    }
+    if (options.retryOpening) {
+      deadline = setTimeout(() => {
+        if (closed || opened || answered || options.signal.aborted) return
+        interrupted?.()
+        close()
+      }, handshakeTimeout)
     }
     options.signal.addEventListener('abort', abort, { once: true })
     socket.on('error', (error: NodeJS.ErrnoException) => {
@@ -119,6 +131,7 @@ function openVoiceSocket(options: HostedConnectionOptions, handshakeTimeout: num
     })
     socket.once('open', () => {
       if (closed) return
+      clearTimeout(deadline)
       opened = true
       resolve({
         write(bytes) {
