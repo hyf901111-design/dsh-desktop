@@ -123,6 +123,51 @@ describe('Siren signed-in online-only phrase',()=>{
     expect(f.calls.some(([name])=>name==='start')).toBe(false)
     expect(f.close).toHaveBeenCalled()
   })
+  it('holds an early authenticated reading until the same silence ends the native recording',async()=>{
+    const f=single(), send=f.begin()
+    const mark={quietAfterSample:31000,commandPcm:new Uint8Array(3000)}
+    send({type:'command-frame',...mark})
+    await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+    f.heard({type:'final',text:'打开笔记'})
+    await Promise.resolve()
+    send({type:'command-frame',...mark})
+    expect(f.events.some(e=>e.type==='final'||e.type==='error')).toBe(false)
+    send({type:'command-end',...mark})
+    await vi.waitFor(()=>expect(f.events.at(-1)).toMatchObject({type:'final',text:'打开笔记'}))
+    expect(f.writes).toEqual([3000])
+    expect(f.open).toHaveBeenCalledOnce()
+    expect(f.local).not.toHaveBeenCalled()
+  })
+  it('forwards a continuation once and releases neither half on cancellation or missing audio',async()=>{
+    for (const outcome of ['resumed','cancel','empty','late','logout']){
+      const f=single(),send=f.begin()
+      const first={quietAfterSample:16200}
+      send({type:'command-frame',...first,commandPcm:new Uint8Array(4200)})
+      await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+      send({type:'command-frame',...first,commandPcm:new Uint8Array(1200)})
+      if(outcome!=='late')f.heard({type:'final',text:'打开知识库。'})
+      send({type:'command-frame',commandPcm:new Uint8Array(3200)})
+      if(outcome==='cancel'){
+        f.controller.cancel(request)
+        await Promise.resolve()
+        expect(f.open).toHaveBeenCalledOnce()
+      }else{
+        send({type:'command-end',quietAfterSample:54000,commandPcm:new Uint8Array(800)})
+        if(outcome==='late')f.heard({type:'final',text:'打开知识库。'})
+        await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledTimes(2))
+        expect(f.writes).toEqual([4200,1200,3200,800])
+        expect(f.events.some(e=>e.type==='final')).toBe(false)
+        if(outcome==='logout')f.account.abort()
+        f.heard({type:'final',text:outcome==='empty'?'':'算了，别动'})
+      }
+      await vi.waitFor(()=>expect(['final','error','cancelled']).toContain(f.events.at(-1)?.type))
+      const good=outcome==='resumed'||outcome==='late'
+      const results=f.events.filter(e=>e.type==='final')
+      expect(results).toHaveLength(good?1:0)
+      if(good)expect(results[0]).toMatchObject({text:'打开知识库，算了，别动'})
+      expect(f.local).not.toHaveBeenCalled()
+    }
+  })
   it('revokes an in-flight clip on account change, cancellation, premature end or unexpected transcription',async()=>{
     for(const kind of ['account','cancel','early','foreign','gap','lost']){
       const f=single()

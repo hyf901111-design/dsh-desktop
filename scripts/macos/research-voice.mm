@@ -1930,7 +1930,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   os_unfair_lock_lock(&session->audioLock);
   const bool ready = clip.eligible() && clip.total-clip.beginning() >= session->streamed + clip.rate*.10;
   const bool lead = !ready && !session->streamed && clip.takeLead();
-  const size_t mark = ready ? clip.quietAfterSample() : 0;
+  const size_t mark = ready ? (session.onlineOnly ? clip.onlinePause() : clip.quietAfterSample()) : 0;
   // A quiet speaker can stay below the UI meter threshold. Count
   // only frames that cleared the adaptive floor, never the initial
   // lookback, a silent tail or elapsed time since the first onset.
@@ -2241,7 +2241,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if (![self current:session] || ![self inputHealthy:session]) return;
   CommandAudio &clip = session->clip;
   os_unfair_lock_lock(&session->audioLock);
-  if (automatic && (clip.quiet() < .56 || !clip.quietAfterSample() || session->deferredFrames.load())) {
+  if (automatic && (!clip.onlineEnded() || session->deferredFrames.load())) {
     os_unfair_lock_unlock(&session->audioLock);
     return;
   }
@@ -2249,6 +2249,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   const double at = Now();
   const bool complete = clip.eligible() && !session->streamFailed && !session->deferredFrames.load() &&
     at - session->lastPCM.load() < .9 && at - session.startedAt <= 22;
+  const size_t mark = clip.onlinePause();
   auto tail = complete ? clip.clip(session->streamed) : std::vector<float>();
   os_unfair_lock_unlock(&session->audioLock);
   [self stopAudio:session];
@@ -2256,7 +2257,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     [self error:@"incomplete" message:@"未收到完整语音，请重新说一次。" session:session];
     return;
   }
-  [self commandFrame:tail session:session last:YES quietAfterSample:0 sustained:false];
+  [self commandFrame:tail session:session last:YES quietAfterSample:mark sustained:false];
   if (session->streamFailed) {
     [self error:@"audio_error" message:@"录音转换失败，未执行指令。" session:session];
     return;
@@ -2271,7 +2272,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   }
   [self streamCommand:session];
   os_unfair_lock_lock(&session->audioLock);
-  const bool stopped = session->clip.quiet() >= .56 && session->clip.quietAfterSample();
+  const bool stopped = session->clip.onlineEnded();
   os_unfair_lock_unlock(&session->audioLock);
   if (stopped) [self endOnline:session afterPause:YES];
 }

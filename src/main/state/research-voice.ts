@@ -7,7 +7,8 @@ import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-tru
 import type { CommandReader } from './siren-reader'
 import { CommandVoice, type CommandAdmission } from './command-voice'
 import { CommandQuotation } from './command-quotation'
-import { HostedCommandStream, type CommandTranscriber, type HostedComposerVoice, type OpenHostedVoice } from '../hosted-composer-voice'
+import type { CommandTranscriber, HostedComposerVoice, OpenHostedVoice } from '../hosted-composer-voice'
+import { OnlineCommandPhrase } from './online-command'
 import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
 import type { ResearchVoiceActiveRequest, ResearchVoiceEvent, ResearchVoiceNativeEvent, ResearchVoiceRequest, ResearchVoiceResult, ResearchVoiceState } from '../../shared/research-voice'
 
@@ -61,7 +62,7 @@ type Capture = ResearchVoiceRequest & {
   nativeRequestId: string
   active: ActiveResearch
   state: ResearchVoiceState
-  online?: {session:AbortSignal;open:OpenHostedVoice;stream?:HostedCommandStream}
+  online?: {session:AbortSignal;open:OpenHostedVoice;stream?:OnlineCommandPhrase}
   commands?: CommandVoice
   quotation?: CommandQuotation
   startedPhrase?: boolean
@@ -185,7 +186,7 @@ export class ResearchVoiceController {
     if (event.type==='state' && capture.state==='authorizing'){
       if (event.state==='authorizing') return
       if (event.state!=='listening') return this.endOnline(capture)
-      const stream = online.stream = new HostedCommandStream(online.open)
+      const stream = online.stream = new OnlineCommandPhrase(online.open)
       capture.state = 'listening'
       stream.partial = text => {
         if (this.capture===capture && this.currentActive(active) && !online.session.aborted)
@@ -209,13 +210,13 @@ export class ResearchVoiceController {
         send({type:'command-onset',sessionId,requestId})
         if (this.capture !== capture) return
       }
-      stream.write(packet)
     } else if (!capture.startedPhrase || event.type!=='command-end') return this.endOnline(capture)
-    if (event.type==='command-end'){
+    const last = event.type==='command-end'
+    if (last){
       capture.state='transcribing'
       send({type:'state',state:'transcribing',sessionId,requestId})
-      stream.finish()
     }
+    if (this.capture === capture) stream.frame(packet,event.quietAfterSample,last)
   }
 
   /** The main-process command panel owns this capture even when another app has focus. */

@@ -94,6 +94,16 @@ struct CommandAudio {
     if (frameSquares >= soft * soft * std::max<size_t>(inFrame, 1)) return 0;
     return last;
   }
+  // A signed-in single phrase can send the first clause for finishing
+  // while listening for a continuation. These markers are sample offsets,
+  // not wall-clock timers. Any new sound invalidates the previous marker.
+  size_t onlinePause() const {
+    return quiet() >= .40 ? quietAfterSample() : 0;
+  }
+  bool onlineEnded() const {
+    // A lone address or the start of a list often precedes a longer pause.
+    return onlinePause() && quiet() >= (last - first < rate * .96 ? 1.20 : .86);
+  }
   bool eligible() const {
     return last && voiced >= rate*.10 && total-first+rate*.32 < ring.size();
   }
