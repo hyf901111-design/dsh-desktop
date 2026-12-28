@@ -17,7 +17,7 @@ export type TableRequest =
   | MatrixQuery
   | Inquiry
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
-  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string; wording?: string }
+  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string; wording?: string; heard?: {target:string;prefix:string;place:string} }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; references?: string[]; measureLead?: string; recipient?: true; recordFirst?: true
       joinedMeasure?: {address:string; verb:string}

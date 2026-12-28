@@ -5094,6 +5094,44 @@ it('waits for the whole card undo on the active board when a final syllable foll
 })
 
 
+it('checks a repeated column name with the entire clip and live sheet before writing',async()=>{
+  const local='发表格里记划量这一列的名字改成当日计划量'
+  const hosted='把表格里计划量这一列的名字改成当日计划量。'
+  for(const phase of ['ok','host','axis','different name','missing','cancelled','moved','partial','old label','prefix','other verb','replaced','withdrawn','absent reader']){
+    const expected=phase==='different name'?hosted.replace('当日','今日'):phase==='axis'?hosted.replace('这一列','这一行'):
+      phase==='missing'?'':phase==='old label'?hosted.replace('计划量','完成量'):hosted
+    const reader={ready:phase!=='absent reader',prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>expected)}
+    let binding={mode:'spreadsheet' as const,sessionId:'local',ownerAccountId:'qa',generation:'before'}
+    const edit=vi.fn(async (_request:import('../src/main/quick-command/workspace-intent').WorkRequest)=>'已处理')
+    const f=commandCapture({workspace:{current:()=>binding,run:edit},reader})
+    try{
+      const partial=(text:string)=>f.emit({type:'partial',text})
+      startPhrase(f,'发表格里')
+      const stream=f.turns[0]!
+      if(phase==='prefix')partial('发表格里完成量这一列的名字改成')
+      if(phase==='other verb')partial('发表格里记划量这一列的名字删除')
+      if(phase==='withdrawn')partial(local+'先别改')
+      if(phase!=='partial')partial(local)
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,3)})
+      if(phase!=='replaced')stream.receive({type:'partial',text:hosted.slice(0,-1)})
+      pause(f,local)
+      await new Promise(r=>setImmediate(r))
+      expect(edit).not.toHaveBeenCalled()
+      if(phase==='moved')binding={...binding,generation:'after'}
+      if(stream.finished)stream.receive({type:'final',text:phase==='host'?hosted.replace('当日','累计'):phase==='cancelled'?hosted+'别改了':hosted})
+      if(phase==='ok'){
+        await vi.waitFor(()=>expect(edit).toHaveBeenCalledOnce())
+        expect(edit.mock.calls[0]?.[0]).toMatchObject({binding,reviewedHeader:true,local,readOnly:false})
+        expect(reader.decode).toHaveBeenCalledOnce()
+      }else{
+        await new Promise(r=>setTimeout(r,48))
+        expect(edit.mock.calls.some(([req])=>req.reviewedHeader),phase).toBe(false)
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
 it('keeps one witnessed reversal bound to the first speech scene through the full read',async()=>{
   const head='请先把刚刚修改卡片的这一步'
   const final=head+'撤回来'

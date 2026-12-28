@@ -3,6 +3,7 @@ import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
 import { choiceRevision, RevisionTrace, type RevisionHold, revisedPageLead, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
+import { HeaderReview, repeatedHeader } from '../quick-command/table-header-review'
 import { needsRowReview, reviewedRow, RowReviewTrace } from '../quick-command/table-row-review'
 import { pixelCandidate, PixelReview } from '../quick-command/pixel-unit-review'
 import { boxDictation, disputedListSearch, pairedListTerms, reviewListEnding } from '../quick-command/interface-search'
@@ -101,6 +102,10 @@ export class ChoiceAudio {
   private frames: Uint8Array[] = []
   private rowReading?: {device:string; whole:string}
   private readonly rowTrace = new RowReviewTrace()
+  private readonly header = new HeaderReview()
+  headerConfirmed(device:string,hosted:string){
+    return this.header.matches(device,hosted)
+  }
   private readonly revisionTrace = new RevisionTrace()
   private readonly pixels=new PixelReview()
 
@@ -219,6 +224,7 @@ export class ChoiceAudio {
 
   observe(source: 'remote' | 'local', text: string) {
     this.rowTrace.observe(text)
+    this.header.observe(source,text)
     this.pixels.observe(source,text)
     this.revisionTrace.observe(source,text)
     this.observeSidebar(source,text)
@@ -396,6 +402,13 @@ export class ChoiceAudio {
       this.frames=[]
       const exact=await reader.decode(pcm,signal)
       if(exact&&!signal.aborted)this.pixels.corroborate(final,exact)
+      return false
+    }
+    if(repeatedHeader(final)){
+      const pcm=Buffer.concat(this.frames)
+      this.frames=[]
+      const other=await reader.decode(pcm,signal)
+      if(other&&!signal.aborted)this.header.corroborate(final,other)
       return false
     }
     const n = amount(final)

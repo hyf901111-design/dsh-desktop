@@ -994,7 +994,10 @@ export class CommandController {
         const next:WorkRequest={text:spoken,local,binding,opening,following,observed,readOnly:!!(topicRead||lateRead)}
         if(mode==='spreadsheet'&&!opening&&!following&&!next.readOnly&&observed&&!observed.office&&
            sameBinding(observed.binding,binding)&&sameBinding(binding,workspace.current())&&
-           this.failureRevision===failureRevision&&transcribe?.rowConfirmed?.(local,spoken))next.reviewedRow=true
+           this.failureRevision===failureRevision){
+          if(transcribe?.rowConfirmed?.(local,spoken))next.reviewedRow=true
+          else if(transcribe?.headerConfirmed?.(local,spoken))next.reviewedHeader=true
+        }
         if(failureRevision!==this.failureRevision&&
            !(this.scopeMiss?.revision===this.failureRevision&&failureRevision+1===this.failureRevision&&
              sameBinding(binding,workspace.current())&&independentWork(next,this.scopeMiss.binding,this.scopeMiss.question,this.scopeMiss.fields)))next.readOnly=true

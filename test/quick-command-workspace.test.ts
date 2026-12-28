@@ -8196,6 +8196,39 @@ it.each([false,true])('keeps a pointed record and an observation tied to unambig
   expect(f.model).not.toHaveBeenCalled()
 })
 
+it('uses a repeated literal only to corroborate one same-tone header on the active sheet',async()=>{
+ const base=[['站点','计划量','发货量'],['兰溪',23,6],['长桥',48,31]]
+ const device='发表格里记划量这一列的名字改成当日计划量'
+ const hosted='把表格里计划量这一列的名字改成当日计划量。'
+ const run=(f:ReturnType<typeof spokenMatrix>,local=device,text=hosted,extra:Partial<WorkRequest>={})=>
+   f.runner.run({text,local,reviewedHeader:true,binding:f.runner.current(),...extra},f.abort.signal,vi.fn())
+ const f=spokenMatrix(base)
+ const original=f.snapshot()
+ for(const extra of [{reviewedHeader:undefined},{readOnly:true},{local:undefined},{reviewedRow:true as const},{observed:{at:Date.now(),office:true}}]){
+  await expect(run(f,device,hosted,extra)).rejects.toThrow()
+ }
+ for(const bad of ['同事说'+device,device+'先别改',device.replace('记划量','发货量'),device.replace('这','那'),
+    device.replace('记','几'),device.replace('计划','记划'),device.replace('列','行'),device.replace('改成','换成')]){
+  await expect(run(f,bad),bad).rejects.toThrow()
+ }
+ for(const name of ['目标','月度发货量','今日记划量','本期计划量和总计']){
+   await expect(run(f,device.replace('当日计划量',name),hosted.replace('当日计划量',name)),name).rejects.toThrow()
+ }
+ expect(f.snapshot()).toEqual(original)
+ expect(await run(f)).toContain('当日计划量')
+ expect(await f.say('长桥的当日计划量是多少')).toContain('48')
+ expect(f.model).not.toHaveBeenCalled()
+ for(const name of ['记划量','计划量','当日计划量','表格里计划量','计划量这一列','记划量这一列']){
+   const shadow=spokenMatrix([['站点','计划量',name],...base.slice(1)])
+   const before=shadow.snapshot()
+   await expect(run(shadow),name).rejects.toThrow()
+   expect(shadow.snapshot()).toEqual(before)
+   expect(shadow.model).not.toHaveBeenCalled()
+ }
+ const rotated=spokenMatrix(base,true)
+ await expect(run(rotated)).rejects.toThrow()
+})
+
 it.each([false,true])('requires an audio review and a named intersection after the table preface, rotated %s',async rotated=>{
  const base=[['站点','调拨量','发货量'],['兰溪',23,6],['长桥',48,31]]
  const axis=rotated?'列':'行'

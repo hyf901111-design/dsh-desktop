@@ -153,6 +153,8 @@ export type CommandTranscriber = {
   // Only confirm a disputed row marker from the same completed clip.
   // No local text or workbook data is returned through this path.
   rowConfirmed?: (device: string, hosted: string) => boolean
+  // The new column name must already be literal in all three readings.
+  headerConfirmed?: (device: string, hosted: string) => boolean
   pixelsConfirmed?: (device: string, hosted: string) => boolean
   // A local-only repair of one reversible option. No network fallback.
   localRevision?: true | 'visible-pair'
