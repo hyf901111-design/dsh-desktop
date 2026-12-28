@@ -1,12 +1,12 @@
 import { MathUtils, PerspectiveCamera } from 'three'
-import { plan, project } from './community'
+import { plan, project, type MapView } from './community'
 
 const { width, height, x, z, turn } = plan.bulletin
 const center = 0.19 + height / 2
 const board = { x, y: center, z }
 const pin = project(x, z, center)
 const { lerp, smootherstep } = MathUtils
-export type MapView = { dx: number; dy: number; w: number; h: number; unit: number }
+export type { MapView } from './community'
 
 // A single optical centre drives the street, the map and the readable face.
 // Reversing any part of the shot retraces exactly the same path, even after a

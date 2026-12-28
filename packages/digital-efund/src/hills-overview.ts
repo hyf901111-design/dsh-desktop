@@ -1,5 +1,5 @@
 import { groundHeight, hillside } from './hills-plan'
-import type { MapView } from './town-camera'
+import type { MapView } from './community'
 
 export const streetYaw = 0.41,
   pitch = 0.762

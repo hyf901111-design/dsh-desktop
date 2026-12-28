@@ -3,6 +3,7 @@ import framing from '../assets/venues/framing.json'
 import type { Venue } from './venue-switch'
 
 export { plan }
+export type MapView = { dx: number; dy: number; w: number; h: number; unit: number }
 // One pedestrian per uninterrupted stretch. The painted streets continue
 // through intersections and into the landscaping, the walking lanes don't.
 // Indices address equal-distance samples of the original street splines.

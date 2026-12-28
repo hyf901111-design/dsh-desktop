@@ -7,12 +7,7 @@ export const sides = [-1, 1]
 export type XYZ = [number, number, number]
 export type Surface = T.Material
 
-export function random(seed: number) {
-  return () => {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
-}
+export { random } from './random'
 
 // One mesh per finish and cutaway layer. Baking local frames here lets small props
 // share a draw call even when the furniture they belong to faces different ways.

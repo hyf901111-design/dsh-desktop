@@ -1,5 +1,5 @@
 import { seedOf } from './identity'
-import { random } from './kit'
+import { random } from './random'
 
 // Keep a home's identity when an administrator changes its address. The
 // envelope, the floor plan and its furnishings all use this palette.
