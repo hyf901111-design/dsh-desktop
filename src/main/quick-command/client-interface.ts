@@ -563,7 +563,8 @@ export class ClientInterface {
     // The winning term still goes through query checks and readback.
     const agreedBox=request.searchWitness && local && (boxDictation(local)||disputedSearchVerb(local,text))
       ? this.witnessedBox(request,view,local,request.searchWitness) : undefined
-    const plan=agreedBox ?? listBatch(text, local, view)
+    const spokenLookup=request.voiceFinal===true && !local && request.binding?.mode===view.surface
+    const plan=agreedBox ?? listBatch(text, local, view, spokenLookup)
     if (this.retained) {
       if (!this.retained.matches(request, view)) this.retained = undefined
       else if (plan?.expectedQuery) plan.expectedQuery = this.retained.expected(request, plan.expectedQuery)

@@ -22,7 +22,7 @@ import { validIssn, journalDateKind, journalLimit, journalScope, journalBrowsing
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { publishedPriceRank, priceReference, pricePairReading, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
 import { mainlandTradeSymbol, measurementPanel, measurementProjection } from './workbench-measurements.js'
-import { financialPageScope, turnoverReading, coversCurrentPrices, expandReportGroup, reportGroupSize } from './workbench-financial-pages.js'
+import { financialPageScope, fiscalSnapshot, turnoverReading, coversCurrentPrices, expandReportGroup, reportGroupSize } from './workbench-financial-pages.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -871,7 +871,7 @@ export function annualStatementOffer(raw,observed,tool){
  if(!scope)return
  const views=incomeViews(text,observed,tool)
  const movement=annualMovement(text)
- const card=scope.amountsOnly?'逐年营业收入与归母净利润':scope.growth?'营收同比分化与归母净利率':movement?movement+'变化与年报对照':'营业收入、归母净利与净利率差异'
+ const card=scope.parentShare?'逐年营业收入、归母净利润与归母净利率':scope.amountsOnly?'逐年营业收入与归母净利润':scope.growth?'营收同比分化与归母净利率':movement?movement+'变化与年报对照':'营业收入、归母净利与净利率差异'
  const suggestion=views.length===1&&views[0].id==='income-ledger'?{
   board:scope.start+'–'+scope.end+' 年报对照',card,complete:coversAnnualComparison(text,views[0]),
   ...(scope.growth&&{handoff:'营收同比按连续年度原值计算，首年只作基期。组件会直接定位增速差最大的年份，可查逐年归母净利率、分子分母、金额和披露日。'})
@@ -883,7 +883,7 @@ export function annualStatementOffer(raw,observed,tool){
 // each be satisfied in full. Do not pass a mixed refresh instruction to
 // either reader, or copy the stock list into a different report scope.
 export function financialPagesOffer(raw,observed,tool){
- const text=eligibleText(raw,true)
+ const text=eligibleText(fiscalSnapshot(raw),true)
  if(!text||!tool)return
  const pages=financialPageScope(text)
  if(!pages||!eligibleText(pages.statements))return
@@ -905,7 +905,7 @@ export function financialPagesOffer(raw,observed,tool){
  const views=[current.views[0],history[0]]
  const labels=['盘中行情',period]
  const parent=/归母净利(?:润)?率/u.test(statements)
- const titles=[current.suggestion.card,'逐年营业收入与'+(window.amountsOnly?'归母净利润':parent?'归母净利率':'净利率对照')]
+ const titles=[current.suggestion.card,window.parentShare?'逐年营业收入、归母净利润与归母净利率':'逐年营业收入与'+(window.amountsOnly?'归母净利润':parent?'归母净利率':'净利率对照')]
  if(priceIndex===1){views.reverse();labels.reverse();titles.reverse()}
  const pagesPlan={
   title:labels.join('与'),

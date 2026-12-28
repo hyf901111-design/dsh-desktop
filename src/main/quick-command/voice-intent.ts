@@ -67,7 +67,7 @@ function refusesControl(text: string) {
   if (!/[别不问]/u.test(text)) return false
   const words = spokenInstruction(text).split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!.replace(/[\s，,。.!！?？、；;]/gu,'')
   if (/(?:改|动)了?[哈啊呀哦吧]?$/u.test(words) && preservesOtherFields(text)) return false
-  return /(?:(?<![分差类级特区识个])别|不(?:要|用|许))(?:再|替我|提我|帮我|给我)?(?:点(?:开|击)?|切换?|操作|执行|动|打开|改|跳转)了?[哈啊呀哦吧]?$/u.test(words) ||
+  return /(?:(?<![分差类级特区识个])别|不(?:要|用|许))(?:再|替我|提我|帮我|给我)?(?:点(?:开|击)?|切换?(?:页面|界面|窗口|页签|标签页|过去|回去)?|操作|执行|动|打开|改|跳转)了?[哈啊呀哦吧]?$/u.test(words) ||
     /^(?:我)?(?:只|就)(?:是)?(?:想)?问(?:问|一下)/u.test(words)
 }
 

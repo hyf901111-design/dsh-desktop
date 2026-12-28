@@ -185,6 +185,28 @@ describe('Siren signed-in online-only phrase',()=>{
     expect(f.calls.some(([name])=>name==='start')).toBe(false)
     expect(f.close).toHaveBeenCalled()
   })
+  it.each([false,true])('checks current PCM silence when the first useful partial arrives late, resumed=%s',async resumed=>{
+    const f=single(),send=f.begin()
+    const mark={quietAfterSample:4000,commandPcm:new Uint8Array(2800)}
+    send({type:'command-frame',...mark})
+    await vi.waitFor(()=>expect(f.writes).toEqual([2800]))
+    if(resumed)send({type:'command-frame',commandPcm:new Uint8Array(1800)})
+    f.heard({type:'partial',text:'打开知识库'})
+    if(resumed){
+      await vi.waitFor(()=>expect(f.writes).toEqual([2800,1800]))
+      expect(f.finish).not.toHaveBeenCalled()
+      mark.quietAfterSample+=9000
+      send({type:'command-frame',...mark})
+    }
+    await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+    f.heard({type:'final',text:resumed?'打开知识库，算了':'打开知识库'})
+    await Promise.resolve()
+    expect(f.events.some(e=>e.type==='final')).toBe(false)
+    send({type:'command-end',...mark})
+    await vi.waitFor(()=>expect(f.events.at(-1)).toMatchObject({type:'final',text:resumed?'打开知识库，算了':'打开知识库'}))
+    expect(f.open).toHaveBeenCalledOnce()
+    expect(f.local).not.toHaveBeenCalled()
+  })
   it('keeps the original connection through a hesitant opening without a usable online preview',async()=>{
     for(const filler of ['', '诶，', '啊。']){
       const f=single(), send=f.begin()

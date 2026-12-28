@@ -1,6 +1,6 @@
 import { priceRequestContent } from './workbench-tabs.js'
 import { incomeWindow } from './workbench-income-scope.js'
-import { panelTimeScope, orderedPricePages, priceMinuteScope } from './workbench-refresh-scope.js'
+import { panelTimeScope, orderedPricePages, priceMinuteScope, marketHoursRequested } from './workbench-refresh-scope.js'
 import { priceRankingText, priceReference, publishedPriceRank } from './workbench-price-reference.js'
 
 // Only an explicit board page pair may bind a later "these companies".
@@ -144,13 +144,39 @@ function namedPages(text){
  if(scoped)return {...scoped,sharedCount:names.length}
 }
 
+// This qualifies the age of a report set, not the choice of a provider.
+// Exact matching keeps any mandated issuer, document or vendor intact.
+export function fiscalSnapshot(text){
+ return typeof text==='string'&&text.length<=500?text.replace(/(?:财务|财报|年报)(?:这块|这部分|部分)?只用(?:本次|这次)(?:查到|查得|取得)的年报(?=[,，。;；]|$)/u,'年报固定'):text
+}
+
+// A current list and a later fiscal review need not be named "pages".
+// Require the count, the closed period and an explicit time rule on each
+// side. A sector heading never supplies or replaces the issuer list.
+function marketAndReports(text){
+ if(/标签页|页签|第.{1,3}页|[左右上下]半|[左右上下]面|(?:左|右)侧|分屏|分栏|切换页面|页面|(?:上|下)方|来源限定|报告原文/u.test(text))return
+ const parts=text.split(/[。;\n]\s*(?:再|然后|另外|接着)?(?=(?:对比|比较|对照|回顾|复盘)(?:这|上述|前述)?[两二三四234]家)/u)
+ if(parts.length!==2)return
+ const raw=parts[0].replace(/^(?:请|给我|帮我|我想|想要)?(?:在研究(?:里|应用|看板)?)?(?:新建|做|建|搭|创建|生成)一?个?(?:(?:汽车|家电|消费电子|消费|制造|新能源|医药|食品|快递|物流|科技|半导体|光伏)(?:行业|同行|企业)?)?(?:研究)?(?:工作台|看板)[。,:;]\s*/u,'')
+ if(!marketHoursRequested(raw)||!/(?:和|与|、)/u.test(raw))return
+ const prices=priceMinuteScope(raw,true).replace(/最新成交价(?=[、和与及,])/gu,'最新价')
+   .replace(/成交额放(?:在|到)?一起(?=[,。;]|$)/u,'成交额')
+ if(!turnoverReading(prices))return
+ const statements=parts[1].replace(/^(比较|对比|对照|复盘|回顾)(?:这|上述|前述)?([两二三四234]家)(?:公司|企业)?(?:已(?:经)?披露的)?(?=\s*(?:19|20)\d{2})/u,'$1这$2公司')
+   .replace(/(?:写清|标明|注明)(?:数据)?(?:来源|出处)(?=[,。;]|$)/u,'来源')
+   .replace(/,列(?:出)?(?=(?:营业收入|营收|归母净利))/u,',')
+ if(!reportGroupSize(statements)||!incomeWindow(statements)?.compare||
+    !/(?:固定|快照|保持不变|(?:不要|不用|无需|不)(?:自动|滚动)?(?:更新|刷新))/u.test(statements))return
+ return scopedSections(prices+'。'+statements,prices,statements,0,true)
+}
+
 export function financialPageScope(raw){
  if(typeof raw!=='string'||raw.length>500)return
- const text=raw.normalize('NFKC')
+ const text=fiscalSnapshot(raw.normalize('NFKC'))
  const common=commonWatchlist(text)??namedPages(text)
  if(common)return common
  const labels=boardPages(text)
- if(!labels)return nextPage(text)??stackedSections(text)
+ if(!labels)return nextPage(text)??stackedSections(text)??marketAndReports(text)
  let prefix=text.slice(0,labels[0].index).replace(/\s/gu,'')
  // A positive request to follow current performance applies only to
  // the price page. Never infer tracking merely from today's quote.
