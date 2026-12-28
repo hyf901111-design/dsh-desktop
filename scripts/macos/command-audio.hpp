@@ -101,8 +101,12 @@ struct CommandAudio {
     return quiet() >= .40 ? quietAfterSample() : 0;
   }
   bool onlineEnded() const {
-    // A lone address or the start of a list often precedes a longer pause.
-    return onlinePause() && quiet() >= (last - first < rate * .96 ? 1.20 : .86);
+    if (!onlinePause()) return false;
+    // A short opening may be followed by a correction or a veto. The
+    // faster release requires actual speech, not time spent in a pause.
+    const double hold = last - first < rate * 1.20 ? 1.20 :
+                        voiced >= rate * 2.0 ? .78 : .86;
+    return quiet() >= hold;
   }
   bool eligible() const {
     return last && voiced >= rate*.10 && total-first+rate*.32 < ring.size();
