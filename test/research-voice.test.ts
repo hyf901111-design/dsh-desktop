@@ -158,6 +158,48 @@ describe('Siren signed-in online-only phrase',()=>{
     expect(f.open).toHaveBeenCalledOnce()
     expect(f.local).not.toHaveBeenCalled()
   })
+  it.each(['cancel','timeout','split-timeout'])('isolates a late online final from the next recording after %s',async reason=>{
+    vi.useFakeTimers()
+    try{
+      const f=single(),obsolete=f.begin()
+      obsolete({type:'command-frame',commandPcm:new Uint8Array(2400)})
+      await vi.advanceTimersByTimeAsync(0)
+      const [oldSession,oldReply]=f.open.mock.calls[0]!
+      oldReply({type:'partial',text:'打开知识库'})
+      if(reason==='split-timeout'){
+        obsolete({type:'command-frame',quietAfterSample:8000,commandPcm:new Uint8Array(2400)})
+        await vi.advanceTimersByTimeAsync(0)
+        obsolete({type:'command-frame',commandPcm:new Uint8Array(4000)})
+      }
+      obsolete({type:'command-end',commandPcm:new Uint8Array(960)})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.finish).toHaveBeenCalledOnce()
+      if(reason==='cancel')f.controller.cancel(request)
+      else await vi.advanceTimersByTimeAsync(5001)
+      expect(oldSession.aborted).toBe(true)
+      expect(f.events.at(-1)?.type).toBe(reason==='cancel'?'cancelled':'error')
+      expect(f.open).toHaveBeenCalledOnce()
+      const next=f.begin()
+      next({type:'command-frame',commandPcm:new Uint8Array(3600)})
+      await vi.advanceTimersByTimeAsync(0)
+      const [newSession,newReply]=f.open.mock.calls[1]!
+      const before=f.events.length
+      obsolete({type:'error',message:'late'})
+      oldReply({type:'partial',text:'打开知识'})
+      oldReply({type:'final',text:'打开知识库'})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.events).toHaveLength(before)
+      expect(newSession.aborted).toBe(false)
+      next({type:'command-end',commandPcm:new Uint8Array(960)})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.finish).toHaveBeenCalledTimes(2)
+      newReply({type:'final',text:'打开笔记'})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.events.filter(e=>e.type==='final')).toEqual([expect.objectContaining({text:'打开笔记'})])
+      expect(newSession.aborted).toBe(true)
+      expect(f.local).not.toHaveBeenCalled()
+    }finally{vi.useRealTimers()}
+  })
   it('forwards a continuation once and releases neither half on cancellation or missing audio',async()=>{
     for (const outcome of ['resumed','cancel','empty','late','logout']){
       const f=single(),send=f.begin()
