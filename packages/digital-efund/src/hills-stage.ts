@@ -161,11 +161,11 @@ export class HillsStage {
     private redraw: () => void,
     aerial = false,
   ) {
-    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' })
+    this.renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.type = T.PCFShadowMap
-    this.renderer.setClearColor(night ? 0x142537 : 0x9eb78a)
+    this.renderer.setClearColor(night ? 0x142537 : 0x9eb78a, 1)
     this.park = district(homes, night)
     this.lights = districtLights(night, 98, new T.Vector3())
     this.guard = attendant(night)
@@ -414,6 +414,7 @@ export class HillsStage {
       this.stopPeek()
     } else {
       this.peek.update(0.39 + this.peekLevel * 0.61, 0)
+      if (inset) this.draw()
       this.invalidate()
     }
     return true
@@ -445,8 +446,6 @@ export class HillsStage {
       renderer.setViewport(0, 0, w, h)
       this.shadowSpan = 0
     }
-    // The caller draws the original camera again before the next display.
-    if (this.canvas.isConnected) this.draw()
   }
   // Capture before opening a roof. Neither resident names nor file information
   // are rasterized, and this transient canvas is never persisted.
@@ -464,12 +463,23 @@ export class HillsStage {
     this.h = target.height = valley.height * 32
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(this.w, this.h, false)
-    this.draw()
-    target.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0)
-    featherVerge(target)
-    if (restore) {
-      this.current = current
-      this.resize(w, h, true)
+    const { land, beyond } = this.park
+    beyond.visible = false
+    try {
+      this.draw()
+      target.getContext('2d')!.drawImage(this.canvas, 0, 0)
+      land.visible = false
+      this.renderer.setClearAlpha(0)
+      this.renderer.render(this.scene, this.camera)
+      featherVerge(target, this.canvas)
+    } finally {
+      this.renderer.setClearAlpha(1)
+      land.visible = beyond.visible = true
+      this.shadowSpan = 0
+      if (restore) {
+        this.current = current
+        this.resize(w, h, true)
+      }
     }
   }
   // The overview and the full-size view use the same GPU objects. Reuse

@@ -12,7 +12,7 @@ import {
   firstCrossing,
 } from './hills-plan'
 import { gatehouse } from './hills-entrance'
-import { entrance, promenade } from './hills-overview'
+import { entrance, promenade, greenways, townPoint } from './hills-overview'
 import { Avenue, type Builder, streetFinishes } from './hills-kit'
 import { cypress, garden, jacaranda, lantern, palm, shell } from './hills-villas'
 import { homeDesign, houseZ } from './home-design'
@@ -20,7 +20,7 @@ import { PI, sides, random, TAU } from './kit'
 import type { Resident } from './resident'
 
 const { sin, cos, abs, min, max, hypot } = Math
-const grass = 0x83a95e,
+const grass = 0x96b66b,
   stone = 0xd7cbb3,
   walk = 0xc7b99c
 const pavement = 0x929188
@@ -56,14 +56,14 @@ function countryside(night: boolean) {
 
   // Use one ribbon per route. Curb stones, concrete strips and the driving
   // surface share vertices all the way around the bend.
-  function strip(points: Point[], segments: [number, number, number][], loop: boolean) {
+  function strip(points: Point[], segments: [number, number, number][], loop: boolean, flare = 0) {
     const bands = segments.length * 2 - 2
     for (const [i, p] of points.entries()) {
       const a = points[i - 1] ?? (loop ? points[points.length - 2]! : p)
       const b = points[i + 1] ?? (loop ? points[1]! : p)
-      const length = distance(a, b) || 1
-      const dx = (b.z - a.z) / length,
-        dz = (a.x - b.x) / length
+      const cross = (1 + flare * Math.min(1, i / 37) ** 2) / (distance(a, b) || 1)
+      const dx = (b.z - a.z) * cross,
+        dz = (a.x - b.x) * cross
       for (let j = 1; j < segments.length; j++) {
         const [w0, y0, c] = segments[j - 1]!
         const [w1, y1] = segments[j]!
@@ -114,6 +114,20 @@ function countryside(night: boolean) {
       false,
     )
   }
+  // The orchard walks widen as they merge with the two park paths.
+  for (const path of greenways)
+    strip(
+      path,
+      [
+        [-2.45, 0.093, stone],
+        [-2.23, 0.098, walk],
+        [0, 0.094, walk],
+        [2.23, 0.098, stone],
+        [2.45, 0.093, stone],
+      ],
+      false,
+      1.57,
+    )
   strip(
     promenade.slice(2),
     [
@@ -259,11 +273,39 @@ function waterfront(k: Builder) {
   }
 }
 
-function landscape(b: Builder) {
+// Taller pines and broad crowns carry the silhouette of the park through
+// gaps between the last homes. Stagger trunks so there is no tree wall.
+function orchard(k: Builder, h: number, choice: number) {
+  k.post(0, h * 0.26, 0, h * 0.039, h * 0.52, 0x634831)
+  k.shade(0, 0.079, 0, h * 1.05, h * 0.74)
+  if (choice < 0.36) {
+    for (let j = 0; j < 3; j++) {
+      const r = h * (0.23 - j * 0.042)
+      k.shape('pine', 0, h * (0.47 + j * 0.169), 0, r, h * 0.48, r, [0x315e45, 0x35664d, 0x427952][j]!)
+    }
+    return
+  }
+  const radius = h * (choice > 0.87 ? 0.26 : 0.347)
+  const color = choice > 0.955 ? 0xaa7b42 : choice < 0.65 ? 0x386743 : 0x457449
+  k.orb(0, h * 0.657, 0, radius, h * 0.367, radius * 0.936, color)
+  k.orb(radius * 0.63, h * 0.552, radius * 0.43, radius * 0.62, h * 0.219, radius * 0.67, color)
+  k.orb(-radius * 0.7, h * 0.611, -radius * 0.19, radius * 0.46, h * 0.18, radius * 0.598, color)
+}
+
+function edgeGrowth(p: Point) {
+  const { x, y } = townPoint({ ...p, y: groundHeight(p.x, p.z) })
+  const u = Math.abs(x + 23.1)
+  const v = Math.abs(y - 39.9 - x * 0.243)
+  return min(1, max(0, (u - 14.5) / 10.8, (v - 4.2) / 4.9))
+}
+
+function landscape(b: Builder, beyond: Builder) {
   const r = random(527)
   const trees: Point[] = []
   const lamps: Point[] = []
   const awayFromRoad = (p: Point) => {
+    if (greenways.some((path) => path.some((q, i) => distance(p, q) < 4.1 + Math.min(1, i / 37) ** 2 * 4.45)))
+      return false
     if (promenade.some((t) => distance(p, t) < 3.9)) return false
     for (const route of hillside.paths)
       for (const pt of route) if (abs(pt.x - p.x) < 5.6 && distance(p, pt) < 5.6) return false
@@ -351,10 +393,30 @@ function landscape(b: Builder) {
     )
       continue
     trees.push({ x, z })
-    const tree = b.at(x, groundHeight(x, z), z, r() * TAU)
+    // Trees on the opposite shore belong to the park in the overview.
+    // Separate their instances so neither shore draws through the other.
+    const pt = townPoint({ x, z, y: groundHeight(x, z) })
+    const bank = pt.y - 0.262 * pt.x - 39.47
+    const bend = 1.23 * sin(pt.x * 0.67) + 0.88 * cos(pt.y * 1.11)
+    const fringe = Math.max(bank - 9.8, Math.abs(pt.x + 23.8) - 23.9)
+    const field =
+      Math.abs(pt.x + 23.8) > 27.7 + bend || bank < -9.61 + bend * 0.38 || bank > 13.56 + bend * 0.82 || pt.y > 53.4
+    const tree = (field ? beyond : b).at(x, groundHeight(x, z), z, r() * TAU)
     const choice = r()
+    const edge = edgeGrowth({ x, z })
     const height = 2.65 + r() * 3.9
-    if (choice < 0.124) palm(tree, height, r() * TAU)
+    const grove = sin(pt.x * 0.63 + 1.1) + 0.56 * cos(pt.y * 0.65) + 0.34 * sin(pt.x * 1.46)
+    if (!field && fringe > 0.38 && choice > 0.32 + 0.18 * grove) continue
+    if (
+      edge > 0.2 &&
+      choice < edge * (0.148 + 0.092 * grove) &&
+      !hillside.plots.some((lot) => distance({ x, z }, lot) < 15.5)
+    ) {
+      const rise = max(0, min(1, fringe / 3.5))
+      orchard(tree, height + (6.75 + 5.12 * rise + 6.57 * r()) * edge, r())
+    } else if (fringe > 0.82 && choice > 0.4 && !field) {
+      continue
+    } else if (choice < 0.124) palm(tree, height, r() * TAU)
     else if (choice < 0.27) jacaranda(tree, height, r() > 0.62)
     else if (choice < 0.53) cypress(tree, height * 0.804)
     else {
@@ -397,12 +459,27 @@ function landscape(b: Builder) {
       for (let j = -3; j <= 3; j++) tree.orb(0, 0.392, j * 0.556, 0.668, 0.429 + r() * 0.324, 0.69, 0x508450)
     }
   }
+  for (const walk of greenways) {
+    for (const i of [6, 18, 33]) {
+      const p = walk[i]!,
+        v = walk[i + 1]!
+      const angle = Math.atan2(v.x - p.x, v.z - p.z)
+      const sign = i === 18 ? -1 : 1
+      const shift = sign * (3.1 + 4.2 * (i / 37) ** 2)
+      const x = p.x + shift * cos(angle),
+        z = p.z - shift * sin(angle)
+      const side = b.at(x, groundHeight(x, z) + 0.035, z, angle)
+      lantern(side, 4.35)
+      side.light(-sign * 1.4, 0.28, 0, 10.32, 10.35, 0xffdf9c)
+      for (const j of [-1, 1]) side.orb(0.4 * sign, 0.52, j * 1.06, 0.86, 0.61, 0.77, 0x416243)
+    }
+  }
   for (const i of [25, 43, 62, 76]) {
     const p = promenade[i]!,
       next = promenade[i + 1]!
     const sign = i % 3 === 1 ? -1 : 1
     const angle = Math.atan2(next.x - p.x, next.z - p.z)
-    const side = b.at(p.x, groundHeight(p.x, p.z), p.z, angle).at(2.32 * sign, 0.08, 0)
+    const side = (i > 33 ? beyond : b).at(p.x, groundHeight(p.x, p.z), p.z, angle).at(2.32 * sign, 0.08, 0)
     lantern(side, 3.27)
     side.light(-sign, 0.03, 0, 6.95, 7.36, 0xffde92)
     cypress(side.at(1.55 * sign, 0, -1.4), 3.91)
@@ -482,19 +559,27 @@ export function district(homes: Resident[], night: boolean) {
     if (parcels.some(({ plot }) => p === plot)) continue
     const r = random(p.lot * 29364)
     const tree = avenue.at(p.x, groundHeight(p.x, p.z), p.z, p.yaw)
-    if (r() < 0.51) jacaranda(tree, 3.35 + r() * 2.8, r() < 0.46)
+    const edge = edgeGrowth(p)
+    if (r() < 0.33 + edge * 0.43) orchard(tree, 5.65 + edge * (2.24 + 4.65 * r()) + r() * 1.65, r())
+    else if (r() < 0.51) jacaranda(tree, 3.35 + r() * 2.8, r() < 0.46)
     else for (const side of sides) cypress(tree.at(side * 2.4, 0, side * 1.14), 3 + r() * 1.66)
     for (let i = 0; i < 7; i++)
       tree.orb(r() * 4 - 2, 0.289, i * 0.65 - 2, 0.62, 0.53, 0.526, i % 2 ? 0x67914d : 0x427356)
   }
-  landscape(avenue.at())
+  const meadows = new Avenue(night, finishes)
+  landscape(avenue.at(), meadows.at())
+  const beyond = meadows.finish()
   const root = avenue.finish()
-  root.add(land)
+  root.add(land, beyond)
   return {
     root,
+    land,
+    beyond,
     parcels,
     roof: (lot = 0) => avenue.cutaway(lot),
     dispose() {
+      beyond.removeFromParent()
+      meadows.dispose()
       land.material.dispose()
       avenue.dispose()
       finishes.dispose()

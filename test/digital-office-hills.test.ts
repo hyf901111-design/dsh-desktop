@@ -7,6 +7,7 @@ import {
   entrance,
   valley,
   promenade,
+  greenways,
 } from '../packages/digital-efund/src/hills-overview'
 import { blueprints, homeDesign, floorArea } from '../packages/digital-efund/src/home-design'
 import { expect, it } from 'vitest'
@@ -116,14 +117,21 @@ it('在远景切入社区的每一帧中，真实住宅在小镇投影与三维�
   }
   expect(worst).toBeLessThan(0.001)
 })
-it('从广场进社区的步道不穿过任何私家院落', () => {
-  for (const p of hillside.plots)
-    for (const q of promenade) {
-      const x = Math.abs((q.x - p.x) * Math.cos(p.yaw) - (q.z - p.z) * Math.sin(p.yaw))
-      const z = Math.abs((q.x - p.x) * Math.sin(p.yaw) + (q.z - p.z) * Math.cos(p.yaw))
-      if (x < 8 && z < 8)
-        expect(Math.hypot(Math.max(0, x - 6.05), Math.max(0, z - 5.95)), String(p.lot)).toBeGreaterThan(1.78)
-    }
+it('桥头和公园两侧的步道接到街区，连同加宽的路肩避开全部院落', () => {
+  const gap = (q: { x: number; z: number }) =>
+    Math.min(
+      ...hillside.plots.map((p) => {
+        const x = Math.abs((q.x - p.x) * Math.cos(p.yaw) - (q.z - p.z) * Math.sin(p.yaw))
+        const z = Math.abs((q.x - p.x) * Math.sin(p.yaw) + (q.z - p.z) * Math.cos(p.yaw))
+        return Math.hypot(Math.max(0, x - 6.05), Math.max(0, z - 5.95))
+      }),
+    )
+  for (const q of promenade) expect(gap(q)).toBeGreaterThan(1.78)
+  for (const path of greenways) {
+    expect(hillside.paths.some((street) => street.some((q) => distance(q, path[0]!) < 0.001))).toBe(true)
+    for (const [i, q] of path.entries())
+      expect(gap(q)).toBeGreaterThan(2.45 * (1 + 1.57 * Math.min(1, i / 37) ** 2) + 1)
+  }
 })
 
 it('三档房屋按同一蓝图扩建，书房始终可进入，升级不改变配色或地址', () => {

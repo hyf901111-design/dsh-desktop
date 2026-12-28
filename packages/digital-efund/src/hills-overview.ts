@@ -5,7 +5,7 @@ import type { MapView } from './community'
 // Use the very same axis for the live camera and the small-scale model.
 export const streetYaw = 0.5 - Math.PI,
   pitch = 0.505
-export const valley = { x: -21.12, y: 33.04, width: 68, height: 42, scale: 0.194 }
+export const valley = { x: -21.12, y: 33.04, width: 76, height: 48, scale: 0.194 }
 const { sin, cos } = Math
 type Point = { x: number; y: number; z: number }
 
@@ -51,14 +51,34 @@ export const promenade = Array.from({ length: 89 }, (_, i) => {
   }
 })
 
+// Continue the existing footpaths from the park into actual intersections.
+// The outer control points follow the two park splines after converting them
+// from the town's overhead projection to the street survey in metres.
+function trail(a: { x: number; z: number }, b: number[], c: number[], d: number[]) {
+  return Array.from({ length: 35 }, (_, i) => {
+    const t = i / 34,
+      u = 1 - t
+    const pos = (v: number, j: number) =>
+      v * u * u * u + 3 * b[j]! * t * u * u + 3 * c[j]! * t * t * u + d[j]! * t * t * t
+    return { x: pos(a.x, 0), z: pos(a.z, 1) }
+  })
+}
+const east = trail(hillside.paths[1]![0]!, [-101, 10], [-109, 8.5], [-127, 8.8])
+export const greenways = [
+  trail(hillside.paths[2]!.at(-1)!, [141, -29], [138, -34], [149, -50]).concat(
+    trail({ x: 149, z: -50 }, [155, -58], [162, -68], [174, -84]).slice(1),
+  ),
+  east.concat(trail(east.at(-1)!, [-141, 7], [-157, 19], [-172, 36]).slice(1)),
+]
+
 // Soften only the boundary with the surrounding town. Every street,
 // including empty plots on the last block, stays in the projection.
-export function featherVerge(canvas: HTMLCanvasElement) {
+export function featherVerge(canvas: HTMLCanvasElement, silhouettes: HTMLCanvasElement) {
   const { scale } = valley
-  const pixels = canvas.width / valley.width
+  const pixels = canvas.width / valley.width / 2
   const mask = document.createElement('canvas')
-  mask.width = canvas.width
-  mask.height = canvas.height
+  mask.width = canvas.width / 2
+  mask.height = canvas.height / 2
   const brush = mask.getContext('2d')!
   const trace = (points: Array<{ x: number; z: number }>) => {
     brush.beginPath()
@@ -68,25 +88,51 @@ export function featherVerge(canvas: HTMLCanvasElement) {
     }
   }
   brush.lineCap = brush.lineJoin = 'round'
-  brush.lineWidth = pixels * scale * 30
-  for (const path of hillside.paths) {
-    trace(path)
+  // Occupied and reserved doorways get a solid central area. Further out,
+  // inherit grass, shade and trees in irregular patches from the park.
+  const draw = (extra: number) => {
+    brush.lineWidth = pixels * scale * (17 + extra)
+    for (const path of hillside.paths) {
+      trace(path)
+      brush.stroke()
+    }
+    trace([workshopSite, firstCrossing, entrance])
+    brush.stroke()
+    for (const p of hillside.plots) {
+      brush.lineWidth = pixels * scale * (17 + extra * (0.72 + 0.29 * sin(p.lot * 1.47)))
+      trace([p, p.gate])
+      brush.stroke()
+    }
+    for (const path of greenways) {
+      brush.lineWidth = pixels * scale * (7.5 + extra * 0.54)
+      trace(path.slice(0, extra ? 44 : 32))
+      brush.stroke()
+    }
+    brush.lineWidth = pixels * (1.02 + extra * 0.065)
+    trace(promenade.filter((p) => townPoint({ ...p, y: 0 }).y > (extra ? 22.4 : 22)))
     brush.stroke()
   }
-  trace([workshopSite, firstCrossing, entrance])
-  brush.stroke()
-  for (const p of hillside.plots) {
-    trace([p, p.gate])
-    brush.stroke()
-  }
-  brush.lineWidth = pixels * 2.3
-  trace(promenade.filter((p) => townPoint({ ...p, y: 0 }).y > 22.2))
-  brush.stroke()
+  const soft = document.createElement('canvas')
+  soft.width = mask.width
+  soft.height = mask.height
+  const blend = soft.getContext('2d')!
+  draw(21)
+  blend.filter = 'blur(' + pixels * scale * 11.85 + 'px)'
+  blend.globalAlpha = 0.87
+  blend.drawImage(mask, 0, 0)
+  brush.clearRect(0, 0, mask.width, mask.height)
+  draw(0)
+  blend.filter = 'blur(' + pixels * scale * 3.1 + 'px)'
+  blend.globalAlpha = 1
+  blend.drawImage(mask, 0, 0)
+  // Only the ground dissolves into the town. Retain whole tree crowns,
+  // gables, fences, lamps and their original anti-aliased edges.
+  blend.filter = 'none'
+  blend.drawImage(silhouettes, 0, 0, soft.width, soft.height)
   const image = canvas.getContext('2d')!
   image.save()
   image.globalCompositeOperation = 'destination-in'
-  image.filter = 'blur(' + pixels * scale * 3.6 + 'px)'
-  image.drawImage(mask, 0, 0)
+  image.drawImage(soft, 0, 0, canvas.width, canvas.height)
   image.restore()
 }
 

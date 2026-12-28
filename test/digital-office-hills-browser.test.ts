@@ -143,6 +143,16 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await scene.getByText('易方达数字社区', { exact: true }).waitFor()
     await capture('town')
+    if (process.env.OFFICE_CAPTURE) {
+      for (const theme of ['light', 'dark']) {
+        await tab.evaluate((theme: string) => {
+          document.documentElement.dataset.odysseyTheme = theme
+        }, theme)
+        await scene.locator('html[data-odyssey-theme="' + theme + '"]').waitFor()
+        await tab.waitForTimeout(740)
+        if (theme === 'light') await capture('town-day')
+      }
+    }
     const approach = scene.locator('#venue-home .hill-portrait')
     const lot = plotFor(2)
     const roof = townPoint({ ...lot, y: groundHeight(lot.x, lot.z) + 1.6 })
