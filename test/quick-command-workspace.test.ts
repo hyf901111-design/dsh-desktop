@@ -5072,6 +5072,42 @@ it.each([false,true])('checks an initial digit sequence against a second explici
   }
 })
 
+it.each([false,true])('binds abbreviated records after an explicit table preface only with a pause and matching assignments, rotated %s',async rotated=>{
+  const rows=[['网点','入库量','发货量'],['西堤',24,35],['北湖',52,13],['江南',36,41]]
+  const f=spokenMatrix(rows,rotated)
+  const x=randomInt(116,285),y=randomInt(311,457),z=randomInt(492,628)
+  const axis=rotated?'列':'行',otherAxis=rotated?'行':'列'
+  const line='我看一下表格，把西堤那'+axis+'的入库量改成'+x+'，北湖的改成'+y+'，江南这'+axis+'的改为'+z+'。'
+  const literal=line.replace(/[，。]/gu,'')
+  const before=f.snapshot()
+  for(const [a,b] of [[literal,literal],[line,literal.replace('北湖的','北湖')],[line,literal.replace('北湖','西堤')],
+    [line,literal.replace('入库量','发货量')],[line,literal.replace('我看一下表格','看这张表')],
+    [line,literal.replace(String(y),String(y+1))],[line,literal+'吗'],[line,literal+'先别改'],
+    [line,literal.replace('那'+axis,'那'+otherAxis)],[line,literal.replace('江南','嘉州')]] as const){
+    await f.say(a,b).catch(()=>{})
+    expect(f.snapshot(),b).toEqual(before)
+  }
+  for(const hostile of [line+'算了',line+'对吗？','同事说'+line,'别'+line,'只看一下表格'+literal.slice(6),
+    line.replace('江南','嘉州'),line.replace('西堤','北湖'),line.replaceAll(axis,otherAxis),
+    line.replace('北湖的','北湖'),line.replace('江南这'+axis,'江南这'+otherAxis),
+    line.replace('西堤那'+axis+'的','西堤的'),line.replace(String(x),String(x)+'万')]){
+    await f.say(hostile).catch(()=>{})
+    expect(f.snapshot(),hostile).toEqual(before)
+  }
+  for(const name of ['西堤那'+axis,'我看一下表格把西堤','北湖的','江南这'+axis,'西堤','入库量']){
+    const ambiguous=spokenMatrix([...rows,[name,61,14]],rotated)
+    const old=ambiguous.snapshot()
+    await ambiguous.say(line,literal).catch(()=>{})
+    expect(ambiguous.snapshot(),name).toEqual(old)
+  }
+  await f.say(line,literal)
+  expect(await f.say('西堤的入库量是多少')).toContain(String(x))
+  expect(await f.say('北湖的入库量是多少')).toContain(String(y))
+  expect(await f.say('江南的入库量是多少')).toContain(String(z))
+  expect(await f.say('北湖的发货量是多少')).toContain('13')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
 it.each([false,true])('uses a spoken field before the imperatives and repeated row markers only with complete live grounding, rotated %s',async rotated=>{
   const rows=[['站点','到货量','签收量'],['大桥',15,17],['花园',17,19],['中港',24,4]]
   const f=spokenMatrix(rows,rotated)
