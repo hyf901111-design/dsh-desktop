@@ -2907,6 +2907,53 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
 
   // Go through the production capability resolver, receipt validation and
   // preview. These tests intentionally have no offline rows or stubs.
+  it.runIf(process.env.EWORK_VERIFY_EVENT_PULL)('keeps the hourly pull and strict shallow filter together on a recorded 72-hour USGS map',async()=>{
+    const path=process.env.EWORK_VERIFY_EVENT_PULL
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const native=JSON.parse(readFileSync(path+'/native.json','utf8')).find(item=>item.type==='market')
+    const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+    const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {views}=planningBindings(request)
+    expect(views).toHaveLength(1)
+    const {publicData}=views[0]
+    expect(publicData).toMatchObject({profile:'usgs-earthquakes',intervalMinutes:60})
+    expect(JSON.parse(publicData.requests[0].parameters_json)).toEqual({limit:100,minMagnitude:5,days:3})
+    expect(initialObservationContext({},schemas,request,views)?.tools.map(t=>t.name)).toEqual([
+      'research_workbench_create','research_workbench_source_catalog'])
+    const reading=panelComposition(views[0],request)
+    expect(reading).toMatchObject({rows:['map'],depthFilter:true,depthCeiling:50,depthExclusive:true})
+    const url=new URL(data.sources[0].url)
+    expect(url.hostname).toBe('earthquake.usgs.gov')
+    const low=Date.parse(url.searchParams.get('starttime')),high=Date.parse(url.searchParams.get('endtime'))
+    expect(high-low).toBe(72*3600000)
+    const all=data.rows.map((_,i)=>i)
+    const shallow=all.filter(i=>data.rows[i][2]>=0&&data.rows[i][2]<50)
+    expect(shallow.length).toBeGreaterThan(0)
+    for(const [i,row] of data.rows.entries()){
+      expect(row[1]).toBeGreaterThanOrEqual(5)
+      const instant=Date.parse(row[data.columns.indexOf('原始时间（UTC）')])
+      expect(instant>=low&&instant<=high).toBe(true)
+      expect(data.rowLinks[i]).toContain(row[data.exploration.identity])
+    }
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_data,width)=>{
+      const root=f.locator('[data-reading-composition]')
+      const control=key=>root.locator('[data-key="'+key+'"]')
+      const points=root.locator('.earth-signal')
+      expect(await control('earth-within').textContent()).toContain('< 50 km')
+      expect(await control('earth-beyond').textContent()).toContain('≥ 50 km')
+      for(const [key,rows] of [['within',shallow],['all',all]]){
+        await control('earth-'+key).click()
+        expect(await points.evaluateAll(es=>es.map(el=>Number(el.dataset.row)))).toEqual(rows)
+        const index=rows[rows.length-1]
+        await points.last().press('Enter')
+        expect(await root.locator('a[slot="source-link-inspect"]').getAttribute('href')).toBe(data.rowLinks[index])
+        expect(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1),String(width)).toBe(true)
+      }
+    })
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_EVENT_HOURS)('connects a rolling USGS catalogue to the same hour chart, map, inspector and original records',async()=>{
     const path=process.env.EWORK_VERIFY_EVENT_HOURS
     const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
@@ -6579,6 +6626,63 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_SELECTED_YEARS)('compares two selected years in signed points with the recorded WDI series and original table',async()=>{
+    const path=process.env.EWORK_VERIFY_SELECTED_YEARS
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const native=JSON.parse(readFileSync(path+'/native.json','utf8')).find(item=>item.publicData?.profile==='world-bank-trend')
+    const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+    const {initialAnnualContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput,annualEndpoints}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {views}=planningBindings(request)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    expect(views[0].publicData.requests).toEqual(native.publicData.requests)
+    expect(native.publicData.intervalMinutes).toBe(0)
+    expect(JSON.parse(native.publicData.requests[0].parameters_json)).toEqual({
+      country:'IDN;VNM;PHL',indicator:'EG.ELC.RNEW.ZS',start:2012,end:2021})
+    const tools=raw=>initialAnnualContext({},schemas,raw,planningBindings(raw).views)?.tools.map(t=>t.name)
+    expect(tools(request)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const dates of ['选择任意两个年份','调整起止年份','切换2个年份','选取两个年份'])
+      expect(annualEndpoints(views[0],request.replace('选两个年份',dates))).toBe('endpoints')
+    for(const part of ['选两个年份，比较各国的年度增长率','不要选两个年份，比较各国提高了多少个百分点',
+      '选两个年份，看每年各国提高多少个百分点','选两个年份，看各国相对变化了多少个百分点',
+      '选两个年份，看各国之间的差距提高了多少个百分点','选两个年份，看各国提高了多少千分点',
+      '选两个年份，看各国相对于 2016 年提高了多少个百分点']){
+      const raw=request.replace('选两个年份，比较各国提高了多少个百分点',part)
+      expect(annualEndpoints(views[0],raw),part).toBeUndefined()
+      expect(tools(raw),part).toBeUndefined()
+    }
+    for(const extra of ['另列一张数据表。','再做一份报告。','推断原因。','每天更新。'])
+      expect(tools(request+extra),extra).toBeUndefined()
+    const reading=panelComposition(views[0],request)
+    expect(reading.rows).toEqual(['endpoints'])
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_data,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=name=>host.locator('[data-key="'+name+'"]')
+      const from=key('end-from'),to=key('end-to')
+      const order=async()=>host.locator('.end-row').evaluateAll(nodes=>nodes.map(n=>n.dataset.key))
+      const read=async(a,b)=>{
+        expect(await from.locator('option:checked').textContent()).toBe(data.labels[a])
+        expect(await to.locator('option:checked').textContent()).toBe(data.labels[b])
+        const rows=data.series.map((s,i)=>({i,delta:s.values[b]-s.values[a]})).sort((x,y)=>y.delta-x.delta)
+        expect(await order()).toEqual(rows.map(r=>'end-row-'+r.i))
+        for(const {i,delta} of rows)
+          expect(Number(await key('end-row-'+i).locator('b').textContent())).toBeCloseTo(delta,1)
+        expect(await host.locator('.end-fields').innerText()).toContain('百分点')
+        expect(await host.evaluate(el=>el.scrollWidth<=el.clientWidth+1),String(width)).toBe(true)
+      }
+      await read(0,data.labels.length-1)
+      await from.selectOption({label:data.labels[2]})
+      await to.selectOption({label:data.labels[7]})
+      await read(2,7)
+      await key('original-matrix').click()
+      const original=await f.locator('.comparison-map').innerText()
+      for(const year of data.labels)expect(original).toContain(year)
+      await key('analysis').click()
+      await read(2,7)
+    })
+  },60000)
+
   it('keeps signed annual changes, missing endpoints and intermediate year selection distinct',async()=>{
     const text='在研究里建一个电力看板，比较挪威、瑞典和芬兰 2000 至 2022 年来自世界银行的可再生能源发电占比，比较两端相差几个百分点，看谁上升最多。'
     const {views}=planningBindings(text)
@@ -9996,6 +10100,186 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         await toggle.press('Enter')
         expect(await grid.locator('details[open]').count()).toBe(0)
       }
+    })
+  },60000)
+
+  it.runIf(process.env.EWORK_VERIFY_AMOUNT_FILINGS)('keeps every reported amount aligned with its company, year and actual release',async()=>{
+    const read=file=>JSON.parse(readFileSync(process.env.EWORK_VERIFY_AMOUNT_FILINGS+'/'+file+'.json','utf8'))
+    const {financialPagesOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {request,events,schemas}=read('filings')
+    const observed=captureWorkbenchObservedSources({session:{events},messageId:events[0].data.id,schemas})
+    const filings=observed.filter(r=>r.args?.api_name==='income')
+    const {views}=financialPagesOffer(request,observed,filings[0].tool)
+    const original=read('native')
+    expect(original[0].publicData).toMatchObject({profile:'equity-prices',quoteTurnover:true,marketHours:true,intervalMinutes:1})
+    expect(original[1].publicData).toBeUndefined()
+    const data=read('model-1').data
+    expect(views[1].artifact.rows).toEqual(data.rows)
+    for(const [,year,sales,profit,day,code] of data.rows){
+      const source=filings.find(r=>r.args.params.ts_code===code)
+      const entry=source.response.records.find(v=>v.end_date===year+'1231')
+      expect([entry.revenue,entry.n_income_attr_p,entry.f_ann_date||entry.ann_date]).toEqual([sales,profit,day.replaceAll('-','')])
+    }
+    const plan=panelComposition(views[1],request,views)
+    expect(plan).toMatchObject({rows:['ledger'],first:'composed',tabs:['annual','trace','raw']})
+    const output=composeOutput(original[1].finalOutput,plan)
+    const format=value=>value.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:20})
+    const names=[...new Set(data.rows.map(r=>r[0]))]
+    const years=[...new Set(data.rows.map(r=>r[1]))].sort()
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      await key('fy-firm-0').waitFor()
+      const rows=host.locator('.fy-year')
+      const source=async()=>{
+        const raw=await f.locator('#sherlock-template-data').textContent()
+        return JSON.parse(raw).data
+      }
+      expect(await source()).toEqual(data)
+      for(let i=0;i<names.length;i++){
+        const firm=key('fy-firm-'+i)
+        await firm.press('Enter')
+        expect(await firm.getAttribute('aria-pressed')).toBe('true')
+        expect(await host.locator('.fy-heading strong').innerText()).toBe(names[i])
+        expect(await rows.count()).toBe(years.length)
+        for(const [j,year] of years.entries()){
+          const original=data.rows.find(r=>r[0]===names[i]&&r[1]===year)
+          const row=key('fy-year-'+j)
+          expect(await row.locator('.fy-raw>span').allTextContents()).toEqual(original.slice(2,4).map(format))
+          expect(await row.locator('.fy-date').innerText()).toEqual(original[4])
+        }
+      }
+      await key('fy-year-1').press('Space')
+      expect(await key('year-1').getAttribute('aria-pressed')).toBe('true')
+      await key('year-0').click()
+      expect(await key('fy-year-0').getAttribute('aria-pressed')).toBe('true')
+      expect(await key('fy-firm-0').getAttribute('aria-label')).toContain(format(data.rows.find(r=>r[0]===names[0]&&r[1]===years[0])[3]))
+      const disclosure=host.locator('.ledger-audit summary')
+      const sources=host.locator('a[slot^="ledger-link-"]')
+      await disclosure.click()
+      await sources.first().waitFor()
+      expect(await sources.evaluateAll(items=>items.map(a=>a.getAttribute('href')))).toEqual(data.sources.map(s=>s.url))
+      await key('angle-trace').click()
+      await key('original').click()
+      await key('analysis').click()
+      expect(await key('fy-year-0').getAttribute('aria-pressed')).toBe('true')
+      expect(await source()).toEqual(data)
+      for(const size of width>500?[844,680,532,510]:[430,355,314,288]){
+        await page.setViewportSize({width:size,height:416})
+        const fits=await host.locator('.fy-list,.fy-rows,.fy-firm,.fy-year,.fy-raw').evaluateAll(items=>
+          items.every(n=>n.scrollWidth<=n.clientWidth+1))
+        expect(fits,'width '+size).toBe(true)
+        if(size>500){
+          const edges=async sel=>host.locator(sel).first().evaluate(el=>
+            [...el.children].map(s=>Math.round(s.getBoundingClientRect().right)))
+          expect(await edges('.fy-firm')).toEqual(await edges('.fy-year'))
+        }
+      }
+      await disclosure.press('Enter')
+      expect(await sources.first().isVisible()).toBe(true)
+    })
+  },30000)
+
+  it.runIf(process.env.EWORK_VERIFY_INDUSTRIAL)('aligns prices, published moves and turnover with their own quote times',async()=>{
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const evidence=file=>JSON.parse(readFileSync(process.env.EWORK_VERIFY_INDUSTRIAL+'/'+file+'.json','utf8'))
+    const {request,sequence}=evidence('observed')
+    const plan=sequence.find(s=>s.name==='research_workbench_create').arguments
+    const {args,response}=evidence('quote')
+    const {panels:[panel]}=validateWorkbench({title:plan.title,originalRequest:request,requestId:plan.requestId,panels:[plan.panels[0]]})
+    panel.reading=panelComposition(panel,request,[panel])
+    const result=await preparePublicDataPanel(panel,{query:async call=>{
+      expect(call.source).toBe(args.source)
+      expect(JSON.parse(call.parameters_json)).toEqual(JSON.parse(args.parameters_json))
+      return response
+    }})
+    expect(result.recipe.intervalMinutes).toBe(1)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      const first=key('qt-pick-0')
+      await first.waitFor()
+      const amount=data.columns.indexOf('成交额（元）')
+      const list=host.locator('.qt-select')
+      const symbols=()=>list.locator('.qt-id small').allTextContents()
+      for(const size of width<400?[354,334,316,480]:[740,560,854]){
+        await page.setViewportSize({width:size,height:416})
+        await key('qt-sort-0').click()
+        expect(await symbols()).toEqual(data.rows.map(row=>row[1]))
+        const positions=()=>first.evaluate(b=>b.getBoundingClientRect().y)
+        const top=await positions()
+        await key('qt-sort-'+amount).click()
+        const rows=data.rows.slice().sort((a,b)=>b[amount]-a[amount])
+        expect(await symbols()).toEqual(rows.map(r=>r[1]))
+        await key('qt-sort-'+amount).click()
+        expect(await symbols()).toEqual(rows.reverse().map(r=>r[1]))
+        expect(await list.first().evaluate(b=>b.getBoundingClientRect().y)).toBeCloseTo(top,1)
+        await list.first().click()
+        await list.first().press('ArrowDown')
+        const detail=host.locator('.qt-detail')
+        expect(await detail.innerText()).toContain(rows[1][amount].toLocaleString('zh-CN'))
+        expect(await host.locator('.qt-meta').innerText()).toContain(rows[1][7].slice(11))
+        expect(await host.locator('.qt-select[aria-pressed=true] small').innerText()).toBe(rows[1][1])
+        expect(await host.locator('.qt-grid,.qt-detail,.qt-grid>*').evaluateAll(nodes=>
+          nodes.every(e=>e.scrollWidth<=e.clientWidth+1))).toBe(true)
+        expect(await detail.evaluate(el=>el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(416)
+      }
+      await key('analysis').click()
+      await host.locator('.quote-activity').waitFor()
+      await key('original').click()
+      await key('angle-tape').click()
+      const selected=data.rows.slice().sort((a,b)=>a[amount]-b[amount])[1]
+      expect(await host.locator('.qt-select[aria-pressed=true] small').innerText()).toBe(selected[1])
+    })
+  },45000)
+
+  it.runIf(process.env.EWORK_VERIFY_PURCHASES)('separates alternative payments from opposite changes on one recorded ECB order',async()=>{
+    const path=process.env.EWORK_VERIFY_PURCHASES
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const native=JSON.parse(readFileSync(path+'/native.json','utf8')).find(c=>c.publicData?.profile==='ecb-cny-comparison')
+    const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+    const {initialReferenceContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const offer=raw=>initialReferenceContext({},schemas,raw,planningBindings(raw).views)
+    const {views}=planningBindings(request)
+    expect(views.map(v=>v.id)).toEqual(['ecb-cny-comparison'])
+    const {amounts}=native.publicData
+    expect(views[0].publicData).toMatchObject({amounts,window:'1m'})
+    expect(native.publicData.intervalMinutes).toBe(1440)
+    expect(amounts.map(a=>[a.currency,a.amount])).toEqual([['HKD',2400],['CAD',350],['THB',6000]])
+    expect(offer(request)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const variant of ['少付还是多付了几元','多支付或者少支付了多少','少花了或多花了多少'])
+      expect(offer(request.replace('多花或少花多少',variant))?.system,variant).toContain('逐笔核对差额')
+    expect(offer(request.replace('按欧洲央行每天公布的参考价更新','随ECB每日发布的参考汇率刷新'))).toBeDefined()
+    for(const raw of [request.replace('港元、','港元或'),request.replace('多花或少花','多花或多花'),
+      request.replace('参考价更新','参考价'),request.replace('多花或少花','多付或少花'),
+      ...['包含手续费','加上一笔 600 元的税','再做一张日本央行的对照表','只要固定快照','改成按小时更新'].map(extra=>request+extra)])
+      expect(offer(raw),raw).toBeUndefined()
+    const reading=panelComposition(views[0],request)
+    expect(reading).toMatchObject({rows:['outlay: total'],tabs:['outlay','trace','fixings']})
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    const rate=(row,code)=>row[data.detailColumns.indexOf('EUR/'+code)]
+    const costs=data.detailRows.map(row=>amounts.map(a=>a.amount*rate(row,'CNY')/rate(row,a.currency)))
+    const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:2,minimumFractionDigits:2})
+    const delta=n=>Math.abs(n)<.005?'0.00':(n<0?'−':'+')+fmt(Math.abs(n))
+    await verify({data,output},async(f)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=k=>host.locator('[data-key="'+k+'"]')
+      for(const [i,values] of costs.entries()){
+        await key('date').selectOption(String(i))
+        expect(await key('bill-trace').getAttribute('aria-valuetext')).toContain(data.detailRows[i][0])
+        expect(await host.locator('.bill-totals b').textContent()).toBe(fmt(values.reduce((a,b)=>a+b,0))+'元')
+        expect(await host.locator('.bill-table strong').allTextContents()).toEqual(values.map(fmt))
+        expect(await host.locator('.bill-table .bill-delta').allTextContents()).toEqual(values.map((v,j)=>delta(v-costs[0][j])))
+      }
+      await key('bill-line-1').click()
+      await key('angle-fixings').click()
+      expect(await host.locator('.fixing-report tbody tr').count()).toBe(costs.length)
+      expect(await host.locator('.fixing-report table').getAttribute('aria-label')).toContain(amounts[1].currency)
+      await key('analysis').click()
+      expect(await key('bill-line-1').getAttribute('aria-pressed')).toBe('true')
     })
   },60000)
 

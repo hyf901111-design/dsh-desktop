@@ -23,6 +23,8 @@ const compact = (s:string) => s.replace(/[ ，,]/gu,'').replace(/[。!.！]$/u,'
 const note = '(?:对不起|我?(?:说错了|说反了|说岔了|口误了?)|不对|错了)'
 const selfEdit = new RegExp('^(?:把)?(分类|状态|页签)?(?:先)?'+front+option+decoration+'(?:哎|啊|诶|哦)?'+note+
   '(?:我)?(?:现在|先|还是|应该)?(?:请|帮我|给我)?'+front+option+decoration+'$','iu')
+const restated = new RegExp('^(?:刚才|刚刚|方才)(?:我)?(?:(?:说|选)?的|说选[择中]?)(分类|状态|页签)?'+option+decoration+
+  note+'(?:现在|还是)?(?:(?:换成|改成|改为)(?:选[中择]?)?|选中?|选择|切换?到)'+option+decoration+'$','iu')
 const preferred = new RegExp('^(?:(?:我想看|我要看)的?)?不是'+option+decoration+'(?:而)?(分类|状态|页签)?'+
   '(?:是|改成|换成|选|切到|要看|要)'+option+decoration+'(?:按这个筛选?|就选这个|按这个选)?$','iu')
 const repeated = new RegExp('^(?:我要看|我想看|只看|选|切到)'+option+decoration+'不是'+option+decoration+
@@ -34,7 +36,7 @@ const repeated = new RegExp('^(?:我要看|我想看|只看|选|切到)'+option+
 export function onlineRevision(raw:string, mode:string|undefined) {
   if (raw.length>56 || /[?？\r\n]/u.test(raw))return
   const text=compact(raw).replace(lead,'').replace(/[。！!](?=(?:啊|哦|哎|诶)?(?:对不起|我?说[错反岔]了|我?口误|不对|错了))/gu,'')
-  const self=selfEdit.exec(text), want=preferred.exec(text), again=repeated.exec(text)
+  const self=selfEdit.exec(text)??restated.exec(text), want=preferred.exec(text), again=repeated.exec(text)
   if(!self&&!want&&!again)return
   const role=self?.[1] ?? want?.[2]
   const from=value((self?.[2]??want?.[1]??again?.[2])!)
@@ -87,29 +89,78 @@ const select = (label:string,mode?:string,role?:string)=>{
 }
 const columns = new RegExp('^(?:把)?(?:任务)?(?:状态(?:那边|那儿|这里|栏)?)?(?:先)?(?:选[中择]?|筛选?[到出]?|[调条]成|换成|只留|只看)'+option+'的?(?:再|然后)?(?:把)?类型(?:嘛|那边|那儿|这里|栏)?(?:要|只留|只看|选[择中]?|切换?到|设为|改成)'+option+'$','iu')
 
+// A field can precede the verb ("在状态里选…") or follow it ("选状态里的…").
+// Resolve the complete selector against the current mode before letting a
+// following search use it. Never shorten the term to recover a selector.
+const namedScope = new RegExp('^(?:在(分类|状态|页签|标签)(?:筛选[栏框]?)?(?:里面?|中|内)选[中择]?|'+
+  '选[中择]?(分类|状态|页签|标签)(?:筛选[栏框]?)?(?:里面?|中|内)的)'+option+
+  '(?:(?:然后|接着|再)?(?:在(?:列表|结果)(?:里面?|中|内))?(?:帮我|给我|替我)?(?:搜索|搜一下|搜|查找|查一下|检索)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
+function scopedSearch(raw:string,label:string,field:'category'|'status',word:string){
+  // Keep both the politely directed verb and a possible literal 下.
+  // The complete destination list disambiguates them, after the switch.
+  const head=raw.replace(/[。!.！]$/u,'').slice(0,-word.length)
+  const polite=word.startsWith('下')&&/(?:帮我|给我|替我)搜$/u.exec(head)
+  if(polite)return fields[field]+'选'+label+'，'+polite[0]+word
+  return (field==='category'?'把分类切到':'状态改成')+label+'，再搜一下'+word
+}
+function explicitScope(spoken:string,mode:string,raw:string){
+  const hit=namedScope.exec(spoken.replace(/[，,]/gu,''))
+  if(!hit)return
+  const role=hit[1]??hit[2], slot=value(hit[3]!), term=hit[4]
+  if(!slot||slot.mode!==mode||fields[slot.field]!== (role==='标签'?'页签':role))return
+  if(!term)return select(slot.label,mode)
+  if(!plainNoun(term)||!raw.replace(/[。!.！]$/u,'').endsWith(term))return
+  if(slot.field==='library'){
+    // The file port independently checks the active library and revision.
+    if(slot.label==='文件资料'&&!/^(?:个|一下)|移动|改名|分享|上传|打开|发[给送]|复制|[和及并]且?/u.test(term))
+      return '在文件资料里搜索'+term
+    return
+  }
+  if(slot.field==='category')return scopedSearch(raw,slot.label,'category',term)
+  if(slot.field==='status')return scopedSearch(raw,slot.label,'status',term)
+}
+
 const pageMode={插件中心:'integrations',知识库:'knowledge',计划任务:'scheduled',定时任务:'scheduled'} as const
 const pageOption=new RegExp('^(去|到|打开|切到|切换到|进入|进|倒)(?:一下|下)?(插件中心|知识库|定时任务|计划任务)'+
-  '(?:里|的|中|里面)?(?:再|然后)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留)?'+option+
-  '(分类|[这那]一?(?:栏|类|项)|页签|标签|的任务|的)?(?:再|然后|接着)?(?:在[那这](?:里|儿)?|在列表里)?'+
+  '(?:里|的|中|里面)?(?:再|然后)?(?:(状态|分类|页签)(?:筛选[栏框]?)?(?:里面?|中|内)?)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留|[\\p{Script=Han}])?'+option+
+  '(分类|[这那]一?(?:栏|类|项)|页签|标签|的任务|的)?(?:再|然后|接着)?(?:在[那这](?:里|儿)?|在列表(?:里|中)|列表(?=搜|查|检索))?'+
   '(?:(?:搜索|查找|检索|搜一下|查一下|找一下|搜|查)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
 function routeAndSelect(text:string,raw:string){
-  const match=pageOption.exec(text)
+  // Accept a stated purpose only if followed by a complete imperative
+  // that repeats exactly the same keyword after the search verb.
+  const purpose=/^要(?:找|搜|查)([\p{Script=Han}A-Za-z0-9]{2,13})的话先(?=去|打开|进入|切到|切换到)/u.exec(text)
+  const match=pageOption.exec(purpose?text.slice(purpose[0].length):text)
   if(!match)return
-  const [,verb,page,action,label,role,word]=match
+  const [,verb,page,field,action,label,role,word]=match
+  if(purpose&&(!word||purpose[1]!==word||!field||!action))return
+  // A misheard one-syllable verb needs both a literal field and a
+  // value in the destination's selector. Never alter the query itself.
+  if(action?.length===1&&!/^[选点筛]$/u.test(action)&&(!field||!sameLabel(action,'选')))return
   const slot=value(label!)
   if(!slot||slot.mode!==pageMode[page as keyof typeof pageMode]||slot.field==='type'||
-     !action&&!(role&&word)||verb==='倒'&&(!action||word)||
+     (field&&(!action||fields[slot.field]!==field))||
+     !action&&!(role&&word)||verb==='倒'&&(!action||word||field)||
      (role==='分类'||role?.endsWith('类'))&&slot.field!=='category'||
      role==='的任务'&&slot.field!=='status')return
   if(word&&(!plainNoun(word)||slot.field==='library'||!raw.replace(/[。!.！]$/u,'').endsWith(word)))return
   return '去'+page+'，选'+slot.label+(word?'，再搜索'+word:'')
 }
 
+// A homophone may stand in for “只清” only when the rest is a
+// literal search input and nothing else. Never rewrite its contents.
+function onlyClearInput(text:string) {
+  const clear=/^([\p{Script=Han}]{2})(?:空|除|掉)?搜索[框栏](?:里|中)的(?:字|文字|内容)$/u.exec(text)
+  return !!clear && sameLabel(clear[1]!,'只清')
+}
+const assignmentAndReset=new RegExp('^(?:在|把)?(?:页面的)?(?:任务)?(状态|类型|分类)(?:筛选|选择)?(?:栏|框)?(?:里|中)?'+
+  '(?:选[择中]?|筛选?|改成|换成|切换?到)'+option+'(?:然后|接着|再|顺便)?(.+)$','iu')
+
 // Only a complete, explicit search-box reset can contain the exception
 // “leave the filters alone”. A general retraction still vetoes everything.
 export function onlineQueryReset(raw:string,mode?:string) {
   if(!mode||!['scheduled','integrations'].includes(mode)||raw.length>42||/[?？\r\n]/u.test(raw))return
   const text=compact(raw).replace(/^(?:好了|好|行了)/u,'').replace(lead,'')
+  if(onlyClearInput(text))return '清空搜索框'
   if(/^(?:清空|清除|清掉)(?:搜索框|搜索栏|搜索词|搜索的内容|搜索框里的字)(?:其他|其它)?(?:筛选(?:条件)?(?:不动|保持不变)|别动(?:其他)?筛选(?:条件)?)$/u.test(text))
     return '清空搜索框'
 }
@@ -126,8 +177,20 @@ const together=new RegExp('^(?:把|将)?(?:左'+side+'(?:跟|和|还有|以及|�
 const oneSide=new RegExp('^(?:把|将)?([左右])'+side+'(?:先|给我|帮我)?'+openClose+'(?:先)?$','u')
 const toggle=(word:string)=>/^(?:展|打)/u.test(word)?'展开':'收起'
 
+// An explicit follow-up directive must identify one closed selector.
+// "这个选项在哪里" without the subsequent instruction is just a question.
+const locateAndPick=new RegExp('^'+option+'(?:在)?哪(?:里|儿)(?:呢|啊)?[，,?？]'+
+  '(?:帮我|给我|请你?)?(?:选中|选|切到|点选|点击)它(?:吧|一下)?[。.!！]?$','iu')
+const continuePick=new RegExp('^(?:然后|接着|接下来)[，,]?(状态|分类|页签|类型)(?:选[择中]?|切换?到|改成)'+
+  option+'(?:啊|呀|呗|吧)[?？。.!！]?$','iu')
+
 function publicControl(speech:string,mode?:string) {
-  const polite=courteous.exec(speech.replace(/ /gu,''))?.[1]
+  const words=speech.replace(/ /gu,'')
+  const ask=locateAndPick.exec(words)
+  if(ask)return select(ask[1]!,mode)
+  const follow=continuePick.exec(words)
+  if(follow)return select(follow[2]!,mode,follow[1])
+  const polite=courteous.exec(words)?.[1]
   const body=compact(polite??speech).replace(/^(?:啊|嗯|哦)[?？]/u,'').replace(lead,'')
   if(!body||/[?？]/u.test(body))return
   const page=visit.exec(body)??pageThenVerb.exec(body)
@@ -165,6 +228,8 @@ export function onlineControl(raw:string, mode:string|undefined) {
   const route=routeAndSelect(spoken.replace(/[，,]/gu,''),raw)
   if(route)return route
   if(!mode||!['scheduled','integrations','knowledge'].includes(mode))return raw
+  const scoped=explicitScope(spoken,mode,raw)
+  if(scoped)return scoped
   // A leading one-syllable selector can share a pronunciation with a
   // noun. Accept it only when BOTH fields have literal, distinct roles.
   const controls=body.replace(/^我(?:手头|这边|现在)?(?:得|要|准备|想)(?:先)?(?:统计|登记|核对|汇总|排查|记录|整理|检查)(?:一下|下)?(?=状态)/u,'')
@@ -183,6 +248,14 @@ export function onlineControl(raw:string, mode:string|undefined) {
       return '在文件资料里搜索'+word
     if(/^(?:把)?(?:当前)?文件资料(?:里|中)?(?:的)?搜索框(?:清空|清除)$/u.test(body))return '清空文件资料搜索框'
     return raw
+  }
+  const reset=assignmentAndReset.exec(body)
+  if(reset&&onlyClearInput(reset[3]!)){
+    const slot=value(reset[2]!)
+    if(slot&&slot.mode===mode&&fields[slot.field]===reset[1]&&(mode==='scheduled'||!body.includes('任务'))){
+      const target=mode==='scheduled'?'任务'+reset[1]:reset[1]
+      return '把'+target+'改成'+slot.label+'，再清空搜索框'
+    }
   }
   if(mode==='integrations'){
     // Keep the order: the empty query belongs to the new category only.
@@ -203,9 +276,9 @@ export function onlineControl(raw:string, mode:string|undefined) {
   if(lookup&&plainNoun(lookup[2]!)&&value(lookup[1]!)?.mode===mode&&
       raw.replace(/[。!.！]$/u,'').endsWith(lookup[2]!)){
     if(mode==='scheduled'&&value(lookup[1]!)?.field==='status'&&!/分类|类型/u.test(literal))
-      return '状态改成'+lookup[1]+'，再搜一下'+lookup[2]
+      return scopedSearch(raw,lookup[1]!,'status',lookup[2]!)
     if(mode==='integrations'&&value(lookup[1]!)?.field==='category'&&!/状态|类型/u.test(literal))
-      return '把分类切到'+value(lookup[1]!)!.label+'，再搜一下'+lookup[2]
+      return scopedSearch(raw,value(lookup[1]!)!.label,'category',lookup[2]!)
   }
   const fronted=/^([\p{Script=Han}a-zA-Z0-9]{2,9})[，,]?(?:帮忙|麻烦你?|给我|帮我|替我)(?:在这(?:里|儿)?|在列表里)(?:搜搜|搜一下|找一下|查一下|检索一下)$/u.exec(spoken)
   if(fronted&&raw.includes(fronted[1]!)&&plainNoun(fronted[1]!)&&!/打开|前往|我|他|她|说|去|想|在|不用|看到|看下|还是|等下|能否|是否/u.test(fronted[1]!))

@@ -877,6 +877,37 @@ it('answers questions about individual annual extrema in one aligned view with t
 
 const depthEvidence=process.env.EWORK_VERIFY_EVENT_DEPTH
 const creationMenu=process.env.EWORK_VERIFY_EVENT_MENU
+it('keeps the requested pull cadence and an exclusive focal depth on one USGS map',async()=>{
+ const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {mapDepthCeiling}=await import('../packages/dsh-research-task-runtime/depth-layers.js')
+ const {requestedComponentRefreshInterval}=await import('../packages/dsh-research-task-runtime/component-refresh-policy.js')
+ const req='海运组想做个研究看板，每小时拉一次美国地质调查局最新地震目录，跟踪最近 72 小时全球 5 级及以上的地震。在地图点震中看详情，想筛选震源小于 50 公里的浅源事件，能查原始出处。'
+ const tools=[{name:'research_workbench_create'},{name:'research_workbench_source_catalog'}]
+ const offer=raw=>initialObservationContext({},tools,raw,planningBindings(raw).views)
+ for(const [word,minutes] of [['每小时拉一次',60],['每隔15分钟抓一次',15],['每两个小时取数一次',120],['每半小时拉取一次',30]]){
+  const raw=req.replace('每小时拉一次',word)
+  const {views}=planningBindings(raw)
+  expect(views).toHaveLength(1)
+  expect(views[0].publicData.intervalMinutes,raw).toBe(minutes)
+  const [query]=views[0].publicData.requests
+  expect(JSON.parse(query.parameters_json)).toMatchObject({days:3,minMagnitude:5})
+  expect(panelComposition(views[0],raw)).toMatchObject({rows:['map'],depthCeiling:50,depthExclusive:true,depthFilter:true})
+  expect(offer(raw)?.system,raw).toContain('< 50 km')
+ }
+ expect(requestedComponentRefreshInterval(req)).toBe(60)
+ for(const raw of ['“每小时拉一次”只是举例','每小时的雨量','每小时拉一次货','不要每小时抓一次数据',
+   '每小时拉一次最新记录，每30分钟刷新','固定快照，每小时取数一次。'])
+  expect(requestedComponentRefreshInterval(raw),raw).toBeUndefined()
+ for(const phrase of ['距震源小于','距离震源小于','离震源小于','震中半径小于']){
+  const raw=req.replace('震源小于',phrase)
+  expect(mapDepthCeiling(raw),raw).toBeUndefined()
+  expect(offer(raw),raw).toBeUndefined()
+ }
+ for(const extra of ['只看深圳附近的地震','每半小时更新一次','达到条件时发邮件','只查这一次','另做一个快照'])
+  expect(offer(req+extra),extra).toBeUndefined()
+ expect(mapDepthCeiling(req.replace('浅源事件','事件'))).toBeUndefined()
+})
+
 it('recognizes the Chinese USGS name, map interactions and explicit snapshot or polling scope',async()=>{
  const cases=[
    "给我做个地震工作台，跟踪美国地质调查局最近 24 小时全球 4.5 级及以上的地震。点震中核对发生时间和深度，可以单独看浅源地震，每 15 分钟自动更新。",

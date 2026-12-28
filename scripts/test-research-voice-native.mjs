@@ -77,6 +77,30 @@ test('command audio retains soft tails, counts real silence and never decodes a 
         const float next[]={.15f,-.15f};
         a.append(next,2);
         assert(!a.onlineEnded());
+        // The first one-second phrase can be a question followed by
+        // "don't click". Preserve the opening until any continuation.
+        a=CommandAudio{};
+        a.prepare(16000);
+        feed(.06,53);
+        feed(0,46);
+        const auto opening=a.onlinePause();
+        assert(opening && !a.onlineEnded());
+        feed(.06,51);
+        assert(!a.onlinePause());
+        feed(0,38);
+        assert(a.onlinePause()!=opening && !a.onlineEnded());
+        feed(0,2);
+        assert(a.onlineEnded());
+        // A long gap between brief words is not sustained speech.
+        a=CommandAudio{};
+        a.prepare(16000);
+        feed(.06,25);
+        feed(0,48);
+        feed(.06,39);
+        feed(0,40);
+        assert(!a.onlineEnded());
+        feed(0,4);
+        assert(a.onlineEnded());
       }
     `})
   execFileSync(output)

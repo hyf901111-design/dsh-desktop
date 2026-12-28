@@ -35,13 +35,36 @@ it.runIf(dir)('checks whole-lot volume against two published feeds without apply
   expect(Math.abs(Number(quote[35].split('/')[2])-Number(other[9]))).toBeLessThan(1)
   expect(row.volumeLots).toBe(Math.round(Number(other[8])/100))
   expect(row.volumeUnit).toBe('手')
+  expect(row.turnoverCny).toBe(Number(quote[35].split('/')[2]))
+  expect(row.turnoverUnit).toBe('元')
   expect(row.change).toBe(Number(quote[31]))
   expect(row.changePercent).toBe(Number(quote[32]))
  }
  const different=source('source-other')
  expect(different.records).toHaveLength(5)
  expect(different.units.volumeLots).toBeUndefined()
+ expect(different.units.turnoverCny).toBeUndefined()
+ expect(different.records.every(r=>!Object.hasOwn(r,'turnoverCny')&&!Object.hasOwn(r,'turnoverUnit'))).toBe(true)
  expect(different.records.every(r=>!Object.hasOwn(r,'volumeLots')&&!Object.hasOwn(r,'volumeUnit'))).toBe(true)
+})
+
+
+const amounts=process.env.EWORK_VERIFY_MARKET_AMOUNTS
+it.runIf(amounts)('preserves each household appliance quote amount in yuan at source precision',()=>{
+ const bytes=feed=>new TextDecoder('gb18030').decode(readFileSync(join(amounts,feed+'.raw')))
+ const {url}=JSON.parse(readFileSync(join(amounts,'qt.json'),'utf8'))
+ const symbols=new URL(url).searchParams.get('q').split(',')
+ const {records,units}=prepareRequest('tencent-quotes',{symbols}).normalize(bytes('qt'))
+ const independent=new Map([...bytes('sina').matchAll(/hq_str_(\w+)="([^"]*)"/gu)].map(m=>[m[1],m[2].split(',')]))
+ expect(records.map(r=>r.symbol)).toEqual(symbols)
+ expect(units.turnoverCny).toContain('元')
+ for(const row of records){
+  const reference=independent.get(row.symbol)
+  expect(row.time.slice(0,10)).toBe(reference[30])
+  expect(row.price).toBe(Number(reference[3]))
+  expect(row.turnoverUnit).toBe('元')
+  expect(Math.abs(row.turnoverCny-Number(reference[9]))).toBeLessThan(1)
+ }
 })
 
 const live=process.env.EWORK_VERIFY_RANK

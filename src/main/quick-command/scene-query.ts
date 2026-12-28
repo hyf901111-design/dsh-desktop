@@ -106,6 +106,8 @@ export function repeatedFilterQuery(request: InterfaceCommand, steps: InterfaceS
   return [filter, query]
 }
 
+const literalStart = /^下(?:[一二三四五六七八九十两几半周旬季月年期个轮届单线发属次回页场午班层部载雨游降行架滑调沉划标浮落厨移达盘水雪限]|星期|礼拜)/u
+
 // “搜个…” and a final interjection are ambiguous. Do not normalize
 // arbitrary dictated text. In a complete, explicitly targeted filter,
 // accept a shorter reading only at a word boundary of a real result.
@@ -124,7 +126,7 @@ function spokenKeyword(word: string, names: string[], readings: string[]) {
   // The 下 in 搜下 can also start the literal (下载、下周、下一期).
   // Require an isolated syllable after a single 搜 and positive evidence
   // for a complete shorter term. Explicit literals have already exited.
-  const short = /^下(?![一二三四五六七八九十两几半周旬季日月年期个轮届单线发属次回页场午班层部载雨游降行]|星期|礼拜)/u.test(stem) &&
+  const short = /^下(?!日)/u.test(stem) && !literalStart.test(stem) &&
     before.every(head=>/(?<!搜|搜一)搜$/u.test(head)) &&
     new Intl.Segmenter('zh',{granularity:'word'}).segment(stem).containing(0)?.segment==='下'
   const value = (classifier||short) && !names.some(name => name.includes(stem)) ? stem.slice(1) : stem
@@ -140,7 +142,34 @@ function spokenKeyword(word: string, names: string[], readings: string[]) {
   })) return value
 }
 
-function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean, repeatedVerb: boolean, scoped: boolean, spokenScope?: string[]) {
+// A single unquoted utterance can contain both a lookup verb and its
+// spoken complement. Only shorten the suffix if a complete destination
+// list supports the noun or a same-sounding alternative. The alternative
+// must still be confirmed before any change, including the filter.
+function spokenObject(word: string, raw: string, names: string[], scoped: boolean) {
+  const text = raw.trim().replace(/[。！!]+$/u,'')
+  if (!text.endsWith(word)) return
+  const head = text.slice(0,-word.length).replace(/[，,]$/u,'')
+  if (!/(?:搜(?:索)?|检索|查找)(?:一下)?$/u.test(head)) return
+  const noun = /^(\p{Script=Han}{2,10}?)(?:相关的(?:内容|信息|条目)|的相关内容|[吧啊呀哈哦])$/u.exec(word)?.[1]
+  if (noun && !/(?:酒|网|贴|茶|唱|泡|微)吧$/u.test(word)) {
+    if (names.some(name=>name.includes(noun))) return {term:noun}
+    const other=alternative(noun,names)
+    if (other) return {term:noun,other}
+  }
+  // No result is a valid answer for a new topic. In a directed
+  // “帮我搜下…” after a verified selector, require two independent
+  // multi-character words, never a date or a literal 下 compound.
+  if (!scoped || !/(?:帮我|给我|替我|麻烦你?|请你?)搜$/u.test(head) ||
+      !/^下\p{Script=Han}{4,12}$/u.test(word) || literalStart.test(word)) return
+  const parts=[...new Intl.Segmenter('zh',{granularity:'word'}).segment(word)]
+  if (parts[0]?.segment!=='下' || parts.length<3 ||
+      !parts.slice(1).every(p=>p.isWordLike && p.segment.length>=2)) return
+  const term=word.slice(1)
+  return {term,other:alternative(term,names)}
+}
+
+function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean, repeatedVerb: boolean, scoped: boolean, spokenScope?: string[], final?: string) {
   const measure = /^(\p{Script=Han})(?:这个|这一个|那一个|那个)?字$/u.exec(word)
   const content = /^(\p{Script=Han}{2,10})的(?:内容|相关内容)$/u.exec(word)
   const noun = literalOnly ? undefined : measure?.[1] ?? content?.[1]
@@ -152,6 +181,10 @@ function infer(word: string, group: InterfaceList | undefined, literalOnly: bool
   if (matches(word)) return { term: word }
   const spoken = spokenScope && (repeatedLook(word, spokenScope, scoped) ?? spokenKeyword(word, group.names, spokenScope))
   if (spoken) return { term: spoken }
+  if (final) {
+    const object=spokenObject(word,final,group.names,scoped)
+    if (object) return object
+  }
   // Only a standalone, named result in a complete, unfiltered search
   // can justify a trailing spoken particle. Never clip a partial match,
   // an explicit keyword or a word that already appears in a title.
@@ -288,7 +321,8 @@ export async function groundQuery(
     (/^[下看]/u.test(word) || (fromSpeech && word.startsWith('个')))
   const particle=fromSpeech&&steps.length===1&&view.facts.search==='搜索框为空'&&/[啊呀哦哈]$/u.test(word)
   const { term, other } = infer(word, group, literalOnly||fromSpeech, spokenList, repeatedVerb, scoped,
-    scoped || brief || particle || (spokenList && /[啊呀哦哈]$/u.test(word)) ? readings : undefined)
+    scoped || brief || particle || (spokenList && /[啊呀哦哈]$/u.test(word)) ? readings : undefined,
+    fromSpeech ? request.text : undefined)
   if (answer && (!other || ![term, other].includes(answer.term) ||
       answer.heard && (answer.heard !== term || answer.term !== other))) throw Error(uncertain)
   if (other && !answer) {

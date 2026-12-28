@@ -1,6 +1,6 @@
 import { priceRequestContent } from './workbench-tabs.js'
 import { incomeWindow } from './workbench-income-scope.js'
-import { panelTimeScope, orderedPricePages } from './workbench-refresh-scope.js'
+import { panelTimeScope, orderedPricePages, marketHoursRequested } from './workbench-refresh-scope.js'
 import { priceRankingText, priceReference, publishedPriceRank } from './workbench-price-reference.js'
 
 // Only an explicit board page pair may bind a later "these companies".
@@ -43,23 +43,32 @@ export function expandReportGroup(statements,symbols,priceIndex){
  return statements.replace(group[0],symbols.map(s=>s.name).join('、'))
 }
 
+// A snapshot comparison has no implicit trading clock. A live, named
+// watch list can show the provider's percent and original CNY amount
+// together without introducing a new price denominator or liquidity rank.
+export function turnoverReading(text){
+ return typeof text==='string'&&/(?:最新价|现价|当前价)/u.test(text)&&/涨跌幅/u.test(text)&&/成交额/u.test(text)&&
+  !/(?:昨日|昨天|平均|日均|占比|排行|排序|排名|变化|增加|增长|降幅|基准|相对|相比|对照昨收|上一|环比|同比|高到低|低到高|不要|不需要|无需|不显示|不看|去掉|排除|除外|历史|分时|按天|均价|资金流|交易额|大单|单笔|主动买|成交时间|成交时刻)/u.test(text)
+}
+const currentReading=text=>priceReference(text)||turnoverReading(text)
+
 // Top and bottom are placement within one page. A cadence given after
 // both sections belongs to the named live series, never the filing table.
 // Keep every other word for the ordinary identity, time and subject checks.
 function stackedSections(text){
  if(/页签|标签页|第.{1,3}(?:行|层|屏|页)|左右|中间|左[边侧]|右[边侧]|分[页屏栏]|各一页|不同页|两页|上下颠倒/u.test(text))return
- const marks=[...text.matchAll(/(?:^|[,;。:\n])\s*(上[面方边]|下[面方边]|[上下]半(?:部分|区)|顶部|底部)\s*[:、]?\s*/gu)]
- if(marks.length!==2||!/^[上顶]/u.test(marks[0][1])||!/^[下底]/u.test(marks[1][1]))return
+ const marks=[...text.matchAll(/(?:^|[,;。:\n])\s*(上[面方边]|下[面方边]|[上下]半(?:部分|区)|顶部|底部|先看)\s*[:、]?\s*/gu)]
+ if(marks.length!==2||!/^(?:[上顶]|先看)/u.test(marks[0][1])||!/^[下底]/u.test(marks[1][1]))return
  const [top,bottom]=marks
  const common=text.slice(0,top.index).trim()
   .replace(/^(?:我想要?|请|帮我|给我)?(?:做|建|搭|创建|生成)?(?:一?个)?(?:能?每[天日](?:都)?打开看的?)?(?:(?:汽车|家电|医药|消费|制造|新能源|半导体)行业)?(?:研究)?(?:工作台|看板)(?:[,。:;]|$)/u,'')
   .replace(/(?:放|排)?[在到]?同一页(?:里|上)?$/u,'')
  const blocks=[text.slice(top.index+top[0].length,bottom.index),text.slice(bottom.index+bottom[0].length)]
- const priceIndex=blocks.findIndex(s=>priceReference(s))
+ const priceIndex=blocks.findIndex(currentReading)
  if(priceIndex<0)return
  const quote=blocks[priceIndex],reports=blocks[1-priceIndex]
  const update=[]
- const statements=reports.replace(/(?:^|[,;。\n])\s*((?:行情|股价|报价)(?:每分钟|实时)?(?:自动|持续|自己)?(?:更新|刷新))(?=[,;。\n]|$)/gu,
+ const statements=reports.replace(/^单列(?=这|上述|前述|上面)/u,'').replace(/(?:^|[,;。\n])\s*((?:行情|股价|报价)(?:每分钟|实时)?(?:自动|持续|自己)?(?:更新|刷新))(?=[,;。\n]|$)/gu,
   (_,clause)=>{update.push(clause);return '。'})
   .replace(/(比较|对照|对比)([两二三四234]家)(?=\s*(?:公司|企业|(?:19|20)\d{2}))/u,'$1这$2')
   .replace(/年报(?:就)?用当时披露的(?:数字|数据)(?:,\s*(?:不用|无需|不必)重复拉取)?(?=$|[。;,\n])/gu,'年报固定')
@@ -71,7 +80,7 @@ function stackedSections(text){
 
 function scopedSections(text,prices,statements,priceIndex,stacked=false){
  if(priceIndex===1&&companyGroup.test(statements))return
- if(!priceReference(prices)||panelTimeScope(prices,'当日行情')!=='tracking'||
+ if(!currentReading(prices)||panelTimeScope(prices,'当日行情')!=='tracking'||
     panelTimeScope(text,'当日行情')!=='tracking'||panelTimeScope(statements,'年报原表')!=='fixed')return
  return {prices,statements,priceIndex,...(stacked&&{stacked:true})}
 }
@@ -166,6 +175,12 @@ export function financialPageScope(raw){
 export function coversCurrentPrices(raw,symbols){
  if(!symbols?.length||raw.length>350)return false
  let text=priceRankingText(priceRequestContent(raw))
+ if(turnoverReading(text)){
+  text=text.replace(/(?:这|上述|以上)?([两二三四五六七八九十]|[1-9]\d?)只(?=股票|个股|证券)/gu,
+   (phrase,n)=>symbols.length===(n==='两'?2:Number(n)||'〇一二三四五六七八九十'.indexOf(n))?'':phrase)
+   .replace(/(?:成交额(?:[(]元[)])?|成交量(?:[(]手[)])?|涨跌额)(?=和|与|及|、|[,。;!]|$)/gu,'')
+  if(marketHoursRequested(text))text=text.replace(/(?:开盘时(?:间|段)?|交易时段(?:内)?|盘中)(?=每分钟)/u,'')
+ }
  if(publishedPriceRank(text)){
   // Industry is a caption for the verified list, not an invitation
   // to replace it by a sector index or to discover more constituents.

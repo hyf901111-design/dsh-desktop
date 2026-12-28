@@ -5333,6 +5333,63 @@ it('separates an intended inspection from a later request for the actual menu',a
   }finally{await page.close()}
 })
 
+it('keeps spoken search boundaries on an empty category and never drops a literal initial 下',async()=>{
+  const {page,navigate,probe,state}=await fixture('integrations')
+  const binding={mode:'integrations',ownerAccountId:'owner',sessionId:'filters',generation:'connected'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(text:string)=>client.run({text,binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const input=page.locator('.ig-search input')
+  try{
+    const term=['亚洲','欧洲','日本'][randomInt(3)]!+['银行','数据','经济'][randomInt(3)]!
+    for(const keyword of new Set([term,'亚洲数据','日本经济'])){
+      await say('清空搜索框')
+      for(const raw of ['分类选应用，帮我搜下'+keyword+'。','在分类里选应用然后帮我搜下'+keyword]){
+        await say(onlineControl(raw,binding.mode))
+        expect(await input.inputValue(),raw).toBe(keyword)
+        await say('清空搜索框')
+      }
+    }
+    for(const literal of ['下周工作','下半年','下载工具','下一个月','下季度计划','下架应用','下厨房','下单记录','下降趋势','下划线','下班以后']){
+      await say('清空搜索框')
+      for(const prefix of ['帮我搜','分类选应用，帮我搜']){
+        await say(onlineControl(prefix+literal,binding.mode))
+        expect(await input.inputValue(),literal).toBe(literal)
+        await say('清空搜索框')
+      }
+    }
+    for(const q of ['下'+term,'清点吧','核验相关的内容']){
+      await say('清空搜索框')
+      await say('搜索“'+q+'”')
+      expect(await input.inputValue(),q).toBe(q)
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it.each([
+  ['已暂停','何艳','核验','相关的内容'],
+  ['已完成','轻点','清点','吧'],
+])('asks about a same-sounding %s title before touching any query with a spoken ending',async(status,spoken,actual,ending)=>{
+  const {page,navigate,get,probe,state}=await fixture('scheduled')
+  const binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'actions',generation:'same'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(text:string)=>client.run({text,binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const input=page.locator('.st-search input')
+  try{
+    await say('状态选'+status)
+    const before=(await get({})).selected
+    const request=(ending==='吧'?'在这列表里搜一下，':'最后在列表里搜索一下')+spoken+ending+'。'
+    await expect(say(request)).rejects.toThrow(new RegExp('关键词有两种听法.*'+spoken+'.*'+actual))
+    expect(await input.inputValue()).toBe('')
+    // Inspect the DOM without issuing a new revision while the choice is pending.
+    expect((await state()).filter).toBe(before?.status)
+    await say('用第二个')
+    expect(await input.inputValue()).toBe(actual)
+    expect((await get({})).selected).toEqual(before)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('checks an unquoted spoken prefix against the complete destination category even with a single final',async()=>{
   const {page,navigate,probe,get,state}=await fixture('scheduled')
   try{
@@ -5721,6 +5778,93 @@ it('retains task status when searching and checks spoken classifiers against an 
   }
 })
 
+it('uses the named page, facet and literal term together and requires an imperative after a location question',()=>{
+  const word=['季度','行程','西区','晨报'][randomInt(4)]!
+  for(const [page,role,label,mode] of [['定时任务','状态','已开启','scheduled'],['插件中心','分类','应用','integrations']] as const){
+    for(const verb of ['选','选择','悬']){
+      const clause='去'+page+'，'+role+verb+label+'，列表搜'+word
+      expect(onlineControl(clause,'knowledge')).toBe('去'+page+'，选'+label+'，再搜索'+word)
+      for(const raw of [clause+'然后下载',clause+'？',clause+'，算了',clause.replace(role,'类型'),clause.replace(word,'“'+word+'”'),
+        clause.replace(verb,'不选'),clause.replace(verb,'横'),clause.replace(role+verb,'悬')])
+        expect(onlineControl(raw,'knowledge'),raw).toBe(raw)
+    }
+    const follow='然后'+role+'选'+label+'啊？'
+    const which=label+'在哪里呢？选中它。'
+    for(const raw of [follow,which]){
+      expect(onlineControl(raw,mode)).toBe('点击'+label+'标签')
+      expect(onlineControl(raw,'knowledge')).toBe(raw)
+    }
+    for(const raw of [follow.replace('啊','吗'),which.replace('选中它。',''),which+'先不用了',which.replace('选中它。','能选中它吗？'),
+      '别选'+label,'他说'+which,follow+'还是算了','把'+label+'在哪儿告诉我','然后选'+label+'啊？'])
+      expect(onlineControl(raw,mode),raw).toBe(raw)
+  }
+})
+
+it('grounds named selectors on either side of a verb without rewriting the query',()=>{
+  const term=['日程','开支','华南','哈尔滨','下周','排版'][randomInt(6)]!
+  for(const [mode,field,label,page] of [['integrations','分类','技能','插件中心'],['scheduled','状态','已暂停','定时任务']] as const){
+    const scope=mode==='integrations'?'把分类切到技能':'状态改成已暂停'
+    const other=mode==='integrations'?'状态':'分类'
+    for(const locus of ['里','中','里面']){
+      expect(onlineControl('帮我在'+field+locus+'选'+label+'，然后在列表里搜'+term,mode)).toBe(scope+'，再搜一下'+term)
+      expect(onlineControl('嗯，选'+field+locus+'的'+label+'。',mode)).toBe('点击'+label+'标签')
+      for(const raw of ['先选'+other+locus+'的'+label,'选'+field+locus+'的'+label+'吗？','他选'+field+locus+'的'+label,
+        '在'+other+locus+'选'+label+'，搜'+term,'在'+field+locus+'选'+label+'，搜'+term+'然后删除']){
+        expect(onlineControl(raw,mode),raw).toBe(raw)
+      }
+    }
+    const route='先去'+page+'，'+field+'筛选选'+label+'，再搜'+term
+    const target='去'+page+'，选'+label+'，再搜索'+term
+    expect(onlineControl(route,'knowledge')).toBe(target)
+    expect(onlineControl('要找'+term+'的话，'+route,'knowledge')).toBe(target)
+    for(const raw of ['要找财报的话，'+route,route.replace(field,other),route+'吗？','如果想找'+term+'的话，'+route,route+'然后发给他']){
+      expect(onlineControl(raw,'knowledge'),raw).toBe(raw)
+    }
+  }
+  for(const field of ['标签','页签']){
+    const raw='那个，在'+field+'里选文件资料，然后搜'+term
+    expect(onlineControl(raw,'knowledge')).toBe('在文件资料里搜索'+term)
+    expect(onlineControl(raw,'integrations')).toBe(raw)
+    for(const other of [raw+'再上传',raw.replace('文件资料','经验记忆'),raw.replace(field,'分类'),raw+'吗？'])
+      expect(onlineControl(other,'knowledge')).toBe(other)
+  }
+})
+
+it('recognizes an explicit replacement of two verb-led selector values',()=>{
+  for(const [a,b,mode] of [['应用','技能','integrations'],['已完成','已开启','scheduled']] as const){
+    const text='刚才我说选'+a+'不对，改成选'+b
+    expect(onlineRevision(text,mode)).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+    for(const alt of [text+'吗？',text+'，别操作',text+'，再清空','他说'+text,text.replace('我','他'),text.replace(b,'文件资料')])
+      expect(onlineRevision(alt,mode),alt).toBeUndefined()
+  }
+})
+
+it('recognizes a fully restated selector and an explicit input-only reset in online speech',()=>{
+  for(const [mode,a,b] of [['scheduled','已暂停','已完成'],['integrations','MCP','技能'],['knowledge','文件资料','经验记忆']]){
+    const [from,to]=randomInt(2)?[a,b]:[b,a]
+    for(const start of ['刚才说的','刚才的','刚刚我选的']){
+      const revision=start+from+'不对，换成'+to
+      expect(onlineRevision(revision,mode)).toEqual({before:'点击'+from+'标签',after:'点击'+to+'标签'})
+      for(const bad of ['他说'+revision,'搜索'+revision,revision+'吗？',revision+'又算了',revision+'然后搜工具'])
+        expect(onlineRevision(bad,mode)).toBeUndefined()
+    }
+  }
+  for(const bad of ['刚才的已暂停不对，换成技能','刚才的已完成不对，换成已完成','他说的已完成不对，换成已暂停',
+    '刚才的已完成不对，换另一个','刚才选的已完成不对，换成已暂停，不用了']){
+    expect(onlineRevision(bad,'scheduled'),bad).toBeUndefined()
+  }
+  for(const prefix of ['只清','只清空','指清','指青']){
+    const reset=prefix+'搜索框里的字'
+    expect(onlineQueryReset('帮我'+reset+'。','integrations')).toBe('清空搜索框')
+    expect(onlineControl('呃，在状态筛选里选已完成，'+reset+'。','scheduled')).toBe('把任务状态改成已完成，再清空搜索框')
+    for(const bad of [reset+'和记录',reset+'？','查找'+reset,'别'+reset,'先不'+reset,reset+'，再清状态',reset+'，算了']){
+      expect(onlineQueryReset(bad,'scheduled'),bad).toBeUndefined()
+      expect(onlineControl(bad,'scheduled'),bad).toBe(bad)
+    }
+    expect(onlineQueryReset(reset,'knowledge')).toBeUndefined()
+  }
+})
+
 it('keeps online repairs on one literal selector and never repairs a name, quote or a withdrawal',()=>{
   const modes=['scheduled','knowledge','integrations']
   const pairs=[['全部','已完成'],['文件资料','经验记忆'],['技能','应用']]
@@ -5911,6 +6055,55 @@ it.each(['integrations','scheduled'])('stops a bare search already in speech whe
     expect(desk).not.toHaveBeenCalled()
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
   }finally{c.dispose();await page.close()}
+})
+
+it.each(['scheduled','integrations'])('applies the selected %s option and clears only its query when a spoken tail names just the input',async mode=>{
+  const {page,navigate,get,probe,state}=await fixture(mode)
+  const binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(raw:string)=>client.run({text:onlineControl(raw,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const task=mode==='scheduled'
+  const search=page.locator(task?'.st-search input':'.ig-search input')
+  try{
+    if(task)await say('类型选全局任务')
+    const term=(task?['东区','晨报']:['排版','档案'])[randomInt(2)]!
+    await say('搜索'+term)
+    expect(await search.inputValue()).toBe(term)
+    const prefix=task?'在状态筛选里选已完成':'分类选技能'
+    const suffix=['只清搜索框里的字','指青搜索栏里的文字','指清搜索框中的内容'][randomInt(3)]!
+    await say(prefix+'，'+suffix)
+    expect(await search.inputValue()).toBe('')
+    expect((await get({})).selected).toMatchObject(task?{status:'completed',type:'global'}:{category:'skills'})
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it.each(['scheduled','integrations'])('checks a spoken destination before a search can touch the current %s list',async mode=>{
+  const {page,navigate,get,probe,state}=await fixture(mode)
+  const binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(text:string)=>client.run({text,binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const task=mode==='scheduled'
+  const search=page.locator(task?'.st-search input':'.ig-search input')
+  const term=(task?['晨报','东区','轮值']:['手册','档案','排版'])[randomInt(3)]!
+  const scope=task?'插件中心':'任务列表'
+  try{
+    const initial=await get({})
+    for(const ask of ['在'+scope+'里搜索'+term+'这个词','麻烦从'+scope+'中查找'+term,
+      '在文件资料列表里搜'+term, task?'在分类栏里选技能':'在页面的状态筛选栏里选已暂停']){
+      await expect(say(ask),ask).rejects.toThrow(/请先.*已保留/)
+      expect(await search.inputValue()).toBe('')
+      expect((await get({})).selected).toEqual(initial.selected)
+      await expect(say('搜索'+term)).rejects.toThrow('上次筛选或排序未确认')
+    }
+    await say(task?'状态改成已完成':'把分类改成技能')
+    await say('搜索'+term)
+    expect(await search.inputValue()).toBe(term)
+    await say('清空搜索框')
+    await say('搜索'+scope)
+    expect(await search.inputValue()).toBe(scope)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
 })
 
 it.each(['integrations','scheduled'])('protects a new online recording until the missed %s selector is acknowledged',async mode=>{

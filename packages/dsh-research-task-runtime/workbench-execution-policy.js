@@ -39,6 +39,22 @@ import {portableUnitCostRequest} from './workbench-cost-page.js'
 const builtinTushareRead=Symbol.for('ework.builtin-tushare.read')
 const builtinTushareCatalog=Symbol.for('ework.builtin-tushare.catalog')
 
+// Scope only unambiguous, self-contained market or public-series requests.
+// User-provided sources, named connectors and mixed delivery tasks keep their
+// existing discovery and evidence paths. Never infer scope from tool results.
+function publicSeriesRequest(text) {
+  const needsWorkspace = /(?:附件|文件|文档|报表附件|网盘|原型|截图|图片|知识库|工作区|本机|路径|目录|本地|上(?:一次|一轮|一张|次|轮)|这份|这些资料|参考资料|画布|已有|上传|导入|导出|下载到|另存|保存[到为])/iu
+  const needsOtherTools = /(?:仓库|第三方|脚本|终端|命令行|源代码|写代码|编程|程序|自定义接口|数据库|数据集|插件|连接器|私有|内部|通联|彭博|万得|同花顺|聚宽|飞书|团队|群聊|邮件|推送|发送|发给|分享|共享|协作|消息|提醒|订阅|定时任务|浏览器|网页操作)/iu
+  const technicalReference = /(?:[a-z]+:\/\/|\.{0,2}\/(?:Users|home|tmp)\/|\b(?:mcp|sdk|sql|pdf|xlsx?|pptx?|docx?|csv|tsv|python|bash|wind|ifind|datayes|workspace|file|attachment|script|export|notify|email|repository)\b)/iu
+  if ([needsWorkspace,needsOtherTools,technicalReference].some(re=>re.test(text))) return false
+  return /(?:成交额|涨跌幅|股价|盘中行情|股票行情|年报|归母净利润|汇率|收益率曲线|国债收益率|世界银行|欧洲央行|美国财政部|地震|气温|降水量|空气质量|原油库存|\b(?:Crossref|USGS|ECB|WDI|FRED|WMO|EIA|NOAA|Open-Meteo)\b|npm\s*(?:包的?)?下载量)/iu.test(text)
+}
+
+const seriesTools = new Set(['public_data_query','financial_query','skill','ask_user_question',OBSERVED_SOURCES_TOOL,...publicWebTools])
+const authorizedReader = tool => tool?.[builtinTushareRead]===true || tool?.[builtinTushareCatalog]===true ||
+  tool?.[Symbol.for('ework.builtin-datapro.read')]===true
+const SERIES_SCOPE_DENIAL = '本次查询仅使用已授权的数据检索、网页读取和工作台创建工具。缺少字段时检查数据目录、改用可核实的来源或列明缺失，不读取本地程序或执行命令。'
+
 export function workbenchCreationRequest(session) {
   const request=componentCreationRequest(session)
   return request?.target==='workbench' || request?.researchComposer ? request : null
@@ -377,6 +393,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       }
       return
     }
+    if (state.publicSeries) return SERIES_SCOPE_DENIAL
     if (state.restrictEvidence) return EVIDENCE_SCOPE_DENIAL
   })
   const disposeSourceProjection = ctx.on('tools/post-execute', async (exec, result, next) => {
@@ -618,6 +635,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     ) : ''
     state.restrictEvidence = Boolean(documentExclusive || state.evidenceTargets.required.length || offline || preferPasted)
     state.projectSources = Boolean(claimed?.id===human.messageId && !simulation && !state.restrictEvidence)
+    state.publicSeries = state.directBoard && state.projectSources && !pastedBlocks.length && !documentPaths &&
+      request.tools.some(tool=>tool.name==='public_data_query') && publicSeriesRequest(human.text)
     state.fundComparisonCount = state.projectSources ? fundComparisonCount(human.text) : null
     state.allowedTools = new Set()
     const tools = request.tools.flatMap(tool => {
@@ -625,6 +644,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         parameters: planningPanelSchema(!sourcePlanning ? tool.parameters : prototypeSource
           ? prototypeCreationParameters(tool.parameters, !documentPaths) : sourceCreationParameters(tool.parameters)) }]
       if (documentExclusive || state.directBoard && manualCanvasTool(tool.name)) return []
+      if (state.publicSeries && !seriesTools.has(tool.name) &&
+          !(tool.name.startsWith('ework__') && authorizedReader(ctx.tools?.get?.(tool.name,agent)))) return []
       if (tool.name === OBSERVED_SOURCES_TOOL && simulation) return []
       const evidence=prototypeEvidenceSchema(tool,state.evidenceTargets)
       if(evidence){
@@ -749,6 +770,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         '已核对证券身份。创建后组件自行获取最近 '+prices.views[0].library.options.visibleBars+' 个交易日，日线、成交量、先峰后谷的最大收盘回撤及原数使用相同区间。省略 compose。不要再请求历史数据或另算快照。',prices.suggestion,true)
       if(prices?.views.length){
         const planned=bindingPlanningContext(request,tools,prices.views,
+          prices.views[0].publicData?.quoteTurnover?
+          '已核对最新价、涨跌幅、原报成交额和报价时间。用 equity-prices 直接交付同一张可排序表格，不另做静态快照。':
           prices.views[0].publicData?.quoteActivity?
           '已核对原报涨跌幅、涨跌额和整手成交量。直接提交 equity-prices 绑定，一张卡内含原报涨跌幅排行、逐行联动报价和原表，不换基准，不再单独创建行情面板。':
           '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion,prices.suggestion.complete===true||prices.suggestion.quoteTimeOnly===true)

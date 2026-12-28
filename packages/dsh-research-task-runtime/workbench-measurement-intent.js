@@ -1,4 +1,4 @@
-import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
+import {normalizeDataPulls,requestedComponentRefreshInterval} from './component-refresh-policy.js'
 import {forecastFields,measurementPanel,repoName} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
@@ -26,7 +26,7 @@ export function measurementInterval(text){
  // instead of prescribing periodic background refresh.
  const instruction=text.replace(/[“「][^”」]*[”」]/gu,'')
  if(/(?:(?:仅|只)(?:当|在)?(?:我|用户)?(?:每次|再次|重新)?打开|每次打开|打开(?:这个|这张)?(?:看板|工作台|页面|卡片)?(?:时|的时候))[^,，。;；\n]{0,9}(?:刷新|更新|查(?:询|一次)|取数)/u.test(instruction))return null
- const normal=instruction.replace(/每隔?\s*一刻钟/gu,'每15分钟')
+ const normal=normalizeDataPulls(instruction).replace(/每隔?\s*一刻钟/gu,'每15分钟')
   .replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
   .replace(/(^|[，,。；;、\s])(?:隔|间隔)?\s*半个?小时\s*(?=(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回])/gu,'$1每30分钟')
   // “一小时更新一次” is a cadence. “未来一小时” is a horizon.
@@ -554,6 +554,14 @@ export function measurementOffer(raw,eligible,observed){
  let text=separateRepositoryMetrics(raw.normalize('NFKC')).replace(/https:\/\/github\.com\/([\w.-]+\/[\w.-]+)(?=$|[，、,。;；\s])/giu,'GitHub $1')
   .replace(/(只用|仅用|限用|必须用|严格用|只采用|只从|只允许用)\s+(?=GitHub\b|npm\b|MET\s+Norway\b|USGS\b|挪威气象局)/giu,'$1')
  if(/(?:不|别|禁止|拒绝|排除)(?:要|能|需|必)?\s*(?:再|采用|允许|用|从|访问|读取|接入|看|使用|依据|参考|通过|\s)*(?:挪威气象局|MET Norway|USGS|GitHub|npm)/iu.test(text))return
+ // In a daily series, the review routine and the selected row are
+ // independent of both the aggregation period and the refresh cadence.
+ if(/\bnpm\b/iu.test(text)&&/下载/u.test(text)){
+  if(/每(?:天|日)(?:自动)?(?:同步|更新|刷新|拉取|检查)/u.test(text))
+   text=text.replace(/每[周月]复盘(?=(?:用的?|的)(?:研究)?(?:工作台|看板|仪表盘))/gu,'查看')
+  text=text.replace(/((?:最近|过去|近)\s*(?:的)?\s*(?:[一二两三四五六七八九十]+|\d{1,2}))\s*个?\s*(?:完整的?)?自然日/gu,'$1天')
+   .replace(/(?:点选|选择|选中|选|切换到)(?:其中|任意)?(?:一|某|1)(?:天|日)(?=(?:就)?(?:能|可以|来)?(?:查|看|核对|对比|对照|比较|显示))/gu,'选日期')
+ }
  if(!eligible(text,true)||fixedPeriod.test(text)||/历史|复盘|昨日|离线|上个月|近一年|截至\s*\d|写入|下载文件|实时推送|秒级|OpenWeather|Open-Meteo|Gitee|GitLab|PyPI|Crossref|世界银行|ECB|腾讯|Kraken/iu.test(text))return
  const kind=city?[sourceNames[3]]:sourceNames.filter(re=>re.test(text))
  const both=kind.length===2&&kind[0]===sourceNames[0]&&kind[1]===sourceNames[1]

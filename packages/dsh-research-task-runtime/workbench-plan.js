@@ -29,7 +29,7 @@ import { expandSimulatedWorkbenchPreset } from './simulated-workbench-presets.js
 import { expandLiveWorkbenchPreset } from './live-workbench-presets.js';
 import { isDeepStrictEqual } from 'node:util';
 import { indexStudy } from './workbench-index-history.js'
-import { PUBLIC_DATA_PROFILES, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative } from './workbench-public-data.js';
+import { PUBLIC_DATA_PROFILES, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative, turnoverTable } from './workbench-public-data.js';
 import {journalDateKind} from './workbench-journals.js';
 import {financialWidgetSpec,financialWidgetPlanSpec,financialWidgetDefaults,FINANCIAL_WIDGET_GUIDANCE} from './financial-widget-contract.js';
 import {validateWorkbenchDatasets,simulatedDatasetMetadata,validateDatasetView,parseDatasetViewArtifact,compileDatasetHierarchy,compileDatasetChart,selectableYearChart,compileSharedDatasetCard,datasetViewDataIssue,resolveWorkbenchPanelLabels,DATASET_VIEW_GUIDANCE} from './dataset-view-contract.js';
@@ -942,8 +942,9 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             if (isSimulated || p.artifact !== undefined) throw Error('免费源直通面板不能混用模拟数据或静态artifact。');
             if (p.intervalMinutes !== undefined && p.publicData?.intervalMinutes !== undefined && p.intervalMinutes !== p.publicData.intervalMinutes)
                 throw Error('面板与免费源刷新频率冲突，请只填写一个一致的值。');
-            const candidate=p.intervalMinutes === undefined ? p.publicData : { ...p.publicData, intervalMinutes: p.intervalMinutes };
-            const sourceType=p.type==='table'&&candidate?.profile==='quotes-table'?'market':p.type;
+            const proposed=p.intervalMinutes === undefined ? p.publicData : { ...p.publicData, intervalMinutes: p.intervalMinutes };
+            const sourceType=p.type==='table'&&proposed?.profile==='quotes-table'?'market':p.type;
+            const candidate=turnoverTable(proposed,sourceType,p.title+'\n'+p.prompt,value.originalRequest,explicitTableLayout)??proposed;
             const nativeAlternative = publicDataNativeAlternative(p, candidate, value.originalRequest);
             if (nativeAlternative) {
                 const {publicData,intervalMinutes,...planned}=p;

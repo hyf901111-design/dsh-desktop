@@ -54,7 +54,7 @@
 ## GDELT 新闻发现（gdelt-news）
 [官方来源/文档](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/)；全球新闻标题与原文链接。访问类型：official-open，认证：none。seendate是索引发现时间，不等于报道发布时间；不复制全文，新闻版权归原媒体。按官方条款署名；第三方资料另核许可。
 ## 腾讯财经公开报价（tencent-quotes）
-[官方来源/文档](https://gu.qq.com/)；A股/港股/部分美股及指数。访问类型：public-web-best-effort，认证：none。无稳定官方API文档；尽力而为，可能延迟/停用/地区受限，不能承诺交易级实时。公开网页可访问不等于商业再分发授权；按腾讯及交易所条款核实。
+[官方来源/文档](https://gu.qq.com/)；A股/港股/部分美股及指数；仅核验通过的沪深A股另含成交量（手）与原报成交额（元）。访问类型：public-web-best-effort，认证：none。无稳定官方API文档；尽力而为，可能延迟/停用/地区受限，不能承诺交易级实时。公开网页可访问不等于商业再分发授权；按腾讯及交易所条款核实。
 ## 新浪财经指数月末点位（sina-index-months）
 [新浪财经](https://finance.sina.com.cn/stock/) 的公开日线按月取最后交易日收盘，限已核实的沪深主要指数及最近三个完整公历年。每年必须有 12 个月末点位和上年 12 月基准。仅做历史复盘，不作为即时行情。请保留实际来源和原始精度，并遵守相关许可。
 ## 腾讯财经公开日K（tencent-history）

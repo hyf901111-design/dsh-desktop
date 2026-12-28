@@ -21,9 +21,28 @@ export function nextFundClose(now,retry=false){
  return date.getTime()-shift
 }
 
+// Only the opt-in intraday quote recipe uses exchange hours. This is
+// a weekday window, not a holiday calendar or evidence of trading. Include
+// one last check during the closing minute, and leave explicit refresh alone.
+export const sessionQuotes=mapping=>mapping?.observedWorkbench?.kind==='measurements'&&
+ mapping.observedWorkbench.settings?.profile==='equity-prices'&&mapping.observedWorkbench.settings.marketHours===true
+export function quoteWindow(at){
+ const local=new Date(+at+shift)
+ const time=local.getUTCHours()*60+local.getUTCMinutes()
+ const weekday=()=>local.getUTCDay()>0&&local.getUTCDay()<6
+ if(weekday()){
+  if(time>=570&&time<=690||time>=780&&time<=900)return +at
+  if(time>690&&time<780)return local.setUTCHours(13,0,0,0)-shift
+  if(time>900)local.setUTCDate(local.getUTCDate()+1)
+ }
+ while([0,6].includes(local.getUTCDay()))local.setUTCDate(local.getUTCDate()+1)
+ return local.setUTCHours(9,30,0,0)-shift
+}
+
 // A sleeping computer or an invisible board may miss its due time.
 // Do not catch up a missed after-hours update during the next session.
 export function nextComponentCheck(mapping,minutes,now,retry=false){
+ if(sessionQuotes(mapping))return quoteWindow(+now+minutes*minute)
  if(dailyEcbReference(mapping,minutes))return nextReferenceCheck(now,retry)
  return isFundClose(mapping)?nextFundClose(now,retry):now+minutes*minute
 }

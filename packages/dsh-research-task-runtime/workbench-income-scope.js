@@ -36,15 +36,28 @@ function annualComparison(raw){
  return !!annualLevels(raw)||!!annualMovement(raw)||/(?:各年|逐年|历年|年度)(?:看|核对|对照|比较)|(?:上述|前述|上面|这)\s*[两二三四234]\s*家(?:公司|企业)|(?:比较|对比|对照)(?:各年|逐年|历年|年度|每年)|相差|差多少|[差落][距额值]|(?:[切更]换|选(?:择)?)(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
 }
 
+export const amountColumns=Object.freeze(['公司','年报','营业收入（元）','归母净利润（元）','披露日','证券代码'])
+
+// Two explicitly named amounts have the same reporting basis. Do not
+// request a third line item or imply a rate where none was requested.
+function reportedAmountsOnly(raw){
+ const text=raw.replace(/\s/gu,'')
+ return /每年|各年|逐年|历年|年度/u.test(text)&&
+  /(?:营业收入|营收)(?:和|与|及|、)归母净利润|归母净利润(?:和|与|及|、)(?:营业收入|营收)/u.test(text)&&
+  !/率|利润表明细|合并净利|扣非|净利(?!润)|每股|现金流|增速|增幅|同比|环比|复合|增长|变化|变动|差额|差距|差值|相差|差多少|比重|占比|排名|高低|较高|较低|不要|排除|不看|不比较|只看|不含/u.test(text)&&
+  !text.replaceAll('归母净利润','').includes('净利润')
+}
+
 // Only closed annual periods on one consolidated income basis. A request for
 // restatements, mixed statements, rolling updates or a specific data source
 // stays with the general planner. This path never calls an account itself.
 export function incomeWindow(raw){
  if(typeof raw!=='string'||raw.length>1200)return
  raw=raw.replace(/(?:不要|不必|无需|不用|不需要)滚动(?:刷新|更新)(?=$|[，,。;；!！?？])/gu,'固定')
+ const amountsOnly=reportedAmountsOnly(raw)
  if(!/(?:年报|年度报告|年度财报|年度利润表)/u.test(raw)||
     !/营业收入|营收|归母净利(?:润)?率/u.test(raw)||!/归(?:属于母公司|母).*?净利/u.test(raw)||
-    !/净利率|净利润率|同比|增速|增长|复合/u.test(raw)||
+    !(amountsOnly||/净利率|净利润率|同比|增速|增长|复合/u.test(raw))||
     /修订|更正|重述|追溯|母公司报表|快报|预告|总收入|营业总收入|扣非|季报|半年报|英文|港股|美股|境外|银行|保险|证券公司|公告原文|逐页|链接到|最近|最新|动态|滚动|定期更新|实时|每年(?:自动)?(?:更新|跟踪|刷新)|预测|未来|示例|拟合|文件|上传|指定|模拟|沙盘|原型|练手|历史假设|外币|美元|港币|预算|季度|PDF|[A-Z]{2,}\.[A-Z]{2,}/iu.test(raw))return
  const growth=revenueGrowthStudy(raw)
  if(growth){
@@ -55,5 +68,7 @@ export function incomeWindow(raw){
  if(years.length!==2||!/^\s*年?\s*(?:[-~–—至到]|一直到|截至)\s*$/u.test(raw.slice(years[0].index+4,years[1].index)))return
  const [start,end]=years.map(y=>Number(y[0]))
  if(start<1990||end>=new Date().getUTCFullYear()||end<=start||end-start>9)return
- return {start,end,compare:annualComparison(raw),years:Array.from({length:end-start+1},(_,i)=>String(start+i))}
+ const compare=annualComparison(raw)
+ if(amountsOnly&&!compare)return
+ return {start,end,compare,...(amountsOnly&&{amountsOnly:true}),years:Array.from({length:end-start+1},(_,i)=>String(start+i))}
 }

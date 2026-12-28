@@ -5,7 +5,25 @@ import type { InterfaceCommand } from './interface-native'
 // A read-only answer after a missed filter is often technically correct
 // but about the wrong population. Retain no utterances or row contents.
 // A failed read alone does not invalidate an unrelated, confirmed filter.
-const lists = new Set(['integrations', 'scheduled', 'knowledge'])
+// A location before a lookup is a constraint on the current page. It
+// cannot authorize navigation. Never interpret a location *after* the
+// verb (the search term), or a "go to … then …" sequence, this way.
+const listPages={scheduled:'定时任务',integrations:'插件中心',knowledge:'知识库'} as const
+const lists = new Set(Object.keys(listPages))
+function requestedList(text:string) {
+  const body=text.replace(/^(?:嗯|啊|那个|现在|能否|可以|麻烦[你您]?|请[你您]?|帮忙|给我|帮我|替我|先|直接|然后|再|接着|快点?){0,6}/u,'')
+    .replace(/^(?:在|从)?(?:当前|这个)?(?:页面的?)?/u,'')
+  const target=/^((?:定时|计划)任务(?:的?列表)?|任务列表|插件(?:中心(?:的?列表)?|列表)|知识库(?:文件)?(?:列表)?|文件资料(?:列表)?)(?:页面?)?(?:里面?|中|内|上|这边|的)?(?:再|帮我|给我|请)?(?:搜|检索|查找|查一下|找一下)/u.exec(body)?.[1]
+  if(target){
+    const mode=target.includes('任务')?'scheduled':target.startsWith('插件')?'integrations':'knowledge'
+    return {mode,search:true} as const
+  }
+  const pick=/^(状态|类型|分类|页签)(?:筛选|选择)?(?:栏|框)?(?:里面?|中|内)?(?:选[择中]?|切换?到|点[击按]?|挑|只看)(已开启|已暂停|已完成|全局任务|组件任务|技能|应用|插件|MCP|文件资料|经验记忆)/iu.exec(body)
+  if(pick){
+    const mode=pick[1]==='分类'?'integrations':pick[1]==='页签'?'knowledge':'scheduled'
+    return {mode,search:false} as const
+  }
+}
 // A missed destination or category leaves an implicit follow-up on
 // the previous list. Keep only the binding, never search text.
 const listTarget = /(?:去|到|前往|打开|进(?:入)?)(?:一下|下)?(?:插件中心|定时任务|计划任务|知识库)|(?:点[击按]?|选[择中]?|切换?)(?:一下|下|到|成)?(?:技能|插件|应用|MCP|文件资料|经验记忆|已开启|已暂停|已完成)(?:分?类|页签|标签|这栏|那栏)?/iu
@@ -13,7 +31,9 @@ const listTarget = /(?:去|到|前往|打开|进(?:入)?)(?:一下|下)?(?:插�
 // A closed field name plus a selection verb is a reason to stop after a
 // miss, never evidence that the field was actually selected. Do not use
 // a word inside the search term (e.g. “搜索插件”) as a selection.
-function selectionAttempt(s:string) {
+function selectionAttempt(s:string,mode?:string) {
+  const wanted=requestedList(s)
+  if(wanted)return !wanted.search||wanted.mode!==mode
   const prefix=s.split(/搜|检索|查找/u,1)[0]!
   return listTarget.test(prefix) || /(?:分类|类别|状态|类型|页签|应用|插件|技能|MCP|已暂停|已完成|已开启|全部类型|组件任务|全局任务|文件资料|经验记忆)/iu.test(prefix) &&
     /(?:[选挑点筛切换设调改转]|只[留看要]|仅[显看留]|打开|恢复)/u.test(prefix)
@@ -42,7 +62,7 @@ export class ResultContext {
   }
   lost(request: InterfaceCommand) {
     const { binding } = request
-    const selection = viewWords(request).some(selectionAttempt)
+    const selection = viewWords(request).some(s=>selectionAttempt(s,binding?.mode))
     if (
       !request.unconfirmedList &&
       !viewWords(request).some(withdrawnRequest) &&
@@ -56,20 +76,27 @@ export class ResultContext {
     }
   }
   prepare(request: InterfaceCommand) {
+    const words = viewWords(request)
+    if(request.voiceFinal && request.binding && lists.has(request.binding.mode)){
+      for(const text of words){
+        const wanted=requestedList(text)
+        if(wanted&&wanted.mode!==request.binding.mode)
+          throw Error('请先打开'+listPages[wanted.mode]+'再操作，已保留当前列表')
+      }
+    }
     const issue = this.missed
     if (!issue) return request
     if (Date.now() - issue.failedAt >= 30000 || !sameBinding(issue.binding, request.binding)) {
       this.clear()
       return request
     }
-    const words = viewWords(request)
     if (request.confirmed) return request
     // A pause can omit “然后” entirely. If the lookup began before
     // feedback it is not a fresh retry on the visible list.
     if (request.unscopedSearchAt !== undefined && request.unscopedSearchAt <= issue.failedAt)
       throw Error(noDependency)
     if (words.some(s => dependentSearch.test(s))) throw Error(noDependency)
-    if (issue.selection && request.voiceFinal && !request.local && words.some(s=>spokenContinuation.test(s))) throw Error(noDependency)
+    if (issue.selection && request.voiceFinal && !request.local && words.some(s=>spokenContinuation.test(s)||requestedList(s)?.search)) throw Error(noDependency)
     if (!words.some((s) => relative.test(s) && !standalone.test(s))) return request
     // A new explicit request can always recover. A reference to unconfirmed
     // results can inspect the actual list but never change it in passing.
