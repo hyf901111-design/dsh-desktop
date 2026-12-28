@@ -333,3 +333,40 @@
     gap: 3px;
   }
 }
+#hills-view #hills-market-pin {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  min-height: 27px;
+  font-size: 12px;
+  background: #2e291fed;
+  color: #ffdb91;
+  border-radius: 14px;
+  gap: 4px;
+  padding: 3px 10px;
+}
+#hills-market-pin svg {
+  width: 14px;
+  height: 14px;
+}
+#hills-view #hills-market-pin:is(:hover, [data-lit]) {
+  color: #3b3220;
+  background: #fff0c4;
+}
+#hills-view:not([data-level='map']) #hills-market-pin,
+#hills-view:not([data-ready]) #hills-market-pin {
+  display: none;
+}
+#hills-view .hill-tools [data-market] {
+  font-variant-numeric: tabular-nums;
+  gap: 5px;
+}
+#hills-view .hill-tools [data-market] svg {
+  width: 18px;
+  height: 18px;
+  stroke: none;
+}
+@media (max-width: 600px) {
+  #hills-view .hill-tools [data-market] span {
+    display: none;
+  }
+}

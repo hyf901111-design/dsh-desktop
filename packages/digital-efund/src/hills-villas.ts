@@ -250,10 +250,10 @@ export function canopy(k: Builder, d: HomeDesign) {
   }
 }
 
-export function garden(k: Builder, d: HomeDesign) {
+export function garden(k: Builder, d: HomeDesign, miniature = false) {
   const r = random(d.seed + 33)
   const left = d.porch
-  k.box(0, -1.095, 0, 12.02, 2.09, 11.81, 0x9f9280)
+  k.box(0, miniature ? -0.356 : -1.095, 0, 12.02, miniature ? 0.612 : 2.09, 11.81, miniature ? 0xb4956e : 0x9f9280)
   k.box(0, -0.054, 0, 12.1, 0.114, 11.9, 0x80aa5f)
   // Five approaches: gravel and stepping stones, flush flagstones, a
   // rose-lined path, low timber fences, or an open limestone forecourt.

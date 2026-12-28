@@ -1,10 +1,16 @@
+import { homeLevels } from '../../../src/shared/town-points'
 import type { Resident, TownHomes } from './resident'
 import { address, districtCount, districtOf } from '../tools/home-lots.mjs'
 
-const icon = (d: string) =>
+export const icon = (d: string) =>
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true"><path d="' +
   d +
   '"/></svg>'
+export const coin =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#d58824"/><circle cx="12" cy="11" r="10" stroke="#ffe2a0" stroke-width="1.75" fill="#f7bd4a"/><path d="M12 3.8Q13.2 10 19.5 11Q13 12 12 18.6Q10.8 12 4.5 11Q10.7 10 12 3.8" fill="#fff8d2"/></svg>'
+const shop = icon(
+  'M3 10v11h18V10M2 9l2.4-6h15.2L22 9a3.4 3.4 0 0 1-6.66 0 3.35 3.35 0 0 1-6.68 0A3.4 3.4 0 0 1 2 9ZM9 21v-6h6v6',
+)
 const back = icon('m10 5-7 7 7 7M4 12h16')
 const search = icon('M17 10.5a6.8 6.8 0 1 1-13.6 0 6.8 6.8 0 0 1 13.6 0ZM15.2 15.5l5.8 5.7')
 const chevron = icon('m6 9 6 6 6-6')
@@ -25,17 +31,20 @@ export function hillControls(
     visit: (r: Resident) => void
     zoom: (factor: number) => void
     overview: () => void
+    market: () => void
   },
 ) {
   modal.innerHTML = `
     <div class="hill-canvas"></div>
     <div class="hill-pins"></div>
+    <button type="button" id="hills-market-pin" class="hill-glass" hidden aria-haspopup="dialog">${shop}建材市场</button>
     <div class="hill-nav">
       <button type="button" id="hills-return" class="hill-glass">${back}<span>返回小镇</span></button>
       <div id="hills-owner" class="hill-glass" hidden></div>
       <div class="hill-tools hill-glass" hidden>
         <button data-menu="org" type="button" hidden aria-label="切换组织"><span></span>${chevron}</button>
         <button data-menu="area" type="button" hidden aria-label="切换街区"><span></span>${chevron}</button>
+        <button data-market type="button" hidden aria-label="建材市场" aria-haspopup="dialog" title="建材市场">${coin}<span></span></button>
         <button data-mine type="button" hidden aria-label="我的家" title="我的家">${home}<span>我的家</span></button>
         <button data-menu="lookup" type="button" title="查找住户" aria-label="查找住户">${search}</button>
       </div>
@@ -60,6 +69,9 @@ export function hillControls(
   const owner = find<HTMLDivElement>('#hills-owner')
   const tools = find<HTMLDivElement>('.hill-tools')
   const mine = find('[data-mine]')
+  const market = find('[data-market]')
+  const stall = find('#hills-market-pin')
+  market.onclick = stall.onclick = actions.market
   const org = find('[data-menu=org]')
   const area = find('[data-menu=area]')
   const picker = find<HTMLDivElement>('#hills-picker')
@@ -178,6 +190,7 @@ export function hillControls(
     wrapper,
     leave,
     pins,
+    stall,
     study,
     clearPicker,
     message(text = '', again?: () => void) {
@@ -192,7 +205,13 @@ export function hillControls(
       page = index
       const self = next?.homes.find((r) => r.mine)
       const count = districtCount(next?.homes ?? [])
-      tools.hidden = !!resident || !next || (!next.homes.length && next.organizations.length <= 1)
+      tools.hidden = !!resident || !next
+      market.hidden = !next
+      market.querySelector('span')!.textContent = next?.wallet
+        ? next.wallet.balance.toLocaleString('zh-CN')
+        : '建材市场'
+      market.title = next?.wallet ? '建材市场 · ' + next.wallet.balance + ' 积分' : '建材市场'
+      stall.hidden = !!resident || !ready || !next
       zoom.hidden = !!resident || !next
       pins.hidden = !!resident
       org.hidden = !next || next.organizations.length <= 1
@@ -203,7 +222,9 @@ export function hillControls(
       mine.hidden = !self
       mine.onclick = self ? () => actions.visit(self) : null
       owner.hidden = !resident || reading
-      owner.textContent = resident ? resident.owner + '的家' : ''
+      owner.textContent = resident
+        ? resident.owner + '的家' + (resident.level ? ' · ' + homeLevels[resident.level - 1]!.name : '')
+        : ''
       leave.hidden = reading
       leave.querySelector('span')!.textContent = resident ? '返回社区' : '返回小镇'
       study.hidden = study.disabled = reading || !ready || !resident

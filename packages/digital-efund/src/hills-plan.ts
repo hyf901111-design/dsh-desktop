@@ -3,6 +3,7 @@ import { districtSize } from '../tools/home-lots.mjs'
 export type Point = { x: number; z: number }
 export type Plot = Point & { lot: number; band: number; yaw: number; gate: Point }
 const { sin, cos, PI, atan2, hypot } = Math
+export const workshopSite = { x: 25.4, z: 9.3, yaw: -.17 }
 const paths: Point[][] = []
 const plots: Plot[] = []
 

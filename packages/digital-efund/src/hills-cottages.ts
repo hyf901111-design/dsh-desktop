@@ -163,8 +163,11 @@ export function cottage(k: Builder, d: HomeDesign) {
     roofBed(bay.at(0, 2.328, 0.358), 1.794)
   }
   const high = k.at(offset, 2.428, dz)
-  volume(high, d, upperW, upperZ, 1.815, !slender && !central, glass ? d.wood : d.wall)
-  roof(high.at(0, 1.812, 0), d, upperW, upperZ, true)
+  // A low villa grows from an attic rather than losing a full storey.
+  const loft=['patio','teaHouse','winter','butterfly','prairie','sawtooth'].includes(d.form)
+  const rise=loft?.929:1.657
+  volume(high, d, upperW, upperZ, rise, !slender && !central, glass ? d.wood : d.wall)
+  roof(high.at(0, rise-.003, 0), d, upperW, upperZ, true)
   const balcony = k.at(0, 2.423, z / 2 + 0.018)
   railing(balcony, w - 0.084, d.trim)
   for (const s of sides) railing(balcony.at(s * (w / 2 - 0.08), 0, -(z - upperZ) / 2, PI / 2), z - upperZ, d.trim)

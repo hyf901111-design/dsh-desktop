@@ -34,6 +34,8 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     lot: i + 1,
     character: i % 2 ? 'helen' : 'athena',
   }))
+  const upgrades: number[] = []
+  const wallet = { level: 1, balance: 20, today: 2 }
   const file = 'b'.repeat(32),
     other = 'd'.repeat(32),
     mine = 'c'.repeat(32)
@@ -43,6 +45,18 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     solo = false
   const queries: string[] = []
   f.account.messagingRequest = async (path, init) => {
+    if (path === '/digital-office/upgrade') {
+      const { level } = JSON.parse(String(init.body))
+      upgrades.push(level)
+      const cost = level === 2 ? 30 : 70
+      if (level !== wallet.level + 1 || wallet.balance < cost) return new Response(null, { status: 409 })
+      wallet.balance -= cost
+      wallet.level = level
+      // The receipt is lost on the second upgrade. Only a directory refresh
+      // may confirm the outcome; never attempt an automatic second charge.
+      if (level === 3) return new Response(null, { status: 502 })
+      return Response.json({ spent: cost, wallet })
+    }
     if (!path.startsWith('/digital-office/homes')) return read(path, init)
     const params = new URL(path, 'https://fixture.invalid').searchParams
     const org = params.get('org') ?? 'same'
@@ -73,7 +87,12 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
               })),
             ]
           : residents
-    return Response.json({ organizations, organization: organizations.find((o) => o.id === org), homes })
+    return Response.json({
+      organizations,
+      organization: organizations.find((o) => o.id === org),
+      homes: homes.map((r) => ({ ...r, level: r.id === 'reader' ? wallet.level : 1 + (r.lot % 3) })),
+      wallet,
+    })
   }
   const browser = await pw.chromium.launch({
     executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
@@ -134,6 +153,23 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     expect(await hills.locator('.hill-pins button').count()).toBe(8)
     expect(await hills.innerText()).not.toContain('兰汀')
     await capture('map')
+    const market = scene.locator('#hills-market[open]')
+    const stall = hills.locator('#hills-market-pin')
+    const shop = hills.locator('[data-market]')
+    const buildButton = market.locator('#hills-upgrade')
+    await stall.waitFor()
+    const work = await stall.boundingBox()
+    await tab.mouse.click(work.x + work.width / 2, work.y + work.height + 46)
+    await market.locator('canvas').waitFor()
+    await expect.poll(() => market.locator('canvas').evaluate((el: HTMLCanvasElement) => el.width)).toBeGreaterThan(400)
+    expect(await buildButton.isDisabled()).toBe(true)
+    expect(await market.innerText()).toContain('再上传 1 份')
+    await market.locator('canvas').press('ArrowRight')
+    await capture('market-night')
+    await tab.keyboard.press('Escape')
+    await market.waitFor({ state: 'hidden' })
+    expect(await hills.isVisible()).toBe(true)
+    expect(upgrades).toEqual([])
     await tab.evaluate(() => {
       document.documentElement.dataset.odysseyTheme = 'light'
     })
@@ -153,7 +189,7 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await tab.mouse.click(point.x + point.width / 2, point.y + point.height + 63)
     await study.waitFor()
     expect(await study.getAttribute('data-resident')).toBe('u0')
-    expect(await hills.locator('#hills-owner').innerText()).toBe('小岚的家')
+    expect(await hills.locator('#hills-owner').innerText()).toBe('小岚的家 · 山景别墅')
     await capture('house')
     await study.evaluate((button: HTMLButtonElement) => button.click())
     expect(queries).toEqual([])
@@ -202,6 +238,46 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await study.waitFor()
     await back.click()
 
+    // A subsequent successful import becomes visible without reentering the town.
+    await shop.click()
+    wallet.balance = 100
+    wallet.today = 10
+    await canvas.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await expect.poll(() => buildButton.isEnabled()).toBe(true)
+    await buildButton.evaluate((el: HTMLButtonElement) => el.click())
+    await tab.evaluate(() => {
+      document.documentElement.dataset.odysseyTheme = 'light'
+    })
+    await scene.locator('html[data-odyssey-theme="light"]').waitFor()
+    expect(upgrades).toEqual([])
+    await capture('market')
+    await buildButton.dblclick()
+    await market.getByText('已升级为庭院洋房').waitFor()
+    expect(upgrades).toEqual([2])
+    expect(await market.locator('.hm-balance strong').textContent()).toBe('70')
+    await capture('market-built')
+    await market.locator('#hills-go-home').click()
+    await study.waitFor()
+    expect(await hills.locator('#hills-owner').innerText()).toContain('庭院洋房')
+    await capture('renovated')
+    await back.click()
+    await shop.click()
+    await buildButton.click()
+    await market.getByText('已升级为山景别墅').waitFor()
+    expect(await market.locator('.hm-balance strong').textContent()).toBe('0')
+    expect(upgrades).toEqual([2, 3])
+    expect(await buildButton.isVisible()).toBe(false)
+    await tab.setViewportSize({ width: 725, height: 840 })
+    await expect.poll(async () => (await canvas.boundingBox()).width).toBe(385)
+    expect(await market.evaluate((el: HTMLElement) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await capture('market-small')
+    await market.locator('.hm-close').click()
+    await tab.setViewportSize({ width: 1320, height: 840 })
+    await tab.evaluate(() => {
+      document.documentElement.dataset.odysseyTheme = 'dark'
+    })
+    await scene.locator('html[data-odyssey-theme="dark"]').waitFor()
+    await capture('market-after')
     await org.click()
     await list.getByText('第二组织').click()
     await hills.locator('.hill-pins button[aria-label*="兰汀"]').waitFor()
@@ -274,4 +350,4 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await browser.close()
     f.service.dispose()
   }
-}, 120000)
+}, 155000)

@@ -1,3 +1,5 @@
+import { createMarket } from './hills-market'
+import { homeLevels, type HomeLevel } from '../../../src/shared/town-points'
 import { place, plan } from './community'
 import { desktop } from './desktop'
 import { HillsStage } from './hills-stage'
@@ -59,7 +61,7 @@ export function createHills(
     last = 0,
     shelfTurn = 0
   let mouse: { id: number; x: number; y: number; previousX: number; previousY: number; moved: boolean } | undefined
-  let hovering: Parcel | undefined
+  let hovering: Parcel | 'market' | undefined
   const markers = new Map<Parcel, HTMLButtonElement>()
 
   let visible = false
@@ -117,7 +119,38 @@ export function createHills(
     })()
   }
 
+  const market = createMarket(signal, { upgrade, visit })
+  function openMarket() {
+    if (phase < 1 || !homes || !stage || stage.currentParcel || leaving || refreshing) return
+    controls.clearPicker()
+    highlight()
+    market.open(homes)
+  }
+  async function upgrade(level: HomeLevel) {
+    if (!desktop || !homes || !market.active || stage?.currentParcel || leaving || refreshing) return false
+    const self = homes.homes.find((r) => r.mine)
+    if (!self?.level || self.level + 1 !== level || self.level !== homes.wallet?.level) return false
+    // Don't let a directory read taken before the debit undo the receipt.
+    const order = ++revision
+    pending = false
+    window.clearTimeout(timer)
+    const result = await desktop.request({ action: 'upgrade-home', level }).catch(() => undefined)
+    if (order !== revision || !homes || !modal.open || leaving || signal.aborted) return false
+    const wallet: TownHomes['wallet'] = result?.body?.wallet
+    if (result?.status === 200 && wallet?.level === level) {
+      homes = { ...homes, wallet, homes: homes.homes.map((r) => (r.mine ? { ...r, level } : r)) }
+      changeArea(area, true)
+      market.update(homes)
+      schedule()
+      return true
+    }
+    // A lost response may already have spent the points. Never repeat the
+    // debit on a timeout; read the authoritative level and balance instead.
+    await load(homes.organization?.id, true)
+    return false
+  }
   const controls = hillControls(modal, {
+    market: openMarket,
     back,
     org: (id) => {
       if (homes?.organization?.id !== id) void load(id)
@@ -130,11 +163,12 @@ export function createHills(
     overview: () => stage?.overview(),
   })
 
-  function highlight(p?: Parcel) {
+  function highlight(p?: Parcel | 'market') {
     if (hovering === p) return
-    if (hovering) markers.get(hovering)?.removeAttribute('data-lit')
+    if (hovering && hovering !== 'market') markers.get(hovering)?.removeAttribute('data-lit')
     hovering = p
-    if (p) markers.get(p)?.setAttribute('data-lit', '')
+    if (p && p !== 'market') markers.get(p)?.setAttribute('data-lit', '')
+    controls.stall.toggleAttribute('data-lit', p === 'market')
     controls.wrapper.toggleAttribute('data-home', !!p)
     locate()
   }
@@ -152,6 +186,21 @@ export function createHills(
       return
     }
     const placed: { x: number; y: number }[] = []
+    const pin = stage.workshopPoint()
+    const tag = controls.stall
+    tag.hidden =
+      !!stage.currentParcel ||
+      !homes ||
+      pin.y < 88 ||
+      pin.y > h ||
+      pin.x < 51 ||
+      pin.x > w - 51 ||
+      (stage.span > 115 && hovering !== 'market')
+    if (!tag.hidden) {
+      tag.style.left = pin.x + 'px'
+      tag.style.top = pin.y + 'px'
+      placed.push(pin)
+    }
     // Several streets can overlap in projection. Avoid labels colliding at
     // the skyline or covering a nearer house when the map is zoomed out.
     const sorted = [...markers].sort(([a], [b]) => Number(b === hovering) - Number(a === hovering))
@@ -183,7 +232,7 @@ export function createHills(
       const number = document.createElement('small')
       number.textContent = address(p.home.lot)
       pin.append(name, number)
-      pin.title = number.textContent + ' · ' + owner
+      pin.title = number.textContent + ' · ' + owner + (p.home.level ? ' · ' + homeLevels[p.home.level - 1]!.name : '')
       pin.setAttribute('aria-label', '进入' + owner + '的家 · ' + number.textContent)
       pin.toggleAttribute('data-self', p.home.mine)
       pin.onpointerenter = () => {
@@ -253,6 +302,7 @@ export function createHills(
     pose()
   }
   function clear() {
+    market.close()
     mouse = undefined
     loseStudy()
     stage?.dispose()
@@ -296,7 +346,9 @@ export function createHills(
       const same = !!homes && homes.organization?.id === next.organization?.id
       const changed = !stage || JSON.stringify(homes) !== JSON.stringify(next)
       const visiting = stage?.currentParcel?.home.id
+      if (!same) market.close()
       homes = next
+      market.update(next)
       if (changed) {
         const follow = same && next.homes.find((h) => h.id === visiting)
         const nextPage = follow
@@ -441,7 +493,8 @@ export function createHills(
         ground.removeAttribute('data-dragging')
         if (ground.hasPointerCapture(e.pointerId)) ground.releasePointerCapture(e.pointerId)
         const p = tap && stage?.pick(e.clientX, e.clientY)
-        if (p) visit(p.home)
+        if (p === 'market') openMarket()
+        else if (p) visit(p.home)
       }
   modal.addEventListener(
     'wheel',
@@ -489,6 +542,7 @@ export function createHills(
         window.clearTimeout(timer)
         revision++
         refreshing = true
+        market.close()
         modal.setAttribute('data-checking', '')
       } else void load(homes?.organization?.id, true)
     },

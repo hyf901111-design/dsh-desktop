@@ -4,7 +4,7 @@ import { district, districtLights, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
 import { streetYaw, pitch, valley, valleyFlight, aerialScale, featherVerge } from './hills-overview'
 import type { MapView } from './town-camera'
-import { groundHeight } from './hills-plan'
+import { groundHeight, workshopSite } from './hills-plan'
 import { interior } from './hills-interior'
 import { shell } from './hills-villas'
 import { houseScale } from './home-design'
@@ -376,6 +376,9 @@ export class HillsStage {
    * Intersect against the oriented volume of a villa and its garden, in
    * front-to-back order. Glows, water and shadows never consume a click.
    */
+  workshopPoint() {
+    return this.project(new T.Vector3(workshopSite.x, 5, workshopSite.z))
+  }
   pick(x: number, y: number) {
     if (this.house) return
     const pointer = new T.Raycaster()
@@ -404,6 +407,13 @@ export class HillsStage {
         }
       }
     }
+    const site = pointer.ray
+    site.origin.sub(new T.Vector3(workshopSite.x, 0, workshopSite.z)).applyAxisAngle(normal, -workshopSite.yaw)
+    site.direction.applyAxisAngle(normal, -workshopSite.yaw)
+    const stall = new T.Box3(new T.Vector3(-4.715, 0, -3.827), new T.Vector3(4.715, 4.78, 2.196))
+    const yard = new T.Box3(new T.Vector3(-5.47, 0, -1.149), new T.Vector3(5.47, 1.221, 4.644))
+    if ((site.intersectBox(stall, hit) || site.intersectBox(yard, hit)) && hit.distanceToSquared(site.origin) < nearest)
+      return 'market' as const
     return parcel
   }
   project(point: T.Vector3, height = 0) {

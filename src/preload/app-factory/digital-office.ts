@@ -1,3 +1,4 @@
+import { readWallet } from '../../shared/town-points'
 import { preferredVenue, rememberVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { chatHistory, type ChatHistory, type ChatWelcome } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
@@ -980,6 +981,17 @@ export function mountDigitalOffice(
       const allowed = data.authorized && scene.frame.clientWidth && scene.frame.clientHeight &&
         own?.level && own.level === neighborhood?.wallet?.level && level === own.level + 1
       const result = available() && allowed ? await request({action,level}).catch(()=>unavailable) : closed
+      // Future trusted upgrades use the last acknowledged level, even when
+      // the user returns to the market before the next directory refresh.
+      if (available() && allowed && neighborhood && result.status === 200 && 'wallet' in result.body) {
+        const wallet = readWallet(result.body.wallet)
+        const resident = neighborhood.homes.find(h=>h.mine && h.id === own.id)
+        if (wallet && wallet.level === level && resident && resident.level === own.level) {
+          homesRead++
+          neighborhood.wallet = wallet
+          resident.level = wallet.level
+        }
+      }
       if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
       return
     }

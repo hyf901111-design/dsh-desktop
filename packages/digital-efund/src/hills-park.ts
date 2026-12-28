@@ -1,5 +1,6 @@
+import { workshop } from './hills-workshop'
 import * as T from 'three'
-import { type Point, type Plot, distance, groundHeight, hillside, plotFor } from './hills-plan'
+import { type Point, type Plot, distance, groundHeight, hillside, plotFor, workshopSite } from './hills-plan'
 import { promenade } from './hills-overview'
 import { Avenue, type Builder, streetFinishes } from './hills-kit'
 import { cypress, garden, jacaranda, lantern, palm, shell } from './hills-villas'
@@ -86,6 +87,19 @@ function countryside(night: boolean) {
       [-1.47, 0.08, 0xf2cf94],
       [1.47, 0.08, stone],
       [1.78, 0.078, stone],
+    ],
+    false,
+  )
+  strip(
+    Array.from({ length: 21 }, (_, i) => {
+      const t = i / 20
+      return { x: 13.98 + 10.747 * t, z: 10.12 + 5.47 * t - 2.34 * t * t + 0.856 * sin(PI * t) }
+    }),
+    [
+      [-1.25, 0.091, walk],
+      [-1.079, 0.093, stone],
+      [1.079, 0.093, walk],
+      [1.25, 0.091, walk],
     ],
     false,
   )
@@ -256,6 +270,7 @@ function landscape(b: Builder) {
       z = r() * 397 - 193
     if (
       hypot(x / 20, z / 15.56) < 1.1 ||
+      distance({ x, z }, workshopSite) < 9.48 ||
       !awayFromRoad({ x, z }) ||
       hillside.plots.some((lot) => distance({ x, z }, lot) < 9.79) ||
       trees.some((t) => abs(t.x - x) < 3.89 && distance({ x, z }, t) < 3.89)
@@ -318,6 +333,11 @@ function landscape(b: Builder) {
     for (let j = 1; j <= 3; j++) side.orb(0.55 * sign, 0.41, j * 0.68, 0.67, 0.72, 0.67, 0x51794d)
   }
   waterfront(b)
+  workshop(b.at(workshopSite.x, 0, workshopSite.z, workshopSite.yaw))
+  lantern(b.at(18.05, 0, 15.22), 2.897)
+  b.light(18.05, 0.175, 14.834, 6.25, 6.3)
+  cypress(b.at(31.981, 0, 7.279), 4.1)
+  cypress(b.at(31.981, 0, 8.546), 3.2)
 }
 
 export const terrace = (p: Plot) => {

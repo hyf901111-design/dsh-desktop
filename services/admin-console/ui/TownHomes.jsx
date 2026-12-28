@@ -2,7 +2,7 @@ import React, {useLayoutEffect, useRef, useState} from 'react'
 import {api, useResource} from './api'
 import {Button, Feedback, Modal} from './components'
 import {address, districtCount, districtOf, districtSize} from '../../../packages/digital-efund/tools/home-lots.mjs'
-import {hillside} from '../../../packages/digital-efund/src/hills-plan'
+import {hillside, workshopSite} from '../../../packages/digital-efund/src/hills-plan'
 import './homes.css'
 
 const roads = hillside.paths.map(path=>path.map(p=>p.x.toFixed(1)+','+p.z.toFixed(1)).join(' '))
@@ -68,6 +68,12 @@ export function TownHomes({organization,onClose,onToast}) {
           <div ref={plan} className="homes-plan" data-zoom={zoom}>
             <svg viewBox="-220 -195 440 370" aria-hidden="true">
               <ellipse cx="-1" cy="-2" rx="17" ry="13" fill="#78b9bc"/>
+              <g transform={`translate(${workshopSite.x} ${workshopSite.z}) rotate(${-workshopSite.yaw*180/Math.PI})`}>
+                <title>建材市场</title>
+                <rect x="-5.5" y="-4.5" width="11" height="9" fill="#deb477" rx="1"/>
+                <path d="M-4 2v-5h8v5z" fill="#347a71"/>
+                <path d="M-1.5-3v5m3-5v5" stroke="#f3d8a5" strokeWidth=".66"/>
+              </g>
               {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="var(--road)" strokeWidth="6"/>)}
               {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="#ffffff7a" strokeDasharray="3 3" strokeWidth=".7"/>)}
             </svg>
