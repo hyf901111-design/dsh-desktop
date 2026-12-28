@@ -4,7 +4,7 @@
   --building: ellipse(42% 40% at 50% 50%);
 }
 #community-map #town-hills[data-lit] {
-  filter: brightness(1.105) saturate(1.07);
+  filter: brightness(1.08) saturate(1.14);
 }
 #town-hills canvas {
   display: block;

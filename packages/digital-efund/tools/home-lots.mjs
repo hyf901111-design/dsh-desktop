@@ -5,6 +5,8 @@ export const districtOf = lot => Math.floor((lot - 1) / districtSize)
 export const districtCount = homes => homes.reduce((n, h) => Math.max(n, districtOf(h.lot) + 1), 1)
 export const address = lot => String(lot).padStart(3, '0')
 
+export const addressRange = page => address(page * districtSize + 1) + '–' + address((page + 1) * districtSize) + ' 号'
+
 export function assignLots(members, previous) {
   const allowed = new Set(members)
   const lots = new Map()

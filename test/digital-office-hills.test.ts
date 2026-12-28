@@ -4,11 +4,12 @@ import {
   townPoint,
   valleyFlight,
   aerialScale,
+  valley,
   promenade,
 } from '../packages/digital-efund/src/hills-overview'
 import { blueprints, homeDesign, floorArea } from '../packages/digital-efund/src/home-design'
 import { expect, it } from 'vitest'
-import { distance, hillside, plotFor } from '../packages/digital-efund/src/hills-plan'
+import { distance, hillside, groundHeight, plotFor, workshopSite } from '../packages/digital-efund/src/hills-plan'
 import { districtCount, districtSize } from '../packages/digital-efund/tools/home-lots.mjs'
 
 it('120 个独立地块避开所有道路和邻居，第二街区沿用相同门牌坐标', () => {
@@ -62,9 +63,9 @@ it('在远景切入社区的每一帧中，真实住宅在小镇投影与三维�
   const target = { center: { x: 13, y: 1.3, z: 21 }, span: 56 }
   const { cos, sin } = Math
   let worst = 0
-  for (const outer of [true, false])
+  for (const band of [0, 1, 2])
     for (const t of [0, 0.21, 0.48, 0.77, 1]) {
-      const ratio = aerialScale(outer)
+      const ratio = aerialScale(band)
       const shot = valleyFlight(t, view, target, ratio)
       for (const plot of hillside.plots) {
         const point = { ...plot, y: 1.67 }
@@ -122,4 +123,22 @@ it('三档房屋按同一蓝图扩建，书房始终可进入，升级不改变�
     }
   }
   expect([...layouts.values()].map((plans) => plans.size)).toEqual([4, 4, 8])
+})
+
+it('社区在南桥外，远景按住户地址取景，各圈最外侧的房屋和屋顶都在边界之内', () => {
+  expect(valley.y - valley.height / 2).toBeGreaterThan(22)
+  expect(valley.width).toBeLessThan(55)
+  expect(hillside.plots.map((p) => p.band)).toEqual(hillside.plots.map((p) => p.band).sort())
+  for (const band of [0, 1, 2]) {
+    for (const lot of hillside.plots.filter((p) => p.band <= band)) {
+      expect(distance(lot, workshopSite)).toBeGreaterThan(14)
+      for (const x of [-7, 7])
+        for (const z of [-7, 7])
+          for (const h of [0, 6.7]) {
+            const pos = townPoint({ x: lot.x + x, z: lot.z + z, y: groundHeight(lot.x, lot.z) + h }, aerialScale(band))
+            expect(Math.abs(pos.x - valley.x)).toBeLessThan(valley.width / 2)
+            expect(Math.abs(pos.y - valley.y)).toBeLessThan(valley.height / 2)
+          }
+    }
+  }
 })

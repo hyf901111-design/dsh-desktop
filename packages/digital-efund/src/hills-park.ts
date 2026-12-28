@@ -40,7 +40,7 @@ function countryside(night: boolean) {
     for (const [i, x] of xs.entries()) {
       if (i && j) quad(positions.length / 3 - 1 - xs.length, xs.length)
       const light = 0.87 + 0.107 * cos(z * 0.16 + x * 0.13) + 0.065 * sin(x * 0.4 - z * 0.11) + 0.083 * rng()
-      push(x, z, 0, abs(x) + abs(z) > 260 ? (night ? 0x2f4f4c : 0x719666) : night ? 0x466c5c : grass, light)
+      push(x, z, 0, abs(x) + abs(z) > 260 ? (night ? 0x2f4f4c : 0x719666) : night ? 0x344b3f : grass, light)
     }
 
   // Use one ribbon per route. Curb stones, concrete strips and the driving
@@ -93,7 +93,7 @@ function countryside(night: boolean) {
   strip(
     Array.from({ length: 21 }, (_, i) => {
       const t = i / 20
-      return { x: 13.98 + 10.747 * t, z: 10.12 + 5.47 * t - 2.34 * t * t + 0.856 * sin(PI * t) }
+      return { x: 18.09 + 8.192 * t, z: 3.24 + 1.982 * t - 0.782 * sin(PI * t) }
     }),
     [
       [-1.25, 0.091, walk],
@@ -334,8 +334,8 @@ function landscape(b: Builder) {
   }
   waterfront(b)
   workshop(b.at(workshopSite.x, 0, workshopSite.z, workshopSite.yaw))
-  lantern(b.at(18.05, 0, 15.22), 2.897)
-  b.light(18.05, 0.175, 14.834, 6.25, 6.3)
+  lantern(b.at(23.67, 0, 2.12), 2.897)
+  b.light(23.67, 0.175, 2.72, 6.25, 6.3)
   cypress(b.at(31.981, 0, 7.279), 4.1)
   cypress(b.at(31.981, 0, 8.546), 3.2)
 }

@@ -1,7 +1,7 @@
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {api, useResource} from './api'
 import {Button, Feedback, Modal} from './components'
-import {address, districtCount, districtOf, districtSize} from '../../../packages/digital-efund/tools/home-lots.mjs'
+import {address, addressRange, districtCount, districtOf, districtSize} from '../../../packages/digital-efund/tools/home-lots.mjs'
 import {hillside, workshopSite} from '../../../packages/digital-efund/src/hills-plan'
 import './homes.css'
 
@@ -56,8 +56,8 @@ export function TownHomes({organization,onClose,onToast}) {
     <div className="homes-editor">
       <div className="homes-tools">
         <span>{data && homes.length+' 户 · '+count*districtSize+' 个地块'}</span>
-        {count>1 && <select aria-label="街区" value={page} disabled={busy} onChange={e=>{go(+e.target.value);aim(undefined)}}>
-          {Array.from({length:count},(_,i)=><option value={i} key={i}>第 {i+1} 街区</option>)}
+        {count>1 && <select aria-label="门牌范围" value={page} disabled={busy} onChange={e=>{go(+e.target.value);aim(undefined)}}>
+          {Array.from({length:count},(_,i)=><option value={i} key={i}>{addressRange(i)}</option>)}
         </select>}
         <Button onClick={()=>enlarge(!zoom)}>{zoom?'全览':'放大'}</Button>
         <Button onClick={reset} disabled={busy||result.loading}>刷新</Button>

@@ -1,6 +1,6 @@
 import { homeLevels } from '../../../src/shared/town-points'
 import type { Resident, TownHomes } from './resident'
-import { address, districtCount, districtOf } from '../tools/home-lots.mjs'
+import { address, addressRange, districtCount, districtOf } from '../tools/home-lots.mjs'
 
 export const icon = (d: string) =>
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" aria-hidden="true"><path d="' +
@@ -43,7 +43,7 @@ export function hillControls(
       <div id="hills-owner" class="hill-glass" hidden></div>
       <div class="hill-tools hill-glass" hidden>
         <button data-menu="org" type="button" hidden aria-label="切换组织"><span></span>${chevron}</button>
-        <button data-menu="area" type="button" hidden aria-label="切换街区"><span></span>${chevron}</button>
+        <button data-menu="area" type="button" hidden aria-label="切换门牌范围"><span></span>${chevron}</button>
         <button data-market type="button" hidden aria-label="建材市场" aria-haspopup="dialog" title="建材市场">${coin}<span></span></button>
         <button data-mine type="button" hidden aria-label="我的家" title="我的家">${home}<span>我的家</span></button>
         <button data-menu="lookup" type="button" title="查找住户" aria-label="查找住户">${search}</button>
@@ -127,8 +127,7 @@ export function hillControls(
       choices.append(el)
     }
     if (menu === 'area')
-      for (let i = 0; i < districtCount(homes.homes); i++)
-        option('第 ' + (i + 1) + ' 街区', () => actions.area(i), i === page)
+      for (let i = 0; i < districtCount(homes.homes); i++) option(addressRange(i), () => actions.area(i), i === page)
     if (menu === 'org')
       for (const group of homes.organizations)
         option(group.name, () => actions.org(group.id), group.id === homes.organization?.id)
@@ -218,7 +217,7 @@ export function hillControls(
       org.querySelector('span')!.textContent = next?.organization?.name ?? ''
       org.title = next?.organization?.name ?? ''
       area.hidden = count <= 1
-      area.querySelector('span')!.textContent = '第 ' + (index + 1) + ' 街区'
+      area.querySelector('span')!.textContent = addressRange(index)
       mine.hidden = !self
       mine.onclick = self ? () => actions.visit(self) : null
       owner.hidden = !resident || reading

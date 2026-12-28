@@ -121,7 +121,7 @@ export class HillsStage {
   private scene = new T.Scene()
   private readingLens = new T.PerspectiveCamera()
   private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 1600)
-  private outer: boolean
+  private band: number
   private park: ReturnType<typeof district>
   private lights: ReturnType<typeof districtLights>
   private house?: ReturnType<typeof cutaway>
@@ -150,7 +150,7 @@ export class HillsStage {
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.setClearColor(night ? 0x142537 : 0x9eb78a)
     this.park = district(homes, night)
-    this.outer = this.parcels.some((p) => p.plot.band === 2)
+    this.band = this.parcels.reduce((a, p) => max(a, p.plot.band), 0)
     this.lights = districtLights(night, 98, new T.Vector3())
     this.scene.add(this.park.root, this.lights.root)
     this.w = canvas.clientWidth || 1
@@ -335,19 +335,19 @@ export class HillsStage {
   aerial(target: HTMLCanvasElement, restore: boolean) {
     if (this.house) return
     const { w, h, current } = this
-    this.current = { ...this.street, center: new T.Vector3(), span: valley.height / aerialScale(this.outer) }
-    this.w = target.width = valley.width * 18
-    this.h = target.height = valley.height * 18
+    this.current = { ...this.street, center: new T.Vector3(), span: valley.height / aerialScale(this.band) }
+    this.w = target.width = valley.width * 32
+    this.h = target.height = valley.height * 32
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(this.w, this.h, false)
     this.draw()
     target.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0)
-    featherVerge(target, this.outer)
+    featherVerge(target, this.band)
     this.current = current
     if (restore) this.resize(w, h, true)
   }
   align(t: number, view: MapView) {
-    const frame = valleyFlight(t, view, this.street, aerialScale(this.outer))
+    const frame = valleyFlight(t, view, this.street, aerialScale(this.band))
     if (!this.house && (t < 1 || (this.current !== this.street && !this.flight))) {
       this.flight = undefined
       const { x, y, z } = frame.center

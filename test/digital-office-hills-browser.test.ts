@@ -309,7 +309,7 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await tab.getByRole('button', { name: '离开书架' }).click()
     await study.waitFor()
     await back.click()
-    await expect.poll(() => hills.locator('[data-menu="area"]').innerText()).toContain('2')
+    await expect.poll(() => hills.locator('[data-menu="area"]').innerText()).toContain('121–240 号')
     expect(await hills.locator('.hill-pins button').count()).toBe(1)
     await mineButton.click()
     await study.waitFor()

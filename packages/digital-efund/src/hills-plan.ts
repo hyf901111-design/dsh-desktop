@@ -3,7 +3,7 @@ import { districtSize } from '../tools/home-lots.mjs'
 export type Point = { x: number; z: number }
 export type Plot = Point & { lot: number; band: number; yaw: number; gate: Point }
 const { sin, cos, PI, atan2, hypot } = Math
-export const workshopSite = { x: 25.4, z: 9.3, yaw: -.17 }
+export const workshopSite = { x: 25.4, z: 9.3, yaw: PI - .17 }
 const paths: Point[][] = []
 const plots: Plot[] = []
 
@@ -76,7 +76,7 @@ for (const end of [0,1]) {
 // Fill the lakeside and both sides of the nearest street first. Even a
 // two-person organisation arrives looking at neighbours, not a vacant hill.
 const entrance={x:16,z:37}
-plots.sort((a,b)=>distance(a,entrance)-distance(b,entrance))
+plots.sort((a,b)=>a.band-b.band||distance(a,entrance)-distance(b,entrance))
 plots.forEach((p,i)=>{p.lot=i+1})
 export const hillside={paths,plots}
 export function plotFor(lot: number) { return plots[(lot-1)%districtSize]! }
