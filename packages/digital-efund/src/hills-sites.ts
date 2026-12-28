@@ -3,7 +3,10 @@ import { address, districtOf } from '../tools/home-lots.mjs'
 import { homeLevels } from '../../../src/shared/town-points'
 import { plotFor, siteBoundary, sitePoint } from './hills-plan'
 import type { HillsStage } from './hills-stage'
-import { home } from './town-glyphs'
+import { home, check } from './town-glyphs'
+import { styles, type HouseStyle } from '../../../src/shared/town-decor'
+import { homeDesign } from './home-design'
+import { Studio } from './hills-preview'
 import { offeredLots, type TownHomes } from './resident'
 
 const ns = 'http://www.w3.org/2000/svg'
@@ -16,8 +19,9 @@ function boundary(lot: number) {
 
 export function constructionSites(
   signal: AbortSignal,
-  onConfirm: (lot: number) => Promise<void>,
+  onConfirm: (lot: number, style: HouseStyle) => Promise<void>,
   onCancel: () => void,
+  currentStage: () => HillsStage | undefined,
 ) {
   const overlay = document.createElementNS(ns, 'svg')
   overlay.classList.add('hill-sites')
@@ -37,10 +41,51 @@ export function constructionSites(
   sheet.setAttribute('aria-describedby', 'hills-build-info')
   sheet.innerHTML = `<div class="hill-site-copy"><strong id="hills-build-title">确定在此处建设房屋吗？</strong>
     <span id="hills-build-info"></span><small></small></div>
+    <div class="hill-home-types" role="group" aria-label="选择房屋风格">
+      ${styles.map(([id, name, , description]) => '<button type="button" data-style="' + id + '" title="' + description + '"><canvas aria-hidden="true"></canvas><span>' + name + '</span>' + check + '</button>').join('')}
+    </div>
     <div class="hill-site-actions"><button type="button">取消</button>
     <button type="button" id="hills-confirm">${home}<span>确认建房</span></button></div>`
   document.body.append(sheet)
-  const cancel = sheet.querySelector('button')!
+  const cancel = sheet.querySelector<HTMLButtonElement>('.hill-site-actions button')!
+  const choices = Array.from(sheet.querySelectorAll<HTMLButtonElement>('.hill-home-types button'))
+  let selected: HouseStyle = styles[0][0]
+  const selection = (lot: number, level: 1 | 2 | 3) => {
+    let studio: Studio | undefined
+    try {
+      studio = new Studio()
+      for (const [i, [style]] of styles.entries()) {
+        const model = homeDesign('preview', lot, level, { style })
+        studio.still(choices[i]!.querySelector('canvas')!, studio.exterior(model, false))
+      }
+    } catch {
+      // Native HTML choices stay usable if the graphics context was evicted.
+      sheet.toggleAttribute('data-basic', true)
+    } finally {
+      studio?.dispose()
+    }
+    const pick = (style: HouseStyle) => {
+      if (busy || !sheet.open || chosen !== lot) return
+      selected = style
+      confirm.dataset.style = style
+      for (const option of choices) option.setAttribute('aria-pressed', String(option.dataset.style === style))
+      currentStage()?.fitLot(lot, homeDesign('preview', lot, level, { style }))
+    }
+    for (const [i, [style]] of styles.entries()) choices[i]!.onclick = () => pick(style)
+    pick(selected)
+    fit()
+  }
+  function fit() {
+    if (!busy && sheet.open && chosen)
+      currentStage()?.frameLot(chosen, window.innerHeight - sheet.getBoundingClientRect().top + 22)
+  }
+  window.addEventListener(
+    'resize',
+    () => {
+      if (sheet.open) requestAnimationFrame(fit)
+    },
+    { signal },
+  )
   const confirm = sheet.querySelector<HTMLButtonElement>('#hills-confirm')!
   const label = confirm.querySelector('span')!
   function mark(lot?: number) {
@@ -54,7 +99,15 @@ export function constructionSites(
     pin.hidden = !lot
   }
   function close() {
-    if (sheet.open) sheet.close()
+    if (sheet.open) {
+      currentStage()?.fitLot()
+      sheet.close()
+    }
+    for (const option of choices) {
+      option.disabled = false
+      option.onclick = null
+    }
+    delete confirm.dataset.style
     overlay.parentElement?.removeAttribute('data-choosing')
     chosen = undefined
     mark()
@@ -84,7 +137,8 @@ export function constructionSites(
     if (!e.isTrusted || busy || !chosen || !sheet.open || e.detail > 1) return
     busy = confirm.disabled = cancel.disabled = true
     label.textContent = '建设中…'
-    await onConfirm(chosen)
+    for (const option of choices) option.disabled = true
+    await onConfirm(chosen, selected)
   }
   signal.addEventListener(
     'abort',
@@ -163,6 +217,7 @@ export function constructionSites(
       reminder.hidden = !homes.organization
       reminder.textContent = homes.organization ? homes.organization.name + ' · 建成后如需换地，请联系管理员' : ''
       sheet.showModal()
+      selection(lot, homes.wallet?.level ?? 1)
       cancel.focus({ preventScroll: true })
       return true
     },

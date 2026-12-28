@@ -222,7 +222,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   const residentialTarget = (node?: HTMLElement) => node?.matches('[data-outer-lot], #town-market')
   function highlight(target?: HTMLElement) {
     if (lit === target) return
-    if (lit === hills.button) hills.leave()
+    if (lit === hills.button || lit?.id === 'town-market') hills.leave()
     lit?.removeAttribute('data-lit')
     lit = target
     if (!target) {
@@ -230,7 +230,11 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       return
     }
     target.setAttribute('data-lit', '')
-    if (target.id === 'town-market') { pin.hidden = true; return }
+    if (target.id === 'town-market') {
+      pin.hidden = true
+      hills.hoverMarket()
+      return
+    }
     const person = target.dataset.walker
     pin.toggleAttribute('data-person', !!person)
     pin.textContent = (target.dataset.outerLot ? target : fixtureAt(target)?.button)?.getAttribute('aria-label') || person || venueNames[target.dataset.venue as Venue]

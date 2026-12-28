@@ -35,7 +35,7 @@ export function hillControls(
   modal.innerHTML = `
     <div class="hill-canvas"></div>
     <div class="hill-pins"></div>
-    <button type="button" id="hills-market-pin" class="hill-glass" hidden aria-haspopup="dialog">${shop}建材市场</button>
+    <span id="hills-market-pin" class="hill-glass" hidden aria-hidden="true">${shop}市场</span>
     <div class="hill-nav">
       <button type="button" id="hills-return" class="hill-glass">${back}<span>返回小镇</span></button>
       <div id="hills-owner" class="hill-glass" hidden></div>
@@ -43,7 +43,7 @@ export function hillControls(
       <div class="hill-tools hill-glass" hidden>
         <button data-menu="org" type="button" hidden aria-label="切换组织"><span></span>${chevron}</button>
         <button data-menu="area" type="button" hidden aria-label="切换住宅用地"><span></span>${chevron}</button>
-        <button data-market type="button" hidden aria-label="建材市场" aria-haspopup="dialog" title="建材市场">${coin}<span></span></button>
+        <button data-market type="button" hidden aria-label="市场" aria-haspopup="dialog" title="市场">${coin}<span></span></button>
         <button data-menu="lot" type="button" hidden aria-label="选地建房" title="选地建房">${home}<span>选地建房</span></button>
         <button data-mine type="button" hidden aria-label="我的家" title="我的家">${home}<span>我的家</span></button>
         <button data-menu="lookup" type="button" title="查找住户" aria-label="查找住户">${search}</button>
@@ -72,8 +72,8 @@ export function hillControls(
   const build = find('[data-menu=lot]')
   const mine = find('[data-mine]')
   const market = find('[data-market]')
-  const stall = find('#hills-market-pin')
-  market.onclick = stall.onclick = actions.market
+  const stall = find<HTMLSpanElement>('#hills-market-pin')
+  market.onclick = actions.market
   const org = find('[data-menu=org]')
   const area = find('[data-menu=area]')
   const picker = find<HTMLDivElement>('#hills-picker')
@@ -240,11 +240,9 @@ export function hillControls(
       const self = next?.homes.find((r) => r.mine)
       tools.hidden = !!resident || !next
       market.hidden = !next
-      market.querySelector('span')!.textContent = next?.wallet
-        ? next.wallet.balance.toLocaleString('zh-CN')
-        : '建材市场'
-      market.title = next?.wallet ? '建材市场 · ' + next.wallet.balance + ' 积分' : '建材市场'
-      stall.hidden = !!resident || !ready || !next
+      market.querySelector('span')!.textContent = next?.wallet ? next.wallet.balance.toLocaleString('zh-CN') : '市场'
+      market.title = next?.wallet ? '市场 · ' + next.wallet.balance + ' 积分' : '市场'
+      stall.hidden = !!resident || !ready || !next || !stall.hasAttribute('data-lit')
       zoom.hidden = !!resident || !next
       pins.hidden = !!resident
       org.hidden = !next || next.organizations.length <= 1

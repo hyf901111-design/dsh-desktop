@@ -1,13 +1,15 @@
 import * as T from 'three'
 import type { Resident } from './resident'
-import { district, districtLights, type Parcel } from './hills-park'
+import { district, districtLights, terrace, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
 import { areaFraming, streetYaw, pitch, valley, valleyFlight, overviewFrame } from './hills-overview'
 import type { MapView } from './town-camera'
+import { marketHall } from './hills-hall'
+import { hallDepth, hallWidth, marketLayer } from './hills-workshop'
 import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-plan'
 import { interior } from './hills-interior'
-import { shell } from './hills-villas'
-import { houseScale } from './home-design'
+import { shell, garden } from './hills-villas'
+import { houseScale, houseZ, type HomeDesign } from './home-design'
 import { shelfLayout, wallShelf, shelfDistance } from './library-shelf'
 import type { Surfaces } from './surfaces'
 
@@ -177,6 +179,7 @@ export class HillsStage {
   private lights: ReturnType<typeof districtLights>
   private house?: ReturnType<typeof cutaway>
   private flight?: Flight
+  private blueprint?: Avenue
   private frame = 0
   private lastTick = 0
   private lastShadow = new T.Vector3(1e4, 0, 0)
@@ -397,37 +400,60 @@ export class HillsStage {
   // Render only the neighbourhood of the house, in the unmodified map
   // projection. The resident, garden and room use their real world positions.
   // No pan or zoom is applied, and no file or conversation is requested.
-  preview(p: Parcel, layer: HTMLCanvasElement) {
+  preview(p: Parcel | 'market', layer: HTMLCanvasElement, overview?: HTMLCanvasElement) {
     if (this.house || this.flight) return false
     const { renderer, canvas } = this
-    const xy = this.project(p.center, 1.63)
+    const xy = p === 'market' ? this.workshopPoint(2.36) : this.project(p.center, 1.63)
     const dpr = renderer.getPixelRatio()
-    const size = Math.ceil((22.8 * canvas.height) / this.span)
-    const x = Math.round(xy.x * dpr - size / 2)
-    const y = Math.round(xy.y * dpr - size / 2)
+    // On the town map a pixel is a 2×2 block in the WebGL buffer. Align
+    // the cut to that grid, otherwise fixed objects shift by half a pixel.
+    const sample = overview ? 2 : 1
+    const size = sample * Math.ceil(((p === 'market' ? 32 : 22.8) * canvas.height) / (sample * this.span))
+    const x = sample * Math.round((xy.x * dpr - size / 2) / sample)
+    const y = sample * Math.round((xy.y * dpr - size / 2) / sample)
     const left = max(x, 0),
       top = max(y, 0)
     const w = min(canvas.width, x + size) - left
     const h = min(canvas.height, y + size) - top
     if (w <= 0 || h <= 0) return false
-    layer.width = layer.height = size
-    layer.style.left = (100 * x) / canvas.width + '%'
-    layer.style.top = (100 * y) / canvas.height + '%'
-    layer.style.width = (100 * size) / canvas.width + '%'
-    layer.style.height = (100 * size) / canvas.height + '%'
-    const opened = cutaway(p, this.night, this.surfaces)
+    if (overview) {
+      layer.width = overview.width
+      layer.height = overview.height
+      layer.style.inset = '0'
+    } else {
+      layer.width = layer.height = size
+      layer.style.left = (100 * x) / canvas.width + '%'
+      layer.style.top = (100 * y) / canvas.height + '%'
+      layer.style.width = (100 * size) / canvas.width + '%'
+      layer.style.height = (100 * size) / canvas.height + '%'
+    }
+    const opened = p === 'market' ? marketHall(this.surfaces, this.night, false) : cutaway(p, this.night, this.surfaces)
+    if (p === 'market') {
+      opened.root.position.set(workshopSite.x, 0.255, workshopSite.z)
+      opened.root.rotation.y = workshopSite.yaw
+    }
     this.scene.add(opened.root)
-    this.park.roof(p.home.lot)
+    this.park.roof(p === 'market' ? marketLayer : p.home.lot)
     try {
-      opened.update(1, 0, this.current.yaw)
+      if (overview) renderer.setClearAlpha(0)
+      if ('update' in opened) opened.update(1, 0, this.current.yaw)
       renderer.setScissor(left / dpr, (canvas.height - top - h) / dpr, w / dpr, h / dpr)
       renderer.setScissorTest(true)
       this.shadowSpan = 0
       this.draw()
-      layer.getContext('2d')!.drawImage(canvas, left, top, w, h, left - x, top - y, w, h)
+      const ctx = layer.getContext('2d')!
+      if (overview) {
+        // Replace this rectangle, including transparent texels where the
+        // old roof used to be. The tree and lamp atlas underneath stays put.
+        ctx.drawImage(overview, 0, 0)
+        ctx.clearRect(left / 2, top / 2, w / 2, h / 2)
+        ctx.imageSmoothingQuality = 'high'
+        ctx.drawImage(canvas, left, top, w, h, left / 2, top / 2, w / 2, h / 2)
+      } else ctx.drawImage(canvas, left, top, w, h, left - x, top - y, w, h)
       return true
     } finally {
       renderer.setScissorTest(false)
+      if (overview) renderer.setClearAlpha(1)
       this.park.roof()
       opened.dispose()
       this.shadowSpan = 0
@@ -524,11 +550,30 @@ export class HillsStage {
   }
   // Centre the chosen parcel in the clear space above the confirmation sheet.
   // Keep the browsing camera intact so cancelling always restores its framing.
-  frameLot(lot?: number) {
+  // Temporary fit check at the surveyed address. Never add the model to
+  // the resident list or hit tests until the server has accepted the claim.
+  fitLot(lot?: number, d?: HomeDesign) {
+    if (this.blueprint) {
+      this.blueprint.dispose()
+      this.blueprint = undefined
+    }
+    if (lot && d) {
+      const plot = plotFor(lot)
+      this.blueprint = new Avenue(this.night, this.park.finishes)
+      const site = this.blueprint.at(plot.x, terrace(plot), plot.z, plot.yaw)
+      garden(site, d)
+      shell(site.at(0, 0.14, houseZ), d)
+      this.scene.add(this.blueprint.finish())
+    }
+    this.shadowSpan = 0
+    this.invalidate()
+  }
+  frameLot(lot?: number, reserved = 0) {
     if (!lot) return this.fly(this.street, 490)
     const { x, z } = plotFor(lot)
-    const span = max(34, (25 * this.h) / this.w)
-    const down = (min(0.22, 98 / this.h) * span) / sin(this.street.pitch)
+    const visible = max(this.h * 0.34, this.h - reserved)
+    const span = max((22 * this.h) / visible, (25 * this.h) / this.w)
+    const down = ((this.h - visible) * 0.5 * span) / this.h / sin(this.street.pitch)
     const center = new T.Vector3(
       x + sin(this.street.yaw) * down,
       this.park.level(x, z),
@@ -557,8 +602,8 @@ export class HillsStage {
    * Intersect against the oriented volume of a villa and its garden, in
    * front-to-back order. Glows, water and shadows never consume a click.
    */
-  workshopPoint() {
-    return this.project(new T.Vector3(workshopSite.x, 5, workshopSite.z))
+  workshopPoint(height = 6.47) {
+    return this.project(new T.Vector3(workshopSite.x, height, workshopSite.z))
   }
   pick(x: number, y: number) {
     if (this.house) return
@@ -592,10 +637,12 @@ export class HillsStage {
     const site = pointer.ray
     site.origin.sub(new T.Vector3(workshopSite.x, 0, workshopSite.z)).applyAxisAngle(normal, -workshopSite.yaw)
     site.direction.applyAxisAngle(normal, -workshopSite.yaw)
-    const stall = new T.Box3(new T.Vector3(-4.715, 0, -3.827), new T.Vector3(4.715, 4.78, 2.196))
-    const yard = new T.Box3(new T.Vector3(-5.47, 0, -1.149), new T.Vector3(5.47, 1.221, 4.644))
-    if ((site.intersectBox(stall, hit) || site.intersectBox(yard, hit)) && hit.distanceToSquared(site.origin) < nearest)
-      return 'market' as const
+    const w = hallWidth / 2 + 0.27,
+      d = hallDepth / 2 + 0.4
+    const stall = new T.Box3(new T.Vector3(-w, 0, -d), new T.Vector3(w, 4.6, d))
+    const lantern = new T.Box3(new T.Vector3(-3.26, 4.6, -d), new T.Vector3(3.26, 6.68, d))
+    for (const box of [lantern, stall])
+      if (site.intersectBox(box, hit) && hit.distanceToSquared(site.origin) < nearest) return 'market' as const
     return parcel
   }
   project(point: T.Vector3, height = 0) {
@@ -668,6 +715,7 @@ export class HillsStage {
     cancelAnimationFrame(this.frame)
     this.flight = undefined
     this.clearRoom()
+    this.blueprint?.dispose()
     this.park.dispose()
     this.lights.dispose()
     this.renderer.dispose()

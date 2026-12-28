@@ -2,6 +2,8 @@ import type { HillsStage } from './hills-stage'
 import type { Parcel } from './hills-park'
 import { address } from '../tools/home-lots.mjs'
 
+type Subject = Parcel | 'market'
+
 // Use the same two fixed views as the four public buildings. While a pointer
 // reverses, the CSS transition can continue from the displayed opacity.
 export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
@@ -11,9 +13,9 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
   name.hidden = true
   name.setAttribute('aria-hidden', 'true')
   town.append(name)
-  const layers = new Map<Parcel, HTMLCanvasElement>()
+  const layers = new Map<Subject, HTMLCanvasElement>()
   const removals = new Map<HTMLCanvasElement, number>()
-  let current: Parcel | undefined
+  let current: Subject | undefined
   let timer = 0
   function leave() {
     clearTimeout(timer)
@@ -45,15 +47,15 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
     for (const timeout of removals.values()) clearTimeout(timeout)
     removals.clear()
   }
-  function show(stage: HillsStage, p: Parcel, far: boolean) {
+  function show(stage: HillsStage, p: Subject, far: boolean) {
     if (current === p) return
     leave()
     current = p
     const parent = far ? button : modal
     if (far) {
       const rect = button.getBoundingClientRect()
-      const pos = stage.project(p.center, p.design.height)
-      name.textContent = p.home.owner + ' · ' + address(p.home.lot) + ' 号'
+      const pos = p === 'market' ? stage.workshopPoint() : stage.project(p.center, p.design.height)
+      name.textContent = p === 'market' ? '市场' : p.home.owner + ' · ' + address(p.home.lot) + ' 号'
       name.hidden = false
       const pad = name.offsetWidth / 2 + 8
       const x = rect.left + (pos.x * rect.width) / stage.canvas.width
@@ -74,7 +76,14 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
       const layer = document.createElement('canvas')
       layer.className = 'hill-patch'
       layer.setAttribute('aria-hidden', 'true')
-      if (!stage.preview(p, layer)) return leave()
+      if (
+        !stage.preview(
+          p,
+          layer,
+          far ? (button.querySelector<HTMLCanvasElement>('canvas[data-ready]') ?? undefined) : undefined,
+        )
+      )
+        return leave()
       layers.set(p, layer)
       ;(far ? button : stage.canvas.parentElement!).append(layer)
       // Establish the closed state before starting the same transition on

@@ -1,4 +1,5 @@
 #community-map #town-hills {
+  isolation: isolate;
   z-index: 8001;
   filter: none;
 }
@@ -360,6 +361,9 @@
   }
 }
 #hills-view #hills-market-pin {
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
   position: absolute;
   transform: translate(-50%, -100%);
   min-height: 27px;
@@ -378,6 +382,7 @@
   color: #3b3220;
   background: #fff0c4;
 }
+#hills-view #hills-market-pin[hidden],
 #hills-view:not([data-level='map']) #hills-market-pin,
 #hills-view:not([data-ready]) #hills-market-pin {
   display: none;
@@ -427,12 +432,26 @@
   mask-image: radial-gradient(closest-side, black 68%, transparent 99%);
   transition: opacity 260ms ease-out;
 }
+/* Both views contain premultiplied shadows and empty pixels. Dissolve
+   between the two without tinting the lawn or doubling the shadows. */
+#town-hills canvas.hill-patch {
+  mask-image: none;
+  mix-blend-mode: plus-lighter;
+}
+#town-hills > canvas[data-ready] {
+  transition: opacity 260ms ease-out;
+}
+#town-hills:has(canvas.hill-patch[data-open]) > canvas[data-ready] {
+  opacity: 0;
+  transition: opacity 325ms 35ms ease-in-out;
+}
 #town-hills canvas.hill-patch[data-open],
 #hills-view .hill-canvas canvas.hill-patch[data-open] {
   opacity: 1;
   transition: opacity 325ms 35ms ease-in-out;
 }
 @media (prefers-reduced-motion: reduce) {
+  #town-hills > canvas[data-ready],
   :is(#town-hills, #hills-view) canvas.hill-patch {
     transition: none !important;
   }
@@ -533,6 +552,10 @@
   top: -6px;
   bottom: auto;
 }
+#hills-view .hill-canvas[data-choosing] .hill-sites path[data-hover] {
+  fill: none;
+  filter: drop-shadow(0 0 1.4px #16394599);
+}
 #hills-view .hill-canvas[data-choosing] .hill-lot-pin {
   opacity: 0;
 }
@@ -556,8 +579,8 @@
 }
 #hills-build {
   position: fixed;
-  inset: auto 0 clamp(14px, 6vh, 58px);
-  width: min(408px, calc(100vw - 28px));
+  inset: auto 0 clamp(10px, 3vh, 28px);
+  width: min(746px, calc(100vw - 28px));
   max-width: none;
   max-height: calc(100vh - 30px);
   margin: auto;
@@ -590,7 +613,8 @@
 }
 #hills-build .hill-site-actions {
   display: flex;
-  margin-top: 18px;
+  margin: 16px auto 0;
+  max-width: 392px;
   gap: 10px;
 }
 #hills-build button {
@@ -762,66 +786,22 @@
 }
 #community-map #town-market {
   z-index: 8004;
-  width: 32px;
-  height: 30px;
-  cursor: pointer;
+  min-width: 22px;
+  aspect-ratio: 1.24;
+  filter: none;
   pointer-events: auto;
-  filter: drop-shadow(0 2px 4px #0a28354c);
-  opacity: var(--park-markers, 1);
+  cursor: pointer;
+  clip-path: polygon(1% 25%, 30% 3%, 85% 7%, 100% 26%, 99% 81%, 71% 100%, 5% 90%);
 }
 #community-map #town-market[hidden] {
   display: none;
-}
-#community-map #town-market span {
-  position: absolute;
-  bottom: 113%;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 6px 10px;
-  border-radius: 20px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font: 650 12px/1.2 var(--ui-font, sans-serif);
-  color: #214365;
-  background: #fbfdff;
-  white-space: nowrap;
-  transition: transform 180ms ease;
-}
-#community-map #town-market span::before {
-  position: absolute;
-  content: '';
-  width: 38px;
-  height: 8px;
-  left: calc(50% - 19px);
-  top: 100%;
-}
-#community-map #town-market span::after {
-  content: '';
-  position: absolute;
-  background: inherit;
-  bottom: -3px;
-  width: 8px;
-  height: 8px;
-  left: calc(50% - 4px);
-  transform: rotate(45deg);
-  border-radius: 1px;
-}
-#community-map #town-market svg {
-  width: 14px;
-  height: 14px;
-  color: #2874c6;
-}
-#community-map #town-market:is([data-lit], :focus-visible) span {
-  transform: translate(-50%, -3px) scale(1.05);
 }
 #hills-view[data-store] .hill-canvas {
   visibility: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
   #community-map .park-addresses polygon,
-  #community-map .residential-marker,
-  #community-map #town-market span {
+  #community-map .residential-marker {
     transition: none;
   }
 }
@@ -836,4 +816,61 @@
   #hills-view #hills-owner:not([hidden]):has(+ #hills-arrange:not([hidden])) {
     display: none;
   }
+}
+
+#hills-build .hill-home-types {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  margin-top: 15px;
+  gap: 8px;
+}
+#hills-build .hill-home-types button {
+  position: relative;
+  flex-direction: column;
+  padding: 3px 0 8px;
+  gap: 0;
+  min-width: 0;
+  font-size: 12px;
+}
+#hills-build .hill-home-types canvas {
+  width: 96%;
+  height: clamp(48px, 9.7vh, 86px);
+  pointer-events: none;
+}
+#hills-build[data-basic] canvas {
+  display: none;
+}
+#hills-build .hill-home-types svg {
+  display: none;
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  color: white;
+  background:#176dde;
+  border-radius: 50%;
+  padding:2px;
+}
+#hills-build .hill-home-types [aria-pressed=true] svg { display:block }
+#hills-build .hill-home-types [aria-pressed=true] { box-shadow: inset 0 0 0 2px #69afff; }
+:root[data-odyssey-theme='light'] #hills-build .hill-home-types [aria-pressed=true] {
+  box-shadow: inset 0 0 0 2px #176dde;
+  background:#d6eaff;
+  color:#134a8d;
+}
+@media(max-width:670px) {
+  #hills-build { padding: 12px; }
+  #hills-build .hill-home-types {grid-template-columns: repeat(3,minmax(0,1fr));margin-top:10px;gap:6px}
+  #hills-build .hill-home-types canvas {height:clamp(42px,8vh,68px)}
+}
+@media(max-height:565px) {
+  #hills-build strong {font-size:15px}
+  #hills-build .hill-site-copy {display:flex; justify-content:center;align-items:center;flex-wrap:wrap}
+  #hills-build .hill-site-copy small {display:none}
+  #hills-build .hill-home-types {display:flex;overflow:auto;margin-top:7px;padding:3px}
+  #hills-build .hill-home-types button {min-width:81px;padding-block:0 4px}
+  #hills-build .hill-home-types canvas {height:44px}
+  #hills-build .hill-site-actions {margin-top:4px}
 }

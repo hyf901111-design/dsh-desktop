@@ -1,6 +1,6 @@
+import { type HouseStyle } from '../../../src/shared/town-decor'
 import { readFloor, type FloorPlan } from '../../../src/shared/town-floor'
 import { homeEditor } from './hills-editor'
-import { shop } from './town-glyphs'
 import { parkAddresses, residentialMarker } from './hills-outer'
 import { porch } from './hills-porch'
 import { createMarket } from './hills-market'
@@ -60,12 +60,12 @@ export function createHills(
   store.type = 'button'
   store.hidden = true
   store.setAttribute('aria-haspopup', 'dialog')
-  store.setAttribute('aria-label', '建材市场')
-  store.innerHTML = '<span>' + shop + '建材市场</span>'
+  store.setAttribute('aria-label', '市场')
   map.insertBefore(store, near)
   function placeStore(scene: HillsStage) {
     const p = marketPin(scene.lens)
     place(store, p.x, p.y)
+    store.style.width = (19.22 * scene.lens.scale * 100) / plan.width + '%'
     store.hidden = false
   }
   let directMarket = false
@@ -272,10 +272,15 @@ export function createHills(
     await load(homes.organization?.id, true)
     return false
   }
-  const sites = constructionSites(signal, build, () => {
-    stage?.frameLot()
-    schedule()
-  })
+  const sites = constructionSites(
+    signal,
+    build,
+    () => {
+      stage?.frameLot()
+      schedule()
+    },
+    () => stage,
+  )
   function choose(lot: number) {
     if (
       !homes?.vacantLots?.includes(lot) ||
@@ -298,9 +303,8 @@ export function createHills(
     revision++
     pending = false
     window.clearTimeout(timer)
-    stage.frameLot(lot)
   }
-  async function build(lot: number) {
+  async function build(lot: number, style: HouseStyle) {
     if (!sites.open || !desktop || !homes?.vacantLots?.includes(lot) || !stage || leaving) {
       sites.close()
       stage?.frameLot()
@@ -308,7 +312,7 @@ export function createHills(
     }
     const order = ++revision
     const org = homes.organization?.id
-    const result = await desktop.request({ action: 'build-home', org, lot }).catch(() => undefined)
+    const result = await desktop.request({ action: 'build-home', org, lot, style }).catch(() => undefined)
     if (order !== revision || !modal.open || leaving || signal.aborted) return
     stage.holdLot()
     // The claim may have succeeded even when its receipt was lost. The
@@ -370,8 +374,8 @@ export function createHills(
     if (hovering === p) return
     if (typeof hovering === 'object') markers.get(hovering)?.removeAttribute('data-lit')
     hovering = p
-    if (typeof p === 'object' && stage) {
-      markers.get(p)?.setAttribute('data-lit', '')
+    if (p && stage) {
+      if (p !== 'market') markers.get(p)?.setAttribute('data-lit', '')
       preview.show(stage, p, false)
     } else preview.leave()
     controls.stall.toggleAttribute('data-lit', p === 'market')
@@ -415,13 +419,10 @@ export function createHills(
       pin.y > h ||
       pin.x < 51 ||
       pin.x > w - 51 ||
-      placed.some((q) => Math.abs(q.x - pin.x) < 98 && Math.abs(q.y - pin.y) < 36) ||
-      (stage.span > 115 && hovering !== 'market')
-    if (!tag.hidden) {
-      tag.style.left = pin.x + 'px'
-      tag.style.top = pin.y + 'px'
-      placed.push(pin)
-    }
+      hovering !== 'market'
+    tag.style.left = pin.x + 'px'
+    tag.style.top = pin.y + 'px'
+    if (!tag.hidden) placed.push(pin)
     // Several streets can overlap in projection. Avoid labels colliding at
     // the skyline or covering a nearer house when the map is zoomed out.
     const sorted = [...markers].sort(([a], [b]) => Number(b === hovering) - Number(a === hovering))
@@ -596,7 +597,7 @@ export function createHills(
     window.clearTimeout(timer)
     if (!poll) {
       clear()
-      controls.message(directMarket ? '正在打开建材市场…' : '正在进入住宅用地…')
+      controls.message(directMarket ? '正在打开市场…' : '正在进入住宅用地…')
     }
     let next: TownHomes | undefined
     let error = '暂时无法读取住宅信息'
@@ -675,7 +676,11 @@ export function createHills(
       preview.reset()
     }
     stage?.resize(mapSize.w, mapSize.h)
-    const { x, y, zoom } = stage?.align(ease(phase), mapSize) ?? { x: mapSize.dx, y: mapSize.dy, zoom: 1 }
+    const { x, y, zoom } = (sites.open ? undefined : stage?.align(ease(phase), mapSize)) ?? {
+      x: mapSize.dx,
+      y: mapSize.dy,
+      zoom: 1,
+    }
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
     const opacity = ease(clamp((phase - 0.409) / 0.432))
     map.style.setProperty('--park-lots', String(1 - opacity))
@@ -966,6 +971,9 @@ export function createHills(
       }
     },
     pose,
+    hoverMarket() {
+      if (parked && !modal.open) preview.show(parked, 'market', true)
+    },
     leave: preview.leave,
     hide() {
       visible = false

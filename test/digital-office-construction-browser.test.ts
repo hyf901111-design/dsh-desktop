@@ -31,7 +31,14 @@ async function exercise(park: boolean) {
   const f = officeFixture()
   const read = f.account.messagingRequest.bind(f.account)
   const organization = { id: 'east', name: '东海' }
-  const homes: { id: string; owner: string; character: string; lot: number; level: number }[] = []
+  const homes: {
+    id: string
+    owner: string
+    character: string
+    lot: number
+    level: number
+    look?: { style: string }
+  }[] = []
   const claims: number[] = []
   const shareId = '8'.repeat(32)
   let published = false
@@ -44,14 +51,15 @@ async function exercise(park: boolean) {
   f.account.messagingRequest = async (path, init) => {
     if (path === '/digital-office/build') {
       expect(init.method).toBe('POST')
-      const { lot, org } = JSON.parse(String(init.body))
+      const { lot, org, style } = JSON.parse(String(init.body))
+      expect(style).toBe(claims.length ? 'timber' : 'bauhaus')
       expect(org).toBe(organization.id)
       claims.push(lot)
       if (claims.length === 1) {
         homes.push({ id: 'other', owner: '白鹭', character: 'helen', lot, level: 1 })
         return new Response(null, { status: 409 })
       }
-      homes.push({ id: 'reader', owner: '演练用户', character: 'athena', lot, level: 1 })
+      homes.push({ id: 'reader', owner: '演练用户', character: 'athena', lot, level: 1, look: { style } })
       // Deliberately lose the successful receipt. A refresh should show the
       // chosen home without a second claim.
       return new Response(null, { status: 502 })
@@ -131,7 +139,7 @@ async function exercise(park: boolean) {
       await ninth.waitFor()
       expect(await outside.count()).toBe(12)
       expect(await scene.locator('.residential-marker:visible').count()).toBe(13)
-      await scene.locator('#town-market span').click()
+      await scene.locator('#town-market').click()
       await scene.locator('#hills-market[open]').getByRole('button', { name: '选地建房' }).click()
       await hills.waitFor()
       expect(await vacancy()).toEqual({ lots: 120, lit: 0 })
@@ -199,6 +207,8 @@ async function exercise(park: boolean) {
     await lot(2).click()
     await sheet.getByText('确定在此处建设房屋吗？').waitFor()
     expect(await sheet.innerText()).toContain('002 号地块')
+    expect(await sheet.locator('.hill-home-types button').count()).toBe(6)
+    expect(await sheet.locator('.hill-home-types [data-style=bauhaus]').getAttribute('aria-pressed')).toBe('true')
     await capture('confirm')
     await confirm.evaluate((el: HTMLButtonElement) => el.click())
     await sheet.getByRole('button', { name: '取消' }).click()
@@ -221,6 +231,9 @@ async function exercise(park: boolean) {
     await search.press('Enter')
     await confirm.waitFor()
     expect(await sheet.innerText()).toContain(park ? '04-24 号地块' : '087 号地块')
+    await sheet.getByRole('button', { name: '木质山居' }).click()
+    expect(await confirm.getAttribute('data-style')).toBe('timber')
+    expect(await sheet.locator('.hill-home-types [data-style=timber]').getAttribute('aria-pressed')).toBe('true')
     await confirm.click()
     await own.waitFor()
     expect(claims).toEqual([2, park ? outerLots[3]!.lots[23] : 87])

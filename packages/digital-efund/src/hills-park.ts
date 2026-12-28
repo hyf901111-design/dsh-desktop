@@ -518,7 +518,7 @@ function landscape(
       const j = (i + index) % 2 === 0 ? 1 : -1
       const x = p.x + ((j * (p.z - a.z)) / delta) * 3.97,
         z = p.z - ((j * (p.x - a.x)) / delta) * 3.97
-      if (!local && (promenade.some((t) => distance({ x, z }, t) < 4) || distance({ x, z }, workshopSite) < 8.7))
+      if (!local && (promenade.some((t) => distance({ x, z }, t) < 4) || distance({ x, z }, workshopSite) < 10.6))
         continue
       if (local && (local.reserved({ x, z }, 1) || !clear(x, z, 3.7, 0.51))) continue
       if (layout.plots.some((lot) => distance({ x, z }, lot.gate) < 3.35 || distance({ x, z }, lot) < 8.15)) continue
@@ -583,7 +583,7 @@ function landscape(
     if (
       lamps.some((p) => distance(p, at) < 12.9) ||
       distance(at, firstCrossing) < 4.7 ||
-      distance(at, workshopSite) < 8.2 ||
+      distance(at, workshopSite) < 10.6 ||
       hillside.paths.slice(avenueCount).some((path) => path.some((q) => distance(q, at) < 4.37))
     )
       continue
@@ -605,7 +605,7 @@ function landscape(
       lamps.some((p) => distance({ x, z }, p) < 3.9) ||
       (abs(x) < 12 && abs(z) < 8) ||
       distance({ x, z }, entrance) < 8.4 ||
-      distance({ x, z }, workshopSite) < 9.48 ||
+      distance({ x, z }, workshopSite) < 10.6 ||
       !awayFromRoad({ x, z }, river) ||
       hillside.plots.some((lot) => distance({ x, z }, lot) < 9.79) ||
       trees.some((t) => abs(t.x - x) < 3.89 && distance({ x, z }, t) < 3.89)
@@ -714,7 +714,7 @@ function landscape(
       const x = p.x + (side * 4.7 * (p.z - prev.z)) / length,
         z = p.z - (side * 4.7 * (p.x - prev.x)) / length
       if (
-        distance({ x, z }, workshopSite) < 9 ||
+        distance({ x, z }, workshopSite) < 10.6 ||
         promenade.some((t) => distance({ x, z }, t) < 4.3) ||
         hillside.plots.some((lot) => distance(lot, { x, z }) < 8.95 || distance(lot.gate, { x, z }) < 6.11) ||
         hillside.paths.slice(avenueCount).some((path) => path.some((q) => distance(q, { x, z }) < 5.1))
@@ -777,10 +777,10 @@ function landscape(
   }
   const yard = b.at(workshopSite.x, 0, workshopSite.z, workshopSite.yaw)
   workshop(yard)
-  lantern(yard.at(3.91, 0, 5.39), 2.897)
-  yard.light(3.91, 0.175, 5.72, 6.25, 6.3)
-  cypress(yard.at(-6.11, 0, -1.12), 4.1)
-  cypress(yard.at(-6.11, 0, 0.41), 3.2)
+  lantern(yard.at(5.918, 0, 6.71), 2.897)
+  yard.light(5.918, 0.175, 6.71, 6.25, 6.3)
+  cypress(yard.at(-9.47, 0, -1.12), 4.1)
+  cypress(yard.at(-9.47, 0, 0.41), 3.2)
 }
 
 export const terrace = (p: Plot) => {
@@ -835,7 +835,7 @@ export function district(homes: Resident[], night: boolean, page = 0) {
   }
   const parcels = homes.map((home) => {
     const plot = plotFor(home.lot)
-    const design = homeDesign(home.id, home.blueprint ?? home.lot, home.level,home.look)
+    const design = homeDesign(home.id, home.blueprint ?? home.lot, home.level, home.look)
     const y = terrace(plot)
     const yard = meadows.at(plot.x, y, plot.z, plot.yaw)
     pathsToDoors(yard, plot)
@@ -870,6 +870,7 @@ export function district(homes: Resident[], night: boolean, page = 0) {
       overhead.visible = far
     },
     parcels,
+    finishes,
     roof: (lot = 0) => avenue.cutaway(lot),
     dispose() {
       gardens.dispose()
