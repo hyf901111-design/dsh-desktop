@@ -1,3 +1,4 @@
+import {TownAwards} from './TownAwards'
 import {TownGuide} from './TownGuide'
 import React, {useLayoutEffect, useRef, useState} from 'react'
 import {api, useResource} from './api'
@@ -137,7 +138,9 @@ export function TownHomes({organization,onClose,onToast}) {
       <nav className="homes-sections" aria-label="住宅管理">
         <button type="button" aria-pressed={section==='homes'} disabled={busy||writing} onClick={()=>changeSection('homes')}>住房位置</button>
         <button type="button" aria-pressed={section==='guide'} disabled={busy||writing} onClick={()=>changeSection('guide')}>社区知识库{dirty?' ·':''}</button>
+        <button type="button" aria-pressed={section==='awards'} disabled={busy||writing} onClick={()=>changeSection('awards')}>员工荣誉</button>
       </nav>
+      {section==='awards' && <TownAwards key={organization.id} organization={organization} onToast={onToast} writing={writing} setWriting={setWriting}/>}
       {discard && <div className="homes-tools guide-warning" role="alert">
         <span>社区知识库有未保存的修改。</span>
         <Button onClick={()=>changeSection('guide')}>继续编辑</Button>
@@ -172,7 +175,7 @@ export function TownHomes({organization,onClose,onToast}) {
               {local&&<ParkLandmarks area={local}/>}
               {!local&&<><polyline points={promenade.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="var(--road)" strokeWidth="3.6"/>
               <g transform={`translate(${workshopSite.x} ${workshopSite.z}) rotate(${-workshopSite.yaw*180/Math.PI})`}>
-                <title>建材市场</title>
+                <title>市场</title>
                 <rect x="-5.5" y="-4.5" width="11" height="9" fill="#deb477" rx="1"/>
                 <path d="M-4 2v-5h8v5z" fill="#347a71"/>
                 <path d="M-1.5-3v5m3-5v5" stroke="#f3d8a5" strokeWidth=".66"/>

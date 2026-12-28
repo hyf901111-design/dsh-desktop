@@ -1,5 +1,5 @@
 import { isHouseStyle } from '../../src/shared/town-decor.ts'
-import { lookField, closetFor, publicLook, starterGrant } from './town-decor.js'
+import { publicFloor, availableAwards, awardField, lookField, closetFor, publicLook, starterGrant } from './town-decor.js'
 import { districtOf, districtSize, outerAddresses, validLot } from '../../packages/digital-efund/tools/home-lots.mjs'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
@@ -34,6 +34,7 @@ function residence(row, viewer, lot, blueprint) {
     character: typeof character === 'string' ? character : '',
     ...(look && { appearance: look }),
     ...(finish && { look: finish }),
+    ...publicFloor(row),
   }
 }
 
@@ -69,7 +70,7 @@ export async function homePlan(db, org, viewer = null) {
       .bind(org, viewer),
     db
       .prepare(
-        `SELECT m.membership_id AS key,${profileFields},${lookField('m.membership_id')},
+        `SELECT m.membership_id AS key,${profileFields},${lookField('m.membership_id')},${awardField},
           CASE WHEN ${contactAssistantEnabled} THEN 1 ELSE 0 END AS visible
           ${eligible} AND (?2 IS NULL OR ${member}) ORDER BY m.created_at,u.id`,
       )
@@ -98,7 +99,8 @@ export async function homePlan(db, org, viewer = null) {
     )
     .sort((a, b) => a.lot - b.lot)
   const closet = viewer && lots.has(keys.get(viewer)) ? closetFor(rows.results.find((r) => r.id === viewer)) : undefined
-  return { organization, revision: prior?.revision ?? 0, homes, lots, designs, keys, closet }
+  const awards = closet ? availableAwards(rows.results.find((r) => r.id === viewer)) : []
+  return { organization, awards, revision: prior?.revision ?? 0, homes, lots, designs, keys, closet }
 }
 
 // Outer homes do not consume a street plot or cause another 120 addresses
@@ -215,6 +217,7 @@ export async function townHomes(db, viewer, requested) {
     organization,
     homes,
     ...(plan.closet && { closet: plan.closet }),
+    ...(plan.awards.length && { awards: plan.awards }),
     vacantLots: key && !lots.has(key) ? available(lots) : [],
   }
 }

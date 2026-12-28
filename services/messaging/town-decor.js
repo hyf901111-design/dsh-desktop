@@ -1,3 +1,4 @@
+import { readFloor, readAwards, kitOf } from '../../src/shared/town-floor.ts'
 import { findItem, isHouseStyle, readLook } from '../../src/shared/town-decor.ts'
 import { primaryAssistant } from './contact-assistants.js'
 import { balanceOf } from './town-points.js'
@@ -27,8 +28,25 @@ export function starterGrant(db, user, org, lot, style) {
 
 // Membership is checked in the same query as the roster. Never serialize
 // a neighbour's purchases, starter, membership key or revision.
-export const lookField = (scope) => `(SELECT json_object('look',json(d.look),'starter',d.starter,'version',d.revision)
+export const lookField = (
+  scope,
+) => `(SELECT json_object('look',json(d.look),'starter',d.starter,'version',d.revision,'floor',json(d.floor))
   FROM digital_town_looks d WHERE d.owner_id=u.id AND d.scope=${scope}) AS decor`
+export const awardField = `(SELECT json_group_array(json_object('id',a.id,'title',a.title,'kind',a.kind,'period',a.period,'note',a.note))
+  FROM digital_town_awards a WHERE a.membership_id=m.membership_id) AS awards`
+export function availableAwards(row) {
+  return readAwards(JSON.parse(row?.awards ?? '[]')) ?? []
+}
+export function publicFloor(row) {
+  const floor = row.decor && readFloor(JSON.parse(row.decor).floor)
+  if (!floor) return {}
+  const awards = availableAwards(row).filter((a) => floor.display.some((e) => e.grant === a.id))
+  // Revocation applies immediately, even to a saved room. A client's text
+  // can only be a personal note, never an organization-issued title.
+  floor.display = floor.display.filter((e) => e.personal || awards.some((a) => a.id === e.grant))
+  return { floor, ...(awards.length && { awards }) }
+}
+
 export function publicLook(row) {
   return row.decor ? readLook(JSON.parse(row.decor).look) : undefined
 }
@@ -83,7 +101,7 @@ export async function decorateHome(db, user, data, { requireRequest, json, authE
     ON CONFLICT(owner_id,item) DO NOTHING`,
     )
     .bind(...args, price)
-  const patch = JSON.stringify({ [item.slot]: item.cost ? sku : null })
+  const patch = item.slot === 'furniture' ? '{}' : JSON.stringify({ [item.slot]: item.cost ? sku : null })
   const equip = db
     .prepare(
       `${eligible}
@@ -98,4 +116,39 @@ export async function decorateHome(db, user, data, { requireRequest, json, authE
   const [purchase, change] = await db.batch([charge, equip])
   if (!change.meta.changes) return authError('TOWN_DECOR_UNAVAILABLE', 409)
   return json({ sku, spent: purchase.meta.changes ? item.cost : 0 })
+}
+
+export async function furnishHome(db, user, data, { requireRequest, json, authError }) {
+  const { org, lot, version } = data
+  const floor = data.floor === null ? null : readFloor(data.floor)
+  requireRequest(
+    floor !== undefined &&
+      (org === undefined || (typeof org === 'string' && /^[\w-]{1,128}$/.test(org))) &&
+      Number.isSafeInteger(lot) &&
+      lot > 0 &&
+      Number.isSafeInteger(version) &&
+      version >= 0 &&
+      Object.keys(data).every((k) => ['org', 'lot', 'version', 'floor'].includes(k)),
+  )
+  const sets = [...new Set((floor?.pieces ?? []).map((p) => kitOf(p.kind)).filter(Boolean))]
+  const statement = db
+    .prepare(
+      `${eligible}
+    INSERT INTO digital_town_looks(owner_id,scope,starter,look,revision,floor)
+      SELECT ?1,c.scope,c.starter,c.look,?4+1,?6 FROM current c
+      WHERE NOT EXISTS (
+        SELECT 1 FROM json_each(?6,'$.display') e
+        WHERE json_extract(e.value,'$.grant') IS NOT NULL AND NOT EXISTS(
+          SELECT 1 FROM digital_town_awards a
+          WHERE a.id=json_extract(e.value,'$.grant') AND a.membership_id=c.scope
+        )
+      ) AND NOT EXISTS (
+        SELECT value FROM json_each(?7) EXCEPT SELECT item FROM digital_town_purchases WHERE owner_id=?1
+      )
+      ON CONFLICT(owner_id,scope) DO UPDATE SET floor=excluded.floor,revision=excluded.revision`,
+    )
+    .bind(user, org ?? null, lot, version, primaryAssistant, floor ? JSON.stringify(floor) : null, JSON.stringify(sets))
+  const result = await statement.run()
+  if (!result.meta.changes) return authError('TOWN_FLOOR_UNAVAILABLE', 409)
+  return json({ version: version + 1 })
 }

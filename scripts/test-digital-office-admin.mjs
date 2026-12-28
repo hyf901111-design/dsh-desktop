@@ -96,6 +96,7 @@ try {
   await run("INSERT INTO digital_town_private_homes VALUES ('u0',1200012,1234)")
   await apply('0051_residential_areas.sql')
   await apply('0052_town_decor.sql')
+  await apply('0053_town_interiors.sql')
   assert.deepEqual(await db.prepare("SELECT lot,built_at FROM digital_town_private_homes WHERE owner_id='u0'").first(), {lot:1200012,built_at:1234})
   await run("DELETE FROM digital_town_private_homes WHERE owner_id='u0'")
   assert.deepEqual(await locations(),old)
@@ -104,7 +105,7 @@ try {
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','library',0,121)"))
   await run("DELETE FROM digital_office_presence")
   const transport = id => (url,init) => {
-    assert.ok(init.method==='GET'||(init.method==='POST'&&/\/(?:cloud-knowledge|digital-office\/(?:presence|credits|upgrade|guard|build|decor))$/.test(url)))
+    assert.ok(init.method==='GET'||(init.method==='POST'&&/\/(?:cloud-knowledge|digital-office\/(?:presence|credits|upgrade|guard|build|decor|floor))$/.test(url)))
     assert.ok(url.includes('/v1/messaging/'))
     const headers = new Headers(init.headers)
     headers.set('authorization','Bearer '+tokens.get(id))

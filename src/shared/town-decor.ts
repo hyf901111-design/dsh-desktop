@@ -4,7 +4,14 @@ export const slots = ['style', 'roof', 'yard', 'room'] as const
 export type DecorSlot = (typeof slots)[number]
 export type HomeLook = Partial<Record<DecorSlot, string>>
 export type HomeCloset = { version: number; starter?: string; owned: string[] }
-export type HomeItem = { sku: string; slot: DecorSlot; name: string; cost: number; color: string; hint: string }
+export type HomeItem = {
+  sku: string
+  slot: DecorSlot | 'furniture'
+  name: string
+  cost: number
+  color: string
+  hint: string
+}
 
 export const styles = [
   ['bauhaus', '包豪斯小屋', '#e1e1d9', '白色错层、水平长窗与屋顶露台'],
@@ -18,7 +25,7 @@ export type HouseStyle = (typeof styles)[number][0]
 export const isHouseStyle = (id: unknown): id is HouseStyle => styles.some(([key]) => key === id)
 
 type Accessory = [string, string, number, string, string]
-function shelf(slot: DecorSlot, entries: Accessory[]): HomeItem[] {
+function shelf(slot: HomeItem['slot'], entries: Accessory[]): HomeItem[] {
   return entries.map(([sku, name, cost, color, hint]) => ({ sku, slot, name, cost, color, hint }))
 }
 
@@ -40,6 +47,11 @@ export const decorCatalog: readonly HomeItem[] = [
     ['firepit', '围炉露台', 20, '#bf8a67', '石砌围炉和两把靠背椅'],
     ['greenhouse', '玻璃花房', 20, '#89a794', '细框玻璃小温室与盆栽'],
   ]),
+  ...shelf('furniture', [
+    ['concert', '音乐角', 20, '#8a6a55', '立式钢琴与唱片柜'],
+    ['atelier', '小画室', 20, '#ccba98', '木质画架与石膏雕像'],
+    ['office', '研究室', 20, '#728591', '长工作桌与档案柜'],
+  ]),
   ...shelf('room', [
     ['room-base', '原装软装', 0, '#ebe6db', '恢复房屋的原始配色'],
     ['oak', '浅橡木', 20, '#dcb889', '浅木、苔绿棉麻与暖白墙面'],
@@ -54,6 +66,7 @@ export const findItem = (sku: unknown) => decorCatalog.find((item) => item.sku =
 export const selectedItem = (look: HomeLook | undefined, slot: DecorSlot) => look?.[slot] ?? slot + '-base'
 export function tryItem(look: HomeLook | undefined, item: HomeItem): HomeLook {
   const next = { ...look }
+  if (item.slot === 'furniture') return next
   if (item.cost) next[item.slot] = item.sku
   else delete next[item.slot]
   return next
@@ -68,7 +81,7 @@ export function readLook(value: unknown): HomeLook | undefined {
   const look: HomeLook = {}
   for (const [key, sku] of Object.entries(value)) {
     const item = findItem(sku)
-    if (!item?.cost || item.slot !== key) return
+    if (!item?.cost || item.slot === 'furniture' || item.slot !== key) return
     look[item.slot] = item.sku
   }
   return look

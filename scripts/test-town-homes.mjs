@@ -1,3 +1,4 @@
+import {checkTownFloor} from './test-town-floor.mjs'
 import {checkTownDecor} from './test-town-decor.mjs'
 import { outerLots, outerAddresses, districtOf, address } from '../packages/digital-efund/tools/home-lots.mjs'
 import { checkTownPoints } from './test-town-points.mjs'
@@ -142,6 +143,7 @@ export async function checkTownHomes({run,transport,expect,call,db,signIn}) {
   assert.deepEqual(dual.homes.map(h=>h.id),['u23','u0'])
   assert.equal((await home()).length,20)
   await checkTownDecor({transport,read,run,db})
+  await checkTownFloor({transport,read,run,db,expect,call})
   const a='a'.repeat(32), b='b'.repeat(32)
   await run(`INSERT INTO knowledge_shares VALUES
     (?,'u1','one.pdf','科学','upload',2,'secret',1,NULL),(?,'u0','two.md','研究','upload',3,'private',1,NULL)`,a,b)

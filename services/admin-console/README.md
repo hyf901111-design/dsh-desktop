@@ -72,7 +72,9 @@ npm run admin
 - 在「社区知识库」新增、编辑、停用或删除条目，点击「保存知识库」即可保存。小镇地图暂时移除了保安亭，原有条目保留。每个组织最多 32 条，标题不超过 60 字，正文不超过 1,000 字，合计不超过 15,000 字。初始条目介绍入住、拜访、文档积分和升级。
 - 门牌信息来自当前住房地图，积分和房价按实际账户规则计算。修改知识库说明不会变更门牌、奖励或价格。住户书房沿用知识库文件自身的共享权限。
 
-接入前按顺序应用共享账号库迁移 `0047_town_homes.sql`、`0048_town_points.sql`、`0049_town_guide.sql`、`0050_town_construction.sql`、`0051_residential_areas.sql` 和 `0052_town_decor.sql`。详见[消息服务中的住宅说明](../messaging/README.md#住宅用地)。
+在住宅用地的「员工荣誉」中，按姓名和账号核对获奖人，选择奖杯、奖牌或奖状，填写授予时间与颁奖词后确认。颁发和撤回均记录审计。员工主动陈列后，同组织内可见其住宅的同事才能看到该荣誉。撤回会同步从陈列柜移除。
+
+接入前按顺序应用共享账号库迁移 `0047_town_homes.sql`、`0048_town_points.sql`、`0049_town_guide.sql`、`0050_town_construction.sql`、`0051_residential_areas.sql`、`0052_town_decor.sql`、`0053_town_interiors.sql`。详见[消息服务中的住宅说明](../messaging/README.md#住宅用地)。
 
 ### 方达剧院排期
 

@@ -1,4 +1,4 @@
-import { decorateHome, inventory } from './town-decor.js'
+import { furnishHome, decorateHome, inventory } from './town-decor.js'
 import { townGuard } from './town-guard.js'
 import { townTransaction, wallet } from './town-points.js'
 import { townHomes, studyShares, buildHome } from './town-homes.js'
@@ -579,7 +579,7 @@ export async function handleMessaging(request, env, ctx) {
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
     '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
     '/digital-office/notices': 'GET', '/digital-office/homes': 'GET', '/digital-office/build': 'POST', '/digital-office/guard': 'POST',
-    '/digital-office/credits': 'POST', '/digital-office/upgrade': 'POST', '/digital-office/decor': 'POST',
+    '/digital-office/credits': 'POST', '/digital-office/upgrade': 'POST', '/digital-office/decor': 'POST', '/digital-office/floor': 'POST',
     '/digital-office/talks': method === 'GET' ? 'GET' : 'POST', '/digital-office/talks/read': 'POST',
     '/digital-office/talks/members': 'GET',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
@@ -643,11 +643,12 @@ export async function handleMessaging(request, env, ctx) {
       }
       return await townGuard(env, user, await readJson(request, 6144), { json, authError, requireRequest, isId, isAccountId })
     }
-    if (path === '/digital-office/credits' || path === '/digital-office/upgrade' || path === '/digital-office/decor') {
+    if (path === '/digital-office/credits' || path === '/digital-office/upgrade' || path === '/digital-office/decor' || path === '/digital-office/floor') {
       if (env.MESSAGING_WRITE_LIMITER) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key:'town-points:'+user.id })
         if (!success) return authError('MESSAGING_SERVICE_BUSY',429)
       }
+      if (path === '/digital-office/floor') return await furnishHome(db,user.id,await readJson(request,12288),{ requireRequest,json,authError })
       if (path === '/digital-office/decor') return await decorateHome(db,user.id,await readJson(request,1024),{ requireRequest,json,authError })
       return await townTransaction(db,user.id,path.endsWith('/credits'),await readJson(request,6144),
         { requireRequest, json, authError })

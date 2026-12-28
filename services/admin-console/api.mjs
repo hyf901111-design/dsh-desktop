@@ -1,3 +1,4 @@
+import { readAwards, assignAward } from './town-awards.mjs'
 import { getTownGuide, saveTownGuide } from './town-guide.mjs'
 import { readHomes, moveHome } from './town-homes.mjs'
 import { readOffice, saveOffice } from './digital-office.mjs'
@@ -26,6 +27,7 @@ export async function handleAdminApi(request,repo,bucket) {
       return apiJson({error:'聊天组织数据表尚未初始化，请先应用账号数据库迁移',code:'MIGRATION_REQUIRED'},503)
     }
     if(request.method==='GET'){
+      if(path==='/api/digital-office/awards')return apiJson(await readAwards(repo,params.get('organizationId')))
       if(path==='/api/digital-office/guide')return apiJson(await getTownGuide(repo,params.get('organizationId')))
       if(path==='/api/digital-office/homes')return apiJson(await readHomes(repo,params.get('organizationId')))
       if(path==='/api/digital-office')return apiJson(await readOffice(repo,params.get('organizationId')))
@@ -68,6 +70,7 @@ export async function handleAdminApi(request,repo,bucket) {
         return apiJson(await saveTownNotice(repo,input,params.get('organizationId'),bucket,files))
       }
       const input=await readAdminBody(request)
+      if(path==='/api/digital-office/awards')return apiJson(await assignAward(repo,params.get('organizationId'),input))
       if(path==='/api/digital-office/guide')return apiJson(await saveTownGuide(repo,params.get('organizationId'),input))
       if(path==='/api/digital-office/homes')return apiJson(await moveHome(repo,params.get('organizationId'),input))
       if(path==='/api/digital-office')return apiJson(await saveOffice(repo,input,params.get('organizationId')))
