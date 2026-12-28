@@ -71,9 +71,13 @@ export const greenways = [
   east.concat(trail(east.at(-1)!, [-141, 7], [-157, 19], [-172, 36]).slice(1)),
 ]
 
-// Soften only the boundary with the surrounding town. Every street,
-// including empty plots on the last block, stays in the projection.
-export function featherVerge(canvas: HTMLCanvasElement, silhouettes: HTMLCanvasElement) {
+// Let the park show through between the homes. Preserve the lake, bridge
+// path and the park's own footpaths as landmarks across camera scales.
+export function featherVerge(
+  canvas: HTMLCanvasElement,
+  silhouettes: HTMLCanvasElement,
+  occupied: typeof hillside.plots,
+) {
   const { scale } = valley
   const pixels = canvas.width / valley.width / 2
   const mask = document.createElement('canvas')
@@ -88,24 +92,19 @@ export function featherVerge(canvas: HTMLCanvasElement, silhouettes: HTMLCanvasE
     }
   }
   brush.lineCap = brush.lineJoin = 'round'
-  // Occupied and reserved doorways get a solid central area. Further out,
-  // inherit grass, shade and trees in irregular patches from the park.
   const draw = (extra: number) => {
+    brush.lineWidth = pixels * scale * (28 + extra)
+    trace([
+      { x: -4, z: 0 },
+      { x: 4, z: 0 },
+    ])
+    brush.stroke()
     brush.lineWidth = pixels * scale * (17 + extra)
-    for (const path of hillside.paths) {
-      trace(path)
-      brush.stroke()
-    }
     trace([workshopSite, firstCrossing, entrance])
     brush.stroke()
-    for (const p of hillside.plots) {
+    for (const p of occupied) {
       brush.lineWidth = pixels * scale * (17 + extra * (0.72 + 0.29 * sin(p.lot * 1.47)))
       trace([p, p.gate])
-      brush.stroke()
-    }
-    for (const path of greenways) {
-      brush.lineWidth = pixels * scale * (7.5 + extra * 0.54)
-      trace(path.slice(0, extra ? 44 : 32))
       brush.stroke()
     }
     brush.lineWidth = pixels * (1.02 + extra * 0.065)

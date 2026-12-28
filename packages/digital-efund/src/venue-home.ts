@@ -184,11 +184,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     if (fountain.active) fountain.pose()
     if (hills.active) hills.pose()
   }
-  function visit(prop: typeof fixtures[number]) {
+  function visit(prop: typeof fixtures[number], press?: PointerEvent) {
     if (busy || drag || !dialog.open || visiting()) return
     highlight()
     error.hidden = true
-    prop.open()
+    if (prop === hills) hills.open(press)
+    else prop.open()
   }
   for (const prop of fixtures) prop.button.onclick = e => { if (!e.detail) visit(prop) }
 
@@ -445,7 +446,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     const target = targetAt(press.target)
     if (!target?.isConnected) return
     const prop = fixtureAt(target)
-    if (prop) visit(prop)
+    if (prop) visit(prop, press)
     else if (target.dataset.peer) desktop?.openPeer?.(press)
     else if (target.dataset.venue) void accept(target.dataset.venue as Venue)
   }

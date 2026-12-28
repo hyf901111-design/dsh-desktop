@@ -2,93 +2,104 @@ import type { HillsStage } from './hills-stage'
 import type { Parcel } from './hills-park'
 import { address } from '../tools/home-lots.mjs'
 
-// The floating detail is a camera view of the same room, never an address
-// lookup or a visit. It cannot receive input or trigger the study bridge.
+// Use the same two fixed views as the four public buildings. While a pointer
+// reverses, the CSS transition can continue from the displayed opacity.
 export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
   const town = button.closest<HTMLElement>('#venue-home')!
-  const patch = document.createElement('canvas')
-  patch.className = 'hill-patch'
-  patch.setAttribute('aria-hidden', 'true')
-  button.append(patch)
-  const card = document.createElement('div')
-  card.className = 'hill-portrait'
-  card.hidden = true
-  const picture = document.createElement('canvas')
-  const name = document.createElement('strong')
-  const lot = document.createElement('span')
-  card.append(picture, name, lot)
-  card.setAttribute('aria-hidden', 'true')
-  let last: Parcel | undefined
-  let active: HillsStage | undefined
+  const name = document.createElement('div')
+  name.id = 'hill-name'
+  name.hidden = true
+  name.setAttribute('aria-hidden', 'true')
+  town.append(name)
+  const layers = new Map<Parcel, HTMLCanvasElement>()
+  const removals = new Map<HTMLCanvasElement, number>()
+  let current: Parcel | undefined
   let timer = 0
   function leave() {
     clearTimeout(timer)
-    active?.closePreview()
-    active = last = undefined
+    if (!current) return
+    const p = current
+    current = undefined
     button.removeAttribute('data-preview')
     modal.removeAttribute('data-preview')
-    patch.style.opacity = '0'
-    card.hidden = true
-    card.remove()
-    name.textContent = lot.textContent = ''
-    picture.width = 1
+    name.hidden = true
+    name.textContent = ''
+    const layer = layers.get(p)
+    if (!layer) return
+    layer.removeAttribute('data-open')
+    removals.set(
+      layer,
+      window.setTimeout(() => {
+        removals.delete(layer)
+        if (!layer.hasAttribute('data-open') && layers.get(p) === layer) {
+          layer.remove()
+          layers.delete(p)
+        }
+      }, 300),
+    )
   }
   function reset() {
     leave()
-    patch.width = 1
+    for (const layer of layers.values()) layer.remove()
+    layers.clear()
+    for (const timeout of removals.values()) clearTimeout(timeout)
+    removals.clear()
   }
   function show(stage: HillsStage, p: Parcel, far: boolean) {
-    if (active === stage && last === p) return
+    if (current === p) return
     leave()
-    last = p
-    active = stage
-    timer = window.setTimeout(() => {
-      if (last !== p || document.hidden || modal.open === far || stage.currentParcel || stage.moving) return leave()
-      const parent = far ? town : modal
-      const rect = (far ? button : stage.canvas).getBoundingClientRect()
+    current = p
+    const parent = far ? button : modal
+    if (far) {
+      const rect = button.getBoundingClientRect()
       const pos = stage.project(p.center, p.design.height)
-      const x = rect.left + (far ? (pos.x * rect.width) / stage.canvas.width : pos.x)
-      const y = rect.top + (far ? (pos.y * rect.height) / stage.canvas.height : pos.y)
-      // When zoomed into a front garden the actual room is already
-      // readable. Use a window into the room for a distant or rear view.
-      const inset = far || rect.height / stage.span < 22 || stage.fromBack(p)
-      if (!stage.preview(p, inset ? picture : undefined, far ? patch : undefined)) return leave()
-      ;(far ? button : modal).setAttribute('data-preview', '')
-      if (far) patch.style.opacity = '1'
-      if (!inset) return
-      name.textContent = p.home.owner
-      lot.textContent = address(p.home.lot) + ' 号'
-      parent.append(card)
-      card.hidden = false
-      const w = card.offsetWidth
-      const h = card.offsetHeight
-      const clamp = (v: number, max: number) => Math.max(8, Math.min(max - 8, v))
-      const gap = far ? 13 : 40
-      const room = far ? 0 : 44
-      let left = x - w / 2
-      let top = y - h - gap
-      if (top < room + 8) {
-        const offset = far ? 18 : Math.min(138, (6 * rect.height) / stage.span)
-        left = x < parent.clientWidth / 2 ? x + offset : x - w - offset
-        top = y - h / 3
-        if (left < 8 || left + w > parent.clientWidth - 8) {
-          left = x - w / 2
-          top = y + (far ? 18 : (10 * rect.height) / stage.span)
-        }
-      }
-      card.style.left = clamp(left, parent.clientWidth - w) + 'px'
-      card.style.top = clamp(top, parent.clientHeight - h) + 'px'
-    }, 145)
+      name.textContent = p.home.owner + ' · ' + address(p.home.lot) + ' 号'
+      name.hidden = false
+      const pad = name.offsetWidth / 2 + 8
+      const x = rect.left + (pos.x * rect.width) / stage.canvas.width
+      const y = rect.top + (pos.y * rect.height) / stage.canvas.height
+      name.style.left = Math.max(pad, Math.min(town.clientWidth - pad, x)) + 'px'
+      name.style.top = Math.max(name.offsetHeight + 6, y - 7) + 'px'
+    }
+    parent.setAttribute('data-preview', '')
+    const previous = layers.get(p)
+    if (previous) {
+      clearTimeout(removals.get(previous))
+      removals.delete(previous)
+      previous.setAttribute('data-open', '')
+      return
+    }
+    timer = window.setTimeout(() => {
+      if (current !== p || document.hidden || modal.open === far || stage.currentParcel || stage.moving) return leave()
+      const layer = document.createElement('canvas')
+      layer.className = 'hill-patch'
+      layer.setAttribute('aria-hidden', 'true')
+      if (!stage.preview(p, layer)) return leave()
+      layers.set(p, layer)
+      ;(far ? button : stage.canvas.parentElement!).append(layer)
+      // Establish the closed state before starting the same transition on
+      // the first hover as on subsequent hovers.
+      void layer.offsetWidth
+      layer.setAttribute('data-open', '')
+    }, 55)
   }
-  function hover(stage: HillsStage | undefined, e: PointerEvent) {
-    if (!stage || e.buttons || e.pointerType === 'touch' || !e.isPrimary || modal.open) return leave()
+  function pick(stage: HillsStage, e: PointerEvent) {
     const r = button.getBoundingClientRect()
     const p = stage.pick(
       ((e.clientX - r.left) * stage.canvas.width) / r.width,
       ((e.clientY - r.top) * stage.canvas.height) / r.height,
     )
-    if (typeof p !== 'object') return leave()
+    return typeof p === 'object' ? p : undefined
+  }
+  function hover(stage: HillsStage | undefined, e: PointerEvent) {
+    if (!stage || e.buttons || e.pointerType === 'touch' || !e.isPrimary || modal.open) return leave()
+    const p = pick(stage, e)
+    if (!p) return leave()
     show(stage, p, true)
   }
-  return { leave, reset, show, hover }
+  function revealed(p: Parcel) {
+    const layer = layers.get(p)
+    return layer ? Number.parseFloat(getComputedStyle(layer).opacity) || 0 : 0
+  }
+  return { show, leave, reset, hover, pick, revealed }
 }

@@ -73,6 +73,7 @@ function countryside(night: boolean) {
       }
     }
   }
+  const streetsStart = faces.length
   for (const [i, points] of hillside.paths.entries()) {
     const lift = i < avenueCount ? 0 : 0.042
     const width = i < avenueCount ? 2.18 : 1.63
@@ -128,6 +129,7 @@ function countryside(night: boolean) {
       false,
       1.57,
     )
+  const streetsEnd = faces.length
   strip(
     promenade.slice(2),
     [
@@ -192,12 +194,16 @@ function countryside(night: boolean) {
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
-  geometry.setIndex(faces)
+  // Draw pavement last. The distant projection can then omit it in one
+  // draw call without a second terrain, shader, set of lots or camera.
+  const streets = faces.splice(streetsStart, streetsEnd - streetsStart)
+  const grassCount = faces.length
+  geometry.setIndex(faces.concat(streets))
   geometry.computeVertexNormals()
   const surface = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
   const land = new T.Mesh(geometry, surface)
   land.receiveShadow = true
-  return land
+  return { land, showStreets: (near: boolean) => geometry.setDrawRange(0, near ? Infinity : grassCount) }
 }
 
 function pavilion(k: Builder) {
@@ -325,15 +331,9 @@ function landscape(b: Builder, beyond: Builder) {
       const y = groundHeight(p.x, p.z)
       const angle = Math.atan2(p.x - a.x, p.z - a.z)
       const slope = Math.atan2(groundHeight(a.x, a.z) - y, distance(a, p))
-      b.at(p.x, y + (index < avenueCount ? 0.076 : 0.122), p.z, angle, 1, slope).box(
-        0,
-        0,
-        0,
-        0.081,
-        0.012,
-        1.26,
-        0xcac8ac,
-      )
+      beyond
+        .at(p.x, y + (index < avenueCount ? 0.076 : 0.122), p.z, angle, 1, slope)
+        .box(0, 0, 0, 0.081, 0.012, 1.26, 0xcac8ac)
     }
     let spent = 0
     for (const [i, p] of route.entries()) {
@@ -349,7 +349,7 @@ function landscape(b: Builder, beyond: Builder) {
       if (promenade.some((t) => distance({ x, z }, t) < 4) || distance({ x, z }, workshopSite) < 8.7) continue
       if (hillside.plots.some((lot) => distance({ x, z }, lot.gate) < 3.35 || distance({ x, z }, lot) < 8.15)) continue
       if (hillside.paths.some((path, k) => k !== index && path.some((t) => distance({ x, z }, t) < 4.1))) continue
-      const side = b.at(x, groundHeight(x, z) + 0.009, z)
+      const side = beyond.at(x, groundHeight(x, z) + 0.009, z)
       lamps.push({ x, z })
       lantern(side, 3.7)
       side.light(0, 0.4, 0, 6.68, 6.45)
@@ -372,7 +372,7 @@ function landscape(b: Builder, beyond: Builder) {
     )
       continue
     lamps.push(at)
-    const light = b.at(x, groundHeight(x, z), z, lot.yaw)
+    const light = beyond.at(x, groundHeight(x, z), z, lot.yaw)
     lantern(light, 3.61)
     light.light(0, 0.23, 0.54, 7.51, 7.39, 0xffdb9d)
     for (let i = 0; i < 3; i++) light.orb(0.5 * i - 0.6, 0.281, -0.41, 0.385, 0.372, 0.31, 0x588357)
@@ -401,10 +401,13 @@ function landscape(b: Builder, beyond: Builder) {
     const fringe = Math.max(bank - 9.8, Math.abs(pt.x + 23.8) - 23.9)
     const field =
       Math.abs(pt.x + 23.8) > 27.7 + bend || bank < -9.61 + bend * 0.38 || bank > 13.56 + bend * 0.82 || pt.y > 53.4
-    const tree = (field ? beyond : b).at(x, groundHeight(x, z), z, r() * TAU)
+    const yaw = r() * TAU
     const choice = r()
     const edge = edgeGrowth({ x, z })
     const height = 2.65 + r() * 3.9
+    // At town scale a wildflower would be a single high-contrast pixel.
+    // Only the tall canopies bridge the two scales.
+    const tree = (field || edge < 0.2 || choice > 0.21 * edge ? beyond : b).at(x, groundHeight(x, z), z, yaw)
     const grove = sin(pt.x * 0.63 + 1.1) + 0.56 * cos(pt.y * 0.65) + 0.34 * sin(pt.x * 1.46)
     if (!field && fringe > 0.38 && choice > 0.32 + 0.18 * grove) continue
     if (
@@ -453,7 +456,7 @@ function landscape(b: Builder, beyond: Builder) {
         hillside.paths.slice(avenueCount).some((path) => path.some((q) => distance(q, { x, z }) < 5.1))
       )
         continue
-      const tree = b.at(x, groundHeight(x, z), z, Math.atan2(p.x - prev.x, p.z - prev.z))
+      const tree = beyond.at(x, groundHeight(x, z), z, Math.atan2(p.x - prev.x, p.z - prev.z))
       if (r() > 0.288) palm(tree, r() * 2.5 + 5.51, r() * TAU)
       else jacaranda(tree, 3.87, true)
       for (let j = -3; j <= 3; j++) tree.orb(0, 0.392, j * 0.556, 0.668, 0.429 + r() * 0.324, 0.69, 0x508450)
@@ -468,7 +471,7 @@ function landscape(b: Builder, beyond: Builder) {
       const shift = sign * (3.1 + 4.2 * (i / 37) ** 2)
       const x = p.x + shift * cos(angle),
         z = p.z - shift * sin(angle)
-      const side = b.at(x, groundHeight(x, z) + 0.035, z, angle)
+      const side = beyond.at(x, groundHeight(x, z) + 0.035, z, angle)
       lantern(side, 4.35)
       side.light(-sign * 1.4, 0.28, 0, 10.32, 10.35, 0xffdf9c)
       for (const j of [-1, 1]) side.orb(0.4 * sign, 0.52, j * 1.06, 0.86, 0.61, 0.77, 0x416243)
@@ -489,7 +492,8 @@ function landscape(b: Builder, beyond: Builder) {
   // The street crossing lines up with the guard walk, with a shaded
   // space on both sides so the booth never stands alone on a lawn.
   const crossing = b.at(firstCrossing.x + 0.78, 0.077, firstCrossing.z, -0.083)
-  for (let i = -3; i <= 3; i++) crossing.box(0, 0, i * 0.57, 3.67, 0.012, 0.308, 0xe8e1ce)
+  const stripes = beyond.at(firstCrossing.x + 0.78, 0.077, firstCrossing.z, -0.083)
+  for (let i = -3; i <= 3; i++) stripes.box(0, 0, i * 0.57, 3.67, 0.012, 0.308, 0xe8e1ce)
   for (const side of sides) {
     const verge = crossing.at(side * 3.26, 0, 4.519)
     lantern(verge, 3.14)
@@ -543,13 +547,14 @@ function pathsToDoors(k: Builder, p: Plot) {
 export function district(homes: Resident[], night: boolean) {
   const finishes = streetFinishes()
   const avenue = new Avenue(night, finishes)
-  const land = countryside(night)
+  const { land, showStreets } = countryside(night)
+  const meadows = new Avenue(night, finishes)
   const parcels = homes.map((home) => {
     const plot = plotFor(home.lot)
     const design = homeDesign(home.id, home.blueprint ?? home.lot, home.level)
     const y = terrace(plot)
     const yard = avenue.at(plot.x, y, plot.z, plot.yaw)
-    pathsToDoors(yard, plot)
+    pathsToDoors(meadows.at(plot.x, y, plot.z, plot.yaw), plot)
     garden(yard, design)
     shell(yard.at(0, 0.14, houseZ, 0, 1, 0, 0, home.lot), design)
     const center = new T.Vector3(plot.x + sin(plot.yaw) * houseZ, y + 0.14, plot.z + cos(plot.yaw) * houseZ)
@@ -558,15 +563,19 @@ export function district(homes: Resident[], night: boolean) {
   for (const p of hillside.plots) {
     if (parcels.some(({ plot }) => p === plot)) continue
     const r = random(p.lot * 29364)
-    const tree = avenue.at(p.x, groundHeight(p.x, p.z), p.z, p.yaw)
+    // Keep the orchard natural between occupied houses. Its canopies
+    // stay within the vacant plot and carry through the entire camera move.
+    const x = p.x + (r() - 0.5) * 5.7
+    const z = p.z + (r() - 0.5) * 5.2
     const edge = edgeGrowth(p)
-    if (r() < 0.33 + edge * 0.43) orchard(tree, 5.65 + edge * (2.24 + 4.65 * r()) + r() * 1.65, r())
+    const canopy = r() < 0.34 + edge * 0.28
+    const tree = (canopy ? avenue : meadows).at(x, groundHeight(x, z), z, p.yaw + r() * PI)
+    if (canopy) orchard(tree, 7.12 + edge * (2.24 + 3.51 * r()) + r() * 2.46, r())
     else if (r() < 0.51) jacaranda(tree, 3.35 + r() * 2.8, r() < 0.46)
     else for (const side of sides) cypress(tree.at(side * 2.4, 0, side * 1.14), 3 + r() * 1.66)
     for (let i = 0; i < 7; i++)
       tree.orb(r() * 4 - 2, 0.289, i * 0.65 - 2, 0.62, 0.53, 0.526, i % 2 ? 0x67914d : 0x427356)
   }
-  const meadows = new Avenue(night, finishes)
   landscape(avenue.at(), meadows.at())
   const beyond = meadows.finish()
   const root = avenue.finish()
@@ -574,7 +583,10 @@ export function district(homes: Resident[], night: boolean) {
   return {
     root,
     land,
-    beyond,
+    setOverview(far: boolean) {
+      showStreets(!far)
+      beyond.visible = !far
+    },
     parcels,
     roof: (lot = 0) => avenue.cutaway(lot),
     dispose() {

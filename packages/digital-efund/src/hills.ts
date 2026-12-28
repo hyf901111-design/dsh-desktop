@@ -48,6 +48,7 @@ export function createHills(
 
   const preview = porch(button, modal)
   let parked: HillsStage | undefined
+  let destination: Parcel | undefined
   button.onpointermove = (e) => preview.hover(parked, e)
   button.onpointerleave = button.onpointerdown = preview.leave
   window.addEventListener('blur', preview.leave, { signal })
@@ -131,6 +132,7 @@ export function createHills(
     if (asking || phase < 1 || !homes || !stage || stage.currentParcel || leaving || refreshing || returning) return
     controls.clearPicker()
     highlight()
+    preview.reset()
     asking = true
     controls.leave.focus({ preventScroll: true })
     stage.ask(true, () => {
@@ -211,10 +213,12 @@ export function createHills(
     visit,
     zoom: (factor) => {
       highlight()
+      preview.reset()
       stage?.pan(0, 0, factor)
     },
     overview: () => {
       highlight()
+      preview.reset()
       stage?.overview()
     },
   })
@@ -354,6 +358,10 @@ export function createHills(
     try {
       stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate)
       if (reuse) stage.arrive(view().w, view().h)
+      // Follow the exact garden that was clicked. The old projection is
+      // usable only after the same organization and residents are verified.
+      if (destination && reuse?.parcels.includes(destination)) stage.approach(destination)
+      destination = undefined
       preferredArea = index
       preferredOrg = homes.organization?.id
       paint(residents, stage)
@@ -457,15 +465,21 @@ export function createHills(
     if (area !== index) changeArea(index)
     const p = stage.parcels.find((p) => p.home.id === resident.id)
     if (!p) return
+    const revealed = preview.revealed(p)
     highlight()
     controls.clearPicker()
     controls.leave.focus({ preventScroll: true })
-    stage.enter(p, menu)
+    preview.reset()
+    stage.enter(p, menu, revealed)
     menu()
   }
   function pose() {
     if (!modal.open) return
     const mapSize = view()
+    if (phase === 1) {
+      highlight()
+      preview.reset()
+    }
     stage?.resize(mapSize.w, mapSize.h)
     const { x, y, zoom } = stage?.align(ease(phase), mapSize) ?? { x: mapSize.dx, y: mapSize.dy, zoom: 1 }
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
@@ -482,6 +496,7 @@ export function createHills(
   }
   function hide() {
     revision++
+    destination = undefined
     window.clearTimeout(timer)
     cancelAnimationFrame(frame)
     if (!modal.open) return
@@ -541,9 +556,11 @@ export function createHills(
     }
     if (returning) return
     highlight()
+    preview.reset()
     leaving = true
     modal.removeAttribute('data-ready')
     revision++
+    destination = undefined
     window.clearTimeout(timer)
     cancelAnimationFrame(frame)
     last = performance.now()
@@ -579,6 +596,7 @@ export function createHills(
     mouse.moved ||= Math.hypot(mouse.x - e.clientX, mouse.y - e.clientY) >= 5
     if (!mouse.moved) return
     highlight()
+    preview.reset()
     ground.setAttribute('data-dragging', '')
     stage.pan(e.clientX - mouse.previousX, e.clientY - mouse.previousY)
     mouse.previousX = e.clientX
@@ -606,6 +624,7 @@ export function createHills(
       e.preventDefault()
       if (asking || phase < 1 || !stage || stage.currentParcel || mouse || leaving) return
       highlight()
+      preview.reset()
       const { w, h } = view()
       const dy = e.deltaY * (e.deltaMode === 1 ? 17 : e.deltaMode === 2 ? h : 1)
       stage.pan(
@@ -718,8 +737,9 @@ export function createHills(
       if (stage && modal.open) changeArea(area, true)
       else refreshOverview()
     },
-    open() {
+    open(press?: PointerEvent) {
       if (signal.aborted || modal.open) return
+      destination = parked && press ? preview.pick(parked, press) : undefined
       preview.reset()
       leaving = refreshing = pending = false
       modal.removeAttribute('data-checking')

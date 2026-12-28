@@ -509,64 +509,41 @@
 #venue-home:has(#town-hills[data-preview]) #venue-pin {
   visibility: hidden;
 }
-#town-hills canvas.hill-patch {
+#venue-home #hill-name {
   position: absolute;
-  opacity: 0;
-  pointer-events: none;
-  mask-image: radial-gradient(closest-side, black 58%, transparent 100%);
-  transition: opacity 220ms ease;
-}
-.hill-portrait {
-  position: absolute;
-  pointer-events: none;
-  z-index: 8;
-  border: 1px solid #ffffff33;
-  border-radius: 15px;
-  background: #19242dea;
+  z-index: 2;
+  transform: translate(-50%, -100%);
+  max-width: min(260px, 80vw);
+  padding: 6px 11px;
+  border-radius: 20px;
   color: #fff;
-  backdrop-filter: blur(18px);
-  box-shadow: 0 6px 24px #101b2844;
-  width: min(224px, 63vw, 54vh);
-  padding: 4px;
-  display: grid;
-  align-items: center;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0 6px;
-  box-sizing: border-box;
-  font: 550 13px/1.45 var(--ui-font, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif);
-}
-.hill-portrait[hidden] {
-  display: none;
-}
-#hills-view .hill-portrait > canvas,
-#venue-home .hill-portrait > canvas {
-  position: static;
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 3 / 2;
-  grid-column: 1/-1;
-  border-radius: 11px;
-}
-.hill-portrait strong {
-  margin: 6px 0 3px 8px;
+  font: 600 13px/1.45 var(--ui-font, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+  background: #16272cdd;
+  backdrop-filter: blur(12px);
+  box-shadow:
+    0 2px 10px #101f253b,
+    inset 0 0 0 1px #ffffff30;
+  pointer-events: none;
   white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
+  overflow: hidden;
 }
-.hill-portrait span {
-  font-variant-numeric: tabular-nums;
-  opacity: 0.76;
-  margin: 6px 8px 3px 0;
+#town-hills canvas.hill-patch,
+#hills-view .hill-canvas canvas.hill-patch {
+  position: absolute;
+  inset: auto;
+  pointer-events: none;
+  opacity: 0;
+  mask-image: radial-gradient(closest-side, black 68%, transparent 99%);
+  transition: opacity 260ms ease-out;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .hill-portrait {
-    animation: hill-portrait-in 180ms ease-out both;
-  }
-  @keyframes hill-portrait-in {
-    from {
-      opacity: 0;
-      transform: translateY(4px) scale(0.97);
-    }
+#town-hills canvas.hill-patch[data-open],
+#hills-view .hill-canvas canvas.hill-patch[data-open] {
+  opacity: 1;
+  transition: opacity 325ms 35ms ease-in-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(#town-hills, #hills-view) canvas.hill-patch {
+    transition: none !important;
   }
 }
