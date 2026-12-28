@@ -18,6 +18,7 @@ import {
   fromBase64
 } from '../packages/dsh-research-collaboration/protocol.js'
 import { ResearchBoardsStore } from '../src/main/state/research-boards-store'
+import { sidebarEditsKey } from '../src/shared/sidebar-session-storage.mjs'
 import { boardTabsSpec } from '../packages/dsh-research-task-runtime/board-tabs-contract.js'
 import { restoreUnassignedSharedBoardCards } from '../src/main/state/research-board-tab-membership'
 import { ResearchCanvasStorage } from '../src/main/state/research-canvas-storage'
@@ -2009,19 +2010,46 @@ it.each(['preview-file', 'nonpreview-file', 'artifact', 'concurrent-file'])(
     expect(assets).toEqual(['cloud-asset'])
   }
 )
-it('records personal board content edits, preserves edit time on selection and identical rehydration', () => {
+it('promotes only confirmed personal board edits, preserving their original order across replay and selection', () => {
   const t = make()
-  t.store.addFavorite({ sessionId: 'original', title: 'Original' })
+  const original = t.store.addFavorite({sessionId:'original',title:'Original'})
+  const other = t.store.addFavorite({sessionId:'other',title:'Other'})
+  const start = Math.max(original.createdAt,other.createdAt)
+  const times = () => t.service.getSnapshot().favorites.map(f=>f.updatedAt)
+  const send = (edits: Array<[string,number]>) => t.service.writeCanvasStorage(sidebarEditsKey,JSON.stringify(edits))
   const key = 'sherlock.research.canvas.artifacts.v1:original'
-  t.service.writeCanvasStorage(key, '[{"id":"note","x":10}]')
-  const stamp = t.service.getSnapshot().favorites[0]!.updatedAt
-  expect(stamp).toBeGreaterThan(0)
-  t.service.writeCanvasStorage(
-    'sherlock.research.canvas.selection.v1:original',
-    '{}'
-  )
-  t.service.writeCanvasStorage(key, '[{"id":"note","x":10}]')
-  expect(t.service.getSnapshot().favorites[0]!.updatedAt).toBe(stamp)
+  expect(t.service.writeCanvasStorage(key,'[{"id":"note","x":10}]')).toBe(true)
+  expect(times()).toEqual([undefined,undefined])
+  expect(send([['original',start+1],['other',start+3],['original',start+2]])).toBe(true)
+  expect(times()).toEqual([start+2,start+3])
+  t.service.writeCanvasStorage('sherlock.research.canvas.selection.v1:original','{}')
+  t.service.writeCanvasStorage(key,'[{"id":"note","x":10}]')
+  t.service.writeCanvasStorage('ework.sidebar.visits.v1',JSON.stringify([['original',start+9]]))
+  expect(send([['other',start+2],['original',start+1]])).toBe(true)
+  expect(send([['original',start+2]])).toBe(true)
+  expect(t.service.writeCanvasStorage(sidebarEditsKey,'[["original",null]]')).toBe(false)
+  expect(times()).toEqual([start+2,start+3])
+  expect(send([['original',start+7]])).toBe(true)
+  expect(times()).toEqual([start+7,start+3])
+})
+
+it.runIf(process.env.EWORK_VERIFY_BOARD_REFRESH)('persists two live quote refreshes without promoting an opened favorite', () => {
+  const t = make()
+  const read = (name:string) => JSON.parse(readFileSync(join(process.env.EWORK_VERIFY_BOARD_REFRESH!,name+'.json'),'utf8'))
+  const [first,last] = [read('refresh-a'),read('refresh-b')]
+  const id = read('native')[0].parentSessionId
+  expect(first.nodes[0].id).toBe(last.nodes[0].id)
+  expect(last.nodes[0].lastSuccessfulAt).toBeGreaterThan(first.nodes[0].lastSuccessfulAt)
+  expect(first.at).toBe(last.at)
+  expect(last.nodes[0].containerSpec.html).not.toBe(first.nodes[0].containerSpec.html)
+  t.store.addFavorite({sessionId:id,title:first.nodes[0].title})
+  const key = 'sherlock.research.canvas.artifacts.v1:'+id
+  for(const {nodes} of [first,last]){
+    const stored=JSON.stringify(nodes)
+    expect(t.service.writeCanvasStorage(key,stored)).toBe(true)
+    expect(t.service.readCanvasStorage(key)).toBe(stored)
+    expect(t.service.getSnapshot().favorites[0]!.updatedAt).toBeUndefined()
+  }
 })
 
 it('keeps sharing authority and refreshed file materialization when moving a board to a new workspace session', async () => {

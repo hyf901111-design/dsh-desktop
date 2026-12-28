@@ -203,11 +203,13 @@ export class ResearchBoardsStore {
       Object.assign(f, next)
     })
   }
-  touchFavorite(sessionId: string) {
-    if (!this.state.favorites.some((f) => f.sessionId === sessionId))
-      return false
-    this.transaction((s) => {
-      s.favorites.find((f) => f.sessionId === sessionId)!.updatedAt = Date.now()
+  recordFavoriteEdits(edits: ReadonlyArray<readonly [string, number]>) {
+    const latest = new Map<string, number>()
+    for (const [id, time] of edits) latest.set(id, Math.max(latest.get(id) ?? 0, time))
+    const advanced = (f: Favorite) => (latest.get(f.sessionId) ?? 0) > (f.updatedAt ?? f.createdAt)
+    if (!this.state.favorites.some(advanced)) return false
+    this.transaction(({ favorites }) => {
+      for (const f of favorites) if (advanced(f)) f.updatedAt = latest.get(f.sessionId)!
     })
     return true
   }
