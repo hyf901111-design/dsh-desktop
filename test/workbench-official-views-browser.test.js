@@ -10302,7 +10302,18 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       expect(await source()).toEqual(data)
       for(const size of width>500?[844,704,680,584,556,532,510]:[470,430,355,314,288]){
         await page.setViewportSize({width:size,height:416})
-        const fits=await host.locator('.fy-list,.fy-rows,.fy-firm,.fy-year,.fy-raw').evaluateAll(items=>
+        if(share){
+          const basis=host.locator('.fy-heading .fy-basis')
+          expect(await basis.textContent()).toBe('归母净利率 = 归母净利润 ÷ 营业收入 × 100%')
+          const unit=host.locator('.fy-heading .fy-currency')
+          expect(await unit.textContent()).toBe('金额单位为元')
+          if(size<=470){
+            const info=await basis.boundingBox(),amount=await unit.boundingBox()
+            expect(info.y,'separate formula at '+size).toBeGreaterThanOrEqual(amount.y+amount.height-1)
+            expect(info.height,'unbroken formula at '+size).toBeLessThan(24)
+          }
+        }
+        const fits=await host.locator('.fy-heading,.fy-list,.fy-rows,.fy-firm,.fy-year,.fy-raw').evaluateAll(items=>
           items.every(n=>n.scrollWidth<=n.clientWidth+1))
         expect(fits,'width '+size).toBe(true)
         const edges=async sel=>host.locator(sel).first().evaluate(el=>

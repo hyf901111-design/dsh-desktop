@@ -60,7 +60,11 @@ export const amountStyle=`
  column-gap:clamp(10px,2.1cqi,26px)
 }
 .fy-share .fy-value small{display:none}
-.fy-share .fy-heading .fy-basis{white-space:normal;text-align:right}
+.fy-share .fy-heading .fy-currency{margin-left:auto}
+.fy-share .fy-heading .fy-basis{margin-left:0;white-space:normal;text-wrap:balance;text-align:right}
+@container ledger (min-width:556px){
+ .fy-share .fy-heading .fy-basis{border-left:1px solid var(--rule);padding-left:9px}
+}
 @container ledger (max-width:680px){
  .fy-share :is(.fy-cols,.fy-firm,.fy-labels,.fy-year){
   grid-template-columns:minmax(78px,.83fr) repeat(2,minmax(0,1.45fr)) minmax(78px,.85fr);
@@ -73,6 +77,7 @@ export const amountStyle=`
  .fy-share :is(.fy-year,.fy-firm){row-gap:2px}
 }
 @container ledger (max-width:555px){
+ .fy-share .fy-heading .fy-basis{flex-basis:100%;text-align:left}
  .fy-share .fy-labels{display:none}
  .fy-share .fy-year{grid-template-columns:6em minmax(0,1fr);row-gap:2px;padding-block:8px;align-items:start}
  .fy-share .fy-year .fy-raw{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:1px 6px;grid-column:2;grid-row:auto}
@@ -89,7 +94,6 @@ export const amountStyle=`
  .fy-share .fy-value{grid-row:2}
  .fy-share .fy-value small{display:block;color:var(--muted);font-size:10.5px;font-weight:400;line-height:1.35;margin-bottom:3px}
  .fy-share .fy-value:nth-child(2){text-align:left}
- .fy-share .fy-heading .fy-basis{flex-basis:100%;text-align:left}
 }
 @container ledger (max-width:327px){
  .fy-share .fy-year{grid-template-columns:1fr auto}
@@ -165,7 +169,8 @@ export function drawReportedAmounts(area,ctx){
  el(group,'strong','',firm.name)
  const code=lookup(person,ticks[current])?.[ledger.code]
  if(code)cell(group,code)
- cell(group,share?'金额单位为元 · 归母净利率 = 归母净利润 ÷ 营业收入 × 100%':'年报原值 · 元','fy-basis')
+ if(share)cell(group,'金额单位为元','fy-currency')
+ cell(group,share?'归母净利率 = 归母净利润 ÷ 营业收入 × 100%':'年报原值 · 元','fy-basis')
  const headings=el(history,'div','fy-labels')
  for(const title of ['年报',...measures.map(m=>m.name),'披露日'])cell(headings,title)
  for(let j=ticks.length-1;j>=0;j--){
