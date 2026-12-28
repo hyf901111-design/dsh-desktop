@@ -133,6 +133,14 @@ function profile(user: (typeof users)[number]) {
   const request = f.account.messagingRequest.bind(f.account)
   const bookings: { action: string; title: string; startsAt: number; endsAt: number; recipients: string[] }[] = []
   f.account.messagingRequest = async (path, init) => {
+    if (path === '/digital-office/homes' || path === '/digital-office/homes?org=hall') {
+      const organization = { id: 'hall', name: '易方达' }
+      return Response.json({
+        organization,
+        organizations: [organization],
+        homes: users.map(({ id, name }, i) => ({ id, owner: name, lot: i + 1, character: i ? 'zeus' : 'helen' })),
+      })
+    }
     if (path === '/digital-office/notices?screen=1') return Response.json({ id: null })
     if (path === '/digital-office/notices') return Response.json({ items: [], after: null })
     if (path === '/digital-office/talks/members')
@@ -248,6 +256,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
   )
   const client = await build({
     stdin: { contents: boot, resolveDir: process.cwd() },
+    loader: { '.css': 'text' },
     bundle: true,
     write: false,
     format: 'iife',

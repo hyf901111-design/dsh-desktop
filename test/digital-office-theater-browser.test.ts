@@ -28,6 +28,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
   )
   const client = await build({
     stdin: { contents: boot, resolveDir: process.cwd() },
+    loader: { '.css': 'text' },
     bundle: true,
     write: false,
     format: 'iife',

@@ -33,6 +33,7 @@ it('changes the managed roster and home positions with the live venue, leaving t
   )
   const client = await build({
     stdin: { contents: boot, resolveDir: process.cwd() },
+    loader: { '.css': 'text' },
     bundle: true,
     write: false,
     format: 'iife',
