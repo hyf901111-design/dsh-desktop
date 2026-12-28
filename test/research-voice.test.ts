@@ -123,8 +123,28 @@ describe('Siren signed-in online-only phrase',()=>{
     expect(f.calls.some(([name])=>name==='start')).toBe(false)
     expect(f.close).toHaveBeenCalled()
   })
+  it('keeps the original connection through a hesitant opening without a usable online preview',async()=>{
+    for(const filler of ['', '诶，', '啊。']){
+      const f=single(), send=f.begin()
+      send({type:'command-frame',commandPcm:new Uint8Array(2900)})
+      await vi.waitFor(()=>expect(f.writes).toEqual([2900]))
+      if(filler)f.heard({type:'partial',text:filler})
+      send({type:'command-frame',quietAfterSample:3000,commandPcm:new Uint8Array(3000)})
+      send({type:'command-frame',commandPcm:new Uint8Array(1200)})
+      await vi.waitFor(()=>expect(f.writes).toEqual([2900,3000,1200]))
+      expect(f.finish).not.toHaveBeenCalled()
+      send({type:'command-end'})
+      await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+      f.heard({type:'final',text:'诶，进知识库'})
+      await vi.waitFor(()=>expect(f.events.at(-1)).toMatchObject({type:'final',text:'诶，进知识库'}))
+      expect(f.open).toHaveBeenCalledOnce()
+    }
+  })
   it('holds an early authenticated reading until the same silence ends the native recording',async()=>{
     const f=single(), send=f.begin()
+    send({type:'command-frame',commandPcm:new Uint8Array(2200)})
+    await vi.waitFor(()=>expect(f.writes).toEqual([2200]))
+    f.heard({type:'partial',text:'打开'})
     const mark={quietAfterSample:31000,commandPcm:new Uint8Array(3000)}
     send({type:'command-frame',...mark})
     await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
@@ -134,13 +154,16 @@ describe('Siren signed-in online-only phrase',()=>{
     expect(f.events.some(e=>e.type==='final'||e.type==='error')).toBe(false)
     send({type:'command-end',...mark})
     await vi.waitFor(()=>expect(f.events.at(-1)).toMatchObject({type:'final',text:'打开笔记'}))
-    expect(f.writes).toEqual([3000])
+    expect(f.writes).toEqual([2200,3000])
     expect(f.open).toHaveBeenCalledOnce()
     expect(f.local).not.toHaveBeenCalled()
   })
   it('forwards a continuation once and releases neither half on cancellation or missing audio',async()=>{
     for (const outcome of ['resumed','cancel','empty','late','logout']){
       const f=single(),send=f.begin()
+      send({type:'command-frame',commandPcm:new Uint8Array(2400)})
+      await vi.waitFor(()=>expect(f.writes).toEqual([2400]))
+      f.heard({type:'partial',text:'打开知识'})
       const first={quietAfterSample:16200}
       send({type:'command-frame',...first,commandPcm:new Uint8Array(4200)})
       await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
@@ -155,7 +178,7 @@ describe('Siren signed-in online-only phrase',()=>{
         send({type:'command-end',quietAfterSample:54000,commandPcm:new Uint8Array(800)})
         if(outcome==='late')f.heard({type:'final',text:'打开知识库。'})
         await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledTimes(2))
-        expect(f.writes).toEqual([4200,1200,3200,800])
+        expect(f.writes).toEqual([2400,4200,1200,3200,800])
         expect(f.events.some(e=>e.type==='final')).toBe(false)
         if(outcome==='logout')f.account.abort()
         f.heard({type:'final',text:outcome==='empty'?'':'算了，别动'})

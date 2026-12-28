@@ -9,6 +9,7 @@ export class OnlineCommandPhrase {
   private prefix = ''
   private hold?: { sample: number; tail: Uint8Array[] }
   private bytes = 0
+  private heardWords = false
   private ended = false
   private done = false
   private resolve!: (text?: string) => void
@@ -23,8 +24,12 @@ export class OnlineCommandPhrase {
 
   private watch(stream: HostedCommandStream) {
     stream.partial = text => {
-      if (!this.done && !this.ended && this.current === stream)
-        this.partial?.(this.prefix + text)
+      if (this.done || this.ended || this.current !== stream) return
+      // A pause after a short filler may yield an empty transcript.
+      // Finish early only once this stream has heard actual words.
+      // This preview cannot supply a command, target or final result.
+      this.heardWords = /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(text.slice(0, 2000))
+      this.partial?.(this.prefix + text)
     }
     void stream.result.then(text => {
       if (!text?.trim() || text.length > 2000) this.complete()
@@ -75,7 +80,7 @@ export class OnlineCommandPhrase {
       this.ended = true
       if (!this.hold) this.current.finish()
       void this.current.result.then(text => this.complete(text?.trim() ? this.prefix + text.trim() : undefined))
-    } else if (sample && !this.hold && this.current === this.first) {
+    } else if (sample && this.heardWords && !this.hold && this.current === this.first) {
       this.hold = { sample, tail: [] }
       this.first.finish()
     }
