@@ -59,6 +59,28 @@ it.runIf(input)('restores precisely one verified filing choice when every call i
  }
 })
 
+it.runIf(process.env.EWORK_VERIFY_COMPONENT_BRIEF)('starts a real one-component quote board with tools instead of a text-only completion',async()=>{
+ const {clientModeTurn}=await import('../packages/dsh-research-task-runtime/client-mode-profile.js')
+ const {componentCreationRequest}=await import('../packages/dsh-research-task-runtime/conversation-components-policy.js')
+ const {classifyResearchCreationRequest}=await import('../packages/dsh-research-task-runtime/component-delivery-intent.js')
+ const {wantsTaskOpening, firstTaskOpening}=await import('../packages/dsh-research-task-runtime/model-task-replies.js')
+ const {registerFirstResponseEffort}=await import('../packages/dsh-research-task-runtime/first-response-effort.js')
+ const {request,events,schemas}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_COMPONENT_BRIEF,'utf8'))
+ const session={events}
+ const turn=clientModeTurn(session)
+ expect(turn.text).toBe(request)
+ expect(classifyResearchCreationRequest(request,'research').kind).toBe('component')
+ expect(componentCreationRequest(session)).toMatchObject({target:'workbench',researchComposer:true})
+ const apply=registerFirstResponseEffort({on:(_,handler)=>handler})
+ const offered=await apply({agent:{session},step:1,supportsTaskOpening:true},()=>({tools:schemas}))
+ expect(offered.tools.some(t=>t.name==='public_data_query')).toBe(true)
+ expect(firstTaskOpening(session,1)).toBe(false)
+ expect(wantsTaskOpening(turn)).toBe(false)
+ for(const opt of [{hasFile:true},{offline:true},{workspaceTargets:['research']},{text:request+'等我确认再开始。'}]){
+   expect(wantsTaskOpening({...turn,...opt})).toBe(true)
+ }
+})
+
 it.runIf(process.env.EWORK_VERIFY_SHARED_ISSUERS)('keeps the whole two-page request with the first quote instead of asking again about the trend',async()=>{
  const {clientModeTurn}=await import('../packages/dsh-research-task-runtime/client-mode-profile.js')
  const {wantsTaskOpening}=await import('../packages/dsh-research-task-runtime/model-task-replies.js')

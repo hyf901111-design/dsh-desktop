@@ -79,9 +79,14 @@ export function acceptsProgress(turn) {
 // Keep those receipts in context when correcting a rejected panel. A separate
 // prose-only request cannot plan, query the source or repair the submission.
 function inlineWorkbenchProgress(turn) {
-  return turn?.mode === 'research' && (turn.create?.kind === 'workbench' ||
-    !turn.create && typeof turn.text==='string' && classifyResearchCreationRequest(turn.text,'research')?.kind==='workbench') &&
-    (!turn.readOnly || asksAboutTrendOnly(turn)) && !turn.hasFile && !turn.offline && !turn.shared && !turn.historySearch &&
+  if (turn?.mode !== 'research' || typeof turn.text !== 'string') return false
+  // A single component from the board composer goes through the same
+  // research_workbench_create receipt as a full board. Keep the tools
+  // available from step one, including after a source lookup. Restrict
+  // the trend-question exception to an explicit workbench brief.
+  const kind = (turn.create || classifyResearchCreationRequest(turn.text,'research'))?.kind
+  return (kind === 'workbench' || kind === 'component') &&
+    (!turn.readOnly || kind === 'workbench' && asksAboutTrendOnly(turn)) && !turn.hasFile && !turn.offline && !turn.shared && !turn.historySearch &&
     !turn.workspaceTargets?.length && !turn.appFactory && !turn.noTools &&
     !/(?:先.{0,12}(?:确认|问我|给我方案|等我)|(?:等待|等我).{0,12}(?:同意|确认)|\b(?:ask me|wait for|confirm first)\b)/iu.test(turn.text) &&
     !pastedWorkbenchInput(turn.text).blocks.length
@@ -414,7 +419,7 @@ export function registerModelTaskReplies(ctx) {
     }
     if (step === 1 && inlineWorkbenchProgress(turn) && acceptsProgress(turn) &&
         request.tools?.some(tool => tool.name === 'research_workbench_create')) {
-      return {...request, system:(request.system || '')+'\n用一句话说明本次比较对象或数据口径，在同一轮发起必要查询或提交已覆盖的看板。不要单独回复计划再等待。'}
+      return {...request, system:(request.system || '')+'\n在同一步发起必要查询或提交已覆盖的看板。可以用一句话说明比较对象或数据口径。取得工具回执前不要声称已取数、已创建或已完成。'}
     }
     if (firstTaskOpening(agent.session, step) && (turn.mode === 'spreadsheet' || turn.mode === 'presentation') &&
         turn.appEdit && (turn.workspaceTagged || /(?:当前|本(?:验收)?|这[张份个页套]|选中).{0,8}(?:表|簿|演示|幻灯片|页|文稿)|(?:选区|当前页)|\b(?:this|current|selected|active) (?:workbook|sheet|slide|presentation)\b/iu.test(turn.text))) {
