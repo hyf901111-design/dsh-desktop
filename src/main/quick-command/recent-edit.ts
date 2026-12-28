@@ -273,23 +273,49 @@ const recentCardAction = new RegExp(cardEditLead + '的' + cardEditScope + '(?:�
 const recentStep = new RegExp('^[嗯啊哦诶哎]?[把将]?' + moments + '[这那]步' + listener +
   '(?:' + backOne + '|退回[去来])[啊吧呗]?$','u')
 
+// A single relative step can be expressed as a completed edit of
+// a card. Preserve the entire target (including the verb) for the final
+// agreement, and route it to the one-property receipt, never a batch.
+const relativeLead = '^' + politeness + '先?[把将]' + moments + '(?:修改|改|调整|编辑)'
+const relativeCard = relativeLead + '(?:卡片|组件)的[这那][一1]'
+const relativeStep = new RegExp(relativeCard + '(?:步|次|下)' + listener + '?' + backOne + '[吧啊呗]?$', 'u')
+const relativePrefix = new RegExp(relativeCard + '(?:步|次|下|项)?撤(?:[销回掉](?:来|去|一)?)?$','u')
+const restoredStep = new RegExp('^' + politeness + '[把将]' + oneAction + backOne +
+  '(?:恢复|还原)到?(?:先前|原先|之前|原来)的(?:样子|状态)$','u')
+const relativeObject = new RegExp('(' + relativeCard + ')([步次下项]?)撤([销回掉])$','u')
+const shortCard = new RegExp(relativeLead + '卡的$','u')
+
+// In a growing partial the recognizer may finish 卡片 after 的, then
+// insert a classifier before 撤. No free deletion, negation, different
+// number or change of object is an alignment. Final readings stay literal.
+function relativeExtension(before:string,after:string) {
+  if(shortCard.test(before))return after.startsWith(before.slice(0,-1)+'片的')
+  const a=relativeObject.exec(before),b=relativeObject.exec(after)
+  if(!a||!b||a[1]!==b[1])return false
+  if(a[2]===b[2])return a[3]==='销'&&b[3]==='回'
+  return (!a[2]||a[2]==='项')&&!!b[2]&&a[3]===b[3]
+}
+
 // Buffer a possible undo ending on device. A false start such as
 // “撤回一…” cannot start a stream or supply the missing word.
 const editTail = new RegExp(cardEditLead + '[的得]' + cardEditScope +
   '(修改|调整|改动|更改)(?:\\1)?撤(?:[回销掉](?:撤|一)?)?$','u')
 export function pendingCardUndo(text: string) {
-  return text.length <= 54 && text.includes('撤') && editTail.test(text)
+  return text.length <= 54 && text.includes('撤') && (editTail.test(text) || relativePrefix.test(text))
 }
 
 export function completeCardUndo(text: string) {
-  return text.length <= 54 && recentCardAction.test(text.replace(/[。.!！]$/u,''))
+  if (text.length > 54) return false
+  const words=text.replace(/[。.!！]$/u,'')
+  return recentCardAction.test(words)||relativeStep.test(words)
 }
 
 // Keep the full original subject and scope. Allow only 做得 → 做的
 // and a repeated noun or verb fragment during word alignment.
 const editPrefix = new RegExp(cardEditLead + '(?=[得的])','u')
 export function continuesCardUndo(before: string, after: string) {
-  if (!before || before.length > 54 || after.length > 54 || !before.includes('做')) return false
+  if (!before || before.length > 54 || after.length > 54) return false
+  if (!before.includes('做')) return relativeExtension(before,after)
   const lead = editPrefix.exec(before)?.[0]
   if (!lead || !after.startsWith(lead + '的')) return false
   const previous = before.slice(lead.length + 1)
@@ -299,11 +325,13 @@ export function continuesCardUndo(before: string, after: string) {
   return next.startsWith(previous) && /^(?:修改|调整|改动|更改)(?:撤(?:[销回掉](?:撤|一下?)?)?)?$/u.test(next)
 }
 
-// Only the final 下 may arrive after the pause. The final preview and
+// A closing 下 or directional 来/去 may arrive after the pause. The final preview and
 // both final readings must still match the peer before a single undo.
 export function endsCardUndo(part: string, peer: string) {
-  return /撤[销回掉]一$/u.test(part) && completeCardUndo(peer) &&
-    peer.replace(/[。.!！]$/u,'') === part + '下'
+  if(!completeCardUndo(peer))return false
+  const words=peer.replace(/[。.!！]$/u,'')
+  if(relativeStep.test(words))return part.endsWith('撤回')&&(words===part+'来'||words===part+'去')
+  return /撤[销回掉]一$/u.test(part)&&words===part+'下'
 }
 
 export function singleBoardUndo(raw: string) {
@@ -315,7 +343,7 @@ export function singleBoardUndo(raw: string) {
   // Do not infer undo from “取消”, silence or a change of mind alone.
   if (/^(?:我(?:现在)?(?:想要?|要))?(?:回到|恢复到)(?:刚才)?(?:改|修改|编辑)(?:动)?之?前(?:的样子|那样|原样)(?:请你?|帮我|给我)?撤销(?:掉)?上(?:一|1)步(?:修改|操作)?[吧啊呗]?$/u.test(text))return text.replace('1','一')
   if (revisedCard.test(text) || rollbackCard.test(text) || restorePrior.test(text)) return text.replace('1','一')
-  if (recentCardAction.test(text) || recentStep.test(text)) return text.replace('1','一')
+  if (recentCardAction.test(text) || recentStep.test(text) || relativeStep.test(text) || restoredStep.test(text)) return text.replace('1','一')
   if (oneChange.test(text) || singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text) || returnStep.test(text)) return text.replace('1','一')
 }
 
