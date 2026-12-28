@@ -1238,6 +1238,115 @@
           "功能工作树未替换共享客户端。需在获授权的集成工作树复核实际客户端。"
         ],
         "generatedAt": "2026-12-28T17:25:10.716Z"
+      },
+      "merged": {
+        "mergeCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
+        "verificationCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-admin-scope.test.js",
+              "test/digital-office-presence.test.js",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-theater-relay.test.ts",
+              "test/digital-office-talks.test.ts",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-seating.test.ts",
+              "test/digital-office-hills.test.ts",
+              "test/digital-office-homes.test.ts",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-credits.test.ts",
+              "test/digital-office-admin-theater.test.ts",
+              "test/research-owned-files.test.ts",
+              "test/knowledge-library.test.ts",
+              "test/cloud-knowledge-ipc.test.ts",
+              "test/digital-office-assembly.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-admin-scope.test.js test/digital-office-presence.test.js test/digital-office-library-ipc.test.js test/digital-office-camera.test.js test/digital-office-venue-history.test.ts test/digital-office-theater-relay.test.ts test/digital-office-talks.test.ts test/digital-office-community.test.ts test/digital-office-venue-seating.test.ts test/digital-office-seating.test.ts test/digital-office-hills.test.ts test/digital-office-homes.test.ts test/digital-office-library.test.ts test/digital-office-credits.test.ts test/digital-office-admin-theater.test.ts test/research-owned-files.test.ts test/knowledge-library.test.ts test/cloud-knowledge-ipc.test.ts test/digital-office-assembly.test.js",
+            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
+            "completedAt": "2026-12-28T17:26:03.317Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-admin.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
+            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
+            "completedAt": "2026-12-28T17:26:03.317Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-replies.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-digital-office-replies.mjs",
+            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
+            "completedAt": "2026-12-28T17:26:03.317Z",
+            "timeoutMs": 150000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-theater-live.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-theater-live.mjs",
+            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
+            "completedAt": "2026-12-28T17:26:03.317Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-group-knowledge-matrix.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-group-knowledge-matrix.mjs",
+            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
+            "completedAt": "2026-12-28T17:26:03.317Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run admin:build",
+            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
+            "completedAt": "2026-12-28T17:26:03.317Z",
+            "timeoutMs": 150000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "52aa809fcbf4be82bd524467d39656bb69b60520",
+            "completedAt": "2026-12-28T17:26:03.317Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-28T17:26:03.317Z"
       }
     }
   ],
