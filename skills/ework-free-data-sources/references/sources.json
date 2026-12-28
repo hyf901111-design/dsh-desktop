@@ -354,7 +354,7 @@
       "name": "腾讯财经公开报价",
       "category": "market",
       "documentation": "https://gu.qq.com/",
-      "coverage": "A股/港股/部分美股及指数",
+      "coverage": "A股/港股/部分美股及指数；仅核验通过的沪深A股另含成交量（手）与原报成交额（元）",
       "parameters": {
         "symbols": "1–12个代码数组，sh600519/sz000858/hk00700/usAAPL"
       },
