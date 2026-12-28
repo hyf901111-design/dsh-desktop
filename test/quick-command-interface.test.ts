@@ -6618,6 +6618,39 @@ it.each(['scheduled','integrations'])('checks a spoken destination before a sear
   }finally{await page.close()}
 })
 
+it.each(['scheduled','integrations'])('ties a spoken follow-up to the exact selector and blocks a search in the previous %s page',async mode=>{
+  const {page,probe,navigate,state,get}=await fixture(mode)
+  const binding={mode,sessionId:'current',ownerAccountId:'owner',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(text:string)=>client.run({text:onlineControl(text,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const task=mode==='scheduled', input=page.locator(task?'.st-search input':'.ig-search input')
+  const field=task?'状态':'分类'
+  const noun=task?['已完成','已暂停'][randomInt(2)]!:['技能','应用'][randomInt(2)]!
+  const other=task?'分类':'状态', word=task?'技能':'已完成'
+  const link=['然后','接着','再','下一步','接下来'][randomInt(5)]!
+  const heard=['旋','悬','宣'][randomInt(3)]!
+  const follow=link+'，'+field+heard+noun+'。'
+  const wrongPage=link+'，'+other+heard+word+'。'
+  const keyword=task?'清点':'排版'
+  try{
+    const start=await get({})
+    await expect(say(wrongPage)).rejects.toThrow('请先打开')
+    for(const next of ['再搜，','然后在列表中搜索','帮我查一下'])
+      await expect(say(next+keyword)).rejects.toThrow('上次筛选或排序未确认')
+    expect(await input.inputValue()).toBe('')
+    expect((await get({})).selected).toEqual(start.selected)
+    expect(onlineControl(follow,mode)).toBe('点击'+noun+'标签')
+    await say(follow)
+    expect((await get({})).selected?.[task?'status':'category']).toBe(
+      ({已完成:'completed',已暂停:'paused',技能:'skills',应用:'apps'} as Record<string,string>)[noun])
+    expect(await input.inputValue()).toBe('')
+    for(const no of ['他说'+follow,'不要'+follow,follow+'算了',follow.replace('。','吗？'),follow.replace(field,other),follow.replace(heard,'删'),follow+'然后发送',follow.replace(noun,word)])
+      expect(onlineControl(no,mode),no).toBe(no)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+    expect(navigate).not.toHaveBeenCalledWith(expect.stringMatching(/^(plugin|scheduled)$/),expect.anything())
+  }finally{await page.close()}
+})
+
 it.each(['integrations','scheduled'])('protects a new online recording until the missed %s selector is acknowledged',async mode=>{
   const {page,navigate,get,probe,state}=await fixture(mode)
   let binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}

@@ -1,3 +1,4 @@
+import { continuedSelection } from './online-selector'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
 import type { InterfaceCommand } from './interface-native'
@@ -11,6 +12,8 @@ import type { InterfaceCommand } from './interface-native'
 const listPages={scheduled:'定时任务',integrations:'插件中心',knowledge:'知识库'} as const
 const lists = new Set(Object.keys(listPages))
 function requestedList(text:string) {
+  const next=continuedSelection(text)
+  if(next)return {mode:next.mode,search:false} as const
   const body=text.replace(/^(?:嗯|啊|那个|现在|能否|可以|麻烦[你您]?|请[你您]?|帮忙|给我|帮我|替我|先|直接|然后|再|接着|快点?){0,6}/u,'')
     .replace(/^(?:在|从)?(?:当前|这个)?(?:页面的?)?/u,'')
   const target=/^((?:定时|计划)任务(?:的?列表)?|任务列表|插件(?:中心(?:的?列表)?|列表)|知识库(?:文件)?(?:列表)?|文件资料(?:列表)?)(?:页面?)?(?:里面?|中|内|上|这边|的)?(?:再|帮我|给我|请)?(?:搜|检索|查找|查一下|找一下)/u.exec(body)?.[1]

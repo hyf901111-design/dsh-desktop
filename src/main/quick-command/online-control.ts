@@ -1,5 +1,6 @@
 import { publicPageName, publicPages } from '../../shared/spoken-navigation'
-import { interfaceFields, type InterfaceField } from '../../shared/command-interface'
+import { interfaceFields } from '../../shared/command-interface'
+import { continuedSelection, fields, tabs } from './online-selector'
 import { fixedNavigation } from './choice-confirmation'
 import { sameLabel } from './interface-sounds'
 import { searchThenFilter } from './interface-batch'
@@ -12,11 +13,6 @@ const softEnd = /(?:就行了?|就好|好了|吧|呗|啊|呀|哈|嘛){1,2}$/u
 const verb = '(?:带我去|带我?到|去到?|前往|进(?:入)?|到|切换?[到至去]|切换?回|打开|回到|回|转到|点开)(?:一下|下)?'
 const pageEnding='(?:(?:[这那]一?页|(?:[这那]个|的)?页面?|[这那]边)(?:去)?)'
 const visit = new RegExp('^'+verb+'('+publicPageName+')'+pageEnding+'?(?:一下)?$','u')
-const fields = {status:'状态',category:'分类',library:'页签',type:'类型'} as const
-const modes = {status:'scheduled',category:'integrations',library:'knowledge',type:'scheduled'} as const
-const tabs = (Object.keys(interfaceFields) as InterfaceField[]).flatMap(field =>
-  Object.values(interfaceFields[field]).map(label => ({label,field,mode:modes[field]})))
-  .sort((a,b)=>b.label.length-a.label.length)
 const labels = tabs.map(x=>x.label).join('|')
 const option = '(' + labels + ')'
 const decoration = '(?:[这那]一?(?:类|项|栏|页|组|个)|的?[页标]签|分类|内页|状态|类型)?'
@@ -410,6 +406,8 @@ function publicControl(speech:string,mode?:string) {
     words=heading[2]!.replace(lead,'')
     if(!/^(?:(?:把|将)?[左右]|(?:在|从)?(?:分类|状态|类型|标签|页签))/u.test(words))return
   }
+  const next=continuedSelection(words)
+  if(next)return select(next.label,mode,fields[next.field])
   const directed=addressedControl(words,mode)
   if(directed)return directed
   const ask=locateAndPick.exec(words)
