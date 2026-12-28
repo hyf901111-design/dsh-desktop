@@ -599,6 +599,32 @@ function landscape(
         tree.orb(j * 0.25 - 1.168, 0.89 + r() * 0.21, 1.385, 0.13, 0.177, 0.14, j % 2 ? 0xffb288 : 0xf6eb9a)
     }
   }
+  // Public groves around the footbridge, lake and the two orchard walks.
+  // They are landmarks in both views, even before the first home is built.
+  const pockets = [
+    [7, 76, 7.8], [7, 66, 5.4], [53, 84, 6.41], [67, 41, 6.6], [67, 32, 4.4],
+    [65, 7, 7.35], [60, -10, 6.7], [42, 15, 5.6], [28, -3, 7.6],
+    [14, -13, 4.9], [-15, -12, 6.4], [-5, -16, 4.5], [-22, 4, 7.35],
+    [-41, 44, 5.3], [-53, 46, 7.7], [-56, 31, 5.45], [-57, 22, 4.24],
+    [-61, 6, 4.3], [-87, -12, 6.4], [-24, -37, 7],
+  ] as const
+  const canopy = random(294)
+  for (const [x, z, h] of pockets) {
+    const at = { x, z }
+    if (
+      !inOrchard(x, z, lens) || !awayFromRoad(at, river) || limit(x, z, h) < h ||
+      trees.some((p) => distance(at, p) < 4.15) || !clearOfSites(x, z, h * 1.15, max(1.8, h * 0.4))
+    ) continue
+    groves.push(at)
+    const bed = b.at(x, groundHeight(x, z), z, canopy() * TAU)
+    gardenTree(bed, h, canopy(), canopy)
+    bed.orb(0.63, 0.38, 0.66, 0.75, 0.49, 0.71, 0x58805a)
+    if (h > 6.5) {
+      bed.post(-1.16, 0.54, 0.37, 0.1, 1.08, 0x494943)
+      bed.shape('post', -1.16, 1.05, 0.37, 0.132, 0.32, 0.132, b.night ? 0xffe1aa : 0xe2dcca, 'light')
+      bed.light(-1.16, 0.17, 0.37, 7.6, 6.9, 0xffdc9a)
+    }
+  }
   // Follow the inside and outside verges with interrupted runs of
   // Californian fan palms, blue flowering trees and trimmed shrubs.
   for (const route of hillside.paths.slice(0, avenueCount)) {

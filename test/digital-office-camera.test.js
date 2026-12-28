@@ -3,6 +3,7 @@ import * as T from 'three'
 import { arrivalTiming, building, plan, project as projectMap, walkingLanes, laneSamples } from '../packages/digital-efund/src/community'
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { southRiver } from '../packages/digital-efund/src/hills-river'
+import { entranceWalks } from '../packages/digital-efund/src/town-sites'
 import { southBridge } from '../packages/digital-efund/src/town-stream'
 import { hillside, groundHeight } from '../packages/digital-efund/src/hills-plan'
 import { overviewLens, gatePin, townPoint, valley, entrance } from '../packages/digital-efund/src/hills-overview'
@@ -651,29 +652,69 @@ it('keeps the entire bulletin footing off the fountain square, paths and theater
   }
 })
 
-it('keeps trees and street lamps clear of the descending camera in front of the notice board', () => {
-  // Use the actual seeded park. Only the painted grass and glow textures
-  // need a stand-in canvas when there is no browser.
+// Use the actual seeded park. Only painted grass and glow textures
+// need a stand-in canvas when there is no browser.
+function surveyDistrict() {
   const pen = new Proxy({}, { get: () => () => ({ addColorStop() {} }) })
   vi.stubGlobal('document', { createElement: () => ({ getContext: () => pen }) })
   try {
-    const { low, high, lots } = district(false, 32)
-    for (const lot of Object.values(lots)) lot.removeFromParent()
-    const { x, z, turn, width } = plan.bulletin
-    const local = new T.Matrix4().makeRotationY(-turn).multiply(new T.Matrix4().makeTranslation(-x, 0, -z))
-    const obstacles = []
-    for (const garden of [low, high]) {
-      garden.updateMatrixWorld(true)
-      garden.traverse((mesh) => {
-        if (!mesh.isMesh) return
-        const p = new T.Vector3().setFromMatrixPosition(mesh.matrixWorld).applyMatrix4(local)
-        if (p.y > 1.55 && Math.abs(p.x) < width / 2 && p.z > 0 && p.z < 13) obstacles.push(p.toArray())
-      })
-    }
-    expect(obstacles).toEqual([])
+    return district(false, 32)
   } finally {
     vi.unstubAllGlobals()
   }
+}
+
+it('leaves three connected expansion lawns clear and keeps every entrance on the promenade', () => {
+  const { low, high, walks, lots } = surveyDistrict()
+  const paths = walks.map(([path, width]) => ({
+    points: path.getSpacedPoints(Math.ceil(path.getLength() * 8)),
+    radius: width / 2,
+  }))
+  for (const [route] of entranceWalks()) {
+    const [x, z] = route.at(-1)
+    expect(paths.slice(0, 8).some(({ points }) => points.some(p => Math.hypot(p.x - x, p.z - z) < .25))).toBe(true)
+  }
+  const others = ['office', 'library', 'theater'].map(key => building(key).width)
+  expect(building('mcdonalds').width).toBeLessThan(Math.min(...others) * .8)
+  expect(plan.expansion.length).toBeGreaterThanOrEqual(3)
+  // The theatre is circular. Its enclosing rectangle covers usable corners.
+  lots.theater.removeFromParent()
+  const theater = plan.sites.theater
+  const radius = Math.max(pavilion.eave * theater.scale, pavilion.base * theater.scale + pavilion.apron)
+  for (const garden of [low, high]) garden.updateMatrixWorld(true)
+  for (const { x, z, turn, width, depth } of plan.expansion) {
+    expect(width * depth).toBeGreaterThan(60)
+    const local = new T.Matrix4().makeRotationY(-turn).multiply(new T.Matrix4().makeTranslation(-x, 0, -z))
+    const site = new T.Box3(new T.Vector3(-width / 2, .18, -depth / 2), new T.Vector3(width / 2, 30, depth / 2))
+    const gap = (x, z) => site.distanceToPoint(new T.Vector3(x, 1, z).applyMatrix4(local))
+    expect(gap(theater.x, theater.z)).toBeGreaterThan(radius + .25)
+    const road = Math.min(...paths.map(({ points, radius }) => Math.min(...points.map(p => gap(p.x, p.z))) - radius))
+    expect(road).toBeGreaterThan(.25)
+    expect(road).toBeLessThan(2)
+    for (const garden of [low, high]) garden.traverse(mesh => {
+      if (!mesh.isMesh) return
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+      const box = mesh.geometry.boundingBox.clone().applyMatrix4(local.clone().multiply(mesh.matrixWorld))
+      if (box.intersectsBox(site)) throw Error('Expansion site blocked at ' + [x, z] + ' by ' + mesh.geometry.type)
+    })
+  }
+})
+
+it('keeps trees and street lamps clear of the descending camera in front of the notice board', () => {
+  const { low, high, lots } = surveyDistrict()
+  for (const lot of Object.values(lots)) lot.removeFromParent()
+  const { x, z, turn, width } = plan.bulletin
+  const local = new T.Matrix4().makeRotationY(-turn).multiply(new T.Matrix4().makeTranslation(-x, 0, -z))
+  const obstacles = []
+  for (const garden of [low, high]) {
+    garden.updateMatrixWorld(true)
+    garden.traverse((mesh) => {
+      if (!mesh.isMesh) return
+      const p = new T.Vector3().setFromMatrixPosition(mesh.matrixWorld).applyMatrix4(local)
+      if (p.y > 1.55 && Math.abs(p.x) < width / 2 && p.z > 0 && p.z < 13) obstacles.push(p.toArray())
+    })
+  }
+  expect(obstacles).toEqual([])
 })
 
 it('keeps the bulletin and passing avatars independently reachable on every street', () => {

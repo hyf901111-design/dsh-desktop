@@ -1,4 +1,5 @@
 import { creek, riverWidth, southBridge } from '../src/town-stream'
+import { atVenue, entranceWalks, inExpansion } from '../src/town-sites'
 import { plazaFountain } from '../src/fountain'
 import { pavilion } from '../src/theater-plan'
 import { townPoint, greenways, promenade, valley } from '../src/hills-overview'
@@ -187,8 +188,8 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     [
       [
         [-22.76, 2.36],
-        [-23.65, -1.8],
-        [-24.07, -6.64],
+        [-22.59, -0.02],
+        atVenue('office', -6.5, 13.7),
       ],
       2.27,
     ],
@@ -206,41 +207,9 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       ],
       2.52,
     ],
-    // Four threshold paths meet the actual doors, not the lot centres.
-    [
-      [
-        [-14.3, -3.95],
-        [-13.89, -0.72],
-        [-13.38, 1.86],
-      ],
-      3.31,
-    ],
-    [
-      [
-        [17.1, -3.45],
-        [16.72, -5.9],
-        [16.51, -8.64],
-      ],
-      3.66,
-    ],
-    [
-      [
-        [-13.52, 25.13],
-        [-14.08, 28.37],
-        [-14.31, 29.33],
-      ],
-      2.97,
-    ],
-    [
-      [
-        [16.81, 20.43],
-        [16.17, 22.97],
-        [15.37, 24.84],
-      ],
-      2.67,
-    ],
+    ...entranceWalks(),
     [[porch.at(-1), bend.at(-1)], 2.6],
-    [[bank.at(-1), south.at(-1), [2.62, 23.4], porch[0], [7.21, 16.25]], 2.39],
+    [[bank.at(-1), south.at(-1), [2.62, 23.4], porch[0], atVenue('mcdonalds', -10.8, 6.55)], 2.17],
     [
       [
         south.at(-1),
@@ -518,7 +487,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
           disk(0, 0.168, 0, base * s + pavilion.apron, 0.075, 0xb6a991)
           disk(0, 0.193, 0, base * s + 0.75, 0.042, 0xe4dac6)
           disk(0, 0.242, 0, base * s - 0.014, 0.061, 0x776a5e)
-          if (night) surface(0, base * s + .86, 9.2, 5.6, doorway, .22)
+          if (night) surface(0, base * s + .68, 13.4 * s, 8.1 * s, doorway, .22)
           return
         } else if (name === 'library') mass(square, 0, 3.2, 2.28 - plan.sites.library.center, 22.62, 6.4, 22.62)
         else mass(square, 0, 2.1, -2.3, 21.6, 4.2, 17.3)
@@ -529,14 +498,14 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
         // underneath the office terrace. Keep the walk to the lobby free.
         box(0, 0.255, 0, w - 0.22, 0.098, d - 0.22, 0x716b60)
         if (night) {
-          surface(office ? 2.8 : 0, d / 2 + .42, 9, 5.8, doorway, .22)
-          if (library) surface(w / 2 + .26, 0, 5.7, 15.6, doorway, .22)
+          surface((office || name === 'mcdonalds' ? 1.76 : 0) * s, d / 2 + .42, 11.5 * s, 7 * s, doorway, .22)
+          if (library) surface(w / 2 + .26, 0, 7.26 * s, 19.87 * s, doorway, .22)
         }
         if (office) {
-          hedge(-w / 2 + 0.38, d/2 + 0.32, Math.PI/2, 4.75, true)
-          bench(-w / 2 + 5.56, d/2 + 0.24, Math.PI/2)
-          tree(-w / 2 + 2.08, d/2 + 0.21, 3.46)
-          lilacs(-w / 2 + 2.86, d/2 + 0.11)
+          hedge(-w / 2 + 0.88, d / 2 + 0.32, Math.PI / 2, 2.64, true)
+          bench(-w / 2 + 3.98, d / 2 + 0.24, Math.PI / 2)
+          tree(-w / 2 + 0.83, d / 2 + 0.21, 3.16)
+          lilacs(-w / 2 + 1.7, d / 2 + 0.11)
         }
         for (let n = -w / 2; n < w / 2; n += 1.34) {
           box(n, 0.216, d / 2 + 0.31, 0.03, 0.006, 0.52, 0xbdb498)
@@ -736,6 +705,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   }
 
   const fountain = plazaFountain(night)
+  const parkFixtures = []
   function park() {
     // Keep the physical bowl and the live jet on the same plaza footing.
     low.add(fountain.group)
@@ -750,30 +720,32 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [0.51, 12.96, 0],
       [11.37, -6.12, turn],
       [13.3, 1.27, turn],
-      [27.5, 17.5, 0.32],
+      [27.48, 19.34, 0.32],
       [-20.73, 27.17, turn],
       [6.28, 7.42, pi],
     ]) {
+      parkFixtures.push([x, z, 1.64])
       bench(x, z, a)
       if (rand() > 0.4) lilacs(x + Math.sin(a) * 1.62, z + Math.cos(a) * 1.62, 0.6)
     }
     for (const [x, z, h] of [
       [-4.52, -1.19, 2.85],
       [-6.85, 4.33, 3.95],
-      [-17.27, -0.6, 3.69],
+      [-19.8, -0.74, 3.25],
       [-18.61, 3.96, 3.6],
       [-26.81, 5.82, 4.9],
       [-0.04, 9.62, 3.56],
       [-1.39, 22.4, 4.46],
       [10.47, -0.16, 3.7],
-      [20.93, -6.1, 3.81],
+      [22.98, -6.5, 3.58],
       [4.97, 14.86, 3.25],
-      [11.25, 22.11, 3.21],
+      [9.25, 21.54, 3.13],
       [23.97, 25.93, 3.81],
       [-7.9, 27.99, 3.48],
       [15.49, -0.59, 4.21],
       [27.5, -6.86, 4.53],
     ]) {
+      parkFixtures.push([x, z, h * .48])
       tree(x, z, h, 'leaf', pick(leaf))
       lilacs(x + 0.57, z + 0.14, 0.55)
       ball(x - 0.49, 0.5, z - 0.07, 0.68, pick(leaf), 0.77)
@@ -785,7 +757,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [-8.32, -0.92],
       [-4.59, 2.69],
       [-11, 3.96],
-      [-16.02, -0.85],
+      [-14.04, -0.81],
       [-21.15, 4.22],
       [-26.3, 0.7],
       [-0.4, 6.27],
@@ -796,7 +768,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [7.91, 0.3],
       [9.51, -5.88],
       [16.01, -0.99],
-      [21.1, -5.86],
+      [22.34, -5.86],
       [24.97, -1.42],
       [28.82, -12.43],
       [24.2, -18.51],
@@ -805,13 +777,14 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [32.48, 16.73],
       [26.46, 22.93],
       [17.6, 27.95],
-      [8.61, 21.95],
+      [7.29, 21.31],
       [-6.71, 28.34],
       [-15.68, 31.03],
       [-22.2, 26.3],
       [-24.19, 15.72],
       [-27.55, 8.21],
     ]) {
+      parkFixtures.push([x, z, 0.98])
       lampPost(x, z, 2.77)
       if (rand() > 0.39) lilacs(x - 0.42, z + 0.18, 0.49)
     }
@@ -895,9 +868,9 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
           lilacs(k * w * 0.44, -d * 0.39, 0.72)
         }
       })
-    const used = []
+    const used = [...parkFixtures]
     function plant(x, z, h, r, kind) {
-      if (x * x + z * z < 40 || planted(x, z, r) || nearPath(x, z, r + 0.15)) return
+      if (x * x + z * z < 81 || planted(x, z, r) || inExpansion(x, z, r + 0.36) || nearPath(x, z, r + 0.15)) return
       if (
         river.some(
           ({ x: u, z: v }, i) => (u - x) ** 2 + (v - z) ** 2 < (riverWidth(i / (river.length - 1)) + r + 0.45) ** 2,
@@ -998,7 +971,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     }
   })
   if (!bakingMap) streetSign()
-  return { scene, camera, low, high, lots, bulletin, fountain }
+  return { scene, camera, low, high, lots, bulletin, fountain, walks: parkWalks }
 }
 
 // Orthographic map: along any one camera ray, the higher point is nearer
