@@ -217,7 +217,12 @@ function indexViews(text,live){
  const {monthlyYear,monthRange}=calendar
  const opts={requests:symbols.map(s=>query('tencent-history',{symbol:s.market.toLowerCase()+s.code,monthlyYear})),
   ...(monthRange?{monthRange}:{})}
- const label='腾讯财经 '+names+' '+monthlyYear+' 年'+(monthRange?monthRange.join('–')+' 月':'')+'固定历史 · '
+ // Only a complete, source-neutral reading can opt into a second
+ // source. Named providers and ordinary hand-written panels stay pinned.
+ if(!/腾讯|Tencent/iu.test(text)&&monthlyYear>=new Date().getUTCFullYear()-3&&
+    indexStudy(text,{profile:'index-monthly-returns',...opts}))opts.alternateIndex='sina-index-months'
+ const provider=opts.alternateIndex?'腾讯财经（月线不可用时整组改用新浪财经日线）':'腾讯财经'
+ const label=provider+' '+names+' '+monthlyYear+' 年'+(monthRange?monthRange.join('–')+' 月':'')+'固定历史 · '
  views.push(sourceView('index-monthly-returns',label+'月涨跌幅对照，含'+(monthRange?.[0]>1?'上月末':'上年末')+'基准',opts),
   sourceView('index-monthly-table',label+'月末点位与涨跌幅原值',opts))
  return views
@@ -1940,7 +1945,7 @@ function initialIndexComparison(request,tools,raw,views){
  const title=period+' · 指数月度复盘'
  const panels=[{type:'chart',binding:chart.id,layout:'wide',title:period+' 月度涨跌与收盘点位'}]
  return {...request,tools:choice,system:[request.system,
-  '腾讯财经 · '+names.join('、')+' · '+period+'固定历史，不自动刷新。逐月按月末收盘点位对上月末计算涨跌幅，1 月按上年末计算。',
+  (chart.publicData.alternateIndex?'腾讯财经月线，不可用时整组切换到新浪财经日线并标明实际来源':'腾讯财经')+' · '+names.join('、')+' · '+period+'固定历史，不自动刷新。逐月按月末收盘点位对上月末计算涨跌幅，1 月按上年末计算。',
   '同一组件内提供月涨跌色阶、点选月份、按当月表现排列、上月和当月收盘点位、原始月末明细与来源。',
   '请核对对象、年份、月份、表现形式及额外要求。完全一致则直接调用 research_workbench_create 一次，可改短标题。取数完成前不猜测数据或宣称成功。若有遗漏或要求不同，调用 research_workbench_source_catalog 继续完整规划。',
   JSON.stringify({title,panels})].filter(Boolean).join('\n')}

@@ -36,6 +36,8 @@ export const monthEndStyle=`
 .month-end .loss{--shade:var(--negative)}
 .month-guide{display:flex;align-items:center;justify-content:space-between;gap:5px 12px;flex-wrap:wrap;margin-bottom:8px}
 .month-guide b{font-weight:550}
+.month-guide .basis{display:flex;gap:4px 9px;align-items:baseline;flex-wrap:wrap}
+.month-guide .basis span{color:var(--muted);font-size:12px}
 .month-key{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:12px}
 .month-key i{width:clamp(32px,11cqi,112px);height:8px;background:linear-gradient(90deg,var(--negative),var(--paper) 50%,var(--positive));border-radius:1px}
 .month-grid{display:grid;grid-template-columns:minmax(66px,max-content) repeat(var(--count),minmax(0,1fr));gap:3px;align-items:center}
@@ -96,7 +98,14 @@ export function drawMonthEnd(parent,ctx,dates){
  const stamp=d.ticks[current],{prior,entries}=dates.get(stamp)
  const root=el(parent,'div','month-end')
  const guide=el(root,'div','month-guide')
- el(guide,'b','',stamp.slice(0,4)+' 年 · 月涨跌幅（%）')
+ const basis=el(guide,'div','basis')
+ el(basis,'b','',stamp.slice(0,4)+' 年 · 月涨跌幅（%）')
+ const sources=ctx.data.sources
+ if(sources?.length&&sources.length===d.series.length){
+  const title=sources.every(s=>s.label?.startsWith('新浪财经 · '))?'新浪财经日线':
+    sources.every(s=>s.label?.startsWith('腾讯财经 · '))?'腾讯财经月线':''
+  if(title)el(basis,'span','',title+' · 快照').title=ctx.data.note
+ }
  const shades=el(guide,'span','month-key')
  const top=Math.max(...d.series.flatMap(s=>s.values.map(Math.abs)))
  shades.title='以零为中心，涨跌幅绝对值越大，颜色越深。两侧使用相同刻度。'

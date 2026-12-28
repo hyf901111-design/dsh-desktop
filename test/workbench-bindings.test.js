@@ -462,6 +462,25 @@ it('expands one official series and keeps country order across projections',()=>
   }
 })
 
+it('only offers a uniform secondary calendar for unpinned recent completed index years',()=>{
+  const year=new Date().getUTCFullYear()-1
+  const raw='帮我做个研究看板，按月比较沪深300和创业板指在'+year+'年的涨跌幅，点月份核对上月和本月的收盘点位。'
+  const choices=[['index-monthly-returns','按月涨跌']]
+  const [panel]=plan(raw,choices).panels
+  expect(panel.publicData.alternateIndex).toBe('sina-index-months')
+  for(const request of ['用腾讯财经'+raw,raw.replace(String(year),String(year-3))]){
+    expect(plan(request,choices).panels[0].publicData.alternateIndex).toBeUndefined()
+  }
+  for(const alternateIndex of ['sina-news','tencent-history','custom','https://finance.sina.com.cn/']){
+    expect(()=>validatePublicDataPanel({...panel.publicData,alternateIndex},'chart')).toThrow()
+  }
+  const args={originalRequest:'用腾讯财经'+raw,title:'点位',requestId:'pinned-month',panels:[{
+    title:'月度变动',type:'chart',publicData:panel.publicData,prompt:'比较月度变动'
+  }]}
+  expect(validateWorkbench(args).panels[0].publicData.alternateIndex).toBeUndefined()
+  expect(panel.publicData.alternateIndex).toBe('sina-index-months')
+})
+
 it('keeps a repeated index year and applies one unambiguous month range after reading the source',()=>{
   const charts=[['index-monthly-returns','月度涨跌'],['index-monthly-table','原值']]
   const full='沪深300和中证500在 2024 年12个月的月度涨跌幅和收盘点位，只看2024年'

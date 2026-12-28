@@ -85,17 +85,63 @@ export function indexMonthWindow(parameters) {
   return {symbol,monthlyYear}
 }
 
+// The source is selected for the entire comparison. Each fallback
+// query uses the same symbol and year. A failed or mismatched series
+// cannot be patched with points from the other provider.
+export async function readIndexHistory(title,view,config,client,signal){
+  const unavailable=err=>['NETWORK_ERROR','TIMEOUT','SOURCE_UNAVAILABLE','INVALID_RESPONSE','RATE_LIMITED'].includes(err?.code)
+  async function read(source){
+    const requests=config.requests.map(r=>({...r,source}))
+    const results=[]
+    for(const r of requests){
+      signal?.throwIfAborted()
+      results.push(await client.query({operation:'query',...r},signal))
+    }
+    signal?.throwIfAborted()
+    return indexMonthHistory(title,view,requests,results,config.monthRange)
+  }
+  try{
+    return await read('tencent-history')
+  }catch(error){
+    signal?.throwIfAborted()
+    if(!config.alternateIndex||!unavailable(error))throw error
+    try{
+      return await read(config.alternateIndex)
+    }catch(alternateError){
+      signal?.throwIfAborted()
+      // Preserve authorization or validation failures as issued.
+      if(!unavailable(alternateError))throw alternateError
+      throw Error('腾讯财经月线和新浪财经日线均未取得完整的指数月末对照，未生成混合来源数据。',{cause:alternateError})
+    }
+  }
+}
+
+function matchesEndpoint(value,source,{symbol,monthlyYear:year}){
+  const url=new URL(value)
+  if(url.username||url.password||url.hash)return false
+  if(source==='sina-index-months')return url.origin==='https://quotes.sina.cn'&&
+    url.pathname==='/cn/api/jsonp_v2.php/var%20_=/CN_MarketDataService.getKLineData'&&
+    url.searchParams.get('symbol')===symbol&&url.searchParams.get('scale')==='240'&&
+    url.searchParams.get('ma')==='no'&&['600','840','1023'].includes(url.searchParams.get('datalen'))&&url.searchParams.size===4
+  return source==='tencent-history'&&url.origin==='https://web.ifzq.gtimg.cn'&&
+    url.pathname==='/appstock/app/fqkline/get'&&url.searchParams.size===1&&
+    url.searchParams.get('param')===symbol+',month,'+(year-1)+'-12-01,'+year+'-12-31,24,'
+}
+
 // Compare closes at identical trading cutoffs. January uses the previous
 // December close, never a January open or a silently shortened 11-month set.
 export function indexMonthHistory(title, view, requests, responses, range) {
   const inputs=requests.map(r=>indexMonthWindow(JSON.parse(r.parameters_json)))
   const year=inputs[0].monthlyYear
+  const source=requests[0].source
+  const daily=source==='sina-index-months'
+  const provider=daily?'新浪财经':'腾讯财经'
   const names=inputs.map(p=>known.get(p.symbol))
   const dates=responses[0].records.map(r=>r.time)
   if(dates.length!==13 || responses.length!==inputs.length || inputs.some(p=>p.monthlyYear!==year) ||
      responses.some(({records,sourceId,granularity,units,sourceUrl},i)=>
-      sourceId!=='tencent-history'||granularity!=='month'||units?.close!=='points'||
-      new URL(sourceUrl).origin!=='https://web.ifzq.gtimg.cn'|| records.length!==13 ||
+      requests[i].source!==source||sourceId!==source||granularity!=='month'||units?.close!=='points'||
+      !matchesEndpoint(sourceUrl,source,inputs[i])||records.length!==13 ||
       records.some((r,j)=>r.symbol!==inputs[i].symbol || r.time!==dates[j] ||
         r.time.slice(0,7)!==(j?year+'-'+String(j).padStart(2,'0'):(year-1)+'-12') || !Number.isFinite(r.close) || r.close<=0)))
     throw Error('原始月末点位或对齐日期不完整，无法核实各月变化。')
@@ -107,8 +153,8 @@ export function indexMonthHistory(title, view, requests, responses, range) {
     return Math.abs(value)<0.005?Number(value.toPrecision(3)):Number(value.toFixed(2))
   }
   const base={version:1,title,asOf:year+' 年'+(range?' '+first+'–'+last+' 月':'')+' · 历史快照 · 截至 '+dates[last],
-    note:'月涨跌幅 = 月末收盘点位 ÷ 上月末收盘点位 − 1。'+first+' 月基准为 '+dates[first-1]+'，'+names.map((name,i)=>name+' '+responses[i].records[first-1].close+' 点').join('，')+'。',
-    sources:responses.map((r,i)=>({label:'腾讯财经 · '+names[i],url:r.sourceUrl}))}
+    note:(daily?'腾讯财经月线不可用。全部指数采用新浪财经日线，每月取最后交易日的收盘点位。':'')+'月涨跌幅 = 月末收盘点位 ÷ 上月末收盘点位 − 1。'+first+' 月基准为 '+dates[first-1]+'，'+names.map((name,i)=>name+' '+responses[i].records[first-1].close+' 点').join('，')+'。',
+    sources:responses.map((r,i)=>({label:provider+' · '+names[i],url:r.sourceUrl}))}
   const columns=['月末交易日',...names.flatMap(name=>[name+'（点）',name+' 涨跌（%）']),
     '上月末交易日',...names.map(name=>name+' 上月末（点）')]
   const labels=dates.slice(first,last+1)
