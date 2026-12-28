@@ -5858,6 +5858,45 @@ it('grounds spoken endings in a complete list before changing a filter or search
   }finally{await page.close()}
 },15000)
 
+it('requires an independent positive selection and preserves the entire destination query',()=>{
+  for(const [mode,role,left,right] of [
+    ['knowledge','标签','文件资料','经验记忆'],['scheduled','状态','已开启','已暂停'],['integrations','分类','技能','插件']
+  ] as const){
+    const [a,b]=randomInt(2)?[left,right]:[right,left]
+    const ask='不要选'+a+'，选'+b
+    const echo='我看看'+role+'，选那个'+b+'的'+role+'。'
+    for(const text of [ask,'不对，不是'+a+'，是选'+b+'，哈。']){
+      expect(onlineRevision(text,mode)).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+      for(const bad of ['假设'+text,'告诉我'+text,text+'？',text+'，算了',text.replace(b,'全部类型'),text.replace(b,a)]){
+        expect(onlineRevision(bad,mode),bad).toBeUndefined()
+      }
+    }
+    expect(onlineControl(echo,mode)).toBe('点击'+b+'标签')
+    for(const bad of [echo.replace(role,'类型'),echo.replace('。','？'),'别人说'+echo,echo+'先别动'])
+      expect(onlineControl(bad,mode)).toBe(bad)
+  }
+  for(const bad of ['别选全部，选已完成','不要选已暂停，选全部','别选已暂停，选已开启吧？','不要选已完成，别选已暂停'])
+    expect(onlineRevision(bad,'scheduled'),bad).toBeUndefined()
+  const word=['中旬','名单','下一站','工作日志'][randomInt(4)]
+  const label=['已暂停','已完成','全部'][randomInt(3)]
+  for(const location of ['这儿','那里','那边']){
+    const head='状态筛选'+location+'选'+label
+    expect(onlineControl(head+'哈。','scheduled')).toBe('点击'+label+'标签')
+    expect(onlineControl(head+'，然后搜列表里的'+word+'。','scheduled')).toBe('状态改成'+label+'，再搜一下'+word)
+  }
+  const line='在分类里选插件，然后在列表里搜'+word+'，哈。'
+  expect(onlineControl(line,'integrations')).toBe('把分类切到插件，再搜一下'+word+'哈')
+  expect(onlineControl(line.replace('，哈','，别动'),'integrations')).toBe(line.replace('，哈','，别动'))
+  const page=['工作首页','知识库','定时任务'][randomInt(3)]!
+  const resume='我先放下手上的工作，现在打开'+page+'。'
+  expect(onlineControl(resume,'knowledge')).toBe('打开'+page)
+  for(const bad of ['他说'+resume,resume+'别点',resume.replace('现在','现在别')])
+    expect(onlineControl(bad,'knowledge')).toBe(bad)
+  expect(onlinePageCandidate('去定始任务页面哈。')?.target).toBe('scheduled')
+  for(const bad of ['去定始任务页面吗？','先别去定始任务页面。','去定始任务页面，然后删掉。'])
+    expect(onlinePageCandidate(bad)).toBeUndefined()
+})
+
 it('binds a spoken restart to the two literal options on the same active panel',()=>{
   for(const [mode,a,b] of [['knowledge','文件资料','经验记忆'],['scheduled','已暂停','全部'],['integrations','插件','应用']] as const){
     const cue=['不对','说错了','我口误了'][randomInt(3)]
