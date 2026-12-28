@@ -5858,6 +5858,44 @@ it('grounds spoken endings in a complete list before changing a filter or search
   }finally{await page.close()}
 },15000)
 
+it('checks both word orders of a spoken field and distinguishes imperative panes from status questions',()=>{
+  for(const [mode,role,options] of [
+    ['integrations','分类',['MCP','技能','应用','插件']],
+    ['scheduled','状态',['已完成','已开启','已暂停']],
+    ['knowledge','标签',['经验记忆','文件资料']],
+  ] as const){
+    const option=options[randomInt(options.length)]!
+    const ask=role+'栏里的'+option+'你帮我选一下哦。'
+    const target='点击'+option+'标签'
+    expect(onlineControl(ask,mode)).toBe(target)
+    expect(onlineControl(option+'那个'+role+'你帮我选一下吧。',mode)).toBe(target)
+    expect(onlineControl('你帮我在'+role+'里面选 '+option+' 这个选项呗？',mode)).toBe(target)
+    for(const invalid of [ask.replace(role,'类型'),ask+'别动','他让我'+ask,ask.replace('你帮我','能否'),option+'那个类型你帮我选一下哦。']){
+      expect(onlineControl(invalid,mode),invalid).toBe(invalid)
+    }
+  }
+  const page=['知识库','笔记','图像工厂','插件中心'][randomInt(4)]!
+  for(const suffix of ['这个页面去呗。','那个页面哈。','页面去。']){
+    const command='麻烦你帮我转到'+page+suffix
+    expect(onlineControl(command,'scheduled')).toBe('打开'+page)
+    for(const invalid of [command+'算了','不要'+command,'今天有人说'+command])
+      expect(onlineControl(invalid,'scheduled')).toBe(invalid)
+  }
+  for(const side of ['左','右']){
+    const pane='把'+side+'侧边栏收起来'
+    expect(onlineControl(pane+'啊？','scheduled')).toBe('收起'+side+'侧栏')
+    for(const invalid of [pane+'了吗？',pane+'？','要不要'+pane+'啊？','听他说'+pane+'啊？',pane+'啊？等等'])
+      expect(onlineControl(invalid,'scheduled')).toBe(invalid)
+  }
+  const keyword=['融资记录','产品库','申报','下周'][randomInt(4)]!
+  for(const tail of ['这个关键词，哈。','这个词哦。','这组关键字']){
+    const line='现在在这个列表里面搜索'+keyword+tail
+    expect(onlineControl(line,'integrations')).toBe('搜索'+keyword)
+    for(const invalid of [line+'然后清空','他说'+line,line.replace(keyword,'“'+keyword+'”'),line.replace(keyword,'别动')])
+      expect(onlineControl(invalid,'integrations'),invalid).toBe(invalid)
+  }
+})
+
 it('requires an independent positive selection and preserves the entire destination query',()=>{
   for(const [mode,role,left,right] of [
     ['knowledge','标签','文件资料','经验记忆'],['scheduled','状态','已开启','已暂停'],['integrations','分类','技能','插件']

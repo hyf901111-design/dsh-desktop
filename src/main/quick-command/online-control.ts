@@ -10,7 +10,8 @@ import { searchThenFilter } from './interface-batch'
 const lead = /^(?:(?:呃|嗯|嗨|诶|哎|唉|哦|啊|搭档(?=(?:[，,]|帮忙|请|麻烦|帮我|给我))|那个|好吧|咱们?|帮个忙|麻烦[你您]?|请[你您]?|帮忙|帮我|给我|替我|快点?|赶紧|先|直接|要不|现在)[，,]?){0,6}/u
 const softEnd = /(?:就行了?|就好|好了|吧|呗|啊|呀|哈|嘛){1,2}$/u
 const verb = '(?:去|前往|进(?:入)?|到|切换?到|切换?回|打开|回到|回|转到|点开)(?:一下|下)?'
-const visit = new RegExp('^'+verb+'('+publicPageName+')(?:[这那]一?页|这个页面|页面)?$','u')
+const pageEnding='(?:(?:[这那]一?页|(?:[这那]个|的)?页面|[这那]边)(?:去)?)'
+const visit = new RegExp('^'+verb+'('+publicPageName+')'+pageEnding+'?$','u')
 const fields = {status:'状态',category:'分类',library:'页签',type:'类型'} as const
 const modes = {status:'scheduled',category:'integrations',library:'knowledge',type:'scheduled'} as const
 const tabs = (Object.keys(interfaceFields) as InterfaceField[]).flatMap(field =>
@@ -107,8 +108,12 @@ export function onlinePageCandidate(raw:string) {
 const chooseFirst = new RegExp('^(?:把|将)?(状态|分类|类型|页签)?(?:那边|这边|那儿|这儿|那栏|这一栏)?'+
   '(?:筛选|选择)?(?:还?是|直接|先|给我|帮我|请|快)?(?:挑[选中]?|挑一下|点开|换回|切换回|切换到|'+front+')'+
   option+'('+decoration+'|的任务|的|这个分类|那个分类|这个选项|这个类型)$','iu')
-const namedFirst = new RegExp('^'+option+'(?:这个分类|那个分类|这个选项|'+decoration+')'+
-  '(?:请|给我|帮我|替我|麻烦你?|快点?|直接)?(?:选[中上]?|点开|点一下|切(?:换)?过去|切一下|打开这一栏|筛出来|给我选)(?:一下|下)?$','iu')
+const roleName='(分类|状态|类型|页签|标签页?)'
+const chooseLast='(?:请|[你您]?(?:给我|帮我|替我)|麻烦[你您]?|快点?|直接)?'+
+  '(?:选[中上]?|点开|点一下|切(?:换)?过去|切一下|打开这一栏|筛出来|给我选)(?:一下|下)?$'
+const namedFirst=new RegExp('^'+option+'(?:[这那]一?个)?(?:选项|的?'+roleName+'(?:选项)?|[这那]一?(?:类|项|栏|页|组))?'+chooseLast,'iu')
+const fieldFirst=new RegExp('^(?:在)?'+roleName+'(?:筛选)?(?:栏|框)?(?:里面?|中|内)的'+option+chooseLast,'iu')
+const fieldRole=(name?:string)=>name?.startsWith('标签')?'页签':name
 const revert = /^(?:把)?(状态|分类|类型)(?:筛选|选择)?(?:改回|恢复(?:成|到|为)?|回到|换回|切回)(全部类型|全部)$/u
 const scopeThenSearch = new RegExp('^(?:(?:把)?(?:状态|分类|范围)?(?:就用|选择?|切换?到|换成|只看|先筛选?|筛选?[出到]?|只留|看(?:看)?))?'+
   option+'(?:的任务|的|分类|状态)?(?:列表|结果)?(?:里面?|当中|中|内)?(?:再|然后|接着)?(?:在(?:这里|这儿?|列表里))?(?:帮我|给我|替我)?'+
@@ -285,8 +290,8 @@ const continuePick=new RegExp('^(?:然后|接着|接下来)[，,]?(状态|分类
 // Cloud punctuation can attach a question mark to a sentence-final
 // particle. Only consume it inside a complete, explicitly addressed
 // route or a named field with both its option and role. Never trim a query.
-const directedVisit = new RegExp('^(?:我(?:现在)?(?:想|要|得)(?:先)?)?(?:跳转到|跳到|前往|切换?到|进入|去|打开)('+
-  publicPageName+')(?:的?页面|这边|那边|这个页面|那个页面)?$','u')
+const directedVisit = new RegExp('^(?:我(?:现在)?(?:想|要|得)(?:先)?)?(?:跳转到|转到|跳到|前往|切换?到|进入|去|打开)('+
+  publicPageName+')'+pageEnding+'?$','u')
 const confirmedVisit = new RegExp('^('+publicPageName+')(?:对|没错)(?:去|打开|进入|前往)\\1(?:那边|这边|页面)?$','u')
 const fieldSelection = new RegExp('^(?:在|从)(?:这些|这组|这个|那个)?(状态|分类|类型|页签|标签页?)'+
   '(?:筛选[栏框]?|选项)?(?:里(?:面)?|当中|中|内|那里|这里|那边|这边)(?:选择|选中|选|点选|点击)(?:一下)?'+
@@ -298,18 +303,32 @@ const repeatedField=new RegExp('^(?:我)?(?:看下|看看|看一下)(标签页?|
 const resumePage=new RegExp('^我(?:先)?(?:停下|放下|放一放)(?:手头|手上)的(?:活儿?|事|工作)[，,]现在(?:请|帮我)?'+
   '(?:前往|切换?到|进入|打开)('+publicPageName+')(?:页面)?[。！.!]?$','u')
 function addressedControl(words:string,mode?:string) {
+  // Keep the object/verb order. An imperative with 把 and a literal
+  // side can end in an ASR question mark. A status query without that
+  // construction must still return the current state without a click.
+  if(/^(?:请[你您]?|[你您]?(?:帮我|给我))?(?:把|将)/u.test(words)&&/[啊呀][?？]$/u.test(words)){
+    const side=oneSide.exec(compact(words.slice(0,-1)).replace(lead,''))
+    if(side)return toggle(side[2]!)+side[1]+'侧栏'
+  }
   const repeated=repeatedField.exec(words)
-  if(repeated)return select(repeated[2]!,mode,repeated[1]!.startsWith('标签')?'页签':repeated[1])
+  if(repeated)return select(repeated[2]!,mode,fieldRole(repeated[1]))
   const resume=resumePage.exec(words)
   if(resume)return '打开'+resume[1]
   const softQuestion=/[啊呀吧呗][?？]$/u.test(words)
-  const body=compact(words.replace(/[啊呀吧呗][?？]$/u,'').replace(/[哦啦][。！.!]?$/u,'')).replace(lead,'')
+  const body=compact(words.replace(/[啊呀吧呗][?？]$/u,'').replace(/[哦啦][。！.!]?$/u,''))
+    .replace(/^[你您](?=帮我|给我|替我)/u,'').replace(lead,'')
   if(!body||/[?？]/u.test(body))return
+  if(!softQuestion){
+    const field=fieldFirst.exec(body)
+    if(field)return select(field[2]!,mode,fieldRole(field[1]))
+    const named=namedFirst.exec(body)
+    if(named)return select(named[1]!,mode,fieldRole(named[2]))
+  }
   const field=fieldSelection.exec(body.replace(/^对了(?=在|从)/u,''))
   if(field){
     const [,role,label,end]=field
     if(softQuestion&&!end)return
-    const name=role!.startsWith('标签')?'页签':role!
+    const name=fieldRole(role)!
     if(end&&end!=='选项'&&end!==name&&!(name==='页签'&&end.startsWith('标签')))return
     return select(label!,mode,name)
   }
@@ -344,8 +363,6 @@ function publicControl(speech:string,mode?:string) {
     if(role&&choice[1]&&choice[1]!==role)return
     return select(choice[2]!,mode,role??choice[1])
   }
-  const named=namedFirst.exec(body)
-  if(named)return select(named[1]!,mode)
 }
 
 export function onlineControl(raw:string, mode:string|undefined) {
@@ -410,6 +427,11 @@ export function onlineControl(raw:string, mode:string|undefined) {
     if(count===[...counted[1]!].length)return '搜索'+counted[1]
   }
   const literal=spoken.replace(/[，,]/gu,'')
+  // In “search the list for the keyword X”, the word marker names
+  // the argument. Require a literal list, contiguous word and marker.
+  const literalTerm=/^(?:在|从)(?:当前|这个)?列表(?:里面?|中|内)(?:搜索|查找|检索|搜一下|搜)([\p{Script=Han}a-zA-Z0-9]{2,13}?)(?:这个|这组)(?:关键[词字]|词)[，,]?[哦啊呀哈]?$/u.exec(spoken)
+  if(literalTerm&&plainNoun(literalTerm[1]!)&&!/关键词|关键字|这个|这组|别动|不用|不必|先别|不要|算了|稍等|停止|取消/u.test(literalTerm[1]!))
+    return '搜索'+literalTerm[1]
   const inList=/^(?:在|从)(?:这[里儿]|这(?:个)?列表(?:里|中)|当前列表(?:中|里)?)(?:帮我|给我)?(?:找一下|查一下|查找|检索)([\p{Script=Han}A-Za-z0-9]{2,13})$/u.exec(literal)
   if(inList&&plainNoun(inList[1]!)&&raw.replace(/[。!.！]$/u,'').endsWith(inList[1]!))return '搜索'+inList[1]
   const lookup=scopeThenSearch.exec(literal)
