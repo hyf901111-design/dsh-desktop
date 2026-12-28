@@ -34,6 +34,11 @@ const repeated = new RegExp('^(?:我要看|我想看|只看|选|切到)'+option+
 const chooseInstead=new RegExp('^(状态|分类|页签)(?:筛选)?(?:不要|别)选[择中]?'+option+
   '(?:改成|换成|就|请)?选[择中]?'+option+'$','iu')
 
+// “Don't pick A, switch to B” has an explicit positive operation.
+// Require literal, unambiguous options, never a standalone refusal or
+// the general word 全部 without a named field.
+const switchInstead=new RegExp('^(?:不要|别)选[择中]?'+option+'(?:哦|啊|呀)?(?:换成|切换到|改成)'+option+'(?:哦|啦)?$','iu')
+
 // A repair needs two distinct labels from the very same visible selector.
 // A page, a row name, an implicit "other one" and any extra instruction
 // cannot be interpreted as a replacement. Never apply the first option.
@@ -44,7 +49,9 @@ export function onlineRevision(raw:string, mode:string|undefined) {
   const instead=chooseInstead.exec(compact(raw.replace(/吧[?？]$/u,'')).replace(lead,''))
   if(!instead&&/[?？]/u.test(raw))return
   const text=compact(raw).replace(lead,'').replace(/[。！!](?=(?:啊|哦|哎|诶)?(?:对不起|我?说[错反岔]了|我?口误|不对|错了))/gu,'')
-  const self=instead??selfEdit.exec(text)??restated.exec(text), want=preferred.exec(text), again=repeated.exec(text)
+  const swap=switchInstead.exec(text)
+  const explicitSwap=swap&&!swap.includes('全部')?[swap[0],undefined,swap[1],swap[2]]:undefined
+  const self=instead??explicitSwap??selfEdit.exec(text)??restated.exec(text), want=preferred.exec(text), again=repeated.exec(text)
   if(!self&&!want&&!again)return
   const role=self?.[1] ?? want?.[2]
   const from=value((self?.[2]??want?.[1]??again?.[2])!)
@@ -61,8 +68,12 @@ export function onlineRevision(raw:string, mode:string|undefined) {
 // public page are eligible for a second look. Require the matching rail
 // control as independent evidence. Never infer an item or a search string.
 export function onlinePageCandidate(raw:string) {
-  if(raw.length>30 || /[?？\r\n]/u.test(raw))return
-  const body=compact(raw).replace(lead,'')
+  if(raw.length>30 || /[\r\n]/u.test(raw))return
+  // An explicit request to take the speaker to the preceding destination.
+  // It still needs one unique page with a visible control in this window.
+  const request=/^我(?:要|想)(?:看看|看一下)([\p{Script=Han}，, ]{4,9})[，,]?(?:请)?你带我(?:过去|进去)(?:[呀啊吧][?？]?|[。！!]?)$/u.exec(raw)
+  if(!request&&/[?？]/u.test(raw))return
+  const body=request?'去'+compact(request[1]!):compact(raw).replace(lead,'')
   const spoken=/^(进一下|直接进|去一下|切换到|返回|回到|回|打开|进|去)([\p{Script=Han}]{4,6})$/u.exec(body)
   const pages=publicPages
   const candidates=pages.filter(label=>{
@@ -70,6 +81,7 @@ export function onlinePageCandidate(raw:string) {
       const heard=spoken[2]!
       if(heard.length===label.length&&[...label].filter((c,i)=>c===heard[i]).length>=2&&sameLabel(heard,label))return true
     }
+    if(request)return body==='去'+label
     if(!body.endsWith(label))return false
     const heard=body.slice(0,-label.length)
     return !/[不别无禁莫停否没勿甭]/u.test(heard)&&['进一下','直接进','进入','去一下'].some(v=>heard!==v&&sameLabel(v,heard))
@@ -183,8 +195,8 @@ function explicitScope(spoken:string,mode:string,raw:string){
 }
 
 const pageMode={插件中心:'integrations',知识库:'knowledge',计划任务:'scheduled',定时任务:'scheduled'} as const
-const pageOption=new RegExp('^(去|到|打开|切到|切换到|进入|进|倒)(?:一下|下)?(插件中心|知识库|定时任务|计划任务)'+
-  '(?:里|的|中|里面)?(?:再|然后)?(?:(状态|分类|页签)(?:筛选[栏框]?)?(?:里面?|中|内)?)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留|[\\p{Script=Han}])?'+option+
+const pageOption=new RegExp('^(去|到|打开|切到|切换到|进入|进|倒|前往|转到|跳转到|找)(?:一下|下)?(插件中心|知识库|定时任务|计划任务)'+
+  '(?:里|的|中|里面)?(?:再|然后)?(?:在?(状态|分类|页签)(?:筛选[栏框]?)?(?:里面?|中|内)?)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留|[\\p{Script=Han}])?'+option+
   '(分类|[这那]一?(?:栏|类|项)|页签|标签|的任务|的)?(?:再|然后|接着)?(?:在[那这](?:里|儿)?|在?列表(?:里面?|中|内)|列表(?=搜|查|检索))?'+
   '(?:(?:搜索|查找|检索|搜一下|查一下|找一下|搜|查)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
 function routeAndSelect(text:string,raw:string){
@@ -194,6 +206,7 @@ function routeAndSelect(text:string,raw:string){
   const match=pageOption.exec(purpose?text.slice(purpose[0].length):text)
   if(!match)return
   const [,verb,page,field,action,label,role,word]=match
+  if(verb==='找'&&(!field||!action||!word))return
   if(purpose&&(!word||purpose[1]!==word||!field||!action))return
   // A misheard one-syllable verb needs both a literal field and a
   // value in the destination's selector. Never alter the query itself.
@@ -211,6 +224,7 @@ function routeAndSelect(text:string,raw:string){
 // A homophone may stand in for “只清” only when the rest is a
 // literal search input and nothing else. Never rewrite its contents.
 function onlyClearInput(text:string) {
+  if(/^(?:只)?(?:把|将)(?:当前的?)?搜索[框栏](?:里面?|中)?的(?:字|文字|内容)(?:清掉|清空|清除)$/u.test(text))return true
   if(/^(?:只)?清(?:空|除|掉)搜索[框栏](?:里面?|中)?的(?:字|文字|内容)$/u.test(text))return true
   const clear=/^([\p{Script=Han}]{2})(?:空|除|掉)?搜索[框栏](?:里|中)的(?:字|文字|内容)$/u.exec(text)
   return !!clear && sameLabel(clear[1]!,'只清')
@@ -247,8 +261,36 @@ const locateAndPick=new RegExp('^'+option+'(?:在)?哪(?:里|儿)(?:呢|啊)?[�
 const continuePick=new RegExp('^(?:然后|接着|接下来)[，,]?(状态|分类|页签|类型)(?:选[择中]?|切换?到|改成)'+
   option+'(?:啊|呀|呗|吧)[?？。.!！]?$','iu')
 
+// Cloud punctuation can attach a question mark to a sentence-final
+// particle. Only consume it inside a complete, explicitly addressed
+// route or a named field with both its option and role. Never trim a query.
+const directedVisit = new RegExp('^(?:我(?:现在)?(?:想|要|得)(?:先)?)?(?:跳转到|跳到|前往|切换到|进入|去|打开)('+
+  publicPageName+')(?:的?页面|这边|那边|这个页面|那个页面)?$','u')
+const confirmedVisit = new RegExp('^('+publicPageName+')(?:对|没错)(?:去|打开|进入|前往)\\1(?:那边|这边|页面)?$','u')
+const fieldSelection = new RegExp('^(?:在|从)(?:这些|这组|这个|那个)?(状态|分类|类型|页签|标签页?)'+
+  '(?:筛选[栏框]?|选项)?(?:里(?:面)?|当中|中|内|那里|这里|那边|这边)(?:选择|选中|选|点选|点击)(?:一下)?'+
+  option+'(?:的?(?:[这那]一?个)?(选项|分类|状态|类型|页签|标签页?))?$','iu')
+function addressedControl(words:string,mode?:string) {
+  const softQuestion=/[啊呀吧呗][?？]$/u.test(words)
+  const body=compact(words.replace(/[啊呀吧呗][?？]$/u,'').replace(/[哦啦][。！.!]?$/u,'')).replace(lead,'')
+  if(!body||/[?？]/u.test(body))return
+  const field=fieldSelection.exec(body)
+  if(field){
+    const [,role,label,end]=field
+    if(softQuestion&&!end)return
+    const name=role!.startsWith('标签')?'页签':role!
+    if(end&&end!=='选项'&&end!==name&&!(name==='页签'&&end.startsWith('标签')))return
+    return select(label!,mode,name)
+  }
+  if(softQuestion&&!/^(?:麻烦[你您]?|请你?|帮我|给我|替我)/u.test(words))return
+  const visit=directedVisit.exec(body)??confirmedVisit.exec(body)
+  if(visit)return '打开'+visit[1]
+}
+
 function publicControl(speech:string,mode?:string) {
   const words=speech.replace(/ /gu,'')
+  const directed=addressedControl(words,mode)
+  if(directed)return directed
   const ask=locateAndPick.exec(words)
   if(ask)return select(ask[1]!,mode)
   const follow=continuePick.exec(words)
