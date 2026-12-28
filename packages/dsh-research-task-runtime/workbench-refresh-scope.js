@@ -5,8 +5,8 @@ export function marketHoursRequested(text){
   if(typeof text!=='string'||!minuteSession.test(text))return false
   return !/(?:全天|全[天日]候|(?:休市|盘后|收盘后).{0,9}(?:也|继续)|不只|不限|24\s*小时|(?:别|不(?:要|用|必|需要)?|无需|禁止|非|取消|关闭|停止)(?:再|等|在|按|只在|仅在)?(?:开盘|交易时|盘中))/u.test(text)
 }
-export function priceMinuteScope(text){
-  return marketHoursRequested(text)?text.replace(minuteSession,'每分钟更新'):text
+export function priceMinuteScope(text,keepSession=false){
+  return marketHoursRequested(text)?text.replace(minuteSession,keepSession?'交易时段每分钟更新':'每分钟更新'):text
 }
 
 export const fixedPeriod=/(?:^|[^\d])(?:19|20)\d{2}\s*(?:[-/.年]\d{1,2}|年|[Q季][1-4]|\d{4}(?!\d))|(?:固定|指定)(?:的)?(?:日期|区间|窗口|时点)|回测|复盘|历史快照|历史报告|(?:年报|季报|财务报告|研报|研究报告)(?!更新|监控)|\b(?:backtest|as of \d|historical snapshot|fixed (?:date|period))\b/iu

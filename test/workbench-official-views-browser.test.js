@@ -10206,19 +10206,51 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     const read=file=>JSON.parse(readFileSync(process.env.EWORK_VERIFY_AMOUNT_FILINGS+'/'+file+'.json','utf8'))
     const {financialPagesOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
-    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     const {request,events,schemas}=read('filings')
     const observed=captureWorkbenchObservedSources({session:{events},messageId:events[0].data.id,schemas})
     const filings=observed.filter(r=>r.args?.api_name==='income')
     const {views}=financialPagesOffer(request,observed,filings[0].tool)
+    await checkAmounts(read,request,views,filings,false)
+  },30000)
+
+  for(const variable of ['EWORK_VERIFY_AMOUNT_SHARE','EWORK_VERIFY_INCOME_RATIO']){
+    it.runIf(process.env[variable])('checks the annual share against both original amounts and the selected company · '+variable,async()=>{
+      const read=file=>JSON.parse(readFileSync(process.env[variable]+'/'+file+'.json','utf8'))
+      const {financialPagesOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+      const {request,sequence}=read('observed')
+      const quote=sequence.find(call=>call.name==='public_data_query')
+      const filings=read('income-verified')
+      const observed=[{tool:quote.name,args:quote.arguments,response:quote.result},...filings]
+      const resolve=(raw,events=observed)=>financialPagesOffer(raw,events,filings[0].tool)
+      const {views}=resolve(request)
+      expect(views.map(v=>v.id)).toEqual(['equity-prices','income-ledger'])
+      expect(views[1].artifact.columns).toEqual(['公司','年报','营业收入（元）','归母净利润（元）','归母净利率（%）','披露日','证券代码'])
+      for(const other of [
+        request.replace('两家','三家'),request.replace(/(?:归母)?净利(?:润)?占/u,'合并净利润占'),
+        request.replace(/占(?:营业收入|营收)/u,'占总资产'),request+'也要经营现金流。',
+        request.replace(/交易时段|盘中/u,'盘后'),request+'行情只用交易所原文。',
+        request.replace(views[1].artifact.rows[0][0],'宁德时代')
+      ])expect(resolve(other)?.suggestion?.pagesPlan,other).toBeUndefined()
+      for(const part of [filings,observed.slice(0,2),[...observed.slice(0,2),filings[0]]]){
+        expect(resolve(request,part)?.suggestion?.pagesPlan).toBeUndefined()
+      }
+      await checkAmounts(read,request,views,filings,true)
+    },30000)
+  }
+
+  async function checkAmounts(read,request,views,filings,share){
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     const original=read('native')
     expect(original[0].publicData).toMatchObject({profile:'equity-prices',quoteTurnover:true,marketHours:true,intervalMinutes:1})
     expect(original[1].publicData).toBeUndefined()
     const data=read('model-1').data
     expect(views[1].artifact.rows).toEqual(data.rows)
-    for(const [,year,sales,profit,day,code] of data.rows){
+    for(const record of data.rows){
+      const [,year,sales,profit]=record
+      const [day,code]=record.slice(-2)
       const source=filings.find(r=>r.args.params.ts_code===code)
-      const entry=source.response.records.find(v=>v.end_date===year+'1231')
+      const entry=source.response.records.find(v=>v.end_date===year+'1231'&&String(v.report_type)==='1')
+      if(share)expect(record[4]).toBeCloseTo(entry.n_income_attr_p/entry.revenue*100,4)
       expect([entry.revenue,entry.n_income_attr_p,entry.f_ann_date||entry.ann_date]).toEqual([sales,profit,day.replaceAll('-','')])
     }
     const plan=panelComposition(views[1],request,views)
@@ -10246,8 +10278,11 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
         for(const [j,year] of years.entries()){
           const original=data.rows.find(r=>r[0]===names[i]&&r[1]===year)
           const row=key('fy-year-'+j)
-          expect(await row.locator('.fy-raw>span').allTextContents()).toEqual(original.slice(2,4).map(format))
-          expect(await row.locator('.fy-date').innerText()).toEqual(original[4])
+          const values=original.slice(2,4).map(format)
+          if(share)values.push(original[4].toFixed(4)+'%')
+          expect(await row.locator('.fy-raw>span').allTextContents()).toEqual(values)
+          expect(await row.locator('.fy-date').innerText()).toEqual(original.at(-2))
+          expect(await row.locator('.fy-date').isVisible()).toBe(true)
         }
       }
       await key('fy-year-1').press('Space')
@@ -10265,21 +10300,26 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       await key('analysis').click()
       expect(await key('fy-year-0').getAttribute('aria-pressed')).toBe('true')
       expect(await source()).toEqual(data)
-      for(const size of width>500?[844,680,532,510]:[430,355,314,288]){
+      for(const size of width>500?[844,704,680,584,556,532,510]:[470,430,355,314,288]){
         await page.setViewportSize({width:size,height:416})
         const fits=await host.locator('.fy-list,.fy-rows,.fy-firm,.fy-year,.fy-raw').evaluateAll(items=>
           items.every(n=>n.scrollWidth<=n.clientWidth+1))
         expect(fits,'width '+size).toBe(true)
-        if(size>500){
-          const edges=async sel=>host.locator(sel).first().evaluate(el=>
-            [...el.children].map(s=>Math.round(s.getBoundingClientRect().right)))
+        const edges=async sel=>host.locator(sel).first().evaluate(el=>
+          [...el.children].filter(s=>s.offsetWidth>0).map(s=>Math.round(s.getBoundingClientRect().right)))
+        if(await host.locator('.fy-cols').isVisible()){
+          const top=await edges('.fy-cols')
+          expect((await edges('.fy-firm')).slice(0,top.length),'header at '+size).toEqual(top)
+        }
+        if(await host.locator('.fy-labels').isVisible()){
           expect(await edges('.fy-firm')).toEqual(await edges('.fy-year'))
         }
+        expect(await key('fy-year-0').locator('.fy-date').isVisible()).toBe(true)
       }
       await disclosure.press('Enter')
       expect(await sources.first().isVisible()).toBe(true)
     })
-  },30000)
+  }
 
   it.runIf(process.env.EWORK_VERIFY_INDUSTRIAL)('aligns prices, published moves and turnover with their own quote times',async()=>{
     const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')

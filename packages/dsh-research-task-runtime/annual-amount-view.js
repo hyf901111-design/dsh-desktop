@@ -53,13 +53,57 @@ export const amountStyle=`
  .fy-year .fy-raw{grid-column:1/-1}
  .fy-heading .fy-basis{margin-left:0}
 }
+/* The percentage has a distinct unit and range. Keep all three
+   readings aligned with their amounts and original filing date. */
+.fy-share :is(.fy-cols,.fy-firm,.fy-labels,.fy-year){
+ grid-template-columns:minmax(0,.85fr) repeat(2,minmax(0,1.55fr)) minmax(92px,.85fr) 92px;
+ column-gap:clamp(10px,2.1cqi,26px)
+}
+.fy-share .fy-value small{display:none}
+.fy-share .fy-heading .fy-basis{white-space:normal;text-align:right}
+@container ledger (max-width:680px){
+ .fy-share :is(.fy-cols,.fy-firm,.fy-labels,.fy-year){
+  grid-template-columns:minmax(78px,.83fr) repeat(2,minmax(0,1.45fr)) minmax(78px,.85fr);
+  column-gap:8px;font-size:12px
+ }
+ .fy-share .fy-cols .fy-date,.fy-share .fy-labels>span:last-child{display:none}
+ .fy-share .fy-name,.fy-share .fy-stamp{grid-area:1/1}
+ .fy-share .fy-year .fy-date,.fy-share .fy-firm .fy-date{display:block;grid-area:2/1;text-align:left;font-size:11px}
+ .fy-share .fy-value,.fy-share .fy-raw{grid-row:1/3}
+ .fy-share :is(.fy-year,.fy-firm){row-gap:2px}
+}
+@container ledger (max-width:555px){
+ .fy-share .fy-labels{display:none}
+ .fy-share .fy-year{grid-template-columns:6em minmax(0,1fr);row-gap:2px;padding-block:8px;align-items:start}
+ .fy-share .fy-year .fy-raw{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:1px 6px;grid-column:2;grid-row:auto}
+ .fy-share .fy-year .fy-raw small{display:inline;margin-right:auto;font-size:11px;color:var(--muted)}
+ .fy-share .fy-year .fy-stamp{font-weight:570}
+ .fy-share .fy-firm .fy-date{display:none}
+ .fy-share .fy-value{grid-row:auto}
+}
+@container ledger (max-width:414px){
+ .fy-share .fy-cols{display:none}
+ .fy-share .fy-firm{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 7px;padding-block:8px 10px;font-size:12px}
+ .fy-share .fy-firm .fy-name{grid-area:1/1/2/3;font-size:13px}
+ .fy-share .fy-firm .fy-date{display:block;grid-area:1/3/2/4;text-align:right;white-space:nowrap;justify-self:end}
+ .fy-share .fy-value{grid-row:2}
+ .fy-share .fy-value small{display:block;color:var(--muted);font-size:10.5px;font-weight:400;line-height:1.35;margin-bottom:3px}
+ .fy-share .fy-value:nth-child(2){text-align:left}
+ .fy-share .fy-heading .fy-basis{flex-basis:100%;text-align:left}
+}
+@container ledger (max-width:327px){
+ .fy-share .fy-year{grid-template-columns:1fr auto}
+ .fy-share .fy-year .fy-date{grid-area:1/2;text-align:right}
+ .fy-share .fy-year .fy-raw{grid-column:1/-1}
+}
 `
 
 export function drawReportedAmounts(area,ctx){
  const {btn,el,d,measures,person,current,choose,data,ledgerNumber,plotTone,scale}=ctx
  const {ledger,series,ticks}=d
+ const share=measures.length===3
  const grouped=(cls,label)=>{
-  const section=el(area,'div',cls)
+  const section=el(area,'div',share?cls+' fy-share':cls)
   section.setAttribute('role','group')
   section.setAttribute('aria-label',label)
   return section
@@ -68,6 +112,11 @@ export function drawReportedAmounts(area,ctx){
  const lookup=(i,t)=>data.rows[ledger.members.get(series[i].name)?.get(t)]
  const yuan=new Intl.NumberFormat('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:20})
  const raw=value=>Number.isFinite(value)?yuan.format(value):'缺测'
+ const unit=m=>m.unit==='%'?'%':' 元'
+ const reported=(row,m)=>{
+  const value=row?.[m.column]
+  return m.unit==='%'&&Number.isFinite(value)?value.toFixed(4):raw(value)
+ }
  const top=grouped('fy-list',ticks[current]+' 年各公司年报，选择公司核对历年原值')
  const header=el(top,'div','fy-cols')
  cell(header,'公司')
@@ -87,8 +136,12 @@ export function drawReportedAmounts(area,ctx){
   measures.forEach((m,k)=>{
    const value=m.series[i].values[current]
    const v=cell(row,Number.isFinite(value)?ledgerNumber(value,m):'缺测','fy-value')
-   const exactAmount=raw(source?.[m.column])
-   label.push(m.name+' '+exactAmount+(exactAmount==='缺测'?'':' 元'))
+   if(share){
+    const caption=el(v,'small','',m.name+' '+m.unit)
+    v.prepend(caption)
+   }
+   const exactAmount=reported(source,m)
+   label.push(m.name+' '+exactAmount+(exactAmount==='缺测'?'':unit(m)))
    v.title=label.at(-1)
    const [lo,hi]=range[k]
    if(!Number.isFinite(value)||!(hi>lo))return
@@ -101,18 +154,18 @@ export function drawReportedAmounts(area,ctx){
    mark.style.width=Math.abs(left-right)+'%'
    if(lo<0)el(bar,'b').style.left=left+'%'
   })
-  const day=source?.[4]??'—'
+  const day=source?.at(-2)??'—'
   label.push('披露日 '+day)
   row.setAttribute('aria-label',label.join('，'))
   cell(row,day,'fy-date')
  }
  const firm=series[person]
- const history=grouped('fy-rows',firm.name+' 年报原值，单位为人民币元')
+ const history=grouped('fy-rows',firm.name+(share?' 年报金额和归母净利率':' 年报原值，单位为人民币元'))
  const group=el(history,'div','fy-heading')
  el(group,'strong','',firm.name)
  const code=lookup(person,ticks[current])?.[ledger.code]
  if(code)cell(group,code)
- cell(group,'年报原值 · 元','fy-basis')
+ cell(group,share?'金额单位为元 · 归母净利率 = 归母净利润 ÷ 营业收入 × 100%':'年报原值 · 元','fy-basis')
  const headings=el(history,'div','fy-labels')
  for(const title of ['年报',...measures.map(m=>m.name),'披露日'])cell(headings,title)
  for(let j=ticks.length-1;j>=0;j--){
@@ -122,13 +175,13 @@ export function drawReportedAmounts(area,ctx){
   cell(row,year,'fy-stamp')
   const label=[firm.name,year+' 年报']
   for(const m of measures){
-   const value=raw(source?.[m.column])
+   const value=reported(source,m)
    const figure=el(row,'span','fy-raw')
    el(figure,'small','',m.name)
-   cell(figure,value)
-   label.push(m.name+' '+value+(value==='缺测'?'':' 元'))
+   cell(figure,value+(value!=='缺测'&&m.unit==='%'?'%':''))
+   label.push(m.name+' '+value+(value==='缺测'?'':unit(m)))
   }
-  const day=source?.[4]??'—'
+  const day=source?.at(-2)??'—'
   label.push('披露日 '+day)
   row.setAttribute('aria-label',label.join('，'))
   cell(row,day,'fy-date')

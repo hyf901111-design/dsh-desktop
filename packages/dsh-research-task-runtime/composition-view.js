@@ -27,7 +27,7 @@ import { connectDatedRows } from './dated-source-table.js'
 import { mountDatedConversion,focusConversion } from './dated-conversion.js'
 import { filingTrends,drawFilingTrends,filingTrendStyle } from './filing-trends.js'
 import { drawLedger, ledgerStyle } from './ledger-view.js'
-import { amountColumns } from './workbench-income-scope.js'
+import { amountColumns, shareColumns } from './workbench-income-scope.js'
 import { drawReportedAmounts, amountStyle } from './annual-amount-view.js'
 import { annualGrowth, drawGrowth, growthStyle } from './annual-growth-view.js'
 import { drawFilingGroup, filingStyle } from './ledger-overview.js'
@@ -1352,8 +1352,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(trends&&trendCss)el(root,'style','',trendCss)
  if(growth&&growthCss)el(root,'style','',growthCss)
  if(initial.ledger&&ledgerCss)el(root,'style','',ledgerCss)
- const amountSheet=initial.ledger&&amountLayout&&full.length===2&&initial.series.length<=4&&initial.ticks.length<=10&&
-  initial.ticks.every(t=>/^\d{4}$/u.test(t))&&JSON.stringify(data.columns)===JSON.stringify(amountLayout.columns)
+ const amountSheet=initial.ledger&&amountLayout&&[2,3].includes(full.length)&&initial.series.length<=4&&initial.ticks.length<=10&&
+  initial.ticks.every(t=>/^\d{4}$/u.test(t))&&JSON.stringify(data.columns)===JSON.stringify(full.length===3?amountLayout.shares:amountLayout.columns)
  if(amountSheet)el(root,'style','',amountLayout.style)
  else if(initial.ledger&&filingCss&&initial.series.length>2)el(root,'style','',filingCss)
  if((hasAge||canOrder)&&orderingCss)el(root,'style','',orderingCss)
@@ -3716,7 +3716,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  trends:[',',filingTrends.toString(),',',drawFilingTrends.toString(),',',JSON.stringify(filingTrendStyle)].join(''),
  growth:[',',annualGrowth.toString(),',',drawGrowth.toString(),',',JSON.stringify(growthStyle)].join(''),
  filings:[',',drawFilingGroup.toString(),',',JSON.stringify(filingStyle)].join(''),
- amounts:[',{columns:',JSON.stringify(amountColumns),',draw:',drawReportedAmounts.toString(),',style:',JSON.stringify(amountStyle),'}'].join(''),
+ amounts:[',{columns:',JSON.stringify(amountColumns),',shares:',JSON.stringify(shareColumns),',draw:',drawReportedAmounts.toString(),',style:',JSON.stringify(amountStyle),'}'].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
  ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString(),',',drawDatePosition.toString(),',',JSON.stringify(positionStyle),',',JSON.stringify(ecbLabels),',',focusConversion.toString(),',',drawFixings.toString(),',',drawFixingOrder.toString(),',',JSON.stringify(fixingTableStyle)].join(''),
  outlay:[',',drawOutlay.toString(),',',JSON.stringify(outlayStyle)].join(''),
@@ -3749,7 +3749,7 @@ export function enhanceComposition(html) {
     (tag.includes('"previousRain":{')?COMPOSITION_RUNTIME.rainChanges:',undefined')+
     (tag.includes('"clock":0')&&tag.includes('气温')?COMPOSITION_RUNTIME.temperature:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
-    (tag.includes('"columns":'+JSON.stringify(amountColumns))?',undefined,undefined'+COMPOSITION_RUNTIME.amounts:
+    ([amountColumns,shareColumns].some(cols=>tag.includes('"columns":'+JSON.stringify(cols)))?',undefined,undefined'+COMPOSITION_RUNTIME.amounts:
      (tag.includes('"columns":["公司"')&&tag.includes('"年报"')?COMPOSITION_RUNTIME.filings:',undefined,undefined')+',undefined')+
     (tag.includes('"columns":["公司"')&&tag.includes('"growth"')?COMPOSITION_RUNTIME.growth:',undefined,undefined,undefined')+
     (tag.includes('"columns":["公司"')&&(tag.includes('"trends"')||
