@@ -9,59 +9,94 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "分开处理盘中报价与年报，改善失败提示、版本筛选与 Siren 口语控制",
+        "featureName": "保留支出名称与检查时刻，核对世界银行变化、超时恢复和 Siren 连续口语",
         "branch": "codex/feat/siren-board-20261228",
-        "baseCommit": "8837df04e88f62ba8a5ec0ce6361f1e3f6e1a777",
-        "tipCommit": "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
+        "baseCommit": "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
+        "tipCommit": "8cd6dfbf2b95e63cb3abc9f1b906873ab3c668fb",
         "commits": [
           {
-            "commit": "41c8a70093eeba322691c6d9383b711eb2475e6e",
+            "commit": "7d475dd483bbf8cf8bced80ae0192707d8939f58",
             "parents": [
-              "8837df04e88f62ba8a5ec0ce6361f1e3f6e1a777"
+              "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9"
             ],
-            "subject": "按卡片宽度排列版本对比条与日期筛选，筛选后按可见行重算整理高度"
+            "subject": "仅在在线单句未连接时恢复一次握手，拒绝重发已上传的语音"
           },
           {
-            "commit": "7756d4556e4cb451db7ecd9b87bf58668871fbbd",
+            "commit": "bcd836dfd9b911f84f83758dc388bea81956f3bf",
             "parents": [
-              "41c8a70093eeba322691c6d9383b711eb2475e6e"
+              "7d475dd483bbf8cf8bced80ae0192707d8939f58"
             ],
-            "subject": "核对口语改选与双筛选的完整字段，保留搜索词尾音交由目标列表判断"
+            "subject": "核对口语中的页签指代和倒装选择，区分侧栏命令与状态询问"
           },
           {
-            "commit": "aaec7a8ef69bc34f5a6f64dff72e746537bdc1fc",
+            "commit": "d9d3bcf64963f1f205a2db11efb19d47e983a99b",
             "parents": [
-              "7756d4556e4cb451db7ecd9b87bf58668871fbbd"
+              "bcd836dfd9b911f84f83758dc388bea81956f3bf"
             ],
-            "subject": "回传公开来源可用参数与限流等待时间，拦截本轮重复请求并分开显示失败原因"
+            "subject": "年报金额单位与计算公式分栏显示，避免窄卡片末尾符号孤行"
           },
           {
-            "commit": "87f3fe5d0aeca687ff509434e291e46377b2d91b",
+            "commit": "9a0144ca0de65106b4a3e05f13dd17fe298a5683",
             "parents": [
-              "aaec7a8ef69bc34f5a6f64dff72e746537bdc1fc"
+              "d9d3bcf64963f1f205a2db11efb19d47e983a99b"
             ],
-            "subject": "分开处理盘中行情与固定年报，联动核对归母净利率及原始披露"
+            "subject": "将逐笔汇率预算与指定的每日检查时间绑定，区分选日期和备选支出"
           },
           {
-            "commit": "3f63884bb0305d3196d0e14c262203ce731fb37d",
+            "commit": "236d6681ee6beddd6708a54b584a7450e929317e",
             "parents": [
-              "87f3fe5d0aeca687ff509434e291e46377b2d91b"
+              "9a0144ca0de65106b4a3e05f13dd17fe298a5683"
             ],
-            "subject": "派发前拦截明确拒绝切换页面的语句并保留引号中的搜索原文"
+            "subject": "按用户写明的项目标注外币支出，逐日核对合计和变动最大的款项"
           },
           {
-            "commit": "00393c82b1f998d3685fb072c2a1a595d1ee873c",
+            "commit": "32b2f5f35ed7e8221e8530ccbc93ffb4cd1864ec",
             "parents": [
-              "3f63884bb0305d3196d0e14c262203ce731fb37d"
+              "236d6681ee6beddd6708a54b584a7450e929317e"
             ],
-            "subject": "Siren 识别同栏改选、口语化页签和列表筛选，保留搜索词末字"
+            "subject": "在线单句核对页签、双侧栏与连续查询，列表后半句不清晰时保留原筛选"
           },
           {
-            "commit": "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
+            "commit": "aee70e10ccf59e4769c4f5e3a07f223421e0c611",
             "parents": [
-              "00393c82b1f998d3685fb072c2a1a595d1ee873c"
+              "32b2f5f35ed7e8221e8530ccbc93ffb4cd1864ec"
             ],
-            "subject": "让在线识别与静音确认并行，保留完整的改口和撤回时间"
+            "subject": "统一研究页和执行端对直接新建看板的判断，保留教程、否定和现有看板边界"
+          },
+          {
+            "commit": "2bb066974de8a99da869adc87dedf8222f917987",
+            "parents": [
+              "aee70e10ccf59e4769c4f5e3a07f223421e0c611"
+            ],
+            "subject": "按变动绝对值对照各国运输指标，保留方向、原始数值和指定历史年份"
+          },
+          {
+            "commit": "bbb9382d97de26e23365056caddca42aa876ce9a",
+            "parents": [
+              "2bb066974de8a99da869adc87dedf8222f917987"
+            ],
+            "subject": "保留世界银行慢查询和原组件计划，超时退避后仅恢复一次取数并支持中途取消"
+          },
+          {
+            "commit": "97b409c4952557e088c6be52c881fdc1463f0140",
+            "parents": [
+              "bbb9382d97de26e23365056caddca42aa876ce9a"
+            ],
+            "subject": "核对带时间的口头改选和省略介词的页签指令，限制清空搜索框的识别范围"
+          },
+          {
+            "commit": "fa47cdb919dc0b7f99cb308a13cbe0685e45d620",
+            "parents": [
+              "97b409c4952557e088c6be52c881fdc1463f0140"
+            ],
+            "subject": "在线短指令保留半秒句间停顿，减少二次连接并保持改口与撤回时限"
+          },
+          {
+            "commit": "8cd6dfbf2b95e63cb3abc9f1b906873ab3c668fb",
+            "parents": [
+              "fa47cdb919dc0b7f99cb308a13cbe0685e45d620"
+            ],
+            "subject": "标明首末净增减，修正窄卡长单位断行并核对有缺测的运输看板"
           }
         ],
         "files": [
@@ -71,27 +106,23 @@
           },
           {
             "status": "M",
+            "path": "packages/dsh-research-task-runtime/annual-change-view.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/component-delivery-intent.js"
+          },
+          {
+            "status": "M",
             "path": "packages/dsh-research-task-runtime/composition-view.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/dated-table-reader.js"
+            "path": "packages/dsh-research-task-runtime/fixing-outlay.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/html-artifact.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/public-data-tool.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/public-data-wait.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/source-table-reader.js"
+            "path": "packages/dsh-research-task-runtime/index.js"
           },
           {
             "status": "M",
@@ -103,39 +134,23 @@
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-execution-policy.js"
+            "path": "packages/dsh-research-task-runtime/workbench-daily-check.d.ts"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-financial-pages.js"
+            "path": "packages/dsh-research-task-runtime/workbench-daily-check.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-income-scope.js"
+            "path": "packages/dsh-research-task-runtime/workbench-ecb-currencies.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-income.js"
+            "path": "packages/dsh-research-task-runtime/workbench-fund-clock.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-locale.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-refresh-scope.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-source-progress.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-webpage-delivery.js"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/research-creation-progress.mjs"
+            "path": "packages/dsh-research-task-runtime/workbench-source-policy.js"
           },
           {
             "status": "M",
@@ -144,6 +159,22 @@
           {
             "status": "M",
             "path": "scripts/test-research-voice-native.mjs"
+          },
+          {
+            "status": "M",
+            "path": "skills/ework-free-data-sources/scripts/query.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/hosted-composer-voice.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
           },
           {
             "status": "M",
@@ -159,11 +190,15 @@
           },
           {
             "status": "M",
-            "path": "src/main/quick-command/voice-intent.ts"
+            "path": "src/main/state/research-voice.ts"
           },
           {
             "status": "M",
-            "path": "src/main/state/online-command.ts"
+            "path": "test/hosted-command-connection.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/hosted-composer-voice.test.ts"
           },
           {
             "status": "M",
@@ -171,23 +206,19 @@
           },
           {
             "status": "M",
-            "path": "test/quick-command-voice-intent.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/research-creation-progress.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/research-voice.test.ts"
-          },
-          {
-            "status": "M",
             "path": "test/workbench-official-views-browser.test.js"
           },
           {
+            "status": "M",
+            "path": "test/workbench-reference-clock.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-resultative-request.test.js"
+          },
+          {
             "status": "A",
-            "path": "test/workbench-source-wait.test.js"
+            "path": "test/workbench-world-bank-recovery.test.js"
           }
         ],
         "checks": [
@@ -196,13 +227,13 @@
               "git",
               "diff",
               "--check",
-              "8837df04e88f62ba8a5ec0ce6361f1e3f6e1a777",
+              "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
               "HEAD"
             ],
             "outcome": "passed",
-            "summary": "七项本地提交差异检查通过",
-            "verifiedCommit": "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
-            "completedAt": "2026-12-28T12:57:40Z",
+            "summary": "本地十二项提交差异检查通过",
+            "verifiedCommit": "8cd6dfbf2b95e63cb3abc9f1b906873ab3c668fb",
+            "completedAt": "2026-12-28T14:20:12Z",
             "timeoutMs": 300000
           },
           {
@@ -213,20 +244,18 @@
               "--dir",
               "test",
               "--no-file-parallelism",
-              "--testTimeout=60000",
+              "--testTimeout=65000",
               "test/quick-command-interface.test.ts",
-              "test/quick-command-voice-intent.test.ts",
-              "test/quick-command-panel.test.js",
+              "test/hosted-command-connection.test.ts",
+              "test/hosted-composer-voice.test.ts",
               "test/research-voice.test.ts",
-              "test/quick-command-placement.test.ts",
-              "test/quick-command-live.test.ts",
               "-t",
-              "separates an intended inspection|keeps a first person reason|resolves complete spoken selector|requires a real search scope|distinguishes short spoken movement|spoken scope|independent status.*type|preserves.*search|whole filter|clear.*only|checks whole one-shot|invalidates a single spoken spelling|keeps a single speech final|rechecks a single spoken search|trims an unquoted particle|checks an unquoted spoken prefix|stops a routed query|keeps a task state|confirms the named list|grounds a scoped search|checks homophones on arrival|binds homophone resolution|checks a spoken scope|never drops a spoken integration|category.*scope.*columns|unconfirmed.*search|never substitutes navigating|direct category switch|rechecks.*category|rechecks the exact search|repeated and elliptical|two (literal|named) selectors|independent status and type|selection before|rechecks the exact search literal|spoken count endings|the original typed|requires a literal character|a repeated locative|literal agreement on a page lookup|fronted scheduled task|spoken filter and its following|a complete page switch|built-in (page|destination)|complete public page|user data intact|named task list|page name across|grounded.*lookup|filters on the scheduled list|composes complete online page|limits online file lookups|counts across the real knowledge workspace pages|protects a new online recording|keeps the actual list distinct|retains task status when searching|keeps online repairs|executes an online phrase|Siren signed-in online-only|keeps Chinese IME|keeps a detached search|search.*scope|search.*clear|clear.*search|keeps independent status|blocks mismatched targets|dismiss circle|makes short replies|renders inert desktop replies|shows on the bar|keeps the bubble|stops on two unmodified|protruding close|anchors .*display|grounds named selectors|recognizes an explicit replacement|asks about a same-sounding|keeps spoken search boundaries|only trims a spoken classifier|limits phonetic evidence|requires the same spoken category|joins letter spacing only|uses the named page|applies the selected .* option and clears|recognizes a fully restated selector|checks a spoken destination|keeps a named task facet|keeps switch inspections read-only|checks explicit origin|resolves a spoken field|requires a complete directed page|checks the full named selector|requires a literal two-option|verifies both controls for a spoken search|releases online capture|bounds an online partial|checks the current renderer again|requires an independent positive selection|grounds spoken endings|binds a spoken restart|verifies both controls for a spoken|uses the named page, facet|retains task status when|requires a complete directed|recognizes a fully restated|composes complete online|rejects every withdrawn online|does not perform an earlier control"
+              "checks the full named selector|checks both word orders of a spoken|verifies both controls for a spoken|resolves a spoken field|grounds named selectors|composes complete online|rejects every withdrawn online|limits time-qualified corrections|checks every addressed action|recognizes a fully restated selector|keeps online repairs on one literal|binds a spoken restart|recognizes an explicit replacement|rejects an unresolved clause|protects a new online recording|unopened online|failed handshakes|stalled handshake|real authenticated socket|unavailable connection|transient retries|handshake|releases online capture|bounds an online partial|rejects every withdrawn online"
             ],
             "outcome": "passed",
-            "summary": "在线语音确认、撤回、搜索词边界、页面切换与重试检查通过",
-            "verifiedCommit": "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
-            "completedAt": "2026-12-28T12:58:23Z",
+            "summary": "在线指令改选、窗口、字词与握手恢复检查通过",
+            "verifiedCommit": "8cd6dfbf2b95e63cb3abc9f1b906873ab3c668fb",
+            "completedAt": "2026-12-28T14:20:23Z",
             "timeoutMs": 300000
           },
           {
@@ -237,19 +266,18 @@
               "--dir",
               "test",
               "--no-file-parallelism",
-              "--testTimeout=60000",
+              "--testTimeout=65000",
               "test/workbench-official-views-browser.test.js",
-              "test/workbench-bindings.test.js",
-              "test/component-refresh-policy.test.js",
-              "test/component-source-binding.test.js",
+              "test/workbench-reference-clock.test.js",
               "test/workbench-observed-handoff.test.js",
+              "test/workbench-resultative-request.test.js",
               "-t",
-              "compares two selected years|separates alternative payments|keeps the hourly pull|keeps genuine ECB labels|replays a rejected ECB binding|detects requested refresh separately|does not turn an observed World Bank|recognizes the Chinese USGS|keeps the requested pull|preserves the two USGS|standalone snapshot choice|recognizes explicit manual intent|retains the authored interval|limits the direct event map|keeps an explicit polling rate|separates the observed USGS|extracts named measurement requests|offers one fixed change view|offers a bounded annual comparison|keeps the end level separate|binds only explicitly requested ECB budget|aligns prices, published moves|keeps every reported amount|follows an actual Treasury tenor|checks the disclosed household|keeps both independent daily|keeps a dated version filter|replays verified dates|follows an actual Treasury"
+              "keeps named outlays|reconciles a combined trip budget|separates alternative payments|binds repeated dated expense|offers the daily reference table|binds only explicitly requested ECB budget|keeps a dated choice|runs the selected clock|ranks physical changes|checks the disclosed household|keeps transport units|keeps every reported amount|uses the same creation decision|compares two selected years|respects TARGET closures"
             ],
             "outcome": "passed",
-            "summary": "真实报价、国际机构数据、版本记录的日期和筛选布局检查通过",
-            "verifiedCommit": "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
-            "completedAt": "2026-12-28T12:59:49Z",
+            "summary": "真实汇率支出与时钟、企业年报、世界银行明细与单位在宽窄屏核对通过",
+            "verifiedCommit": "8cd6dfbf2b95e63cb3abc9f1b906873ab3c668fb",
+            "completedAt": "2026-12-28T14:22:20Z",
             "timeoutMs": 300000
           },
           {
@@ -261,9 +289,21 @@
               "scripts/test-research-voice-native.mjs"
             ],
             "outcome": "passed",
-            "summary": "静音取样、再次说话、授权与取消检查通过",
-            "verifiedCommit": "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
-            "completedAt": "2026-12-28T12:59:55Z",
+            "summary": "测得停顿、取消和录音授权边界检查通过",
+            "verifiedCommit": "8cd6dfbf2b95e63cb3abc9f1b906873ab3c668fb",
+            "completedAt": "2026-12-28T14:22:25Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "本次修改所在的主进程类型检查通过",
+            "verifiedCommit": "8cd6dfbf2b95e63cb3abc9f1b906873ab3c668fb",
+            "completedAt": "2026-12-28T14:22:49Z",
             "timeoutMs": 300000
           },
           {
@@ -274,101 +314,37 @@
               "--dir",
               "test",
               "--no-file-parallelism",
-              "--testTimeout=60000",
-              "test/workbench-mainland-tape.test.js",
-              "test/workbench-financial-pages.test.js",
-              "test/workbench-financial-handoff.test.js",
-              "test/workbench-statement-receipt.test.js",
-              "test/workbench-quote-activity.test.js",
-              "test/workbench-public-planning.test.js",
-              "test/workbench-execution-policy.test.js",
-              "test/workbench-source-policy.test.js",
-              "test/client-web-tools-sdk.test.js",
-              "test/component-data-refresh.test.js",
-              "test/workbench-fund-close.test.js",
-              "test/component-refresh-policy.test.js",
-              "test/workbench-package-days-live.test.js",
-              "test/workbench-source-wait.test.js"
+              "--testTimeout=105000",
+              "test/workbench-world-bank-recovery.test.js",
+              "test/workbench-official-sources.test.js",
+              "test/research-boards-service.test.ts",
+              "test/workbench-source-wait.test.js",
+              "-t",
+              "recovers a slow World Bank request|checks the World Bank collection|persists two live quote refreshes|promotes only confirmed personal board|identifies the exact built-in|keeps only an active and matched"
             ],
             "outcome": "passed",
-            "summary": "交易时段、原始年报、取数权限、参数和限流提示检查通过",
-            "verifiedCommit": "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
-            "completedAt": "2026-12-28T13:00:29Z",
-            "timeoutMs": 300000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "--testTimeout=60000",
-              "test/component-data-settings-client.test.js",
-              "test/component-data-status.test.js",
-              "test/workbench-new-ui-localization.test.js",
-              "test/component-data-time.test.js",
-              "test/workbench-daily-check.test.js",
-              "test/workbench-feedback-upgrade-preservation.test.js",
-              "test/research-workbench-feedback.test.js",
-              "test/research-planning-feedback.test.js",
-              "test/workbench-daily-check-client.test.js",
-              "test/research-creation-progress.test.js"
-            ],
-            "outcome": "passed",
-            "summary": "看板创建进度、失败原因、每日检查和回执界面检查通过",
-            "verifiedCommit": "bbc3b8e5d86ee592dabbcfe006a8258a0cf353a9",
-            "completedAt": "2026-12-28T13:03:34Z",
+            "summary": "世界银行超时后取数、退避期间取消和行情刷新不改变会话顺序检查通过",
+            "verifiedCommit": "8cd6dfbf2b95e63cb3abc9f1b906873ab3c668fb",
+            "completedAt": "2026-12-28T14:23:55Z",
             "timeoutMs": 300000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "登录隔离客户端在线生成顺丰与圆通、美的与格力，逐笔核对十四行年报原值、披露和比例。宽窄卡片切换公司与年份、切换来源和原表。真实在线语音回放核查改口、搜索词及取消。"
+          "summary": "已登录隔离客户端在线生成两组逐笔外币支出和四组交通统计。45 个报价日逐笔重算，153 个年度数据格逐项核对，7 项缺测保留。检查 246–740 像素控件布局和原始数据，在线语音完成实际客户端界面复核。"
         },
         "acceptanceCriteria": [
-          "行情按声明的交易时段更新，固定年报保留原值，百分比仅由指定口径计算，遗漏数据时不可补造。",
-          "切换公司、年份、宽度和原始数据时表头数值对齐，版本列表过滤后按真实内容调整。",
-          "公开数据拒绝时区分参数错误与需等待，保留原错误及允许的恢复路径。",
-          "在线单句核验可见控件，不用半句触发，撤回和同名词必须保守处理。"
+          "不同外币的同笔支出可按报价日复算，用北京时间每日检查。",
+          "固定区间保持原始指标与缺失，绝对值排序保留净变动方向。世界银行超时按退避恢复一次，允许取消。",
+          "打开、恢复和行情更新保持看板顺序，编辑时可排序。",
+          "在线单句在当前窗口执行，撤回不触发，拒绝重复上传。"
         ],
         "risks": [
-          "云端语音来自在线合成后实测的识别与界面动作。实际麦克风与 Skydive 配对仍待核验。",
-          "接口可用性及限流会影响取数。自然日以本机、北京或 UTC 为准，交易时段未支持市场假日历。",
-          "隔离测试和本地集成，无对外发布或远程推送。"
+          "实测包括真实公网上游和用短首轮时限触发的单独恢复检查。上游缺数、冷启动与网络延迟仍会影响结果。",
+          "在线语音由在线合成经过录音输入和识别，未覆盖物理麦克风或 Skydive 同场。",
+          "本地集成预览，未对外发布。"
         ],
-        "generatedAt": "2026-12-28T13:05:20.603Z"
-      },
-      "merged": {
-        "mergeCommit": "1c98d481d9d8a54adb70a8c3d13173925f73e075",
-        "verificationCommit": "1c98d481d9d8a54adb70a8c3d13173925f73e075",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/free-data-sources.test.js",
-              "test/workbench-population-intent.test.js",
-              "test/workbench-bindings.test.js",
-              "test/workbench-reference-clock.test.js",
-              "test/workbench-refresh-scope.test.js",
-              "test/workbench-surface-intent.test.js",
-              "-t",
-              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
-            "verifiedCommit": "1c98d481d9d8a54adb70a8c3d13173925f73e075",
-            "completedAt": "2026-12-28T13:06:15.065Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-12-28T13:06:15.065Z"
+        "generatedAt": "2026-12-28T14:24:41.301Z"
       }
     }
   ],
