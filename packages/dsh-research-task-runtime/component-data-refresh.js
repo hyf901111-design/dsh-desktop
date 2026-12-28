@@ -541,6 +541,20 @@ export function decodeDataResponse(value){
  }
  return result
 }
+// The selected wall time is authoritative. Earlier desktop builds
+// could store the provider's normal publication slot beside an explicit
+// daily clock. Rebuild future slots, but keep a missed check eligible
+// today. This is an in-memory schedule only. Visibility still gates I/O.
+function restoredCheck(binding,now){
+ if(!binding.enabled)return null
+ const earliest=now+5000
+ const {intervalMinutes,mapping,nextRun}=binding
+ const daily=bindingDailyCheck(mapping,intervalMinutes)
+ if(!daily)return Math.max(earliest,nextRun??0)
+ const target=nextRun>now?nextComponentCheck(mapping,intervalMinutes,now):dailyTarget(daily,now)
+ return Math.max(earliest,target)
+}
+
 export class ComponentDataRefresh {
  constructor(options){this.options=options;this.records=[];this.active=new Map();this.requests=new Map();this.commits=new Map();this.visible=new Map();this.chain=Promise.resolve();this.stopped=false}
  now(){return this.options.now?.()??Date.now()}
@@ -550,7 +564,10 @@ export class ComponentDataRefresh {
   if(active)this.visible.set(sessionId,{owner:this.options.owner(),until:this.now()+20000});else this.visible.delete(sessionId)
   for(const [key,run]of this.active)if(run.automatic&&this.records.find(b=>b.id===key)?.sessionId===sessionId&&!active)run.controller.abort()
  }
- async load(){const rows=await this.options.load();if(!Array.isArray(rows)||rows.length>1000||rows.some(b=>!b||![b.id,b.sessionId,b.nodeId,b.workspaceId,b.ownerAccountId,b.templateId,b.templateVersion].every(id)||!interval(b.intervalMinutes)||!Array.isArray(b.requests)||!b.requests.length||b.requests.length>16||!record(b.mapping)||b.sources!==undefined&&(!Array.isArray(b.sources)||!b.sources.length||b.sources.length>5||b.sources.some(s=>!sourceRecipe(s,b.templateId))||new Set(b.sources.map(s=>s.id)).size!==b.sources.length||!b.sources.some(s=>s.id===b.sourceId))||b.sourceId!==undefined&&!b.sources))throw Error('组件数据配置无效');this.records=rows.map(b=>({...b,status:b.status==='refreshing'?'idle':b.status,nextRun:b.enabled?Math.max(this.now()+5000,b.nextRun??0):null}));}
+ async load(){const rows=await this.options.load();if(!Array.isArray(rows)||rows.length>1000||rows.some(b=>!b||![b.id,b.sessionId,b.nodeId,b.workspaceId,b.ownerAccountId,b.templateId,b.templateVersion].every(id)||!interval(b.intervalMinutes)||!Array.isArray(b.requests)||!b.requests.length||b.requests.length>16||!record(b.mapping)||b.sources!==undefined&&(!Array.isArray(b.sources)||!b.sources.length||b.sources.length>5||b.sources.some(s=>!sourceRecipe(s,b.templateId))||new Set(b.sources.map(s=>s.id)).size!==b.sources.length||!b.sources.some(s=>s.id===b.sourceId))||b.sourceId!==undefined&&!b.sources))throw Error('组件数据配置无效')
+  const now=this.now()
+  this.records=rows.map(b=>({...b,status:b.status==='refreshing'?'idle':b.status,nextRun:restoredCheck(b,now)}))
+ }
  list(sessionId){return structuredClone(this.records.filter(b=>b.ownerAccountId===this.options.owner()&&(!sessionId||b.sessionId===sessionId)).map(b=>({...b,viewPaused:b.enabled&&!this.isVisible(b.sessionId)})))}
  persist(){const snapshot=structuredClone(this.records);try{this.options.onChange?.(snapshot)}catch{};const pending=this.chain.then(()=>this.options.save(snapshot));this.chain=pending.catch(()=>{});return pending}
  async bind(input,initialSpec,{preserveSettings=false}={}){
