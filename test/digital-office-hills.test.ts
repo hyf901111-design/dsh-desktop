@@ -2,6 +2,9 @@ import { bounded, viewLimits, townFraming } from '../packages/digital-efund/src/
 import { askGuard } from '../packages/digital-efund/src/hills-directions'
 import {
   communityOutline,
+  canopyLimit,
+  overviewLens,
+  overviewFrame,
   pitch,
   streetYaw,
   townPoint,
@@ -96,25 +99,32 @@ it('在远景切入社区的每一帧中，真实住宅在小镇投影与三维�
   const target = { center: { x: 13, y: 1.3, z: 21 }, span: 56 }
   const { cos, sin } = Math
   let worst = 0
-  for (const t of [0, 0.21, 0.48, 0.77, 1]) {
-    const shot = valleyFlight(t, view, target)
-    for (const plot of hillside.plots) {
-      const point = { ...plot, y: 1.67 }
-      const placed = townPoint(point)
-      const dx = point.x - shot.center.x,
-        dy = point.y - shot.center.y,
-        dz = point.z - shot.center.z
-      const x = ((dx * cos(streetYaw) - dz * sin(streetYaw)) * view.h) / shot.span
-      const y = (((dx * sin(streetYaw) + dz * cos(streetYaw)) * sin(pitch) - dy * cos(pitch)) * view.h) / shot.span
-      worst = Math.max(
-        worst,
-        Math.hypot(x - shot.x - placed.x * view.unit * shot.zoom, y - shot.y - placed.y * view.unit * shot.zoom),
-      )
-    }
-    if (t === 1) {
-      expect(shot.center.x).toBeCloseTo(target.center.x)
-      expect(shot.center.z).toBeCloseTo(target.center.z)
-      expect(shot.span).toBeCloseTo(target.span)
+  for (const n of [1, 8, 32, 48, 120]) {
+    const lens = overviewLens(hillside.plots.slice(0, n))
+    const frame = overviewFrame(lens)
+    expect(townPoint(frame.center, lens).x).toBeCloseTo(valley.x)
+    expect(townPoint(frame.center, lens).y).toBeCloseTo(valley.y)
+    expect(frame.span * lens.scale).toBeCloseTo(valley.height)
+    for (const t of [0, 0.21, 0.48, 0.77, 1]) {
+      const shot = valleyFlight(t, view, target, lens)
+      for (const plot of hillside.plots) {
+        const point = { ...plot, y: 1.67 }
+        const placed = townPoint(point, lens)
+        const dx = point.x - shot.center.x,
+          dy = point.y - shot.center.y,
+          dz = point.z - shot.center.z
+        const x = ((dx * cos(streetYaw) - dz * sin(streetYaw)) * view.h) / shot.span
+        const y = (((dx * sin(streetYaw) + dz * cos(streetYaw)) * sin(pitch) - dy * cos(pitch)) * view.h) / shot.span
+        worst = Math.max(
+          worst,
+          Math.hypot(x - shot.x - placed.x * view.unit * shot.zoom, y - shot.y - placed.y * view.unit * shot.zoom),
+        )
+      }
+      if (t === 1) {
+        expect(shot.center.x).toBeCloseTo(target.center.x)
+        expect(shot.center.z).toBeCloseTo(target.center.z)
+        expect(shot.span).toBeCloseTo(target.span)
+      }
     }
   }
   expect(worst).toBeLessThan(0.001)
@@ -187,14 +197,16 @@ it('整片南岸共用同一投影，所有街道、院落和屋顶始终留在�
   }
   for (const lot of hillside.plots) {
     expect(distance(lot, workshopSite)).toBeGreaterThan(14)
-    for (const x of [-7, 7])
-      for (const z of [-7, 7])
-        for (const h of [0, 6.7]) {
-          const pos = townPoint({ x: lot.x + x, z: lot.z + z, y: groundHeight(lot.x, lot.z) + h })
-          expect(selectable(pos), '可悬停的院落和屋顶 ' + lot.lot).toBe(true)
-          expect(Math.abs(pos.x - valley.x)).toBeLessThan(valley.width / 2)
-          expect(Math.abs(pos.y - valley.y)).toBeLessThan(valley.height / 2)
-        }
+    // A single admin relocation to an edge plot may change the framing.
+    for (const lens of [valley, overviewLens([lot])])
+      for (const x of [-7, 7])
+        for (const z of [-7, 7])
+          for (const h of [0, 6.7]) {
+            const pos = townPoint({ x: lot.x + x, z: lot.z + z, y: groundHeight(lot.x, lot.z) + h }, lens)
+            expect(selectable(pos), '可悬停的院落和屋顶 ' + lot.lot).toBe(true)
+            expect(Math.abs(pos.x - valley.x)).toBeLessThan(valley.width / 2)
+            expect(Math.abs(pos.y - valley.y)).toBeLessThan(valley.height / 2)
+          }
   }
 })
 
@@ -233,4 +245,15 @@ it('保安仅在当前社区查找住户，能按门牌、姓名和分身名指�
   expect(askGuard('云舟在哪', [me]).residents).toEqual([])
   expect(askGuard('二号是谁家', [me]).line).not.toContain('林川')
   expect(askGuard('查询云舟家', [{ ...room, lot: 58 }]).line).toContain('058 号')
+})
+
+it('正前方的树冠低于住宅，侧方和屋后的乔木保留自然高度', () => {
+  const plot = hillside.plots[0]!
+  const cap = canopyLimit([plot])
+  const x = Math.sin(streetYaw),
+    z = Math.cos(streetYaw)
+  expect(cap(plot.x + 12 * x, plot.z + 12 * z, 12)).toBeLessThan(6)
+  expect(cap(plot.x - 12 * x, plot.z - 12 * z, 12)).toBe(12)
+  expect(cap(plot.x + 16 * z + 12 * x, plot.z - 16 * x + 12 * z, 12)).toBe(12)
+  expect(canopyLimit([])(plot.x + 12 * x, plot.z + 12 * z, 12)).toBe(12)
 })

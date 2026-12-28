@@ -2,6 +2,10 @@ import { expect, it, vi } from 'vitest'
 import * as T from 'three'
 import { arrivalTiming, building, plan, project as projectMap, walkingLanes, laneSamples } from '../packages/digital-efund/src/community'
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
+import { southRiver } from '../packages/digital-efund/src/hills-river'
+import { southBridge } from '../packages/digital-efund/src/town-stream'
+import { hillside, groundHeight } from '../packages/digital-efund/src/hills-plan'
+import { overviewLens, gatePin, townPoint, valley, entrance } from '../packages/digital-efund/src/hills-overview'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { streetCamera, boardFlight, fountainFlight } from '../packages/digital-efund/src/town-camera'
 import { emergence, plazaFountain, jet } from '../packages/digital-efund/src/fountain'
@@ -688,5 +692,28 @@ it('keeps the bulletin and passing avatars independently reachable on every stre
       return Math.abs(dx) > w / 2 || Math.abs(dy) > (height * w) / width / 2
     })
     expect(clear, name).toBe(true)
+  }
+})
+
+it('门牌顺序和户型不改变取景，稀疏住宅区和满入住时南桥与门岗位置均能对齐', () => {
+  const { turn, length, x, z } = southBridge
+  const { plots } = hillside
+  expect(overviewLens(plots.slice(0, 2)).scale).toBeGreaterThan(valley.scale * 1.4)
+  expect(overviewLens(plots).scale).toBe(valley.scale)
+  for (const n of [1, 8, 32, 48, 120]) {
+    const lots = plots.slice(0, n)
+    const lens = overviewLens(lots)
+    expect(lens).toEqual(overviewLens(lots.slice().reverse()))
+    expect(gatePin(lens)).toEqual(townPoint({ ...entrance, y: groundHeight(entrance.x, entrance.z) + 4 }, lens))
+    const river = southRiver(lens)
+    expect(river.walk.at(-1).x).toBeCloseTo(river.end.x)
+    expect(river.walk.at(-1).z).toBeCloseTo(river.end.z)
+    for (const delta of [-length / 2, length / 2]) {
+      const pt = townPoint(delta < 0 ? river.start : river.end, lens)
+      const projected = projectMap(x + Math.sin(turn) * delta, z + Math.cos(turn) * delta, 0.155)
+      expect(pt.x).toBeCloseTo(projected.x, 4)
+      expect(pt.y).toBeCloseTo(projected.y, 4)
+    }
+    expect(lots.filter((lot) => river.wet(lot, 8))).toEqual([])
   }
 })

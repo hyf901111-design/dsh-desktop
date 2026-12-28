@@ -1,4 +1,4 @@
-import { groundHeight, firstCrossing, hillside, workshopSite } from './hills-plan'
+import { groundHeight, firstCrossing, hillside, workshopSite, type Plot } from './hills-plan'
 import type { MapView } from './community'
 
 // The entrance promenade points back towards the south bridge of the plaza.
@@ -14,7 +14,8 @@ export const communityOutline = [
   [12, 9],
   [47, 22],
   [71, 33],
-  [83, 56],
+  [82, 43],
+  [85, 56],
   [85, 76],
   [84, 89],
   [77, 91],
@@ -27,31 +28,101 @@ type Point = { x: number; y: number; z: number }
 
 // The town looks down the same axis as the street camera. This is the
 // transform of the actual scene in town metres, including hillside relief.
-export function townPoint(p: Point) {
+export type Lens = Pick<typeof valley, 'x' | 'y' | 'scale'>
+export function townPoint(p: Point, lens: Lens = valley) {
   return {
-    x: valley.x + valley.scale * (p.x * cos(streetYaw) - p.z * sin(streetYaw)),
-    y: valley.y + valley.scale * ((p.x * sin(streetYaw) + p.z * cos(streetYaw)) * sin(pitch) - p.y * cos(pitch)),
+    x: lens.x + lens.scale * (p.x * cos(streetYaw) - p.z * sin(streetYaw)),
+    y: lens.y + lens.scale * ((p.x * sin(streetYaw) + p.z * cos(streetYaw)) * sin(pitch) - p.y * cos(pitch)),
+  }
+}
+
+// Frame the occupied streets as one neighbourhood around the south bridge.
+// Each limit is a line in park metres (ax + by + c >= 0), inset from the
+// banks and paths by the space needed for a roof. No per-house scaling,
+// reordering, or removal of distant addresses to fit the frame.
+const banks = [
+  [1, 0, 59],
+  [-1, 0, 10],
+  [-0.24, 1, -28.5],
+  [-1.23, 1, -30],
+  [0.242, -1, 56],
+  [-0.04, -1, 59],
+] as const
+export function overviewLens(plots: readonly Plot[]): Lens {
+  const bridge = { x: -19, y: 22.3 }
+  let extra = 0.52
+  for (const p of plots) {
+    const { x, y } = townPoint({ ...p, y: groundHeight(p.x, p.z) })
+    for (const [a, b, c] of banks) {
+      const slope = a * (bridge.x - x) + b * (bridge.y - y)
+      if (slope > 0) extra = Math.min(extra, (a * x + b * y + c) / slope)
+    }
+    if (extra <= 0) return valley
+  }
+  return {
+    x: valley.x + extra * (valley.x - bridge.x),
+    y: valley.y + extra * (valley.y - bridge.y),
+    scale: valley.scale * (1 + extra),
+  }
+}
+export function pointAt(lens: Lens, x: number, y: number, height: number) {
+  const u = (x - lens.x) / lens.scale
+  const v = ((y - lens.y) / lens.scale + height * cos(pitch)) / sin(pitch)
+  return { x: u * cos(streetYaw) + v * sin(streetYaw), y: height, z: v * cos(streetYaw) - u * sin(streetYaw) }
+}
+export function overviewFrame(lens: Lens) {
+  return { center: pointAt(lens, valley.x, valley.y, 0), span: valley.height / lens.scale }
+}
+
+// The park leaves a clearing for the original 120 sites. Carry trees
+// right through to the edge of that clearing, including the grass behind
+// the lake when the houses are concentrated near the entrance.
+const clearing = hillside.plots.map((p) => townPoint({ ...p, y: groundHeight(p.x, p.z) }))
+export function inOrchard(x: number, z: number, lens: Lens) {
+  const pt = townPoint({ x, z, y: groundHeight(x, z) }, lens)
+  return (
+    banks.every(([a, b, c]) => a * pt.x + b * pt.y + c > -0.82) ||
+    clearing.some((q) => Math.abs(pt.x - q.x) < 1.88 && Math.abs(pt.y - q.y) < 1.47)
+  )
+}
+
+// Keep a clear view of the front and roof, even when a new neighbour
+// moves into a glade. Work in street metres so the same rule applies at
+// every zoom. A conifer tip reaches 1.103 h above the ground.
+export function canopyLimit(occupied: Iterable<Plot>) {
+  const frontages = Array.from(occupied, (p) => townPoint({ ...p, y: groundHeight(p.x, p.z) }))
+  return (x: number, z: number, height: number) => {
+    const pt = townPoint({ x, z, y: groundHeight(x, z) })
+    let limit = height
+    for (const house of frontages) {
+      const clearance = (pt.y - house.y) / valley.scale
+      if (clearance <= 0 || Math.abs(pt.x - house.x) > (5.25 + 0.34 * height) * valley.scale) continue
+      limit = Math.min(limit, Math.max(0, (clearance - 0.91) / 1.12))
+    }
+    return limit
   }
 }
 
 // Move both views under the same (logarithmic) lens. Invert the projection of
 // the viewport centre to get a world-space target for the live camera, even
 // if we return from a different road or the viewport changed mid-flight.
-export function valleyFlight(t: number, { dx, dy, unit, h }: MapView, target: { center: Point; span: number }) {
-  const point = townPoint(target.center)
-  const start = Math.max(0.001, unit * valley.scale)
+export function valleyFlight(
+  t: number,
+  { dx, dy, unit, h }: MapView,
+  target: { center: Point; span: number },
+  lens: Lens = valley,
+) {
+  const point = townPoint(target.center, lens)
+  const start = Math.max(0.001, unit * lens.scale)
   const zoom = (h / (target.span * start)) ** t
   const pixels = start * zoom
   const x = dx * (1 - t) - point.x * unit * zoom * t
   const y = dy * (1 - t) - point.y * unit * zoom * t
-  const height = target.center.y
-  const u = -(x + valley.x * unit * zoom) / pixels
-  const v = (-(y + valley.y * unit * zoom) / pixels + height * cos(pitch)) / sin(pitch)
   return {
     x,
     y,
     zoom,
-    center: { x: u * cos(streetYaw) + v * sin(streetYaw), y: height, z: v * cos(streetYaw) - u * sin(streetYaw) },
+    center: pointAt(lens, (-x * lens.scale) / pixels, (-y * lens.scale) / pixels, target.center.y),
     span: h / pixels,
   }
 }
@@ -109,8 +180,9 @@ export function featherVerge(
   silhouettes: HTMLCanvasElement,
   occupied: typeof hillside.plots,
   groves: Array<{ x: number; z: number }>,
+  lens: Lens,
 ) {
-  const { scale } = valley
+  const { scale } = lens
   const pixels = canvas.width / valley.width / 2
   const mask = document.createElement('canvas')
   mask.width = canvas.width / 2
@@ -119,7 +191,7 @@ export function featherVerge(
   const trace = (points: Array<{ x: number; z: number }>) => {
     brush.beginPath()
     for (const { x, z } of points) {
-      const pt = townPoint({ x, y: groundHeight(x, z), z })
+      const pt = townPoint({ x, y: groundHeight(x, z), z }, lens)
       brush.lineTo((pt.x - valley.x) * pixels + mask.width / 2, (pt.y - valley.y) * pixels + mask.height / 2)
     }
   }
@@ -141,13 +213,13 @@ export function featherVerge(
     }
     // Keep contact shadows under each crown. The rest of the meadow
     // remains the native town grass, including its painted highlights.
-    brush.lineWidth = pixels * scale * (11 + extra)
+    brush.lineWidth = pixels * scale * (7.1 + 0.63 * extra)
     for (const t of groves) {
-      trace([t, { x: t.x + 1.7, z: t.z - 0.7 }])
+      trace([t, { x: t.x + 4.3, z: t.z - 1.59 }])
       brush.stroke()
     }
     brush.lineWidth = pixels * (1.02 + extra * 0.065)
-    trace(promenade.slice(0, 20))
+    trace(promenade.slice(0, Math.round(20 + 7 * (scale / valley.scale - 1))))
     brush.stroke()
   }
   const soft = document.createElement('canvas')
@@ -176,4 +248,5 @@ export function featherVerge(
 
 export const entrance = { ...promenade[13]!, yaw: streetYaw }
 
-export const gatePin = townPoint({ ...entrance, y: groundHeight(entrance.x, entrance.z) + 4 })
+export const gatePin = (lens: Lens = valley) =>
+  townPoint({ ...entrance, y: groundHeight(entrance.x, entrance.z) + 4 }, lens)

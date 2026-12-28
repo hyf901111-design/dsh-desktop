@@ -1,3 +1,4 @@
+import { creek, riverWidth, southBridge } from '../src/town-stream'
 import { plazaFountain } from '../src/fountain'
 import { pavilion } from '../src/theater-plan'
 import { townPoint, greenways, promenade, valley } from '../src/hills-overview'
@@ -155,34 +156,6 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     mesh.castShadow = false
   }
   const { north, west, east, south, bank, porch, grove, bend } = plan.paths
-  const creek = [
-    [-151, -48],
-    [-121, -39],
-    [-95, -24],
-    [-72, -14],
-    [-52, -16],
-    [-39, -10],
-    [-34, -3],
-    [-32, 4],
-    [-32.44, 12],
-    [-30.95, 22],
-    [-27.31, 31.92],
-    [-15, 37.86],
-    [-6.8, 37.98],
-    [2.9, 35.23],
-    [13.67, 32.2],
-    [23.4, 35.5],
-    [36, 32],
-    [43.7, 24],
-    [45.6, 11],
-    [41.4, -5],
-    [43, -18],
-    [56, -27],
-    [75, -26],
-    [112, -40],
-    [139, -46],
-    [162, -52],
-  ]
   const walks = [
     [north, 3.15],
     [west, 3.18],
@@ -392,7 +365,6 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     ],
   )
   const water = curve(creek)
-  const riverWidth = (t) => 3.21 + 0.5 * Math.sin(47 * t) + 0.37 * Math.sin(92 * t) + 0.68 * Math.cos(28 * t)
   function landscape() {
     // A single baked surface blends all forks and gentle bends in the paths.
     // The centre lines are also used by the live, animated visitors.
@@ -759,7 +731,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     ])
       lampPost(x, z, 2.98)
     footbridge(-32, 4, 1.745, 11)
-    footbridge(2.93, 35.17, 0.161, 11)
+    footbridge(southBridge.x, southBridge.z, southBridge.turn, southBridge.length)
     footbridge(41.4, -5, 1.73, 12)
   }
 
@@ -898,11 +870,17 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     const plots = [
       [-40.21, 17, 0.16, 9, 10],
       [17, -40, -0.23, 16, 10],
-      [19.8, 41, 0.08, 10, 5.41],
+      [19.8, 41, 0.08, 10, 5.41, false],
       [-23.2, -34, -0.18, 11, 7],
     ]
-    for (const [x, z, a, w, d] of plots)
+    for (const [x, z, a, w, d, fenced = true] of plots)
       at(x, z, a, () => {
+        // The community gate now occupies the southern meadow. Keep its
+        // riverside flowers and the park seed, with no fence through the market.
+        if (!fenced) {
+          for (const k of [-1, 1]) lilacs(k * w * 0.44, -d * 0.39, 0.72)
+          return
+        }
         rounded(0, 0.155, 0, w, 0.023, d, 0.92, 0x9ab563)
         for (const k of [-1, 1]) {
           for (let n = 0; n <= 7; n++) {

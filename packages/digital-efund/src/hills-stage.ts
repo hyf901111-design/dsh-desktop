@@ -3,7 +3,7 @@ import { attendant, guardPoint, hitEntrance } from './hills-entrance'
 import type { Resident } from './resident'
 import { district, districtLights, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
-import { streetYaw, pitch, valley, valleyFlight, featherVerge } from './hills-overview'
+import { streetYaw, pitch, valley, valleyFlight, featherVerge, overviewFrame } from './hills-overview'
 import type { MapView } from './town-camera'
 import { firstCrossing, groundHeight, workshopSite } from './hills-plan'
 import { interior } from './hills-interior'
@@ -207,6 +207,9 @@ export class HillsStage {
   get canvas() {
     return this.renderer.domElement
   }
+  get lens() {
+    return this.park.lens
+  }
   get parcels() {
     return this.park.parcels
   }
@@ -353,7 +356,7 @@ export class HillsStage {
     if (this.shadowSpan === span && this.lastShadow.distanceTo(p.center) < span * 0.177) return
     this.lastShadow.copy(p.center)
     this.shadowSpan = span
-    sun.position.copy(p.center).add(new T.Vector3(span * 0.64, span * 0.87, span * 0.37))
+    sun.position.copy(p.center).addScaledVector(this.lights.lightDirection, span)
     sun.target.position.copy(p.center)
     Object.assign(sun.shadow.camera, {
       left: -span / 2,
@@ -438,7 +441,8 @@ export class HillsStage {
       this.frame = 0
     }
     const { w, h, current } = this
-    this.current = { ...this.street, center: new T.Vector3(), span: valley.height / valley.scale }
+    const { center, span } = overviewFrame(this.park.lens)
+    this.current = { ...this.street, center: new T.Vector3(center.x, center.y, center.z), span }
     this.w = valley.width * 26
     this.h = valley.height * 26
     target.width = this.w / 2
@@ -461,6 +465,7 @@ export class HillsStage {
         this.canvas,
         this.parcels.map((p) => p.plot),
         this.park.groves,
+        this.park.lens,
       )
     } finally {
       this.renderer.setClearAlpha(1)
@@ -481,7 +486,7 @@ export class HillsStage {
     this.resize(w, h, true)
   }
   align(t: number, view: MapView) {
-    const frame = valleyFlight(t, view, this.street)
+    const frame = valleyFlight(t, view, this.street, this.park.lens)
     if (!this.asking && !this.house && (t < 1 || (this.current !== this.street && !this.flight))) {
       this.flight = undefined
       const { x, y, z } = frame.center

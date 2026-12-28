@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { askGuard } from '../packages/digital-efund/src/hills-directions'
 import { plotFor, groundHeight } from '../packages/digital-efund/src/hills-plan'
-import { townPoint, valley } from '../packages/digital-efund/src/hills-overview'
+import { townPoint, valley, overviewLens } from '../packages/digital-efund/src/hills-overview'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -177,7 +177,10 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     }
     const approach = scene.locator('#venue-home #hill-name')
     const lot = plotFor(2)
-    const roof = townPoint({ ...lot, y: groundHeight(lot.x, lot.z) + 1.6 })
+    const roof = townPoint(
+      { ...lot, y: groundHeight(lot.x, lot.z) + 1.6 },
+      overviewLens(residents.map((r) => plotFor(r.lot))),
+    )
     await tab.mouse.move(
       box.x + box.width * (0.5 + (roof.x - valley.x) / valley.width),
       box.y + box.height * (0.5 + (roof.y - valley.y) / valley.height),

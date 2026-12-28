@@ -250,6 +250,44 @@ export function canopy(k: Builder, d: HomeDesign) {
   }
 }
 
+// At town scale a fence picket, rose or paving joint is a fraction of
+// one pixel. Retain the footprint, porch, one planted edge and pool. The
+// actual building and the canopy stay live, including the cutaway on hover.
+export function gardenFromAbove(k: Builder, d: HomeDesign) {
+  const w = d.width * houseScale,
+    depth = d.depth * houseScale
+  const landing = houseZ + depth / 2
+  const size = d.level === 1 ? 3.56 : 4.57
+  const lawn = d.garden % 2 ? 0x78a75c : 0x81ab5a
+  const side = d.porch
+  k.shade(0, 0.047, 0, 18.9, 16.15)
+  k.box(0, -0.92, -0.27, 10.36, 1.75, 10.26, 0x778758)
+  k.box(0, -0.063, -0.27, 10.87, 0.153, 10.81, lawn)
+  k.shade(0, 0.037, houseZ, w + 4.55, depth + 3.72)
+  k.box(0, 0.077, houseZ, w + 0.94, 0.129, depth + 0.89, 0xe9d9ba)
+  k.box(0, 0.051, landing + (5.2 - landing) / 2, 1.94, 0.065, 5.25 - landing, 0xe5d9bc)
+  // A few low hedges read as a common garden rather than a grid of
+  // individual fence posts. Vary their lengths along each side.
+  const hedge = d.garden % 2 ? 0x527744 : 0x41784b
+  const edge = k.at(side * 5.02, 0, -0.79)
+  edge.box(0, 0.427, 0, 0.95, 0.862, 8.83, hedge)
+  edge.orb(0, 0.49, 4.31, 0.822, 0.875, 0.824, 0x629151)
+  k.box(side * 3.42, 0.344, 4.811, 3.98, 0.701, 1.01, hedge)
+  if (d.garden !== 2) k.box(-side * 3.67, 0.299, -5.09, 3.66, 0.684, 0.799, 0x63834c)
+  k.orb(-side * 4.72, 0.971, -4.69, 1.221, 1.45, 1.204, d.garden === 4 ? 0x7a9851 : 0x527c43)
+  if (d.pool) {
+    const pool = k.at(-d.porch * 3.36, 0, 3.98)
+    pool.box(0, -0.413, 0, 4.13, 0.93, 2.1, 0xe9dbbe)
+    pool.box(0, 0.113, 0, 3.68, 0.078, 1.66, k.night ? 0x3387a1 : 0x4ebcc5, 'light')
+  } else {
+    const shrub = k.at(-d.porch * size, 0, -depth * 0.57)
+    shrub.orb(0.39, 0.661, 0, 1, 1.162, 1, d.garden === 4 ? 0x7b9b4c : 0x507c4e)
+    shrub.orb(-0.34, 0.422, 1, 0.736, 0.763, 0.77, 0x608854)
+  }
+  k.light(0, 0.216, landing + 1.37, 7.14, 6.75, 0xffcf8f)
+  k.light(0, 0.113, 5.1, 7.56, 6.32, 0xffcf90)
+}
+
 export function garden(k: Builder, d: HomeDesign, miniature = false) {
   const r = random(d.seed + 33)
   const left = d.porch

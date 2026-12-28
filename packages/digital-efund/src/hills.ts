@@ -744,9 +744,10 @@ export function createHills(
   return {
     button,
     anchor(rect: DOMRect) {
+      const gate = gatePin((parked ?? stage)?.lens)
       return {
-        x: rect.left + rect.width * (0.5 + (gatePin.x - valley.x) / valley.width),
-        y: rect.top + rect.height * (0.5 + (gatePin.y - valley.y) / valley.height),
+        x: rect.left + rect.width * (0.5 + (gate.x - valley.x) / valley.width),
+        y: rect.top + rect.height * (0.5 + (gate.y - valley.y) / valley.height),
       }
     },
     pose,

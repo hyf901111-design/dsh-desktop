@@ -1,3 +1,4 @@
+import { southRiver } from './hills-river'
 import { workshop } from './hills-workshop'
 import * as T from 'three'
 import {
@@ -12,9 +13,19 @@ import {
   firstCrossing,
 } from './hills-plan'
 import { gatehouse } from './hills-entrance'
-import { entrance, promenade, greenways, townPoint, throughWoods } from './hills-overview'
+import {
+  entrance,
+  promenade,
+  greenways,
+  canopyLimit,
+  valley,
+  throughWoods,
+  overviewLens,
+  inOrchard,
+  type Lens,
+} from './hills-overview'
 import { Avenue, type Builder, streetFinishes } from './hills-kit'
-import { cypress, garden, jacaranda, lantern, palm, shell } from './hills-villas'
+import { cypress, garden, gardenFromAbove, jacaranda, lantern, palm, shell } from './hills-villas'
 import { homeDesign, houseZ } from './home-design'
 import { PI, sides, random, TAU } from './kit'
 import type { Resident } from './resident'
@@ -25,22 +36,24 @@ const grass = 0x96b66b,
   walk = 0xc7b99c
 const pavement = 0x929188
 
-const gateWalk = throughWoods(promenade)
+type River = ReturnType<typeof southRiver>
 const gardenWalks = greenways.map(throughWoods)
 
 // A sealed, continuous surface, including out past the last row of plots.
 // Sample the exact slope changes so the drives and the verges don't flicker.
-function countryside(night: boolean) {
+function countryside(night: boolean, river: River, residents: Plot[]) {
+  const lots: Point[] = [...residents, workshopSite, firstCrossing]
+  const frontages = [...residents.map((p) => p.gate), firstCrossing]
   const positions: number[] = [],
     colors: number[] = [],
     faces: number[] = []
   const tint = new T.Color()
-  function push(x: number, z: number, dy: number, color: number, light = 1) {
+  function push(x: number, z: number, dy: number, color: number, light = 1, lawn = 0, verge = 0) {
     positions.push(x, groundHeight(x, z) + dy, z)
     tint
       .setHex(color)
       .multiplyScalar(light * (night && (color === pavement || color === stone || color === walk) ? 0.71 : 1))
-    colors.push(tint.r, tint.g, tint.b)
+    colors.push(tint.r * (1 - 0.247 * lawn + 0.316 * verge), tint.g, tint.b * (1 - 0.115 * lawn - 0.163 * verge))
   }
   function quad(start: number, step: number) {
     faces.push(start, start + step, start + 1, start + 1, start + step, start + step + 1)
@@ -54,7 +67,24 @@ function countryside(night: boolean) {
     for (const [i, x] of xs.entries()) {
       if (i && j) quad(positions.length / 3 - 1 - xs.length, xs.length)
       const light = 0.87 + 0.107 * cos(z * 0.16 + x * 0.13) + 0.065 * sin(x * 0.4 - z * 0.11) + 0.083 * rng()
-      push(x, z, 0, abs(x) + abs(z) > 260 ? (night ? 0x2f4f4c : 0x719666) : night ? 0x344b3f : grass, light)
+      // Join adjoining gardens with soft patches of grass. Do not paint
+      // road markings, curbs or empty lots onto the overview.
+      let radius = 19 * 19
+      for (const p of lots) {
+        const dx = x - p.x,
+          dz = z - p.z
+        if (abs(dx) < 19 && abs(dz) < 19) radius = min(radius, dx * dx + dz * dz)
+      }
+      const garden = 1 - T.MathUtils.smoothstep(radius, 55, 361)
+      let front = 0
+      for (const p of frontages) {
+        const dx = x - p.x,
+          dz = z - p.z
+        if (abs(dx) < 20 && abs(dz) < 11)
+          front = max(front, 1 - T.MathUtils.smoothstep((dx * dx) / 400 + (dz * dz) / 121, 0, 1))
+      }
+      const color = abs(x) + abs(z) > 260 ? (night ? 0x2f4f4c : 0x719666) : night ? 0x344b3f : grass
+      push(x, z, 0, color, light * (1 - 0.169 * garden + 0.129 * front), garden, front)
     }
 
   // Use one ribbon per route. Curb stones, concrete strips and the driving
@@ -132,9 +162,34 @@ function countryside(night: boolean) {
       false,
       1.57,
     )
+  const border: [number, number][] = [
+    [-1.11, night ? 0x293c2e : 0x89ae66],
+    [-1.025, night ? 0x625836 : 0xd8bd82],
+    [-1, night ? 0x1b495c : 0x72c4b1],
+    [-0.84, night ? 0x1b4160 : 0x4db5ba],
+    [-0.52, night ? 0x17365d : 0x4ba5b1],
+    [0.52, night ? 0x17365d : 0x469fac],
+    [0.84, night ? 0x1b4160 : 0x4db5ba],
+    [1, night ? 0x1b495c : 0x72c4b1],
+    [1.025, night ? 0x625836 : 0xd8bd82],
+    [1.11, night ? 0x293c2e : 0x89ae66],
+  ]
+  for (const [i, { left, right }] of river.rows.entries()) {
+    for (const [j, [v, col]] of border.entries()) {
+      if (i && j) quad(positions.length / 3 - 1 - border.length, border.length)
+      const t = (1 + v) / 2
+      push(left.x + (right.x - left.x) * t, left.z + (right.z - left.z) * t, 0.129, col)
+    }
+  }
+  const crossing: [number, number, number][] = [
+    [-2.59, 0.088, stone],
+    [0, 0.092, walk],
+    [2.59, 0.088, stone],
+  ]
+  strip(river.farWalk, crossing, false)
   const streetsEnd = faces.length
   strip(
-    gateWalk.slice(2),
+    river.walk.slice(2),
     [
       [-1.78, 0.078, stone],
       [-1.47, 0.08, 0xf2cf94],
@@ -291,9 +346,9 @@ function gardenTree(k: Builder, h: number, kind: number, r: () => number) {
   const cool = k.night
   const leaf = cool
     ? [0x253f37, 0x34503d, 0x405a3b, 0x294941, 0x32553f]
-    : [0x67904f, 0x75a05b, 0x97b461, 0x579072, 0x618d57]
-  const color = r() < 0.076 ? (cool ? 0x74563a : 0xf1a34e) : leaf[Math.floor(r() * leaf.length)]!
-  k.shade(0, 0.162, 0, h * 1.7, h * 1.38)
+    : [0x528353, 0x5b9058, 0x82a355, 0x477964, 0x70a052]
+  const color = r() < 0.051 ? (cool ? 0x74563a : 0xf1a34e) : leaf[Math.floor(r() * leaf.length)]!
+  k.shade(0, 0.104, 0, h * 0.79, h * 0.64)
   k.post(0, h * 0.27, 0, h * 0.045, h * 0.54, 0x745341)
   if (kind > 0.8) {
     for (let j = 0; j < 3; j++) {
@@ -306,7 +361,7 @@ function gardenTree(k: Builder, h: number, kind: number, r: () => number) {
         radius,
         h * 0.52,
         radius,
-        (cool ? [0x12313a, 0x174036, 0x2c544c] : [0x356c55, 0x43805b, 0x589a6c])[j]!,
+        (cool ? [0x12313a, 0x174036, 0x2c544c] : [0x245c53, 0x347967, 0x519672])[j]!,
       )
     }
   } else {
@@ -337,14 +392,27 @@ function gardenTree(k: Builder, h: number, kind: number, r: () => number) {
   if (r() < 0.24) k.orb(0.16 * h, 0.097 * h, 0.12 * h, 0.16 * h, 0.15 * h, 0.16 * h, color)
 }
 
-function landscape(b: Builder, beyond: Builder, groves: Point[]) {
+function landscape(
+  b: Builder,
+  beyond: Builder,
+  groves: Point[],
+  lens: Lens,
+  occupied: Set<Plot>,
+  river: River,
+  limit: ReturnType<typeof canopyLimit>,
+) {
   const r = random(527)
   const trees: Point[] = []
   const lamps: Point[] = []
   const awayFromRoad = (p: Point) => {
     if (gardenWalks.some((path) => path.some((q, i) => distance(p, q) < 4.1 + Math.min(1, i / 37) ** 2 * 4.45)))
       return false
-    if (gateWalk.some((t) => distance(p, t) < 3.9)) return false
+    if (
+      river.walk.some((t) => distance(p, t) < 3.9) ||
+      river.farWalk.some((t) => distance(p, t) < 5.2) ||
+      river.wet(p, 3.5)
+    )
+      return false
     for (const route of hillside.paths)
       for (const pt of route) if (abs(pt.x - p.x) < 5.6 && distance(p, pt) < 5.6) return false
     return true
@@ -404,16 +472,19 @@ function landscape(b: Builder, beyond: Builder, groves: Point[]) {
     )
       continue
     lamps.push(at)
-    const light = beyond.at(x, groundHeight(x, z), z, lot.yaw)
+    const light = (occupied.has(lot) && lot.lot % 4 !== 0 ? b : beyond).at(x, groundHeight(x, z), z, lot.yaw)
     lantern(light, 3.61)
     light.light(0, 0.23, 0.54, 7.51, 7.39, 0xffdb9d)
     for (let i = 0; i < 3; i++) light.orb(0.5 * i - 0.6, 0.281, -0.41, 0.385, 0.372, 0.31, 0x588357)
   }
   // Plots remain meadows until a real resident moves in. Their hedges and
   // driveways can appear without chopping through the permanent trees.
+  // Keep the survey and each crown on independent seeds. A moved house
+  // may clear its own sight line, without reshuffling the rest of the park.
+  const position = random(527)
   for (let i = 0; i < 2770; i++) {
-    const x = r() * 474 - 228,
-      z = r() * 397 - 193
+    const x = position() * 474 - 228,
+      z = position() * 397 - 193
     if (
       lamps.some((p) => distance({ x, z }, p) < 3.9) ||
       hypot(x / 20, z / 15.56) < 1.1 ||
@@ -424,6 +495,7 @@ function landscape(b: Builder, beyond: Builder, groves: Point[]) {
       trees.some((t) => abs(t.x - x) < 3.89 && distance({ x, z }, t) < 3.89)
     )
       continue
+    const r = random(2009 + i * 80747)
     trees.push({ x, z })
     const yaw = r() * TAU
     const choice = r()
@@ -433,18 +505,20 @@ function landscape(b: Builder, beyond: Builder, groves: Point[]) {
     // outer ring to the park's own trees and keep the river clear.
     const grove = sin(x * 0.103 + z * 0.12) + 0.65 * cos(x * 0.22 - z * 0.04)
     const edge = min(1, max(0, (abs(x) - 83) / 57, (abs(z) - 58) / 42))
-    const pt = townPoint({ x, z, y: groundHeight(x, z) })
-    const parkTree = abs(x) < 164 && z > -109 && z < 69 && pt.y > 26 + 0.22 * pt.x && pt.x > -64 && pt.x < 12
+    const parkTree = inOrchard(x, z, lens)
     const waterside = hypot(x / 20, z / 15.56) < 1.51
+    const natural = (waterside ? 6.04 : 7.33) + edge * 3.44 + r() * 3.37
+    const crown = limit(x, z, natural)
     const lasting =
+      crown >= 4.1 &&
       parkTree &&
-      (waterside || choice < 0.34 + 0.11 * grove) &&
-      !groves.some((p) => distance({ x, z }, p) < 6) &&
+      (waterside || choice < 0.28 + 0.18 * grove) &&
+      !groves.some((p) => distance({ x, z }, p) < 7.3) &&
       !hillside.plots.some((lot) => distance({ x, z }, lot) < 10.6)
     const tree = (lasting ? b : beyond).at(x, groundHeight(x, z), z, yaw)
     if (lasting || (edge > 0.12 && choice < 0.27 + 0.12 * grove)) {
       if (lasting) groves.push({ x, z })
-      gardenTree(tree, (waterside ? 4.9 : 5.81) + edge * 2.62 + r() * 2.77, r(), r)
+      gardenTree(tree, lasting ? crown : natural, r(), r)
     } else if (choice < 0.124) palm(tree, height, r() * TAU)
     else if (choice < 0.27) jacaranda(tree, height, r() > 0.62)
     else if (choice < 0.53) cypress(tree, height * 0.804)
@@ -503,12 +577,12 @@ function landscape(b: Builder, beyond: Builder, groves: Point[]) {
       for (const j of [-1, 1]) side.orb(0.4 * sign, 0.52, j * 1.06, 0.86, 0.61, 0.77, 0x416243)
     }
   }
-  for (const i of [25, 43, 62, 76]) {
-    const p = promenade[i]!,
-      next = promenade[i + 1]!
+  for (const i of [25, 34]) {
+    const p = river.walk[i]!,
+      next = river.walk[i + 1]!
     const sign = i % 3 === 1 ? -1 : 1
     const angle = Math.atan2(next.x - p.x, next.z - p.z)
-    const side = (i > 33 ? beyond : b).at(p.x, groundHeight(p.x, p.z), p.z, angle).at(2.32 * sign, 0.08, 0)
+    const side = (i > 29 ? beyond : b).at(p.x, groundHeight(p.x, p.z), p.z, angle).at(2.32 * sign, 0.08, 0)
     lantern(side, 3.27)
     side.light(-sign, 0.03, 0, 6.95, 7.36, 0xffde92)
     cypress(side.at(1.55 * sign, 0, -1.4), 3.91)
@@ -518,6 +592,9 @@ function landscape(b: Builder, beyond: Builder, groves: Point[]) {
   // The street crossing lines up with the guard walk, with a shaded
   // space on both sides so the booth never stands alone on a lawn.
   const crossing = b.at(firstCrossing.x + 0.78, 0.077, firstCrossing.z, -0.083)
+  // A small paved apron at the end of the walk, below the road surface.
+  crossing.shape('disc', 0, -0.052, 2.51, 2.36, 0.043, 2.38, walk)
+  crossing.shape('disc', 0, -0.034, 2.51, 2.08, 0.021, 2.1, stone)
   const stripes = beyond.at(firstCrossing.x + 0.78, 0.077, firstCrossing.z, -0.083)
   for (let i = -3; i <= 3; i++) stripes.box(0, 0, i * 0.57, 3.67, 0.012, 0.308, 0xe8e1ce)
   for (const side of sides) {
@@ -561,6 +638,7 @@ export const terrace = (p: Plot) => {
 function pathsToDoors(k: Builder, p: Plot) {
   const run = distance(p, p.gate) - 6 - 3
   const rise = groundHeight(p.gate.x, p.gate.z) + 0.079 - terrace(p)
+  k.light(0, rise + 0.128, 6 + run, 5.1, 4.36, 0xffce91)
   const count = max(3, Math.ceil(abs(rise) / 0.19), Math.ceil(run / 0.66))
   for (let i = 0; i < count; i++) {
     const z = 5.988 + (run * (i + 0.5)) / count
@@ -573,62 +651,101 @@ function pathsToDoors(k: Builder, p: Plot) {
 export function district(homes: Resident[], night: boolean) {
   const finishes = streetFinishes()
   const avenue = new Avenue(night, finishes)
-  const { land, showStreets } = countryside(night)
+
   const meadows = new Avenue(night, finishes)
+  const gardens = new Avenue(night, finishes)
+  // At town scale the crossing, the guard walk and the market entrance
+  // read as a single forecourt. Use stone and lawn without traffic markings.
+  const square = gardens.at(firstCrossing.x - 3.53, 0, firstCrossing.z - 0.01, -0.127)
+  square.shape('disc', 0, 0.035, 0, 11.67, 0.049, 4.14, 0xb6b38a)
+  square.shape('disc', 0.14, 0.049, 0, 10.83, 0.036, 3.49, night ? 0x9e9677 : 0xcdc397)
+  for (const s of sides) {
+    const side = square.at(8.4 * s, 0.012, 0.42)
+    side.shape('disc', 0, 0.106, 0, 2.039, 0.18, 1.42, stone)
+    side.orb(0, 0.546, 0, 1.65, 0.77, 1.17, 0x598348)
+    side.orb(0.751, 0.72, 0, 0.785, 0.866, 0.784, 0x77a153)
+    side.light(-s * 1.49, 0.212, 0, 8.1, 7.4, 0xffd799)
+  }
   const parcels = homes.map((home) => {
     const plot = plotFor(home.lot)
     const design = homeDesign(home.id, home.blueprint ?? home.lot, home.level)
     const y = terrace(plot)
-    const yard = avenue.at(plot.x, y, plot.z, plot.yaw)
-    pathsToDoors(meadows.at(plot.x, y, plot.z, plot.yaw), plot)
+    const yard = meadows.at(plot.x, y, plot.z, plot.yaw)
+    pathsToDoors(yard, plot)
     garden(yard, design)
-    shell(yard.at(0, 0.14, houseZ, 0, 1, 0, 0, home.lot), design)
+    gardenFromAbove(gardens.at(plot.x, y, plot.z, plot.yaw), design)
+    shell(avenue.at(plot.x, y, plot.z, plot.yaw, home.lot).at(0, 0.14, houseZ), design)
     const center = new T.Vector3(plot.x + sin(plot.yaw) * houseZ, y + 0.14, plot.z + cos(plot.yaw) * houseZ)
     return { home, plot, design, center }
   })
   const groves: Point[] = []
+  const occupied = new Set(parcels.map(({ plot }) => plot))
+  const lens = overviewLens([...occupied])
+  const limit = canopyLimit(occupied)
+  const river = southRiver(lens)
+  const { land, showStreets } = countryside(night, river, [...occupied])
+  river.decorate(meadows.at())
   for (const p of hillside.plots) {
-    if (parcels.some(({ plot }) => p === plot)) continue
+    if (occupied.has(p)) continue
     const r = random(p.lot * 29364)
-    // Keep the orchard natural between occupied houses. Its canopies
-    // stay within the vacant plot and carry through the entire camera move.
-    const x = p.x + (r() - 0.5) * 5.7
-    const z = p.z + (r() - 0.5) * 5.2
-    const grove = sin(x * 0.065 + z * 0.094) + 0.63 * cos(z * 0.13 - x * 0.05) + 0.38 * sin(x * 0.17 - z * 0.07)
+    // Break up the survey grid in empty meadows. Tree groups follow the
+    // slope, with open glades and more undergrowth near the footpaths.
+    // A plot's seed is independent of move-ins on neighbouring streets.
+    const x = p.x + (r() - 0.5) * 7.4
+    const z = p.z + (r() - 0.5) * 7.9
+    const grove = sin(x * 0.07 + z * 0.094) + 0.78 * cos(z * 0.13 - x * 0.06) + 0.4 * sin(x * 0.17 - z * 0.07)
     const outer = Math.min(1, Math.max(0, (hypot(x, z) - 51) / 64))
-    const canopy = r() < 0.56 + grove * 0.27
+    const chance = 0.347 + 0.331 * grove + 1.32 * (lens.scale - valley.scale)
+    // Continue the planted shore uphill through vacant plots. Leave
+    // gaps between the groups and open sight lines to the entrance.
+    const lakeside = p.z > 25 && p.z < 36 && abs(p.x) < 26
+    const wantsTree = r() < chance || lakeside
+    const h = limit(x, z, (lakeside ? 5.1 : 7.43) + outer * 3.21 + r() * 3.43)
+    const canopy = wantsTree && h > 4.1 && inOrchard(x, z, lens) && !river.wet({ x, z }, 4)
     const tree = (canopy ? avenue : meadows).at(x, groundHeight(x, z), z, p.yaw + r() * PI)
     if (canopy) {
-      const h = 5.98 + outer * 2.7 + r() * 3.17
       gardenTree(tree, h, r(), r)
       groves.push({ x, z })
-      if (grove > 0.36 && r() > 0.36) {
-        const buddy = p.x - Math.sign(x - p.x) * 3.28,
-          side = p.z - Math.sign(z - p.z) * 2.25
-        gardenTree(avenue.at(buddy, groundHeight(buddy, side), side, r() * PI), h * (0.51 + r() * 0.24), r(), r)
-        groves.push({ x: buddy, z: side })
+      if (lakeside || (grove > 0.21 && r() < 0.76)) {
+        const buddy = p.x - Math.sign(x - p.x) * (1.9 + 1.69 * r()),
+          side = p.z - Math.sign(z - p.z) * (1.42 + 1.28 * r())
+        const small = limit(buddy, side, h * (0.57 + r() * 0.26))
+        if (small > 3.2 && inOrchard(buddy, side, lens) && !river.wet({ x: buddy, z: side }, 3.5)) {
+          gardenTree(avenue.at(buddy, groundHeight(buddy, side), side, r() * PI), small, r(), r)
+          groves.push({ x: buddy, z: side })
+        }
+        if (lakeside || grove > 0.78) {
+          const bush = avenue.at(buddy + 1, groundHeight(buddy + 1, z), z, r() * PI)
+          bush.orb(0, 1.23, 0, 1.86, 1.69, 1.76, night ? 0x335335 : 0x619656)
+          bush.orb(0.9, 0.91, 1.08, 1.25, 1.25, 1.31, night ? 0x345349 : 0x82a355)
+        }
       }
-    } else if (r() < 0.51) jacaranda(tree, 3.35 + r() * 2.8, r() < 0.46)
-    else for (const side of sides) cypress(tree.at(side * 2.4, 0, side * 1.14), 3 + r() * 1.66)
+    } else if (r() < 0.37) jacaranda(tree, 3.35 + r() * 2.8, r() < 0.46)
+    else if (r() < 0.64) for (const side of sides) cypress(tree.at(side * 2.4, 0, side * 1.14), 3 + r() * 1.66)
     const hedge = meadows.at(x, groundHeight(x, z), z, p.yaw)
     for (let i = 0; i < 7; i++)
       hedge.orb(r() * 4 - 2, 0.289, i * 0.65 - 2, 0.62, 0.53, 0.526, i % 2 ? 0x67914d : 0x427356)
   }
-  landscape(avenue.at(), meadows.at(), groves)
+  landscape(avenue.at(), meadows.at(), groves, lens, occupied, river, limit)
   const beyond = meadows.finish()
+  const overhead = gardens.finish()
+  overhead.visible = false
   const root = avenue.finish()
-  root.add(land, beyond)
+  root.add(land, beyond, overhead)
   return {
     root,
     land,
     groves,
+    lens,
     setOverview(far: boolean) {
       showStreets(!far)
       beyond.visible = !far
+      overhead.visible = far
     },
     parcels,
     roof: (lot = 0) => avenue.cutaway(lot),
     dispose() {
+      gardens.dispose()
       beyond.removeFromParent()
       meadows.dispose()
       land.material.dispose()
@@ -643,8 +760,11 @@ export function districtLights(night: boolean, span: number, focus: T.Vector3) {
   const sky = new T.HemisphereLight(night ? 0x98b8ed : 0xfff8f0, night ? 0x737087 : 0xd9cba9, night ? 1.36 : 1.87)
   const sun = new T.DirectionalLight(night ? 0x9fbeff : 0xffe6bc, night ? 0.974 : 2.17)
   const fill = new T.DirectionalLight(night ? 0x93bfff : 0xf2faff, night ? 0.486 : 0.726)
-  fill.position.set(-10, 14, -5)
-  const spot = new T.Vector3(span * 0.64, span * 0.87, span * 0.37)
+  fill.position.set(10, 14, -5)
+  // Same apparent sun as the park's (81, 153, -54) after rotating its
+  // 0.733 radian plan into the valley's camera axes.
+  const lightDirection = new T.Vector3(-0.5965, 1, 0.2206)
+  const spot = lightDirection.clone().multiplyScalar(span)
   sun.target.position.copy(focus)
   sun.position.copy(focus).add(spot)
   sun.castShadow = true
@@ -664,6 +784,7 @@ export function districtLights(night: boolean, span: number, focus: T.Vector3) {
   return {
     root,
     sun,
+    lightDirection,
     sky,
     fill,
     dispose() {

@@ -1,0 +1,123 @@
+import * as T from 'three'
+import { project } from './community'
+import { creek, riverWidth, southBridge } from './town-stream'
+import { distance, groundHeight, type Point } from './hills-plan'
+import { pointAt, promenade, throughWoods, type Lens } from './hills-overview'
+import { random } from './random'
+import type { Builder } from './hills-kit'
+import { lantern } from './hills-villas'
+
+const { sin, cos, atan2 } = Math
+const water = new T.CatmullRomCurve3(creek.map(([x, z]) => new T.Vector3(x, 0, z)))
+const stations = Array.from({ length: 941 }, (_, i) => {
+  const t = i / 940
+  const p = water.getPointAt(t),
+    n = water.getTangentAt(t)
+  return { x: p.x, z: p.z, dx: n.z, dz: -n.x, r: riverWidth(t) }
+})
+const sides = [-1, 1] as const
+
+// The two orthographic cameras have different bearings and elevations.
+// Reproject the park at the height of the ground, not on a second flat
+// billboard. A couple of extra iterations account for the rising west bank.
+export function southRiver(lens: Lens) {
+  function survey(x: number, z: number) {
+    const { x: u, y: v } = project(x, z, 0.155)
+    let q = pointAt(lens, u, v, 0)
+    for (let i = 0; i < 4; i++) q = pointAt(lens, u, v, groundHeight(q.x, q.z))
+    return q
+  }
+  const { x, z, turn, length } = southBridge
+  const bridge = (d: number) => survey(x + d * sin(turn), z + d * cos(turn))
+  const start = bridge(-length / 2),
+    end = bridge(length / 2)
+  const span = distance(start, end)
+  const yaw = atan2(end.x - start.x, end.z - start.z)
+  const size = 1 / lens.scale
+  const center = bridge(0)
+
+  // Continue the door walk directly onto the bridge. The first part is
+  // visible at both scales, so its control points must never drift.
+  const walk = promenade.slice(0, 24)
+  const a = walk.at(-1)!,
+    b = walk.at(-2)!
+  const approach = new T.CatmullRomCurve3(
+    [
+      a,
+      { x: a.x + 6 * (a.x - b.x), z: a.z + 6 * (a.z - b.z) },
+      { x: end.x + sin(yaw) * 2.94, z: end.z + cos(yaw) * 2.94 },
+      end,
+    ].map((p) => new T.Vector3(p.x, 0, p.z)),
+  )
+  for (const p of approach.getSpacedPoints(23).slice(1)) walk.push({ x: p.x, z: p.z })
+  const farWalk = throughWoods([bridge(-length / 2 + 0.1), start]).slice(1)
+  const rows = stations.map(({ x, z, dx, dz, r }) => {
+    const at = (v: number) => survey(x + dx * v, z + dz * v)
+    const left = at(-r),
+      right = at(r)
+    const half = distance(left, right) / 2
+    return { left, right, half, point: at(0), edge: at(-r - 0.45) }
+  })
+  // A narrow zone on either side also keeps the shadows of tall
+  // background vegetation out of the channel and clear of the railings.
+  function wet(p: Point, pad: number) {
+    return rows.some(({ point, half }) => Math.abs(point.z - p.z) < half + pad && distance(point, p) < half + pad)
+  }
+
+  function decorate(k: Builder) {
+    const r = random(772)
+    const deck = k.at(center.x, center.y, center.z, yaw)
+    const lift = (d: number) =>
+      groundHeight(center.x + sin(yaw) * d, center.z + cos(yaw) * d) -
+      center.y +
+      0.26 +
+      size * 0.555 * Math.max(0, 1 - 4 * (d / span) ** 2)
+    const pitch = (d: number, len: number) => atan2(lift(d - len / 2) - lift(d + len / 2), len)
+    for (let i = 0; i < length * 3; i++) {
+      const run = span / (length * 3),
+        d = run * (i + 0.5) - span / 2
+      deck
+        .at(0, lift(d), d, 0, 1, pitch(d, run))
+        .box(0, 0, 0, 3.39 * size, 0.31, run - 0.016, i % 3 ? 0xb47c4d : 0xbe895a)
+    }
+    for (const side of sides) {
+      const frame = deck.at(side * 1.53 * size, 0, 0)
+      const run = span / length
+      for (let i = 0; i <= length; i++) {
+        const d = run * i - span / 2
+        frame.box(0, lift(d) + size * 0.42, d, 0.155 * size, 0.99 * size, 0.162 * size, 0x80503b)
+        if (i % 3 === 0)
+          frame.box(0, lift(d) + size * 0.96, d, 0.208 * size, 0.09 * size, 0.216 * size, 0xffdc96, 'light')
+        if (i < length) {
+          const m = d + run / 2
+          frame
+            .at(0, lift(m) + size * 0.853, m, 0, 1, pitch(m, run))
+            .box(0, 0, 0, 0.183 * size, 0.136 * size, run + 0.12, 0xcd965e)
+        }
+      }
+      const lamp = deck.at(side * 1.94 * size, lift(span / 2), span / 2 + 0.37 * size)
+      lantern(lamp, 2.41 * size, 1.87)
+      lamp.light(0, 0.08, 0, 7.13 * size, 7.13 * size, 0xffe5a7)
+    }
+    for (const [i, { left, right, edge, point }] of rows.entries()) {
+      if (Math.abs(point.x) > 255 || point.z > 214 || distance(point, center) < span * 0.6) continue
+      if (i % 3 === 1 || r() > 0.57) {
+        const p = r() < 0.43 ? right : left
+        const base = k.at(p.x, groundHeight(p.x, p.z) + 0.21, p.z, r() * 6)
+        const s = size * (0.16 + r() * 0.194)
+        base.orb(0, 0.1 * s, 0, 1.42 * s, 0.63 * s, 0.98 * s, r() < 0.4 ? 0x817965 : 0xb3a28b)
+        if (i % 5 === 2) base.orb(s, 0.15 * s, 0.51 * s, 0.9 * s, 0.61 * s, 0.96 * s, 0x719154)
+      }
+      if (i % 7 === 3) {
+        k.orb(edge.x, edge.y + 0.38, edge.z, 0.77, 0.68, 1.22, 0x487748)
+      }
+      for (let j = 0; j < 2; j++) {
+        const t = 0.08 + r() * 0.84
+        const x = left.x + (right.x - left.x) * t,
+          z = left.z + (right.z - left.z) * t
+        k.box(x, groundHeight(x, z) + 0.159, z, 0.14 + r() * 0.48, 0.015, 0.057, k.night ? 0x466893 : 0xd3f6df)
+      }
+    }
+  }
+  return { rows, walk, farWalk, wet, decorate, start, end }
+}

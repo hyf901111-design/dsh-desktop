@@ -151,5 +151,5 @@ export function floorArea(design: HomeDesign) {
   return Math.round(design.width * design.depth)
 }
 export type HomeDesign = ReturnType<typeof homeDesign>
-export const houseScale = 0.63
+export const houseScale = 2 / 3
 export const houseZ = -1.22
