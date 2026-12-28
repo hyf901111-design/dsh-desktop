@@ -207,6 +207,36 @@
           "此批只作本地集成，未经共享客户端的精确提交验收，不用于正式发布。"
         ],
         "generatedAt": "2026-12-28T02:43:10.050Z"
+      },
+      "merged": {
+        "mergeCommit": "22fcc01e32cfb0349997c29b8410da263d674f5f",
+        "verificationCommit": "22fcc01e32cfb0349997c29b8410da263d674f5f",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/free-data-sources.test.js",
+              "test/workbench-population-intent.test.js",
+              "test/workbench-bindings.test.js",
+              "test/workbench-reference-clock.test.js",
+              "test/workbench-refresh-scope.test.js",
+              "test/workbench-surface-intent.test.js",
+              "-t",
+              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
+            "verifiedCommit": "22fcc01e32cfb0349997c29b8410da263d674f5f",
+            "completedAt": "2026-12-28T02:43:58.253Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-28T02:43:58.253Z"
       }
     }
   ],
