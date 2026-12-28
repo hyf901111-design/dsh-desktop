@@ -2017,6 +2017,14 @@ function eventMapScope(raw,view){
   .replace(/(?:重点)?(?:标出|突出|重点看|标记|高亮|关注|标注)(?:出)?浅源强震/u,'')
   .replace(/地图[和与、]列表联动/u,''):scopeText
  const residue=catalogue
+  // These words describe the catalogue, the event page and the record
+  // limit. Keep unsupported formats, push requests and geography intact.
+  .replace(/(?:直接)?接入(?=USGS)/iu,'')
+  .replace(/实时(?=地震记录)/u,view.publicData.intervalMinutes>0?'':'实时')
+  .replace(/只留(?=(?:最近|最新)\d+条)/u,'')
+  .replace(/(?:要|也)(?=能(?:在地图|筛出))/gu,'')
+  .replace(/原始事件页/gu,'')
+  .replace(/(?:^|[。!,;])(?:只|仅)用真实数据(?=[。!,;]|$)/u,'')
   .replace(window.token,'')
   .replace(/半个?小时(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回]/u,'')
   .replace(/(?:震级|M)?(?:不低于|至少|≥|>=)\d+(?:\.\d+)?级?|(?:震级(?:为|在)?|M)?\d+(?:\.\d+)?级?(?:及)?以上/iu,'')

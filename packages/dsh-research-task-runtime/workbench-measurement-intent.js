@@ -584,7 +584,13 @@ export function measurementOffer(raw,eligible,observed){
  // "每天查看的工作台" describes revisiting a board, not a second
  // polling frequency. Preserve independent explicit update schedules.
  const mapTiming=eventMap?timingText.replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))/gu,'反复查看'):timingText
- const cadence=measurementInterval(eventMap?mapTiming+'。持续查看震中':repeated?timingText+'。持续查看逐时预报':timingText)
+ // “实时地震记录，每 15 分钟更新” names the live catalogue and
+ // separately states the polling rate. Do not infer a rate from 实时,
+ // waive an incompatible schedule, or imply support for instant push.
+ if(eventMap&&(mapTiming.match(/每隔?\s*(?:\d+|半|[一二两三四五六七八九十]+)?\s*个?(?:分钟|一刻钟|小时|天|日|周)/gu)?.length??0)>1)return
+ const eventTiming=eventMap&&requestedComponentRefreshInterval(mapTiming)>0
+  ?mapTiming.replace(/实时(?=\s*地震记录)/u,''):mapTiming
+ const cadence=measurementInterval(eventMap?eventTiming+'。持续查看震中':repeated?timingText+'。持续查看逐时预报':timingText)
  return offerPanel(result,cadence)
 }
 function offerPanel(result,cadence){
