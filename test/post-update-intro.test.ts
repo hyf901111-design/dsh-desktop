@@ -88,21 +88,37 @@ describe('E Fund Town update introduction', () => {
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it('introduces the town on a fresh 2.1.0 launch with no second prompt after restart', () => {
-    preparePostUpdateIntro(profile, '2.1.0')
+  it.each(['2.1.0', '2.1.1'])('introduces the town once on a fresh %s install', version => {
+    preparePostUpdateIntro(profile, version)
     expect(claimPostUpdateIntro(profile)).toBe('town')
+    installReceipt(version)
+    preparePostUpdateIntro(profile, version)
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+  })
+
+  it.each(['shown', 'pending', 'missing'])('shows one 2.1.1 introduction after a %s 2.1.0 guide', state => {
     installReceipt('2.1.0')
-    for (const version of ['2.1.0', '2.1.1']) {
+    if (state !== 'missing') writeFileSync(join(profile, 'post-update-intro-town-2.1.0.' + state), '')
+    preparePostUpdateIntro(profile, '2.1.1')
+    // The first launch may end before login, after the plugin receipt has already changed.
+    installReceipt('2.1.1')
+    preparePostUpdateIntro(profile, '2.1.1')
+    expect(claimPostUpdateIntro(profile)).toBe('town')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+    for (const version of ['2.1.1', '2.1.2', '3.0.0']) {
       preparePostUpdateIntro(profile, version)
       expect(claimPostUpdateIntro(profile)).toBe(false)
     }
+    installReceipt('2.1.0')
+    preparePostUpdateIntro(profile, '2.1.1')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it('includes existing profiles without a plugin receipt', () => {
+  it.each(['2.1.0', '2.1.1'])('includes existing profiles without a plugin receipt on %s', version => {
     mkdirSync(join(profile, 'launch-root'))
-    preparePostUpdateIntro(profile, '2.1.0')
+    preparePostUpdateIntro(profile, version)
     expect(claimPostUpdateIntro(profile)).toBe('town')
-    preparePostUpdateIntro(profile, '2.1.0')
+    preparePostUpdateIntro(profile, version)
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
@@ -114,11 +130,17 @@ describe('E Fund Town update introduction', () => {
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it('keeps the creation guide on other fresh installs and ignores unrelated upgrades and downgrades', () => {
+  it.each(['2.1.1', '2.1.2', 'broken', '2.1.0-beta.1'])('skips non-upgrades to 2.1.1 from %s', from => {
+    installReceipt(from)
     preparePostUpdateIntro(profile, '2.1.1')
+    expect(claimPostUpdateIntro(profile)).toBe(false)
+  })
+
+  it('keeps the creation guide on other fresh installs and ignores unrelated upgrades and downgrades', () => {
+    preparePostUpdateIntro(profile, '2.1.2')
     expect(claimPostUpdateIntro(profile)).toBe('app-factory')
     installReceipt('2.1.0')
-    for (const release of ['2.0.6', '2.1.0', '2.1.1']) {
+    for (const release of ['2.0.6', '2.1.0', '2.1.2']) {
       preparePostUpdateIntro(profile, release)
       expect(claimPostUpdateIntro(profile)).toBe(false)
     }

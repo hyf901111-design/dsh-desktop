@@ -11,6 +11,9 @@ const firstCyclopsRelease = '2.0.0'
 const cyclopsMarker = 'post-update-intro-cyclops-' + firstCyclopsRelease
 const firstTownRelease = '2.1.0'
 const townMarker = 'post-update-intro-town-' + firstTownRelease
+// The housing release repeats the guide once, including for people who saw it in 2.1.0.
+const housingRelease = '2.1.1'
+const housingMarker = 'post-update-intro-town-' + housingRelease
 
 function markerPaths(userData: string, marker: string) {
   const path = join(userData, marker)
@@ -23,15 +26,17 @@ export function preparePostUpdateIntro(userData: string, version: string): void 
   const fresh = isFreshDesktopProfile(userData)
   const previous = fresh ? undefined : bundledPluginProfileVersion(userData)
   // A missing plugin receipt also occurs on installations interrupted before setup.
-  if (version === firstTownRelease && !previous) {
-    marker = townMarker
+  if (!previous && (version === firstTownRelease || version === housingRelease)) {
+    marker = version === housingRelease ? housingMarker : townMarker
   } else if (!fresh) {
     if (!previous || !/^\d+\.\d+\.\d+$/u.test(previous) || !/^\d+\.\d+\.\d+$/u.test(version)) return
     const crossed = (release: string) => compareVersions(previous, release) < 0 && compareVersions(version, release) >= 0
-    if (crossed(firstTownRelease)) marker = townMarker
+    if (version === housingRelease && crossed(housingRelease)) marker = housingMarker
+    else if (crossed(firstTownRelease)) marker = townMarker
     else if (crossed(firstCyclopsRelease)) marker = cyclopsMarker
     else return
   }
+  if (marker === townMarker && existsSync(markerPaths(userData, housingMarker).shown)) return
   const { pending, shown } = markerPaths(userData, marker)
   if (existsSync(shown) || existsSync(pending)) return
   mkdirSync(userData, { recursive: true, mode: 0o700 })
@@ -46,7 +51,9 @@ export function claimPostUpdateIntro(userData: string): PostUpdateIntro | false 
     renameSync(pending, shown)
     return true
   }
-  if (claim(townMarker)) {
+  const housing = claim(housingMarker)
+  // Drain both pending records when 2.1.0 never reached the main interface.
+  if (claim(townMarker) || housing) {
     claim(cyclopsMarker)
     claim(firstInstallMarker)
     return 'town'
