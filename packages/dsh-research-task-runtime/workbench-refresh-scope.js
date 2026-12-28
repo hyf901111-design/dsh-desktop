@@ -1,3 +1,8 @@
+export function marketHoursRequested(text){
+  return /(?:开盘时(?:间|段)?|交易时段(?:内)?|盘中)[，,、\s]*(?:按分钟|每(?:隔)?\s*(?:[一1]\s*)?分钟)(?:自动)?(?:检查|更新|刷新|同步)/u.test(text)&&
+    !/(?:全天|全[天日]候|休市.{0,9}(?:也|继续)|盘后.{0,8}(?:也|继续)|不只|不限|24\s*小时|不在交易时段)/u.test(text)
+}
+
 export const fixedPeriod=/(?:^|[^\d])(?:19|20)\d{2}\s*(?:[-/.年]\d{1,2}|年|[Q季][1-4]|\d{4}(?!\d))|(?:固定|指定)(?:的)?(?:日期|区间|窗口|时点)|回测|复盘|历史快照|历史报告|(?:年报|季报|财务报告|研报|研究报告)(?!更新|监控)|\b(?:backtest|as of \d|historical snapshot|fixed (?:date|period))\b/iu
 const staticOnly=/(?:只|仅)(?:要|用|需|使用|保留|显示|提供)?(?:一份|本次)?(?:静态|快照|已取得的资料|附件)|(?:禁止|不要|不许|不得|无需|不用)联网|(?:不|不要|无需|禁止|不用|不需要)(?:建立|启用)?(?:刷新绑定|刷新|更新)|\b(?:static only|snapshot only|offline only|do not refresh)\b/iu
 export const scopeText=value=>typeof value==='string'?value.replace(/```[\s\S]*?```/gu,'').replace(/^\s*>.*$/gmu,''):''

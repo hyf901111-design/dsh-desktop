@@ -12,7 +12,7 @@ import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
 import { namedEconomies, economyLabel } from './workbench-economies.js'
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
-import { panelTimeScope } from './workbench-refresh-scope.js'
+import { panelTimeScope, marketHoursRequested } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts, allowEcbReference, dailyReferenceRequest, referenceSpending } from './workbench-ecb-currencies.js'
@@ -20,8 +20,8 @@ import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, in
 import { validIssn, journalDateKind, journalLimit, journalScope, journalBrowsingScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { publishedPriceRank, priceReference, pricePairReading, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
-import { measurementPanel, measurementProjection } from './workbench-measurements.js'
-import { financialPageScope, coversCurrentPrices, expandReportGroup, reportGroupSize } from './workbench-financial-pages.js'
+import { mainlandTradeSymbol, measurementPanel, measurementProjection } from './workbench-measurements.js'
+import { financialPageScope, turnoverReading, coversCurrentPrices, expandReportGroup, reportGroupSize } from './workbench-financial-pages.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -329,14 +329,14 @@ export function priceComparison(raw,observed,allowUnscoped=false){
  const text=openingMoveText(eligibleText(raw,true))
  // No unprompted exchange choice. After a same-turn query, accept
  // the verified list only when all named securities match.
- const published=publishedPriceRank(text)
+ const published=publishedPriceRank(text),turnover=turnoverReading(text)
  if(!text||(!allowUnscoped&&!observed?.length&&!(published&&quoteCodes(raw))&&!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码|股(?=研究|行情|观察|看板|工作台|盯盘|(?:对比|比较|对照)表))/iu.test(text))||
     /历史|回放|截至|上周|分时|分钟线|复权|图形叠加|均线|均价|逐笔|北交所|港股|美股|ETF|基金|期货|加密|指数|自定义|[Kk]线|日线|开盘以来的走势|收盘后|定点|东方财富|雪球|大智慧|同花顺|富途|新浪|(?:^|\D)(?:19|20)\d{2}(?:年|[-./]\d)/iu.test(text)||
     /(?:不|别|禁[止用]|不能|无需)(?:使用|从|走|接|看|用|要|读|选|允许|再|采用|\s)*(?:腾讯|行情|公开源|报价)/u.test(text))return
  if(/走势|曲线|单独[画绘制]|逐[日笔时分]|时序|开市时|特定时点|今[早晨]|[昨前]天(?!收)|(?:上午|下午|早上|中午|开盘后|尾盘|收盘前)|\d{1,2}[:：]\d\d|(?:\d{1,2}|[一二三四五六七八九十]{1,3})点(?:半|钟|[零一二三四五六七八九十\d]{1,3}|时|的)?/u.test(text))return
  if(/(?:[前昨明后]日|[明后]天|上[一个]*交易日)(?!收)|(?:近|过去|上|本|这|下)(?:个|一|两|三|\d+)*(?:周|月|年|天|日|季度|交易日(?!收))|\d{1,2}月\d{1,2}[日号]|交易[额量]|换手|量比|净流|资金流|涨跌停|总回报|开盘(?:以|之)?[后前]/u.test(text))return
  const reference=priceReference(text)
- if(!reference&&!published)return
+ if(!reference&&!published&&!turnover)return
  const minutes=measurementInterval(text)
  if(minutes===null)return
  const intervalMinutes=minutes??1
@@ -344,22 +344,29 @@ export function priceComparison(raw,observed,allowUnscoped=false){
  // the verified prices but keep other sources available for execution times.
  const missingTradeTime=/成交(?:时间|时刻)/u.test(text)?
   '腾讯的时间字段是最后报价，未提供最后逐笔成交时间。不得把报价时刻标为成交。需要成交记录时请继续查证有权限的数据源；没有可核实的成交时间时，明确说明缺口，已核验的价格仍可用绑定展示。':''
- const hint=published?'本次核对当前报价中的原始涨跌幅、涨跌额、成交量和日内价格。报价时间不替代成交时间。一次按原序查询点名的全部沪深股票，先核实证券身份，不能自行补数或改用不同基准。':missingTradeTime+'仅对当轮点名的沪深 A 股，先用一次 public_data_query 核对全部名称和代码，operation="query"，source="tencent-quotes"；parameters_json 的 symbols 数组逐项填写 sh 或 sz 加六位代码，勿取其他证券。核对后可用一张动态排名卡，基准价、最新价、公式和排名随同一批报价更新。无需查目录、手工抄数或算百分比。名称不符先核实。'
+ const hint=turnover?'核对同一批沪深股票的最新价、行情涨跌幅、原报成交额（元）和各自的报价时刻。先用 public_data_query 的 tencent-quotes 核实原表，不从成交量估算成交额。':
+  published?'本次核对当前报价中的原始涨跌幅、涨跌额、成交量和日内价格。报价时间不替代成交时间。一次按原序查询点名的全部沪深股票，先核实证券身份，不能自行补数或改用不同基准。':missingTradeTime+'仅对当轮点名的沪深 A 股，先用一次 public_data_query 核对全部名称和代码，operation="query"，source="tencent-quotes"；parameters_json 的 symbols 数组逐项填写 sh 或 sz 加六位代码，勿取其他证券。核对后可用一张动态排名卡，基准价、最新价、公式和排名随同一批报价更新。无需查目录、手工抄数或算百分比。名称不符先核实。'
  const symbols=observedEquities(text,observed)
  if(!symbols||symbols.length<2||!coversPriceSubjects(text,symbols))return {hint,views:[]}
  const codes=symbols.map(v=>v.market.toLowerCase()+v.code)
- if(published){
-  if(!coversCurrentPrices(text,symbols))return
+ if(published||turnover){
+  if(!codes.every(mainlandTradeSymbol)||!coversCurrentPrices(text,symbols))return
+  const hours=turnover&&marketHoursRequested(text)
+  if(hours&&intervalMinutes!==1)return
   const cadence=intervalMinutes?'每 '+intervalMinutes+' 分钟检查':'仅手动刷新'
-  const description=symbols.map(v=>v.name+' '+v.code).join('、')+' · 按行情源原报涨跌幅从高到低排列。选中一行联动最新价、涨跌额、今开、昨收、最高、最低、成交量（手）和北京时间。'+cadence+'。'
+  const name=symbols.map(v=>v.name+' '+v.code).join('、')
+  const description=turnover?name+' · 对照最新价、涨跌幅和腾讯原报成交额（元），可选证券核对原数与报价时间。'+(hours?'交易时段':'')+cadence+'。':
+   name+' · 按行情源原报涨跌幅从高到低排列。选中一行联动最新价、涨跌额、今开、昨收、最高、最低、成交量（手）和北京时间。'+cadence+'。'
   const view=sourceView('equity-prices',description,{
-   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes,quoteActivity:true
+   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes,
+   ...((published||/成交量|涨跌额/u.test(text))&&{quoteActivity:true}),
+   ...(turnover&&{quoteTurnover:true}),...(hours&&{marketHours:true})
   })
-  const title='涨跌幅排行与成交量'
+  const title=turnover?'最新价、涨跌幅与成交额':'涨跌幅排行与成交量'
   try{
    const batch=observed.find(e=>e.tool==='public_data_query'&&e.args?.source==='tencent-quotes')
    const {data}=measurementProjection({...view,title},view.publicData,[batch.response])
-   if(data.rows.every(row=>row[3]>0&&row[4]>0&&row[6]>0&&row[6]<=row[2]&&row[2]<=row[5]))
+   if(turnover&&!published||data.rows.every(row=>row[3]>0&&row[4]>0&&row[6]>0&&row[6]<=row[2]&&row[2]<=row[5]))
     return {hint,views:[view],suggestion:{board:symbols.length+' 只沪深股票 · 盘面对比',card:title,complete:true}}
   }catch{/* Missing fields must leave other data tools available. */}
   return
@@ -850,7 +857,7 @@ export function annualStatementOffer(raw,observed,tool){
  if(!scope)return
  const views=incomeViews(text,observed,tool)
  const movement=annualMovement(text)
- const card=scope.growth?'营收同比分化与归母净利率':movement?movement+'变化与年报对照':'营业收入、归母净利与净利率差异'
+ const card=scope.amountsOnly?'逐年营业收入与归母净利润':scope.growth?'营收同比分化与归母净利率':movement?movement+'变化与年报对照':'营业收入、归母净利与净利率差异'
  const suggestion=views.length===1&&views[0].id==='income-ledger'?{
   board:scope.start+'–'+scope.end+' 年报对照',card,complete:coversAnnualComparison(text,views[0]),
   ...(scope.growth&&{handoff:'营收同比按连续年度原值计算，首年只作基期。组件会直接定位增速差最大的年份，可查逐年归母净利率、分子分母、金额和披露日。'})
@@ -884,14 +891,14 @@ export function financialPagesOffer(raw,observed,tool){
  const views=[current.views[0],history[0]]
  const labels=['盘中行情',period]
  const parent=/归母净利(?:润)?率/u.test(statements)
- const titles=[current.suggestion.card,'逐年营业收入与'+(parent?'归母净利率':'净利率对照')]
+ const titles=[current.suggestion.card,'逐年营业收入与'+(window.amountsOnly?'归母净利润':parent?'归母净利率':'净利率对照')]
  if(priceIndex===1){views.reverse();labels.reverse();titles.reverse()}
  const pagesPlan={
   title:labels.join('与'),
   panels:views.map((v,i)=>({type:v.type,binding:v.id,title:titles[i],layout:'wide'})),
   ...(!pages.stacked&&{tabs:labels.map((name,i)=>({name,panelIndexes:[i]}))})
  }
- return {views,hint:(pages.stacked?'同一页的两张卡':'两页')+'均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，点选年份和公司即可查金额、归母净利率及披露日。',suggestion:{pagesPlan}}
+ return {views,hint:(pages.stacked?'同一页的两张卡':'两页')+'均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，可按公司和报告期核对原数、来源及披露日。',suggestion:{pagesPlan}}
 }
 
 // Some planners copy the quote tool result next to an income binding.
@@ -2488,7 +2495,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   '宿主负责换算成交额、按原值排序和保存原表。无需抄写数值、生成脚本或追加说明。创建状态以工具回执为准。'
  ].filter(Boolean).join('\n')}
  if(choice&&one&&['income-ledger','equity-prices'].includes(one.id)&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
-  one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':one.publicData?.quoteActivity?'已核实同批证券身份、报价、涨跌幅和成交量。生成一张交互排行，点击行核对价量、时刻与原始值。按来源给出的涨跌幅排序，不重算。':'本轮全部公司名称、代码、报价和基准已核对。创建入口已就绪。已完成所有资料准备，无需再调 skill、read、bash 或查询参数。点公司名可联动核对日内高低、今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,
+  one.id==='income-ledger'?'本轮所需的公司、报告期、指标和原表均已核实，现交付年报对照。':one.publicData?.quoteTurnover?'已核实证券与原报成交额，直接交付可跟踪的行情对照。':one.publicData?.quoteActivity?'已核实同批证券身份、报价、涨跌幅和成交量。生成一张交互排行，点击行核对价量、时刻与原始值。按来源给出的涨跌幅排序，不重算。':'本轮全部公司名称、代码、报价和基准已核对。创建入口已就绪。已完成所有资料准备，无需再调 skill、read、bash 或查询参数。点公司名可联动核对日内高低、今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,
   '只调用一次 research_workbench_create，参数如下，标题可以改写：'+ready,
   '同一组件联动对照与原数。宿主直接读本轮已核实的来源，不需要模型复算、编写脚本、列目录或抄写数据。以创建回执为准。'
  ].filter(Boolean).join('\n')}

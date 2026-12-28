@@ -770,6 +770,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         '已核对证券身份。创建后组件自行获取最近 '+prices.views[0].library.options.visibleBars+' 个交易日，日线、成交量、先峰后谷的最大收盘回撤及原数使用相同区间。省略 compose。不要再请求历史数据或另算快照。',prices.suggestion,true)
       if(prices?.views.length){
         const planned=bindingPlanningContext(request,tools,prices.views,
+          prices.views[0].publicData?.quoteTurnover?
+          '已核对最新价、涨跌幅、原报成交额和报价时间。用 equity-prices 直接交付同一张可排序表格，不另做静态快照。':
           prices.views[0].publicData?.quoteActivity?
           '已核对原报涨跌幅、涨跌额和整手成交量。直接提交 equity-prices 绑定，一张卡内含原报涨跌幅排行、逐行联动报价和原表，不换基准，不再单独创建行情面板。':
           '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion,prices.suggestion.complete===true||prices.suggestion.quoteTimeOnly===true)

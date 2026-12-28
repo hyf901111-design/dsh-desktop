@@ -12,6 +12,7 @@ import { worldBankHistory, worldBankBatches, worldBankWindow } from './workbench
 import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
 import { checkedMonthRange, readIndexHistory, indexMonthWindow } from './workbench-index-history.js'
 import { journalArticles, journalWindow } from './workbench-journals.js'
+import {marketHoursRequested} from './workbench-refresh-scope.js'
 import { measurementPanel, measurementProjection, mainlandTradeSymbol } from './workbench-measurements.js'
 
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
@@ -169,11 +170,6 @@ export function turnoverTable(value,type,description,original,custom){
     ...(/成交量|涨跌额/u.test(fields+'\n'+scope)&&{quoteActivity:true}),
     ...(source.intervalMinutes===1&&marketHoursRequested(original)&&{marketHours:true})
   })
-}
-
-export function marketHoursRequested(text){
-  return /(?:开盘时(?:间|段)?|交易时段(?:内)?|盘中)[，,、\s]*(?:按分钟|每(?:隔)?\s*(?:[一1]\s*)?分钟)(?:自动)?(?:检查|更新|刷新|同步)/u.test(text)&&
-    !/(?:全天|全[天日]候|休市.{0,9}(?:也|继续)|盘后.{0,8}(?:也|继续)|不只|不限|24\s*小时|不在交易时段)/u.test(text)
 }
 
 export function publicDataQuoteTaskRequirement(value,type,requirement='',{explicitTableLayout=false}={}){
