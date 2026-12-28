@@ -5800,6 +5800,60 @@ it('uses the named page, facet and literal term together and requires an imperat
   }
 })
 
+it('checks the complete selector across spoken fillers, marked restarts and a named tab before a literal search',()=>{
+  const pick=<T,>(items:readonly T[])=>items[randomInt(items.length)]!
+  for(const [mode,field,labels] of [
+    ['knowledge',pick(['页签','标签栏']),['文件资料','经验记忆']],
+    ['scheduled','状态筛选',['已暂停','已开启','已完成']],
+    ['integrations','分类选项',['技能','应用','MCP']]
+  ] as const){
+    const a=pick<string>(labels), b=pick<string>(labels.filter(item=>item!==a))
+    const raw=pick(['请在','帮我在','接下来我要在'])+field+'里选'+pick(['这个','那个'])+a+'选项'+pick(['哦？','呀。','。'])
+    const next=pick(['别选','不要选'])+'，'+a+pick(['啊','哦',''])+'，要选'+b+'。'
+    expect(onlineControl(raw,mode),raw).toBe('点击'+a+'标签')
+    expect(onlineRevision(next,mode),next).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+    for(const bad of ['他说'+raw,'搜索'+raw,'别'+raw,raw+'别点',raw.replace(field,'类型'),raw+'或者'+b])
+      expect(onlineControl(bad,mode),bad).toBe(bad)
+    for(const bad of [next.replace(b,a),'搜索'+next,next+'算了',next.replace(b,'全部'),next.replace('要选','不要选')])
+      expect(onlineRevision(bad,mode),bad).toBeUndefined()
+  }
+  const chosen=pick(['组建任务','惊艳记忆'])
+  const inLibrary=chosen==='惊艳记忆'
+  const mode=inLibrary?'knowledge':'scheduled'
+  const target=inLibrary?'点击经验记忆标签':'类型选组件任务'
+  const field=inLibrary?'标签栏':'类型筛选'
+  const raw='帮我在'+field+'里选那个'+chosen+'选项。'
+  expect(onlineControl(raw,mode)).toBe(target)
+  for(const bad of [raw.replace(field,'分类'),raw.replace('选那个','别选那个'),raw+'搜总结','搜'+raw,raw.replace('选那个','旋那个'),raw.replace('。','吗？')])
+    expect(onlineControl(bad,mode),bad).toBe(bad)
+  const keyword=pick(['周报','月结','一季度','清单','校对'])
+  const phrase=pick(['标签','页签'])+'里选文件资料，然后列表里搜'+keyword
+  expect(onlineControl(phrase,'knowledge')).toBe('在文件资料里搜索'+keyword)
+  for(const bad of [phrase.replace('文件资料','经验记忆'),phrase+'然后发送',phrase+'吗？',phrase.replace(keyword,'“'+keyword+'”')])
+    expect(onlineControl(bad,'knowledge'),bad).toBe(bad)
+  const type=pick(['全局任务','组件任务','全部类型'])
+  expect(onlineControl('请状态筛选选全部类型筛选改成'+type,'scheduled')).toBe('状态选全部，类型选'+type)
+  expect(onlineControl('状态筛选里选已暂停呀？','scheduled')).toBe('点击已暂停标签')
+  for(const bad of ['状态筛选里选已暂停吗？','状态筛选选全部类型','状态选全部类型别动','状态选全部类型筛选别选组件任务'])
+    expect(onlineControl(bad,'scheduled'),bad).toBe(bad)
+})
+
+it('requires an explicit destination or two complete side controls before honoring spoken directions',()=>{
+  const side=randomInt(2)?'右':'左',other=side==='右'?'左':'右'
+  const one='快把'+side+'边的这个侧边栏给我收起来呀'
+  const both='展开'+side+'侧边栏，再展开'+other+'侧边栏，呀？'
+  const page=['演示文稿','知识库','定时任务','插件中心'][randomInt(4)]!
+  const route='要找'+page+'，去那里就行'
+  expect(onlineControl(one,'integrations')).toBe('收起'+side+'侧栏')
+  expect(onlineControl(both,'knowledge')).toBe('展开'+side+'侧栏，展开'+other+'侧栏')
+  expect(onlineControl(route,'knowledge')).toBe('打开'+page)
+  for(const text of [one,both,route])
+    for(const bad of ['不要'+text,'他让我'+text,text+'等一下','你说'+text,'搜索'+text,'如果'+text])
+      expect(onlineControl(bad,'knowledge'),bad).toBe(bad)
+  for(const bad of [both.replace(other,side),both.replace('呀？','了吗？'),both.replace('再展开','要不要展开'),'要找'+page,'去那里就行'])
+    expect(onlineControl(bad,'integrations'),bad).toBe(bad)
+})
+
 it('checks the full named selector before correcting one spoken control word',()=>{
   for(const [raw,expected]of [
     ['帮个忙，状态筛选选已开启，类型筛选设为组建任务。','状态选已开启，类型选组件任务'],
