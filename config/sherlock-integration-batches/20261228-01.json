@@ -9,97 +9,225 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "在线单句语音控制、跨次筛选确认与欧洲央行真实汇率规划恢复",
+        "featureName": "研究看板跨来源规划、刷新与年报联动，Siren 在线单句收尾和复合筛选",
         "branch": "codex/feat/siren-board-20261228",
-        "baseCommit": "44be8a2fa1969b472e1942417e39a480f66a24a8",
-        "tipCommit": "135bd31c940ce0f478a5ad7619d1b74ceaef999a",
+        "baseCommit": "135bd31c940ce0f478a5ad7619d1b74ceaef999a",
+        "tipCommit": "e30700597d149ff55ab166652485030409b63613",
         "commits": [
           {
-            "commit": "b6cfd315cb47d96fa3d06a58e4a5edddc230123f",
+            "commit": "ebcc9b6237d57fdbe4336521ed12035bc6d6c1e0",
             "parents": [
-              "44be8a2fa1969b472e1942417e39a480f66a24a8"
+              "135bd31c940ce0f478a5ad7619d1b74ceaef999a"
             ],
-            "subject": "Siren 为主动开启的单句指令提供独立在线录音通道，限制账号生命周期并禁止本机回退"
+            "subject": "地震看板按取数指令设置更新间隔，在同一张地图核对浅源筛选与原始记录"
           },
           {
-            "commit": "d5fbebd9138225c6d82e2579e3f2408e16905942",
+            "commit": "00e8a884e8df45cf3159a64f40d3e69f563ab65a",
             "parents": [
-              "b6cfd315cb47d96fa3d06a58e4a5edddc230123f"
+              "ebcc9b6237d57fdbe4336521ed12035bc6d6c1e0"
             ],
-            "subject": "在 Siren 面板增加在线单句入口，仅允许已核对的页面与筛选操作并在失焦时取消"
+            "subject": "区分固定历史结果、关闭自动更新和明确手动重取，减少计算卡重复取数"
           },
           {
-            "commit": "5e7386630683dad5cdc337057934abf5e0c45865",
+            "commit": "488538ffac9128ee86762de1e7b0d4a120f0019a",
             "parents": [
-              "d5fbebd9138225c6d82e2579e3f2408e16905942"
+              "00e8a884e8df45cf3159a64f40d3e69f563ab65a"
             ],
-            "subject": "让 Siren 在线识别与句尾静音检测并行，续说只补传新增录音且整句确认后才执行"
+            "subject": "世界银行占比对照按所选两年计算有符号百分点差，保留完整原表和年份选择"
           },
           {
-            "commit": "2a8ed9d468930782f0febed1108dd83e40c2d3a3",
+            "commit": "10fbf8e1534a2c2437bd1079b4042c872c0b229d",
             "parents": [
-              "5e7386630683dad5cdc337057934abf5e0c45865"
+              "488538ffac9128ee86762de1e7b0d4a120f0019a"
             ],
-            "subject": "让在线单句保留未完成的筛选上下文，拦截错误列表里的追问并正确清除上次搜索词"
+            "subject": "让按公布日更新的欧洲央行采购对照共用总数、逐笔变动和原始报价"
           },
           {
-            "commit": "51ad39a3662a34a136883fb64da279fa3e04de7c",
+            "commit": "14b7ab511dd6bddd66fc29f8b60ccc8d29ac10e9",
             "parents": [
-              "2a8ed9d468930782f0febed1108dd83e40c2d3a3"
+              "10fbf8e1534a2c2437bd1079b4042c872c0b229d"
             ],
-            "subject": "在线语音仅在出现可用的云端预览后才处理短暂停顿，避免开头语气词提前结束整句"
+            "subject": "Siren 在写入搜索前校验口述的目标列表，切页未确认时阻止跨页误写"
           },
           {
-            "commit": "c1b148971cec9ef3ab80e9d11f8a7a10cfae1168",
+            "commit": "97945e4fa6b24d50aa8caca0a70685b9c44aae7d",
             "parents": [
-              "51ad39a3662a34a136883fb64da279fa3e04de7c"
+              "14b7ab511dd6bddd66fc29f8b60ccc8d29ac10e9"
             ],
-            "subject": "Siren 在线单句按完整口语识别可见页面、改口后的选项和先说对象的查询"
+            "subject": "在线单句只认同一选择器上说全的改口，单独清搜索时保留其他筛选"
           },
           {
-            "commit": "dfa05d9a88b1dda5a6fe19a97aeaecf5c2e5f703",
+            "commit": "f71c2816f63596a6dc0832dc437f45fecb9d9c04",
             "parents": [
-              "c1b148971cec9ef3ab80e9d11f8a7a10cfae1168"
+              "97945e4fa6b24d50aa8caca0a70685b9c44aae7d"
             ],
-            "subject": "在线语音保留任务筛选字段和清空顺序，仅按当前标题词界核实量词与关键词"
+            "subject": "语音切页后核对指名的字段和选项，区分寻找控件与明确点选"
           },
           {
-            "commit": "253a088aa752c949920bb954b102e7b8ca1c8bc9",
+            "commit": "b7176d785c940a2875c663f93f2cd33766f03ae9",
             "parents": [
-              "dfa05d9a88b1dda5a6fe19a97aeaecf5c2e5f703"
+              "f71c2816f63596a6dc0832dc437f45fecb9d9c04"
             ],
-            "subject": "研究看板在已授权来源内纠正错位参数，恢复每日汇率对照并核验真实报价与页签联动"
+            "subject": "核验 Siren 取消及超时后的旧识别结果不会干扰下一次在线录音"
           },
           {
-            "commit": "9b2a6d102ae489734645e3cfe69a6ae3c240ef18",
+            "commit": "d584ccfc74eb7f3512638ed6f811fcc51f13e078",
             "parents": [
-              "253a088aa752c949920bb954b102e7b8ca1c8bc9"
+              "b7176d785c940a2875c663f93f2cd33766f03ae9"
             ],
-            "subject": "Siren 跨录音保留未确认的列表范围，先核实分类再接受省略范围的语音搜索"
+            "subject": "校准语音搜索的口语前后缀，发现同音条目时锁定原列表再确认"
           },
           {
-            "commit": "ac709d50358a02847573538c469dbdfe984489c2",
+            "commit": "c3be06169d6d1567c69358d5c8361146aed7cc74",
             "parents": [
-              "9b2a6d102ae489734645e3cfe69a6ae3c240ef18"
+              "d584ccfc74eb7f3512638ed6f811fcc51f13e078"
             ],
-            "subject": "在线单句允许核对当前知识库文件搜索，锁定目录和原筛选并拒绝文档修改"
+            "subject": "收窄公开行情与数据看板规划的工具范围，同时校验实际调用"
           },
           {
-            "commit": "135bd31c940ce0f478a5ad7619d1b74ceaef999a",
+            "commit": "9c80c51dab5df7f7686346b3d918bc129d8bb1b7",
             "parents": [
-              "ac709d50358a02847573538c469dbdfe984489c2"
+              "c3be06169d6d1567c69358d5c8361146aed7cc74"
             ],
-            "subject": "在线单句核对完整的页面与分类操作，保留跨页查找、改口和仅清空关键词的范围"
+            "subject": "保留腾讯沪深个股原报成交额并用两组同日行情交叉核实"
+          },
+          {
+            "commit": "cad8d44a09aa7a5d2e39a164beefdda9e59f167b",
+            "parents": [
+              "9c80c51dab5df7f7686346b3d918bc129d8bb1b7"
+            ],
+            "subject": "为沪深行情原表绑定原报成交额，按用户要求在盘中检查并保留完整报价"
+          },
+          {
+            "commit": "db7f2b5e164dcbe745b28c4f02e1ebefdc53e11f",
+            "parents": [
+              "cad8d44a09aa7a5d2e39a164beefdda9e59f167b"
+            ],
+            "subject": "行情首屏对齐原价、涨跌幅和成交额，联动排序、键盘选股与逐条报价时间"
+          },
+          {
+            "commit": "9cba3ff48e7c2f96f943183f17bd87fa14082d7c",
+            "parents": [
+              "db7f2b5e164dcbe745b28c4f02e1ebefdc53e11f"
+            ],
+            "subject": "区分复盘用途、按日查看和自动同步，统一 npm 趋势及合计的统计窗口"
+          },
+          {
+            "commit": "f48445ae71914023dd74a68485e5a6fee47d31de",
+            "parents": [
+              "9cba3ff48e7c2f96f943183f17bd87fa14082d7c"
+            ],
+            "subject": "让在线单句等待短开场后的补充或否定，连续语音达到两秒后缩短收尾"
+          },
+          {
+            "commit": "771cf08802ff6136df6acc0771c5855923a4d7c9",
+            "parents": [
+              "f48445ae71914023dd74a68485e5a6fee47d31de"
+            ],
+            "subject": "按当前页面绑定口语中的筛选字段、改口与后续搜索，保留完整关键词"
+          },
+          {
+            "commit": "443f248aa33ec9f75c773ed2094477e401d7d73a",
+            "parents": [
+              "771cf08802ff6136df6acc0771c5855923a4d7c9"
+            ],
+            "subject": "保留口语检索中的动词边界，通过在线指令入口核对最终写入词"
+          },
+          {
+            "commit": "3d6b4a62c2b941c438b5ea1d2eec8560e15b0e4a",
+            "parents": [
+              "443f248aa33ec9f75c773ed2094477e401d7d73a"
+            ],
+            "subject": "分离盘中成交额与年度原值取数，按公司核验披露日期并只请求所需科目"
+          },
+          {
+            "commit": "e30700597d149ff55ab166652485030409b63613",
+            "parents": [
+              "3d6b4a62c2b941c438b5ea1d2eec8560e15b0e4a"
+            ],
+            "subject": "按公司与年份联动年报原值，分列对齐营收和归母净利润并保留披露日与来源"
           }
         ],
         "files": [
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/annual-amount-view.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/component-data-refresh.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/component-refresh-policy.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/composition-data.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/composition-view.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/depth-layers.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/quote-turnover-view.js"
+          },
           {
             "status": "M",
             "path": "packages/dsh-research-task-runtime/workbench-bindings.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench.js"
+            "path": "packages/dsh-research-task-runtime/workbench-composition.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-ecb-currencies.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-execution-policy.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-financial-pages.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-fund-clock.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-income-scope.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-income.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-measurement-intent.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-measurements.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-plan.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-public-data.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/workbench-refresh-scope.js"
           },
           {
             "status": "M",
@@ -107,39 +235,23 @@
           },
           {
             "status": "M",
-            "path": "scripts/macos/research-voice.mm"
-          },
-          {
-            "status": "M",
             "path": "scripts/test-research-voice-native.mjs"
           },
           {
             "status": "M",
-            "path": "src/main/quick-command/client-interface.ts"
+            "path": "skills/ework-free-data-sources/references/source-guide.md"
           },
           {
             "status": "M",
-            "path": "src/main/quick-command/controller.ts"
+            "path": "skills/ework-free-data-sources/references/sources.json"
           },
           {
             "status": "M",
-            "path": "src/main/quick-command/interface-form.ts"
+            "path": "skills/ework-free-data-sources/scripts/query.mjs"
           },
           {
-            "status": "A",
+            "status": "M",
             "path": "src/main/quick-command/online-control.ts"
-          },
-          {
-            "status": "A",
-            "path": "src/main/quick-command/online-files.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/panel.html"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/panel.ts"
           },
           {
             "status": "M",
@@ -150,28 +262,12 @@
             "path": "src/main/quick-command/scene-query.ts"
           },
           {
-            "status": "A",
-            "path": "src/main/state/online-command.ts"
-          },
-          {
             "status": "M",
-            "path": "src/main/state/research-voice.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/quick-command.cjs"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/spoken-navigation.ts"
+            "path": "test/component-refresh-policy.test.js"
           },
           {
             "status": "M",
             "path": "test/quick-command-interface.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/quick-command-panel.test.js"
           },
           {
             "status": "M",
@@ -182,8 +278,24 @@
             "path": "test/workbench-bindings.test.js"
           },
           {
+            "status": "A",
+            "path": "test/workbench-mainland-tape.test.js"
+          },
+          {
             "status": "M",
             "path": "test/workbench-official-views-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-package-days-live.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/workbench-public-planning.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/workbench-quote-activity.test.js"
           }
         ],
         "checks": [
@@ -192,13 +304,13 @@
               "git",
               "diff",
               "--check",
-              "44be8a2fa1969b472e1942417e39a480f66a24a8",
+              "135bd31c940ce0f478a5ad7619d1b74ceaef999a",
               "HEAD"
             ],
             "outcome": "passed",
-            "summary": "本次新增提交差异检查通过",
-            "verifiedCommit": "135bd31c940ce0f478a5ad7619d1b74ceaef999a",
-            "completedAt": "2026-12-28T08:59:26Z",
+            "summary": "本地提交差异检查通过",
+            "verifiedCommit": "e30700597d149ff55ab166652485030409b63613",
+            "completedAt": "2026-12-28T10:40:25Z",
             "timeoutMs": 300000
           },
           {
@@ -217,12 +329,12 @@
               "test/quick-command-placement.test.ts",
               "test/quick-command-live.test.ts",
               "-t",
-              "separates an intended inspection|keeps a first person reason|resolves complete spoken selector|requires a real search scope|distinguishes short spoken movement|spoken scope|independent status.*type|preserves.*search|whole filter|clear.*only|checks whole one-shot|invalidates a single spoken spelling|keeps a single speech final|rechecks a single spoken search|trims an unquoted particle|checks an unquoted spoken prefix|stops a routed query|keeps a task state|confirms the named list|grounds a scoped search|checks homophones on arrival|binds homophone resolution|checks a spoken scope|never drops a spoken integration|category.*scope.*columns|unconfirmed.*search|never substitutes navigating|direct category switch|rechecks.*category|rechecks the exact search|repeated and elliptical|two (literal|named) selectors|independent status and type|selection before|rechecks the exact search literal|spoken count endings|the original typed|requires a literal character|a repeated locative|literal agreement on a page lookup|fronted scheduled task|spoken filter and its following|a complete page switch|built-in (page|destination)|complete public page|user data intact|named task list|page name across|grounded.*lookup|filters on the scheduled list|composes complete online page|limits online file lookups|counts across the real knowledge workspace pages|protects a new online recording|keeps the actual list distinct|retains task status when searching|keeps online repairs|executes an online phrase|Siren signed-in online-only|keeps Chinese IME|keeps a detached search|search.*scope|search.*clear|clear.*search|keeps independent status|blocks mismatched targets|dismiss circle|makes short replies|renders inert desktop replies|shows on the bar|keeps the bubble|stops on two unmodified|protruding close|anchors .*display"
+              "separates an intended inspection|keeps a first person reason|resolves complete spoken selector|requires a real search scope|distinguishes short spoken movement|spoken scope|independent status.*type|preserves.*search|whole filter|clear.*only|checks whole one-shot|invalidates a single spoken spelling|keeps a single speech final|rechecks a single spoken search|trims an unquoted particle|checks an unquoted spoken prefix|stops a routed query|keeps a task state|confirms the named list|grounds a scoped search|checks homophones on arrival|binds homophone resolution|checks a spoken scope|never drops a spoken integration|category.*scope.*columns|unconfirmed.*search|never substitutes navigating|direct category switch|rechecks.*category|rechecks the exact search|repeated and elliptical|two (literal|named) selectors|independent status and type|selection before|rechecks the exact search literal|spoken count endings|the original typed|requires a literal character|a repeated locative|literal agreement on a page lookup|fronted scheduled task|spoken filter and its following|a complete page switch|built-in (page|destination)|complete public page|user data intact|named task list|page name across|grounded.*lookup|filters on the scheduled list|composes complete online page|limits online file lookups|counts across the real knowledge workspace pages|protects a new online recording|keeps the actual list distinct|retains task status when searching|keeps online repairs|executes an online phrase|Siren signed-in online-only|keeps Chinese IME|keeps a detached search|search.*scope|search.*clear|clear.*search|keeps independent status|blocks mismatched targets|dismiss circle|makes short replies|renders inert desktop replies|shows on the bar|keeps the bubble|stops on two unmodified|protruding close|anchors .*display|grounds named selectors|recognizes an explicit replacement|asks about a same-sounding|keeps spoken search boundaries|only trims a spoken classifier|limits phonetic evidence|requires the same spoken category|joins letter spacing only|uses the named page|applies the selected .* option and clears|recognizes a fully restated selector|checks a spoken destination|keeps a named task facet|keeps switch inspections read-only|checks explicit origin"
             ],
             "outcome": "passed",
-            "summary": "语音在线单句、筛选顺序、知识库搜索、转写和界面范围通过",
-            "verifiedCommit": "135bd31c940ce0f478a5ad7619d1b74ceaef999a",
-            "completedAt": "2026-12-28T09:00:00Z",
+            "summary": "在线单句授权、语音收尾、搜索、筛选与改口检查通过",
+            "verifiedCommit": "e30700597d149ff55ab166652485030409b63613",
+            "completedAt": "2026-12-28T10:41:06Z",
             "timeoutMs": 300000
           },
           {
@@ -236,13 +348,16 @@
               "--testTimeout=60000",
               "test/workbench-official-views-browser.test.js",
               "test/workbench-bindings.test.js",
+              "test/component-refresh-policy.test.js",
+              "test/component-source-binding.test.js",
+              "test/workbench-observed-handoff.test.js",
               "-t",
-              "keeps genuine ECB labels|replays a rejected ECB binding|repairs misplaced source hints|uses one disclosed ECB|distinguishes the first fixing|offers one daily study"
+              "compares two selected years|separates alternative payments|keeps the hourly pull|keeps genuine ECB labels|replays a rejected ECB binding|detects requested refresh separately|does not turn an observed World Bank|recognizes the Chinese USGS|keeps the requested pull|preserves the two USGS|standalone snapshot choice|recognizes explicit manual intent|retains the authored interval|limits the direct event map|keeps an explicit polling rate|separates the observed USGS|extracts named measurement requests|offers one fixed change view|offers a bounded annual comparison|keeps the end level separate|binds only explicitly requested ECB budget|aligns prices, published moves|keeps every reported amount"
             ],
             "outcome": "passed",
-            "summary": "重放被拒的汇率规划并逐日复算在线结果，验证控件和原始报价联动",
-            "verifiedCommit": "135bd31c940ce0f478a5ad7619d1b74ceaef999a",
-            "completedAt": "2026-12-28T09:00:14Z",
+            "summary": "真实来源的年报原值、盘口、对比基期、汇率与地震卡交互检查通过",
+            "verifiedCommit": "e30700597d149ff55ab166652485030409b63613",
+            "completedAt": "2026-12-28T10:42:00Z",
             "timeoutMs": 300000
           },
           {
@@ -254,32 +369,11 @@
               "scripts/test-research-voice-native.mjs"
             ],
             "outcome": "passed",
-            "summary": "独立音频采集、取消授权及静音边界检查通过",
-            "verifiedCommit": "135bd31c940ce0f478a5ad7619d1b74ceaef999a",
-            "completedAt": "2026-12-28T09:00:20Z",
+            "summary": "独立在线录音、授权取消与静音边界检查通过",
+            "verifiedCommit": "e30700597d149ff55ab166652485030409b63613",
+            "completedAt": "2026-12-28T10:42:06Z",
             "timeoutMs": 300000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "明暗两种主题核对 23 个真实公布日的四币种金额、排名、明细和原始数据。已在隔离界面检查在线单句、公开页面、筛选、文件搜索及取消，不代表真实麦克风或 Skydive 对测。"
-        },
-        "acceptanceCriteria": [
-          "仅用户主动启用在线单句后采集，使用在线转写终稿。取消或窗口切换时不执行，没有在线服务不回退到设备模型。",
-          "目标不明或上次筛选未确认时不盲写。知识库仅可更改当前文件资料的搜索词。",
-          "真实来源汇率计划仅纠正兼容参数，保留原始币种、金额、公布日及刷新频率，拒绝未授权来源与明确要求的另一种图表。"
-        ],
-        "risks": [
-          "新入口为在线单句。原有常规麦克风和快捷键模式独立，未做真实连续麦克风或 Skydive 验收。",
-          "录音通过隔离客户端随机回放，仍可能因同音词或口语省略需要补充说明。",
-          "网络和上游发布时间影响速度与更新，当前批次只在本地集成，需要用户验收。"
-        ],
-        "generatedAt": "2026-12-28T09:00:31.867Z"
-      },
-      "merged": {
-        "mergeCommit": "5e29801e7dd909ee690c878a10be9226f9bd5ab9",
-        "verificationCommit": "5e29801e7dd909ee690c878a10be9226f9bd5ab9",
-        "checks": [
+          },
           {
             "argv": [
               "npm",
@@ -288,23 +382,43 @@
               "--dir",
               "test",
               "--no-file-parallelism",
-              "test/free-data-sources.test.js",
-              "test/workbench-population-intent.test.js",
-              "test/workbench-bindings.test.js",
-              "test/workbench-reference-clock.test.js",
-              "test/workbench-refresh-scope.test.js",
-              "test/workbench-surface-intent.test.js",
-              "-t",
-              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
+              "--testTimeout=60000",
+              "test/workbench-mainland-tape.test.js",
+              "test/workbench-financial-pages.test.js",
+              "test/workbench-financial-handoff.test.js",
+              "test/workbench-statement-receipt.test.js",
+              "test/workbench-quote-activity.test.js",
+              "test/workbench-public-planning.test.js",
+              "test/workbench-execution-policy.test.js",
+              "test/workbench-source-policy.test.js",
+              "test/client-web-tools-sdk.test.js",
+              "test/component-data-refresh.test.js",
+              "test/workbench-fund-close.test.js",
+              "test/component-refresh-policy.test.js",
+              "test/workbench-package-days-live.test.js"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
-            "verifiedCommit": "5e29801e7dd909ee690c878a10be9226f9bd5ab9",
-            "completedAt": "2026-12-28T09:01:16.619Z",
-            "timeoutMs": 240000
+            "summary": "数据授权、分时刷新与年报取数范围、查询参数和下载窗口检查通过",
+            "verifiedCommit": "e30700597d149ff55ab166652485030409b63613",
+            "completedAt": "2026-12-28T10:42:38Z",
+            "timeoutMs": 300000
           }
         ],
-        "recordedAt": "2026-12-28T09:01:16.619Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "隔离登录客户端在线取数，重跑家电行情与财报、地震、世界银行、欧洲央行、软件包下载等需求。年报卡在 Chromium 和隔离 Electron 中核对公司、年度、原表和来源。语音通过在线合成与在线转写验证真实列表状态。"
+        },
+        "acceptanceCriteria": [
+          "最新报价、涨跌幅与成交额按同批行情刷新，财报金额和披露日保留原表原值，只有查询相应指标时才要求利润率相关字段。",
+          "按需区分观察日历史、每日更新与盘中检查。卡片首屏显示对照内容，区分筛选、时间控件与原始记录。",
+          "在线单句录完并核对完整操作后才执行。识别中断、取消与查询歧义不得静默误改其它条件。"
+        ],
+        "risks": [
+          "本轮只验证隔离环境的在线语音，真实麦克风、Skydive 配对和非交易日节假日的刷新仍需独立验证。",
+          "真实来源数据与上游在线服务存在可用性限制。本次使用了登录客户端现有授权，当前构建不改正式渠道、不推送。",
+          "Chrome 在整体调整测试窗口大小时曾将点击派给外层框。已单独检查 Chrome 的键盘操作和隔离 Electron 双层预览缩放后的点击。"
+        ],
+        "generatedAt": "2026-12-28T10:43:07.042Z"
       }
     }
   ],
