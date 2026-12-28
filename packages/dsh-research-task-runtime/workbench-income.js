@@ -1,7 +1,7 @@
 import {isDeepStrictEqual} from 'node:util'
 import {projectPlanningResults,projectIncomeReadResults,quoteReceiptSummary} from './workbench-planning-receipts.js'
 import {annualMovement,annualRequestContent} from './workbench-tabs.js'
-import {incomeWindow,annualLevels} from './workbench-income-scope.js'
+import {incomeWindow,annualLevels,amountColumns} from './workbench-income-scope.js'
 import {observedEquities} from './workbench-equity-selection.js'
 
 export {annualMovement,incomeWindow}
@@ -11,7 +11,6 @@ const required=['revenue','n_income','n_income_attr_p']
 const incomeFields=['ts_code','ann_date','f_ann_date','end_date','report_type',...required]
 const reportedAmounts=['revenue','n_income_attr_p']
 const fieldsFor=scope=>scope?.amountsOnly?incomeFields.filter(f=>f!=='n_income'):incomeFields
-const amountColumns=['公司','年报','营业收入（元）','归母净利润（元）','披露日','证券代码']
 const amount=value=>Math.round(value*1e4)/1e4
 const ratio=(newer,older)=>amount((newer/older-1)*100)
 const date=value=>{

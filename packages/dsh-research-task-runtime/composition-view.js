@@ -27,6 +27,8 @@ import { connectDatedRows } from './dated-source-table.js'
 import { mountDatedConversion,focusConversion } from './dated-conversion.js'
 import { filingTrends,drawFilingTrends,filingTrendStyle } from './filing-trends.js'
 import { drawLedger, ledgerStyle } from './ledger-view.js'
+import { amountColumns } from './workbench-income-scope.js'
+import { drawReportedAmounts, amountStyle } from './annual-amount-view.js'
 import { annualGrowth, drawGrowth, growthStyle } from './annual-growth-view.js'
 import { drawFilingGroup, filingStyle } from './ledger-overview.js'
 import { drawLocations, locationStyle } from './location-view.js'
@@ -848,7 +850,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,rainChanges,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,drawBaseline,baselineCss,spans,drawSpans,spanCss,moveView,moveCss,readPairs,drawPairs,pairCss,tapeView,tapeCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,makeHours,occurrenceCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,rainChanges,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,amountLayout,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,drawBaseline,baselineCss,spans,drawSpans,spanCss,moveView,moveCss,readPairs,drawPairs,pairCss,tapeView,tapeCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,makeHours,occurrenceCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -1350,7 +1352,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  if(trends&&trendCss)el(root,'style','',trendCss)
  if(growth&&growthCss)el(root,'style','',growthCss)
  if(initial.ledger&&ledgerCss)el(root,'style','',ledgerCss)
- if(initial.ledger&&filingCss&&initial.series.length>2)el(root,'style','',filingCss)
+ const amountSheet=initial.ledger&&amountLayout&&full.length===2&&initial.series.length<=4&&initial.ticks.length<=10&&
+  initial.ticks.every(t=>/^\d{4}$/u.test(t))&&JSON.stringify(data.columns)===JSON.stringify(amountLayout.columns)
+ if(amountSheet)el(root,'style','',amountLayout.style)
+ else if(initial.ledger&&filingCss&&initial.series.length>2)el(root,'style','',filingCss)
  if((hasAge||canOrder)&&orderingCss)el(root,'style','',orderingCss)
  if(downloads)el(root,'style','',dayCss)
  if(countFields.length)el(root,'style','',shareCss)
@@ -3410,6 +3415,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      }
      else if(part==='trends')ledgerView(slot,observation,peer,null,null,{custom:area=>plotFilings(area,{...observation,pigment:plotTone},initial.name)})
      else if(part==='growth')ledgerView(slot,observation,peer,null,null,{custom:area=>showGrowth(area,observation,growth)})
+     else if(part==='ledger'&&amountSheet)ledgerView(slot,observation,peer,null,null,{custom:area=>amountLayout.draw(area,observation)})
      else if(part==='ledger')ledgerView(slot,observation,peer,i=>{
       if(i===person)choose(peer,current)
       else{peer=i;choose(person,current)}
@@ -3710,6 +3716,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  trends:[',',filingTrends.toString(),',',drawFilingTrends.toString(),',',JSON.stringify(filingTrendStyle)].join(''),
  growth:[',',annualGrowth.toString(),',',drawGrowth.toString(),',',JSON.stringify(growthStyle)].join(''),
  filings:[',',drawFilingGroup.toString(),',',JSON.stringify(filingStyle)].join(''),
+ amounts:[',{columns:',JSON.stringify(amountColumns),',draw:',drawReportedAmounts.toString(),',style:',JSON.stringify(amountStyle),'}'].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
  ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString(),',',drawDatePosition.toString(),',',JSON.stringify(positionStyle),',',JSON.stringify(ecbLabels),',',focusConversion.toString(),',',drawFixings.toString(),',',drawFixingOrder.toString(),',',JSON.stringify(fixingTableStyle)].join(''),
  outlay:[',',drawOutlay.toString(),',',JSON.stringify(outlayStyle)].join(''),
@@ -3742,7 +3749,8 @@ export function enhanceComposition(html) {
     (tag.includes('"previousRain":{')?COMPOSITION_RUNTIME.rainChanges:',undefined')+
     (tag.includes('"clock":0')&&tag.includes('气温')?COMPOSITION_RUNTIME.temperature:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
-    (tag.includes('"columns":["公司"')&&tag.includes('"年报"')?COMPOSITION_RUNTIME.filings:',undefined,undefined')+
+    (tag.includes('"columns":'+JSON.stringify(amountColumns))?',undefined,undefined'+COMPOSITION_RUNTIME.amounts:
+     (tag.includes('"columns":["公司"')&&tag.includes('"年报"')?COMPOSITION_RUNTIME.filings:',undefined,undefined')+',undefined')+
     (tag.includes('"columns":["公司"')&&tag.includes('"growth"')?COMPOSITION_RUNTIME.growth:',undefined,undefined,undefined')+
     (tag.includes('"columns":["公司"')&&(tag.includes('"trends"')||
       tag.includes('"rows":["ledger"]')&&tag.includes('"年报"')&&tag.includes('"归母净利率（%）"'))?COMPOSITION_RUNTIME.trends:',undefined,undefined,undefined')+

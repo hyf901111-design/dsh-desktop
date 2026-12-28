@@ -2,7 +2,7 @@ import {worldBankIndicatorUnit} from './workbench-world-bank.js'
 import {dailyReferenceRequest,referenceSpending} from './workbench-ecb-currencies.js'
 import {defaultNavRanking} from './template-data-contract.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
-import {annualLevels} from './workbench-income-scope.js'
+import {annualLevels,amountColumns} from './workbench-income-scope.js'
 import {filingTrends} from './filing-trends.js'
 import {annualGrowth} from './annual-growth-view.js'
 import {annualMovement,requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
@@ -512,6 +512,13 @@ function compositionPlan(panel,request,neighbors){
    // Keep dedicated audit tables and the model's own useful compositions.
    const simple=!requested||requested.every(line=>line.split(' | ').every(k=>/^(?:lead|low|gap|rank:|matrix|series:)/u.test(k)))
    if(!requested&&!ownTable&&!explicit){
+    // With just the two reported amounts, show all issuers for one
+    // year, then the selected company's exact filings across years.
+    if(metrics.length===2&&metrics[0].series.length<=4&&metrics[0].ticks.length<=10&&
+       JSON.stringify(panel.artifact.columns)===JSON.stringify(amountColumns)&&
+       !/差距|相差|差多少|差额|并排|两两|分别比较|色阶|热力|只(?:做|看)|图表优先|默认(?:看)?走势|不要图/u.test(request)&&
+       /(?:[切更]?换|选择?|点[击开]?|选中)(?:一家|任意一?家|不同)?公司|(?:各年|逐年|历年|每年)(?:的)?(?:营收|营业收入|归母净利润)/u.test(request))
+     return {rows:['ledger'],first:'composed',tabs:['annual','trace','raw']}
     const growth=revenueGrowthStudy(request)
     if(growth){
      const periods=annualGrowth(panel.artifact,metrics)

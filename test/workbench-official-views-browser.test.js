@@ -10103,6 +10103,85 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_AMOUNT_FILINGS)('keeps every reported amount aligned with its company, year and actual release',async()=>{
+    const read=file=>JSON.parse(readFileSync(process.env.EWORK_VERIFY_AMOUNT_FILINGS+'/'+file+'.json','utf8'))
+    const {financialPagesOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {request,events,schemas}=read('filings')
+    const observed=captureWorkbenchObservedSources({session:{events},messageId:events[0].data.id,schemas})
+    const filings=observed.filter(r=>r.args?.api_name==='income')
+    const {views}=financialPagesOffer(request,observed,filings[0].tool)
+    const original=read('native')
+    expect(original[0].publicData).toMatchObject({profile:'equity-prices',quoteTurnover:true,marketHours:true,intervalMinutes:1})
+    expect(original[1].publicData).toBeUndefined()
+    const data=read('model-1').data
+    expect(views[1].artifact.rows).toEqual(data.rows)
+    for(const [,year,sales,profit,day,code] of data.rows){
+      const source=filings.find(r=>r.args.params.ts_code===code)
+      const entry=source.response.records.find(v=>v.end_date===year+'1231')
+      expect([entry.revenue,entry.n_income_attr_p,entry.f_ann_date||entry.ann_date]).toEqual([sales,profit,day.replaceAll('-','')])
+    }
+    const plan=panelComposition(views[1],request,views)
+    expect(plan).toMatchObject({rows:['ledger'],first:'composed',tabs:['annual','trace','raw']})
+    const output=composeOutput(original[1].finalOutput,plan)
+    const format=value=>value.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:20})
+    const names=[...new Set(data.rows.map(r=>r[0]))]
+    const years=[...new Set(data.rows.map(r=>r[1]))].sort()
+    await verify({data,output},async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      await key('fy-firm-0').waitFor()
+      const rows=host.locator('.fy-year')
+      const source=async()=>{
+        const raw=await f.locator('#sherlock-template-data').textContent()
+        return JSON.parse(raw).data
+      }
+      expect(await source()).toEqual(data)
+      for(let i=0;i<names.length;i++){
+        const firm=key('fy-firm-'+i)
+        await firm.press('Enter')
+        expect(await firm.getAttribute('aria-pressed')).toBe('true')
+        expect(await host.locator('.fy-heading strong').innerText()).toBe(names[i])
+        expect(await rows.count()).toBe(years.length)
+        for(const [j,year] of years.entries()){
+          const original=data.rows.find(r=>r[0]===names[i]&&r[1]===year)
+          const row=key('fy-year-'+j)
+          expect(await row.locator('.fy-raw>span').allTextContents()).toEqual(original.slice(2,4).map(format))
+          expect(await row.locator('.fy-date').innerText()).toEqual(original[4])
+        }
+      }
+      await key('fy-year-1').press('Space')
+      expect(await key('year-1').getAttribute('aria-pressed')).toBe('true')
+      await key('year-0').click()
+      expect(await key('fy-year-0').getAttribute('aria-pressed')).toBe('true')
+      expect(await key('fy-firm-0').getAttribute('aria-label')).toContain(format(data.rows.find(r=>r[0]===names[0]&&r[1]===years[0])[3]))
+      const disclosure=host.locator('.ledger-audit summary')
+      const sources=host.locator('a[slot^="ledger-link-"]')
+      await disclosure.click()
+      await sources.first().waitFor()
+      expect(await sources.evaluateAll(items=>items.map(a=>a.getAttribute('href')))).toEqual(data.sources.map(s=>s.url))
+      await key('angle-trace').click()
+      await key('original').click()
+      await key('analysis').click()
+      expect(await key('fy-year-0').getAttribute('aria-pressed')).toBe('true')
+      expect(await source()).toEqual(data)
+      for(const size of width>500?[844,680,532,510]:[430,355,314,288]){
+        await page.setViewportSize({width:size,height:416})
+        const fits=await host.locator('.fy-list,.fy-rows,.fy-firm,.fy-year,.fy-raw').evaluateAll(items=>
+          items.every(n=>n.scrollWidth<=n.clientWidth+1))
+        expect(fits,'width '+size).toBe(true)
+        if(size>500){
+          const edges=async sel=>host.locator(sel).first().evaluate(el=>
+            [...el.children].map(s=>Math.round(s.getBoundingClientRect().right)))
+          expect(await edges('.fy-firm')).toEqual(await edges('.fy-year'))
+        }
+      }
+      await disclosure.press('Enter')
+      expect(await sources.first().isVisible()).toBe(true)
+    })
+  },30000)
+
   it.runIf(process.env.EWORK_VERIFY_INDUSTRIAL)('aligns prices, published moves and turnover with their own quote times',async()=>{
     const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
     const evidence=file=>JSON.parse(readFileSync(process.env.EWORK_VERIFY_INDUSTRIAL+'/'+file+'.json','utf8'))

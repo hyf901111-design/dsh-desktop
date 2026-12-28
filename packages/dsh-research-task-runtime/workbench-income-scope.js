@@ -36,6 +36,8 @@ function annualComparison(raw){
  return !!annualLevels(raw)||!!annualMovement(raw)||/(?:各年|逐年|历年|年度)(?:看|核对|对照|比较)|(?:上述|前述|上面|这)\s*[两二三四234]\s*家(?:公司|企业)|(?:比较|对比|对照)(?:各年|逐年|历年|年度|每年)|相差|差多少|[差落][距额值]|(?:[切更]换|选(?:择)?)(?:年份|年度|报告期|财年)|一[个张幅](?:组件|卡片|图|表)|并排|同一[张个行表]/u.test(raw)
 }
 
+export const amountColumns=Object.freeze(['公司','年报','营业收入（元）','归母净利润（元）','披露日','证券代码'])
+
 // Two explicitly named amounts have the same reporting basis. Do not
 // request a third line item or imply a rate where none was requested.
 function reportedAmountsOnly(raw){
