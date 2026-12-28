@@ -497,6 +497,47 @@ it('does not collapse a literal card name, competing address or multiple selecti
   expect(board.calls.some(c=>c.method==='apply')).toBe(false)
 })
 
+it('binds one postfixed axis to an unambiguous selection or corner only with two complete readings',async()=>{
+  for(const [axis,field] of [['宽','width'],['高','height']]as const){
+    const {board,run,model}=setup()
+    board.state.selection.selectedNodeIds=['b']
+    const n=randomInt(field==='width'?307:196,field==='width'?351:234)
+    const lead='这卡片现在就给我调成'
+    const a=lead+n+'，那么'+axis+'。'
+    const b='这个卡片现在就给我调成'+n+'那么'+axis
+    const number=String(n)
+    for(const bad of [b+'吗',b+'行吗',b+'不要了','刚才说'+b,'如果'+b,
+        b.replace(number,String(n+1)),b.replace(number,number.split('').join(' ')),b.replace(number,number.split('').join('，')),
+        b.replace('那么','厘米'),b.replace('那么',''),b.replace('这个','那个'),b.replace('这个','左上角那个'),
+        b.slice(0,-1)+(axis==='高'?'宽':'高'),b+'再把标题改了']){
+      await run(a,bad).catch(()=>{})
+    }
+    await run(a,b,true).catch(()=>{})
+    for(const ids of [[],['a','b']]){
+      board.state.selection.selectedNodeIds=ids
+      await run(a,b).catch(()=>{})
+    }
+    board.state.selection.selectedNodeIds=['b']
+    board.state.artifacts[0]!.title='这卡片'
+    await run(a,b).catch(()=>{})
+    board.state.artifacts[0]!.title='本周汇总'
+    expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+    const before=structuredClone(board.state.artifacts)
+    await run(a,b)
+    expect(board.state.artifacts).toEqual(before.map(v=>v.id==='b'?{...v,[field]:n}:v))
+    const condition=axis==='宽'?'窄':'矮'
+    const ask='左上角那张卡片太'+condition+'了，给我设成'+n+'像素'+axis
+    const other=ask.replace('，','')
+    for(const conflict of [other.replace('左上','右上'),other.replace('像素','厘米'),other.replace(condition,condition==='窄'?'矮':'窄')]){
+      await run(ask,conflict).catch(()=>{})
+    }
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    await run(ask+'。',other)
+    expect(board.state.artifacts).toEqual(before.map(v=>v.id==='a'||v.id==='b'?{...v,[field]:n}:v))
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+
 it('checks both postfixed axes before changing a spoken corner or a named card',async()=>{
   for(const reverse of [true,false]){
     const {board,run,model}=setup()

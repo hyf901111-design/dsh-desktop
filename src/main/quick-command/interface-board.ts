@@ -129,12 +129,39 @@ function pausedSelection(view:Board,a:string,b:string) {
   return [prefix+x.value,prefix+y.value] as const
 }
 
+// An explicit axis after a quantity ("设成 300 像素宽") belongs
+// to this one card. Never repair a missing axis, alter a numeric unit,
+// or take a bare "300 宽" as a complete two-dimensional assignment.
+function pairedSizeTail(view: Board, a: string, b: string) {
+  const read=(raw:string)=>{
+    if(raw.length>82||/[\r\n?？]|[0-9０-９][\s,，。]+[0-9０-９]/u.test(raw))return
+    const words=raw.normalize('NFKC').replace(/ /gu,'').replace(/[。!]$/u,'')
+    const phrase=/^((?:当前|现在的?这(?:一?[张块个])?|这(?:一?[张块个])?|[左右][上下](?:角|方)?的?[那这]?(?:一?[张个块])?)(?:卡片|组件))(?:,?((?:太|有点)([窄宽矮高])了?))?,?((?:现在就|马上|直接|赶紧)?(?:帮我|给我|请你|替我)?)(?:设(?:置)?|调(?:整)?|改)[成为到]([1-9]\d{1,3})(个?像素|px)?(?:,?(那么|这么))?([宽高])(?:吧|呗)?$/iu.exec(words)
+    if(!phrase||(!phrase[6]&&!phrase[7]))return
+    if(phrase[3]&&(/[宽窄]/u.test(phrase[3])!==(phrase[8]==='宽')))return
+    const corner=/^([左右][上下])/u.exec(phrase[1]!)?.[0]
+    return {words,corner,request:phrase[0].replace(/,/gu,'').replace(/^这(?:个)?(?=卡片|组件)/u,'这'),
+      number:phrase[5]!,attr:phrase[8]!,unit:phrase[6]??''}
+  }
+  const x=read(a),y=read(b)
+  if(!x&&!y)return
+  if(!x||!y||x.request!==y.request)throw Error(unique)
+  // If the apparent reference is also a title, leave every card intact.
+  if(view.nodes.some(n=>{
+    const name=n.title?.normalize('NFKC').replace(/[\s,。]/gu,'')
+    return name&&name.length>=2&&[x,y].some(w=>w.words.replace(/,/gu,'').includes(name))
+  }))throw Error(unique)
+  if(!x.corner&&!currentCard(view,'把当前卡片的'))throw Error(unique)
+  const result='把'+(x.corner??'当前')+'卡片的'+x.attr+'度改成'+x.number+x.unit
+  return [result,result] as const
+}
+
 // Short 卡 is also used for payment cards. Require a live canvas,
 // explicit 现在/当前 + 这 + possessive and the same edited property
 // on both readings. Keep both values for the normal edit comparison.
 function pairedCurrentAddress(view:Board,a:string,b:string){
   if(Math.max(a.length,b.length)>128||/[\r\n？?]/u.test(a+b))return
-  const paused=pausedSelection(view,a,b)
+  const paused=pairedSizeTail(view,a,b)??pausedSelection(view,a,b)
   if(paused)return paused
   const short=/^((?:请你?|麻烦你?|给我|帮我|替我|快点?|赶紧|先){0,3}[把将](现在|当前)这(?:[一1]?([张个块]))?(卡片?)的)((?:主?标题|名称|名字|宽度?|高度?)(?:直接|给我|帮我)?(?:改|换|设置?|调[整]?)(?:成|为|到|至))/u
   const greeting=/^(小?助手|搭档)[，,。]?(?=[把将])/u
