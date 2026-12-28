@@ -9,381 +9,66 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "Siren 连续口语控制、研究工作台真实取数与图表交互",
+        "featureName": "Siren 搜索与撤销、研究数据源核验和首轮失败恢复",
         "branch": "codex/feat/siren-board-20261228",
-        "baseCommit": "b0fa3f09773efc153fea7c05f9d6397ff84f4021",
-        "tipCommit": "acb99e20ff1abbe358799d14594cd6ff7cbf6536",
+        "baseCommit": "acb99e20ff1abbe358799d14594cd6ff7cbf6536",
+        "tipCommit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
         "commits": [
           {
-            "commit": "aeffebedd35d831788a57db8dee5dccfc7b17425",
+            "commit": "845ba12d01605287c556ffe0245f16208cca38a0",
             "parents": [
-              "b0fa3f09773efc153fea7c05f9d6397ff84f4021"
+              "acb99e20ff1abbe358799d14594cd6ff7cbf6536"
             ],
-            "subject": "按可见字段和值理解带称呼、前后置语序的页签和筛选指令"
+            "subject": "记录第十四轮同音频随机对照、提前执行与两处误搜索"
           },
           {
-            "commit": "5b5ac5307248194f8190203d26d3f1e7f9a1630c",
+            "commit": "d24796a7b70bed2e409a1563713143c092a81b25",
             "parents": [
-              "aeffebedd35d831788a57db8dee5dccfc7b17425"
+              "845ba12d01605287c556ffe0245f16208cca38a0"
             ],
-            "subject": "对齐卡片方位停顿、后置像素尺寸和当前选择，保留重名与重叠检查"
+            "subject": "分辨搜索词后的具名筛选条件，保留引号中的字面查询和原有补语"
           },
           {
-            "commit": "2e684e559c489145f9e0c7c5a0e274bc55248b60",
+            "commit": "4f2377a819108de000819815b1bf29b23434d514",
             "parents": [
-              "5b5ac5307248194f8190203d26d3f1e7f9a1630c"
+              "d24796a7b70bed2e409a1563713143c092a81b25"
             ],
-            "subject": "记录第十轮 Siren 随机语音对照、计时异常与开源实现复核"
+            "subject": "区分实时地震目录与推送要求，按明确周期直接规划 USGS 联动地图"
           },
           {
-            "commit": "22004f3eb49cd7d8e8c16aca45ada6f38928109f",
+            "commit": "e03e48f7c4559ebeb3ade934cd8f7c64bf3035c8",
             "parents": [
-              "2e684e559c489145f9e0c7c5a0e274bc55248b60"
+              "4f2377a819108de000819815b1bf29b23434d514"
             ],
-            "subject": "区分世界银行人口占比与总量，按指定年限比较百分点变化"
+            "subject": "工作台首次调用缺少模型密钥时直显原因，允许切换模型并保留草稿"
           },
           {
-            "commit": "be0bac0d2e7474c7a70c0e4a71e6f627cf3089fa",
+            "commit": "da0609fd4d2cb3a41029f1c9eba0042c0ee36ee6",
             "parents": [
-              "22004f3eb49cd7d8e8c16aca45ada6f38928109f"
+              "e03e48f7c4559ebeb3ade934cd8f7c64bf3035c8"
             ],
-            "subject": "缩短固定区间百分点比较的首轮规划，保留扩展需求的完整选择"
+            "subject": "阻止用证券组件查询地震，在来源、范围和频率均匹配时恢复联动地图"
           },
           {
-            "commit": "1282c1f2e26958cb0cbf543562c50e6627c72162",
+            "commit": "ad648a36eff4b65afd6f9cfcc617e7eab1f2f4bc",
             "parents": [
-              "be0bac0d2e7474c7a70c0e4a71e6f627cf3089fa"
+              "da0609fd4d2cb3a41029f1c9eba0042c0ee36ee6"
             ],
-            "subject": "让研究页和执行端识别口语化新建看板请求，保留查看、提问与取消语义"
+            "subject": "核对两路完整语音中的格与个，仅允许撤销同表最近一次单格写入"
           },
           {
-            "commit": "9aa6ced098e7c5240affdf775c9281eb4c2fed4c",
+            "commit": "760ae34bfac1ea9b502f2f1327d7be1a69f76f6c",
             "parents": [
-              "1282c1f2e26958cb0cbf543562c50e6627c72162"
+              "ad648a36eff4b65afd6f9cfcc617e7eab1f2f4bc"
             ],
-            "subject": "联动最大收盘回撤与首次修复日期，补充未修复差距并防止刻度截断"
+            "subject": "按点名顺序从巨潮公开目录匹配沪深简称，继续以本轮真实报价逐项确认身份"
           },
           {
-            "commit": "dcebe26e49210e9e4a4568dac6ff2d019d424883",
+            "commit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
             "parents": [
-              "9aa6ced098e7c5240affdf775c9281eb4c2fed4c"
+              "760ae34bfac1ea9b502f2f1327d7be1a69f76f6c"
             ],
-            "subject": "收盘回撤仅纳入已收盘日线，按日更新对齐北京时间收市后"
-          },
-          {
-            "commit": "9ee3f13c7c3f484209e1d1037db889f449e453fb",
-            "parents": [
-              "dcebe26e49210e9e4a4568dac6ff2d019d424883"
-            ],
-            "subject": "让收盘回撤工作台识别回到前高与收市更新需求，并锁定来源证券和窗口"
-          },
-          {
-            "commit": "f72c459e1e7b2879966d19fdc1ebb6c0498b4f18",
-            "parents": [
-              "9ee3f13c7c3f484209e1d1037db889f449e453fb"
-            ],
-            "subject": "让口语指向的筛选项和随后搜索一起生效，核对两路选项和关键词"
-          },
-          {
-            "commit": "79da3dfa7f41449246eacd4fcafd16d3c2245334",
-            "parents": [
-              "f72c459e1e7b2879966d19fdc1ebb6c0498b4f18"
-            ],
-            "subject": "保留再搜和再收的双路校验，只在叠词或在搜歧义时解析无列表限定的组合搜索"
-          },
-          {
-            "commit": "e17d44124b58c5dc5226d8a40f228ea1c33a53b0",
-            "parents": [
-              "79da3dfa7f41449246eacd4fcafd16d3c2245334"
-            ],
-            "subject": "两路均确认催办动作时识别口语侧栏展开与收起，保留疑问和方向冲突保护"
-          },
-          {
-            "commit": "c1c4fbbc181430b31f86533dd67907c752e54f7a",
-            "parents": [
-              "e17d44124b58c5dc5226d8a40f228ea1c33a53b0"
-            ],
-            "subject": "按研究问题区分期末人口排名与净增减，支持表头排序并保留核对对象和区间"
-          },
-          {
-            "commit": "dc5563f562ffde235a1bb14be28ac6317e09accc",
-            "parents": [
-              "c1c4fbbc181430b31f86533dd67907c752e54f7a"
-            ],
-            "subject": "三路完整听法一致时提前确认页面跳转，保留改口、指向变化与后续动作拦截"
-          },
-          {
-            "commit": "ac75767cf76e75e1f3dcf91ad8be60ebf531d11b",
-            "parents": [
-              "dc5563f562ffde235a1bb14be28ac6317e09accc"
-            ],
-            "subject": "识别对刚改内容的口语撤销，校验两路原话与单项修改记录"
-          },
-          {
-            "commit": "46ff90fc6417c74a5d822e7aa48eb9b7c4ca0206",
-            "parents": [
-              "ac75767cf76e75e1f3dcf91ad8be60ebf531d11b"
-            ],
-            "subject": "记录第十一轮 Siren 新随机任务的语音对照及两条识别差异"
-          },
-          {
-            "commit": "dbad38cda9f33a2af9d4bd3b39c12d1a396cefee",
-            "parents": [
-              "46ff90fc6417c74a5d822e7aa48eb9b7c4ca0206"
-            ],
-            "subject": "让欧洲央行按日汇率在公布后检查，遵循法兰克福时区和结算休市日"
-          },
-          {
-            "commit": "0c930ea86ae6e958efdbe210bcf28b92144d079d",
-            "parents": [
-              "dbad38cda9f33a2af9d4bd3b39c12d1a396cefee"
-            ],
-            "subject": "禁止把未听清的状态条件和显示全部类型一起重置"
-          },
-          {
-            "commit": "537ab807d0925d5fecc5742532ad12fcf05dccbd",
-            "parents": [
-              "0c930ea86ae6e958efdbe210bcf28b92144d079d"
-            ],
-            "subject": "按差旅需求区分合计预算和逐笔折算，联动参考汇率走势与公布日明细"
-          },
-          {
-            "commit": "f5588f9862697e7ba72be8113c3ac0e482e543c5",
-            "parents": [
-              "537ab807d0925d5fecc5742532ad12fcf05dccbd"
-            ],
-            "subject": "上一句仍在解码时从首帧保留下一句的独立复核证据，不排队也不复用旧识别"
-          },
-          {
-            "commit": "cb161c80c2af19f0398837acf544ac8d3d0fe27c",
-            "parents": [
-              "f5588f9862697e7ba72be8113c3ac0e482e543c5"
-            ],
-            "subject": "听清列表检索末尾的同音歧义后才写入，复核冲突时保留原词不截断"
-          },
-          {
-            "commit": "ac190b4c1dbcbdff8b7a058134197f923290fcc2",
-            "parents": [
-              "cb161c80c2af19f0398837acf544ac8d3d0fe27c"
-            ],
-            "subject": "表格口述写入在规划前逐项核对数值、单位、增减方向与顺序，拦截量级冲突"
-          },
-          {
-            "commit": "9c4addbd36fcb7f9a7f9f3e336494dc863e7ddd0",
-            "parents": [
-              "ac190b4c1dbcbdff8b7a058134197f923290fcc2"
-            ],
-            "subject": "在保存表格前按口述顺序核对模型实际写入的数值及百分比和量级"
-          },
-          {
-            "commit": "af934d2c611e37ad73c1a987b567659b8367f31a",
-            "parents": [
-              "9c4addbd36fcb7f9a7f9f3e336494dc863e7ddd0"
-            ],
-            "subject": "识别先说目标再说打开和到列表里去的口语，页面未切换时阻止搜索落入原列表"
-          },
-          {
-            "commit": "b26778f0e2c0e47ddecd5537dac91f012f37323d",
-            "parents": [
-              "af934d2c611e37ad73c1a987b567659b8367f31a"
-            ],
-            "subject": "让地震看板按真实一到七天窗口取数并联动时间轴，区分快照和半小时刷新"
-          },
-          {
-            "commit": "6f5ae8448a9a561149e2948f69680b807f9104e5",
-            "parents": [
-              "b26778f0e2c0e47ddecd5537dac91f012f37323d"
-            ],
-            "subject": "让地震看板按震级与深度交叉筛选，联动地图、时间轴和自适应事件列表"
-          },
-          {
-            "commit": "9fa79fee29b0602b1f7b12f187c14bf8caba6fc2",
-            "parents": [
-              "6f5ae8448a9a561149e2948f69680b807f9104e5"
-            ],
-            "subject": "识别带口语称呼、方位尾词和页面在前的单次跳转，保留否定与后续动作拦截"
-          },
-          {
-            "commit": "dae8ee9f79a65a62ddcdd81653e684bd32609d2b",
-            "parents": [
-              "9fa79fee29b0602b1f7b12f187c14bf8caba6fc2"
-            ],
-            "subject": "记录第十二轮随机语音配对的实际回退、识别超时和误写复核"
-          },
-          {
-            "commit": "ea1c7ba6cac0fe6e0c7f7e7fc80185b8aef3052c",
-            "parents": [
-              "dae8ee9f79a65a62ddcdd81653e684bd32609d2b"
-            ],
-            "subject": "支持前后置列名和表头改叫的完整口述，双路名称或实际表头有歧义时不写入"
-          },
-          {
-            "commit": "1673d57e90129d53b084cb161a267823c60e265d",
-            "parents": [
-              "ea1c7ba6cac0fe6e0c7f7e7fc80185b8aef3052c"
-            ],
-            "subject": "按任务状态和类型分别解析带方位的口语筛选，双路复述一致才接受查看全部"
-          },
-          {
-            "commit": "ae08af431f01b3383b887fc4526f93e196ad1e33",
-            "parents": [
-              "1673d57e90129d53b084cb161a267823c60e265d"
-            ],
-            "subject": "识别研究入口明确要求分组、联动地图与定时刷新的新工作台"
-          },
-          {
-            "commit": "2cb4a558027120f2dd89d78ee333cbe6eea96547",
-            "parents": [
-              "ae08af431f01b3383b887fc4526f93e196ad1e33"
-            ],
-            "subject": "精简手动地震地图规划并为快照与定时更新冲突保留完整规划"
-          },
-          {
-            "commit": "2f2819f551f01fdb23803b0fec888654c988c6fc",
-            "parents": [
-              "2cb4a558027120f2dd89d78ee333cbe6eea96547"
-            ],
-            "subject": "保存工作台时区分单卡快照、手动刷新与其他组件的更新周期"
-          },
-          {
-            "commit": "910a065ef2bcf31b926cfeafad1a846f50b7c1bb",
-            "parents": [
-              "2f2819f551f01fdb23803b0fec888654c988c6fc"
-            ],
-            "subject": "地震分布页按可用空间展示同组记录并联动原始事件"
-          },
-          {
-            "commit": "55e28220bf45f7662cb90d9ed5fdf7e786631c61",
-            "parents": [
-              "910a065ef2bcf31b926cfeafad1a846f50b7c1bb"
-            ],
-            "subject": "双路核实明确的表头改名请求并保留询问和撤回保护"
-          },
-          {
-            "commit": "981d01fbcd470aa94cc698db71b5580aba9b58e9",
-            "parents": [
-              "55e28220bf45f7662cb90d9ed5fdf7e786631c61"
-            ],
-            "subject": "按用户指定月份截取已核实的指数月线并保留微小涨跌方向"
-          },
-          {
-            "commit": "c4eff73e0adfb9901e45fbbe473f9b69ebb422df",
-            "parents": [
-              "981d01fbcd470aa94cc698db71b5580aba9b58e9"
-            ],
-            "subject": "指数复盘直接规划为月度色阶，联动涨跌排序和前后交易日点位"
-          },
-          {
-            "commit": "14b4d7cb6eb5c4db0a6d46e3c61a53ffc87539dd",
-            "parents": [
-              "c4eff73e0adfb9901e45fbbe473f9b69ebb422df"
-            ],
-            "subject": "增加新浪财经沪深指数日线月末取数，校验整年月序和前期基准"
-          },
-          {
-            "commit": "505af20da5bd49912970e2abd6a35069ca73f609",
-            "parents": [
-              "14b4d7cb6eb5c4db0a6d46e3c61a53ffc87539dd"
-            ],
-            "subject": "识别口语筛选和连续检索，在当前选中分组内核对指令后再搜"
-          },
-          {
-            "commit": "64be7d9b9a2b0d56342241c617b92fa73f24cb40",
-            "parents": [
-              "505af20da5bd49912970e2abd6a35069ca73f609"
-            ],
-            "subject": "指数历史主源失败时按需整组切换真实日线，保留用户指定来源和可见口径"
-          },
-          {
-            "commit": "9df1faaa09c45acfc1213798119a3873973b2c90",
-            "parents": [
-              "64be7d9b9a2b0d56342241c617b92fa73f24cb40"
-            ],
-            "subject": "记录第十三轮随机语音同批对照，拆分整条完成、逐步时延和识别超时"
-          },
-          {
-            "commit": "1f00af136c4c498dc4037bc91d6e9931d6457363",
-            "parents": [
-              "9df1faaa09c45acfc1213798119a3873973b2c90"
-            ],
-            "subject": "表格口语先说明正在看表时按同列逐行修改，核对两次听写、分句与所有目标"
-          },
-          {
-            "commit": "f77eddd71c2624d1bb1b84033818baf340438b19",
-            "parents": [
-              "1f00af136c4c498dc4037bc91d6e9931d6457363"
-            ],
-            "subject": "支持在指定分类和文件资料页签内检索，双路核对范围、原词和当前界面"
-          },
-          {
-            "commit": "39647717747ef6d5fbcfa09ffc9a7662381de6e8",
-            "parents": [
-              "f77eddd71c2624d1bb1b84033818baf340438b19"
-            ],
-            "subject": "研究看板按需求共用一批报价比较昨收与今开排名，窄卡保留双基准和选中项"
-          },
-          {
-            "commit": "da112699a68c54507c8c4b3a754ea9e7b7e04446",
-            "parents": [
-              "39647717747ef6d5fbcfa09ffc9a7662381de6e8"
-            ],
-            "subject": "按口语指定的当前分类和任务状态筛选列表，核对双路目标与操作边界"
-          },
-          {
-            "commit": "2a19bf2a134a2d3ece6035528f4d02ec31c10b37",
-            "parents": [
-              "da112699a68c54507c8c4b3a754ea9e7b7e04446"
-            ],
-            "subject": "核对后置宽高和当前卡片指代，拒绝数字断裂、单位分歧或歧义卡片"
-          },
-          {
-            "commit": "bae8d8b6c0d1014852522b866b102c39cc57eff0",
-            "parents": [
-              "2a19bf2a134a2d3ece6035528f4d02ec31c10b37"
-            ],
-            "subject": "按句尾为待命名字段和识别中突然扩大的首个数字预留续说时间"
-          },
-          {
-            "commit": "2d707897a082a47f8882d09ed070d9849d3c355f",
-            "parents": [
-              "bae8d8b6c0d1014852522b866b102c39cc57eff0"
-            ],
-            "subject": "保留左右方位与边栏交界的重字，复用完整语音片段并核对两路读法"
-          },
-          {
-            "commit": "562358b17c72d76925d8db525b48321481df3993",
-            "parents": [
-              "2d707897a082a47f8882d09ed070d9849d3c355f"
-            ],
-            "subject": "用开口时间拦住筛选失败前已接着说出的搜索，保留听到反馈后的独立查询"
-          },
-          {
-            "commit": "6f7926ceebfa5858edf47e96c74f8477ed75bfef",
-            "parents": [
-              "562358b17c72d76925d8db525b48321481df3993"
-            ],
-            "subject": "区分盘前缺报与真实持平行情，保留原表并在基准就绪后恢复对照排名"
-          },
-          {
-            "commit": "cead8524da1e8b983f29059065f16cb80a5c0b46",
-            "parents": [
-              "6f7926ceebfa5858edf47e96c74f8477ed75bfef"
-            ],
-            "subject": "记录近期语音断句、起声定位与识别复用的开源对照和取舍"
-          },
-          {
-            "commit": "14691f2049c1b3b1f76994d9a9e0b0af48d92304",
-            "parents": [
-              "cead8524da1e8b983f29059065f16cb80a5c0b46"
-            ],
-            "subject": "支持把现在选的卡片作为单一目标并排除和真实标题重名的指代"
-          },
-          {
-            "commit": "acb99e20ff1abbe358799d14594cd6ff7cbf6536",
-            "parents": [
-              "14691f2049c1b3b1f76994d9a9e0b0af48d92304"
-            ],
-            "subject": "核对口语化侧栏开合和页面访问，阻止方向冲突或页面切换后的迟到识别"
+            "subject": "记录流式 FireRedVAD 与本地音频收尾的配对实验及近音约束复核"
           }
         ],
         "files": [
@@ -393,99 +78,19 @@
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/annual-change-view.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/cartesian-chart-artifact.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/column-view.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/component-data-refresh.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/component-delivery-intent.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/component-refresh-policy.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/composition-data.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/composition-perspectives.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/composition-view.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/depth-layers.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/fixing-outlay.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/index.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/location-view.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/month-end-view.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/observation-view.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/price-move-view.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/quote-rank-view.js"
-          },
-          {
-            "status": "M",
             "path": "packages/dsh-research-task-runtime/workbench-bindings.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-composition.js"
+            "path": "packages/dsh-research-task-runtime/workbench-execution-policy.js"
+          },
+          {
+            "status": "A",
+            "path": "packages/dsh-research-task-runtime/workbench-issuer-directory.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-ecb-currencies.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-equity-selection.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-financial-pages.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-fund-clock.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-index-history.js"
+            "path": "packages/dsh-research-task-runtime/workbench-library.js"
           },
           {
             "status": "M",
@@ -493,99 +98,11 @@
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-measurements.js"
+            "path": "packages/dsh-research-task-runtime/workbench.js"
           },
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-plan.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-price-reference.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-public-data.js"
-          },
-          {
-            "status": "A",
-            "path": "packages/dsh-research-task-runtime/workbench-reference-clock.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-refresh-scope.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-source-policy.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-source-progress.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-tabs.js"
-          },
-          {
-            "status": "M",
-            "path": "packages/dsh-research-task-runtime/workbench-world-bank.js"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/financial-close-drawdown.css"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/financial-close-drawdown.d.mts"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/financial-close-drawdown.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/lib/financial-widget-client.mjs"
-          },
-          {
-            "status": "M",
-            "path": "scripts/macos/research-voice.mm"
-          },
-          {
-            "status": "M",
-            "path": "scripts/test-research-voice-native.mjs"
-          },
-          {
-            "status": "M",
-            "path": "skills/ework-free-data-sources/references/source-guide.md"
-          },
-          {
-            "status": "M",
-            "path": "skills/ework-free-data-sources/references/sources.json"
-          },
-          {
-            "status": "M",
-            "path": "skills/ework-free-data-sources/scripts/query.mjs"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/choice-confirmation.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/choice-revision.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/choice-sequence.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/controller.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-activation.ts"
+            "path": "scripts/lib/conversation-failure-copy.mjs"
           },
           {
             "status": "M",
@@ -593,63 +110,7 @@
           },
           {
             "status": "M",
-            "path": "src/main/quick-command/interface-board.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-facets.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-form.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-intent.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-native.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-search.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-series.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/interface-speech.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/office-speech.ts"
-          },
-          {
-            "status": "M",
             "path": "src/main/quick-command/recent-edit.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/result-context.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/table-constraints.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/table-request.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/workspace-document.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/quick-command/workspace-intent.ts"
           },
           {
             "status": "M",
@@ -657,47 +118,7 @@
           },
           {
             "status": "M",
-            "path": "src/main/state/choice-audio.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/state/command-voice.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/state/siren-reader.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/shared/spoken-navigation.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/component-refresh-policy.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/financial-quote-window-live.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/free-data-sources.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/quick-command-actuate.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/quick-command-board.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/quick-command-controls.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/quick-command-destination.test.ts"
+            "path": "test/hosted-quota-notice.test.js"
           },
           {
             "status": "M",
@@ -705,19 +126,7 @@
           },
           {
             "status": "M",
-            "path": "test/quick-command-voice-intent.test.ts"
-          },
-          {
-            "status": "M",
             "path": "test/quick-command-workspace.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/research-voice.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/siren-reader.test.ts"
           },
           {
             "status": "M",
@@ -730,30 +139,6 @@
           {
             "status": "M",
             "path": "test/workbench-observed-handoff.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/workbench-official-views-browser.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/workbench-population-intent.test.js"
-          },
-          {
-            "status": "A",
-            "path": "test/workbench-reference-clock.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/workbench-refresh-scope.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/workbench-source-projections.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/workbench-surface-intent.test.js"
           }
         ],
         "checks": [
@@ -762,13 +147,13 @@
               "git",
               "diff",
               "--check",
-              "b0fa3f09773efc153fea7c05f9d6397ff84f4021",
+              "acb99e20ff1abbe358799d14594cd6ff7cbf6536",
               "HEAD"
             ],
             "outcome": "passed",
-            "summary": "53 个提交的差异检查通过",
-            "verifiedCommit": "acb99e20ff1abbe358799d14594cd6ff7cbf6536",
-            "completedAt": "2026-12-28T01:42:08Z",
+            "summary": "8 个提交的差异检查通过",
+            "verifiedCommit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
+            "completedAt": "2026-12-28T02:42:32Z",
             "timeoutMs": 300000
           },
           {
@@ -780,53 +165,16 @@
               "test",
               "--no-file-parallelism",
               "test/quick-command-interface.test.ts",
-              "test/quick-command-board.test.ts",
-              "test/quick-command-voice-intent.test.ts",
-              "test/quick-command-destination.test.ts",
               "test/quick-command-workspace.test.ts",
-              "test/research-voice.test.ts",
-              "test/siren-reader.test.ts",
               "-t",
-              "addressed selection on both|time-qualified selected card|ambiguous selection words|postfixed axis|spoken objection|selector courtesies|attention words|conversational selector|already selected group|past ending followed|type reset discard|spoken column to its filter|pairs a direct list search|full panel noun|look at one named page|spoken address or a place suffix|two complete column renames|spoken courtesy ending|same spoken correction|second whole reading|side and the noun|revised page lead|already in speech|detached search|the actual list distinct|search on the source list|unconfirmed destination"
+              "separates a trailing public selector|filters before and after|active search only inside|entire keyword|applies a replacement query|complete requests and one fresh|only for a single live write|undo|rollback"
             ],
             "outcome": "passed",
-            "summary": "语音目标、数字、选区与连续控制聚焦检查通过",
-            "verifiedCommit": "acb99e20ff1abbe358799d14594cd6ff7cbf6536",
-            "completedAt": "2026-12-28T01:42:23Z",
+            "summary": "语音搜索、筛选、撤销与连续控制聚焦检查通过",
+            "verifiedCommit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
+            "completedAt": "2026-12-28T02:42:42Z",
             "timeoutMs": 300000
           },
-          {
-            "argv": [
-              "node",
-              "scripts/test-research-voice-native.mjs"
-            ],
-            "outcome": "passed",
-            "summary": "原生断句、暂停与录音边界检查通过",
-            "verifiedCommit": "acb99e20ff1abbe358799d14594cd6ff7cbf6536",
-            "completedAt": "2026-12-28T01:42:56Z",
-            "timeoutMs": 300000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "真实来源的研究卡片已在浏览器检查页签、切换、选中、键盘和窄屏。腾讯六份股票报价在可见模式自动刷新 12 次，盘前暂缺字段、涨跌为零和开盘后双基准均核对到来源。语音核对了控件、筛选失败后的续说、同名卡片与窗口切换。未把历史录音回查等同于新客户端的端到端验收。"
-        },
-        "acceptanceCriteria": [
-          "看板保留请求指定的来源和刷新范围，历史统计不伪装成实时行情，开盘前不可比较的价格不进入排名。",
-          "组件切换口径、排序和页签时同一对象仍处于选中状态，控件与内容有明确分区。",
-          "Siren 对目标、方向、选择和筛选范围交叉核对。改口、换页、读法冲突及未确认列表不应触发修改。"
-        ],
-        "risks": [
-          "Skydive 尚无可用的已激活真实会话。现有两版语音对照采用相同的随机合成录音，只验证 Siren 已测版本。",
-          "公开接口可能断流、延迟或暂停，保留截至时刻，研究复核页面回放已存的真实来源记录。",
-          "此批只作本地集成，未经共享客户端的精确提交验收，不用于正式发布。"
-        ],
-        "generatedAt": "2026-12-28T01:43:12.879Z"
-      },
-      "merged": {
-        "mergeCommit": "e70fc3e7b450d9b150d3cd4df316e96c26eafedc",
-        "verificationCommit": "e70fc3e7b450d9b150d3cd4df316e96c26eafedc",
-        "checks": [
           {
             "argv": [
               "npm",
@@ -835,23 +183,30 @@
               "--dir",
               "test",
               "--no-file-parallelism",
-              "test/free-data-sources.test.js",
-              "test/workbench-population-intent.test.js",
-              "test/workbench-bindings.test.js",
-              "test/workbench-reference-clock.test.js",
-              "test/workbench-refresh-scope.test.js",
-              "test/workbench-surface-intent.test.js",
-              "-t",
-              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
+              "test/hosted-quota-notice.test.js"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
-            "verifiedCommit": "e70fc3e7b450d9b150d3cd4df316e96c26eafedc",
-            "completedAt": "2026-12-28T01:44:44.414Z",
-            "timeoutMs": 240000
+            "summary": "配额、模型凭据与恢复入口检查通过",
+            "verifiedCommit": "9a46ab7803e55d63339f82f15a16296fd2d537c8",
+            "completedAt": "2026-12-28T02:42:44Z",
+            "timeoutMs": 300000
           }
         ],
-        "recordedAt": "2026-12-28T01:44:44.414Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "重放实际任务的双路识别，核对 B4 写入和撤销。检查模型错误在真实组件内可读并可切换模型。用上版原生失败请求核对 USGS 原始 18 条数据与深度范围，腾讯重取六个实时证券名称、顺序、代码和报价。此阶段尚未计入更新后整版原生验收或 Skydive 对照。"
+        },
+        "acceptanceCriteria": [
+          "筛选不要误填入查询框，单格撤销必须有完整双路核对和未过期的同表回执。",
+          "按原始需求核对实时地震地图和沪深股票列表，未核验的代码不能直接成为行情组件。",
+          "模型缺少密钥时可见具体原因并可直接切换模型。"
+        ],
+        "risks": [
+          "Skydive 尚无可用的已激活真实会话。现有两版语音对照采用相同的随机合成录音，只验证 Siren 已测版本。",
+          "公开接口可能断流、延迟或暂停，保留截至时刻，研究复核页面回放已存的真实来源记录。",
+          "此批只作本地集成，未经共享客户端的精确提交验收，不用于正式发布。"
+        ],
+        "generatedAt": "2026-12-28T02:43:10.050Z"
       }
     }
   ],
