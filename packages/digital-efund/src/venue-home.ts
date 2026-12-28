@@ -187,11 +187,11 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     if (fountain.active) fountain.pose()
     if (hills.active) hills.pose()
   }
-  function visit(prop: typeof fixtures[number], press?: PointerEvent) {
+  function visit(prop: typeof fixtures[number], press?: PointerEvent, outer?: HTMLElement) {
     if (busy || drag || !dialog.open || visiting()) return
     highlight()
     error.hidden = true
-    if (prop === hills) hills.open(press)
+    if (prop === hills) hills.open(press, outer)
     else prop.open()
   }
   for (const prop of fixtures) prop.button.onclick = e => { if (!e.detail) visit(prop) }
@@ -231,7 +231,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     target.setAttribute('data-lit', '')
     const person = target.dataset.walker
     pin.toggleAttribute('data-person', !!person)
-    pin.textContent = fixtureAt(target)?.button.getAttribute('aria-label') || person || venueNames[target.dataset.venue as Venue]
+    pin.textContent = (target.dataset.outerLot ? target : fixtureAt(target)?.button)?.getAttribute('aria-label') || person || venueNames[target.dataset.venue as Venue]
     pin.hidden = false
     const rect = target.getBoundingClientRect()
     const pad = 10 + pin.offsetWidth / 2
@@ -390,8 +390,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
         if (e.repeat) return
-        const prop = fixtureAt(targetAt(e.target))
-        if (prop) visit(prop)
+        const node = targetAt(e.target)
+        const prop = fixtureAt(node)
+        if (node?.dataset.outerLot) visit(hills, undefined, node)
+        else if (prop) visit(prop)
         else if (targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
         else void accept(selected)
       } else if (e.key === 'Escape' && back) {
@@ -403,12 +405,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   )
   function targetAt(target: EventTarget | null) {
     return target instanceof Element
-      ? (target.closest<HTMLElement>('[data-venue], [data-walker], #town-board, #town-fountain, #town-hills') ?? undefined)
+      ? (target.closest<HTMLElement>('[data-venue], [data-walker], [data-outer-lot], #town-board, #town-fountain, #town-hills') ?? undefined)
       : undefined
   }
   map.addEventListener('focusin', (e) => {
     const node = targetAt(e.target)
-    if (busy || drag || !node || (!node.dataset.peer && !fixtureAt(node))) return
+    if (busy || drag || !node || (!node.dataset.peer && !node.dataset.outerLot && !fixtureAt(node))) return
     const rect = node.getBoundingClientRect()
     if (node === hills.button) {
       const gate = hills.anchor(rect)
@@ -417,9 +419,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       draw(dx + (w - rect.left - rect.right) / 2, dy + (h - rect.top - rect.bottom) / 2)
     highlight(node)
   }, { signal })
-  map.addEventListener('focusout', e => { if ((lit?.dataset.peer || fixtureAt(lit)) && lit === e.target) highlight() }, { signal })
+  map.addEventListener('focusout', e => { if ((lit?.dataset.peer || lit?.dataset.outerLot || fixtureAt(lit)) && lit === e.target) highlight() }, { signal })
   map.onclick = e => {
-    if (!busy && !drag && !e.detail && targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
+    if (busy || drag || e.detail) return
+    const node = targetAt(e.target)
+    if (node?.dataset.outerLot) visit(hills, undefined, node)
+    else if (node?.dataset.peer) desktop?.openPeer?.(e)
   }
   dialog.onpointerdown = (e) => {
     if (!e.isPrimary || e.button !== 0 || busy || drag) return
@@ -457,6 +462,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     if (!target?.isConnected) return
     const prop = fixtureAt(target)
     if (prop) visit(prop, press)
+    else if (target.dataset.outerLot) visit(hills, press, target)
     else if (target.dataset.peer) desktop?.openPeer?.(press)
     else if (target.dataset.venue) void accept(target.dataset.venue as Venue)
   }

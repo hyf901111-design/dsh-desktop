@@ -1,5 +1,5 @@
-import { groundHeight, firstCrossing, hillside, workshopSite, type Plot } from './hills-plan'
-import type { MapView } from './community'
+import { groundHeight, outerScale, firstCrossing, hillside, workshopSite, type Plot } from './hills-plan'
+import { plan, type MapView } from './community'
 
 // The entrance promenade points back towards the south bridge of the plaza.
 // Use the very same axis for the live camera and the small-scale model.
@@ -28,11 +28,13 @@ type Point = { x: number; y: number; z: number }
 
 // The town looks down the same axis as the street camera. This is the
 // transform of the actual scene in town metres, including hillside relief.
-export type Lens = Pick<typeof valley, 'x' | 'y' | 'scale'>
+export type Lens = Pick<typeof valley, 'x' | 'y' | 'scale'> & { yaw?: number; pitch?: number }
+export const outerLens = { x: 0, y: -0.155 * cos(plan.pitch), scale: outerScale, yaw: plan.yaw, pitch: plan.pitch }
 export function townPoint(p: Point, lens: Lens = valley) {
+  const { yaw: angle = streetYaw, pitch: elevation = pitch } = lens
   return {
-    x: lens.x + lens.scale * (p.x * cos(streetYaw) - p.z * sin(streetYaw)),
-    y: lens.y + lens.scale * ((p.x * sin(streetYaw) + p.z * cos(streetYaw)) * sin(pitch) - p.y * cos(pitch)),
+    x: lens.x + lens.scale * (p.x * cos(angle) - p.z * sin(angle)),
+    y: lens.y + lens.scale * ((p.x * sin(angle) + p.z * cos(angle)) * sin(elevation) - p.y * cos(elevation)),
   }
 }
 
@@ -66,9 +68,10 @@ export function overviewLens(plots: readonly Plot[]): Lens {
   }
 }
 export function pointAt(lens: Lens, x: number, y: number, height: number) {
+  const { yaw: angle = streetYaw, pitch: elevation = pitch } = lens
   const u = (x - lens.x) / lens.scale
-  const v = ((y - lens.y) / lens.scale + height * cos(pitch)) / sin(pitch)
-  return { x: u * cos(streetYaw) + v * sin(streetYaw), y: height, z: v * cos(streetYaw) - u * sin(streetYaw) }
+  const v = ((y - lens.y) / lens.scale + height * cos(elevation)) / sin(elevation)
+  return { x: u * cos(angle) + v * sin(angle), y: height, z: v * cos(angle) - u * sin(angle) }
 }
 export function overviewFrame(lens: Lens) {
   return { center: pointAt(lens, valley.x, valley.y, 0), span: valley.height / lens.scale }

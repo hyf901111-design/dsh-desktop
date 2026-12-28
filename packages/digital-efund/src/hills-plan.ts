@@ -1,4 +1,4 @@
-import { districtSize } from '../tools/home-lots.mjs'
+import { districtSize, outerLots, outerPage } from '../tools/home-lots.mjs'
 
 export type Point = { x: number; z: number }
 export type Plot = Point & { lot: number; band: number; yaw: number; gate: Point }
@@ -9,6 +9,24 @@ export function distance(a: Point, b: Point) {
 export const groundHeight = (x: number, z: number) =>
   Math.max(0, -z - 19) * 0.075 + Math.max(0, Math.abs(x) - 35) * 0.032
 
+// Street and park houses use the same metre-scale designs. The outskirts
+// are directly surveyed on the town ground, with the same orientation as
+// the public footpaths. Keep the plot object stable for occupancy checks.
+export const outerScale = 0.5
+const parkLots = new Map<number, Plot>(
+  outerLots.map(({ lot, x, z, gateX, gateZ, turn }) => [
+    lot,
+    {
+      lot,
+      band: outerPage,
+      yaw: turn,
+      x: x / outerScale,
+      z: z / outerScale,
+      gate: { x: gateX / outerScale, z: gateZ / outerScale },
+    },
+  ]),
+)
+
 // Local coordinates of a cleared parcel. The soil mesh and the clickable
 // survey share the same footprint and slope, irrespective of camera zoom.
 export const siteGrid = [0, 0.028, 0.23, 0.5, 0.77, 0.972, 1]
@@ -18,7 +36,7 @@ export function sitePoint(plot: Plot, u: number, v: number) {
   const along = v * 11.39 - 5.35
   const x = plot.x + across * cos(plot.yaw) + along * sin(plot.yaw)
   const z = plot.z - across * sin(plot.yaw) + along * cos(plot.yaw)
-  return { x, z, y: groundHeight(x, z) + siteRise }
+  return { x, z, y: (plot.band < 0 ? 0 : groundHeight(x, z)) + siteRise }
 }
 
 export function siteBoundary(plot: Plot) {
@@ -136,5 +154,5 @@ plots.forEach((p, i) => {
 })
 export const hillside = { paths, plots }
 export function plotFor(lot: number) {
-  return plots[(lot - 1) % districtSize]!
+  return parkLots.get(lot) ?? plots[(lot - 1) % districtSize]!
 }

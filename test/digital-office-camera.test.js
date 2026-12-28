@@ -4,9 +4,10 @@ import { arrivalTiming, building, plan, project as projectMap, walkingLanes, lan
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { southRiver } from '../packages/digital-efund/src/hills-river'
 import { entranceWalks } from '../packages/digital-efund/src/town-sites'
-import { southBridge } from '../packages/digital-efund/src/town-stream'
-import { hillside, groundHeight } from '../packages/digital-efund/src/hills-plan'
-import { overviewLens, gatePin, townPoint, valley, entrance } from '../packages/digital-efund/src/hills-overview'
+import { outerLots } from '../packages/digital-efund/tools/home-lots.mjs'
+import { creek, riverWidth, southBridge } from '../packages/digital-efund/src/town-stream'
+import { hillside, groundHeight, plotFor, siteBoundary, outerScale } from '../packages/digital-efund/src/hills-plan'
+import { outerLens as lotLens, pointAt, overviewLens, gatePin, townPoint, valley, entrance } from '../packages/digital-efund/src/hills-overview'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { streetCamera, boardFlight, fountainFlight } from '../packages/digital-efund/src/town-camera'
 import { emergence, plazaFountain, jet } from '../packages/digital-efund/src/fountain'
@@ -777,4 +778,59 @@ it('门牌顺序和户型不改变取景，稀疏住宅区和满入住时南桥�
     }
     expect(lots.filter((lot) => river.wet(lot, 8))).toEqual([])
   }
+})
+
+it('keeps every outer home on dry, walkable land free of vegetation, props and other buildings', () => {
+  const { low, high, walks, lots } = surveyDistrict()
+  // The pavilion is circular, its rectangular bounds overlap the east path.
+  const theater = plan.sites.theater
+  const radius = Math.max(pavilion.eave * theater.scale, pavilion.base * theater.scale + pavilion.apron)
+  lots.theater.removeFromParent()
+  const paths = walks.map(([path, w]) => ({ points: path.getSpacedPoints(Math.ceil(path.getLength() * 5)), r: w / 2 }))
+  const river = new T.CatmullRomCurve3(creek.map(([x,z]) => new T.Vector3(x, 0, z))).getSpacedPoints(2000)
+  for (const garden of [low, high]) garden.updateMatrixWorld(true)
+  const conflicts = []
+  for (const { lot, x, z, turn, gateX, gateZ } of outerLots) {
+    const plot = plotFor(lot)
+    const center = townPoint({ ...plot, y: 0 }, lotLens)
+    expect(center).toEqual(projectMap(x, z, .155))
+    for (const p of siteBoundary(plot)) {
+      const { x, y } = townPoint(p, lotLens)
+      const q = pointAt(lotLens, x, y, p.y)
+      expect(q.x).toBeCloseTo(p.x, 6)
+      expect(q.z).toBeCloseTo(p.z, 6)
+    }
+    const local = new T.Matrix4().makeRotationY(-turn).multiply(new T.Matrix4().makeTranslation(-x, 0, -z))
+    const bounds = new T.Box3(new T.Vector3(-6 * outerScale, .18, -5.35 * outerScale), new T.Vector3(6 * outerScale, 30, 6.05 * outerScale))
+    const walk = new T.Box3(new T.Vector3(-.53, .19, 5.93 * outerScale),
+      new T.Vector3(.53, 2.7, Math.hypot(gateX - x, gateZ - z)))
+    const gap = p => bounds.distanceToPoint(new T.Vector3(p.x, 1, p.z).applyMatrix4(local))
+    const podium = new T.Vector3(theater.x, .22, theater.z).applyMatrix4(local)
+    expect(Math.min(walk.distanceToPoint(podium),bounds.distanceToPoint(podium))).toBeGreaterThan(radius)
+    const roads = Math.min(...paths.map(({ points, r }) => Math.min(...points.map(gap)) - r))
+    const reach = Math.min(...paths.map(({ points, r }) => Math.min(...points.map(p => Math.hypot(p.x-gateX, p.z-gateZ))) - r))
+    const bank = Math.min(...river.map((p,i) => gap(p) - riverWidth(i / (river.length-1))))
+    if (roads < .10 || reach > .4 || bank < .15) conflicts.push({ lot, roads, reach, bank })
+    for (const garden of [low, high]) garden.traverse(mesh => {
+      if (!mesh.isMesh) return
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
+      const box = mesh.geometry.boundingBox.clone().applyMatrix4(local.clone().multiply(mesh.matrixWorld))
+      if (mesh.geometry.type === 'CylinderGeometry' && mesh.matrixWorld.elements[13] > 1) {
+        // A lamp in front of the ground plane must not be sliced in two by a
+        // composited driveway even where its actual base clears the walk.
+        const forward = new T.Vector3(Math.sin(plan.yaw),0,Math.cos(plan.yaw))
+        const world = new T.Vector3().setFromMatrixPosition(mesh.matrixWorld)
+        for (let h=0;h<world.y;h+=.27) {
+          const flat = world.clone().addScaledVector(forward,-h/Math.tan(plan.pitch)).applyMatrix4(local)
+          flat.y = 1
+          if (walk.distanceToPoint(flat)<.17 || bounds.distanceToPoint(flat)<.17) {
+            conflicts.push([lot,'obscured lamp',world.x,world.z])
+            break
+          }
+        }
+      }
+      if (box.intersectsBox(bounds) || box.intersectsBox(walk)) conflicts.push([lot,mesh.geometry.type,mesh.matrixWorld.elements.slice(12,15).map(v => +v.toFixed(2))])
+    })
+  }
+  expect(conflicts).toEqual([])
 })

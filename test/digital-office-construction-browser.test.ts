@@ -2,11 +2,16 @@ import { it, expect } from 'vitest'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { outerLots } from '../packages/digital-efund/tools/home-lots.mjs'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { boot, shell } from './digital-office-library-fixture'
 import { officeFixture } from './digital-office-fixture'
 
-it('选地只在本人确认后建房，冲突时更新空地，屋主可在书房上传、分类和撤回个人共享', async () => {
+it('选地只在本人确认后建房，冲突时更新空地，屋主可在书房上传、分类和撤回个人共享', () => exercise(false), 120000)
+
+it('从小镇总图选外圈空地，取消不占地，重查后可经社区换地建房、悬停去顶和进入书房', () => exercise(true), 120000)
+
+async function exercise(park: boolean) {
   const pw = await import(
     process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
   )
@@ -57,7 +62,9 @@ it('选地只在本人确认后建房，冲突时更新空地，屋主可在书�
     }
     const vacantLots = homes.some((h) => h.id === 'reader')
       ? []
-      : Array.from({ length: 120 }, (_, i) => i + 1).filter((lot) => !homes.some((h) => h.lot === lot))
+      : Array.from({ length: 120 }, (_, i) => i + 1)
+          .concat(park ? outerLots.map((p) => p.lot) : [])
+          .filter((lot) => !homes.some((h) => h.lot === lot))
     return Response.json({ organization, organizations: [organization], homes, vacantLots, wallet })
   }
   const browser = await pw.chromium.launch({
@@ -69,7 +76,7 @@ it('选地只在本人确认后建房，冲突时更新空地，屋主可在书�
   tab.on('pageerror', (e: Error) => errors.push(e.message))
   const capture = async (key: string) => {
     if (process.env.OFFICE_CAPTURE)
-      await tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, 'sites-' + key + '.png') })
+      await tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, (park ? 'outside-' : 'sites-') + key + '.png') })
   }
   try {
     tab.setDefaultTimeout(15000)
@@ -109,7 +116,33 @@ it('选地只在本人确认后建房，冲突时更新空地，屋主可在书�
     const own = hills.getByRole('button', { name: '我的家' })
     const leave = hills.locator('#hills-return')
     await town.locator('canvas[data-ready]').waitFor()
-    await town.click()
+    const outside = scene.locator('[data-outer-lot]')
+    const parcel = (n: number) => scene.locator('[data-outer-lot="' + outerLots[n - 1]!.lot + '"]')
+    const place = hills.getByRole('button', { name: '切换门牌范围' })
+    if (park) {
+      const ninth = parcel(9)
+      await ninth.waitFor()
+      expect(await outside.count()).toBe(12)
+      await ninth.click()
+      await confirm.waitFor()
+      expect(await sheet.innerText()).toContain('外圈 09 号地块')
+      await capture('direct')
+      await sheet.getByRole('button', { name: '取消' }).click()
+      expect(await vacant.count()).toBe(12)
+      await leave.click()
+      await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
+      expect(claims).toEqual([])
+      // The vacant marker went stale. Don't claim it or take the visitor to
+      // an unrelated house even if the address hasn't changed.
+      homes.push({ id: 'moved', owner: '林间', character: 'helen', lot: outerLots[8]!.lot, level: 1 })
+      await ninth.click()
+      await hills.getByText(/地块信息已变化/).waitFor()
+      expect(await sheet.count()).toBe(0)
+      expect(await vacant.count()).toBe(11)
+      expect(claims).toEqual([])
+      await place.click()
+      await hills.getByText('001–120 号', { exact: true }).click()
+    } else await town.click()
     await hills.waitFor()
     await lot(2).waitFor()
     await capture('empty')
@@ -143,18 +176,32 @@ it('选地只在本人确认后建房，冲突时更新空地，屋主可在书�
     expect(claims).toEqual([2])
     await hills.getByRole('button', { name: '选地建房' }).click()
     const search = hills.getByRole('searchbox', { name: '搜索可建地块' })
-    await search.fill('087')
+    await search.fill(park ? '外圈4号' : '087')
     await search.press('Enter')
     await confirm.waitFor()
-    expect(await sheet.innerText()).toContain('087 号地块')
+    expect(await sheet.innerText()).toContain(park ? '外圈 04 号地块' : '087 号地块')
     await confirm.click()
     await own.waitFor()
-    expect(claims).toEqual([2, 87])
+    expect(claims).toEqual([2, park ? outerLots[3]!.lot : 87])
     expect(await vacant.count()).toBe(0)
     await leave.click()
     await hills.waitFor({ state: 'hidden' })
-    await town.click()
-    await own.click()
+    if (park) {
+      await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
+      const mine = parcel(4)
+      await mine.hover()
+      await mine.locator('canvas[data-ready]').waitFor()
+      await scene
+        .locator('#venue-pin')
+        .filter({ hasText: /演练用户/ })
+        .waitFor()
+      expect(await outside.count()).toBe(2)
+      await capture('occupied')
+      await mine.click()
+    } else {
+      await town.click()
+      await own.click()
+    }
     const study = hills.locator('#hills-study')
     await study.click()
     const shelf = tab.getByRole('dialog', { name: '演练用户的书房' })
@@ -196,6 +243,7 @@ it('选地只在本人确认后建房，冲突时更新空地，屋主可在书�
     await panel.waitFor({ state: 'hidden' })
     await hills.getByText(/组织成员已变化/).waitFor()
     expect(operations).toHaveLength(4)
+    expect(await outside.count()).toBe(0)
     expect(errors).toEqual([])
   } catch (error) {
     await capture('error')
@@ -205,4 +253,4 @@ it('选地只在本人确认后建房，冲突时更新空地，屋主可在书�
     await browser.close()
     f.service.dispose()
   }
-}, 120000)
+}

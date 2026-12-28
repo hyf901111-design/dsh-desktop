@@ -1,8 +1,19 @@
 import { homeLevels } from '../../../src/shared/town-points'
 import { townPages, type Resident, type TownHomes } from './resident'
-import { address, addressRange, districtOf } from '../tools/home-lots.mjs'
+import { address, addressRange, districtOf, outerLot, outerPage } from '../tools/home-lots.mjs'
 
 import { coin, shop, shield, back, search, chevron, home, map, book, check, plus, minus } from './town-glyphs'
+
+// Treat “外圈4号”, “外圈 04” and a copied door label alike. Street
+// numbers remain disjoint from the outer catalogue's internal lot IDs.
+function matchesLot(lot: number, text: string) {
+  const query = text
+    .normalize('NFKC')
+    .replace(/\s+/g, '')
+    .replace(/(?:号地块|号|地块)$/, '')
+    .replace(/^外圈([1-9])$/, '外圈0$1')
+  return address(lot).replace(/\s+/g, '').includes(query) || !!outerLot(lot)?.landmark.includes(query)
+}
 
 type Menu = 'lot' | 'lookup' | 'org' | 'area'
 export function hillControls(
@@ -91,6 +102,8 @@ export function hillControls(
     if (focus && !node.hidden) node.focus({ preventScroll: true })
     return true
   }
+  const hasPark = (data: TownHomes) =>
+    page === outerPage || data.homes.some((r) => outerLot(r.lot)) || data.vacantLots?.some((lot) => outerLot(lot))
   function renderPicker() {
     rows.replaceChildren()
     if (!menu || !homes) return
@@ -115,17 +128,26 @@ export function hillControls(
         perform()
       }
       choices.append(el)
+      return el
     }
-    if (menu === 'area')
-      for (let i = 0; i < townPages(homes); i++) option(addressRange(i), () => actions.area(i), i === page)
+    if (menu === 'area') {
+      if (hasPark(homes)) option(addressRange(outerPage), () => actions.area(outerPage), page === outerPage)
+      const count = townPages(homes)
+      if (count === 1) option('社区街道', () => actions.area(0), page === 0, addressRange(0))
+      else for (let i = 0; i < count; i++) option(addressRange(i), () => actions.area(i), i === page)
+    }
     if (menu === 'org')
       for (const group of homes.organizations)
         option(group.name, () => actions.org(group.id), group.id === homes.organization?.id)
     if (menu === 'lot') {
       const q = input.value.trim()
-      for (const lot of homes.vacantLots ?? []) {
-        if (!address(lot).includes(q)) continue
-        option(address(lot) + ' 号地块', () => actions.choose(lot))
+      const lots = [...(homes.vacantLots ?? [])]
+      const rank = (lot: number) => (districtOf(lot) === page ? 0 : outerLot(lot) ? 1 : 2)
+      for (const lot of lots.sort((a, b) => rank(a) - rank(b))) {
+        if (!matchesLot(lot, q)) continue
+        const info = outerLot(lot)?.landmark
+        const row = option(address(lot) + ' 号地块', () => actions.choose(lot), false, info)
+        if (info) row.className = 'hill-site-option'
       }
       if (!choices.childNodes.length) {
         const empty = document.createElement('p')
@@ -137,7 +159,7 @@ export function hillControls(
       const q = input.value.trim().toLocaleLowerCase()
       for (const resident of homes.homes) {
         const no = address(resident.lot)
-        if (!no.includes(q) && !resident.owner.toLocaleLowerCase().includes(q)) continue
+        if (!matchesLot(resident.lot, q) && !resident.owner.toLocaleLowerCase().includes(q)) continue
         option(resident.owner, () => actions.visit(resident), false, no)
       }
       if (!choices.childNodes.length) {
@@ -177,7 +199,7 @@ export function hillControls(
       node.setAttribute('aria-expanded', 'true')
       picker.hidden = false
       input.hidden = menu !== 'lookup' && menu !== 'lot'
-      input.placeholder = menu === 'lot' ? '输入地块编号' : '姓名或门牌号'
+      input.placeholder = menu === 'lot' ? '地块编号或附近地标' : '姓名或门牌号'
       input.setAttribute('aria-label', menu === 'lot' ? '搜索可建地块' : '搜索姓名或门牌号')
       renderPicker()
       if (input.hidden) rows.querySelector('button')?.focus({ preventScroll: true })
@@ -225,8 +247,11 @@ export function hillControls(
       org.hidden = !next || next.organizations.length <= 1
       org.querySelector('span')!.textContent = next?.organization?.name ?? ''
       org.title = next?.organization?.name ?? ''
-      area.hidden = count <= 1
-      area.querySelector('span')!.textContent = addressRange(index)
+      area.hidden = count <= 1 && !(next && hasPark(next))
+      area.querySelector('span')!.textContent = index === 0 && count === 1 ? '社区街道' : addressRange(index)
+      const overview = index === outerPage ? '查看外圈全景' : '回到社区中心'
+      reset!.title = overview
+      reset!.setAttribute('aria-label', overview)
       build.hidden = !!self || !next?.vacantLots?.length
       mine.hidden = !self
       mine.onclick = self ? () => actions.visit(self) : null
@@ -235,7 +260,8 @@ export function hillControls(
         ? resident.owner + '的家' + (resident.level ? ' · ' + homeLevels[resident.level - 1]!.name : '')
         : ''
       leave.hidden = reading
-      leave.querySelector('span')!.textContent = resident || asking ? '返回社区' : '返回小镇'
+      leave.querySelector('span')!.textContent =
+        resident && index === outerPage ? '返回外圈' : resident || asking ? '返回社区' : '返回小镇'
       study.hidden = study.disabled = reading || !ready || !resident
       if (resident && next && districtOf(resident.lot) === index) {
         if (next.organization) study.dataset.org = next.organization.id

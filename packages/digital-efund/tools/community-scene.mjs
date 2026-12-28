@@ -4,7 +4,8 @@ import { townWalks, inExpansion } from '../src/town-sites'
 import { plazaFountain } from '../src/fountain'
 import { pavilion } from '../src/theater-plan'
 import { townPoint, greenways, promenade, valley } from '../src/hills-overview'
-import { hillside, groundHeight, workshopSite } from '../src/hills-plan'
+import { outerLots } from './home-lots.mjs'
+import { outerScale, hillside, groundHeight, workshopSite } from '../src/hills-plan'
 // Bake the park around the four room cutaways. Separate foreground foliage
 // keeps the promenade in front of the buildings. Coordinates are in metres.
 import * as T from 'three'
@@ -567,10 +568,10 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [-46, 1.32],
       [-22, -25.71],
       [-32.3, -29.16],
-      [-35.62, -23],
+      [-37.63, -21.32],
       [-6, -30.27],
       [4.7, -32.92],
-      [22.49, -33.11],
+      [19.55, -33.1],
       [33.3, -1.82],
       [48, -8.3],
       ground(13.45,47.24),
@@ -656,7 +657,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [24.2, -18.51],
       [26.33, -25.76],
       [31.51, 6.75],
-      [32.48, 16.73],
+      [32.94, 14.26],
       [26.46, 22.93],
       [17.6, 27.95],
       [7.29, 21.31],
@@ -720,35 +721,20 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     })
   }
   function gardens() {
-    // Unbuilt meadows, with low survey fences and small clusters of trees.
-    const plots = [
-      [-40.21, 17, 0.16, 9, 10],
-      [17, -40, -0.23, 16, 10],
-      [19.8, 41, 0.08, 10, 5.41, false],
-      [-23.2, -34, -0.18, 11, 7],
-    ]
-    for (const [x, z, a, w, d, fenced = true] of plots)
-      at(x, z, a, () => {
-        // The community gate now occupies the southern meadow. Keep its
-        // riverside flowers and the park seed, with no fence through the market.
-        if (!fenced) {
-          for (const k of [-1, 1]) lilacs(k * w * 0.44, -d * 0.39, 0.72)
-          return
-        }
-        rounded(0, 0.155, 0, w, 0.023, d, 0.92, 0x9ab563)
-        for (const k of [-1, 1]) {
-          for (let n = 0; n <= 7; n++) {
-            if (k === 1 && n === 4) continue
-            const i = w * (n / 7 - 0.5)
-            box(i, 0.51, (k * d) / 2, 0.171, 0.78, 0.17, wood)
-            if (n === 7 || (k === 1 && n === 3)) continue
-            for (const y of [0.39, 0.73]) box(i + w / 14, y, (k * d) / 2, w / 7 + 0.06, 0.131, 0.09, 0xe1c692)
-          }
-          for (const y of [0.39, 0.73]) box((k * w) / 2, y, 0, 0.09, 0.131, d + 0.02, 0xe1c692)
-          for (const i of [-1, 0, 1]) box((k * w) / 2, 0.51, (i * d) / 4, 0.168, 0.78, 0.17, wood)
-          lilacs(k * w * 0.44, -d * 0.39, 0.72)
-        }
-      })
+    // Dynamic lots are painted over the shared ground only for the
+    // current organisation. Reserve the garden and walk to the public path
+    // even where one of the foreground trees would obscure them.
+    const sites = outerLots.map(({ x, z, turn, gateX, gateZ }) => {
+      const s = Math.sin(turn), c = Math.cos(turn)
+      const far = Math.hypot(gateX - x, gateZ - z)
+      return (u, v, radius) => {
+        const local = (u - x) * c - (v - z) * s
+        const run = (u - x) * s + (v - z) * c
+        if (Math.abs(local) <= 1.1 + radius && run >= 0 && run < far) return true
+        return Math.abs(local) < 6.15 * outerScale + radius &&
+          Math.abs(run - .345 * outerScale) < 5.94 * outerScale + radius
+      }
+    })
     const used = [...parkFixtures]
     function plant(x, z, h, r, kind) {
       if (x * x + z * z < 81 || planted(x, z, r) || inExpansion(x, z, r + 0.36) || nearPath(x, z, r + 0.15)) return
@@ -759,7 +745,6 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       )
         return
       if (used.some(([u, v, s]) => (u - x) ** 2 + (v - z) ** 2 < (r + s) ** 2)) return
-      if (plots.some(([u, v, , w, d]) => Math.abs(x - u) < w / 2 + 0.61 && Math.abs(z - v) < d / 2 + 0.61)) return
       used.push([x, z, r])
       // Leave a low garden along the reader's approach. Prune in place so
       // the seed, shadows and planting positions still match the map.
@@ -779,7 +764,15 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       }
       const onTrail = trails.some(([pts, width]) =>
         pts.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (width / 2 + r + .27) ** 2))
-      const size = onTrail ? 0 : gardenScale(x, z, h)
+      // Include the tips of tall poplars in front of a plot. A clear
+      // trunk alone does not guarantee a clear silhouette in projection.
+      const crown = (h * .59 + .26) / Math.tan(pitch)
+      const tip = (h * 1.09 + .22) / Math.tan(pitch)
+      const byHouse = sites.some((contains) =>
+        contains(x, z, Math.max(1.25, r + .52)) ||
+        contains(x - Math.sin(yaw) * crown, z - Math.cos(yaw) * crown, Math.max(1, r * 1.50)) ||
+        contains(x - Math.sin(yaw) * tip, z - Math.cos(yaw) * tip, Math.max(.78, r * .82)))
+      const size = onTrail || byHouse || inExpansion(x, z, Math.max(1.8, r * 1.4)) ? 0 : gardenScale(x, z, h)
       h *= size
       front(z > 26 || x > 28 || (x > 2 && x < 6 && z > 4), () => {
         const before = group.children.length
