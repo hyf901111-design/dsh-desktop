@@ -83,7 +83,7 @@ it('主会话结束推断仅显示结果待同步，明确错误和停止文案�
   expect(render()).toMatchObject({phaseOverride:'本轮执行已结束，组件暂未显示',detailOverride:'可查看右侧对话，生成结果会继续同步'})
   finish('s',true);expect(render().phaseOverride).toBe('生成失败 · 未形成组件计划')
   expect(render().detailOverride).toBe('未收到创建结果，原需求已保留。')
-  for(const [code,reason] of [['catalog-only','只查了数据源目录'],['source-error','查询数据失败'],['misplaced-source','数据源填错了位置'],['duplicate-view','相同组件'],['no-plan','未提交组件计划'],['toString','未收到创建结果']]){
+  for(const [code,reason] of [['catalog-only','只查了数据源目录'],['source-error','查询数据失败'],['source-wait','暂时限流'],['source-parameters','查询参数不受支持'],['misplaced-source','数据源填错了位置'],['duplicate-view','相同组件'],['no-plan','未提交组件计划'],['toString','未收到创建结果']]){
     intents.set('s',{...intents.get('s'),planningIssue:code})
     expect(render().detailOverride).toContain(reason)
   }
@@ -106,7 +106,7 @@ it.runIf(rejectedTurns)('explains six observed missing workbench receipts using 
     reasons.push(missingWorkbenchReason(round))
     expect(missingWorkbenchReason({...round,events:round.events.slice(0,-1)})).toBe('unconfirmed')
   }
-  expect(reasons).toEqual(['misplaced-source','catalog-only','no-plan','no-plan','source-error','duplicate-view'])
+  expect(reasons).toEqual(['misplaced-source','catalog-only','no-plan','no-plan','source-parameters','duplicate-view'])
 })
 
 it('规划卡片缩放时沿用网格坐标，仅移动时采用浮动坐标',async()=>{

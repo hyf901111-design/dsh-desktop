@@ -163,6 +163,8 @@ export const WORKBENCH_ENGLISH={
 "模型把数据源填错了位置，计划未通过校验。":"The model put the source settings in the wrong place.",
 "模型重复提交了相同组件，计划未通过校验。":"The plan repeated a data view and was rejected.",
 "创建请求未获受理，可按原需求重试。":"The creation request was rejected. Retry with your original request.",
+"数据源拒绝请求或暂时限流，请稍后重试。":"The source refused or rate-limited the request. Try again later.",
+"查询参数不受支持，未能取得所需数据。":"Unsupported query parameters prevented data retrieval.",
 "查询数据失败，未能提交组件计划。":"The data query failed before a plan was submitted.",
 "模型只查了数据源目录，未提交组件计划。":"The model checked the source catalog but did not submit a plan.",
 "已查询数据，但模型未提交组件计划。":"The model queried data but did not submit a plan.",

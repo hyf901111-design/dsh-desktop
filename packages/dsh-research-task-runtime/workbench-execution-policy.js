@@ -664,6 +664,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     })
     state.sourceSchemas = tools
     state.sourceProgress.updateTools(tools)
+    const waitHint=state.sourceProgress.waitGuidance()
+    if(waitHint)request={...request,system:[request.system,waitHint].filter(Boolean).join('\n')}
     const readingGuidance=workbenchReadingGuidance(requestNarrative,pastedBlocks)
     const pastedGuidance=hasPastedTable && [
       '【直接复用消息原表】本轮有 '+pastedBlocks.length+' 个可绑定表段。用 sharedDatasets:[{id,label,pastedTable:{block:1,header:true,numericFields:[数值列名]}}]，引用本轮用户原行。不要重抄 records、asOf、note。',

@@ -1,3 +1,4 @@
+import {wasPublicWait} from './public-data-wait.js'
 import {basename, isAbsolute, relative, resolve, sep} from 'node:path'
 import {canvasHumanRequest} from './canvas-task-routing.js'
 import {classifyResearchCreationRequest} from './component-delivery-intent.js'
@@ -82,7 +83,13 @@ export function missingWorkbenchReason({turn, events}) {
       creation = typeof reason === 'string' && /来源模式只填写在工作台上/u.test(reason) ? 'misplaced-source' :
         typeof reason === 'string' && /请合并重复的/u.test(reason) ? 'duplicate-view' : 'creation-rejected'
     } else if (call.name === 'public_data_query' || call.name === 'research_workbench_source_catalog') {
-      if (receipt.isError) { source = 'source-error'; continue }
+      if (receipt.isError) {
+        const text = call.name==='public_data_query' && receipt.content?.[0]?.text
+        source = wasPublicWait(text) ? 'source-wait' :
+          typeof text==='string' && /^Error: 存在不支持的参数；禁止传入任意URL、密钥或请求头(?:。parameters_json |$)/u.test(text) ?
+            'source-parameters' : 'source-error'
+        continue
+      }
       let args = call.arguments
       if (typeof args === 'string') {
         try { args = JSON.parse(args) } catch { continue }

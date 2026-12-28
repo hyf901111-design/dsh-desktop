@@ -1,3 +1,4 @@
+import { publicWaitMessage, publicWaitSeconds } from './public-data-wait.js'
 import { isDeepStrictEqual } from 'node:util'
 import { componentDiscoveryToolNames, emptyDataProFinanceResult } from './component-source-binding.js'
 
@@ -86,8 +87,25 @@ export function workbenchSourceProgress(request) {
   const pending = new Map(), directoryReads = new Map(), emptySearches = new Map(), unsupportedTushare = new Set()
   const failedRawFamilies = new Set(), rawReads = new Set()
   const failedDataPro = new Map()
+  const waits = new Map()
+  const remaining = source => {
+    const until = waits.get(source)?.until
+    if(!until)return 0
+    const seconds = Math.ceil((until-Date.now())/1000)
+    if(seconds>0)return seconds
+    waits.delete(source)
+    return 0
+  }
   let directoryTools = new Set(), latestDataProIssue = ''
   return {
+    waitGuidance() {
+      const items=[]
+      for(const source of waits.keys()){
+        const seconds=remaining(source)
+        if(seconds)items.push(source+' 至少等待 '+seconds+' 秒')
+      }
+      if(items.length)return '【本轮公开数据源限流】'+items.join('、')+'。不要重复读取、改参数碰运气或改查同源网页。继续处理不受影响的部分。已核验的结果仍可复用。用户指定唯一来源时保留来源与更新要求，如实说明尚缺数据和等待时间，不能用旧值或其他来源冒充。'
+    },
     guidance() {
       return missingTushareGuidance([...unsupportedTushare]) + latestDataProIssue
     },
@@ -111,6 +129,18 @@ export function workbenchSourceProgress(request) {
         if (pending.size < 128) pending.set(callId, {name, directory:true, tushareCatalog, key})
         return
       }
+      if(name==='public_data_query'&&args?.operation==='query'&&typeof args.source==='string'&&/^[a-z][a-z0-9-]{0,63}$/u.test(args.source)){
+        const source=args.source
+        const seconds=remaining(source)
+        // A different request may already have a valid cached receipt.
+        // Only suppress the failed query itself; the provider still enforces
+        // its own cooldown for cache misses across all requests.
+        const key=args.parameters_json??'{}'
+        if(typeof key!=='string'||key.length>5000)return
+        if(seconds&&waits.get(source)?.key===key)return publicWaitMessage(seconds)
+        if(callId && pending.size<128)pending.set(callId,{name,source,key})
+        return
+      }
       if (name !== 'web_fetch') return
       const url = httpUrl(args?.url)
       const family = rawQuoteFamily(url)
@@ -131,6 +161,17 @@ export function workbenchSourceProgress(request) {
       const result = message?.source?.kind === 'tool' && message.content?.find(block => block.type === 'tool-result' && block.toolCallId === id)
       if (!result) return
       const body = (result.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('\n')
+      if(call.source){
+        if(result.isError===true && result.content?.length===1){
+          const seconds=publicWaitSeconds(body)
+          if(seconds&&waits.size<32){
+            const at=Number.isFinite(event.time)?Math.min(Date.now(),event.time):Date.now()
+            const until=at+seconds*1000
+            if(until>Date.now())waits.set(call.source,{key:call.key,until})
+          }
+        }else if(!result.isError&&!result.error&&waits.get(call.source)?.key===call.key)waits.delete(call.source)
+        return
+      }
       if (call.query!==undefined) {
         let value
         try { value=JSON.parse(body.replace(/^Error:\s*/u,'')) } catch { return }

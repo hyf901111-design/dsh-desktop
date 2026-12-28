@@ -1,8 +1,32 @@
+import { publicWaitError } from './public-data-wait.js';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { freeDataDirectory } from './free-data-skill.js';
 export { freeDataDirectory, freeDataInstruction } from './free-data-skill.js';
+
+// A planner sometimes knows the source ID but guesses the category. Use
+// only the exact built-in ID and keep its real category. Never infer a
+// provider by fuzzy name, loosen parameter checks or issue a lookup here.
+function directory(api,args){
+  const result=api.catalog(args.category)
+  if(!args.category||result.sources?.length||typeof args.source!=='string')return result
+  const entry=api.catalog().sources.find(source=>source.id===args.source)
+  return entry?{...result,sources:[entry]}:result
+}
+
+function queryFailure(api,error,source){
+  if(typeof api.PublicDataError==='function' && error instanceof api.PublicDataError && error.code==='INVALID_PARAMETERS' &&
+     error.message==='存在不支持的参数；禁止传入任意URL、密钥或请求头'){
+    const entry=api.catalog().sources.find(item=>item.id===source)
+    if(entry?.queryable && entry.defaultEligible && entry.parameters){
+      const fields=JSON.stringify(entry.parameters)
+      if(fields.length<=1600)return new api.PublicDataError(error.code,
+        error.message+'。parameters_json 只接受目录中的参数：'+fields+'。按原需求修正，不能改用示例值或补造缺失条件。')
+    }
+  }
+  return publicWaitError(api,error)
+}
 
 export function createPublicDataTool({ root, moduleLoader } = {}) {
   let loaded;
@@ -21,10 +45,15 @@ export function createPublicDataTool({ root, moduleLoader } = {}) {
       execution.signal?.throwIfAborted();
       if (!args || !['catalog','query'].includes(args.operation) || Object.keys(args).some(k => !['operation','category','source','parameters_json'].includes(k))) throw Error('免费数据源参数无效');
       const api = await load();
-      if (args.operation === 'catalog') return api.catalog(args.category);
+      if (args.operation === 'catalog') return directory(api,args);
       if (typeof args.source !== 'string' || args.source.length > 64 || typeof (args.parameters_json ?? '{}') !== 'string' || (args.parameters_json?.length ?? 0) > 5000) throw Error('免费数据源查询参数无效');
       let parameters; try { parameters = JSON.parse(args.parameters_json ?? '{}'); } catch { throw Error('parameters_json必须为有效JSON对象'); }
-      return api.queryClient.query({ source: args.source, parameters }, execution.signal);
+      try {
+        return await api.queryClient.query({ source: args.source, parameters }, execution.signal);
+      } catch (error) {
+        execution.signal?.throwIfAborted();
+        throw queryFailure(api,error,args.source);
+      }
     }
   });
 }
