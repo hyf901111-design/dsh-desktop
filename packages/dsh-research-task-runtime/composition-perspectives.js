@@ -23,6 +23,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   age:'推送时间',order:'排名对照',share:'累计占比',ratio:d.record?.quote?'相对变动':'指标比值',threshold:'首次符合',peaks:'极值对照',endpoints:'首末变化',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
+ if(layout.monthly)names.heat='月度涨跌'
  if(d.downloads){
   names.rank=multi?'下载对比':'下载概况'
   names.trace='每日走势'

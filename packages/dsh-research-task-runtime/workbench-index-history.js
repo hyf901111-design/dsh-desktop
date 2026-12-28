@@ -35,9 +35,39 @@ export function indexCalendar(text){
   if(windows.length>1||/[一二两三四五六七八九十\d]个?月|半年|年中|年初至|截至|截止|去掉|不含|不看|去除|跨年|部分月份|全年除|按季|其他月份/u.test(rest))return
   const [a,b]=windows[0]??[1,12]
   if(a<1||b>12||a>=b||a===1&&b===12&&/[前后](?:12|十二)个月/u.test(subject))return
-  if(a===1&&b===12)return {monthlyYear}
+  if(a===1&&b===12)return {monthlyYear,rest}
   if(/全年|一整年|全年度|每年|整年/u.test(rest))return
-  return {monthlyYear,monthRange:[a,b]}
+  return {monthlyYear,monthRange:[a,b],rest}
+}
+
+// Offer one integrated panel only when the whole request can be
+// explained by the selected indices and a single fixed month window.
+// Keep authored plots, separate tables, other symbols and analyses on
+// the normal planning path, even if a partial binding would be usable.
+export function indexStudy(raw,source){
+  if(source?.profile!=='index-monthly-returns'||source.intervalMinutes||!source.requests?.length||
+     source.requests.length>4||source.requests.some(r=>r.source!=='tencent-history'))return
+  let inputs
+  try{inputs=source.requests.map(r=>indexMonthWindow(JSON.parse(r.parameters_json)))}catch{return}
+  const names=inputs.map(({symbol})=>known.get(symbol))
+  let text=raw.normalize('NFKC')
+  for(const name of names){
+    if(!text.includes(name))return
+    text=text.replaceAll(name,'标的')
+  }
+  const calendar=indexCalendar(text)
+  if(!calendar||inputs.some(p=>calendar.monthlyYear!==p.monthlyYear)||
+     String(source.monthRange??'')!==String(calendar.monthRange??''))return
+  if(!/(?:涨跌|涨幅|月收益|月度收益|表现|热力图|色阶)/u.test(text))return
+  const leftover=calendar.rest
+    .replace(/腾讯财经|固定快照|历史快照|固定历史|不自动刷新|不用自动刷新|不要自动刷新|不自动更新/gu,'')
+    .replace(/研究工作台|研究看板|工作台|看板|指数月度复盘|月度复盘|月度回顾|热力图|色阶图?|对照表格?/gu,'')
+    .replace(/月内表现最[强好弱差]的?指数|(?:上个?月|当月|本月)末?|每个?月|按月|月份|某个月|逐月|月度|各月|月末|全年|整年|月?涨跌幅?|涨幅|月收益率?|表现|收盘点[数位]|收盘价|收盘|点位|点数/gu,'')
+    .replace(/标的|指数|原始|原数|明细|分列|列出|一起|固定|快照|核对|查看|选中|点选|点开|点击|切换|对比|比较|比一比|对照|最好|帮我|创建|生成|做成|请|一个|一张|个|只看|能|有|想|做|用|看|查|点|放|上|在|的|和|与|及|[\s,;，。！.、!?]/gu,'')
+  if(leftover)return
+  const {monthlyYear,monthRange}=calendar
+  const period=monthlyYear+' 年'+(monthRange?' '+monthRange.join('–')+' 月':'')
+  return {period,names}
 }
 
 export function checkedMonthRange(range){
@@ -79,9 +109,12 @@ export function indexMonthHistory(title, view, requests, responses, range) {
   const base={version:1,title,asOf:year+' 年'+(range?' '+first+'–'+last+' 月':'')+' · 历史快照 · 截至 '+dates[last],
     note:'月涨跌幅 = 月末收盘点位 ÷ 上月末收盘点位 − 1。'+first+' 月基准为 '+dates[first-1]+'，'+names.map((name,i)=>name+' '+responses[i].records[first-1].close+' 点').join('，')+'。',
     sources:responses.map((r,i)=>({label:'腾讯财经 · '+names[i],url:r.sourceUrl}))}
-  const columns=['月末交易日',...names.flatMap(name=>[name+'（点）',name+' 涨跌（%）'])]
+  const columns=['月末交易日',...names.flatMap(name=>[name+'（点）',name+' 涨跌（%）']),
+    '上月末交易日',...names.map(name=>name+' 上月末（点）')]
   const labels=dates.slice(first,last+1)
-  const rows=labels.map((date,j)=>[date,...responses.flatMap(({records},i)=>[records[first+j].close,change(i,first+j-1)])])
+  const rows=labels.map((date,j)=>[date,
+    ...responses.flatMap(({records},i)=>[records[first+j].close,change(i,first+j-1)]),
+    dates[first+j-1],...responses.map(({records})=>records[first+j-1].close)])
   if (view==='table') return {...base,type:'table',columns,rows}
   return {...base,type:'chart',variant:'groupedBar',unit:'%',labels,
     series:names.map((name,i)=>({name,values:rows.map(row=>row[2+2*i])})),

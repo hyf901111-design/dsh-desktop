@@ -46,6 +46,29 @@ it.runIf(annual)('keeps the complete reported annual commentary with three bound
  expect(()=>compile({text:'  '})).toThrow()
 })
 
+it.runIf(annual)('offers one closed-year index calendar with a source escape for unsupported requests',()=>{
+ const {schemas,reader,submitted}=readReceipt(annual)
+ const initial=raw=>initialAnnualContext({},schemas,raw,planningBindings(raw).views)
+ const raw='做一个研究看板，比较中证500、沪深300和上证指数在2024年后六个月的月度涨跌幅，点月份核对上个月和当月的收盘点数。只看2024年。'
+ const context=initial(raw)
+ expect(context?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const proposal=JSON.parse(context.system.split('\n').at(-1))
+ const args=expandWorkbenchBindings({...proposal,requestId:submitted.requestId},raw,[],reader)
+ const {panels}=validateWorkbench({...args,originalRequest:raw})
+ expect(panels).toHaveLength(1)
+ const [p]=panels
+ expect(p.publicData).toMatchObject({profile:'index-monthly-returns',monthRange:[7,12],intervalMinutes:0})
+ expect(p.publicData.requests.map(r=>JSON.parse(r.parameters_json).symbol)).toEqual(['sh000905','sh000300','sh000001'])
+ expect(panelComposition(p,raw,panels)).toMatchObject({rows:['heat'],first:'composed'})
+ expect(panelComposition({...p,compose:['pair']},raw)?.rows).toEqual(['pair'])
+ for(const part of ['另放一张原始数据表','还要恒生科技','每分钟刷新实时行情','附上季度复盘','解释上涨原因','用折线图','对比超额收益','加一张估值分布','点位用人民币','查换手率']){
+   expect(initial(raw+part),part).toBeUndefined()
+ }
+ for(const part of ['2024年1月至4月','2024年上半年','2024年前九个月','2024年12个月']){
+   expect(initial(raw.replace('2024年后六个月',part))?.tools).toHaveLength(2)
+ }
+})
+
 it.runIf(annual)('offers a bounded annual comparison without requiring a catalogue or copied numbers',()=>{
  const {request,schemas,observed,reader,submitted}=readReceipt(annual)
  const initial=raw=>initialAnnualContext({},schemas,raw,planningBindings(raw).views)

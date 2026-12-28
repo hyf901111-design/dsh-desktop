@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from 'node:util'
 import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {repositoryWords} from './workbench-repository-metrics.js'
 import {conditionIntent} from './workbench-condition-intent.js'
-import { indexCalendar } from './workbench-index-history.js'
+import { indexCalendar, indexStudy } from './workbench-index-history.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
 import { namedEconomies, economyLabel } from './workbench-economies.js'
@@ -1928,11 +1928,30 @@ function initialAnnualComparison(request,tools,raw,views){
    JSON.stringify({title,panels})].filter(Boolean).join('\n')}
 }
 
+function initialIndexComparison(request,tools,raw,views){
+ if(views.map(v=>v.id).join('/')!=='index-monthly-returns/index-monthly-table'||
+    !eligibleText(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ const [chart]=views
+ const study=indexStudy(raw,chart.publicData)
+ if(!study||chart.type!=='chart'||panelComposition(chart,raw)?.rows?.join()!=='heat')return
+ const choice=directBindingTools(tools,[chart])
+ if(!choice)return
+ const {period,names}=study
+ const title=period+' · 指数月度复盘'
+ const panels=[{type:'chart',binding:chart.id,layout:'wide',title:period+' 月度涨跌与收盘点位'}]
+ return {...request,tools:choice,system:[request.system,
+  '腾讯财经 · '+names.join('、')+' · '+period+'固定历史，不自动刷新。逐月按月末收盘点位对上月末计算涨跌幅，1 月按上年末计算。',
+  '同一组件内提供月涨跌色阶、点选月份、按当月表现排列、上月和当月收盘点位、原始月末明细与来源。',
+  '请核对对象、年份、月份、表现形式及额外要求。完全一致则直接调用 research_workbench_create 一次，可改短标题。取数完成前不猜测数据或宣称成功。若有遗漏或要求不同，调用 research_workbench_source_catalog 继续完整规划。',
+  JSON.stringify({title,panels})].filter(Boolean).join('\n')}
+}
+
 // A fixed series can be addressed before the model has seen any values.
 // Each view still goes through the usual source, coverage and window checks.
 // The model can reopen planning if a requested detail is missing.
 export function initialAnnualContext(request,tools,raw,views){
  if(typeof raw!=='string'||raw.length>360||!Array.isArray(views))return
+ if(views[0]?.id==='index-monthly-returns')return initialIndexComparison(request,tools,raw,views)
  if(views.length===1&&views[0].id==='world-bank-trend')return initialAnnualComparison(request,tools,raw,views)
  if(views.map(v=>v.id).join('/')!=='world-bank-trend/world-bank-gap/world-bank-table'||
    !/轨迹|趋势|走势|变化曲线/u.test(raw)||!/排名|排序|名次|位次|从高到低|由高到低|降序/u.test(raw)||

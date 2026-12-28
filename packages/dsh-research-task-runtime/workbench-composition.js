@@ -550,6 +550,13 @@ function compositionPlan(panel,request,neighbors){
  const text=title+' '+(request??'')
  const table=type!=='chart'
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
+ // This binding includes verified closing levels on both sides of
+ // every monthly move. Keep a requested plot, comparison or custom
+ // arrangement intact; prefer the linked calendar for a monthly review.
+ if(temporal&&profile==='index-monthly-returns'&&!panel.compose?.length&&
+    !/(?:不想|不要|不需要|不用|无需|拒绝|别).{0,8}(?:热[力度]图|色阶|色块|日历)|[柱条]状?图|柱形|折线|曲线|散点|轨迹|走势图|原图|只要.{0,5}表|只看.{0,5}表|差距|差额|反超|换位|累计|相关/u.test(text)){
+  return {rows:['heat'],first:'composed'}
+ }
  if(temporal&&profile==='ecb-cny-comparison'&&!panel.compose?.length&&(!neighbors||neighbors.length===1)){
   const purpose=referenceSpending(request,panel.publicData.amounts)
   if(purpose)return {rows:[purpose==='total'?'outlay: total':'outlay'],first:'composed',tabs:['outlay','trace','fixings']}

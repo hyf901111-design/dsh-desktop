@@ -1,3 +1,4 @@
+import { monthEndRows, drawMonthEnd, monthEndStyle } from './month-end-view.js'
 import { annualSpreads,drawAnnualSpreads,annualSpreadStyle } from './annual-spreads.js'
 import { compositionData, compositionStats, pairDifference, observationBins } from './composition-data.js'
 import { drawObservation, observationStyle } from './observation-view.js'
@@ -802,7 +803,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -892,6 +893,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
 
  const firstMetric=Number.isInteger(model.reading.metric)&&measures[model.reading.metric]?model.reading.metric:0
  const initial=measures[firstMetric],temporal=initial.ticks.length>1
+ const months=chart&&readMonths?.(data)
  const clock=!!initial.clock,observations=clock||!!initial.record
  // These counts describe one common, verified window. Put that window
  // in the toolbar once. Compare the selection with its neighbour rather
@@ -967,7 +969,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   if(['lead','low','gap','rank'].includes(key))return multi
   if(key==='pair')return temporal&&multi
   if(key==='slope')return temporal&&multi&&d.series.length<=10
-  if(key==='heat')return temporal&&d.series.length>1&&d.ticks.length<=120
+  if(key==='heat')return temporal&&(!!months||d.series.length>1)&&d.ticks.length<=120
   if(['focus','turn','shift'].includes(key))return temporal
   return key==='series'
  }
@@ -1006,10 +1008,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   return result.length?result:base
  }
 
- const rankable=drawRank&&(joined||proposed.some(row=>row.includes('heat'))&&
+ const rankable=!months&&drawRank&&(joined||proposed.some(row=>row.includes('heat'))&&
   proposed.some(row=>row.includes('rank:'))&&!proposed.some(row=>/rank:.*(?:change|spark|delta|context)/u.test(row)))
  const plan=perspectives(suggest(),available,initial,model.reading.together===true,rankable,{
-  fixing:!!joined,original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true,tabs:model.reading.tabs,rules:defaultsFilter
+  monthly:!!months,fixing:!!joined,original:model.reading.first==='original'&&!!nativeChart(),requested:model.reading.together===true,tabs:model.reading.tabs,rules:defaultsFilter
  })
  // An exhaustive pair dataset can also answer the question across
  // all subjects. Preserve the original 'analysis' key for saved pair
@@ -1245,6 +1247,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  }
  let original=model.reading.first==='original',editing=false
  el(root,'style','',css.split('/* document */')[0])
+ if(months)el(root,'style','',monthCss)
  if(mapped)el(root,'style','',placeCss)
  if(available.includes('depth'))el(root,'style','',depthCss)
  if(trends&&trendCss)el(root,'style','',trendCss)
@@ -3041,6 +3044,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const peaks=!editing&&model.reading.together!==true&&layout===defaults&&!clock&&kinds.length===2&&kinds.includes('focus')&&kinds.includes('turn')
    if(peaks)visible=['focus']
    const fixingOrder=!editing&&layout===defaults&&plan.some(p=>p.fixingOrder&&p.id===angle)
+   const monthGrid=months&&kinds.length===1&&kinds[0]==='heat'
    const rankedDates=!editing&&layout===defaults&&plan.some(p=>p.rankedDates&&p.id===angle)
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
     (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
@@ -3266,6 +3270,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       })
      }
      else if(part==='pair')compare(slot,s)
+     else if(part==='heat'&&monthGrid)drawMonths(slot,observation,months)
      else if(part==='heat')rankedDates?drawRank(slot,observation,joined):heat(slot,s)
      else if(part==='outlay')drawOutlay(slot,observation,recipe==='outlay: total')
      else if(part==='fixings')drawFixings(slot,observation)
@@ -3313,7 +3318,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
      }else draw(slot,part,observation)
     }
    }
-   if(!daily&&!fixingOrder&&!rankedDates&&!kinds.some(k=>['outlay','position','fixings','threshold','peaks','endpoints','focus','turn','pair','trace','inspect','map','depth','scatter','where','offset','matrix','ledger','growth','trends','age','order','share','ratio'].includes(k))&&(!chart||d.series.length>1))detail(s)
+   if(!daily&&!monthGrid&&!fixingOrder&&!rankedDates&&!kinds.some(k=>['outlay','position','fixings','threshold','peaks','endpoints','focus','turn','pair','trace','inspect','map','depth','scatter','where','offset','matrix','ledger','growth','trends','age','order','share','ratio'].includes(k))&&(!chart||d.series.length>1))detail(s)
    const audit=root.querySelector('.predicate-guide')
    if(audit&&auditOpen!==undefined)audit.open=auditOpen
    if(ledgerOpen&&root.querySelector('.ledger-audit'))root.querySelector('.ledger-audit').open=true
@@ -3499,6 +3504,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  packages:[',',drawPackageDays.toString(),',',JSON.stringify(packageDayStyle)].join(''),
  coverage:[',',countCoverage.toString(),',',drawCountShare.toString(),',',JSON.stringify(coverageStyle)].join(''),
  ratio:[',',ratioSpace.toString(),',',drawRatio.toString(),',',JSON.stringify(ratioStyle)].join(''),
+ months:[',',monthEndRows.toString(),',',drawMonthEnd.toString(),',',JSON.stringify(monthEndStyle)].join(''),
  moves:[',',drawPriceMove.toString(),',',JSON.stringify(priceMoveStyle)].join(''),
  annual:[',',drawAnnualExtremes.toString(),',',JSON.stringify(annualStyle),',',firstObservation.toString(),',',drawFirstObservation.toString(),',',JSON.stringify(thresholdStyle)].join(''),
  spread:[',',annualSpreads.toString(),',',drawAnnualSpreads.toString(),',',JSON.stringify(annualSpreadStyle)].join(''),
@@ -3534,5 +3540,6 @@ export function enhanceComposition(html) {
       (tag.includes('"values":[null')||tag.includes(',null]'))?COMPOSITION_RUNTIME.annualChange:',undefined,undefined')+
     (tag.includes('"detailRows":[')&&tag.includes('"series":[')&&tag.includes(' − ')?COMPOSITION_RUNTIME.spread:',undefined,undefined,undefined')+
     (tag.includes('"quoteTime":')?COMPOSITION_RUNTIME.moves:',undefined,undefined')+
+    (tag.includes('"detailColumns":["月末交易日"')&&tag.includes('"上月末交易日"')?COMPOSITION_RUNTIME.months:',undefined,undefined,undefined')+
     (!tag.includes('"noMap":true')&&tag.includes('"eventTime":')?COMPOSITION_RUNTIME.places+(tag.includes('depth: ')?COMPOSITION_RUNTIME.depth:''):'')+')</script>')
 }
