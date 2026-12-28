@@ -3016,6 +3016,90 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     }
   })
 
+  it.runIf(process.env.EWORK_VERIFY_PAIR_TEMPERATURE)('checks the warmer city against two different boundaries on real hourly temperatures',async()=>{
+    const {request,schemas}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PAIR_TEMPERATURE,'utf8'))
+    const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const plan=raw=>{
+      const {views}=planningBindings(raw)
+      return {views,tools:initialObservationContext({},schemas,raw,views)?.tools.map(t=>t.name)}
+    }
+    const {views,tools}=plan(request)
+    expect(views).toHaveLength(1)
+    const config=views[0].publicData
+    expect(config).toMatchObject({profile:'met-hourly',timeZone:'Asia/Shanghai',intervalMinutes:60,
+      hourlyFields:['air_temperature'],locations:['广州','深圳']})
+    expect(config.requests.map(x=>JSON.parse(x.parameters_json))).toEqual([
+      {lat:23.1247,lon:113.2618,limit:24},{lat:22.5481,lon:114.0612,limit:24}])
+    const reading=panelComposition(views[0],request)
+    expect(reading).toMatchObject({rows:['where'],rules:{weatherPair:{other:'深圳',basis:'max'},
+      rows:[{op:'gte',b:26},{op:'lt',b:30}]}})
+    expect(tools).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const change of ['只有一个地方','刚好有一个地方','另一个地方','广州','有可能','有一个地方不'])
+      expect(plan(request.replace('有一个地方',change)).tools,change).toBeUndefined()
+    for(const extra of ['仅白天有效。','也要风速。','再加佛山。','需要逐小时降水。','两地指机场。','另外画湿度。','推送给我。','至少连续三小时。','只看日最高气温。','不要用挪威气象局。'])
+      expect(plan(request+extra).tools,extra).toBeUndefined()
+    const cold=request.replace('都低于 30 摄氏度、有一个地方达到 26 摄氏度','都高于 8 度，至少一地不超过 16 度')
+    const alt=plan(cold).views[0]
+    expect(panelComposition(alt,cold)).toMatchObject({rules:{weatherPair:{basis:'min'},rows:[{op:'gt',b:8},{op:'lte',b:16}]}})
+    if(process.env.EWORK_VERIFY_COOLER_PAIR){
+      const actual=JSON.parse(readFileSync(process.env.EWORK_VERIFY_COOLER_PAIR,'utf8')).find(t=>t.type==='market')
+      const {data,reading}=readTemplateModel(JSON.parse(actual.finalOutput))
+      expect(actual.publicData).toMatchObject({locations:['上海','杭州'],intervalMinutes:60,hourlyFields:['air_temperature']})
+      expect(reading.rules.weatherPair.basis).toBe('min')
+      expect(data.rows).toHaveLength(36)
+      const qualifying=data.rows.map(([,x,y])=>x>2&&y>2&&(x<=11||y<=11))
+      const onlyOne=data.rows.findIndex(([,x,y],i)=>qualifying[i]&&(x<=11)!==(y<=11))
+      expect(onlyOne).toBeGreaterThanOrEqual(0)
+      await verify({data,output:actual.finalOutput},async f=>{
+        const root=f.locator('[data-reading-composition]')
+        const plot=root.locator('.band-plot')
+        expect(await root.locator('.band-heading').innerText()).toContain(String(qualifying.filter(Boolean).length))
+        await plot.press('Home')
+        for(let i=0;i<onlyOne;i++)await plot.press('ArrowRight')
+        expect(await root.locator('.band-focus strong').innerText()).toBe('符合')
+        expect(await root.locator('.band-place b').allTextContents()).toEqual(data.rows[onlyOne].slice(1).map(v=>v+' °C'))
+      })
+    }
+    await observation(request,'双城逐时气温',async({data,host,control,view})=>{
+      expect(data.rows.length).toBe(24)
+      expect(data.sources.some(s=>s.label.includes('Natural Earth'))).toBe(true)
+      expect(data.sources.filter(s=>s.url.startsWith('https://api.met.no/'))).toHaveLength(2)
+      const plot=control('band-plot')
+      const hits=(a,b)=>data.rows.flatMap(([,x,y],i)=>
+        Number.isFinite(x)&&Number.isFinite(y)&&x<b&&y<b&&(x>=a||y>=a)?[i]:[])
+      async function check(a,b){
+        const hr=hits(a,b)
+        const runs=[]
+        for(const i of hr){
+          if(!runs.length||runs.at(-1).at(-1)+1!==i)runs.push([])
+          runs.at(-1).push(i)
+        }
+        expect(await host.locator('.band-buckets button .points').allTextContents()).toEqual(runs.map(g=>g.length+' 个整点'))
+        expect(await host.locator('.band-rule').innerText()).toContain('至少一地')
+        expect(await host.locator('.band-rule').innerText()).toContain('两地')
+        expect(await host.locator('.band-place .rain').count()).toBe(0)
+        expect(await host.locator('.band-inspect').innerText()).not.toContain('mm')
+        expect(await host.locator('.band-heading').innerText()).toContain(String(hr.length))
+        for(const key of ['Home','ArrowRight','End']){
+          await plot.press(key)
+          const i=Number(await plot.getAttribute('aria-valuenow'))-1
+          const row=data.rows[i]
+          expect(await host.locator('.band-place b').allTextContents()).toEqual(row.slice(1).map(v=>String(v)+' °C'))
+          expect(await host.locator('.band-focus strong').textContent()).toBe(hr.includes(i)?'符合':'未满足')
+        }
+      }
+      await check(26,30)
+      const maxes=data.rows.filter(r=>r.slice(1).every(Number.isFinite)).map(([,a,b])=>Math.max(a,b)).sort((a,b)=>a-b)
+      const a=maxes[Math.floor(maxes.length/3)],b=maxes.at(-1)
+      expect(a).toBeLessThan(b)
+      await control('band-low').fill(String(a))
+      await control('band-high').fill(String(b))
+      await control('band-apply').click()
+      await check(a,b)
+      expect((await view()).q.weatherPair.basis).toBe('max')
+    })
+  },55000)
+
   async function observation(text,title,inspect){
     const [view]=planningBindings(text).views
     expect(view?.type).toBe('market')

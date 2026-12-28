@@ -2,7 +2,7 @@ import { cleanRules } from './condition-data.js'
 import { forecastFields, hourlyFieldsOf } from './workbench-measurements.js'
 import { economyLabel } from './workbench-economies.js'
 import { ecbLabels } from './workbench-ecb-currencies.js'
-import { forecastWords,pairedForecast,sharedBand } from './workbench-city-forecast.js'
+import { forecastWords,pairedForecast,sharedBand,jointTemperature } from './workbench-city-forecast.js'
 
 // A condition is a view over the original period, never a query parameter.
 // Extract only an explicit comparison from the user's request. Do not
@@ -113,6 +113,12 @@ export function conditionIntent(config,request){
  if(config.profile==='met-hourly'&&config.timeZone==='Asia/Shanghai'&&config.locations?.length===2){
   const pair=sharedBand(normalized)
   const keys=hourlyFieldsOf(config)
+  const joint=keys.length===1&&keys[0]==='air_temperature'&&jointTemperature(request)
+  if(joint?.cities?.every(({name},i)=>name===config.locations[i])){
+   const [place,other]=config.locations
+   return cleanRules({join:'all',weatherPair:{other,basis:joint.basis,weekendsOnly:false},
+    rows:[joint.low,joint.high].map(({op,b})=>({a:['气温','°C',place],op,b}))})
+  }
   const points=pair&&pairedForecast(request)
   if(points?.every(({name},i)=>name===config.locations[i])&&keys.includes('precipitation_1h')&&keys.includes('air_temperature')){
    const [place,other]=config.locations

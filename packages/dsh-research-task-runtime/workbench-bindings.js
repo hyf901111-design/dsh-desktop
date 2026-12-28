@@ -1019,6 +1019,12 @@ function hourlyAdvice(raw,view,rules){
  if(rules.weatherPair&&!separateReadings(raw)){
   const {other,weekendsOnly}=rules.weatherPair
   const names=rules.rows[0].a[2]+'和'+other
+  if(rules.weatherPair.basis){
+   const [low,high]=rules.rows,which=rules.weatherPair.basis==='max'?'较高':'较低'
+   return '直接提交一个 met-hourly 面板，type="market"，layout="wide"，省略 compose。按北京时间对齐 MET Norway 对'+names+
+    '两个市区代表点的逐时气温。以两地同一时刻'+which+'的气温判断是否符合：'+low.b+(low.op==='gt'?' < ':' ≤ ')+'气温'+
+    (high.op==='lt'?' < ':' ≤ ')+high.b+' °C。卡内提供双城走势、起止条件、符合时点和原始记录，无需另做网页。'
+  }
   return '直接提交一个 met-hourly 面板，type="market"，layout="wide"，省略 compose。宿主从 MET Norway 取数，按北京时间逐项核对'+names+
    '两个市区代表点同一整点的气温和随后一小时的降水。卡片包含可共同调节的温度范围、'+(weekendsOnly?'默认只看周末、':'可选周末、')+
    '连续符合的整点、双城走势与原表。不是连续适宜时长。无需查询目录、写脚本、生成独立网页或重抄数据。'
@@ -2180,9 +2186,11 @@ export function initialObservationContext(request,tools,raw,views){
    if((weatherPair?2:1)!==source.locations.length||weatherPair&&weatherPair.other!==source.locations[1]||
       !tests.every(r=>r.a[2]===source.locations[0]&&Number.isFinite(r.b)))return
    const fields=new Set(tests.map(r=>r.a[0]))
-   if(fields.size!==source.hourlyFields?.length||!fields.has('下一小时降水量')||
-      !tests.some(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0))return
-   if(fields.has('气温')){
+   if(fields.size!==source.hourlyFields?.length)return
+   if(weatherPair?.basis){
+    if(tests.length!==2||!fields.has('气温')||source.hourlyFields[0]!=='air_temperature')return
+   }else if(!fields.has('下一小时降水量')||!tests.some(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0))return
+   else if(fields.has('气温')){
     const limits=tests.filter(r=>r.a[0]==='气温')
     if(tests.length!==3||!limits.some(r=>['lt','lte'].includes(r.op))||!limits.some(r=>['gt','gte'].includes(r.op)))return
    }else if(fields.has('风速')){
