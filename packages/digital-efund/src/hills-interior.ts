@@ -4,7 +4,7 @@ import { disposeScene } from './hills-kit'
 import { houseScale, type HomeDesign } from './home-design'
 import { Kit, PI, sides, random } from './kit'
 import { barrelChair, ink, plant, slats, stack, tree } from './props'
-import { perimeter, housePlan } from './hills-layouts'
+import { perimeter, housePlan, cottagePlan } from './hills-layouts'
 import { wallShelf } from './library-shelf'
 import { shelfInset, shelfMiddle } from './hills-bookcase'
 import { bedroom, dining, kitchen, lamp, lounge, music, study, windows } from './hills-furniture'
@@ -18,7 +18,7 @@ const linen = 0xfff3d8,
 function livingSpace(k: Kit, d: HomeDesign, night: boolean) {
   const s = k.surfaces
   const facing = d.living
-  const center = d.depth / 2 - 2.478
+  const center = d.depth / 2 - (d.level === 1 ? 1.315 : d.level === 2 ? 1.875 : 2.478)
   // Reserve the central aisle and threshold for the resident. Both wings can
   // accommodate a dining room or music room without touching the study door.
   lounge(k.at(facing * d.width * 0.261, 0, center, facing * (d.gallery === 3 ? -PI / 2 : 0), 0.942), d)
@@ -97,6 +97,7 @@ export function interior(parcel: Parcel, s: Surfaces, night: boolean) {
       )
     }
     perimeter(k, d)
+    if (d.level < 3) return cottagePlan(k, d, night)
     if (d.layout !== 'classic') return housePlan(k, d, night)
     for (const [i, room] of d.rooms.entries()) {
       const part = k.at(room.x, 0, -depth / 2)
@@ -127,7 +128,7 @@ export function interior(parcel: Parcel, s: Surfaces, night: boolean) {
     livingSpace(k, d, night)
   })
   const host = model(home)
-  host.actor.pose.z = d.depth / 2 - 2.478
+  host.actor.pose.z = d.depth / 2 - (d.level === 1 ? 1.315 : d.level === 2 ? 1.875 : 2.478)
   host.actor.pose.yaw = -d.living * 0.142
   structure.add(host.rig.mesh)
   structure.position.copy(center)

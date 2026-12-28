@@ -1,3 +1,4 @@
+import type { HomeLevel } from '../../../src/shared/town-points'
 import { seedOf } from './identity'
 import { random } from './random'
 
@@ -37,7 +38,7 @@ export const blueprints = [
 ] as const
 type Blueprint = (typeof blueprints)[number]
 
-export function homeDesign(id: string, blueprint?: number) {
+export function homeDesign(id: string, blueprint?: number, level: HomeLevel = 3) {
   const fingerprint = seedOf('home/' + id)
   const seed = Math.imul(fingerprint ^ (fingerprint >>> 15), 0x85ebca6b) >>> 0
   const roll = random(seed)
@@ -92,7 +93,9 @@ export function homeDesign(id: string, blueprint?: number) {
           : form === 'tudor'
             ? 0x563f36
             : roof
-  return {
+  const villa = {
+    index,
+    level,
     form,
     layout,
     height,
@@ -118,6 +121,34 @@ export function homeDesign(id: string, blueprint?: number) {
     porch: layout === 'terrace' ? -living : roll() > 0.5 ? 1 : -1,
     gallery: Math.floor(roll() * 4),
   }
+  if (level === 3) return villa
+  // Preserve the owner's palette, handedness and detailing through both
+  // renovations. All measurements are in the same local metres as the villa.
+  const small = level === 1
+  const w = small ? 7.98 + (width - 12.45) * 0.46 : 10.32 + (width - 12.45) * 0.64
+  const z = small ? 6.32 + (depth - 9.25) * 0.55 : 7.88 + (depth - 9.25) * 0.67
+  // Consecutively allocated houses never open on the same floor plan.
+  const plan = (index + Math.floor(ordinal / n)) % 4
+  const side = plan === 2
+  const anchor = side
+    ? { x: (-living * w) / 2, z: z / 2 - 2.186, yaw: (living * Math.PI) / 2 }
+    : { x: -living * (w / 2 - (small ? 2.078 : 2.365)), z: -z / 2, yaw: 0 }
+  return {
+    ...villa,
+    width: w,
+    depth: z,
+    height: small ? 3.87 : 5.12,
+    sideStudy: side,
+    layout: small
+      ? (['studio', 'alcove', 'hearth', 'atelier'] as const)[plan]!
+      : (['veranda', 'dining', 'sunroom', 'courtyard'] as const)[plan]!,
+    libraryWall: anchor,
+    pool: false,
+    gazebo: !small && villa.gazebo,
+  }
+}
+export function floorArea(design: HomeDesign) {
+  return Math.round(design.width * design.depth)
 }
 export type HomeDesign = ReturnType<typeof homeDesign>
 export const houseScale = 0.63

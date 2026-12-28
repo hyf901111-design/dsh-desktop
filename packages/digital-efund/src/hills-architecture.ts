@@ -10,7 +10,7 @@ const light = (b: Builder, i = 0) =>
 
 // Each face is built in its own local plane so the backs of the villas
 // across the road have the same amount of architectural detail as the fronts.
-function ribbon(b: Builder, d: HomeDesign, w: number, h: number, n: number, frame: number = d.trim) {
+export function ribbon(b: Builder, d: HomeDesign, w: number, h: number, n: number, frame: number = d.trim) {
   b.box(0, h / 2, 0, w, h, 0.092, frame)
   const pitch = (w - 0.13) / n
   for (let i = 0; i < n; i++) {
@@ -30,7 +30,15 @@ function ribbon(b: Builder, d: HomeDesign, w: number, h: number, n: number, fram
   b.box(0, h * 0.779, 0.107, w, 0.043, 0.041, frame)
   b.box(0, 0.023, 0.101, w + 0.049, 0.081, 0.149, d.wall)
 }
-function volume(k: Builder, d: HomeDesign, w: number, z: number, h: number, glass = false, tint: number = d.wall) {
+export function volume(
+  k: Builder,
+  d: HomeDesign,
+  w: number,
+  z: number,
+  h: number,
+  glass = false,
+  tint: number = d.wall,
+) {
   k.box(0, h * 0.5, 0, w, h, z, tint)
   k.box(0, 0.113, 0, w + 0.12, 0.226, z + 0.12, 0xb9aa96)
   for (const end of sides)
@@ -53,7 +61,7 @@ function volume(k: Builder, d: HomeDesign, w: number, z: number, h: number, glas
       }
     }
 }
-function entry(b: Builder, d: HomeDesign, width = 1.223) {
+export function entry(b: Builder, d: HomeDesign, width = 1.223) {
   b.box(0, 0.071, 0.362, width + 0.749, 0.142, 0.873, 0xead9bb)
   b.box(0, 1.024, 0.18, width + 0.163, 2.046, 0.25, d.trim)
   b.box(0, 0.954, 0.329, width, 1.913, 0.08, d.wood)
@@ -62,12 +70,12 @@ function entry(b: Builder, d: HomeDesign, width = 1.223) {
   b.box(0, 2.086, 0.236, width + 0.279, 0.109, 0.411, d.wall)
   b.light(0, 0.182, 0.965, 3.54, 2.884)
 }
-function railing(b: Builder, w: number, wood: number) {
+export function railing(b: Builder, w: number, wood: number) {
   b.box(0, 0.549, 0, w, 0.064, 0.096, wood)
   const n = Math.ceil(w / 0.392)
   for (let i = 0; i <= n; i++) b.box(w * (i / n - 0.5), 0.267, 0, 0.043, 0.536, 0.047, wood)
 }
-function hip(k: Builder, d: HomeDesign, w: number, z: number, h: number) {
+export function hip(k: Builder, d: HomeDesign, w: number, z: number, h: number) {
   k.box(0, 0.096, 0, w + 0.34, 0.201, z + 0.34, d.trim)
   k.box(0, 0.227, 0, w + 0.43, 0.073, z + 0.43, cream)
   k.shape('hip', 0, 0.258, 0, w + 0.446, h, z + 0.446, d.roof)
@@ -84,12 +92,12 @@ function hip(k: Builder, d: HomeDesign, w: number, z: number, h: number) {
         d.trim,
       )
 }
-function flue(k: Builder, h: number, tint: number) {
+export function flue(k: Builder, h: number, tint: number) {
   k.box(0, h / 2, 0, 0.58, h, 0.7, tint)
   k.box(0, h, 0, 0.751, 0.162, 0.854, cream)
   for (const x of [-0.143, 0.143]) k.post(x, h + 0.196, 0, 0.109, 0.248, slate)
 }
-function roofBed(b: Builder, w: number, h = 0.34) {
+export function roofBed(b: Builder, w: number, h = 0.34) {
   b.box(0, h * 0.5, 0, w, h, 0.474, 0xc8b198)
   const n = Math.round(w / 0.39)
   for (let i = 0; i < n; i++)

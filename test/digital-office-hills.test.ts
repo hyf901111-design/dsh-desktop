@@ -6,7 +6,7 @@ import {
   aerialScale,
   promenade,
 } from '../packages/digital-efund/src/hills-overview'
-import { blueprints, homeDesign } from '../packages/digital-efund/src/home-design'
+import { blueprints, homeDesign, floorArea } from '../packages/digital-efund/src/home-design'
 import { expect, it } from 'vitest'
 import { distance, hillside, plotFor } from '../packages/digital-efund/src/hills-plan'
 import { districtCount, districtSize } from '../packages/digital-efund/tools/home-lots.mjs'
@@ -95,4 +95,31 @@ it('从广场进社区的步道不穿过任何私家院落', () => {
       if (x < 8 && z < 8)
         expect(Math.hypot(Math.max(0, x - 6.05), Math.max(0, z - 5.95)), String(p.lot)).toBeGreaterThan(1.78)
     }
+})
+
+it('三档房屋按同一蓝图扩建，书房始终可进入，升级不改变配色或地址', () => {
+  const layouts = new Map<number, Set<string>>()
+  for (let i = 1; i <= districtSize; i++) {
+    const id = 'neighbor-' + i
+    const [cottage, courtyard, villa] = [homeDesign(id, i, 1), homeDesign(id, i, 2), homeDesign(id, i, 3)] as const
+    expect(villa).toEqual(homeDesign(id, i))
+    expect(floorArea(cottage)).toBeGreaterThanOrEqual(50)
+    expect(floorArea(courtyard) - floorArea(cottage)).toBeGreaterThanOrEqual(28)
+    expect(floorArea(villa) - floorArea(courtyard)).toBeGreaterThanOrEqual(33)
+    for (const d of [cottage, courtyard, villa]) {
+      expect([d.form, d.palette, d.roof, d.seed]).toEqual([villa.form, villa.palette, villa.roof, villa.seed])
+      const plans = layouts.get(d.level) ?? new Set<string>()
+      layouts.set(d.level, plans.add(d.layout))
+      const wall = d.libraryWall
+      if (d.sideStudy) {
+        expect(Math.abs(wall.x)).toBeCloseTo(d.width / 2)
+        expect(Math.abs(wall.z) + 2).toBeLessThan(d.depth / 2)
+        expect(wall.x * Math.sin(wall.yaw)).toBeLessThan(0)
+      } else {
+        expect(wall.z).toBeCloseTo(-d.depth / 2)
+        expect(Math.abs(wall.x) + 2).toBeLessThan(d.width / 2)
+      }
+    }
+  }
+  expect([...layouts.values()].map((plans) => plans.size)).toEqual([4, 4, 8])
 })

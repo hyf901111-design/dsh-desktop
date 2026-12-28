@@ -1,3 +1,4 @@
+import { cottage } from './hills-cottages'
 import { customShell } from './hills-architecture'
 import type { Builder } from './hills-kit'
 import { houseScale, houseZ, type HomeDesign } from './home-design'
@@ -162,6 +163,7 @@ function wing(k: Builder, d: HomeDesign, w: number, depth: number, upper: boolea
 
 export function shell(k: Builder, d: HomeDesign) {
   canopy(k.at(0, -0.14, -houseZ), d)
+  if (d.level < 3) return cottage(k, d)
   if (customShell(k, d)) return
   const w = d.width * houseScale,
     depth = d.depth * houseScale
@@ -229,6 +231,11 @@ export function shell(k: Builder, d: HomeDesign) {
 // The tall crowns in front of the sitting room peel away with its roof.
 export function canopy(k: Builder, d: HomeDesign) {
   const r = random(d.seed + 456)
+  if (d.level === 1) {
+    if (d.garden % 2) jacaranda(k.at(d.porch * 4.461, 0, 2.938), 2.855, d.garden === 3)
+    else cypress(k.at(-d.porch * 4.316, 0, 2.471), 2.975)
+    return
+  }
   for (const side of sides)
     if (side === d.porch || !d.pool) {
       if (d.garden === 3 || (d.garden === 4 && side === d.porch))
@@ -252,10 +259,34 @@ export function garden(k: Builder, d: HomeDesign) {
   // rose-lined path, low timber fences, or an open limestone forecourt.
   const path = [0xcfc4a5, 0xccc7b8, 0xd3aa8a, 0xc1b7a6, 0xe8d8b9][d.garden]!
   k.box(0, 0.012, 1.484, d.garden === 4 ? 2.576 : 1.672, 0.035, 8.947, path)
-  k.box(0, 0.018, houseZ, 9.38, 0.06, 7.11, 0xe4d4bb)
-  k.shade(0, 0.055, houseZ, 12.22, 10.5)
+  const w = d.width * houseScale,
+    depth = d.depth * houseScale
+  const villa = d.level === 3
+  k.box(0, 0.018, houseZ, villa ? 9.38 : w + 1.138, 0.06, villa ? 7.11 : depth + 1.148, 0xe4d4bb)
+  k.shade(0, 0.055, houseZ, villa ? 12.22 : w + 3.788, villa ? 10.5 : depth + 3.755)
   k.box(0, 0.041, houseZ, d.width * houseScale + 0.185, 0.16, d.depth * houseScale + 0.15, 0xcfc1ac)
-  k.box(0, 0.059, 2.256, 2.42, 0.125, 1.11, 0xe7dbc7)
+  const stepZ = villa ? 2.256 : houseZ + depth / 2 + 0.849
+  k.box(0, 0.059, stepZ, 2.42, 0.125, 1.11, 0xe7dbc7)
+  if (!villa) {
+    const bed = k.at(d.porch * (w / 2 + 0.863), 0, houseZ - 0.315)
+    for (let i = -1; i <= 1; i++) {
+      bed.box(0, 0.121, i * 0.881, 1.026, 0.221, 0.681, d.wood)
+      bed.box(0, 0.24, i * 0.881, 0.85, 0.043, 0.55, 0x653f27)
+      for (let j = -1; j <= 1; j++)
+        bed.orb(j * 0.31, 0.379, i * 0.881, 0.174, 0.196, 0.242, j === 1 ? 0xe6a653 : 0x60914d)
+    }
+    if (!d.gazebo) {
+      const patio = k.at(-d.porch * (w / 2 - 0.39), 0, stepZ + 0.545)
+      patio.box(0, 0.058, 0, 2.13, 0.095, 1.499, d.wood)
+      patio.post(0, 0.348, 0, 0.148, 0.517, d.trim)
+      patio.post(0, 0.641, 0, 0.467, 0.079, d.wall)
+      for (const x of sides) {
+        patio.box(x * 0.779, 0.249, 0, 0.47, 0.345, 0.502, d.wood)
+        patio.box(x * 0.779, 0.452, 0, 0.493, 0.128, 0.519, d.cloth)
+        patio.box(x * 0.981, 0.678, 0, 0.088, 0.413, 0.518, d.wood)
+      }
+    }
+  }
   for (let i = 0; i < 5; i++) {
     if (d.garden === 0) k.shape('pool', i % 2 ? 0.14 : -0.09, 0.053, 3.066 + i * 0.629, 0.53, 0.047, 0.279, 0xf4e8d0)
     else k.box(0, 0.046, 3.024 + i * 0.635, d.garden === 4 ? 2.367 : 1.42, 0.045, 0.5, 0xe0dbc8)

@@ -185,6 +185,7 @@ export class HillsStage {
       }
     }
     const span = max(
+      design.level === 1 ? 10.62 : design.level === 2 ? 11.6 : 0,
       (design.width * (design.sideStudy ? 1.363 : 1.267) * this.h) / this.w,
       design.depth * (design.sideStudy ? 1.465 : 1.29),
     )
@@ -387,8 +388,10 @@ export class HillsStage {
       const local = pointer.ray.clone()
       local.origin.sub(p.center).applyAxisAngle(normal, -p.plot.yaw)
       local.direction.applyAxisAngle(normal, -p.plot.yaw)
+      const w = (p.design.width * houseScale) / 2 + 0.3
+      const z = (p.design.depth * houseScale) / 2 + 0.28
       for (const [width, h, back, front] of [
-        [4.28, p.design.height, -3.36, 3.34],
+        [w, p.design.height, -z, z + 0.21],
         [6, 0.97, -4.76, 7.2],
       ] as const) {
         const box = new T.Box3(new T.Vector3(-width, -0.234, back), new T.Vector3(width, h, front))

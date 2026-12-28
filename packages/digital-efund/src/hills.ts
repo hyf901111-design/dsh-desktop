@@ -74,7 +74,7 @@ export function createHills(
   }
   function paint(residents: Resident[], active?: HillsStage) {
     if (!surfaces) return
-    const key = JSON.stringify([night, residents.map((r) => [r.id, r.blueprint, r.lot])])
+    const key = JSON.stringify([night, residents.map((r) => [r.id, r.blueprint, r.lot, r.level])])
     if (picture === key) return
     let temporary: HillsStage | undefined
     try {

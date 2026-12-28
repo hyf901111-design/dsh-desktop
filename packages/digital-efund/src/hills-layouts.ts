@@ -350,3 +350,108 @@ export function perimeter(k: Kit, d: HomeDesign) {
     if (!open && !bay) halfWall(k.at(sign * (a / 2 + 0.561), 0, b), d, a - 1.087)
   }
 }
+
+// Even the smallest home has the full-height library. Its anchor is the
+// same one used by the close-up camera and the interactive book covers.
+export function cottagePlan(k: Kit, d: HomeDesign, night: boolean) {
+  const a = d.width / 2,
+    b = d.depth / 2,
+    hand = d.living
+  const { x, z, yaw } = d.libraryWall
+  study(k.at(x, 0, z, yaw), { w: 4.08, d: d.level === 1 ? 3.374 : 3.688 }, d)
+  if (d.level === 1) {
+    const dividing = -hand * (a - 4.101)
+    const bay = k.at(hand * 2.049, 0, -b)
+    if (d.sideStudy) {
+      const rear = k.at(-hand * (a - 1.97), 0, -b)
+      windows(rear.at(0, 0, 0.087), d, 2.644, night)
+      music(rear.at(0, 0, 0.36), d)
+      lamp(rear.at(hand * 1.408, 0, 0.553), 1.802)
+      slats(k.at(-hand * (a - 1.063), 0, 1.859 - b), 1.965, 1.884, 0.161, d.wood)
+      halfWall(k.at(dividing, 0, 1.235 - b, PI / 2), d, 2.465)
+      bedroom(bay.at(0, 0, 0, 0, 0.929), { w: 4.061, d: 3.545 }, d, night)
+      windows(k.at(hand * a, 0, b - 1.519, (-hand * PI) / 2), d, 1.966, night)
+      breakfast(k.at(hand * 2.171, 0, b - 1.461, 0.193 * hand, 0.881), d)
+      return
+    }
+    // Offset the partition towards the foot of the bed for the open plan.
+    if (d.layout === 'atelier') glazed(k.at(dividing, 0, 1.381 - b, PI / 2), d, 2.674, 2.336)
+    else if (d.layout === 'alcove') {
+      screen(k.at(dividing, 0, 1.49 - b, PI / 2), d, 2.911, 2.43)
+      halfWall(k.at(hand * (a - 0.976), 0, 0.366), d, 1.961)
+    } else {
+      const partition = k.at(dividing, 0, 1.169 - b, PI / 2)
+      halfWall(partition, d, 2.307)
+    }
+    if (d.layout === 'alcove')
+      bedroom(k.at(hand * a, 0, 1.804 - b, (-hand * PI) / 2, 0.859), { w: 3.914, d: 3.831 }, d, night)
+    else bedroom(bay.at(0, 0, 0, 0, 0.935), { w: (d.width - 4.142) / 0.935, d: 3.565 }, d, night)
+    const near = k.at(-hand * (a - 1.722), 0, b - 1.362)
+    const far = k.at(hand * (a - 1.68), 0, b - 1.414)
+    const view = (s: number) => k.at(s * a, 0, b - 1.587, (-s * PI) / 2)
+    if (d.layout === 'studio') {
+      windows(view(-hand), d, 1.836, night)
+      breakfast(near.at(0, 0, 0, 0.213 * hand, 0.887), d)
+      kitchen(view(hand), { w: 2.772, d: 1.512 }, d)
+      plant(far.at(-0.594 * hand, 0, 0.696, 0, 0.912), d.seed)
+    } else if (d.layout === 'alcove') {
+      kitchen(view(-hand), { w: 2.846, d: 1.47 }, d)
+      windows(view(hand), d, 1.875, night)
+      lounge(far.at(0, 0, 0.118, 0, 0.635), d)
+    } else {
+      windows(view(-hand), d, 1.859, night)
+      lounge(near.at(0, 0, -0.084, 0, 0.659), d)
+      art(far.at(0, 0, 0.066, -0.277 * hand, 0.82), d)
+      plant(view(hand).at(-hand * 0.915, 0, 0.455), d.seed)
+    }
+    return
+  }
+
+  // Each extension makes room for an independent living area. The sunroom
+  // has its library on the side return instead of along the rear wall.
+  const middle = -hand * (a - 4.726)
+  const rear = k.at(2.37 * hand, 0, -b)
+  const face = k.at(hand * a, 0, b - 2.112, (-hand * PI) / 2)
+  const left = k.at(-hand * (a - 2.25), 0, b - 2.017)
+  const right = k.at(hand * (a - 2.144), 0, b - 2.017)
+  const side = k.at(-hand * a, 0, b - 1.937, (hand * PI) / 2)
+  const divide = k.at(middle, 0, -b + 1.84, PI / 2)
+  if (d.sideStudy) {
+    kitchen(k.at(-hand * (a - 2.363), 0, -b), { w: 4.51, d: 3.54 }, d)
+    glazed(divide, d, 3.694)
+    halfWall(k.at(-hand * (a - 0.829), 0, -b + 3.527), d, 1.647)
+    bedroom(rear, { w: d.width - 4.846, d: 3.771 }, d, night)
+    screen(k.at(hand * (a - 1.176), 0, -b + 3.791), d, 2.347, 1.713)
+    lounge(right.at(0, 0, 0.044, -hand * 0.081, 0.884), d)
+    windows(face, d, 2.844, night)
+  } else if (d.layout === 'dining') {
+    screen(divide, d, 3.756, 2.572)
+    halfWall(k.at(middle - hand * 1.912, 0, -b + 3.692), d, 1.441)
+    kitchen(rear, { w: d.width - 4.827, d: 3.831 }, d)
+    windows(side, d, 2.294, night)
+    windows(face, d, 2.514, night)
+    lounge(left.at(0, 0, -0.076, 0, 0.887), d)
+    dining(right.at(0.093 * hand, 0, 0.039, 0.271 * hand, 0.877), d)
+  } else if (d.layout === 'courtyard') {
+    glazed(divide, d, 3.784)
+    bedroom(rear, { w: d.width - 4.834, d: 3.751 }, d, night)
+    courtyard(left.at(0, 0, -1.905), d, 3.96, 3.793, false)
+    windows(side, d, 2.372, night)
+    breakfast(right.at(-0.664 * hand, 0, 0, (hand * PI) / 2, 0.998), d)
+    kitchen(face, { w: 3.677, d: 1.45 }, d)
+  } else {
+    screen(divide, d, 3.677, 2.486)
+    bedroom(rear, { w: d.width - 4.845, d: 3.742 }, d, night)
+    halfWall(k.at(hand * (a - 1.446), 0, -b + 3.735), d, 2.89)
+    windows(face, d, 2.421, night)
+    lounge(right.at(0, 0, 0, 0, 0.891), d)
+    if (d.gallery % 2) {
+      kitchen(side, { w: 3.466, d: 1.327 }, d)
+      breakfast(left.at(0.262 * hand, 0, 0, (hand * PI) / 2, 0.781), d)
+    } else {
+      windows(side, d, 2.071, night)
+      music(left.at(0, 0, -1.547, 0, 1.209), d)
+      tree(left.at(1.482 * hand, 0, 0.719, 0, 0.767), d.seed)
+    }
+  }
+}
