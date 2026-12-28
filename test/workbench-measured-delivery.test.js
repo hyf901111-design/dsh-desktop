@@ -5,7 +5,7 @@ import {join} from 'node:path'
 import {registerWorkbench} from '../packages/dsh-research-task-runtime/workbench.js'
 import {runInNewContext} from 'node:vm'
 import {it,expect} from 'vitest'
-import {createComponentDataStatusStore} from '../scripts/lib/component-data-status.mjs'
+import {createComponentDataStatusStore,createComponentDataStatusMonitor} from '../scripts/lib/component-data-status.mjs'
 import {workbenchScopeDeficits} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {workbenchReadingScopeRestored} from '../packages/dsh-research-task-runtime/workbench-panel-delivery.js'
 import {researchWorkbenchFeedbackDefinitions,researchWorkbenchRecoveryDefinitions} from '../scripts/lib/research-workbench-feedback.mjs'
@@ -106,4 +106,62 @@ it.runIf(path)('reports actual coverage separately from generation and update st
   {kind:'weather',subjects:2,periods:24},
   {kind:'repositories',count:3}
  ]))
+})
+
+const timing=process.env.EWORK_VERIFY_GENERATION_TIMING
+it.runIf(timing)('does not label a newly delivered live card as a snapshot when a list read started before its delivery',async()=>{
+ const [prior,canvas,following]=JSON.parse(timing).map(read)
+ const {nodes}=canvas
+ expect(nodes).toHaveLength(1)
+ const [card]=nodes
+ const binding=following.bindings.find(r=>r.nodeId===card.id)
+ expect(binding?.enabled).toBe(true)
+ expect(binding.intervalMinutes).toBeGreaterThan(0)
+ expect(prior.observedAt).toBeLessThan(card.generationCompletedAt)
+ expect(following.observedAt).toBeGreaterThanOrEqual(card.generationCompletedAt)
+ const sessionId=binding.sessionId
+ const rows=file=>file.bindings.filter(r=>r.sessionId===sessionId)
+ expect(rows(prior)).toHaveLength(0)
+ const {publishResearchWorkbenchProgress,workbenchProgressState}=runInNewContext(
+  researchWorkbenchFeedbackDefinitions()+'\n({publishResearchWorkbenchProgress,workbenchProgressState})')
+ const store=createComponentDataStatusStore(),plans=[{id:card.workbenchId,count:1}]
+ const target={}
+ const through=()=>target.__sherlockWorkbenchGenerationV1?.get(sessionId)?.nodes[0]?.completedAt??0
+ let finish
+ const received=[]
+ const monitor=createComponentDataStatusMonitor({
+  sessionId,store,isVisible:()=>true,deliveredThrough:through,
+  bridge:{setVisible:()=>{},request:(_,req)=>{
+   expect(req.action).toBe('list')
+   return new Promise(resolve=>{finish=file=>{received.push(file.observedAt);resolve(rows(file))}})
+  }}
+ })
+ try{
+  const snapshot=publishResearchWorkbenchProgress(target,sessionId,nodes)
+  expect(through()).toBe(card.generationCompletedAt)
+  const state=()=>workbenchProgressState(plans,snapshot,false,store.snapshotSession(sessionId))
+  finish(prior)
+  await new Promise(resolve=>setImmediate(resolve))
+  expect(store.snapshotSession(sessionId)).toMatchObject({ready:true,observed:true,checkedThrough:0})
+  expect(state().refreshDetail).toMatch(/^刷新状态待确认/u)
+  store.suspend(sessionId)
+  expect(state().compactRefresh).toEqual(['刷新状态待确认'])
+  expect(state().refreshHistory).toBe('')
+  // A follow-up is due immediately, even if the first reply was itself an empty list.
+  finish(following)
+  await new Promise(resolve=>setImmediate(resolve))
+  expect(received).toEqual([prior.observedAt,following.observedAt])
+  const current=store.snapshotSession(sessionId)
+  expect(current.checkedThrough).toEqual(card.generationCompletedAt)
+  expect(state().refreshDetail).toMatch(/^已配置每/u)
+  expect(state().refreshHistory).toBe('')
+  store.suspend(sessionId)
+  expect(state().refreshHistory).toBe('上次观察：')
+  expect(state().refreshDetail).not.toMatch(/静态|待确认/u)
+  expect(state().compactRefresh[0]).toContain('刷新')
+  store.publish(sessionId,rows(following),'research',through())
+  const previous=store.snapshotSession(sessionId)
+  store.publish(sessionId,rows(following),'research',through())
+  expect(store.snapshotSession(sessionId)).toBe(previous)
+ }finally{monitor.dispose()}
 })
