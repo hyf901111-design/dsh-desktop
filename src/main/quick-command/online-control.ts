@@ -108,16 +108,29 @@ export function onlineControl(raw:string, mode:string|undefined) {
   if(single)return select(single[2]!,mode,single[1])??raw
   const named=namedFirst.exec(body)
   if(named)return select(named[1]!,mode)??raw
-  const both=columns.exec(body)
+  // A leading one-syllable selector can share a pronunciation with a
+  // noun. Accept it only when BOTH fields have literal, distinct roles.
+  const action=body.slice(0,1)
+  const both=columns.exec(body) ?? (sameLabel(action,'选') && columns.exec('选'+body.slice(1)))
   if(mode==='scheduled'&&both&&value(both[1]!)?.field==='status'&&value(both[2]!)?.field==='type')
     return '状态选'+both[1]+'，类型选'+both[2]
   if(mode==='knowledge')return raw
+  if(mode==='integrations'){
+    // Keep the order: the empty query belongs to the new category only.
+    const cleared=/^(?:我(?:现在)?(?:腾不出手|没空操作))?(?:帮我|给我|替我)?(?:换到|切换?到|选中?)(技能|应用|插件|MCP)(?:分类|[这那]一?栏)?(?:顺便|然后|再|顺手)(?:清(?:一?下|空|除)|清理)(?:搜索[框栏]|搜索词)$/iu.exec(body)
+    if(cleared)return '把分类切到'+cleared[1]+'，再清空搜索框'
+  }
+  const counted=/^([\p{Script=Han}]{2,8}?)[，,]?(?:这|那)?([两俩二三四五六七八2-8])个?字[，,]?(?:请|给我|帮我|麻烦你?)?(?:搜搜|搜一下|找一下|搜索|查一下|查找|检索)(?:吧|呗)?$/u.exec(spoken)
+  if(counted&&raw.includes(counted[1]!)&&plainNoun(counted[1]!)){
+    const count=Number(counted[2])||'零一二三四五六七八'.indexOf(counted[2]!.replace(/[两俩]/u,'二'))
+    if(count===[...counted[1]!].length)return '搜索'+counted[1]
+  }
   const literal=spoken.replace(/[，,]/gu,'')
   const lookup=scopeThenSearch.exec(literal)
   if(lookup&&plainNoun(lookup[2]!)&&value(lookup[1]!)?.mode===mode&&
       raw.replace(/[。!.！]$/u,'').endsWith(lookup[2]!)){
     if(mode==='scheduled'&&value(lookup[1]!)?.field==='status'&&!/分类|类型/u.test(literal))
-      return '帮我筛到'+lookup[1]+'，再搜一下'+lookup[2]
+      return '状态改成'+lookup[1]+'，再搜一下'+lookup[2]
   }
   const fronted=/^([\p{Script=Han}a-zA-Z0-9]{2,9})[，,]?(?:帮忙|麻烦你?|给我|帮我|替我)(?:在这(?:里|儿)?|在列表里)(?:搜搜|搜一下|找一下|查一下|检索一下)$/u.exec(spoken)
   if(fronted&&raw.includes(fronted[1]!)&&plainNoun(fronted[1]!)&&!/打开|前往|我|他|她|说|去|想|在|不用|看到|看下|还是|等下|能否|是否/u.test(fronted[1]!))

@@ -282,7 +282,10 @@ export async function groundQuery(
     raw.trim().replace(/[。！!]+$/u,'').slice(0,-word.length).endsWith('搜搜'))
   const scoped = steps.some(step => ['status', 'type', 'category'].includes(step.field)) &&
     (view.facts.search === '搜索框为空' || (!!category && category.value !== view.selected?.category))
-  const brief=literalOnly && steps.length===1 && view.facts.search==='搜索框为空' && /^[下看]/u.test(word)
+  // A spoken classifier may precede an actual label. The title and
+  // word-boundary checks above disallow stripping a literal 个 or 下.
+  const brief=literalOnly && steps.length===1 && view.facts.search==='搜索框为空' &&
+    (/^[下看]/u.test(word) || (fromSpeech && word.startsWith('个')))
   const particle=fromSpeech&&steps.length===1&&view.facts.search==='搜索框为空'&&/[啊呀哦哈]$/u.test(word)
   const { term, other } = infer(word, group, literalOnly||fromSpeech, spokenList, repeatedVerb, scoped,
     scoped || brief || particle || (spokenList && /[啊呀哦哈]$/u.test(word)) ? readings : undefined)

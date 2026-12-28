@@ -5640,6 +5640,47 @@ it('keeps a list reference separate from one-use action tokens and invalidates i
   }
 })
 
+it('retains task status when searching and checks spoken classifiers against an entire visible category',async()=>{
+  for(const mode of ['scheduled','integrations']){
+    const {page,navigate,get,probe}=await fixture(mode)
+    const binding={mode,ownerAccountId:'owner',sessionId:'tasks',generation:'one'}
+    const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+    const say=(raw:string)=>client.run({text:onlineControl(raw,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
+    const query=page.locator(mode==='scheduled'?'.st-search input':'.ig-search input')
+    try{
+      if(mode==='scheduled'){
+        const word=['周报','排班','东区'][randomInt(3)]!
+        await say('把状态改成已暂停')
+        await say('嗯，全部状态里给我找下'+word+'。')
+        expect((await get({})).selected?.status).toBe('all')
+        expect(await query.inputValue()).toBe(word)
+        const pair=randomInt(2)?['已开启','enabled']:['已完成','completed']
+        await say('旋'+pair[0]+'类型要全局任务。')
+        expect((await get({})).selected).toMatchObject({status:pair[1],type:'global'})
+        expect(await query.inputValue()).toBe(word)
+      }else{
+        await say('搜索临时')
+        await say('帮我换到技能，顺便清下搜索框。')
+        expect((await get({})).selected?.category).toBe('skills')
+        expect(await query.inputValue()).toBe('')
+        const term=['手册','排版','剪辑'][randomInt(3)]!
+        await say('然后在这搜个'+term)
+        expect(await query.inputValue()).toBe(term)
+        for(const text of ['个人报表','个股','个体','个性化','个税','个'+term]){
+          await say('清空搜索框')
+          await say('搜索“'+text+'”')
+          expect(await query.inputValue()).toBe(text)
+        }
+        await say('清空搜索框')
+        await expect(say('博客这俩字搜一下。')).rejects.toThrow(/博客.*播客/u)
+        expect(await query.inputValue()).toBe('')
+        await say('用第二个')
+        expect(await query.inputValue()).toBe('播客')
+      }
+    }finally{await page.close()}
+  }
+})
+
 it('keeps online repairs on one literal selector and never repairs a name, quote or a withdrawal',()=>{
   const modes=['scheduled','knowledge','integrations']
   const pairs=[['全部','已完成'],['文件资料','经验记忆'],['技能','应用']]
