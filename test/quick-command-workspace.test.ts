@@ -8419,6 +8419,46 @@ it('requires the same spoken correction and one fresh value when the table name 
   }
 })
 
+it('requires two complete requests and one fresh value receipt when 格 and 个 compete',async()=>{
+  const make=()=>spokenMatrix([['站点','客流'],['南湖',17],['石桥',24]])
+  const set='把南湖的客流改成'+randomInt(58,83)
+  const cloud='刚刚改的那一格，给我撤销一下呗？'
+  const local='刚刚改的那一个给我撤销一下呗'
+  const agreed={text:cloud, local, binding:make().runner.current()}
+  const undo='{"intent":"undo"}'
+  expect(parseScope(undo,agreed)?.intent).toBe('undo')
+  for(const context of [{readOnly:true},{opening:{mode:'spreadsheet'}},{following:{mode:'spreadsheet'}},{observed:{at:Date.now(),office:true}}] as const)
+    expect(parseScope(undo,{...agreed,...context})).toBeUndefined()
+  for (const [text,device] of [
+    [cloud,local],[local,cloud],
+    ['啊，刚才动的这一格帮我退回去，快点。','啊刚才动的这1个帮我退回去快点'],
+    ['表格上我最后改的那一格，给我退回来。','表格上我最后改的那一格给我退回来'],
+    ['请撤销刚刚改动过的这一格吧。','请撤销刚刚改动过的这一个吧'],
+  ] as const){
+    const f=make()
+    await f.say(set)
+    expect(await f.say(text,device),text).toContain('已撤销')
+    expect(await f.say('南湖的客流是多少')).toContain('17')
+    await expect(f.say(text,device)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const [text,device] of [
+    [local,local],[cloud,cloud],[cloud,''],[cloud,local+'？'],[cloud,local.replace('那','这')],
+    [cloud,local.replace('一','两')],[cloud,local+'再改一格'],[cloud,local.replace('改','删')],
+    [cloud,local.replace('那一个','那一下')],[cloud,local.replace('给我','不要')],
+    [cloud,local.replace('呗','吗')],[cloud.replace('呗','吗'),local],[cloud,'同事说'+local],
+    [cloud,'batch'],[cloud,'expired']
+  ] as const){
+    const f=make()
+    await f.say(device==='batch'?'把南湖和石桥的客流各加五':set)
+    const before=f.snapshot()
+    const clock=device==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try{await f.say(text,clock||device==='batch'?local:device).catch(()=>undefined)}
+    finally{clock?.mockRestore()}
+    expect(f.snapshot(),device).toEqual(before)
+  }
+})
+
 it('accepts an elided recent table change or an explicit last cell only for a single live write',async()=>{
   const {sheetUndoKind}=await import('../src/main/quick-command/workspace-tables')
   const make=()=>spokenMatrix([['网点','销量'],['北辰',17],['金山',24]])
