@@ -605,8 +605,11 @@ export function FinancialWidget({node,sessionId,visible,onSpecChange}){
    const date=[time?.day,time?.clock].filter(Boolean).join(' ')
    const state=workbenchText(time?.state??'暂无报价')
    return jsxs('div',{children:[
-    jsx('span',{children:symbol.name}),jsx('strong',{children:format(quote?.price)}),
-    jsx('small',{'data-direction':quote?.changePercent>0?'up':quote?.changePercent<0?'down':undefined,children:percent(quote?.changePercent)}),
+    jsx('span',{title:symbol.name,children:symbol.name}),
+    jsxs('div',{className:'ew-index-price',children:[
+     jsx('strong',{children:format(quote?.price)}),
+     jsx('small',{'data-direction':quote?.changePercent>0?'up':quote?.changePercent<0?'down':undefined,children:percent(quote?.changePercent)}),
+    ]}),
     jsxs('small',{className:'ew-index-quote-meta',title:time?.title,children:[date&&jsx('span',{children:date}),jsx('span',{children:state})]}),
     quote?.series?.length>1?jsx(FinancialSparkline,{values:quote.series,change:quote.changePercent}):jsx('small',{children:workbenchText('暂无走势')}),
     jsx(FinancialDataPulse,{marker:pulse?.quotes[key]})]},key)

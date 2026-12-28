@@ -59,6 +59,34 @@ it.each(['reset','stall'] as const)('recovers one unopened online command socket
   expect(sent).toEqual([Buffer.from(data),'finish'])
 },8000)
 
+it('reserves a full second handshake window even if the first upgrade stalls', async () => {
+  const server = await socketFixture(true, 'stall')
+  const current = vi.fn(() => true)
+  const owner = new AbortController()
+  // The transport still uses real loopback sockets. Advance only the
+  // application timer, independently of Node's socket inactivity timer.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  try {
+    const stalled = new Promise<void>(resolve => server.headers.mockImplementationOnce(() => resolve()))
+    const opening = connectHostedComposerVoice({
+      origin: server.url, authorization: 'Bearer test', signal: owner.signal, receive: vi.fn(), retryOpening: current
+    })
+    await stalled
+    await vi.advanceTimersByTimeAsync(2600)
+    expect(current).toHaveBeenCalledOnce()
+    const connection = await opening
+    expect(connection).toBeDefined()
+    expect(server.headers).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(3000)
+    // Expiring the opening timer cannot tear down an accepted socket.
+    expect(() => connection!.write(new Uint8Array([1, 2]))).not.toThrow()
+    connection!.close()
+  } finally {
+    owner.abort()
+    vi.useRealTimers()
+  }
+})
+
 it('stops at two failed handshakes, one stale window, or a refusal and never recovers a connected socket',async()=>{
   for(const test of ['always','stale','refused','closed','ordinary'] as const){
     const server=await socketFixture(test!=='refused',test==='always'?'always':test==='stale'||test==='ordinary'?'reset':undefined)
