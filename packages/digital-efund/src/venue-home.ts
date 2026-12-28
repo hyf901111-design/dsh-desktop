@@ -196,11 +196,32 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   }
   for (const prop of fixtures) prop.button.onclick = e => { if (!e.detail) visit(prop) }
 
-  function updateTheme() {
-    if (!dialog.open) return
+  function townDark() {
     const root = document.documentElement
-    const dark = root.dataset.odysseyTheme ? root.dataset.odysseyTheme === 'dark' : root.hasAttribute('data-night')
-    if (lastTheme === dark) return
+    return root.dataset.odysseyTheme ? root.dataset.odysseyTheme === 'dark' : root.hasAttribute('data-night')
+  }
+  window.addEventListener('odyssey:town-market', () => {
+    if (!busy && !drag) {
+      if (board.active) board.hide()
+      if (fountain.active) fountain.hide()
+      highlight()
+      error.hidden = true
+      hills.theme(townDark())
+      if (hills.shop()) return
+    }
+    window.dispatchEvent(new Event('odyssey:town-market-closed'))
+  }, { signal })
+
+  function updateTheme() {
+    if (!dialog.open) {
+      if (hills.active) hills.theme(townDark())
+      return
+    }
+    const dark = townDark()
+    if (lastTheme === dark) {
+      hills.theme(dark)
+      return
+    }
     lastTheme = dark
     hills.theme(dark)
     life?.theme(dark)

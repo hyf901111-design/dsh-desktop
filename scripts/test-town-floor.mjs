@@ -16,7 +16,12 @@ export async function checkTownFloor({ transport, read, db, expect, call }) {
         .first()
     ).membership_id
   const key = await keyOf(owner)
-  assert(org.people.some((p) => p.key === key))
+  assert.equal(org.people.find((p) => p.key === key).honorWall, false)
+  assert(org.people.every((p) => !p.honorWall))
+  for (let i = 0; i <= 3; i++) {
+    assert(!starterFloor(i).pieces.some((p) => p.kind === 'cabinet'))
+    assert.deepEqual(readFloor(starterFloor(i, true)), starterFloor(i, true))
+  }
   const honor = { kind: 'cup', title: '年度协作奖', period: '2025', note: '合成测试数据' }
   const cmd = (action, override = {}) => ({
     organizationId: 'ef',
@@ -38,9 +43,24 @@ export async function checkTownFloor({ transport, read, db, expect, call }) {
   )
   const other = await expect(call(admin, cmd('grant', { key: await keyOf('u1') })))
   assert.equal((await expect(call(admin))).awards.length, 3)
+  // Granting an award is independent from authorizing a residential wall.
+  const unconfigured = await read(owner)
+  assert(!lotOf(unconfigured).honorWall && !unconfigured.awards)
+  await expect(call(admin, cmd('enable-wall'), 'bad'), 403)
+  await expect(call(admin, cmd('enable-wall', { key: 'obsolete' })), 409)
+  await expect(call(admin, cmd('enable-wall', { organizationId: 'other' })), 400)
+  const enable = cmd('enable-wall')
+  assert.equal((await expect(call(admin, enable))).honorWall, true)
+  await expect(call(admin, enable), 409)
+  await expect(call(admin, cmd('enable-wall')), 409)
+  assert.deepEqual(
+    (await expect(call(admin))).people.filter((p) => p.honorWall).map((p) => p.key),
+    [key],
+  )
   const mine = await read(owner),
     lot = lotOf(mine).lot,
     version = mine.closet.version
+  assert.equal(lotOf(mine).honorWall, true)
   assert.equal(mine.awards.length, 2)
   assert(!JSON.stringify(await read('u0')).includes(id))
   const save = async (floor, status = 200, extra = {}, account = owner, route = 'floor') => {
@@ -53,7 +73,7 @@ export async function checkTownFloor({ transport, read, db, expect, call }) {
     assert.equal(res.status, status, JSON.stringify(value))
     return value
   }
-  const plan = starterFloor()
+  const plan = starterFloor(0, true)
   const personal = { kind: 'medal', title: '完成项目', period: '2026-10', note: '个人记录' }
   plan.display = [
     { slot: 0, grant: id },
@@ -91,6 +111,21 @@ export async function checkTownFloor({ transport, read, db, expect, call }) {
   assert.deepEqual(lotOf(seen).awards, [{ id, ...honor }])
   assert(!JSON.stringify(seen).includes(second.id))
   assert(!JSON.stringify(await read('u23', '')).includes(id))
+  await expect(call(admin, cmd('disable-wall', { key: await keyOf('u1') })), 409)
+  assert.equal((await expect(call(admin, cmd('disable-wall')))).honorWall, false)
+  for (const account of [owner, 'u1']) {
+    const data = await read(account)
+    const hidden = lotOf(data)
+    assert(!hidden.honorWall && !hidden.awards && !data.awards)
+    assert.deepEqual(hidden.floor, starterFloor())
+    assert(!JSON.stringify(data).includes(honor.title))
+    assert(!JSON.stringify(data).includes(personal.title))
+  }
+  // A stale client, an empty case and a personal-only display all fail.
+  for (const submitted of [plan, { ...plan, display: [] }, { ...plan, display: [plan.display[1]] }])
+    await save(submitted, 409, { version: version + 1 })
+  await expect(call(admin, cmd('enable-wall')))
+  assert.deepEqual(lotOf(await read('u1')).floor, plan)
   const before = await read(owner)
   await expect(call(admin, cmd('revoke', { key: await keyOf('u1'), id })), 400)
   await expect(call(admin, cmd('revoke', { id })))
@@ -113,5 +148,19 @@ export async function checkTownFloor({ transport, read, db, expect, call }) {
     ).n,
     4,
   )
+  await expect(call(admin, cmd('disable-wall')))
+  await save(starterFloor(), 200, { version: version + 4 })
+  assert.deepEqual(lotOf(await read('u1')).floor, starterFloor())
+  assert.equal(
+    (
+      await db
+        .prepare(
+          "SELECT count(*) AS n FROM admin_audit WHERE action IN ('enable-town-honor-wall','disable-town-honor-wall')",
+        )
+        .first()
+    ).n,
+    4,
+  )
+  console.log('住宅荣誉墙默认关闭、逐人开关、隐藏旧陈列、阻止未授权布置和审计通过。')
   console.log('室内布置与荣誉陈列通过，分区放置、付费家具、并发编辑、本人记录、颁发撤回、私有库存与跨组织隔离。')
 }

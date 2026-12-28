@@ -7,6 +7,7 @@ import {
   maxPieces,
   footprint,
   starterFloor,
+  withoutHonorWall,
   fits,
   furnishings,
   type FloorPlan,
@@ -224,6 +225,7 @@ export function homeEditor(signal: AbortSignal, save: Save) {
   }
   function add(kind: Furnishing) {
     if (kind === 'cabinet') {
+      if (!host.honorWall) return false
       const current = plan.pieces.findIndex((p) => p.kind === kind)
       if (current !== -1) {
         select(current)
@@ -303,7 +305,7 @@ export function homeEditor(signal: AbortSignal, save: Save) {
     panel.append(group)
     if (section === 2) {
       for (const [i, name] of layouts.entries()) {
-        const p = starterFloor(i),
+        const p = starterFloor(i, host.honorWall),
           b = document.createElement('button')
         b.type = 'button'
         b.innerHTML = '<canvas></canvas><span>' + name + '</span>'
@@ -326,6 +328,7 @@ export function homeEditor(signal: AbortSignal, save: Save) {
     const unlocked = roster.closet?.owned ?? []
     const locked = new Set<string>()
     for (const kind of itemKeys) {
+      if (kind === 'cabinet' && !host.honorWall) continue
       if ((section === 1) !== partition(kind)) continue
       const sku = kitOf(kind)
       if (sku && !unlocked.includes(sku)) {
@@ -367,7 +370,7 @@ export function homeEditor(signal: AbortSignal, save: Save) {
   }
 
   function show(next: number) {
-    if (!studio || !modal.open || busy) return
+    if (!studio || !modal.open || busy || (next === 3 && !host.honorWall)) return
     if (next === 3 && !plan.pieces.some((p) => p.kind === 'cabinet')) {
       if (viewer || !add('cabinet')) return
       slot = 0
@@ -450,13 +453,16 @@ export function homeEditor(signal: AbortSignal, save: Save) {
       reconcile(roster)
       const message =
         roster.closet?.version === version
-          ? '未能保存，请检查当前荣誉和家具再试'
+          ? host.honorWall
+            ? '未能保存，请检查当前荣誉和家具再试'
+            : '未能保存，请检查家具布置后再试'
           : '这栋住宅已在其他设备更新，请重新打开布置'
       say(message)
     }
   }
   function open(data: TownHomes, resident: Resident, s: Surfaces, readOnly: boolean) {
     if (modal.open || (!readOnly && (!data.closet || !resident.mine))) return
+    if (readOnly && !resident.honorWall) return
     seq++
     org = data.organization?.id
     host = resident
@@ -464,8 +470,9 @@ export function homeEditor(signal: AbortSignal, save: Save) {
     roster = data
     version = data.closet?.version ?? 0
     viewer = readOnly
-    plan = host.interior ?? starterFloor()
-    records = (viewer ? resident.awards : data.awards) ?? []
+    tabs[3]!.hidden = !host.honorWall
+    plan = host.interior ?? starterFloor(0, host.honorWall)
+    records = host.honorWall ? (viewer ? resident.awards : data.awards) ?? [] : []
     saved = JSON.stringify(host.interior ?? null)
     history.length = 0
     index = -1
@@ -493,7 +500,7 @@ export function homeEditor(signal: AbortSignal, save: Save) {
     const fresh = data.homes.find((h) => h.id === host.id)
     if (!fresh || fresh.mine !== host.mine || data.organization?.id !== org || (!viewer && !data.closet)) return exit()
     if (viewer) {
-      if (!fresh.interior?.pieces.some((p) => p.kind === 'cabinet')) return exit()
+      if (!fresh.honorWall || !fresh.interior?.pieces.some((p) => p.kind === 'cabinet')) return exit()
       if (JSON.stringify(host) !== JSON.stringify(fresh)) {
         plan = fresh.interior
         records = fresh.awards ?? []
@@ -503,6 +510,29 @@ export function homeEditor(signal: AbortSignal, save: Save) {
         show(3)
       }
     } else if (!busy) {
+      // An administrator can change permission while a resident is arranging
+      // furniture. Scrub the undo stack as well as the current draft without
+      // throwing away unrelated edits or allowing a previous modal to restore it.
+      if (!!host.honorWall !== !!fresh.honorWall) {
+        tabs[3]!.hidden = !fresh.honorWall
+        host = { ...host, honorWall: fresh.honorWall }
+        roster = data
+        notice.hidden = true
+        el('.he-yes').onclick = el('.he-no').onclick = null
+        if (!fresh.honorWall) {
+          for (const item of history) {
+            item.plan = withoutHonorWall(item.plan)
+            item.selected = -1
+          }
+          plan = withoutHonorWall(plan)
+          records = []
+          index = -1
+          if (version === data.closet?.version) saved = JSON.stringify(fresh.interior ?? null)
+        }
+        show(0)
+        refresh()
+        say(fresh.honorWall ? '管理员已开通荣誉墙' : '管理员已关闭荣誉墙，其他布置已保留')
+      }
       if (
         !conflict &&
         (data.closet?.version !== version ||
@@ -527,7 +557,7 @@ export function homeEditor(signal: AbortSignal, save: Save) {
         say('可陈列的组织荣誉已更新')
       }
     }
-    host = fresh
+    if (!busy) host = fresh
     roster = data
     sync()
   }

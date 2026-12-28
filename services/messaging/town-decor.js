@@ -1,4 +1,4 @@
-import { readFloor, readAwards, kitOf } from '../../src/shared/town-floor.ts'
+import { readFloor, readAwards, kitOf, withoutHonorWall } from '../../src/shared/town-floor.ts'
 import { findItem, isHouseStyle, readLook } from '../../src/shared/town-decor.ts'
 import { primaryAssistant } from './contact-assistants.js'
 import { balanceOf } from './town-points.js'
@@ -32,19 +32,21 @@ export const lookField = (
   scope,
 ) => `(SELECT json_object('look',json(d.look),'starter',d.starter,'version',d.revision,'floor',json(d.floor))
   FROM digital_town_looks d WHERE d.owner_id=u.id AND d.scope=${scope}) AS decor`
-export const awardField = `(SELECT json_group_array(json_object('id',a.id,'title',a.title,'kind',a.kind,'period',a.period,'note',a.note))
+export const awardField = `EXISTS(SELECT 1 FROM digital_town_honor_walls w WHERE w.membership_id=m.membership_id) AS honorWall,
+  (SELECT json_group_array(json_object('id',a.id,'title',a.title,'kind',a.kind,'period',a.period,'note',a.note))
   FROM digital_town_awards a WHERE a.membership_id=m.membership_id) AS awards`
 export function availableAwards(row) {
-  return readAwards(JSON.parse(row?.awards ?? '[]')) ?? []
+  return row?.honorWall === 1 ? readAwards(JSON.parse(row.awards ?? '[]')) ?? [] : []
 }
 export function publicFloor(row) {
   const floor = row.decor && readFloor(JSON.parse(row.decor).floor)
-  if (!floor) return {}
+  if (row.honorWall !== 1) return floor ? { floor: withoutHonorWall(floor) } : {}
+  if (!floor) return { honorWall: true }
   const awards = availableAwards(row).filter((a) => floor.display.some((e) => e.grant === a.id))
   // Revocation applies immediately, even to a saved room. A client's text
   // can only be a personal note, never an organization-issued title.
   floor.display = floor.display.filter((e) => e.personal || awards.some((a) => a.id === e.grant))
-  return { floor, ...(awards.length && { awards }) }
+  return { honorWall: true, floor, ...(awards.length && { awards }) }
 }
 
 export function publicLook(row) {
@@ -136,7 +138,10 @@ export async function furnishHome(db, user, data, { requireRequest, json, authEr
       `${eligible}
     INSERT INTO digital_town_looks(owner_id,scope,starter,look,revision,floor)
       SELECT ?1,c.scope,c.starter,c.look,?4+1,?6 FROM current c
-      WHERE NOT EXISTS (
+      WHERE (
+        NOT EXISTS(SELECT 1 FROM json_each(?6,'$.pieces') p WHERE json_extract(p.value,'$.kind')='cabinet')
+        OR EXISTS(SELECT 1 FROM digital_town_honor_walls w WHERE w.membership_id=c.scope AND ?2 IS NOT NULL)
+      ) AND NOT EXISTS (
         SELECT 1 FROM json_each(?6,'$.display') e
         WHERE json_extract(e.value,'$.grant') IS NOT NULL AND NOT EXISTS(
           SELECT 1 FROM digital_town_awards a

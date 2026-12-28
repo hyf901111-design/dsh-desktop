@@ -150,8 +150,13 @@ it('changes the managed roster and home positions with the live venue, leaving t
           const box = control.getBoundingClientRect()
           return !box.width || box.left >= right || box.top >= bottom
         })
-        return [x,y,clear]
-      })).toEqual([13,11,true])
+        const pills = [el, ...document.querySelectorAll('#scene-floors, #cinema-bar, #cinema-bar > button, #on-air')]
+          .every(button => {
+            const height = button.getBoundingClientRect().height
+            return !height || parseFloat(getComputedStyle(button).borderTopLeftRadius) >= height / 2
+          })
+        return [x,y,clear,pills]
+      })).toEqual([13,11,true,true])
       expect(await legacy.count()).toBe(0)
       await scene.locator('#view[data-venue="' + id + '"]').waitFor()
       expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)

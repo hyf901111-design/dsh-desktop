@@ -1,4 +1,6 @@
 import { Vector3 } from 'three'
+import { marketFlight, type MarketTrip } from './market-flight'
+import { marketGarden } from './hills-market-garden'
 import { type HomeItem, tryItem } from '../../../src/shared/town-decor'
 import { furnishings, kits } from '../../../src/shared/town-floor'
 import { type Counter, counters, marketHall } from './hills-hall'
@@ -12,9 +14,22 @@ import type { Surfaces } from './surfaces'
 
 // Each name is a keyboard target. Its hit area follows the display on the
 // floor, never the text width, so the model itself is also clickable.
-export function showHall(parent: HTMLElement, s: Surfaces, night: boolean, enter: (id: Counter) => void) {
+export function showHall(
+  parent: HTMLElement,
+  s: Surfaces,
+  night: boolean,
+  enter: (id: Counter) => void,
+  trip: MarketTrip,
+  arriving: boolean,
+) {
+  const modal = parent.closest('dialog')!
+  const top = modal.querySelector('header')!
+  const bottom = modal.querySelector('footer')!
   const canvas = document.createElement('canvas')
+  const park = document.createElement('canvas')
+  park.className = 'hm-park'
   canvas.setAttribute('aria-hidden', 'true')
+  park.setAttribute('aria-hidden', 'true')
   const signs = counters.map((c) => {
     const button = document.createElement('button')
     button.type = 'button'
@@ -25,53 +40,106 @@ export function showHall(parent: HTMLElement, s: Surfaces, night: boolean, enter
     button.onclick = () => enter(c.id)
     return { button, label, ...c }
   })
+  parent.before(park)
   parent.replaceChildren(canvas, ...signs.map((s) => s.button))
-  let studio: Studio | undefined, model: Preview | undefined
-  let previous = ''
-  const resize = () => {
-    if (!model || !studio || !canvas.clientWidth) return
-    const size = canvas.clientWidth + 'x' + canvas.clientHeight
-    if (previous === size) return
-    previous = size
-    const camera = studio.camera
-    const compact = canvas.clientWidth < 575
-    studio.paint(canvas, model, compact ? 0.063 : model.yaw, undefined, compact ? 1.035 : 1)
+  let studio: Studio | undefined, model: Preview | undefined, garden: Preview | undefined
+  let progress = arriving && !trip.reduced.matches ? 0 : 1
+  let last = 0, frame = 0
+  let closing: (() => void) | undefined
+  const draw = () => {
+    const w = parent.clientWidth, h = parent.clientHeight
+    if (!model || !garden || !studio || !w || !h) return
+    const compact = w < 575
+    const header = top.offsetHeight, footer = bottom.offsetHeight
+    const available = Math.max(216, h - header - footer - 8)
+    const scale = Math.min(w / (compact ? 17.95 : 19.8), available / (compact ? 13.7 : 12.9))
+    const shot = marketFlight(progress, trip.origin(), { x: 0, y: (header - footer) / 2, pixels: scale }, compact)
+    trip.track(shot)
+    modal.style.setProperty('--hall-tools', String(shot.controls))
+    modal.style.setProperty('--garden', String(shot.park))
+    canvas.style.opacity = String(shot.hall)
+    if (shot.park > 0) studio.paint(park, garden, shot.yaw, shot.pitch, 1, undefined, shot)
+    if (!shot.hall) return
+    studio.paint(canvas, model, shot.yaw, shot.pitch, 1, undefined, shot)
+    if (!shot.controls) return
     const point = (x: number, y: number, z: number) => {
-      const p = new Vector3(x, y, z).project(camera)
-      return { left: ((p.x + 1) * canvas.clientWidth) / 2, top: ((1 - p.y) * canvas.clientHeight) / 2 }
+      const p = new Vector3(x, y, z).project(studio!.camera)
+      return { left: ((p.x + 1) * w) / 2, top: ((1 - p.y) * h) / 2 }
     }
     for (const { x, z, button, label } of signs) {
-      const foot = point(x, 0.057, z + 2.06)
+      const foot = point(x, 0.057, z + (z < 0 ? 1.23 : 2.06))
       const head = point(x, 1.138, z - 1.615)
-      const height = foot.top - head.top
-      const width = Math.min(
-        (camera.right === camera.left ? 0 : 4.971 / (camera.right - camera.left)) * canvas.clientWidth,
-        canvas.clientWidth / 3.03,
-      )
+      const width = Math.min(4.971 * shot.pixels, w / 3.03)
       button.style.left = foot.left - width / 2 + 'px'
       button.style.width = width + 'px'
       button.style.top = head.top + 'px'
-      button.style.height = height + label.offsetHeight * 0.5 + 'px'
+      button.style.height = foot.top - head.top + label.offsetHeight * 0.5 + 'px'
     }
   }
-  const observer = new ResizeObserver(resize)
+  function animate(now: number) {
+    frame = 0
+    const delta = last ? Math.max(0, Math.min(68, now - last)) : 0
+    last = now
+    progress = trip.reduced.matches || document.hidden ? Number(!closing)
+      : Math.min(1, Math.max(0, progress + delta / (closing ? -810 : 1230)))
+    draw()
+    if (closing ? progress > 0 : progress < 1) frame = requestAnimationFrame(animate)
+    else {
+      parent.inert = false
+      modal.removeAttribute('data-travelling')
+      closing?.()
+    }
+  }
+  function start() {
+    parent.inert = true
+    modal.toggleAttribute('data-travelling', true)
+    if (!frame) {
+      last = 0
+      frame = requestAnimationFrame(animate)
+    }
+  }
+  const observer = new ResizeObserver(() => { if (!frame) draw() })
   try {
     studio = new Studio(night)
     model = marketHall(s, night)
-    observer.observe(canvas)
-    resize()
+    garden = marketGarden(night)
+    observer.observe(parent)
+    observer.observe(top)
+    observer.observe(bottom)
+    if (progress === 1) draw()
+    else {
+      modal.style.setProperty('--hall-tools', '0')
+      modal.style.setProperty('--garden', '0')
+      start()
+    }
   } catch (e) {
-    canvas.hidden = true
+    canvas.hidden = park.hidden = true
     parent.setAttribute('data-basic', '')
     console.warn('市场暂时使用柜台列表', e)
   }
-  return () => {
-    observer.disconnect()
-    model?.dispose()
-    studio?.dispose()
-    model = studio = undefined
-    parent.removeAttribute('data-basic')
-    parent.replaceChildren()
+  return {
+    retreat(done: () => void) {
+      if (closing) return
+      if (!model || !garden || !studio || trip.reduced.matches || document.hidden || !progress) return done()
+      closing = done
+      start()
+    },
+    dispose() {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      trip.track()
+      garden?.dispose()
+      model?.dispose()
+      studio?.dispose()
+      garden = model = studio = undefined
+      modal.style.removeProperty('--hall-tools')
+      modal.removeAttribute('data-travelling')
+      park.remove()
+      modal.style.removeProperty('--garden')
+      parent.inert = false
+      parent.removeAttribute('data-basic')
+      parent.replaceChildren()
+    },
   }
 }
 

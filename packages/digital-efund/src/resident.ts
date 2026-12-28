@@ -10,6 +10,7 @@ export type Resident = Identity & {
   level?: HomeLevel
   look?: HomeLook
   interior?: FloorPlan
+  honorWall?: boolean
   awards?: Award[]
 }
 export type Neighborhood = { id: string; name: string }

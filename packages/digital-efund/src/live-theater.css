@@ -7,10 +7,11 @@
   pointer-events:auto; position:absolute;
   background:var(--glass); color:var(--glass-text);
   box-shadow:0 1px 3px var(--glass-border),0 6px 17px #1113;
-  border:1px solid var(--glass-rim); border-radius:12px;
+  border:1px solid var(--glass-rim); border-radius:20px;
   backdrop-filter:blur(24px) saturate(1.12);
   font:inherit;
 }
+#theater-live #on-air { border-radius:var(--town-pill); }
 #on-air:not([hidden]) {
   display:flex; top:11px; left:var(--town-next); gap:6px; align-items:center;
   padding:3px 5px 3px 12px; min-height:38px; max-width:calc(100% - var(--town-next) - 380px);
@@ -20,7 +21,7 @@
   background:var(--chair-mine); margin-right:2px;
 }
 #on-air-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-right:5px; }
-#on-air-name:focus-visible { outline:2px solid #6e9ada; outline-offset:2px; border-radius:4px; }
+#on-air-name:focus-visible { outline:2px solid #6e9ada; outline-offset:2px; border-radius:var(--town-pill); }
 #cinema:not([data-live=host],[data-live=ready],[data-live=audience]) #on-air::before {
   background:var(--glass-muted);
 }

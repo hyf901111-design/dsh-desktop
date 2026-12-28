@@ -137,6 +137,7 @@ async function migrateTown() {
   if (!addresses || addresses.includes('1200012')) await applyMigration('0051_residential_areas.sql')
   if (!schema.has('digital_town_looks')) await applyMigration('0052_town_decor.sql')
   if (!schema.has('digital_town_awards')) await applyMigration('0053_town_interiors.sql')
+  if (!schema.has('digital_town_honor_walls')) await applyMigration('0054_town_honor_walls.sql')
 }
 
 if (resume) {

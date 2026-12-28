@@ -78,7 +78,7 @@
   background: transparent;
   min-height: 34px;
   border: none;
-  border-radius: 9px;
+  border-radius: var(--town-pill);
   padding: 5px 10px;
   transition:
     background-color 0.14s,
@@ -218,7 +218,7 @@
   flex-shrink: 0;
   margin: 14px 16px 0;
   gap: 3px;
-  border-radius: 11px;
+  border-radius: var(--town-pill);
   padding: 3px;
   background: var(--tile);
 }

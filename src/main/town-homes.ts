@@ -1,4 +1,4 @@
-import { readAwards, readFloor } from '../shared/town-floor'
+import { readAwards, readFloor, withoutHonorWall } from '../shared/town-floor'
 import { findItem, isHouseStyle, readCloset, readLook } from '../shared/town-decor'
 import { validLot } from '../../packages/digital-efund/tools/home-lots.mjs'
 import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
@@ -106,6 +106,8 @@ export async function readTownHomes(
         return fail(502)
       const appearance = readAppearance(row.appearance)
       const look = readLook(row.look)
+      if (row.honorWall !== undefined && typeof row.honorWall !== 'boolean') return fail(502)
+      const honorWall = !personal && row.honorWall === true
       const floor = readFloor(row.floor)
       const awards = readAwards(row.awards)
       const selected = floor?.display.flatMap((e) => (e.grant ? [e.grant] : [])) ?? []
@@ -129,8 +131,9 @@ export async function readTownHomes(
         character,
         ...(appearance && { appearance }),
         ...(look && { look }),
-        ...(floor && { interior: floor }),
-        ...(awards?.length && { awards }),
+        ...(honorWall && { honorWall }),
+        ...(floor && { interior: honorWall ? floor : withoutHonorWall(floor) }),
+        ...(honorWall && awards?.length && { awards }),
         ...(blueprint && { blueprint }),
         ...(level && { level }),
       })
@@ -162,7 +165,7 @@ export async function readTownHomes(
         ...(vacantLots && { vacantLots }),
         ...(wallet && { wallet }),
         ...(closet && { closet }),
-        ...(awards && { awards }),
+        ...(awards && homes.some((h) => h.mine && h.honorWall) && { awards }),
         ...(tag && /^"[a-f0-9]{64}"$/.test(tag) && { stamp: tag }),
       },
     }
