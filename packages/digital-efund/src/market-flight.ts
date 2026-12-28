@@ -1,4 +1,3 @@
-import { MathUtils } from 'three'
 import { workshopSite } from './hills-plan'
 import { pitch, streetYaw } from './hills-overview'
 
@@ -12,7 +11,11 @@ export type MarketTrip = {
 }
 export const hallFocus = 1.378
 export const hallBase = 0.255
-const { smootherstep, lerp } = MathUtils
+const lerp = (a: number, b: number, t: number) => a * (1 - t) + b * t
+function smootherstep(time: number, start: number, end: number) {
+  const t = Math.min(1, Math.max(0, (time - start) / (end - start)))
+  return t ** 3 * (t * (t * 6 - 15) + 10)
+}
 
 export function marketFlight(time: number, from: MarketAnchor | undefined, to: MarketAnchor, narrow: boolean) {
   const start = from ?? { x: 0, y: -to.pixels * 0.79, pixels: to.pixels * 0.54 }
@@ -26,7 +29,9 @@ export function marketFlight(time: number, from: MarketAnchor | undefined, to: M
   const x = lerp(start.x, to.x, pan)
   const y = lerp(start.y, to.y, pan)
   return {
-    x, y, zoom,
+    x,
+    y,
+    zoom,
     dx: x - start.x * zoom,
     dy: y - start.y * zoom,
     pixels: start.pixels * zoom,
