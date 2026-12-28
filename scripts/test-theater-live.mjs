@@ -218,6 +218,17 @@ try {
   duplicate.show(1, 77)
   await waitFor(() => unseated.frames.includes(77), 'missing frames without configured seats')
   assert.equal(other.frames.includes(77), false)
+  // Editing seat assignments must not remove a presenter or interrupt a viewer.
+  const { memberId } = await local.db.prepare(
+    "SELECT membership_id AS memberId FROM yigoutong_org_assignments WHERE user_id='u5' AND organization_id='hall'",
+  ).first()
+  await local.run(
+    "UPDATE digital_office_settings SET revision=revision+1, areas=json_set(areas,'$[0].scenes.theater.seats',json(?)) WHERE organization_id='hall'",
+    JSON.stringify([{ memberId, deskId: 'cinema-1-7', floor: 1 }]),
+  )
+  duplicate.show(1, 78)
+  await waitFor(() => unseated.frames.includes(78), 'moving seats interrupted playback')
+  assert.equal(other.frames.includes(78), false)
   await local.run("DELETE FROM yigoutong_org_assignments WHERE organization_id='hall' AND user_id=?", departing)
   duplicate.send('ping')
   await waitFor(() => duplicate.closed === 4003 && !unseated.host, 'revoked membership ignored')
