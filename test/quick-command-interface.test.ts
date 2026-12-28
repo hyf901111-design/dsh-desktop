@@ -2173,6 +2173,57 @@ it('binds the spoken column to its filter and requires a literal verb on at leas
   } finally {await page.close()}
 })
 
+it.each(['scheduled','plugin'])('separates a trailing public selector from the query even if both pauses disappear on %s',async surface=>{
+  const {page,get,run,navigate,state}=await fixture(surface)
+  const task=surface==='scheduled'
+  const input=page.locator(task?'.st-search input':'.ig-search input')
+  const field=task?'状态':'分类'
+  const [value,code]=task?(randomInt(2)?['已完成','completed']:['已暂停','paused']):['技能','skills']
+  const word=['西南','出差','预算','打印','周报'][randomInt(5)]!
+  const other=task?'已开启':'应用'
+  const start='嘿列表帮我搜'+word
+  const request=start+field+'就选'+value
+  const before=(await get({})).selected
+  const unchanged=async()=>{
+    expect(await input.inputValue()).toBe('')
+    expect((await get({})).selected).toEqual(before)
+    expect(navigate).not.toHaveBeenCalled()
+  }
+  try{
+    for(const bad of [request.replace(word,'费用'),request.replace(value!,other),request.replace(field,task?'类型':'状态'),
+      request+'然后全部启用',request+'吗？',request+'，别动',start,start+field+'就选',request.replace('就选','到底选')]){
+      await run(request,bad).catch(()=>{})
+      await run(bad,request).catch(()=>{})
+      await unchanged()
+    }
+    for(const bad of [start+field+'就选未知',start+field+'就选'+value+'然后执行',start+(task?'分类就选应用':'状态就选已完成'),
+      start+field+'选'+value,request+'，行不？',start+'这条记录'+field+'就选'+value]){
+      await run(bad).catch(()=>{})
+      await unchanged()
+    }
+    await run(request.replace('嘿','嘿，')+'。',request)
+    expect(await input.inputValue()).toBe(word)
+    expect((await get({})).selected).toMatchObject(task?{status:code}:{category:code})
+    if(!task){
+      const invalid=start+'分类就选全部'
+      await run(invalid).catch(()=>{})
+      expect(await input.inputValue()).toBe(word)
+      expect((await get({})).selected?.category).toBe(code)
+    }
+    const literal=word+field+'就选'+other
+    const quoted='在列表里搜索“'+literal+'”'
+    await run(quoted)
+    expect(await input.inputValue()).toBe(literal)
+    expect((await get({})).selected).toMatchObject(task?{status:code}:{category:code})
+    const next='在当前列表里查找早报，'+field+(task?'就选全部':'就选应用')
+    await run(next,next.replace('，',''))
+    expect(await input.inputValue()).toBe('早报')
+    expect((await get({})).selected).toMatchObject(task?{status:'all'}:{category:'apps'})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('pairs a direct list search with a category change without treating an ongoing search as a new command',async()=>{
   const {page,run,get,state}=await fixture('plugin')
   try{

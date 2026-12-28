@@ -21,6 +21,45 @@ function readReceipt(file){
  const expand=(value=submitted)=>({...expandWorkbenchBindings(value,request,observed,reader),originalRequest:request})
  return {submitted,request,observed,reader,schemas,events,expand}
 }
+// One small local model returned a financial quote configuration for an
+// explicit USGS request. Read the actual failed submission and the same
+// client's tool directory, without manufacturing prices or event rows.
+const eventHandoff=process.env.EWORK_VERIFY_EVENT_HANDOFF
+it.runIf(eventHandoff)('keeps a USGS catalogue out of quote widgets and recovers one authorized global map',async()=>{
+ const {request,submitted}=JSON.parse(readFileSync(eventHandoff,'utf8'))
+ const {schemas}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_EVENT_MENU,'utf8'))
+ const {catalogueMapPlan}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+ const args={...submitted,originalRequest:request,requestId:'observed-event'}
+ // The generic fallback used to schedule a table that could never
+ // resolve these options. Reject the full submission before any child.
+ expect(()=>validateWorkbench(args)).toThrow(/USGS/)
+ const plan=catalogueMapPlan(args,schemas)
+ expect(plan?.panels).toEqual([{type:'market',title:submitted.panels[0].title,binding:'usgs-earthquakes',layout:'wide'}])
+ const ready=validateWorkbench(expandWorkbenchBindings(plan,request,[]))
+ expect(ready.panels).toHaveLength(1)
+ const [panel]=ready.panels
+ expect(panel.publicData).toMatchObject({profile:'usgs-earthquakes',intervalMinutes:15})
+ expect(panel.publicData.requests.map(r=>JSON.parse(r.parameters_json))).toEqual([{limit:50,minMagnitude:4.5}])
+ expect(panelComposition({...panel,id:panel.publicData.profile},request)).toMatchObject({rows:['map'],depthCeiling:70,depthExclusive:true})
+ for(const tool of ['public_data_query','research_workbench_create','research_workbench_source_catalog'])
+  expect(catalogueMapPlan(args,schemas.filter(t=>t.name!==tool))).toBeUndefined()
+ const [card]=args.panels
+ for(const overrides of [
+  {originalRequest:request+'日本周边。'},{originalRequest:request+'请再生成一张地图。'},
+  {originalRequest:request+'还要有在美上市公司的股价。'}, {originalRequest:request.replace('15 分钟','30 分钟')},
+  {title:'日本地震看板'},{panels:[{...card,title:'美国地震地图'}]},
+  {panels:[card,card]}, {panels:[{...card,prompt:'另外分析成交量'}]},
+  ...['code','name','market'].map(k=>{
+   const {options}=card.library,[s]=options.symbols
+   return {panels:[{...card,library:{...card.library,options:{...options,symbols:[{...s,[k]:[s[k]]}]}}}]}
+  }),
+  {panels:[{...card,library:{...card.library,options:{...card.library.options,indicators:['MA']}}}]},
+  {panels:[{...card,library:{...card.library,options:{...card.library.options,symbols:[]}}}]},
+  {links:[]},{tabs:[]},{generationMode:'deferred'}
+ ])expect(catalogueMapPlan({...args,...overrides},schemas)).toBeUndefined()
+})
+
 const annual=process.env.EWORK_VERIFY_ANNUAL_HANDOFF
 it.runIf(annual)('keeps the complete reported annual commentary with three bound panels and never starts a child for prose',()=>{
  const {submitted,request,observed,expand}=readReceipt(annual)

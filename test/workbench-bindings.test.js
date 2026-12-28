@@ -914,6 +914,35 @@ it.runIf(creationMenu)('limits the direct event map offer to displayed measures 
  for(const suffix of ['震级超过 6 级就推送通知。','请按国家汇总。','日本海沟附近。','还想知道哪些城市受影响。','再加一个散点图。','并给出解释。','用红点区分震级。','只看浅源事件。','每小时再刷新一次。','再看 6 级。','再看过去 48 小时。','不希望点震中。','别用地图。','再单独做一张图。'])
   expect(direct(live+suffix),suffix).toBeUndefined()
 })
+it.runIf(creationMenu)('keeps an explicit polling rate on a current USGS catalogue without offering streaming or multiple schedules',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {schemas}=JSON.parse(readFileSync(creationMenu,'utf8'))
+ const {initialObservationContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const raw='帮我搭建地震监测工作台。直接接入 USGS 过去 24 小时全球 4.5 级及以上的实时地震记录，每 15 分钟更新，只留最近 50 条。要能在地图上点开看地点、震级、发震时间、深度、原始事件页，也能筛出深度小于 70 公里的浅源地震。只用真实数据。'
+ const direct=text=>initialObservationContext({},schemas,text,planningBindings(text).views)
+ for(const [text,minutes,n] of [
+  [raw,15,50],
+  [raw.replace('只留最近 50 条','保留最新 24 条').replace('15 分钟更新','30 分钟自动刷新').replace('直接接入 USGS','接入美国地质调查局（USGS）'),30,24],
+  [raw.replace('实时地震记录','地震记录').replace('只用真实数据。',''),15,50]
+ ]){
+  const [view]=planningBindings(text).views
+  expect(view?.publicData?.intervalMinutes,text).toBe(minutes)
+  const [query]=view.publicData.requests
+  expect(query.source).toBe('usgs-earthquakes')
+  expect(JSON.parse(query.parameters_json)).toEqual({minMagnitude:4.5,limit:n})
+  expect(panelComposition(view,text)).toMatchObject({first:'composed',rows:['map'],depthCeiling:70,depthExclusive:true})
+  const offer=direct(text)
+  expect(offer?.tools.map(t=>t.name),text).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+  expect(offer.system).toContain('< 70 km')
+ }
+ for(const bad of [
+  raw.replace('每 15 分钟更新，',''),raw.replace('每 15 分钟更新','只手动刷新'),raw.replace('每 15 分钟更新','实时更新'),
+  raw.replace('每 15 分钟更新','每 5 秒推送'),raw.replace('实时地震记录','实时推送地震记录'),raw.replace('直接接入','不要接入'),
+  raw.replace('全球','日本周边'),raw.replace('每 15 分钟更新','不要每 15 分钟更新'),raw.replace('每 15 分钟更新','仅在打开时每15分钟更新'),
+  ...['每小时再更新。','另外做一个固定快照。','每次都要实时刷新。','再按地区统计数量。','6级以上发提醒。','对比上周。','还需要另一张地图。','另接入中国地震台网。'].map(s=>raw+s)
+ ])expect(direct(bad),bad).toBeUndefined()
+})
+
 it.runIf(depthEvidence&&creationMenu)('offers one linked event map only for the verified global scope and restores its numeric depth setting',async()=>{
  const {readFileSync}=await import('node:fs')
  const {request,rows}=JSON.parse(readFileSync(depthEvidence,'utf8'))

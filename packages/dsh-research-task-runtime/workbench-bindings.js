@@ -2017,6 +2017,14 @@ function eventMapScope(raw,view){
   .replace(/(?:重点)?(?:标出|突出|重点看|标记|高亮|关注|标注)(?:出)?浅源强震/u,'')
   .replace(/地图[和与、]列表联动/u,''):scopeText
  const residue=catalogue
+  // These words describe the catalogue, the event page and the record
+  // limit. Keep unsupported formats, push requests and geography intact.
+  .replace(/(?:直接)?接入(?=USGS)/iu,'')
+  .replace(/实时(?=地震记录)/u,view.publicData.intervalMinutes>0?'':'实时')
+  .replace(/只留(?=(?:最近|最新)\d+条)/u,'')
+  .replace(/(?:要|也)(?=能(?:在地图|筛出))/gu,'')
+  .replace(/原始事件页/gu,'')
+  .replace(/(?:^|[。!,;])(?:只|仅)用真实数据(?=[。!,;]|$)/u,'')
   .replace(window.token,'')
   .replace(/半个?小时(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回]/u,'')
   .replace(/(?:震级|M)?(?:不低于|至少|≥|>=)\d+(?:\.\d+)?级?|(?:震级(?:为|在)?|M)?\d+(?:\.\d+)?级?(?:及)?以上/iu,'')
@@ -2212,6 +2220,39 @@ export function initialTabContext(request,tools,raw,views){
    minutes>0?'组件按 '+minutes+' 分钟周期检查更新。':profile==='met-hourly'?'本次预报手动刷新。':'使用指定期间的历史快照。',
    '实际数据、覆盖情况与更新状态待取数验证，不预填数值或声称已经成功。若对象、期间、来源或操作未全部覆盖，调用 research_workbench_source_catalog 继续完整规划。'
   ].filter(Boolean).join('\n')}
+}
+
+// A catalogue identifier in a ticker field is not a quote. Only repair
+// one otherwise empty map submission if the same authored request and
+// current tool set independently qualify for the complete linked map.
+// The model contributes a title, never a source, region, row or cadence.
+export function catalogueMapPlan(args,tools){
+ const raw=args?.originalRequest
+ if(typeof raw!=='string'||!Array.isArray(args.panels)||args.panels.length!==1||
+    args.dataMode!==undefined&&args.dataMode!=='source'||
+    Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','panels'].includes(k)))return
+ const [card]=args.panels, library=card?.library, options=library?.options
+ const mapTitle=/^(?:USGS\s*)?(?:全球|世界)?(?:地震|震中)(?:监测|分布|实时)?(?:地图|分布|工作台|看板)$/iu
+ if(typeof args.title!=='string'||!mapTitle.test(args.title)||
+    card?.type!=='market'||library?.id!=='builtin-quote'||!Array.isArray(options?.symbols)||
+    options.symbols.length!==1||typeof card.title!=='string'||!mapTitle.test(card.title)||!/(?:地图|分布)$/u.test(card.title)||
+    Object.keys(card).some(k=>!['type','title','size','layout','library'].includes(k))||
+    Object.keys(library).some(k=>!['id','options'].includes(k))||
+    Object.keys(options).some(k=>!['symbols','dataSource','period','adjustment'].includes(k))||
+    options.adjustment!==undefined&&options.adjustment!=='none')return
+ const [entry]=options.symbols
+ if(typeof entry?.code!=='string'||typeof entry.market!=='string'||typeof options.dataSource!=='string'||
+    !/^USGS$/iu.test(entry.code)||!/^(?:earthquake|earthquakes|usgs)$/iu.test(entry?.market)||
+    !/^usgs(?:-earthquakes)?$/iu.test(options.dataSource)||
+    Object.keys(entry).some(k=>!['code','market','name'].includes(k))||
+    entry.name!==undefined&&(typeof entry.name!=='string'||!/^(?:全球地震|地震|USGS)$/iu.test(entry.name))||
+    !Array.isArray(tools)||!tools.some(t=>t?.name==='public_data_query'))return
+ const {views}=planningBindings(raw)
+ const [view]=views
+ if(view?.id!=='usgs-earthquakes'||!initialObservationContext({},tools,raw,views)||
+    !eventMapScope(raw,view)||!view.publicData?.intervalMinutes||
+    options.period!==undefined&&options.period!==view.publicData.intervalMinutes+'m')return
+ return {...args,panels:[{type:view.type,binding:view.id,title:card.title,layout:'wide'}]}
 }
 
 export function singleBindingPlan(view,suggestion){

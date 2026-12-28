@@ -133,6 +133,32 @@ const revisedCard = new RegExp(undoLead+'(?:'+
   '|不对'+thisChange+addressedUndo+
   ')'+undoTail,'u')
 
+// The classifier 个 sounds like 格. It cannot establish a cell on
+// its own. Match the whole singular command, keep time, pronoun, verb
+// and qualifiers, and require an explicit cell from at least one ASR.
+// A single inferred question mark is possible on a final 吧 or 呗.
+const recentPoint = '(?:我?'+just+'|'+sheetPlace+'我?(?:'+just+'|最后))'+
+  '(?:动|改|改动|调|调整|修改)(?:过)?的[那这](?:一[格个]|格)'
+const askUndo = '(?:替我|给我|帮我|请你?|麻烦你?)'
+const reversePoint = '(?:'+reverseCell+'|退回[来去])'
+const pointOrder = new RegExp(undoLead+'(?:'+
+  '[把将]?'+recentPoint+askUndo+reversePoint+'|'+askUndo+reversePoint+recentPoint+
+  ')(?:吧|呗|快点|就好|就行)?$','u')
+function pointReading(text:string) {
+  if (text.length>50 || !/撤|退回/u.test(text)) return
+  const words=text.replace(/[ ，,]/gu,'').replace('1','一')
+  const question=/[?？]$/u.test(words)
+  if(question&&!/[吧呗][?？]$/u.test(words))return
+  const statement=words.replace(/[?？。.!！]$/u,'')
+  if(!pointOrder.test(statement))return
+  return {question, explicit:/[这那]一?格/u.test(statement), words:statement.replace(/([那这]一)个/u,'$1格')}
+}
+export function pairedPointUndo(text:string,local?:string){
+  if (!local) return false
+  const a=pointReading(text), b=a&&pointReading(local)
+  return !!(a && b && (a.explicit||b.explicit) && !(a.question&&b.question) && a.words===b.words)
+}
+
 export function spokenCellRollback(raw:string){
   if(raw.length>52||!raw.includes('撤')||/[\r\n?？]/u.test(raw))return
   const words=raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
