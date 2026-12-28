@@ -9,6 +9,36 @@ import {classifyResearchCreationRequest} from '../scripts/lib/research-creation-
 const file='/Users/heyafeng/Downloads/指数运营工作台_v3_候选.html'
 const original=pathToFileURL(file).href+' 你去根据这个原型文件，在研究看板上帮我把这个原型里的指数运营看板用工作台形式做出来'
 const session=text=>({header:{},events:[{type:'user/message',data:{id:'user',role:'user',source:{kind:'user'},content:[{type:'text',text}]}}],append(type,data){this.events.push({type,data})}})
+it.runIf(process.env.EWORK_VERIFY_PORT_INTENT)('uses the same creation decision in the client and runtime for a directly requested new board',()=>{
+ const {request}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PORT_INTENT+'/initial.json','utf8'))
+ const recorded=JSON.parse(readFileSync(process.env.EWORK_VERIFY_PORT_INTENT+'/observed.json','utf8'))
+ expect(recorded.sequence.some(e=>e.name==='research_workbench_create'&&e.error)).toBe(true)
+ const original='准备一个研究看板'
+ expect(request.startsWith(original)).toBe(true)
+ const make=text=>{
+  const s=session(text)
+  s.events[0].data.source.clientMode='research'
+  return workbenchCreationRequest(s)
+ }
+ const classify=text=>classifyResearchCreationRequest(text,'research')
+ for(const first of [original,'请准备一张港口监测看板','麻烦准备一页航运仪表盘','帮忙整一个研究工作台','新开一块研究看板']){
+  const q=request.replace(original,first)
+  expect(classify(q),q).toMatchObject({kind:'workbench',request:q})
+  expect(make(q)).toMatchObject({target:'workbench',text:q})
+ }
+ for(const q of [
+   '我准备一个研究看板','已经准备一个研究看板','如何准备一个研究看板？','请告诉我怎么准备一个研究看板',
+   '不要准备一个研究看板','如果可以，准备一个研究看板','准备一个研究看板要多久？','准备一个研究看板，先别创建','准备一个研究看板，先不建。','准备一个研究看板，不要直接创建。',
+   '准备一个研究看板的截图','准备一个已有看板','新开一张原来看板的截图','整一张研究看板说明图',
+   '准备一份介绍研究看板的演示文稿','给我准备一个研究看板的教程。','准备一个看板的制作步骤','只要文字，准备一个研究看板',
+   '有人提过“准备一个研究看板”','他说，准备一个研究看板','准备一个研究看板，只解释怎么做',
+   '准备一个修改当前看板','帮忙整一个看板设计建议','准备一个用于汇报的看板链接'
+ ]){
+  expect(classify(q),q).toBeNull()
+  expect(make(q),q).toBeFalsy()
+ }
+ expect(classifyResearchCreationRequest(request,'creation')).toBeNull()
+})
 it('plans a disclosure placed on the research board and reserves blank drafts for manual requests', async () => {
  const text='我是这只 ETF 的估值核算员，收盘后要照着季报和托管系统逐笔勾稽。请把下面五笔持仓整理到研究看板，我打开就按披露顺序从第一笔核到第五笔。每笔要对得上序号、代码、名称、股数、公允价值和占基金净值比例。\n1\t300750\t宁德时代\t31173566\t11448803849.16\t3.81'
  const s=session(text)
