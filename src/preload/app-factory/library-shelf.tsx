@@ -4,6 +4,7 @@ import { knowledgeFormat } from '../../shared/knowledge-library'
 import { KnowledgeIcon, KnowledgeItemIcon } from '../knowledge/icons'
 
 type ShelfProps = {
+  study?: string
   files?: LibraryFile[]
   error: string
   selected: string
@@ -25,7 +26,7 @@ function grouped(rows: LibraryFile[], field: 'category' | 'owner') {
   return [...groups].sort(([a],[b]) => a.localeCompare(b, 'zh'))
 }
 
-function Dossier({ category, files, selected, preview, back, close, refresh }: ShelfProps & {
+function Dossier({ category, files, selected, preview, back, close, refresh, study }: ShelfProps & {
   category: string
   files: LibraryFile[]
   back(): void
@@ -52,7 +53,7 @@ function Dossier({ category, files, selected, preview, back, close, refresh }: S
           <input type="search" value={query} aria-label="搜索分类内文件" placeholder="文件名或共享人"
             onChange={e => { type(e.currentTarget.value); fold(new Set()) }} autoComplete="off" spellCheck={false}/>
         </label>
-        <button type="button" aria-label="刷新他人共享" title="刷新" onClick={refresh}><KnowledgeIcon name="refresh"/></button>
+        <button type="button" aria-label={study ? '刷新书房' : '刷新他人共享'} title="刷新" onClick={refresh}><KnowledgeIcon name="refresh"/></button>
         <button type="button" aria-label="离开书架" title="离开书架" onClick={close}><KnowledgeIcon name="close"/></button>
       </div>
       <div className="dossier-folders" ref={list} role="group" aria-label="按共享人分组">
@@ -73,7 +74,7 @@ function Dossier({ category, files, selected, preview, back, close, refresh }: S
 }
 
 export function LibraryShelf(props: ShelfProps) {
-  const { files, error, close, refresh } = props
+  const { files, error, close, refresh, study } = props
   const [category, choose] = useState<string>()
   const [offset, move] = useState(0)
   const [columns, fit] = useState(4)
@@ -124,17 +125,17 @@ export function LibraryShelf(props: ShelfProps) {
       if (chosen) item?.scrollIntoView({block:'nearest'})
     }
   }
-  return <div className="library-case" role="dialog" aria-label="共享书架" tabIndex={-1} onKeyDown={keys} ref={shelf}>
+  return <div className="library-case" role="dialog" aria-label={props.study ? props.study+'的书房' : '共享书架'} tabIndex={-1} onKeyDown={keys} ref={shelf}>
     {chosen ? <Dossier {...props} category={chosen[0]} files={chosen[1]} back={back}/> : <>
       <div className="shelf-tools">
-        <button type="button" aria-label="刷新他人共享" title="刷新" onClick={refresh} disabled={!files && !error}>
+        <button type="button" aria-label={study ? '刷新书房' : '刷新他人共享'} title="刷新" onClick={refresh} disabled={!files && !error}>
           <KnowledgeIcon name="refresh"/>
         </button>
         <button type="button" aria-label="离开书架" title="离开书架" onClick={close}><KnowledgeIcon name="close"/></button>
       </div>
       {error || !categories.length ? <div className="shelf-ticket" role={error?'alert':'status'}>
         <KnowledgeIcon name="received"/>
-        <span>{error || (files ? '暂时没有他人共享的文件' : '正在查找共享文件…')}</span>
+        <span>{error || (files ? props.study ? '暂时没有共享文件' : '暂时没有他人共享的文件' : '正在查找共享文件…')}</span>
         {error && <button type="button" onClick={refresh}>重试</button>}
       </div> : <div className="shelf-facing" role="group" aria-label="共享分类">
         {[0,1].map(row => <div className="shelf-row" key={row}>

@@ -1,3 +1,4 @@
+import { readTownHomes } from './town-homes'
 import { requestTalks } from './theater-talks'
 import { limitedResponse } from './messaging/attachments'
 import { matchesMediaHeader, maxNoticeBytes, maxNoticeFiles, validMediaId, validPlayback } from '../../packages/digital-efund/tools/notice-media.mjs'
@@ -27,6 +28,8 @@ const actions = new Set([
   'resume',
   'status',
   'community',
+  'homes',
+  'study-catalog',
   'notices',
   'notice-screen',
   'notice-media',
@@ -249,6 +252,11 @@ export function createDigitalOffice(
           const input = data as Record<string,unknown>
           const scope = input.officeSession
           return await requestTalks(account, input, () => theaterScope(owner,scope))
+        }
+        if (action === 'homes' || action === 'study-catalog') {
+          const generation = account.generation
+          return await readTownHomes(account, data as Record<string,unknown>, () =>
+            !disposed && account.authenticated && account.accountId === id && account.generation === generation && profile() === owner)
         }
         if (action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
           const generation = account.generation

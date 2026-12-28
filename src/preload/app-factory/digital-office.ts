@@ -7,6 +7,7 @@ import { OfficeVoice } from './digital-office-voice'
 import { theaterNarration } from './theater-narration'
 import { theaterAudio } from '../../../packages/digital-efund/src/live-audio'
 import { mountTheaterHost, type TheaterService } from './theater-host'
+import type { TownHomes } from '../../../packages/digital-efund/src/resident'
 import type { LibraryMount } from './library-catalog'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
@@ -77,6 +78,11 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) document.addEventListener('click', event => {
     if (!event.isTrusted || !(event.target instanceof Element)) return
+    const study = event.target.closest<HTMLButtonElement>('#hills-view[open] #hills-study')
+    if (study && !study.disabled) {
+      send({openStudy: {org:study.dataset.org, resident:study.dataset.resident}, revision})
+      return
+    }
     const button = event.target.closest<HTMLButtonElement>('#composer #send, #meeting-actions button, #talk-display button[data-command]')
     if (!button || button.disabled) return
     if (button.id === 'send') authorize('post', document.querySelector<HTMLTextAreaElement>('#composer #message')?.value)
@@ -121,6 +127,12 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       }
       if (canProject && data?.projectDrop && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:screen-drop', { detail: data.projectDrop }))
+        return
+      }
+      if (typeof data?.studyShelf === 'boolean' && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:study-shelf', {
+          detail: {open:data.studyShelf, turn:data.deskTurn},
+        }))
         return
       }
       if (typeof data?.readingDesk === 'boolean' && data.revision === revision) {
@@ -200,6 +212,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     window.addEventListener('blur', unhover)
     window.addEventListener('wheel', unhover, { passive: true })
     window.addEventListener('odyssey:venue-home-opened', unhover)
+    window.addEventListener('odyssey:leave-study', () => send({studyHide:true, revision}))
     window.addEventListener('odyssey:reading-ready', e => {
       const deskReady = (e as CustomEvent).detail
       if (Number.isSafeInteger(deskReady)) send({ deskReady, revision })
@@ -625,9 +638,46 @@ export function mountDigitalOffice(
   let catalog: ReturnType<LibraryMount> | undefined
   let deskTurn = 0
   const reading = () => active() && entered === 'library'
+  let neighborhood: TownHomes | undefined
+  let homesRead = 0
+  let study: {org:string; resident:string} | undefined
   function leaveLibrary() {
-    catalog?.dispose()
+    const previous = catalog
     catalog = undefined
+    study = undefined
+    previous?.dispose()
+  }
+  function forgetHomes() {
+    homesRead++
+    neighborhood = undefined
+    if (study) leaveLibrary()
+  }
+  function openStudy(org: unknown, resident: unknown) {
+    if (!active() || entered || study || typeof org !== 'string' || typeof resident !== 'string' ||
+        !library || !neighborhood || neighborhood.organization?.id !== org) return
+    const owner = neighborhood.homes.find(h => h.id === resident)?.owner
+    if (!owner) return
+    const visit = {org, resident}
+    study = visit
+    const browsing = () => active() && !entered && study === visit
+    const shelf = library(container, browsing)
+    catalog = shelf
+    shelf.onDesk(open => {
+      scene.port.postMessage({studyShelf:open, revision, deskTurn:++deskTurn})
+      if (!open && study === visit) {
+        study = undefined
+        catalog = undefined
+        queueMicrotask(() => shelf.dispose())
+      }
+    })
+    shelf.study({owner, async access() {
+      const reply = await request({action:'study-catalog', org, resident})
+      if (!browsing() || reply.status !== 200 || !Array.isArray(reply.body.shares)) {
+        if (browsing() && (reply.status === 401 || reply.status === 403)) forgetHomes()
+        throw Error('无法读取书房。')
+      }
+      return {mine:reply.body.mine === true, shares:reply.body.shares as string[]}
+    }})
   }
   let canProject = !theater?.connect, audience = false
   let soundEpoch = 0
@@ -776,6 +826,7 @@ export function mountDigitalOffice(
         if (direct) hidePane()
         closeDirect()
         visitors = []
+        forgetHomes()
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
@@ -831,7 +882,15 @@ export function mountDigitalOffice(
       }
       return
     }
-    if (data?.deskReady === deskTurn && reading()) {
+    if (data?.openStudy) {
+      openStudy(data.openStudy.org, data.openStudy.resident)
+      return
+    }
+    if (data?.studyHide) {
+      if (study) leaveLibrary()
+      return
+    }
+    if (data?.deskReady === deskTurn && (reading() || (study && active() && !entered))) {
       catalog?.reveal()
       return
     }
@@ -903,14 +962,21 @@ export function mountDigitalOffice(
     }
     // A late map read is not a chat response or a sign-out. Do not let it
     // rebind an editor, tear down a projection, or clear other rooms' drafts.
-    if (action === 'community' || action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
+    if (action === 'homes' || action === 'community' || action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
       const available = () => active() && !entered && attempt === revision && scope === sessionId
-      const query = action === 'notice-media' ? { action, id:data.data.id, revision:data.data.revision, index:data.data.index }
+      const order = action === 'homes' ? ++homesRead : 0
+      const query = action === 'homes' ? { action, org:data.data.org }
+        : action === 'notice-media' ? { action, id:data.data.id, revision:data.data.revision, index:data.data.index }
         : action === 'notice-screen' ? { action }
         : action === 'notices' ? { action, before: data.data.before } : { action, officeSession: scope, fromVenue }
       const result = available()
         ? await request(query).catch(() => unavailable)
         : closed
+      if (action === 'homes' && available() && order === homesRead) {
+        neighborhood = result.status === 200 ? result.body as TownHomes : undefined
+        if (study && (neighborhood?.organization?.id !== study.org ||
+            !neighborhood.homes.some(h => h.id === study!.resident))) leaveLibrary()
+      }
       if (action === 'community' && available()) {
         visitors = result.status === 200 && 'visitors' in result.body && Array.isArray(result.body.visitors)
           ? result.body.visitors : []
@@ -934,7 +1000,7 @@ export function mountDigitalOffice(
       ? { action, text, version, fromVenue: entered, officeSession: scope }
       : { ...data.data, officeSession: scope, nativeSidebar: true, switching: attempt > 0 && !lastSnapshot }
     let result: OfficeReply = !active() || (action === 'enter-venue' && !!entered) ||
-        ['sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence'].includes(action)
+        ['sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence', 'study-catalog'].includes(action)
       ? closed
       : legacy || invalidPost || (needsGesture && (!data.authorized || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight))
         ? { status: 409, body: { error: '当前消息或场景已变化，请重试。' } }
@@ -995,6 +1061,7 @@ export function mountDigitalOffice(
     closeDirect()
     visitors = []
     disconnectStage()
+    forgetHomes()
     catalog?.reset()
     voice.clear()
     projection?.reset()

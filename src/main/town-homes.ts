@@ -1,0 +1,66 @@
+import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
+import type { Neighborhood, Resident } from '../../packages/digital-efund/src/resident'
+import type { OfficeReply } from '../shared/digital-office'
+import type { AccountService } from './account-service'
+import type { MessagingCloudRoute } from './messaging/cloud'
+import { limitedResponse } from './messaging/attachments'
+
+const key = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,128}$/.test(value)
+const title = (value: unknown): value is string =>
+  typeof value === 'string' && !!value.trim() && value.length <= 256 && !/[\p{Cc}\p{Bidi_Control}]/u.test(value)
+const fail = (status: number): OfficeReply => ({
+  status, body: { error: status === 401 ? '请先登录小镇。' : status === 403 ? '成员关系已变化，请重新进入社区。' : '暂时无法读取社区。' },
+})
+
+// Read only the public projection of one membership at a time. The host uses
+// share ids as a second filter on the viewer's own knowledge-library access.
+export async function readTownHomes(account: Pick<AccountService, 'messagingRequest' | 'accountId'>,
+  input: Record<string, unknown>, current: () => boolean): Promise<OfficeReply> {
+  const { org, resident } = input
+  const study = input.action === 'study-catalog'
+  if ((org !== undefined && !key(org)) || (study ? !org || !key(resident) : resident !== undefined)) return fail(400)
+  const path: MessagingCloudRoute = org === undefined ? '/digital-office/homes'
+    : `/digital-office/homes?org=${org}${study ? '&resident=' + resident : ''}`
+  const response = await account.messagingRequest(path, {method: 'GET', cache: 'no-store'}, AbortSignal.timeout(15_000))
+  if (!response.ok || !current()) {
+    await response.body?.cancel().catch(() => {})
+    return fail(current() ? response.status : 401)
+  }
+  try {
+    const bytes = await limitedResponse(response, 8 * 1024 * 1024)
+    if (!current()) return fail(401)
+    const body = JSON.parse(new TextDecoder().decode(bytes))
+    if (study) {
+      const mine = resident === account.accountId
+      if (body.mine !== mine || !Array.isArray(body.shares) ||
+          !body.shares.every((s: unknown) => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s))) return fail(502)
+      return { status: 200, body: { mine, shares: body.shares } }
+    }
+    if (!Array.isArray(body.organizations) || !Array.isArray(body.homes)) return fail(502)
+    const organizations: Neighborhood[] = []
+    const groups = new Set<string>()
+    for (const {id,name} of body.organizations) {
+      if (!key(id) || !title(name) || groups.has(id)) return fail(502)
+      groups.add(id)
+      organizations.push({id,name})
+    }
+    const organization = organizations.find(o => o.id === body.organization?.id)
+    if (!organization && !org && !organizations.length && !body.organization && !body.homes.length)
+      return {status:200,body:{organizations,homes:[]}}
+    if (!organization || (org !== undefined && org !== organization.id)) return fail(502)
+    const lots = new Set<number>(), users = new Set<string>(), homes: Resident[] = []
+    for (const row of body.homes) {
+      const { id, owner, character, lot } = row
+      if (!key(id) || !title(owner) || users.has(id) || !Number.isSafeInteger(lot) || lot < 1 ||
+          lots.has(lot) || typeof character !== 'string' || !/^[a-z-]{0,36}$/u.test(character)) return fail(502)
+      const appearance = readAppearance(row.appearance)
+      lots.add(lot)
+      users.add(id)
+      homes.push({id, owner, name:primaryName(owner), mine:id === account.accountId, lot, character,
+        ...(appearance && {appearance})})
+    }
+    return {status:200,body:{organizations,organization,homes}}
+  } catch {
+    return fail(current() ? 502 : 401)
+  }
+}
