@@ -389,7 +389,7 @@ export async function preparePublicDataPanel(panel, client, signal, now = new Da
 
 async function renderSourcePanel(panel, client, signal, now) {
   const crypto = panel.publicData?.profile === 'crypto-metrics'
-  const publicData = validatePublicDataPanel(panel.publicData, panel.type, { strictParameters: crypto })
+  let publicData = validatePublicDataPanel(panel.publicData, panel.type, { strictParameters: crypto })
   if(publicDataNewsTaskRequirement(publicData,panel.type,[panel.title,panel.prompt,panel.publicDataPrompt].filter(Boolean).join('\n')))throw Error('该新闻组件需要按原主题定向检索，不能直接读取无主题的财经总流；请重试以恢复相关取数。')
   const profile=PUBLIC_DATA_PROFILES[publicData.profile]
   if(profile.indexHistory){
@@ -399,20 +399,40 @@ async function renderSourcePanel(panel, client, signal, now) {
     return {data,output,fixedHistory:true}
   }
   const queries=publicData.requests.flatMap(r=>r.source==='world-bank'?worldBankBatches(JSON.parse(r.parameters_json)):[r])
-  const requests = queries.map((request, i) => ({ key: `q${i}`, tool: 'public_data_query', args: { operation: 'query', source: request.source, parameters_json: request.parameters_json } }))
-  const outcomes = await Promise.allSettled(requests.map(request => client.query(request.args, signal)))
+  let requests = queries.map((request, i) => ({ key: `q${i}`, tool: 'public_data_query', args: { operation: 'query', source: request.source, parameters_json: request.parameters_json } }))
+  let outcomes = await Promise.allSettled(requests.map(request => client.query(request.args, signal)))
   signal?.throwIfAborted()
+  // Only independent, explicitly named public repositories may be split.
+  // Never remove a missing operand from a ratio, paired forecast, fixed
+  // window or previously verified refresh. A 404 is not a zero count.
+  const missing=[]
+  if(publicData.profile==='github-repositories'&&outcomes.some(r=>r.status==='rejected')){
+    const keep=[]
+    for(const [i,result] of outcomes.entries()){
+      if(result.status==='fulfilled'){keep.push(i);continue}
+      const name=JSON.parse(queries[i].parameters_json).repo
+      if(result.reason?.code!=='SOURCE_UNAVAILABLE'||result.reason.message!=='来源暂不可用（HTTP 404）')
+        throw Error('无法核验 GitHub 仓库 '+name+'，请稍后重试。')
+      missing.push(name)
+    }
+    if(!keep.length)throw Error('GitHub 未返回公开仓库（HTTP 404）：'+missing.join('、')+'。请核对仓库地址与可见性。')
+    publicData={...publicData,requests:keep.map(i=>queries[i])}
+    requests=keep.map((i,j)=>({...requests[i],key:'q'+j}))
+    outcomes=keep.map(i=>outcomes[i])
+  }
   const responses = outcomes.map((outcome,i) => {
     if(crypto)return normalizeCryptoTickerResult(requests[i],outcome)
     if(outcome.status==='rejected')throw outcome.reason
     return outcome.value
   })
   if (PUBLIC_DATA_PROFILES[publicData.profile].measurement) {
-    const {data,mapping}=measurementProjection(panel,publicData,responses)
+    const {data,mapping}=measurementProjection(panel,publicData,responses,missing)
     const output=acceptArtifactOutput(JSON.stringify(data))
     if(!output)throw Error('来源记录未通过表格校验。')
     const binding=requests.map(({key,tool,args})=>({key,toolId:tool,args}))
-    return {data,output,recipe:{requests:binding,mapping,intervalMinutes:publicData.intervalMinutes}}
+    const coverage=data.exploration?.coverage
+    const partial=coverage?coverage.summary+'，'+coverage.detail+'。请核对地址与公开访问权限。':undefined
+    return {data,output,...(partial?{partial}:{}),recipe:{requests:binding,mapping,intervalMinutes:publicData.intervalMinutes}}
   }
   if (PUBLIC_DATA_PROFILES[publicData.profile].journal && responses[0]?.coverage?.dateField==='online' && responses[0].coverage.total===0)
     throw Error('Crossref 未登记该刊的上线日期。请改查出版方明确标注的线上发表记录，勿以纸刊月份或 DOI 注册日代替。')

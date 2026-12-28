@@ -4,7 +4,7 @@ import {inventoryReading,verifyComparison,toolPredicate} from './interface-inven
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate, categoryKeyword, plainListTerm } from './interface-batch'
-import { taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
+import { mismatchedTaskReset, taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
@@ -138,7 +138,7 @@ export function interfaceVeto(raw:string){
     /(?:[，,。！？!?]|算了|还是|又|先|暂时|现在)?不(?:去|切|换|跳|进|选|筛|点|动)(?:了|啦|吧|哦|哈|啊)?[，,。！？!?]*$/u.test(
       text,
     ) ||
-    /(?:顺便|接着|再帮我|还要|然后|同时|另外|并且|再|也|，|,)(?:(?:把|将|帮我|给我|替我|它|这个|这俩|这些|全部|所有|一并|都|那几个|他们|它们|相关|的|项目|插件|技能|应用|条目|选项|开关)){0,8}(?:关掉|打开开关|停掉|关上|禁掉|开启开关|停用|禁用|启用|编辑|安装|发布)(?!的|了没|没有|状态|情况|数量|占比|比例|(?:和|与|跟|以及)(?:未启用|没启用|停用|启用|禁用)(?:的)?(?:数量|总数|相?差|各[有几]))/u.test(
+    /(?:顺便|接着|再帮我|还要|然后|同时|另外|并且|再|也|，|,)(?:(?:把|将|帮我|给我|替我|它|这个|这俩|这些|全部|所有|一并|都|那几个|他们|它们|相关|的|项目|插件|技能|应用|条目|选项|开关|任务)){0,8}(?:关掉|打开开关|停掉|关上|禁掉|开启开关|停用|禁用|启用|编辑|安装|发布|(?:运行|执行)(?:一下|一次)?(?=[。!！,，]|$))(?!的|了没|没有|状态|情况|数量|占比|比例|(?:和|与|跟|以及)(?:未启用|没启用|停用|启用|禁用)(?:的)?(?:数量|总数|相?差|各[有几]))/u.test(
       text,
     )
   )
@@ -462,6 +462,7 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
     if (!view.fields.search) throw Error('当前列表没有可用的搜索框')
     return {steps:[{field:'search',value:''}], facts:['filters','count']}
   }
+  if (view.surface==='scheduled' && mismatchedTaskReset(text)) throw Error('指定的筛选条件与选项不匹配，未改动列表')
   const literal=literalListSwitch(text,view.surface)
   if(literal){
     if(!view.fields[literal.field]?.includes(literal.value))throw Error('当前列表没有显示指定的选项，未切换')

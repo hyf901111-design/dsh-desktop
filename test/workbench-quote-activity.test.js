@@ -3,7 +3,7 @@ import {join} from 'node:path'
 import {expect,it} from 'vitest'
 import {prepareRequest} from '../skills/ework-free-data-sources/scripts/query.mjs'
 
-import {priceComparison,priceDiscoveryContext,singleBindingPlan,bindingPlanningContext,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import {livePricePlan,priceComparison,priceDiscoveryContext,singleBindingPlan,bindingPlanningContext,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {panelComposition} from '../packages/dsh-research-task-runtime/workbench-composition.js'
 import {measurementProjection,nextMeasurement} from '../packages/dsh-research-task-runtime/workbench-measurements.js'
@@ -87,4 +87,38 @@ it.runIf(dir&&live)('carries the source change, lot count and timestamp across r
  const a=render(first),b=render(second)
  expect(nextMeasurement(a,b)).toEqual(b)
  expect(()=>nextMeasurement(b,a)).toThrow(/报价早于上次/u)
+})
+
+// The hosted planner sent an ordinary equity-prices table even though the
+// source receipt also contained the explicitly requested change and volume.
+const other=process.env.EWORK_VERIFY_LIVE_QUOTE
+it.runIf(other)('upgrades a matching live source table to the verified published ranking without discarding the watchlist',()=>{
+ const {request,sequence}=JSON.parse(readFileSync(other,'utf8'))
+ const queries=sequence.filter(c=>c.name==='public_data_query'&&!c.error&&c.arguments.operation==='query')
+ const observed=queries.map(c=>({tool:c.name,args:c.arguments,response:c.result}))
+ const plan=sequence.find(c=>c.name==='research_workbench_create'&&!c.error).arguments
+ const args={...plan,originalRequest:request}
+ expect(observed).toHaveLength(1)
+ const ready=priceComparison(request,observed)
+ expect(ready?.suggestion?.complete).toBe(true)
+ const bound=livePricePlan(args,request,observed)
+ expect(bound?.panels[0]?.binding).toBe('equity-prices')
+ const {panels}=validateWorkbench(expandWorkbenchBindings({...bound,requestId:'published-price-fields'},request,observed))
+ const panel=panels[0]
+ expect(panel.publicData).toEqual({...plan.panels[0].publicData,quoteActivity:true})
+ const {data}=measurementProjection(panel,panel.publicData,[observed[0].response])
+ const {metric,rows}=panelComposition(panel,request,panels)
+ const items=observed[0].response.records
+ expect(items).toHaveLength(3)
+ expect(rows).toContain('rank: name bar value')
+ expect(compositionStats(compositionData(data)[metric],0).ranked.map(r=>r.name)).toEqual(
+  [...items].sort((a,b)=>b.changePercent-a.changePercent).map(r=>r.name))
+ expect(data.rows).toEqual(items.map(r=>[r.name,r.code,r.price,r.open,r.previousClose,r.high,r.low,r.time,r.changePercent,r.change,r.volumeLots]))
+ // Negative intent checks reuse the original receipt. Do not authorize
+ // another exchange, another symbol, or a second sort from that batch.
+ for(const more of ['另外加上贵州茅台。','再按成交额排。','只在午后更新。','我还要看行业指数。','我需要最后成交时间。']){
+  expect(priceComparison(request+more,observed)?.suggestion?.complete).not.toBe(true)
+ }
+ expect(livePricePlan(args,request,[])).toBeUndefined()
+ if(dir&&live)expect(livePricePlan(args,request,read(JSON.parse(live)[0]).observed)).toBeUndefined()
 })

@@ -111,7 +111,7 @@ function pairedClocks(text){
 export function pairedForecast(input){
  if(typeof input!=='string'||input.length>2000)return
  const text=forecastRequestContent(input.normalize('NFKC')).replace(/[ \t]/gu,'')
- if(!sharedBand(text))return rainCities(text)
+ if(!sharedBand(text))return rainCities(forecastWords(text))
  if(!/(?:市中心|市区|城区|中心城区)/u.test(text)||!/(?:天气|预报|看板|工作台|下一小时降[水雨])/u.test(text)||
     !/北京时间|中国标准时间|东八区/u.test(text)||
     /小时平均|实况|采集站|精确|定位|整座|全市|站点|经度|纬度|附近|公园|街道|机场|车站|场馆|本地|当地|半径|概率|大风|风速|温差|湿度|空气|降雪|雷暴|预警|预报站|气象台|博物馆|路线|景区|片区|城区外|只看白天|夜里|白天|上午|下午|晨跑|夜跑|晚上|傍晚|每日|工作日|本周|这周|下周|今天|明天|后天|(?:周|星期)[一二三四五六日天]|[0-9一二三四五六七八九十]点|[()]/u.test(text))return
@@ -134,16 +134,19 @@ export function pairedForecast(input){
 // the planner. Never use a numeric rainfall rule for probabilities.
 function rainCities(text){
  if(!/北京时间|东八区|中国标准时间/u.test(text)||
-    !/最长连续|连续(?:时段)?最长/u.test(text)||
+    !/最长的?连续|连续(?:时段)?最长/u.test(text)||
     !/两(?:地|市|城|座城市|个城市)(?:同时)?的?(?:每个?小时|逐小时|下一小时)(?:的)?(?:预报)?(?:降水量|降雨量|雨量)(?:都|均|全)(?:小于(?:等于)?|低于|不超过|不高于|<=?|≤)\d+(?:\.\d+)?(?:mm|毫米)/u.test(text))return
  const scope=text.replaceAll('北京时间','').replace(/(?:METNorway|挪威气象局)/iu,'')
   .replace(/(?:不需要|无需|不用|不要)(?:自动|定时|定期)?(?:刷新|更新)/gu,'')
  const names=urbanNames.filter(n=>scope.includes(n)).sort((a,b)=>scope.indexOf(a)-scope.indexOf(b))
- if(names.length!==2||names.some(n=>towns[n][2]))return
+ // The point supplies coordinates, not a clock. Compare the two
+ // MET series by UTC instant on the one explicitly requested timeline.
+ // Local-day windows and comparisons across clocks still need a plan.
+ if(names.length!==2||/时差|时区|双时|各自时间|世界时|当地|本地|夏令|冬令|晨间|傍晚|夜里/u.test(scope))return
  const [a,b]=names
  const pair=new RegExp('(?:^|[,。;:?!]|在|想看|看看|关注|查|比较|对比|对照|小时|为|用|给|看|安排)'+
   a+'(?:市中心|市区|城区|市)?(?:和|与|、|及)'+b+'(?:市中心|市区|城区|市)?'+
-  '(?=$|[,。;:?!]|两地|两座城市|两个城市|分别|各|天气|预报|未来|接下来|往后|的|哪|逐时)')
+  '(?=$|[,。;:?!]|两地|两座城市|两个城市|分别|各|天气|预报|未来|接下来|往后|的|哪|什么时候|何时|逐时)')
  const rest=scope.replace(pair,'！')
  if(rest===scope||names.some(n=>rest.includes(n))||
     /[()、]|和|或|及|与|还有|另外|以及|改为|改成|其他|三地|三城|加上|再加|多地|除外|排除|不要|不用|别用|之外|以外|禁止|不在|指定|只用|唯一|来源|天气通|气象/u.test(rest)||
@@ -214,6 +217,9 @@ export function windUnits(text){
 
 export function forecastWords(text){
  return windUnits(text)
+  // A named hourly interval, quantitative bound and millimetres make
+  // this an amount. Do not infer it for probabilities or rainfall rates.
+  .replace(/((?:下一|每个?|逐)小时(?:的)?降[水雨])(?=\s*(?:都|均|全)?\s*(?:小于(?:等于)?|低于|不超过|不高于|<=?|≤)\s*\d+(?:\.\d+)?\s*(?:毫米|mm)(?!\s*(?:\/|每小时)))/giu,'$1量')
   .replace(/((?:下一|每个?)小时(?:的)?降[水雨])(?=\s*(?:都|均|全)(?:是|为|等于|=)?\s*(?:0|零)\s*(?:mm|毫米))/giu,'$1量')
   .replace(/((?:下一|每个?)小时(?:的)?降[水雨])量?\s*(?:0|零)\s*(?:毫米|mm)(?=\s*(?:$|[、,，。;；?!？！]|且|并且|同时|的))/gu,'$1量为0mm')
   .replace(/((?:下一|每个?)小时(?:的)?降[水雨])(?=\s*(?:是|为|=|等于)\s*(?:零|\d+(?:\.\d+)?)\s*(?:毫米|mm))/gu,'$1量')

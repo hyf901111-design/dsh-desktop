@@ -37,6 +37,11 @@ const statusWords: Record<string, string> = {
   已结束: 'completed',
 }
 function option(text: string, surface: string): Atom | undefined {
+  if(surface==='scheduled'&&/(?:状态|类型)(?:就用|先用|放在)/u.test(text)){
+    const selected=literalListSwitch(text,'scheduled')
+    if(selected?.field==='type'||selected?.field==='status')
+      return {cell:{field:selected.field,id:selected.value},exact:true}
+  }
   const schema = spokenFields(surface)
   if (!schema) return
   // Treat a common sound-alike as a witness only. The action must be present
@@ -100,7 +105,7 @@ const query = new RegExp('^(?:' + box + ')(?:设为|设成|改成|改为|换成|
 // Never send action words captured by a greedy text slot to the search box,
 // including when the general single-control planner handles the utterance.
 const mixedQuery =
-  /清[空除掉理]|保[持留]|沿用|不变|留着|只筛|限定|改[为成回]|设(?:置)?[为成]|任务类型|任务状态|(?:状态|类型|分类)(?:都|也|先|筛选|选到|切到|换成|调到)|^(?:内容|关键[词字]|词)(?:换成|改为|改成|设成)|^(?:条件|关键[词字]|范围)(?:就|先|再|都)/u
+  /^(?:框|栏)(?:里面?|中|内)的|清[空除掉理]|保[持留]|沿用|不变|留着|只筛|限定|改[为成回]|设(?:置)?[为成]|任务类型|任务状态|(?:状态|类型|分类)(?:都|也|先|筛选|选到|切到|换成|调到)|^(?:内容|关键[词字]|词)(?:换成|改为|改成|设成)|^(?:条件|关键[词字]|范围)(?:就|先|再|都)/u
 export function assertSearchLiteral(value: string) {
   if (mixedQuery.test(value)) throw Error(noScope)
 }
@@ -126,7 +131,10 @@ function search(text: string): Atom | undefined {
     if (word?.exact && word.cell.id === assumed[1]) return { cell: { ...word.cell, keep: true }, exact: true }
     return
   }
-  if (clear.test(text)) return { cell: { field: 'search', id: '' }, exact: true }
+  // A named input owns this verb. Never send a truncated instruction
+  // such as “栏里的内容清…” to the search box as a new literal.
+  if (clear.test(text)||/^(?:搜索|检索)[框栏](?:里面?|中|内)的(?:内容|文字|字|关键[字词])清一下$/u.test(text))
+    return { cell: { field: 'search', id: '' }, exact: true }
   const scope = query.exec(text)
   const related = /^(.)显示(.)(.+?)(?:有关|相关)的(?:项目|结果|条目|任务|工具|文件)$/u.exec(text)
   if (
@@ -462,7 +470,7 @@ function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' 
   const assignment = /^((?:任务状态|状态|任务类型|类型|分类|类别).{2,16}?)(?:再)?(?:把|将)?(?:搜索词|关键[词字]|搜索框|检索词)(?:设(?:置)?[成为]|改[成为]|换成|填入|填上|输入|填)(.*)$/u.exec(body)
   // Keep 下 in 下周/下一期. Only a full 一下 belongs to the verb.
   // Leave longer coordinated filters for the ordinary clause splitter.
-  const match = assignment ?? /^((?:任务状态|状态|任务类型|类型|分类|类别)(?:调整?[到成为]|改[成为]|切换?[成到]|换[成到]|设(?:置)?[成为]|筛选?[成为])[\p{Script=Han}a-zA-Z]{2,5}?)(?:然后再?|接着|再)?(?:搜索(?!词|框|栏|范围|条件|内容)|搜一搜|搜(?!索)|查找|检索(?!词|框|栏))(?:一下)?(.*)$/u.exec(body)
+  const match = assignment ?? /^((?:任务状态|状态|任务类型|类型|分类|类别)(?:调整?[到成为]|改[成为]|切换?[成到]|换[成到]|设(?:置)?[成为]|筛选?[成为]|就用|先用|放在)[\p{Script=Han}a-zA-Z]{2,5}?)(?:然后再?|接着|再)?(?:搜索(?!词|框|栏|范围|条件|内容)|搜一搜|搜(?!索)|查找|检索(?!词|框|栏))(?:一下)?(.*)$/u.exec(body)
   if (!match || glue.test(match[1]!)) return
   const field = match[1]!.replace(/^((?:任务)?(?:状态|类型)|分类|类别)筛选?[成为]/u, '$1设为')
   const facet = option(field,surface)

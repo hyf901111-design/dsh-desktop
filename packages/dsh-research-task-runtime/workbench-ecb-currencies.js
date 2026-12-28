@@ -91,9 +91,13 @@ export function namedEcbAmounts(text,unique=false){
 export function referenceSpending(raw,amounts){
  if(typeof raw!=='string'||!(amounts?.length>1)||!amounts.some(a=>a.amount>1))return
  const q=raw.normalize('NFKC').replace(/\s+/gu,'')
+ // A recurring lookup can be stated as a use pattern rather than a
+ // refresh command. Keep snapshots and one-off rate checks separate.
+ const recurring=/(?:每天|每日|每个公布日)(?:都)?(?:能|可以|方便)?(?:查(?:询|看|阅)?|核对|打开看)(?:的|一次|[,。;!?]|$)/u.test(q)
+ if(/仅限|只查|一次性|只[需要]一次|只(?:看|用)今天|仅这次|只这次|不需要|不必|不想|不更新|不刷新|不联网|银行卖出|银行买入/u.test(q))return
  if(!/(?:欧洲央行|欧洲中央银行|ECB)/iu.test(q)||
-    !/(?:(?:折合|折算|换算|兑换?)[为成]?|换成)(?:多少)?(?:人民币|CNY)/iu.test(q)||
-    !/(?:按|每)(?:个)?(?:公布日|发布日|工作日|日|天)(?:收盘后)?(?:自动)?(?:更新|刷新)|自动更新|滚动跟踪/u.test(q)||
+    !/(?:(?:折合|折算|换算|兑换?)[为成]?|[折换][成为])(?:多少)?(?:人民币|CNY)/iu.test(q)||
+    (!recurring&&!/(?:按|每)(?:个)?(?:公布日|发布日|工作日|日|天)(?:收盘后)?(?:自动)?(?:更新|刷新)|自动更新|滚动跟踪/u.test(q))||
     /(?:或者?|还是|二选一|任选|选一|备选|替代|分别单独|选最|哪种更|哪个更|更划算|换汇|对冲|转账|手续费|利息|本金|税|额外|费用|汇差|结汇|购汇|汇款|收款|收入|支出相抵|投资|外汇牌价|银行报价|交易价|收盘价|买入|卖出|波动|风险|振幅|最低|最高|现[钞汇]|预测|预警|提醒|导出|换算器|可改|可调|手动|快照|静态|暂停|暂不|不[再用要算作计]|不用|无需|不能|并非|手填|每隔|具体时间|\d点|小时|分钟|[<>≈~%]|至少|至多|超过|不满|上限|下限|分别付给)/u.test(q))return
  const specified=namedEcbAmounts(raw.normalize('NFKC'),true)
  if(specified?.length!==amounts.length||amounts.some(({amount,currency},i)=>

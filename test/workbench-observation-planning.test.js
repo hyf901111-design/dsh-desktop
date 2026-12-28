@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs'
+import {join,dirname} from 'node:path'
 import {it,expect} from 'vitest'
 import {planningBindings,bindingPlanningContext,initialObservationContext} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
@@ -132,4 +133,100 @@ it('does not discard a separate minimum when the same brief caps recent events',
  expect(q('新闻（最近 50 条）',{inherited:retained})).toMatchObject([{expected:50}])
  expect(q('地震（最近 20 条）',{inherited:retained})).toMatchObject([{expected:20}])
  expect(q('地震，最新 50 条新闻。',{inherited:retained})).toMatchObject([{expected:50}])
+})
+
+// The saved hosted run generated a snapshot summary next to a polling table.
+// Both the hourly values and the qualifying span must follow one binding.
+const pairedLive=process.env.EWORK_VERIFY_LIVE_RAIN
+it.runIf(pairedLive)('keeps colloquial dual-city rainfall thresholds on a single rolling view',()=>{
+ const {request:q,sequence}=JSON.parse(readFileSync(pairedLive,'utf8'))
+ const {schemas}=JSON.parse(readFileSync(join(dirname(pairedLive),'initial.json'),'utf8'))
+ expect(sequence.filter(c=>c.name==='public_data_query'&&c.arguments.operation==='query'&&!c.error)).toHaveLength(2)
+ const proposal=text=>initialObservationContext({},schemas,text,planningBindings(text).views)
+ for(const [raw,op] of [[q,'lt'],[q.replace('低于','不超过'),'lte']]){
+  const {views}=planningBindings(raw)
+  expect(views).toHaveLength(1)
+  const [v]=views
+  expect(v.publicData).toMatchObject({profile:'met-hourly',hourlyFields:['precipitation_1h'],locations:['上海','杭州'],timeZone:'Asia/Shanghai',intervalMinutes:60})
+  expect(v.publicData.requests.map(r=>JSON.parse(r.parameters_json).limit)).toEqual([24,24])
+  const {rows,rules}=panelComposition(v,raw)
+  expect(rows).toEqual(['where'])
+  expect(rules.join).toBe('all')
+  expect(rules.rows).toEqual(v.publicData.locations.map(city=>({a:['下一小时降水量','mm',city],op,b:1})))
+  expect(proposal(raw)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ }
+ for(const unsupported of [q.replace('降水都','降水概率都'),q.replace('毫米','%'),q.replace('上海和杭州','上海、苏州和杭州'),q.replace('上海和杭州','上海机场和杭州'),q.replace('每小时降水','过去三小时降水'),q+'仅限工作日。']){
+  expect(proposal(unsupported)).toBeUndefined()
+ }
+})
+
+// Public city names can have different clocks. Only put them on a
+// common timeline here when the request specifies that clock explicitly.
+const publicRain=process.env.EWORK_VERIFY_PUBLIC_RAIN
+it.runIf(publicRain)('binds two named forecast points abroad on the requested Beijing timeline',()=>{
+ const {request:q,sequence}=JSON.parse(readFileSync(publicRain,'utf8'))
+ const {schemas}=JSON.parse(readFileSync(join(dirname(publicRain),'initial.json'),'utf8'))
+ const source=sequence.filter(c=>c.name==='public_data_query'&&c.arguments?.source==='met-weather'&&!c.error)
+ expect(source.length).toBeGreaterThanOrEqual(2)
+ expect(source.slice(0,2).every(s=>s.result?.records?.length>=24)).toBe(true)
+ const proposal=raw=>initialObservationContext({},schemas,raw,planningBindings(raw).views)
+ const {views}=planningBindings(q)
+ expect(views).toHaveLength(1)
+ const [v]=views
+ expect(v.publicData).toMatchObject({profile:'met-hourly',timeZone:'Asia/Shanghai',hourlyFields:['precipitation_1h'],locations:['新加坡','吉隆坡'],intervalMinutes:60})
+ expect(v.publicData.requests.map(q=>JSON.parse(q.parameters_json))).toEqual([
+  {lat:1.295,lon:103.8539,limit:24},{lat:3.1398,lon:101.6887,limit:24}
+ ])
+ const {rules}=panelComposition(v,q)
+ expect(rules.join).toBe('all')
+ expect(rules.rows).toEqual(v.publicData.locations.map(city=>({a:['下一小时降水量','mm',city],op:'lt',b:1})))
+ expect(proposal(q)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ for(const text of [q.replace('北京时间','当地时间'),q.replace('北京时间','各自的时间'),
+  q.replace('新加坡','新加坡机场'),q+'不要用北京时间。',q+'也列出当地时刻。',q+'只算白天。',q+'顺便显示时差。']){
+  expect(proposal(text),text).toBeUndefined()
+ }
+})
+
+// Replay only signed client tasks and actual adapter outcomes, including
+// GitHub's own 404. A missing address must never acquire a substitute row.
+const githubReceipts=process.env.EWORK_VERIFY_REPO_MISSING
+const githubPlans=process.env.EWORK_VERIFY_REPO_PLANS
+it.runIf(githubReceipts&&githubPlans)('names a missing public repository and refreshes only the verified remainder',async()=>{
+ const {preparePublicDataPanel}=await import('../packages/dsh-research-task-runtime/workbench-public-data.js')
+ const {measurementRows}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+ const read=file=>JSON.parse(readFileSync(file,'utf8'))
+ const [failed,corrected]=JSON.parse(githubPlans).map(file=>read(file)[0])
+ const saved=read(githubReceipts)
+ const missing=saved.filter(r=>r.status==='rejected')
+ expect(missing).toHaveLength(1)
+ expect(missing[0].reason.code).toBe('SOURCE_UNAVAILABLE')
+ const absent=JSON.parse(missing[0].request.parameters_json).repo
+ const receipt=args=>{
+  const r=saved.find(r=>r.request.parameters_json===args.parameters_json)
+  expect(r?.request).toEqual(args)
+  return r
+ }
+ const replay={query:async args=>{
+  const r=receipt(args)
+  if(r.status==='rejected')throw r.reason
+  return r.value
+ }}
+ const result=await preparePublicDataPanel(failed,replay)
+ expect(result.partial).toContain(absent)
+ expect(result.data.note).toContain(absent)
+ expect(result.data.exploration.coverage.summary).toContain('2/3')
+ expect(result.data.exploration.coverage.detail).toContain(absent)
+ expect(result.data.rows).toHaveLength(2)
+ expect(result.recipe.intervalMinutes).toBe(1440)
+ expect(result.recipe.requests).toHaveLength(2)
+ const next=Object.fromEntries(result.recipe.requests.map(({key,args})=>[key,receipt(args).value]))
+ expect(measurementRows(result.recipe.mapping,next)).toEqual(result.data)
+ expect(result.data.rows.map(r=>r[0])).toEqual(Object.values(next).map(v=>v.records[0].name))
+ const all=await preparePublicDataPanel(corrected,replay)
+ expect(all.partial).toBeUndefined()
+ expect(all.data.rows).toHaveLength(3)
+ expect(all.recipe.requests).toHaveLength(3)
+ expect(all.data.note).not.toContain(absent)
+ const only=failed.publicData.requests.filter(r=>r.parameters_json===missing[0].request.parameters_json)
+ await expect(preparePublicDataPanel({...failed,publicData:{...failed.publicData,requests:only}},replay)).rejects.toThrow(absent)
 })

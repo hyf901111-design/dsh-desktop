@@ -264,6 +264,24 @@ it.runIf(referenceDelivery)('reconciles every date, cross-rate and relative retu
  }
 })
 
+const expenses=process.env.EWORK_VERIFY_TRAVEL_RATES
+it.runIf(expenses)('binds repeated dated expense lookups to one changing reference and retains each currency',async()=>{
+ const {request,schemas}=JSON.parse(readFileSync(expenses,'utf8'))
+ const {initialReferenceContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const offer=q=>initialReferenceContext({},schemas,q,planningBindings(q).views)
+ const ctx=offer(request)
+ expect(ctx?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const plan=JSON.parse(ctx.system.split('\n').at(-1))
+ const args=expandWorkbenchBindings({...plan,requestId:'verified-expense-references'},request,[])
+ const {panels}=validateWorkbench({...args,originalRequest:request})
+ expect(panels).toHaveLength(1)
+ expect(panels[0].publicData).toMatchObject({profile:'ecb-cny-comparison',intervalMinutes:1440,
+  amounts:[{currency:'USD',amount:125},{currency:'GBP',amount:60},{currency:'CAD',amount:240}]})
+ expect(panelComposition(panels[0],request,panels)).toEqual({rows:['outlay'],first:'composed',tabs:['outlay','trace','fixings']})
+ for(const extra of ['这次要计算手续费。','留一份快照。','不需要自动更新。','另外算汇率风险。','仅限今天查一次。','要包含银行卖出价。'])
+  expect(offer(request+extra),extra).toBeUndefined()
+})
+
 const nativeReference=process.env.EWORK_VERIFY_ECB_BRIEF
 it.runIf(nativeReference)('offers the daily reference table inside the observed exchange comparison without dropping new work',async()=>{
  const {request,schemas}=JSON.parse(readFileSync(nativeReference,'utf8'))

@@ -1,5 +1,6 @@
 import { it, expect, vi } from 'vitest'
 import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
+import { readFileSync } from 'node:fs'
 import { randomInt } from 'node:crypto'
 import { fixedNavigationPhrase, withdrawnRequest } from '../src/shared/spoken-navigation'
 import { workAdmission, workCandidate } from '../src/main/quick-command/workspace-intent'
@@ -208,6 +209,56 @@ it('permits disagreement only within one lookup verb and only on a complete equa
     ...['东区别动','马上切换','东区并删除','西区。撤销','支付记录','明天等一下','验证码',
         '北岸并点开','收款凭证','家里寄的快递'].map(term=>['帮我搜一下'+term,'帮我收一下'+term]),
   ] as string[][])expect(disputedSearchVerb(a!,b!),a).toBeUndefined()
+})
+
+function oneShotSpeech(check: (speak: (words:string)=>boolean)=>void) {
+  let sendFinal!: (words:string)=>void
+  const panel=new CommandController({startCommand(request,send) {
+    sendFinal=text=>send({...request,type:'final',text})
+    return {ok:true,source:'cloud'}
+  },cancel:vi.fn(),stop:vi.fn()},{run:vi.fn(),dispose:vi.fn(),clientFocused:()=>true},vi.fn())
+  const submit=vi.spyOn(panel,'submit').mockImplementation(()=>{})
+  try {
+    check(words=>{
+      submit.mockClear()
+      panel.microphone()
+      sendFinal(words)
+      return submit.mock.calls.length>0
+    })
+  } finally {panel.dispose()}
+}
+
+it('checks whole one-shot speech before typed dispatch and preserves literal payloads',()=>{
+  oneShotSpeech(speak=>{
+    const destination=['表格','研究看板','定时任务','插件中心'][randomInt(4)]!
+    const request='请帮我切到'+destination
+    for (const words of [
+      request+'，先别切啊',request+'别替我点',request+'，你别操作哈',
+      request+'。等等，取消，待在这。',destination+'在哪？打开，别提我点。',
+      request+'，同事说的。','输入验证码','我就问问'+destination+'怎么打开',
+      '搜一下，会场这两个。','查找排班这三个','打开'+destination+'，再点一下',
+    ]) expect(speak(words),words).toBe(false)
+    for (const words of [
+      request,'停止','取消筛选','别动','输入先别切啊','帮我搜索“等等取消”','搜索「你先别操作」',
+      '请在搜索框里输入你别操作哈','搜一下“排班这两个”','把刚搜的字删掉，别改别的',
+      '查询两个项目','把类别改成技能','打开百度网页','搜索会场','把左侧栏收起来',
+    ]) expect(speak(words),words).toBe(true)
+  })
+})
+
+const hostedTurns=process.env.EWORK_VERIFY_HOSTED_TURNS
+it.runIf(!!hostedTurns)('rejects every withdrawn online transcript before either command dispatcher',()=>{
+  const rows=JSON.parse(readFileSync(hostedTurns!,'utf8')) as Array<{negative:boolean;asr:string[]}>
+  const held=rows.filter(row=>row.negative).flatMap(row=>row.asr)
+  expect(held.length).toBeGreaterThan(0)
+  oneShotSpeech(speak=>{
+    for(const words of held){
+      expect(words.trim()).not.toBe('')
+      expect(speak(words),words).toBe(false)
+      const intent=new VoiceIntent()
+      expect(intent.accept(words,0,undefined,true,undefined,true,()=>true), words).toBeUndefined()
+    }
+  })
 })
 
 it('does not perform an earlier control when the same turn ends in cancellation',()=>{
