@@ -139,7 +139,10 @@ function rainCities(text){
  const scope=text.replaceAll('北京时间','').replace(/(?:METNorway|挪威气象局)/iu,'')
   .replace(/(?:不需要|无需|不用|不要)(?:自动|定时|定期)?(?:刷新|更新)/gu,'')
  const names=urbanNames.filter(n=>scope.includes(n)).sort((a,b)=>scope.indexOf(a)-scope.indexOf(b))
- if(names.length!==2||names.some(n=>towns[n][2]))return
+ // The point supplies coordinates, not a clock. Compare the two
+ // MET series by UTC instant on the one explicitly requested timeline.
+ // Local-day windows and comparisons across clocks still need a plan.
+ if(names.length!==2||/时差|时区|双时|各自时间|世界时|当地|本地|夏令|冬令|晨间|傍晚|夜里/u.test(scope))return
  const [a,b]=names
  const pair=new RegExp('(?:^|[,。;:?!]|在|想看|看看|关注|查|比较|对比|对照|小时|为|用|给|看|安排)'+
   a+'(?:市中心|市区|城区|市)?(?:和|与|、|及)'+b+'(?:市中心|市区|城区|市)?'+

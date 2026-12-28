@@ -160,6 +160,33 @@ it.runIf(pairedLive)('keeps colloquial dual-city rainfall thresholds on a single
  }
 })
 
+// Public city names can have different clocks. Only put them on a
+// common timeline here when the request specifies that clock explicitly.
+const publicRain=process.env.EWORK_VERIFY_PUBLIC_RAIN
+it.runIf(publicRain)('binds two named forecast points abroad on the requested Beijing timeline',()=>{
+ const {request:q,sequence}=JSON.parse(readFileSync(publicRain,'utf8'))
+ const {schemas}=JSON.parse(readFileSync(join(dirname(publicRain),'initial.json'),'utf8'))
+ const source=sequence.filter(c=>c.name==='public_data_query'&&c.arguments?.source==='met-weather'&&!c.error)
+ expect(source.length).toBeGreaterThanOrEqual(2)
+ expect(source.slice(0,2).every(s=>s.result?.records?.length>=24)).toBe(true)
+ const proposal=raw=>initialObservationContext({},schemas,raw,planningBindings(raw).views)
+ const {views}=planningBindings(q)
+ expect(views).toHaveLength(1)
+ const [v]=views
+ expect(v.publicData).toMatchObject({profile:'met-hourly',timeZone:'Asia/Shanghai',hourlyFields:['precipitation_1h'],locations:['新加坡','吉隆坡'],intervalMinutes:60})
+ expect(v.publicData.requests.map(q=>JSON.parse(q.parameters_json))).toEqual([
+  {lat:1.295,lon:103.8539,limit:24},{lat:3.1398,lon:101.6887,limit:24}
+ ])
+ const {rules}=panelComposition(v,q)
+ expect(rules.join).toBe('all')
+ expect(rules.rows).toEqual(v.publicData.locations.map(city=>({a:['下一小时降水量','mm',city],op:'lt',b:1})))
+ expect(proposal(q)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ for(const text of [q.replace('北京时间','当地时间'),q.replace('北京时间','各自的时间'),
+  q.replace('新加坡','新加坡机场'),q+'不要用北京时间。',q+'也列出当地时刻。',q+'只算白天。',q+'顺便显示时差。']){
+  expect(proposal(text),text).toBeUndefined()
+ }
+})
+
 // Replay only signed client tasks and actual adapter outcomes, including
 // GitHub's own 404. A missing address must never acquire a substitute row.
 const githubReceipts=process.env.EWORK_VERIFY_REPO_MISSING
