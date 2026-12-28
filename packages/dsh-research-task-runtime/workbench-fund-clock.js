@@ -44,12 +44,13 @@ export function quoteWindow(at){
 // Do not catch up a missed after-hours update during the next session.
 export function nextComponentCheck(mapping,minutes,now,retry=false){
  if(sessionQuotes(mapping))return quoteWindow(+now+minutes*minute)
- if(dailyEcbReference(mapping,minutes))return nextReferenceCheck(now,retry)
  const daily=bindingDailyCheck(mapping,minutes)
  if(daily){
   const today=dailyTarget(daily,now)
   return today>now?today:dailyTarget(daily,now,true)
  }
+ // The publication calendar is the default only when no daily clock was requested.
+ if(dailyEcbReference(mapping,minutes))return nextReferenceCheck(now,retry)
  return isFundClose(mapping)?nextFundClose(now,retry):now+minutes*minute
 }
 export function checkCloseInterval(mapping,minutes){

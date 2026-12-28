@@ -2346,11 +2346,14 @@ export function initialObservationContext(request,tools,raw,views){
 function spendingInstruction(view,raw){
  const values=view.publicData.amounts
  const all=referenceSpending(raw,values)==='total'
+ const check=dailyInstruction(raw)
+ const zone=check?.zone==='Asia/Shanghai'?'北京时间':check?.zone==='UTC'?'UTC':'本地时间'
+ const cadence=check?'按'+zone+'每天 '+check.time+' 检查更新，保留实际公布日期':'按欧洲央行公布日更新'
  const proposal={title:values.map(a=>a.currency).join(' · ')+(all?' 预算':' 换算'),
   panels:[{type:'chart',binding:view.id,title:all?'人民币预算与逐笔增减':'各笔折合人民币与期初差额',layout:'wide'}]}
  return ['直接调用 research_workbench_create，提交单个宽面板，省略 compose。按原话中的币种和各笔金额折合人民币，'+
    (all?'合计后比较总预算，逐笔核对差额。':'分笔比较金额，不代为合计。')+
-   '原始汇率明细与走势共用日期，以首个公布日为基准。按欧洲央行公布日更新，显示参考汇率，不推测金额或银行交易价。',
+   '原始汇率明细与走势共用日期，以首个公布日为基准。'+cadence+'，显示参考汇率，不推测金额或银行交易价。',
    '需要其他来源或额外功能时调用 research_workbench_source_catalog 继续完整规划。符合请求时可用以下参数。',JSON.stringify(proposal)].join('\n')
 }
 

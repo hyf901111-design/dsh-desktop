@@ -1,3 +1,5 @@
+import {dailyRequest} from './workbench-daily-check.js'
+
 // The ECB reference table is quoted in units per euro. The euro itself is
 // the denominator, not another observation. Exclude CNY from the input list.
 // https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html
@@ -55,6 +57,7 @@ export function allowEcbReference(text){
 export function namedEcbAmounts(text,unique=false){
  if(!/(?:人民币|\bCNY\b)/iu.test(text)||
     /(?:人民币|CNY)\s*(?:可以?|能|大概|大约)?\s*(?:兑|换|购买|\/|对)|(?:\d|百|千|万)\s*(?:元|人民币|CNY)|(?:把|将|用)\s*(?:人民币|CNY)|(?:兑|换|对|\/)\s*(?!人民币|CNY)(?:美元|欧元|日元|英镑|[A-Z]{3})|排除|除了|剔除|不计|不要|不用|不含|不看|不要算|不包括|俄罗|卢布|台币|澳门元|越南盾|迪拉姆|比特币|韩圆|万元|百元|千元|元钱/iu.test(text))return
+ if(/UTC/iu.test(text))text=dailyRequest(text)?.withoutTime??text
  const currencies=['(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])',...[...names.keys()].sort((a,b)=>b.length-a.length)]
  const terms=[...text.matchAll(new RegExp(currencies.join('|'),'giu'))]
  const found=new Map()
@@ -92,7 +95,11 @@ export function referenceSpending(raw,amounts){
  if(typeof raw!=='string'||!(amounts?.length>1)||!amounts.some(a=>a.amount>1))return
  // Opposite changes to the same payment ("多花或少花多少") are one
  // signed difference. Keep any other 或, including alternative amounts.
- const q=raw.normalize('NFKC').replace(/\s+/gu,'')
+ // A board about expenses is distinct from an additional fee. Selecting
+ // a calendar date does not make the purchases mutually exclusive.
+ const q=(dailyRequest(raw)?.withoutTime??raw).normalize('NFKC').replace(/\s+/gu,'')
+  .replace(/费用(?=的?(?:研究|汇率|支出|预算)?(?:看板|工作台))/gu,'开支')
+  .replace(/选一(?=天|个(?:日期|公布日|报价日))/gu,'选')
   .replace(/(多|少)(花|付|支出|支付)了?(?:或者?|还是)(多|少)\2了?(?=多少|几元|多少钱|金额)/gu,
    (clause,before,verb,after)=>before===after?clause:before+verb+'和'+after+verb)
  // A recurring lookup can be stated as a use pattern rather than a
