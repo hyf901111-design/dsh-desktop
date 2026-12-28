@@ -10103,6 +10103,59 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_INDUSTRIAL)('aligns prices, published moves and turnover with their own quote times',async()=>{
+    const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+    const evidence=file=>JSON.parse(readFileSync(process.env.EWORK_VERIFY_INDUSTRIAL+'/'+file+'.json','utf8'))
+    const {request,sequence}=evidence('observed')
+    const plan=sequence.find(s=>s.name==='research_workbench_create').arguments
+    const {args,response}=evidence('quote')
+    const {panels:[panel]}=validateWorkbench({title:plan.title,originalRequest:request,requestId:plan.requestId,panels:[plan.panels[0]]})
+    panel.reading=panelComposition(panel,request,[panel])
+    const result=await preparePublicDataPanel(panel,{query:async call=>{
+      expect(call.source).toBe(args.source)
+      expect(JSON.parse(call.parameters_json)).toEqual(JSON.parse(args.parameters_json))
+      return response
+    }})
+    expect(result.recipe.intervalMinutes).toBe(1)
+    await verify(result,async(f,data,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="'+id+'"]')
+      const first=key('qt-pick-0')
+      await first.waitFor()
+      const amount=data.columns.indexOf('成交额（元）')
+      const list=host.locator('.qt-select')
+      const symbols=()=>list.locator('.qt-id small').allTextContents()
+      for(const size of width<400?[354,334,316,480]:[740,560,854]){
+        await page.setViewportSize({width:size,height:416})
+        await key('qt-sort-0').click()
+        expect(await symbols()).toEqual(data.rows.map(row=>row[1]))
+        const positions=()=>first.evaluate(b=>b.getBoundingClientRect().y)
+        const top=await positions()
+        await key('qt-sort-'+amount).click()
+        const rows=data.rows.slice().sort((a,b)=>b[amount]-a[amount])
+        expect(await symbols()).toEqual(rows.map(r=>r[1]))
+        await key('qt-sort-'+amount).click()
+        expect(await symbols()).toEqual(rows.reverse().map(r=>r[1]))
+        expect(await list.first().evaluate(b=>b.getBoundingClientRect().y)).toBeCloseTo(top,1)
+        await list.first().click()
+        await list.first().press('ArrowDown')
+        const detail=host.locator('.qt-detail')
+        expect(await detail.innerText()).toContain(rows[1][amount].toLocaleString('zh-CN'))
+        expect(await host.locator('.qt-meta').innerText()).toContain(rows[1][7].slice(11))
+        expect(await host.locator('.qt-select[aria-pressed=true] small').innerText()).toBe(rows[1][1])
+        expect(await host.locator('.qt-grid,.qt-detail,.qt-grid>*').evaluateAll(nodes=>
+          nodes.every(e=>e.scrollWidth<=e.clientWidth+1))).toBe(true)
+        expect(await detail.evaluate(el=>el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(416)
+      }
+      await key('analysis').click()
+      await host.locator('.quote-activity').waitFor()
+      await key('original').click()
+      await key('angle-tape').click()
+      const selected=data.rows.slice().sort((a,b)=>a[amount]-b[amount])[1]
+      expect(await host.locator('.qt-select[aria-pressed=true] small').innerText()).toBe(selected[1])
+    })
+  },45000)
+
   it.runIf(process.env.EWORK_VERIFY_PURCHASES)('separates alternative payments from opposite changes on one recorded ECB order',async()=>{
     const path=process.env.EWORK_VERIFY_PURCHASES
     const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
