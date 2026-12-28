@@ -1,7 +1,7 @@
 import { priceRequestContent } from './workbench-tabs.js'
 import { incomeWindow } from './workbench-income-scope.js'
 import { panelTimeScope, orderedPricePages } from './workbench-refresh-scope.js'
-import { priceRankingText, priceReference } from './workbench-price-reference.js'
+import { priceRankingText, priceReference, publishedPriceRank } from './workbench-price-reference.js'
 
 // Only an explicit board page pair may bind a later "these companies".
 // Keep in-card navigation and requests for additional pages with the planner.
@@ -166,6 +166,16 @@ export function financialPageScope(raw){
 export function coversCurrentPrices(raw,symbols){
  if(!symbols?.length||raw.length>350)return false
  let text=priceRankingText(priceRequestContent(raw))
+ if(publishedPriceRank(text)){
+  // Industry is a caption for the verified list, not an invitation
+  // to replace it by a sector index or to discover more constituents.
+  if(symbols.every(s=>s.name?.endsWith('银行')))text=text.replace(/银行股(?=盘面|盘中|对照|对比)/gu,'')
+  text=text.replace(/盘面(?=(?:比较|对照|对比)?(?:看板|工作台|表))/gu,'盘中行情')
+   .replace(/放(?:在|到)?一起(?=$|[,。;!]|看)/gu,'')
+   .replace(/(?:点击|点开|点|选中)(?:任意)?一行(?=(?:要)?(?:能|可以)?(?:看|查|核对))/gu,'点开')
+   .replace(/(?:按|根据)(?:行情|当日|实时|今日|盘中)?涨跌幅(?:看(?:谁|哪[家只])最强|降序(?:排列|排序)?|由高到低|从高到低)/gu,'按涨跌幅排序')
+   .replace(/(?:成交量(?:[(]手[)])?|涨跌额)(?=和|与|及|、|[,。;!]|$)/gu,'')
+ }
  if(symbols.every(s=>s.name?.endsWith('银行')))text=text.replace(/银行股(?=研究|观察|看板|行情|工作台)/gu,'')
  // A title can label a watch page for an explicit list. Keep an
  // unresolved company, a sector-wide screen or a schedule restriction
@@ -203,7 +213,7 @@ export function coversCurrentPrices(raw,symbols){
   .replace(/(?:排好|排个序)(?=$|[,。;])/gu,'排序')
   .replace(/日内高低(?=和|与|及|[,。;:]|$)/gu,'高低价')
   .replace(/盘中表现(?=[,。;:]|$)/gu,'盘中行情')
-  .replace(/(?:当[天日]|日内)?最高(?:价)?(?:和|与|、)?最低(?:价)?(?=和|与|及|[,。;:]|$)/gu,'高低价')
+  .replace(/(?:当[天日]|日内)?最高(?:价)?(?:和|与|、)?最低(?:价)?(?=和|与|及|[、,。;:]|$)/gu,'高低价')
   .replace(/最新(?:的)?(?:行情|报价)(?=时间|时刻)/gu,'报价')
   // The named stock list may end in “…的最新行情”. Only consume that
   // complete clause. An intraday series or another measure still needs

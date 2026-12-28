@@ -3,6 +3,12 @@ import {join} from 'node:path'
 import {expect,it} from 'vitest'
 import {prepareRequest} from '../skills/ework-free-data-sources/scripts/query.mjs'
 
+import {priceComparison,priceDiscoveryContext,singleBindingPlan,bindingPlanningContext,expandWorkbenchBindings} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
+import {panelComposition} from '../packages/dsh-research-task-runtime/workbench-composition.js'
+import {measurementProjection,nextMeasurement} from '../packages/dsh-research-task-runtime/workbench-measurements.js'
+import {compositionData,compositionStats} from '../packages/dsh-research-task-runtime/composition-data.js'
+
 const dir=process.env.EWORK_VERIFY_TAPE
 const read=file=>JSON.parse(readFileSync(join(dir,file),'utf8'))
 const raw=file=>new TextDecoder('gb18030').decode(readFileSync(join(dir,file)))
@@ -36,4 +42,49 @@ it.runIf(dir)('checks whole-lot volume against two published feeds without apply
  expect(different.records).toHaveLength(5)
  expect(different.units.volumeLots).toBeUndefined()
  expect(different.records.every(r=>!Object.hasOwn(r,'volumeLots')&&!Object.hasOwn(r,'volumeUnit'))).toBe(true)
+})
+
+const live=process.env.EWORK_VERIFY_RANK
+// The original user request, discovery response and two later public reads
+// are recorded independently. Never supply a made-up price, change or volume.
+it.runIf(dir&&live)('carries the source change, lot count and timestamp across refresh and ranks by the published percent',()=>{
+ const {request,schemas}=read('request.json')
+ const [first,second]=JSON.parse(live).map(read)
+ expect(first.prompt).toBe(request)
+ expect(second.prompt).toBe(request)
+ expect(priceComparison(request,[])?.views).toHaveLength(0)
+ const {tools}=priceDiscoveryContext({},schemas,request)
+ const query=tools.find(t=>t.name==='public_data_query')
+ const names=JSON.parse(query.parameters.properties.parameters_json.enum[0]).symbols
+ expect(names).toEqual(source('source-a').records.map(r=>r.symbol))
+ const render=({observed})=>{
+  const {views,suggestion}=priceComparison(request,observed)
+  expect(suggestion.complete).toBe(true)
+  const [view]=views
+  const {tools:choices}=bindingPlanningContext({},schemas,views,'',suggestion,true)
+  expect(choices.map(t=>t.name)).toEqual(['research_workbench_create'])
+  const form=singleBindingPlan(view,suggestion)
+  const {panels}=validateWorkbench(expandWorkbenchBindings({...form,originalRequest:request,requestId:'real-quote-activity'},request,observed))
+  expect(panels).toHaveLength(1)
+  const [panel]=panels
+  expect(panel.publicData).toMatchObject({profile:'equity-prices',intervalMinutes:1,quoteActivity:true})
+  const {data}=measurementProjection(panel,panel.publicData,observed.map(e=>e.response))
+  const readings=compositionData(data)
+  const {metric,rows}=panelComposition(panel,request,panels)
+  expect(rows).toContain('rank: name bar value')
+  const percent=readings[metric]
+  expect(percent.unit).toBe('%')
+  const {records}=observed[0].response
+  expect(compositionStats(percent,0).ranked.map(r=>[r.name,r.level])).toEqual(
+   [...records].sort((a,b)=>b.changePercent-a.changePercent).map(r=>[r.name,r.changePercent]))
+  for(const [i,r] of records.entries()){
+   expect(data.rows[i]).toEqual([r.name,r.code,r.price,r.open,r.previousClose,r.high,r.low,r.time,r.changePercent,r.change,r.volumeLots])
+   expect(readings.find(m=>m.name==='涨跌额').series[i].values).toEqual([r.change])
+   expect(readings.find(m=>m.name==='成交量').series[i].values).toEqual([r.volumeLots])
+  }
+  return data
+ }
+ const a=render(first),b=render(second)
+ expect(nextMeasurement(a,b)).toEqual(b)
+ expect(()=>nextMeasurement(b,a)).toThrow(/报价早于上次/u)
 })

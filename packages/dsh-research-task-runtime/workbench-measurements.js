@@ -41,8 +41,9 @@ export const forecastFields={
 export const hourlyFieldsOf=config=>config.hourlyFields??['air_temperature','wind_speed']
 
 export function measurementPanel(config){
- check(only(config,['profile','requests','intervalMinutes','locations','timeZone','hourlyFields','thresholdDays'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
+ check(only(config,['profile','requests','intervalMinutes','locations','timeZone','hourlyFields','thresholdDays','quoteActivity'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
  const {profile}=config
+ check(config.quoteActivity===undefined||profile==='equity-prices'&&config.quoteActivity===true,'行情涨跌与成交量只使用已核对的沪深股票报价。')
  const {source:sources,max,minMinutes,standard}=specs[profile]
  const intervalMinutes=config.intervalMinutes??standard
  check(intervalMinutes===0||Number.isInteger(intervalMinutes)&&intervalMinutes>=minMinutes&&intervalMinutes<=10080,
@@ -112,6 +113,7 @@ export function measurementPanel(config){
  })
  check(unique(identities)&&ranges.size<=1,'同一对比不能重复对象或混用统计窗口。')
  return {profile,requests,intervalMinutes,...(config.locations?{locations:config.locations.slice()}:{}),
+  ...(config.quoteActivity?{quoteActivity:true}:{}),
   ...(config.thresholdDays?{thresholdDays:config.thresholdDays}:{}),
   ...(config.hourlyFields?{hourlyFields:[...config.hourlyFields]}:{}),...(zoned?{timeZone}:{})}
 }
@@ -214,7 +216,7 @@ function stampOf(samples){
 
 // Keep the vendor's daily return as a distinct published column. Never
 // substitute it for a comparison with today's open, high or low.
-function priceRows({p,r}){
+function priceRows({p,r},activity){
  const {symbols}=p
  check(r.records.length===symbols.length&&!r.missingSymbols?.length&&
   r.sourceUrl==='https://qt.gtimg.cn/?q='+encodeURIComponent(symbols.join(',')),
@@ -226,6 +228,9 @@ function priceRows({p,r}){
    a.timezone==='Asia/Shanghai'&&/^\d{4}-\d\d-\d\d (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/u.test(a.time)&&
    isoDate(a.time.slice(0,10))&&[a.price,a.open,a.previousClose,a.high,a.low].every(v=>numberOrNull(v)&&(v==null||v>=0))&&
    numberOrNull(a.changePercent),'证券代码、人民币单价或北京时间未通过校验。')
+  if(activity)check(Number.isFinite(a.change)&&Number.isFinite(a.changePercent)&&
+   a.volumeUnit==='手'&&Number.isSafeInteger(a.volumeLots)&&a.volumeLots>=0,
+   '当日涨跌或成交量不全，未采用缺少原始值的报价。')
   return a
  })
  const times=facts.map(a=>a.time).sort()
@@ -234,10 +239,10 @@ function priceRows({p,r}){
  const asOf='腾讯财经报价 · '+times[0]+(times.at(-1)===times[0]?'':'–'+times.at(-1).slice(-8))+'（北京时间）'
  const labels=['最新价','今开','昨收','最高价','最低价']
  return {asOf,sources:[{label:'腾讯财经 · 报价',url:r.sourceUrl}],
-  columns:['名称','代码',...labels.map(v=>v+'（元）'),'最后报价（北京时间）','行情涨跌幅（%）'],
-  rows:facts.map(a=>[a.name,a.code,a.price??null,a.open??null,a.previousClose??null,a.high??null,a.low??null,a.time,a.changePercent??null]),
-  note:'行情涨跌幅为来源原值。相对变化按所选基准单独计算。缺报或无有效基准不参与排名。休市期间保留最后报价。来源提供报价时刻，未提供逐笔成交时间。',
-  exploration:axis([...labels.map((name,i)=>column(i+2,name,'元')),column(8,'行情涨跌幅','%')],{
+  columns:['名称','代码',...labels.map(v=>v+'（元）'),'最后报价（北京时间）','行情涨跌幅（%）',...(activity?['行情涨跌额（元）','成交量（手）']:[])],
+  rows:facts.map(a=>[a.name,a.code,a.price??null,a.open??null,a.previousClose??null,a.high??null,a.low??null,a.time,a.changePercent??null,...(activity?[a.change,a.volumeLots]:[])]),
+  note:activity?'涨跌幅、涨跌额和成交量均为腾讯报价原值。成交量按整手取整。休市时保留最后报价，报价时间不代表最后成交时间。':'行情涨跌幅为来源原值。相对变化按所选基准单独计算。缺报或无有效基准不参与排名。休市期间保留最后报价。来源提供报价时刻，未提供逐笔成交时间。',
+  exploration:axis([...labels.map((name,i)=>column(i+2,name,'元')),column(8,'行情涨跌幅','%'),...(activity?[column(9,'涨跌额','元'),column(10,'成交量','手')]:[])],{
    identity:1,detail:[7],order:'high',quoteTime:7
   })}
 }
@@ -357,7 +362,7 @@ export function measurementRows(mapping,results){
   profile==='github-releases'?releaseTable(samples,repositoryIds,local,settings.thresholdDays):
   profile==='github-repositories'?repositories(samples,repositoryIds,stampOf(samples)):
   profile==='repository-packages'?projectRows(samples,repositoryIds):
-  profile==='equity-prices'?priceRows(samples[0]):
+  profile==='equity-prices'?priceRows(samples[0],settings.quoteActivity):
   profile==='npm-daily'?packageDays(samples):
   profile==='npm-downloads'?packages(samples):profile==='usgs-earthquakes'?earthquakes(samples[0],local):
   hourlyForecast(samples,locations,local,hourlyFieldsOf(settings))

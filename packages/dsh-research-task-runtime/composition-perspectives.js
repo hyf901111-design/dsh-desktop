@@ -79,6 +79,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
  const forecast=inferred&&clock&&found.includes('where')&&layout.rules?.rows?.length&&
   layout.rules.rows.every(r=>['下一小时降水量','气温','风速'].includes(r.a?.[0]))
  if(quote){
+  if(d.name==='行情涨跌幅'&&found.includes('rank'))names.rank='盘面排行'
   if(cols.some(t=>/^ratio: 2\/[3456] change\b/u.test(t)))names.ratio='涨跌排行'
   names.matrix='报价对照'
  }
