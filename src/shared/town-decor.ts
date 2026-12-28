@@ -7,12 +7,12 @@ export type HomeCloset = { version: number; starter?: string; owned: string[] }
 export type HomeItem = { sku: string; slot: DecorSlot; name: string; cost: number; color: string; hint: string }
 
 export const styles = [
-  ['moon', '月牙星舍', '#d1e3ff', '金色月牙，星星阁楼'],
-  ['mushroom', '蘑菇邮局', '#fce0e3', '圆顶菌伞，秘密信箱'],
-  ['beacon', '海盐灯塔', '#d1eaf5', '塔灯照亮回家的路'],
-  ['biscuit', '蜜糖烘焙屋', '#f9e3d8', '糖霜屋檐，条纹雨篷'],
-  ['balloon', '云朵飞屋', '#e9e0ff', '彩色气球，云端庭院'],
-  ['bamboo', '竹影茶屋', '#d4eae2', '青瓦翘角，一盏茶灯'],
+  ['bauhaus', '包豪斯小屋', '#e1e1d9', '白色错层、水平长窗与屋顶露台'],
+  ['timber', '木质山居', '#c69a77', '雪松横板、砖烟囱与宽木廊'],
+  ['minka', '日式庭院', '#b6b5aa', '深檐灰瓦、木格栅与缘侧'],
+  ['riviera', '地中海小屋', '#e0b09d', '白墙红瓦、拱券门廊与海蓝百叶'],
+  ['nordic', '北欧坡顶', '#b78d7d', '赭红立板与通高山墙窗'],
+  ['modern', '现代平顶', '#a2b1b6', '悬挑雨篷、石材基座与转角玻璃'],
 ] as const
 export type HouseStyle = (typeof styles)[number][0]
 export const isHouseStyle = (id: unknown): id is HouseStyle => styles.some(([key]) => key === id)
@@ -25,28 +25,28 @@ function shelf(slot: DecorSlot, entries: Accessory[]): HomeItem[] {
 export const decorCatalog: readonly HomeItem[] = [
   ...styles.map(([sku, name, color, hint]) => ({ sku, slot: 'style' as const, name, color, hint, cost: 30 })),
   ...shelf('roof', [
-    ['roof-base', '原色屋顶', 0, '#e6e8f0', '跟随当前房型'],
-    ['cherry', '樱花汽水', 10, '#ffdfeb', '花瓣粉与莓果红'],
-    ['pistachio', '薄荷森林', 10, '#cef1dc', '清透的薄荷绿'],
-    ['tide', '极地海蓝', 10, '#d2ebff', '海蓝渐变'],
-    ['honey', '琥珀落日', 10, '#ffebc7', '蜂蜜色的金瓦'],
-    ['iris', '葡萄星云', 10, '#e6ddff', '紫罗兰夜色'],
+    ['roof-base', '原色屋顶', 0, '#e6e4dc', '恢复当前房型的原始屋面'],
+    ['terracotta', '赤陶红', 10, '#ad573d', '温暖的南欧赤陶色'],
+    ['slate', '石墨灰', 10, '#424b52', '深灰色，衬托浅色外墙'],
+    ['zinc', '钛锌银', 10, '#97a3a6', '低饱和的银灰色'],
+    ['cedar', '胡桃棕', 10, '#755242', '与木门廊同色系的深棕'],
+    ['sage', '松柏绿', 10, '#41665a', '融入林荫的松绿色'],
   ]),
   ...shelf('yard', [
-    ['yard-base', '原生庭院', 0, '#e9eed9', '跟随当前房型'],
-    ['windmill', '彩虹风车', 20, '#deedff', '一座糖果色的荷兰风车'],
-    ['whale', '鲸鱼喷泉', 20, '#c8effa', '蓝鲸和它的小池塘'],
-    ['swing', '樱树秋千', 20, '#fbe0ed', '花树下留一席空位'],
-    ['camp', '星光营地', 20, '#fde8c8', '尖顶帐篷与小篝火'],
-    ['planet', '行星花园', 20, '#e5deff', '草坪上的微型星系'],
+    ['yard-base', '原生庭院', 0, '#e9eed9', '恢复原来的庭院布置'],
+    ['pergola', '紫藤花架', 20, '#ac9fbe', '木格架下的花荫小憩'],
+    ['pond', '石砌水景', 20, '#79b2ac', '浅水、溪石与睡莲'],
+    ['maple', '红枫长椅', 20, '#cb7f5a', '在枫树下留一把长椅'],
+    ['firepit', '围炉露台', 20, '#bf8a67', '石砌围炉和两把靠背椅'],
+    ['greenhouse', '玻璃花房', 20, '#89a794', '细框玻璃小温室与盆栽'],
   ]),
   ...shelf('room', [
-    ['room-base', '原装软装', 0, '#ebe6db', '跟随当前房型'],
-    ['coral', '珊瑚海', 20, '#cfebfa', '海蓝布艺，珊瑚水景'],
-    ['panda', '熊猫竹林', 20, '#dbeedc', '一只熊猫，满屋青绿'],
-    ['arcade', '霓虹街机', 20, '#e1dcff', '游戏机与紫色灯带'],
-    ['berry', '莓莓甜铺', 20, '#fee0e2', '草莓蛋糕和奶油色沙发'],
-    ['jazz', '午夜唱片', 20, '#fde9cd', '胡桃木和金色留声机'],
+    ['room-base', '原装软装', 0, '#ebe6db', '恢复房屋的原始配色'],
+    ['oak', '浅橡木', 20, '#dcb889', '浅木、苔绿棉麻与暖白墙面'],
+    ['walnut', '中古胡桃', 20, '#88593d', '深胡桃木与焦糖色皮革'],
+    ['mono', '黑白现代', 20, '#62676d', '深色木作与珍珠灰布艺'],
+    ['washi', '和纸素木', 20, '#d4c8aa', '原木、米色织物与淡茶绿'],
+    ['linen', '海蓝亚麻', 20, '#6193ac', '水洗蓝亚麻与漂白木色'],
   ]),
 ]
 
