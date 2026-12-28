@@ -98,10 +98,12 @@ struct CommandAudio {
   // while listening for a continuation. These markers are sample offsets,
   // not wall-clock timers. Any new sound invalidates the previous marker.
   size_t onlinePause() const {
-    // Keep a short destination and its following filter on the same
-    // upload across a brief hesitation. Only the speculative finish
-    // changes. The microphone still waits for the full end guard.
-    const double tentative = voiced >= rate * 2.0 ? .32 : .50;
+    // A brief opening has a longer end guard. Use some of it to
+    // avoid splitting a page from its next instruction. Only actual
+    // voiced frames earn the earlier upload finish for long phrases.
+    const double tentative = last - first < rate * 1.20 ? .56 :
+                             voiced >= rate * 3.0 ? .28 :
+                             voiced >= rate * 2.0 ? .32 : .50;
     return quiet() >= tentative ? quietAfterSample() : 0;
   }
   bool onlineEnded() const {

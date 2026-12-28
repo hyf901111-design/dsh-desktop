@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { expect, it, vi } from 'vitest'
 import { createPublicFinancialWidgetData } from '../src/main/financial/public-widget-data'
+import { starterWatchlistDocument } from '../packages/dsh-research-task-runtime/watchlist-board.js'
 import { financialIndexCatalog } from '../packages/dsh-research-task-runtime/financial-index-catalog.js'
 import { financialClientFixture } from './helpers/financial-widget-client-fixture.js'
 
@@ -110,6 +111,72 @@ live('keeps market names, quote times and sparklines in their own rows', async (
    expect(edges.graphHeight).toBeGreaterThan(60)
    expect(edges.below).toBeLessThanOrEqual(1)
    expect(edges.overlaps).toBe(false)
+  }
+ } finally { await browser.close() }
+}, 70000)
+
+// Use the same symbols, turnover availability and linked selection as a new
+// research board. A response without turnover cannot exercise the four fields.
+live('keeps the watchlist amounts visible and the linked quote periods right-aligned', async () => {
+ const {artifacts} = starterWatchlistDocument('financial-test')
+ const provider = createPublicFinancialWidgetData({identity: () => null})
+ const client = await financialClientFixture({financialWidget: {request: q => provider.query(q)}}, {refreshState:true})
+ let markup
+ try {
+  const pair = artifacts.filter(a => ['quote','watchlist'].includes(a.containerSpec.widget))
+  await client.act(async () => client.workspace.setArtifacts(pair))
+  const watch = client.host.querySelector('[data-financial-widget="watchlist"]')
+  const quote = client.host.querySelector('[data-financial-widget="quote"]')
+  await vi.waitFor(() => {
+   expect([...watch.querySelectorAll('.ew-watch-turnover')].some(n=>/\d/.test(n.textContent))).toBe(true)
+   expect(quote.querySelector('.ew-price-chart svg')).toBeTruthy()
+  }, {timeout:45000})
+  expect(quote.querySelector('.ew-quote-controls select')).toBeTruthy()
+  markup = [watch.outerHTML,quote.outerHTML]
+  const week = [...quote.querySelectorAll('.ew-quote-periods button')].find(n=>n.textContent==='周K')
+  await client.event('click',week)
+  expect(quote.querySelector('.ew-quote-periods button[aria-pressed=true]').textContent).toBe('周K')
+  // Switching periods can replace the plot while fetching the new bars.
+  await vi.waitFor(()=>expect(quote.querySelector('.ew-price-chart svg')).toBeTruthy(), {timeout:28000})
+ } finally { await client.dispose() }
+
+ const {chromium} = await import(/* @vite-ignore */pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT).href)
+ const browser = await chromium.launch({executablePath:process.env.SHERLOCK_TEST_CHROMIUM})
+ try {
+  const page = await browser.newPage({viewport:{width:1200,height:900}})
+  await page.route('**/*',r=>r.abort())
+  await page.setContent('<main data-ework-grid>'+markup.map(s=>'<article data-research-node-id>'+s+'</article>').join('')+'</main>')
+  await page.addStyleTag({content:readFileSync('scripts/lib/financial-widget.css','utf8')})
+  for (const [w,h] of [[240,224],[253,380],[264,263],[284,320],[285,330],[294,403],[345,255],[401,403],[550,450],[900,370]]) {
+   const result = await page.evaluate(([w,h])=>{
+    const find = s=>document.querySelector(s)
+    const rect = s=>{
+     const node=find(s)
+     if(!node) throw Error('Missing '+s)
+     return node.getBoundingClientRect()
+    }
+    for (const node of document.querySelectorAll('article')) node.style.cssText='width:'+w+'px;height:'+h+'px'
+    const table = find('.ew-watch-table'), rows = find('.ew-watch-rows')
+    const periods=rect('.ew-quote-periods'), controls=rect('.ew-quote-controls')
+    const targets=['.ew-watch-columns','.ew-watch-row'].map(s=>[...find(s).children].map(n=>n.getBoundingClientRect()))
+    const overlaps = targets.some(line=>line.some((a,i)=>line.slice(i+1).some(b=>
+     Math.min(a.right,b.right)>Math.max(a.left,b.left)+1 && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)+1)))
+    return {
+     overflow:Math.max(table.scrollWidth-table.clientWidth,rows.scrollWidth-rows.clientWidth),
+     clipped:[...rows.querySelectorAll('.ew-watch-price,.ew-watch-percent,.ew-watch-turnover')].some(n=>n.clientWidth<1||n.scrollWidth>n.clientWidth+1),
+     overlaps,
+     end:controls.right-periods.right,
+     start:h>240?rect('.ew-quote-indicators').left-controls.left:0,
+     chart:rect('.ew-price-chart').height,
+     below:rect('.ew-price-chart').bottom-rect('.ew-financial-quote').bottom
+    }
+   },[w,h])
+   expect(result.overflow).toBeLessThanOrEqual(1)
+   expect(result.clipped||result.overlaps).toBe(false)
+   expect(result.end).toBeCloseTo(0)
+   expect(result.start).toBeCloseTo(0)
+   expect(result.chart).toBeGreaterThanOrEqual(98)
+   expect(result.below).toBeLessThanOrEqual(1)
   }
  } finally { await browser.close() }
 }, 70000)

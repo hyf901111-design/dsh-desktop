@@ -93,11 +93,23 @@ body [data-ework-grid][data-workbench-style=light], [data-financial-theme=light]
   body .ew-watch-table[data-with-turnover] .ew-watch-name{padding-inline:4px}
   body .ew-watch-table[data-with-turnover] .ew-watch-turnover::after{right:3px}
  }
+ /* Pair turnover with its quote before horizontal scrolling can separate
+    the column headings from their numbers. Keep the change easy to scan. */
  @container financial-widget (max-width:264px){
-  body .ew-watch-table[data-with-turnover] :is(.ew-watch-columns,.ew-watch-row){grid-template-columns:minmax(62px,1fr) 54px 56px 63px;min-width:235px}
-  body .ew-watch-table[data-with-turnover] :is(.ew-watch-columns>span,.ew-watch-price,.ew-watch-turnover){padding-inline:1px}
-  body .ew-watch-table[data-with-turnover] .ew-watch-name{padding-inline:3px}
-  body .ew-watch-table[data-with-turnover] .ew-watch-percent{width:52px}
+  body .ew-watch-table[data-with-turnover]{
+   & :is(.ew-watch-columns,.ew-watch-row){
+    grid-template-columns:minmax(72px,1fr) 76px 60px;grid-template-rows:1fr 1fr;min-width:208px
+   }
+   & .ew-watch-columns{min-height:34px}
+   & .ew-watch-row{min-height:40px}
+   & :is(.ew-watch-columns,.ew-watch-row)>:first-child{grid-area:1/1/3/2}
+   & :is(.ew-watch-columns,.ew-watch-row)>:nth-child(2){grid-area:1/2/2/3;align-self:end}
+   & :is(.ew-watch-columns,.ew-watch-row)>:nth-child(3){grid-area:1/3/3/4}
+   & .ew-watch-columns>:nth-child(3){text-align:center}
+   & :is(.ew-watch-columns,.ew-watch-row)>:nth-child(4){grid-area:2/2/3/3;align-self:start;margin-right:0}
+   & .ew-watch-turnover{color:var(--fw-muted)}
+   & .ew-watch-turnover::after{bottom:-2px}
+  }
  }
  body .ew-watch-rows{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
  body :is(.ew-indices-grid>div,.ew-quote-price-line,.ew-quote-ohlc,.ew-news-list>article){position:relative}
@@ -248,6 +260,8 @@ body .ew-financial-port[aria-pressed=true]>span{background:var(--fw-accent)}
  body .ew-quote-periods,body .ew-quote-indicators{
   display:flex;align-items:center;gap:2px;max-width:100%;flex-wrap:wrap
  }
+ body .ew-quote-indicators{order:-2}
+ body .ew-quote-controls>select{order:-1}
  body .ew-quote-periods{margin-inline-start:auto;justify-content:flex-end}
  body .ew-quote-controls>select{max-width:92px;height:28px!important;min-width:0}
  html[data-odyssey-locale=en] body .ew-quote-controls>select{max-width:120px}
@@ -273,8 +287,7 @@ body .ew-financial-port[aria-pressed=true]>span{background:var(--fw-accent)}
  }
  @container financial-widget (max-width:520px){
   body .ew-quote-controls{gap:3px 6px}
-  body .ew-quote-controls>select{order:-1;margin-inline-start:auto}
-  body .ew-quote-indicators{order:-2}
+  body .ew-quote-controls>select{margin-inline-start:auto}
  }
  @container financial-widget (max-width:340px){
   body .ew-quote-periods,body .ew-quote-indicators{gap:1px}
@@ -301,7 +314,15 @@ body .ew-financial-port[aria-pressed=true]>span{background:var(--fw-accent)}
  body .ew-price-chart[data-chart-pinned]{cursor:crosshair}
  body .ew-price-chart[data-chart-panning=true]{cursor:grabbing}
  @container financial-widget (min-height:241px){
-  body .ew-financial-quote .ew-price-chart{min-height:158px}
+  /* Let the renderer drop secondary panes on short cards instead of
+     forcing the price chart and the provenance below the viewport. */
+  body .ew-financial-quote .ew-price-chart{min-height:100px}
+ }
+ @container financial-widget (min-height:241px) and (max-height:295px) and (max-width:494px){
+  /* When the toolbar wraps, the chart stays with the controls. Keep
+     all four prices in the same scrollable card, below the plot. */
+  body .ew-financial-quote .ew-quote-ohlc{order:1;border-top:1px solid var(--fw-border);margin:6px 6px 0;padding:4px 0}
+  body .ew-financial-quote .ew-financial-footer{order:2}
  }
  body .ew-price-chart svg{display:block;outline:none}
  body .ew-price-chart:not([data-pointer-focus]):has(svg:focus-visible){outline:2px solid var(--fw-ma-1);outline-offset:1px}

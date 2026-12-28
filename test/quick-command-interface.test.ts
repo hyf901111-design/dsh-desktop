@@ -5800,6 +5800,82 @@ it('uses the named page, facet and literal term together and requires an imperat
   }
 })
 
+it('checks the current view before applying a repeated heading or a fully stated correction',()=>{
+  const pick=<T,>(items:readonly T[])=>items[randomInt(items.length)]!
+  for(const [page,mode,role,options] of [
+    ['知识库','knowledge','标签',['文件资料','经验记忆']],
+    ['定时任务','scheduled','状态',['已开启','已暂停','已完成']],
+    [pick(['插件中心','插件']),'integrations','分类',['技能','应用','插件','MCP']]
+  ] as const){
+    const a=pick<string>(options),b=pick<string>(options.filter(t=>t!==a))
+    const scope=page+pick(['这边','那边','这里'])+pick(['','，'])
+    const choose=scope+pick(['那个','请','帮我'])+'在'+role+'里选'+b+'。'
+    const change=pick(['不','哎，不'])+'是选'+a+'，'+pick(['是选','而是选择'])+b+'哈。'
+    expect(onlineControl(choose,mode),choose).toBe('点击'+b+'标签')
+    expect(onlineRevision(change,mode),change).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+    expect(onlineControl(choose,'home')).toBe(choose)
+    const side=pick(['左','右'])
+    const close=scope+'把'+side+'侧侧边栏收起来'
+    expect(onlineControl(close,mode)).toBe('收起'+side+'侧栏')
+    for(const bad of [change+'算了','他们说'+change,change+'还是别改',change.replace(a,b),'搜'+change])
+      expect(onlineRevision(bad,mode),bad).toBeUndefined()
+    for(const bad of ['他们说'+choose,choose+'取消',scope+'先不要打开','先别'+close,scope+'搜索'+close])
+      expect(onlineControl(bad,mode),bad).toBe(bad)
+  }
+  const both='帮我把左右两边的边栏都收一下呗？'
+  expect(onlineControl(both,'home')).toBe('收起左侧栏，收起右侧栏')
+  const target=pick(['笔记','演示文稿','研究看板','聊天'])
+  expect(onlineControl('要进'+target+'页面，切换过去。','home')).toBe('打开'+target)
+  const type=pick(['组件任务','全局任务'])
+  expect(onlineControl('状态筛选选全部，类型筛选射程'+type+'哈。','scheduled')).toBe('状态选全部，类型选'+type)
+  const empty=pick(['页签','标签'])+'那里选文件资料，然后把搜索框里的字清掉哦。'
+  expect(onlineControl(empty,'knowledge')).toBe('清空文件资料搜索框')
+  for(const say of [empty.replace('文件资料','经验记忆'),empty.replace('搜索框里的字','文件'),empty+'然后删除一下',
+    '展开右边栏吗？','在分类里选技能吗？','状态筛选里选已完成吗？','要进聊天页面吗？','恢复上一次发言'])
+    expect(onlineControl(say,'knowledge'),say).toBe(say)
+})
+
+it('blocks reports of completed searches without interpreting a quoted term',()=>{
+  for(const report of ['列表已搜','这个列表已经检索','我们已查找','嗯，当前列表已搜索']){
+    const phrase=report+['晨会','清单','下载'][randomInt(3)]+'啦。'
+    expect(interfaceVeto(phrase),phrase).toBe(true)
+    expect(interfaceVeto('在列表里搜索「'+phrase+'」')).toBe(false)
+  }
+  for(const actual of ['列表里搜索账单','在这个列表里查找文件','列表里搜已暂停'])
+    expect(interfaceVeto(actual),actual).toBe(false)
+})
+
+it('keeps spoken sentence particles separate only with matching results in the selected list',async()=>{
+  const {page,navigate,get,probe,state}=await fixture()
+  const mode='scheduled',binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const search=page.locator('.st-search input')
+  const say=(raw:string)=>client.run({text:onlineControl(raw,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
+  try{
+    for(const suffix of ['啦','了']){
+      const noun=['清点','西区'][randomInt(2)]!
+      const scope=noun==='清点'?'已完成':'全部'
+      const phrase='在状态筛选中选'+scope+'，然后列表里搜'+noun+suffix+'。'
+      const command=onlineControl(phrase,mode)
+      expect(command).toContain(noun+suffix)
+      if(suffix==='啦'){
+        const view=await get({})
+        expect(()=>listBatch(command,undefined,view)).toThrow()
+        expect(()=>listBatch(command,command.slice(0,-1),view,true)).toThrow()
+      }
+      await say(phrase)
+      expect(await search.inputValue()).toBe(noun)
+      expect((await get({})).selected?.status).toBe(noun==='清点'?'completed':'all')
+      await say('清空搜索框')
+      await say(phrase.replace(noun,'没找到的新词'))
+      expect(await search.inputValue()).toBe('没找到的新词'+suffix)
+      await say('清空搜索框')
+    }
+    expect((await state()).violations).toEqual([])
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+},15000)
+
 it('checks the complete selector across spoken fillers, marked restarts and a named tab before a literal search',()=>{
   const pick=<T,>(items:readonly T[])=>items[randomInt(items.length)]!
   for(const [mode,field,labels] of [

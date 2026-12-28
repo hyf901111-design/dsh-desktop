@@ -479,13 +479,13 @@ function scopedAssignment(text: string, surface: string, spokenLookup=false): At
   // A complete spoken lookup can keep the last syllable through parsing.
   // Only groundQuery may shorten it, using the destination list. This is
   // not authority to rewrite assignments, typed input or a second reading.
-  const particle=spokenLookup && /^\p{Script=Han}{2,12}[啊呀哦]$/u.test(term) &&
+  const particle=!assignment && spokenLookup && /^\p{Script=Han}{2,12}[啊呀哦啦]$/u.test(term) &&
     !/[吗呢吧呗啊呀哦嘛哈啦]$/u.test(term.slice(0,-1)) && /(?:再搜一下|再搜索)/u.test(body)
   if (!assignment && (term.length < 2 || !facet?.exact ||
       /算了|等一下|等等|取消|撤回|先不|还是|或者|怎么样|告诉我|停下|关掉|念一下|下吧|一下$|嘛$/u.test(term) || (!particle && /[啊呀哦]$/u.test(term)) ||
       (!named && /吧$/u.test(term)))) return 'incomplete'
   if (!facet || facet.cell.keep || !plainListTerm(term) || glue.test(term) ||
-      /给我|帮我|看看|看一下|下吧|切换|换成|只要|不动|就行|[吗呢啦]$|[?？]/u.test(term) || (!named && /呗$/u.test(term)))
+      /给我|帮我|看看|看一下|下吧|切换|换成|只要|不动|就行|[吗呢]$|[?？]/u.test(term) || (!particle && /啦$/u.test(term)) || (!named && /呗$/u.test(term)))
     return 'incomplete'
   return [facet, {cell:{field:'search',id:term},exact:true}]
 }

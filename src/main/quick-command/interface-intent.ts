@@ -110,6 +110,9 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
 // A past report has no command to search again. Check only the first
 // verb, so a time inside a query, a title or dictation stays literal.
 function describedLookup(text: string) {
+  // An ASR final can spell 里 as 已. A status report and a request
+  // are then indistinguishable. Do not start a search on that reading.
+  if (/^(?:嗯|哦|[，,]){0,3}(?:我(?:们)?|(?:当前|这个|那个)?列表)[，,]?已(?:经)?(?:搜(?:索)?|查找|检索)/u.test(text)) return true
   const verb = /搜(?:索)?|查找/u.exec(text)
   if (!verb || !/^(?:出来了|到了|了|过)/u.test(text.slice(verb.index+verb[0].length))) return false
   const before = text.slice(0,verb.index)

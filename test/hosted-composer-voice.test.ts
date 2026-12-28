@@ -17,14 +17,14 @@ it('admits microphone permission only for the current shell frame and one live c
   expect(canGrantComposerMicrophone('https://example.invalid', origin, true, true, ['audio'])).toBe(false)
 })
 
-async function socketFixture(allow: boolean, interrupt?: 'stall' | 'reset' | 'always') {
+async function socketFixture(allow: boolean, interrupt?: 'stall' | 'stall-both' | 'reset' | 'always') {
   const server = createServer()
   const sockets = new WebSocketServer({ noServer: true })
   const headers = vi.fn()
   server.on('upgrade', (request, socket, head) => {
     headers(request.headers)
     if (interrupt === 'always' || (interrupt === 'reset' && headers.mock.calls.length === 1)) return socket.destroy()
-    if (interrupt === 'stall' && headers.mock.calls.length === 1) {
+    if (interrupt === 'stall-both' || (interrupt === 'stall' && headers.mock.calls.length === 1)) {
       cleanup.push(() => socket.destroy())
       return
     }
@@ -72,7 +72,9 @@ it('reserves a full second handshake window even if the first upgrade stalls', a
       origin: server.url, authorization: 'Bearer test', signal: owner.signal, receive: vi.fn(), retryOpening: current
     })
     await stalled
-    await vi.advanceTimersByTimeAsync(2600)
+    await vi.advanceTimersByTimeAsync(2199)
+    expect(current).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
     expect(current).toHaveBeenCalledOnce()
     const connection = await opening
     expect(connection).toBeDefined()
@@ -81,6 +83,34 @@ it('reserves a full second handshake window even if the first upgrade stalls', a
     // Expiring the opening timer cannot tear down an accepted socket.
     expect(() => connection!.write(new Uint8Array([1, 2]))).not.toThrow()
     connection!.close()
+  } finally {
+    owner.abort()
+    vi.useRealTimers()
+  }
+})
+
+it('spends at most one shared deadline on two unanswered online upgrades', async () => {
+  const server=await socketFixture(true,'stall-both')
+  const owner=new AbortController(), receive=vi.fn(), active=vi.fn(()=>true)
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout','performance']})
+  try{
+    const first=new Promise<void>(resolve=>server.headers.mockImplementationOnce(()=>resolve()))
+    const next=new Promise<void>(resolve=>server.headers.mockImplementationOnce(()=>resolve()))
+    const done=vi.fn()
+    const opening=connectHostedComposerVoice({
+      origin:server.url,authorization:'Bearer test',signal:owner.signal,receive,retryOpening:active
+    }).then(done)
+    await first
+    await vi.advanceTimersByTimeAsync(2200)
+    await next
+    await vi.advanceTimersByTimeAsync(2599)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await opening
+    expect(done).toHaveBeenCalledExactlyOnceWith(undefined)
+    expect(active).toHaveBeenCalledOnce()
+    expect(server.headers).toHaveBeenCalledTimes(2)
+    expect(receive).not.toHaveBeenCalled()
   } finally {
     owner.abort()
     vi.useRealTimers()

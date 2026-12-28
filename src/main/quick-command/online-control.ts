@@ -32,7 +32,7 @@ const preferred = new RegExp('^(?:'+note+'|(?:我想看|我要看)的?)?不是'+
   '(?:是(?:选[中择]?)?|改成|换成|选|切到|要看|要)'+option+decoration+'(?:按这个筛选?|就选这个|按这个选)?$','iu')
 // A retrospective statement on its own isn't an instruction. Require
 // a second, affirmative selection verb and two literal choices.
-const clarified = new RegExp('^(?:刚才|刚刚|方才)(?:我)?不是选[中择]?'+option+
+const clarified = new RegExp('^(?:(?:刚才|刚刚|方才)(?:我)?)?不是选[中择]?'+option+
   '(?:啊|哦|呀)?(?:而)?是选[中择]?'+option+'$','iu')
 const repeated = new RegExp('^(?:我要看|我想看|只看|选|切到)'+option+decoration+'不是'+option+decoration+
   '(?:就|请|帮我)?'+front+option+decoration+'$','iu')
@@ -163,7 +163,11 @@ function namedTaskControls(body:string){
   if(!split)return
   const a=taskClause(split[1]!),b=taskClause(split[2]!)
   if(!a||!b||a.field===b.field||a.adjusted&&b.adjusted||(text!==literal&&(a.adjusted||b.adjusted)))return
-  if(split[1]!.endsWith('全部') && split[2]!.startsWith('类型') && (a.adjusted||b.adjusted))return
+  if(split[1]!.endsWith('全部') && split[2]!.startsWith('类型') && (a.adjusted||b.adjusted)){
+    // The repeated selector disambiguates 全部 / 类型 even when ASR
+    // spells the second verb phonetically. Both values must be literal.
+    if(a.adjusted||!split[2]!.startsWith('类型筛选')||!split[2]!.endsWith(b.label))return
+  }
   const [status,type]=a.field==='status'?[a,b]:[b,a]
   return '状态选'+status.label+'，类型选'+type.label
 }
@@ -283,7 +287,7 @@ export function onlineQueryReset(raw:string,mode?:string) {
 const courteous = /^(?:能不能|能|可不可以|可以)(?:帮我|给我|替我|麻烦你)(.+?)(?:吗|么|不)?[?？。！!]?$/u
 const pageThenVerb = new RegExp('^('+publicPageName+')(?:[这那]一?页|页面|页|这边|那边)?'+
   '(?:我(?:得|要|想)(?:用(?:一下)?|看看?|看一下))?(?:请你?|给我|帮我|麻烦你?)?(?:切换?过去|切到那边|打开|点开|进去)(?:一下|下)?$','u')
-const openClose = '(展开|打开|展一下|折叠|收一收|收起|收起来|折起来|关上|关闭|隐藏)(?:一下|下)?'
+const openClose = '(展开|打开|展一下|折叠|收一收|收起|收起来|收(?=一下)|折起来|关上|关闭|隐藏)(?:一下|下)?'
 const side='(?:手)?(?:边|侧)?的?(?:[这那]一?个)?(?:侧边栏|边栏|侧栏|栏|面板)'
 const together=new RegExp('^(?:把|将)?(?:左'+side+'(?:跟|和|还有|以及|与)右'+side+'|左右(?:两边|两侧)?的?(?:侧栏|边栏|面板|栏)|两边的?(?:侧栏|栏|面板))'+
   '(?:一起|同时|一并|都|全都)?'+openClose+'$','u')
@@ -308,6 +312,8 @@ const directedVisit = new RegExp('^(?:我(?:现在)?(?:想|要|得)(?:先)?)?(?:
   publicPageName+')'+pageEnding+'?$','u')
 const statedDestination=new RegExp('^(?:我)?(?:想|要)找('+publicPageName+')(?:这个页面)?'+
   '(?:请|帮我|就)?(?:去|带我去|切换?到|转到)(?:那里|那儿|那边)$','u')
+const reaffirmedPage=new RegExp('^(?:我)?(?:要|想)(?:进(?:入)?|去|打开)('+publicPageName+')(?:页面|那一页|这页)?'+
+  '(?:请你?|帮我|就)?(?:切换?|转|带我)过去$','u')
 const confirmedVisit = new RegExp('^('+publicPageName+')(?:对|没错)(?:去|打开|进入|前往)\\1(?:那边|这边|页面)?$','u')
 const fieldSelection = new RegExp('^(?:在|从)?(?:这些|这组|这个|那个)?(状态|分类|类型|页签|标签页?)'+
   '(?:筛选[栏框]?|选项|栏)?(?:里(?:面)?|当中|中|内|那里|这里|那边|这边)(?:选择|选中|选|点选|点击)(?:一下)?'+
@@ -332,7 +338,7 @@ function addressedControl(words:string,mode?:string) {
   // side can end in an ASR question mark. A status query without that
   // construction must still return the current state without a click.
   const imperative=compact(words.slice(0,-1)).replace(/^[你您](?=帮我|给我)/u,'').replace(lead,'')
-  if(/^(?:把|将)/u.test(imperative)&&/[啊呀][?？]$/u.test(words)){
+  if(/^(?:把|将)/u.test(imperative)&&/[啊呀呗][?？]$/u.test(words)){
     const both=together.exec(imperative)
     if(both)return toggle(both[1]!)+'左侧栏，'+toggle(both[1]!)+'右侧栏'
     const side=oneSide.exec(imperative)
@@ -350,7 +356,7 @@ function addressedControl(words:string,mode?:string) {
   if(sides&&sides[2]!==sides[4])
     return toggle(sides[1]!) + sides[2] + '侧栏，' + toggle(sides[3]!) + sides[4] + '侧栏'
   if(!softQuestion){
-    const goal=statedDestination.exec(body)
+    const goal=statedDestination.exec(body)??reaffirmedPage.exec(body)
     if(goal)return '打开'+goal[1]
     const field=fieldFirst.exec(body)
     if(field)return select(field[2]!,mode,fieldRole(field[1]))
@@ -374,8 +380,18 @@ function addressedControl(words:string,mode?:string) {
   if(visit)return '打开'+visit[1]
 }
 
+// A spoken heading can only qualify a selector or sidebar on the
+// page we already occupy. It cannot initiate navigation, set a search
+// string, or silently discard another request in front of the action.
 function publicControl(speech:string,mode?:string) {
-  const words=speech.replace(/ /gu,'')
+  let words=speech.replace(/ /gu,'')
+  const heading=/^(?:在)?(插件(?:中心)?|知识库|定时任务|计划任务)(?:[这那](?:边|里|儿))[，,]?(.+)$/u.exec(words.replace(lead,''))
+  if(heading){
+    const current=heading[1]!.startsWith('插件')?'integrations':heading[1]==='知识库'?'knowledge':'scheduled'
+    if(current!==mode)return
+    words=heading[2]!.replace(lead,'')
+    if(!/^(?:(?:把|将)?[左右]|(?:在|从)?(?:分类|状态|类型|标签|页签))/u.test(words))return
+  }
   const directed=addressedControl(words,mode)
   if(directed)return directed
   const ask=locateAndPick.exec(words)
@@ -383,7 +399,7 @@ function publicControl(speech:string,mode?:string) {
   const follow=continuePick.exec(words)
   if(follow)return select(follow[2]!,mode,follow[1])
   const polite=courteous.exec(words)?.[1]
-  const body=compact(polite??speech).replace(/[哦啦]$/u,'').replace(/^(?:啊|嗯|哦)[?？]/u,'').replace(lead,'')
+  const body=compact(polite??words).replace(/[哦啦]$/u,'').replace(/^(?:啊|嗯|哦)[?？]/u,'').replace(lead,'')
   if(!body||/[?？]/u.test(body))return
   const page=visit.exec(body)??pageThenVerb.exec(body)
   if(page)return '打开'+page[1]
@@ -442,6 +458,14 @@ export function onlineControl(raw:string, mode:string|undefined) {
         !/^(?:个|下|一[下个])|排序|移动|改名|分享|上传|打开|发[给送]|复制|[和及并]且?|^出/u.test(word))
       return '在文件资料里搜索'+word
     if(/^(?:把)?(?:当前)?文件资料(?:里|中)?(?:的)?搜索框(?:清空|清除)$/u.test(body))return '清空文件资料搜索框'
+    // The file port verifies that this section is already active and
+    // that the only write is to its query. Never switch tabs to clear.
+    const clear=/^(.{4,18}?)(?:再|然后|接着|随后)(.+)$/u.exec(body.replace(/[哦啦]$/u,''))
+    if(clear&&onlyClearInput(clear[2]!)){
+      const chosen=fieldSelection.exec(clear[1]!)
+      if(chosen&&fieldRole(chosen[1])==='页签'&&chosen[2]==='文件资料'&&
+          (!chosen[3]||chosen[3]==='选项'||fieldRole(chosen[3])==='页签'))return '清空文件资料搜索框'
+    }
     return raw
   }
   const reset=assignmentAndReset.exec(body)

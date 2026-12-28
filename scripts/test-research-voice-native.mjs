@@ -63,14 +63,14 @@ test('command audio retains soft tails, counts real silence and never decodes a 
         a = CommandAudio{};
         a.prepare(16000);
         feed(.01,30);
-        // A list destination followed by a filter often pauses for
-        // less than half a second. Keep both parts in the first stream.
-        feed(0,24);
+        // Even a pause just beyond half a second may separate a
+        // brief destination from its filter. Keep them on one upload.
+        feed(0,27);
         assert(!a.onlinePause() && !a.onlineEnded());
         feed(0,2);
         auto mark=a.onlinePause();
         assert(mark && !a.onlineEnded());
-        feed(0,26); // a short prefix can still introduce a second clause
+        feed(0,23); // a short prefix can still introduce a second clause
         assert(a.onlinePause()==mark && !a.onlineEnded());
         feed(.01,22);
         assert(!a.onlinePause() && !a.onlineEnded());
@@ -107,6 +107,21 @@ test('command audio retains soft tails, counts real silence and never decodes a 
         feed(0,21);
         assert(!a.onlineEnded());
         feed(.04,2);
+        assert(!a.onlinePause() && !a.onlineEnded());
+        feed(0,40);
+        assert(a.onlineEnded());
+        a=CommandAudio{};
+        a.prepare(16000);
+        // A longer phrase may finish uploading at 280 ms. A later
+        // correction still invalidates that same marker before release.
+        feed(.06,158);
+        feed(0,13);
+        assert(!a.onlinePause() && !a.onlineEnded());
+        feed(0,2);
+        assert(a.onlinePause() && !a.onlineEnded());
+        feed(0,23);
+        assert(!a.onlineEnded());
+        feed(.05,5);
         assert(!a.onlinePause() && !a.onlineEnded());
         feed(0,40);
         assert(a.onlineEnded());
