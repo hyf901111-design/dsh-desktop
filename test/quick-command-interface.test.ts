@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { onlineControl, onlinePageCandidate, onlineRevision } from '../src/main/quick-command/online-control'
+import { onlineControl, onlinePageCandidate, onlineQueryReset, onlineRevision } from '../src/main/quick-command/online-control'
 import type { LiveScene } from '../src/shared/command-live'
 import { batchCandidate } from '../src/main/quick-command/interface-batch'
 import { fileRead } from '../src/main/quick-command/interface-file-fields'
@@ -5744,6 +5744,46 @@ it('keeps online repairs on one literal selector and never repairs a name, quote
   expect(onlineControl('类型筛选恢复到全部类型','scheduled')).toBe('类型选全部类型')
 })
 
+it('composes complete online page and selector requests without carrying a question, role or second action across',()=>{
+  const pages=['聊天','知识库','笔记','插件中心','演示文稿','定时任务','工作首页','研究看板']
+  for(const name of pages){
+    for(const request of ['能帮我转到'+name+'页面吗？',name+'我得用，切过去吧。','麻烦去'+name+'那一页。'])
+      expect(onlineControl(request,'integrations'),request).toBe('打开'+name)
+    for(const s of [name+'在哪里？','能帮我转到'+name+'吗？还是算了','明天帮我转到'+name+'页面吗？',
+      '能帮我转到'+name+'然后发文件吗？','他让我打开'+name,'“'+name+'我得用，切过去吧”'])
+      expect(onlineControl(s,'knowledge'),s).toBe(s)
+  }
+  const word=['预算','排班','档案','展厅'][randomInt(4)]!
+  for(const label of ['插件','应用','MCP','技能']){
+    const spoken=label==='MCP'?'MC p':label
+    expect(onlineControl('给我挑'+spoken+'这个分类。','integrations')).toBe('点击'+label+'标签')
+    expect(onlineControl(spoken+'分类，快选一下。','integrations')).toBe('点击'+label+'标签')
+    expect(onlineControl('去插件中心的'+spoken+'那一类查'+word+'。','scheduled')).toBe('去插件中心，选'+label+'，再搜索'+word)
+    expect(onlineControl('分类选'+spoken+'以前输入的搜索词给我清空。','integrations')).toBe('把分类切到'+label+'，再清空搜索框')
+    for(const s of ['给我挑'+spoken+'这个分类。','类型选'+spoken+'这个分类','去定时任务的'+spoken+'那一类查'+word,
+      '去插件中心选'+spoken+'再搜“'+word+'”','去插件中心选'+spoken+'再搜'+word+'然后安装','我说去插件中心选'+spoken]){
+      expect(onlineControl(s,'scheduled'),s).toBe(s)
+    }
+  }
+  for(const status of ['全部','已完成','已暂停','已开启']){
+    expect(onlineControl(status+'的任务里，搜'+word+'。','scheduled')).toBe('状态改成'+status+'，再搜一下'+word)
+    for(const type of ['全局任务','组件任务','全部类型']){
+      const request='我这边要统计，状态调成'+status+'，类型那儿只留'+type
+      expect(onlineControl(request,'scheduled')).toBe('状态选'+status+'，类型选'+type)
+      for(const s of ['明天'+request,request+'先别操作','状态选'+type+'，类型选'+status]){
+        expect(onlineControl(s,'scheduled'),s).toBe(s)
+      }
+    }
+  }
+  expect(onlineRevision('选经验记忆。哦，说错了，选文件资料。','knowledge')?.after).toBe('点击文件资料标签')
+  expect(onlineRevision('选经验记忆。哦，说错了，选文件资料。先别动。','knowledge')).toBeUndefined()
+  expect(onlineControl('把左侧栏和右侧栏都折叠一下','knowledge')).toBe('收起左侧栏，收起右侧栏')
+  expect(onlineControl('左侧的栏展一下呗。','knowledge')).toBe('展开左侧栏')
+  expect(onlineQueryReset('好了，清空搜索的内容，别动筛选。','scheduled')).toBe('清空搜索框')
+  for(const s of ['帮我清空搜索的内容，别动','好了清空搜索框，别动筛选，算了','他说清空搜索框别动筛选','清空搜索框，别动筛选？'])
+    expect(onlineQueryReset(s,'integrations')).toBeUndefined()
+})
+
 it('executes an online phrase only through the scoped client controls and rejects stale, interrupted and unsafe finals',async()=>{
   const {page,probe,navigate,get}=await fixture('integrations')
   const binding={mode:'integrations',ownerAccountId:'owner',sessionId:'list',generation:'a'}
@@ -5880,7 +5920,7 @@ it.each(['integrations','scheduled'])('protects a new online recording until the
   const say=(text:string)=>client.run({text,binding,voiceFinal:true},new AbortController().signal,()=>{})
   const task=mode==='scheduled'
   const query=page.locator(task?'.st-search input':'.ig-search input')
-  const term=['东区','排班','档案'][randomInt(3)]!
+  const term=(task?['东区','排班','清点']:['档案','排版','手册'])[randomInt(3)]!
   try{
     const initial=(await get({})).selected
     const missed=task?'类型那栏挑组件任务':'给我挑 MCP 这个分类'
@@ -5891,6 +5931,10 @@ it.each(['integrations','scheduled'])('protects a new online recording until the
       expect((await get({})).selected).toMatchObject(initial!)
     }
     await say(task?'状态改成已完成':'把分类改成技能')
+    if(!task){
+      await expect(say('搜索排班')).rejects.toThrow('关键词有两种听法')
+      expect(await query.inputValue()).toBe('')
+    }
     await say('搜索'+term)
     expect(await query.inputValue()).toBe(term)
     await say('清空搜索框')

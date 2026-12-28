@@ -4,7 +4,7 @@ import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
 import { agreeOnNavigation } from './voice-labels'
-import { onlineControl, onlinePageCandidate, onlineRevision } from './online-control'
+import { onlineControl, onlinePageCandidate, onlineQueryReset, onlineRevision } from './online-control'
 import { deterministicClientPlan, canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
@@ -292,7 +292,7 @@ export class CommandController {
     const scene=repair&&this.onlineUI?.visibleChoice(repair.before)
     if(repair && (scene===undefined||scene!==this.onlineUI?.visibleChoice(repair.after)))
       return this.clearSpeech('请重新说要选的那一项')
-    const instruction=repair?.after??words
+    const instruction=repair?.after??onlineQueryReset(words,binding?.mode)??words
     const hint=instruction?finalSpeechHint(instruction):'没听清，请再说一次'
     if(hint||interfaceVeto(instruction)||this.game.recognizes(instruction)||officeAttempt(instruction))
       return this.clearSpeech(hint||'未确认客户端操作，已跳过')
