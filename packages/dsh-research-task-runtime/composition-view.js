@@ -36,7 +36,7 @@ import { cleanRules, conditionSpace } from './condition-data.js'
 import { drawCondition, conditionStyle } from './condition-view.js'
 import { drawHourConditions, hourStyle } from './condition-hours.js'
 import { drawTemperatureBand, bandStyle } from './temperature-window.js'
-import { drawRainSchedule, rainWindowStyle } from './rain-schedule.js'
+import { drawRainSchedule, rainChanges, rainWindowStyle } from './rain-schedule.js'
 import { dateBrushStyle, dateWindow, drawDateBrush } from './date-brush.js'
 
 const css=`
@@ -804,7 +804,7 @@ ${dateBrushStyle}
 // Rendered inside the existing, network-isolated component preview. All
 // interactions are local inspection state. No custom code or styles travel
 // with the planner's design. Leave the original DOM intact for replay.
-export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,readPairs,drawPairs,pairCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,depthView,depthCss){
+export function mountComposition(parse,stats,difference,clean,css,bins,draw,columns,drawMatrix,editMatrix,cleanRules,conditionSpace,renderRules,sliceWindow,drawBrush,perspectives,additions,samePeriod,drawSamePeriod,samePeriodStyle,connectRows,hourly,hourCss,rainSchedule,rainCss,rainChanges,temperature,temperatureCss,ledgerView,ledgerCss,filingView,filingCss,makeGrowth,showGrowth,growthCss,canPlotFilings,plotFilings,trendCss,agreement,drawOrdering,orderingCss,levels,drawRank,rankCss,conversion,pricePosition,positionCss,fxNames,convertFocus,drawFixings,drawFixingOrder,fixingCss,drawOutlay,outlayCss,drawDays,dayCss,coverage,drawShare,shareCss,ratios,ratioView,ratioCss,annual,annualCss,firstObservation,drawFirst,thresholdCss,drawChange,changeCss,spans,drawSpans,spanCss,moveView,moveCss,readPairs,drawPairs,pairCss,readMonths,drawMonths,monthCss,drawPlaces,land,placeCss,depthView,depthCss){
  const source=document.querySelector('script#sherlock-template-data[type="application/json"]')
  if(!source||document.querySelector('[data-reading-composition]'))return
  let model
@@ -3221,7 +3221,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        root.querySelector('.predicate-matches [aria-current=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
       }
       renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit,
-       hours:clock?(p,h,o)=>hourly(p,h,{...o,city:d.city},rainSchedule,temperature):undefined,zone:d.zone,
+       hours:clock?(p,h,o)=>hourly(p,h,{...o,city:d.city,data,rainChanges},rainSchedule,temperature):undefined,zone:d.zone,
        locations:mapped&&!kinds.includes('map')?locations:undefined})
      }
      else if(part==='trends')ledgerView(slot,observation,peer,null,null,{custom:area=>plotFilings(area,{...observation,pigment:plotTone},initial.name)})
@@ -3509,6 +3509,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  relation:[',',samePeriod.toString(),',',drawSamePeriod.toString(),',',JSON.stringify(samePeriodStyle),',',connectDatedRows.toString()].join(''),
  hours:[',',drawHourConditions.toString(),',',JSON.stringify(hourStyle)].join(''),
  temperature:[',',drawTemperatureBand.toString(),',',JSON.stringify(bandStyle)].join(''),
+ rainChanges:','+rainChanges.toString(),
  rain:[',',drawRainSchedule.toString(),',',JSON.stringify(rainWindowStyle)].join(''),
  ledger:[',',drawLedger.toString(),',',JSON.stringify(ledgerStyle)].join(''),
  trends:[',',filingTrends.toString(),',',drawFilingTrends.toString(),',',JSON.stringify(filingTrendStyle)].join(''),
@@ -3540,6 +3541,7 @@ export function enhanceComposition(html) {
     (tag.includes('"series":[')&&tag.includes('"labels":[')?COMPOSITION_RUNTIME.relation:',undefined,undefined,undefined,undefined')+
     (tag.includes('"clock":0')?COMPOSITION_RUNTIME.hours:',undefined,undefined')+
     (tag.includes('"clock":0')&&tag.includes('下一小时降水量')?COMPOSITION_RUNTIME.rain:',undefined,undefined')+
+    (tag.includes('"previousRain":{')?COMPOSITION_RUNTIME.rainChanges:',undefined')+
     (tag.includes('"clock":0')&&tag.includes('气温')?COMPOSITION_RUNTIME.temperature:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
     (tag.includes('"columns":["公司"')&&tag.includes('"年报"')?COMPOSITION_RUNTIME.filings:',undefined,undefined')+

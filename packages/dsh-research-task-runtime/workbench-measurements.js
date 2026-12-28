@@ -366,6 +366,30 @@ export function measurementRows(mapping,results){
 
 // Pin identity across renames; avoid moving on-screen windows backwards
 // when a cache or provider returns an older edition.
+// Keep a single earlier issuance, never a rolling series of editions.
+// A new viewport or a later poll of the same forecast is not a revision.
+export function nextMeasurement(prior,next){
+ assertObservationProgress(prior,next)
+ const a=prior.exploration,b=next.exploration
+ if(b?.clock!==0||a?.clock!==0||b.published?.length!==2||a.published?.length!==2||
+    b.fields?.length!==1||b.fields[0].name!=='下一小时降水量'||b.fields[0].unit!=='mm'||
+    b.zone!==a.zone||next.columns.length!==3||!next.sources?.length||
+    ![[prior.columns,next.columns],[prior.sources,next.sources],[a.labels,b.labels],[a.fields,b.fields]]
+     .every(([left,right])=>JSON.stringify(left)===JSON.stringify(right)))return next
+ const newer=b.published.some((t,i)=>seconds(t)>seconds(a.published[i]))
+ const previous=newer?{published:a.published,rows:prior.rows}:a.previousRain
+ const {published,rows}=previous??{}
+ if(!Array.isArray(published)||published.length!==2||
+    !published.every((t,i)=>isoTime(t)&&seconds(t)<=seconds(b.published[i]))||
+    !published.some((t,i)=>seconds(t)<seconds(b.published[i]))||
+    !Array.isArray(rows)||rows.length!==next.rows.length||rows.length>100||
+    !rows.every((r,i)=>Array.isArray(r)&&r.length===3&&typeof r[0]==='string'&&
+     /^\d{4}-\d\d-\d\d \d\d:00$/u.test(r[0])&&r.slice(1).every(x=>x==='缺测'||Number.isFinite(x)&&x>=0)&&
+     (!i||Date.parse(r[0].replace(' ','T')+'Z')-Date.parse(rows[i-1][0].replace(' ','T')+'Z')===3600000))||
+    rows[0][0]>next.rows[0][0]||rows.at(-1)[0]<next.rows[0][0])return next
+ return {...next,exploration:{...b,previousRain:{published,rows}}}
+}
+
 export function assertObservationProgress(prior,next){
  checkDatedProgress(prior,next)
  const a=prior.exploration,b=next.exploration

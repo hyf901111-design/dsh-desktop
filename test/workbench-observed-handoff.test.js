@@ -139,6 +139,50 @@ it.runIf(annual)('offers a bounded annual comparison without requiring a catalog
  }
 })
 
+const metPrior=process.env.EWORK_MET_PRIOR
+const metNext=process.env.EWORK_MET_REFRESH
+it.runIf(metPrior&&metNext)('compares only published overlapping rain slots from two measured MET responses',async()=>{
+ const {nextMeasurement}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+ const {rainChanges}=await import('../packages/dsh-research-task-runtime/rain-schedule.js')
+ const {acceptArtifactOutput}=await import('../packages/dsh-research-task-runtime/artifact-output.js')
+ const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+ const {readTemplateModel}=await import('../packages/dsh-research-task-runtime/component-template-registry.js')
+ const earlier=JSON.parse(readFileSync(metPrior,'utf8'))
+ const {prompt,results,pc,data,recipe}=JSON.parse(readFileSync(metNext,'utf8'))
+ const prior=Object.values(earlier.plan.publicResults)[0].model.data
+ expect(prompt).toBe(earlier.prompt)
+ expect(recipe.intervalMinutes).toBe(60)
+ expect(results.map(r=>r.data.dataTime)).toEqual(data.exploration.published)
+ expect(data.rows).toHaveLength(24)
+ for(const [i,row]of data.rows.entries()){
+  const observations=results.map(r=>r.data.records[i])
+  for(const record of observations)expect(Date.parse(record.time)).toBe(Date.parse(row[0].replace(' ','T')+'+08:00'))
+  expect(row.slice(1)).toEqual(observations.map(r=>r.precipitation_1h??'缺测'))
+ }
+ const fresh=nextMeasurement(prior,data)
+ expect(fresh.exploration.previousRain).toEqual({published:prior.exploration.published,rows:prior.rows})
+ expect(data.exploration.previousRain).toBeUndefined()
+ const output=composeOutput(acceptArtifactOutput(JSON.stringify(fresh)),pc)
+ const measured=readTemplateModel(JSON.parse(output)).data
+ expect(measured.exploration).toEqual(fresh.exploration)
+ const sites=pc.rules.rows.map(r=>r.a[2]),{op,b}=pc.rules.rows[0]
+ const report=d=>rainChanges(d,sites,op,b,d.rows.map(r=>r[0]))
+ const shared=data.rows.filter(row=>prior.rows.some(old=>old[0]===row[0]))
+ expect(shared.length).toBeGreaterThan(0)
+ expect(shared.length).toBeLessThan(data.rows.length)
+ expect(report(data)).toBeUndefined()
+ const change=report(measured)
+ expect(change.overlap).toBe(shared.length)
+ expect(change.period.map(i=>data.rows[i][0])).toEqual(shared.map(r=>r[0]))
+ const pass=row=>row.slice(1).every(value=>Number.isFinite(value)&&value<b)
+ expect(change.gained).toEqual(change.period.filter(i=>pass(data.rows[i])&&!pass(prior.rows.find(r=>r[0]===data.rows[i][0]))))
+ expect(change.lost).toEqual(change.period.filter(i=>!pass(data.rows[i])&&pass(prior.rows.find(r=>r[0]===data.rows[i][0]))))
+ expect(report(nextMeasurement(measured,data))).toEqual(change)
+ expect(report(nextMeasurement(data,data))).toBeUndefined()
+ expect(()=>nextMeasurement(data,prior)).toThrow(/预报发布较早/)
+ expect(rainChanges(measured,sites,'gt',b,data.rows.map(r=>r[0]))).toBeUndefined()
+})
+
 const referenceDelivery=process.env.EWORK_VERIFY_ECB_DAILY
 it.runIf(referenceDelivery)('reconciles every date, cross-rate and relative return with the observed ECB feed',()=>{
  const {plan,recipe,data,results}=JSON.parse(readFileSync(referenceDelivery,'utf8'))

@@ -107,6 +107,10 @@ export const rainWindowStyle=`
 .rain-audit button{padding:1px 3px;font-size:12px;font-weight:530}
 .rain-audit td span{display:block;color:var(--muted);font-size:11px}
 .rain-explain{font-size:12px}
+.rain-review-ranges{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-size:12px}
+.rain-review-ranges button{font-variant-numeric:tabular-nums;color:var(--action);text-align:left}
+.rain-review .rain-explain{margin:3px 0;line-height:1.6}
+.rain-review+.rain-audit{margin-top:6px}
 @container query (max-width:535px){
  .rain-title .rain-times{flex:1 0 100%;padding:0;gap:3px 8px}
  .rain-title .rain-times b{font-size:18px}
@@ -128,6 +132,37 @@ export const rainWindowStyle=`
  .rain-audit :is(th,td){padding:5px 3px}
 }
 `
+
+// Compare only identical valid hours. A shifted horizon, missing value
+// or changed filter must not be mistaken for a revised forecast.
+export function rainChanges(data,sites,op,bound,ticks){
+ const d=data?.exploration,older=d?.previousRain
+ if(!older||!['lt','lte','eq'].includes(op)||!Number.isFinite(bound)||bound<0||
+    sites.length!==2||sites[0]===sites[1]||d.labels?.length!==2||!sites.every(s=>d.labels.includes(s))||
+    d.fields?.length!==1||d.fields[0].name!=='下一小时降水量'||d.fields[0].unit!=='mm'||
+    d.fields[0].fields?.join(',')!=='1,2'||!Array.isArray(older.rows)||older.rows.length!==data.rows.length||
+    !Array.isArray(d.published)||!Array.isArray(older.published)||d.published.length!==2||older.published.length!==2||
+    !older.published.every((t,i)=>Date.parse(t)<=Date.parse(d.published[i]))||
+    !older.published.some((t,i)=>Date.parse(t)<Date.parse(d.published[i])))return
+ const match=x=>op==='lt'?x<bound:op==='lte'?x<=bound:x===bound
+ const valid=row=>Array.isArray(row)&&row.length===3&&row.slice(1).every(v=>Number.isFinite(v)&&v>=0)
+ const before=new Map(older.rows.map(row=>[row?.[0],row]))
+ const now=new Map(data.rows.map(row=>[row[0],row]))
+ if(before.size!==older.rows.length||now.size!==data.rows.length)return
+ const period=[],gained=[],lost=[]
+ let overlap=0
+ for(const [i,t]of ticks.entries()){
+  const a=before.get(t),b=now.get(t)
+  if(!a||!b)continue
+  overlap++
+  if(!valid(a)||!valid(b))continue
+  period.push(i)
+  const prior=a.slice(1).every(match),next=b.slice(1).every(match)
+  if(next&&!prior)gained.push(i)
+  if(prior&&!next)lost.push(i)
+ }
+ if(overlap)return {overlap,period,gained,lost}
+}
 
 // A zero forecast is known, a missing next_1_hours total is not.
 // Draw temperatures only when requested and rainfall is uniformly zero.
@@ -341,6 +376,40 @@ export function drawRainSchedule(p,head,options,clock){
   track.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')show(index(e))})
   track.addEventListener('pointerleave',()=>show(focused))
   track.addEventListener('click',e=>jump(index(e)))
+ }
+ // Compare against the preceding saved issuance by effective hour.
+ // Re-evaluate both sets using the active filter, including after edits.
+ const changes=options.rainChanges?.(options.data,sites,ceiling?.op??'eq',ceiling?.amount??0,labels)
+ if(changes){
+  const {period,overlap,gained,lost}=changes
+  const previous=options.data.exploration.previousRain
+  const review=el(p,'details','predicate-guide rain-audit rain-review')
+  const title=el(review,'summary')
+  el(title,'span','','与上次预报重叠 '+overlap+' 小时')
+  const delta=!period.length?'缺测，无法比较':gained.length||lost.length?
+    [gained.length?'新增 '+gained.length+' 小时':'',lost.length?'减少 '+lost.length+' 小时':''].filter(Boolean).join(' · '):
+    (period.length===overlap?'符合时段未变':'可比时段未变')
+  el(title,'span','hint',delta)
+  const stamp=value=>new Date(Date.parse(value)+(zone==='北京时间'?28800000:0)).toISOString().slice(5,16).replace('T',' ')
+  const published=values=>[...new Set(values.map(stamp))].join(' / ')
+  const issued=published(previous.published)+' → '+published(options.data.exploration.published)
+  el(review,'p','rain-explain','发布时间（'+zone+'） · '+issued)
+  if(period.length<overlap)el(review,'p','rain-explain',(overlap-period.length)+' 小时有缺测，不参与比较。')
+  for(const [label,indices]of [['新增',gained],['减少',lost],...(!gained.length&&!lost.length?[['可比',period]]:[])]){
+   if(!indices.length)continue
+   const ranges=[]
+   for(const i of indices){
+    if(!ranges.length||!adjacent(ranges.at(-1).at(-1),i))ranges.push([])
+    ranges.at(-1).push(i)
+   }
+   const list=el(review,'div','rain-review-ranges')
+   el(list,'span','hint',label)
+   for(const group of ranges){
+    const i=group[0]
+    const link=btn(list,'',dateRange(group),()=>jump(i),'rain-compare-'+i)
+    named(link,label+' · '+windowLabel(group)+'，定位起点')
+   }
+  }
  }
  const guide=el(p,'details','predicate-guide rain-audit')
  const summary=el(guide,'summary')
