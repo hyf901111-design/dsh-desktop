@@ -249,7 +249,9 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
   }
   else {
    const minutes=row.intervalMinutes
-   const frequency=minutes===1440&&row.marketClose?say('交易日盘后','after market close on trading days'):minutes===1440?say('每天','daily'):minutes===60?say('每小时','hourly'):minutes===1?say('每分钟','every minute'):
+   const daily=minutes===1440&&row.dailyCheck
+   const frequency=daily?say('每天','daily')+' '+daily.time+' '+(daily.zone==='UTC'?'UTC':daily.zone==='Asia/Shanghai'?say('北京时间','Beijing time'):say('本机时间','local time')):
+    row.marketHours&&minutes===1?say('交易时段每分钟','every minute during market hours'):minutes===1440&&row.marketClose?say('交易日盘后','after market close on trading days'):minutes===1440?say('每天','daily'):minutes===60?say('每小时','hourly'):minutes===1?say('每分钟','every minute'):
     minutes>0&&minutes%60===0?say(`每 ${minutes/60} 小时`,`every ${minutes/60} hours`):minutes>0?say(`每 ${minutes} 分钟`,`every ${minutes} minutes`):''
    // Generation and refresh are separate. An empty refresh history is
    // expected before the first run. Keep the previous error on retry.
@@ -438,12 +440,12 @@ function ResearchWorkbenchProgress({sessionId,plans,footer=false}) {
 export function researchWorkbenchRecoveryDefinitions(){return 'const deliveryCountCache=new WeakMap();\n'+[researchDeliveryCounts,groupedQuantity.chartQuantityIssue,groupedQuantity.groupedCountValue,groupedQuantity.groupedQuantityData,groupedQuantity.annualReportPeriods,groupedQuantity.annualReportScopeIssue,groupedQuantity.workbenchGroupedQuantityIssue,groupedQuantity.groupedScopeRestored,workbenchDeliveryIntent,workbenchChartTextFallback,workbenchNamedTargets,workbenchNamedTableCoverage,workbenchReadingScopeCount,workbenchReadingScopeRestored,worldBankGapText,worldBankObservedCoverage,researchSourceCoverage,researchWorkbenchRecoveryMode].map(fn=>fn.toString()).join('\n')}
 export function researchWorkbenchFeedbackDefinitions(){return researchWorkbenchRecoveryDefinitions()+'\n'+[isPartialWorkbenchNode,publishResearchWorkbenchProgress,publishInactiveResearchWorkbenchProgress,observeResearchWorkbenchProgress,workbenchDeliveryLine,workbenchProgressState,researchWorkbenchReceiptPlans,researchWorkbenchReceiptAnchors,requestResearchWorkbenchRetry,installResearchWorkbenchRetry,ResearchWorkbenchProgress].map(fn=>fn.toString()).join('\n')}
 export function patchResearchWorkbenchFeedback(source) {
- const marker='/* ework:workbench-feedback:v22 */',ending='/* ework:workbench-feedback:end */'
+ const marker='/* ework:workbench-feedback:v23 */',ending='/* ework:workbench-feedback:end */'
  source=source.replace('\nconst workbenchMeta=planningResponseMetadata(activityNodes);','')
  if(source.includes(marker))return source
  const exact=(before,after)=>{if(source.split(before).length!==2)throw Error('Workbench feedback anchor missing or ambiguous: '+before.slice(0,80));source=source.replace(before,after)}
  const helpers=marker+'\n'+researchWorkbenchFeedbackDefinitions()+'\n'+ending+'\n'
- const previous=source.search(/\/\* ework:workbench-feedback:v(?:2[01]|1[0-9]|[1-9]) \*\//)
+ const previous=source.search(/\/\* ework:workbench-feedback:v(?:2[0-2]|1[0-9]|[1-9]) \*\//)
  if(previous>=0){
   // Several later patches append their own helpers before ExecutionStatusGroup.
   // Replace this patch's functions only; never consume those adjacent owners.

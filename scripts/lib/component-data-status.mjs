@@ -1,3 +1,6 @@
+import * as clockInfo from '../../packages/dsh-research-task-runtime/workbench-daily-check.js'
+const {readDailyCheck,componentCheckSchedule}=clockInfo
+export {componentCheckSchedule}
 import * as sourceInfo from './component-source-info.mjs'
 const {componentSourceDefinitions:sourceDefinitions,componentSourceCss:sourceCss,componentRecordedProvenance,componentSavedSourceModel,componentLinkedDatasetProvenance,mountedComponentSources}=sourceInfo
 import * as workbenchRefresh from '../../packages/dsh-research-task-runtime/workbench-refresh.js'
@@ -77,12 +80,17 @@ export function componentSnapshotDate(saved){
 }
 // One canvas subscription; publishing status never updates the canvas model or
 // replaces an iframe. Only the affected footer subscribes to its own snapshot.
+export function componentCheckLabel(check){
+ const zone=check.zone==='UTC'?'UTC':check.zone==='Asia/Shanghai'?'北京时间':'本机时间'
+ return '每天'+' '+check.time+' · '+zone
+}
+
 export function createComponentDataStatusStore(){
  const sessions=new Map(),listeners=new Map(),nativeRows=new Map(),summaries=new Map(),sessionListeners=new Map()
  const empty=Object.freeze({ready:false,observed:false,complete:true,rows:Object.freeze([])})
  // A bounded memory-only projection for conversation feedback. Footers retain
  // their original read/clear behavior; no source payload enters this summary.
- const project=row=>Object.freeze({nodeId:row.nodeId,status:['idle','refreshing','success','unchanged','error'].includes(row.status)?row.status:'unknown',lastRefreshFailed:row.lastRefreshFailed===true,...(row.refreshIssue==='older-forecast'?{refreshIssue:row.refreshIssue}:{}),lastSuccess:typeof row.lastSuccess==='number'&&Number.isFinite(row.lastSuccess)?row.lastSuccess:typeof row.lastSuccess==='string'&&Number.isFinite(Date.parse(row.lastSuccess))?new Date(row.lastSuccess).toISOString():null,...(typeof row.enabled==='boolean'?{enabled:row.enabled}:{}),...(typeof row.viewPaused==='boolean'?{viewPaused:row.viewPaused}:{}),...(Number.isFinite(row.intervalMinutes)&&row.intervalMinutes>=0?{intervalMinutes:row.intervalMinutes}:{}),...(row.marketClose===true?{marketClose:true}:{}),...(row.native===true?{native:true}:{}),...(row.lastObserved===true?{lastObserved:true}:{})})
+ const project=row=>Object.freeze({nodeId:row.nodeId,status:['idle','refreshing','success','unchanged','error'].includes(row.status)?row.status:'unknown',lastRefreshFailed:row.lastRefreshFailed===true,...(row.refreshIssue==='older-forecast'?{refreshIssue:row.refreshIssue}:{}),lastSuccess:typeof row.lastSuccess==='number'&&Number.isFinite(row.lastSuccess)?row.lastSuccess:typeof row.lastSuccess==='string'&&Number.isFinite(Date.parse(row.lastSuccess))?new Date(row.lastSuccess).toISOString():null,...(typeof row.enabled==='boolean'?{enabled:row.enabled}:{}),...(typeof row.viewPaused==='boolean'?{viewPaused:row.viewPaused}:{}),...(Number.isFinite(row.intervalMinutes)&&row.intervalMinutes>=0?{intervalMinutes:row.intervalMinutes}:{}),...componentCheckSchedule(row),...(row.marketClose===true?{marketClose:true}:{}),...(row.native===true?{native:true}:{}),...(row.lastObserved===true?{lastObserved:true}:{})})
  const publishSummary=(sessionId,{ready,observed,complete,checkedThrough,rows})=>{
   const previous=summaries.get(sessionId)??empty,next={ready,observed,...(Number.isSafeInteger(checkedThrough)&&checkedThrough>=0?{checkedThrough}:{}),complete:complete!==false&&rows.length<=512,rows:Object.freeze(rows.slice(0,512).map(project).sort((a,b)=>a.nodeId.localeCompare(b.nodeId)))}
   if(JSON.stringify(previous)===JSON.stringify(next))return
@@ -127,7 +135,7 @@ export function createComponentDataStatusStore(){
     const old=previous.rows.get(row.nodeId)
     const advanced=Number.isInteger(row.successSequence)?row.successSequence>(old?.successSequence||0):row.lastSuccess>old?.lastSuccess
     const priorForecast=row.status==='error'&&(row.refreshIssue==='older-forecast'||row.error==='本次发布或有效时刻较早，已保留较新的预报。')
-    const snapshot={successSequence:row.successSequence||0,nodeId:row.nodeId,status:row.status,...(priorForecast?{refreshIssue:'older-forecast'}:{}),lastRefreshFailed:lastFailed(row,old),lastSuccess:row.lastSuccess||null,dataAsOf:row.dataAsOf||'',enabled:row.enabled,viewPaused:row.viewPaused,intervalMinutes:row.intervalMinutes,...(row.marketClose===true||row.mapping?.observedWorkbench?.kind==='fund-close'?{marketClose:true}:{}),sourceNames:componentDataSourceNames(row),
+    const snapshot={successSequence:row.successSequence||0,nodeId:row.nodeId,status:row.status,...(priorForecast?{refreshIssue:'older-forecast'}:{}),lastRefreshFailed:lastFailed(row,old),lastSuccess:row.lastSuccess||null,dataAsOf:row.dataAsOf||'',enabled:row.enabled,viewPaused:row.viewPaused,intervalMinutes:row.intervalMinutes,...componentCheckSchedule(row),...(row.marketClose===true||row.mapping?.observedWorkbench?.kind==='fund-close'?{marketClose:true}:{}),sourceNames:componentDataSourceNames(row),
      refreshSequence:(old?.refreshSequence||0)+(previous.ready&&old&&advanced&&row.status==='success'?1:0),
      completionSequence:(old?.completionSequence||0)+(previous.ready&&old&&advanced&&['success','unchanged'].includes(row.status)?1:0)}
     next.set(row.nodeId,JSON.stringify(old)===JSON.stringify(snapshot)?old:snapshot)
@@ -202,12 +210,15 @@ export function componentDataStatusView(binding,completion=null,node=null,ready=
  const time=retained?'预报 '+short(forecast.start)+'–'+short(forecast.end)+(forecast.zone==='UTC'?' UTC':' 北京时间'):valid?'刷新 '+new Date(binding.lastSuccess).toLocaleTimeString('zh-CN',{hour12:false}):binding?
   initial&&snapshot?snapshot:initial&&/^(?:检索于|获取) \d{4}-\d\d-\d\d/u.test(saved.asOf)?'首次取数':'尚未刷新':snapshot
  const minutes=binding?.intervalMinutes
+ const {dailyCheck,marketHours}=componentCheckSchedule(binding)
  const close=minutes===1440&&(binding?.marketClose===true||binding?.mapping?.observedWorkbench?.kind==='fund-close')
- const frequency=close?'交易日盘后':minutes===1440?'每天':minutes===60?'每小时':minutes===1?'每分钟':minutes>0&&minutes%60===0?'每 '+minutes/60+' 小时':minutes>0?'每 '+minutes+' 分钟':'仅手动'
+ const clock=minutes===1440&&dailyCheck?componentCheckLabel(dailyCheck):''
+ const windowLabel=minutes>0&&marketHours?'交易时段'+' · '+(minutes===1?'每分钟':'每 '+minutes+' 分钟'):''
+ const frequency=clock||windowLabel||(close?'交易日盘后':minutes===1440?'每天':minutes===60?'每小时':minutes===1?'每分钟':minutes>0&&minutes%60===0?'每 '+minutes/60+' 小时':minutes>0?'每 '+minutes+' 分钟':'仅手动')
  const phase=binding?.status==='refreshing'?'refreshing':binding?.status==='error'?'error':completion===binding?.status&&['success','unchanged'].includes(completion)?completion:null
  const detail=!binding?(ready?'静态快照':'刷新状态待确认'):phase==='refreshing'?'正在更新数据…':priorForecast?'预报较早 · 保留原版':phase==='error'?'更新失败 · 保留上次数据':phase==='success'?'已更新':phase==='unchanged'?'已检查 · 数据无变化':binding.viewPaused?'离开看板已暂停':!binding.enabled&&binding.intervalMinutes>0?'已暂停':frequency
  const asOf=binding?.dataAsOf||saved.asOf
- return {time,detail,source,phase,...(priorForecast&&{priorForecast}),...(hours&&{hours,forecast}),...(retained&&{forecastEnd:'至 '+short(forecast.end)}),title:'数据来源：'+(sourceNames.length?sourceNames.join('；'):'来源未标注')+(valid?'\n上次成功取数：'+new Date(binding.lastSuccess).toLocaleString('zh-CN'):binding?'\n尚无成功刷新记录':'\n'+detail)+(close&&binding.enabled?'\n交易日盘后检查，17:05（北京时间）':'')+(asOf?'\n数据时点：'+asOf:'')+(hours?'\n'+hours:'')+(saved.range?'\n统计区间：'+saved.range:'')+'\n点击设置数据源与刷新频率'}
+ return {time,detail,source,phase,...(priorForecast&&{priorForecast}),...(hours&&{hours,forecast}),...(retained&&{forecastEnd:'至 '+short(forecast.end)}),title:'数据来源：'+(sourceNames.length?sourceNames.join('；'):'来源未标注')+(valid?'\n上次成功取数：'+new Date(binding.lastSuccess).toLocaleString('zh-CN'):binding?'\n尚无成功刷新记录':'\n'+detail)+(clock&&binding.enabled?'\n'+clock:'')+(windowLabel&&binding.enabled?'\n'+windowLabel+' · '+'北京时间':'')+(close&&binding.enabled?'\n交易日盘后检查，17:05（北京时间）':'')+(asOf?'\n数据时点：'+asOf:'')+(hours?'\n'+hours:'')+(saved.range?'\n统计区间：'+saved.range:'')+'\n点击设置数据源与刷新频率'}
 }
 
 // Personal technical annotations survive a card unmount. Persist only its
@@ -460,7 +471,7 @@ export const componentDataStatusCss=workbenchRefreshCss+sourceCss+`
 
 `
 
-export function componentDataStatusDefinitions(){return sourceDefinitions()+"\n"+[createWorkbenchRefreshSurface,isWorkbenchViewState,workbenchContentRevision,workbenchTemplateIdentity,cleanComposition,personalLayout,mergePersonalLayout,ownsPersonalLayout,personalChartViewState,readPersonalChartView,createPersonalChartViewSink,createComponentRefreshFeedback,componentDataSourceNames,componentForecastWindow,componentSavedProvenance,componentSourceLabel,componentSnapshotDate,createComponentDataStatusStore,createComponentDataStatusMonitor,componentDataStatusView,componentRssStatusView,ComponentDataStatusBar].map(fn=>fn.toString()).join('\n')+'\nconst componentDataStatusStore=createComponentDataStatusStore();\n'}
+export function componentDataStatusDefinitions(){return sourceDefinitions()+"\n"+[createWorkbenchRefreshSurface,isWorkbenchViewState,workbenchContentRevision,workbenchTemplateIdentity,cleanComposition,personalLayout,mergePersonalLayout,ownsPersonalLayout,personalChartViewState,readPersonalChartView,createPersonalChartViewSink,createComponentRefreshFeedback,componentDataSourceNames,componentForecastWindow,componentSavedProvenance,componentSourceLabel,componentSnapshotDate,readDailyCheck,componentCheckSchedule,componentCheckLabel,createComponentDataStatusStore,createComponentDataStatusMonitor,componentDataStatusView,componentRssStatusView,ComponentDataStatusBar].map(fn=>fn.toString()).join('\n')+'\nconst componentDataStatusStore=createComponentDataStatusStore();\n'}
 
 export function patchComponentDataStatus(source){
  const replace=(a,b)=>{if(source.split(a).length!==2)throw Error('Component status anchor drifted: '+a.slice(0,80));source=source.replace(a,b)}

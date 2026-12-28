@@ -201,7 +201,7 @@ export function namedJournal(text,observed){
 
 export function journalHint(text){
  if(text)text=journalBrowsingScope(text)
- if(!text||text.length>750||!/期刊|论文|学术|杂志/u.test(text)||!/[a-z]{3}/iu.test(text)||
+ if(!text||text.length>750||!(/期刊|论文|学术|杂志/u.test(text)||/Crossref/iu.test(text)&&/文章|文献/u.test(text))||!/[a-z]{3}/iu.test(text)||
     /ISSN|DOI[:/]|关键词|主题|只收录|只看|作者为|全文|摘要|引用|预印本|筛选出|单独|分别|只用|必须|仅用|出版年|知网|PubMed|OpenAlex|Scopus|arxiv|[12]\d{3}\s*年/iu.test(text)||
     !/最新|最近|跟踪|追踪|定期/u.test(text))return
  const limit=journalLimit(text),kind=journalDateKind(text)
@@ -211,7 +211,7 @@ export function journalHint(text){
  return '本轮若是追踪一本明确点名的期刊，直接用一次 public_data_query 核对刊名和 ISSN。operation="query"，parameters_json 为 JSON 字符串，填可核实的 issn 和 limit='+limit+'。'+
    (subscription?'如果该期刊由 Elsevier 的 ScienceDirect 发行，优先用 source="sciencedirect-online" 和纸刊 ISSN，取出版方本批明确的上线日。其他期刊':'')+
    '用 source="crossref"'+(kind==='online'?'，另填 dateField="online"，不能用普通出版、抓取或注册日代替上线日。':'。')+
-   '必须核对返回的完整刊名。无把握先查证。内置阅读视图可按月份翻阅、按关键词检索标题、查看全部来源署名和原文链接，含作者索引和共同署名跳转，限本批数据，数量不足时保留真实缺口，按所需的篇数配置后续检查，不用同名检索或普通出版日补齐。用户明确要查刊外作品时另行查证。无需抄录题名或自建静态作者表。'
+   '必须核对返回的完整刊名。无把握先查证。内置阅读视图可按月份翻阅、按文章名和作者筛选、查看全部来源署名和原文链接，含作者索引和共同署名跳转，限本批数据，数量不足时保留真实缺口，按所需的篇数配置后续检查，不用同名检索或普通出版日补齐。用户明确要查刊外作品时另行查证。无需抄录题名或自建静态作者表。'
 }
 
 // Avoid mounting a second, known-empty check of the same online window.

@@ -17,6 +17,7 @@ import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
 import { ecbLabels, namedEcbAmounts, allowEcbReference, dailyReferenceRequest, referenceSpending } from './workbench-ecb-currencies.js'
 import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes, continueSharedIncome } from './workbench-income.js'
+import {dailyInstruction} from './workbench-daily-check.js'
 import { validIssn, journalDateKind, journalLimit, journalScope, journalBrowsingScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
 import { publishedPriceRank, priceReference, pricePairReading, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
@@ -264,7 +265,7 @@ function journalViews(text,observed){
  const scope=text.replace(/(?:保留|查看|展开|列出|显示|附上|查阅|可查|备查)?(?:全部|所有)的?(?:署名|作者)(?:姓名|信息|名单|列表)?(?=[，,；;。.!！、\s]|备查|可查|可展开|$)/gu,'署名')
  // Local controls narrow the retrieved page. Do not strip a condition
  // about which papers the provider should return, or a named author.
- const browsing=journalBrowsingScope(scope).replace(/(?:按|根据)(?:(?:作者|署名)(?:姓名|名称|名字)?|(?:出版)?月份|是否有署名|署名状态)(?:来|进行|快速|交互)?筛选(?=[，,；;。.!！、\s]|$)/gu,'')
+ const browsing=journalBrowsingScope(scope).replace(/(?:按|根据)(?:(?:作者|署名)(?:姓名|名称|名字)?|(?:出版)?月份|是否有署名|署名状态)(?:来|进行|快速|交互)?筛选(?=[，,；;。.!！、\s]|并展开完整(?:署名|作者)|$)/gu,'')
  if(issues.length!==1||/关键词|主题|标题含|包含|只看|只收录|全文|摘要|引用量|被引|(?:作者|署名)(?:为|是|单位|机构)|限定作者|仅(?:看|保留|收录)|指定作者|(?:去掉|剔除|排除|不要)(?:未列|有|无|没有)(?:作者|署名)|筛选|全部|所有|截止|截至|每周|每月|每小时|每分钟|实时|英文限定|收录于|预印本|PubMed|OpenAlex|arXiv|Scopus|Web of Science|知网|万方/iu.test(browsing))return []
  const issn=issues[0][1].toUpperCase().replace(/[‐‑–]/u,'-')
  const prefix=text.slice(0,issues[0].index),suffix=text.slice(issues[0].index+issues[0][0].length)
@@ -1152,7 +1153,7 @@ function hourlyAdvice(raw,view,rules){
 
 function planningOptions(raw,observed){
  const cityProbe=observed?.length===1&&observed[0]?.args?.source==='met-weather'
- const views=workbenchBindings(raw,cityProbe||/GitHub\b|期刊|论文|学术|杂志/iu.test(raw)?observed:undefined)
+ const views=workbenchBindings(raw,cityProbe||/GitHub\b|Crossref|期刊|论文|学术|杂志/iu.test(raw)?observed:undefined)
  const text=eligibleText(raw)
  if(!views.length){
   const note=!observed?.length&&(projectHint(text)||journalHint(text))
@@ -1170,7 +1171,7 @@ function planningOptions(raw,observed){
  if(views.length===1&&views[0].publicData?.requests?.[0]?.source==='sciencedirect-online')
   return {views,note:'只绑定本批出版方明确标记为上线的文章。标题勿承诺足额或全刊覆盖，注明批次和缺口，不用其他日期拼凑篇数。用一个 journal-latest，type="reports"，layout="wide"。题名直达原文，作者索引可切换到共同署名，能在本批文章间跳转，不按同名推断身份。若还需查询批次以外的文章可用其他可靠来源另查。'}
  if(views.length===1&&views[0].id.startsWith('journal-'))
-  return {views,note:'期刊阅读视图直接按 ISSN 加载并验证所选日期、署名和原文链接。一次提交 type="reports" 和 binding 即可。若要求线上发表，只有明确登记上线日的记录适用，缺失时不要用普通出版日期补齐。无需预查、逐条手录、另制表格或编写 HTML；索引仅统计本批记录的署名，未列署名的条目可以单独查看。'}
+  return {views,note:'期刊阅读视图直接按 ISSN 加载并验证所选日期、署名和原文链接。阅读视图内可按文章名和作者筛选，筛选与新文章同步更新。一次提交 type="reports" 和 binding 即可。若要求线上发表，只有明确登记上线日的记录适用，缺失时不要用普通出版日期补齐。无需预查、逐条手录、另制表格或编写 HTML；索引仅统计本批记录的署名，未列署名的条目可以单独查看。'}
  const candidates=views.filter(v=>v.id.startsWith('daily-'))
  const picker=views.find(v=>['index-picker','coin-picker'].includes(v.id))
  if(picker&&candidates.length>1){
@@ -1320,8 +1321,10 @@ function verifiedPanel(text,views,observed){
       !journalHint(scope)||!dailyJournal(scope)||externalPapers.test(scope)||extraDelivery.test(scope)||
       typeof journal!=='string'||journal.length>65||/[<>\r\n]/u.test(journal)||
       records.slice(0,params.limit).some(r=>r.authorCount!==r.authors.length))return
+   const check=dailyInstruction(text)
+   const timing=check?'每天 '+check.time+'（'+(check.zone==='UTC'?'UTC':check.zone==='Asia/Shanghai'?'北京时间':'本机时间')+'）检查，离开看板暂停，错过当日时间再打开时补查。':'每天检查一次。'
    return {board:journal+' · 论文追踪',card:journal+' · 最近上线',handoff:
-    '期刊名称、ISSN、正式上线时间及来源署名范围已核对。一个阅读组件按上线月份翻阅，支持在本批按关键词检索标题、展开署名、查看 DOI 与原文。每天检查一次。无需另写网页或重新取数。未列作者的论文标明来源未提供。'}
+    '期刊名称、ISSN、正式上线时间及来源署名范围已核对。一个阅读组件按上线月份翻阅，支持在本批按文章名和作者筛选、展开署名、查看 DOI 与原文。'+timing+'无需另写网页或重新取数。未列作者的论文标明来源未提供。'}
   }
   const first=observed.find(r=>r.args.source==='sciencedirect-online').response
   const {journal}=first.coverage
@@ -1910,7 +1913,7 @@ const extraDelivery=/另外|此外|再做|补充|加上|追加|顺便|还要|还
 const externalPapers=/跨刊|海外|跨库|全网|域外|更多|追溯|引文|作者主页|作者信息|所有(?:其他|合作)|批次外|刊外|历史|往期|影响因子|高被引|合作网络|作者网络|作者关系图|关系网络|翻译|总结|摘要|分类|统计|按月|趋势|图谱|机构|单位|ORCID/iu
 const extraStatements=/现金流|成本|费用|毛利|营业利润|营业外|利润总额|利润表明细|销售额|分部|每股|股息|派息|分红|估值|负债|存货|研发|收益率|资产|周转|增速|增幅|同比|环比|趋势|增长|占比|中位数|平均|复合|经营性|股价|行业|汇率|英[镑文]|万[元亿]|亿元|EPS|PE\b|RO[AEIC]|贡献|拆解|原公告|原文|出处链接|来源链接|回到.*年报|会计准则/iu
 
-const dailyJournal=text=>/(?:每天|每日)(?:(?:自动)?(?:检查|更新|刷新|查)(?:一?次)?|一次(?:检查|更新|刷新))/u.test(text)
+const dailyJournal=text=>!!dailyInstruction(text)||/(?:每天|每日)(?:(?:自动)?(?:检查|更新|刷新|查)(?:一?次)?|一次(?:检查|更新|刷新))/u.test(text)
 
 // For an ongoing journal reader, start with bibliographic identity and
 // the requested online window. Never infer an ISSN from similar spelling.

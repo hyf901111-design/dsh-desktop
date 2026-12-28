@@ -41,6 +41,7 @@ import {LIVE_WORKBENCH_PRESETS} from './live-workbench-presets.js';
 import {generateSimulatedPanel} from './simulated-workbench-generator.js';
 import {marketVariant} from './workbench-design-contract.js';
 import { PUBLIC_DATA_PROFILES } from './workbench-public-data.js';
+import { dailyCheckFor } from './workbench-daily-check.js';
 import {expiredPublicRequest,retainPublicResults,savedPublicResult} from './workbench-public-retention.js';
 import {DATASET_HIERARCHY_SCHEMA,DATASET_VIEW_GUIDANCE,DATASET_VIEW_SCHEMA,WORKBENCH_DATASETS_SCHEMA,assertWorkbenchViewSources} from './dataset-view-contract.js';
 import {acquireFundComparison,fundComparisonArtifacts,fundComparisonCount,fundComparisonReader,includeFundComparisonOverview,prepareFundComparisonPanel} from './workbench-fund-comparison.js';
@@ -691,7 +692,8 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 const taskRequest = panel => ({canvasNodeId:panel.nodeId,kind:'container',prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime)});
                 await startGroup(direct, group => runtime.startPublicDataBatch({parentSessionId,panels:group.map(panel=>({
                     canvasNodeId:panel.nodeId, title:panel.title, type:panel.type, prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime),
-                    publicDataPrompt:panel.prompt, publicData:panel.publicData, reading:readingFor(panel)
+                    publicDataPrompt:panel.prompt, publicData:panel.publicData, reading:readingFor(panel),
+                    dailyCheck:dailyCheckFor(requestText,panel.publicData,input.panels.length)
                 }))}), recordTask);
                 await startGroup(prepared, group => runtime.startPreparedBatch({parentSessionId,panels:group.map(preparedPanel)}), preparedReceipt);
                 if (typeof runtime.startBatch === 'function') {

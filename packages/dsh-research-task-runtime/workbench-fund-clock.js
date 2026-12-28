@@ -1,3 +1,4 @@
+import {bindingDailyCheck,dailyTarget} from './workbench-daily-check.js'
 import {dailyEcbReference,nextReferenceCheck} from './workbench-reference-clock.js'
 
 // The Shanghai session closes on the same civil day throughout China.
@@ -44,6 +45,11 @@ export function quoteWindow(at){
 export function nextComponentCheck(mapping,minutes,now,retry=false){
  if(sessionQuotes(mapping))return quoteWindow(+now+minutes*minute)
  if(dailyEcbReference(mapping,minutes))return nextReferenceCheck(now,retry)
+ const daily=bindingDailyCheck(mapping,minutes)
+ if(daily){
+  const today=dailyTarget(daily,now)
+  return today>now?today:dailyTarget(daily,now,true)
+ }
  return isFundClose(mapping)?nextFundClose(now,retry):now+minutes*minute
 }
 export function checkCloseInterval(mapping,minutes){
