@@ -32,8 +32,38 @@ describe('builtin free data sources', () => {
     try { const listed = await provider.list({}), candidate = (Array.isArray(listed) ? listed : listed.candidates).find(c => c.name === 'ework-free-data-sources'); expect(candidate.source).toBe('bundled'); expect((await provider.get(candidate, {})).content).toContain('public_data_query'); } finally { await provider.dispose(); }
     const entries = await loadBundledSkills(root); const item = entries.find(e => e.skill.id === BUNDLED_FREE_DATA_SKILL_ID); expect(item.skill).toMatchObject({ enabled: true, provider: 'bundled', source: 'EWork 内置 · v1.0.8' }); expect(isBundledSkillId(item.skill.id)).toBe(true);
   });
+  it('limits the Sina index close reader to complete nearby years and known index identifiers',()=>{
+    const year=new Date().getUTCFullYear()
+    const read=p=>prepareRequest('sina-index-months',p)
+    const args={symbol:'sh000300',monthlyYear:year-1}
+    const url=new URL(read(args).endpoint)
+    expect(url.origin).toBe('https://quotes.sina.cn')
+    expect(url.searchParams.get('scale')).toBe('240')
+    expect(url.searchParams.get('symbol')).toBe(args.symbol)
+    for(const extra of [{symbol:'sh600519'},{symbol:'sz000858'},{monthlyYear:year},{monthlyYear:year-4},{limit:1},{url:'https://finance.sina.com.cn/'}])
+      expect(()=>read({...args,...extra})).toThrow()
+  })
+
+  it.runIf(process.env.EWORK_VERIFY_INDEX_DAILY==='1')('reads complete daily-index calendars and reuses the verified monthly observations',async()=>{
+    const client=createQueryClient()
+    const args={source:'sina-index-months',parameters:{symbol:'sh000300',monthlyYear:new Date().getUTCFullYear()-1}}
+    const first=await client.query(args)
+    expect(first.sourceId).toBe(args.source)
+    expect(first.records).toHaveLength(13)
+    for(const [i,r] of first.records.entries()){
+      const prefix=i?args.parameters.monthlyYear+'-'+String(i).padStart(2,'0'):(args.parameters.monthlyYear-1)+'-12'
+      expect(r.time.slice(0,7)).toBe(prefix)
+      expect(r.symbol).toBe(args.parameters.symbol)
+      expect(r.close).toBeGreaterThan(0)
+    }
+    const cached=await client.query(args)
+    expect(cached.cacheHit).toBe(true)
+    expect(cached.records).toEqual(first.records)
+    expect(cached.receivedAt).toEqual(first.receivedAt)
+  },30000)
+
   it('only exposes adapters for eligible sources and never uses restricted/keyed providers', () => {
-    expect(catalog().sources).toHaveLength(32); expect(catalog().sources.filter(s => s.queryable)).toHaveLength(20);
+    expect(catalog().sources).toHaveLength(33); expect(catalog().sources.filter(s => s.queryable)).toHaveLength(21);
     for (const s of catalog().sources) { expect(s.documentation).toMatch(/^https:\/\//); if (s.defaultEligible) expect(() => prepareRequest(s.id, s.example)).not.toThrow(); }
     for (const id of ['fred','eia','open-meteo','nominatim-public','sec-edgar']) expect(() => prepareRequest(id)).toThrow(/条件/);
     expect(catalog('fx').sources.map(s => s.id)).toEqual(['ecb-fx']);

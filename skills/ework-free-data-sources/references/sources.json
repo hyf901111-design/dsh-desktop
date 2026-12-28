@@ -375,6 +375,29 @@
       "reviewedOn": "2026-10-10"
     },
     {
+      "id": "sina-index-months",
+      "name": "新浪财经指数月末点位",
+      "category": "market",
+      "documentation": "https://finance.sina.com.cn/stock/",
+      "coverage": "沪深主要指数，最近三个已结束的公历年内按日线取月末收盘点位，含上年12月基准。",
+      "parameters": {
+        "symbol": "沪深指数代码，带小写 sh 或 sz 前缀，如 sh000300",
+        "monthlyYear": "最近三个已结束的公历年之一"
+      },
+      "example": {
+        "symbol": "sh000300",
+        "monthlyYear": 2025
+      },
+      "cacheSeconds": 21600,
+      "access": "public-web-best-effort",
+      "authentication": "none",
+      "limitations": "公开网页接口，非交易所直连。按日线汇总，缺月份则不提供序列。与其他来源的小数位可能不同。",
+      "rights": "公开可访问不代表获准商业再分发，依新浪财经及相关市场的数据许可使用。",
+      "queryable": true,
+      "defaultEligible": true,
+      "reviewedOn": "2026-12-28"
+    },
+    {
       "id": "tencent-history",
       "name": "腾讯财经公开历史行情",
       "category": "market",
