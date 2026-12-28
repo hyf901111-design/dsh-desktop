@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs'
+import {join,dirname} from 'node:path'
 import {it,expect} from 'vitest'
 import {planningBindings,bindingPlanningContext,initialObservationContext} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
 import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
@@ -132,4 +133,29 @@ it('does not discard a separate minimum when the same brief caps recent events',
  expect(q('新闻（最近 50 条）',{inherited:retained})).toMatchObject([{expected:50}])
  expect(q('地震（最近 20 条）',{inherited:retained})).toMatchObject([{expected:20}])
  expect(q('地震，最新 50 条新闻。',{inherited:retained})).toMatchObject([{expected:50}])
+})
+
+// The saved hosted run generated a snapshot summary next to a polling table.
+// Both the hourly values and the qualifying span must follow one binding.
+const pairedLive=process.env.EWORK_VERIFY_LIVE_RAIN
+it.runIf(pairedLive)('keeps colloquial dual-city rainfall thresholds on a single rolling view',()=>{
+ const {request:q,sequence}=JSON.parse(readFileSync(pairedLive,'utf8'))
+ const {schemas}=JSON.parse(readFileSync(join(dirname(pairedLive),'initial.json'),'utf8'))
+ expect(sequence.filter(c=>c.name==='public_data_query'&&c.arguments.operation==='query'&&!c.error)).toHaveLength(2)
+ const proposal=text=>initialObservationContext({},schemas,text,planningBindings(text).views)
+ for(const [raw,op] of [[q,'lt'],[q.replace('低于','不超过'),'lte']]){
+  const {views}=planningBindings(raw)
+  expect(views).toHaveLength(1)
+  const [v]=views
+  expect(v.publicData).toMatchObject({profile:'met-hourly',hourlyFields:['precipitation_1h'],locations:['上海','杭州'],timeZone:'Asia/Shanghai',intervalMinutes:60})
+  expect(v.publicData.requests.map(r=>JSON.parse(r.parameters_json).limit)).toEqual([24,24])
+  const {rows,rules}=panelComposition(v,raw)
+  expect(rows).toEqual(['where'])
+  expect(rules.join).toBe('all')
+  expect(rules.rows).toEqual(v.publicData.locations.map(city=>({a:['下一小时降水量','mm',city],op,b:1})))
+  expect(proposal(raw)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ }
+ for(const unsupported of [q.replace('降水都','降水概率都'),q.replace('毫米','%'),q.replace('上海和杭州','上海、苏州和杭州'),q.replace('上海和杭州','上海机场和杭州'),q.replace('每小时降水','过去三小时降水'),q+'仅限工作日。']){
+  expect(proposal(unsupported)).toBeUndefined()
+ }
 })
