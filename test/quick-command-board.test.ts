@@ -52,11 +52,22 @@ it('pairs a paused selection with a complete spoken dimension and checks the liv
   }
 })
 
+it('confirms the current dimensions without sending a redundant write',async()=>{
+  const {board,run,model}=setup()
+  const before=structuredClone(board.state.artifacts)
+  await run('把当前这张卡的宽度改成320像素','把当前这张卡片的宽度改成320像素。')
+  await run('来把当前卡片的高度直接改成240吧','来吧，当前卡片的高度直接改成240吧！')
+  expect(board.state.artifacts).toEqual(before)
+  expect(board.calls.some(c=>c.method==='inspect')).toBe(true)
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  expect(model).not.toHaveBeenCalled()
+})
+
 it('binds an abbreviated current card only to the single selected object and keeps both proposals literal',async()=>{
   for(const reverse of [true,false]){
     const {board,run,model}=setup()
     const name='补货跟踪'+randomInt(120,980)
-    const w=randomInt(315,361)
+    const w=randomInt(321,361)
     const rename='帮我把现在这个卡的标题改成'+name+'呗'
     const peer='帮我把现在这卡的标题改成'+name+'呗。'
     const pair=(x:string,y:string)=>reverse?run(y,x):run(x,y)
@@ -72,7 +83,7 @@ it('binds an abbreviated current card only to the single selected object and kee
 it('keeps the same corner across a paused pixel request and a pair of split measurements',async()=>{
   for(const [side,id] of [['左上','a'],['右上','b'],['左下','c'],['右下','d']] as const) {
     const {board,run,model}=setup()
-    const w=randomInt(328,372),h=randomInt(262,292)
+    const w=randomInt(341,372),h=randomInt(262,292)
     const name='这'+side+'角啊，那张卡片帮我改成'
     const first=name+h+'像素高'
     const peer=first.replace('角','。角').replace('，','')
@@ -131,7 +142,7 @@ it('matches an addressed selection on both readings without swallowing its title
 
 it('requires the imperative and exact dimensions across a clipped opening before 当前卡片',async()=>{
   const {board,run,model}=setup()
-  const h=randomInt(221,278)
+  const h=randomInt(241,278)
   const clear='来把当前卡片的高度直接改成'+h+'吧'
   const second='来吧，当前卡片的高度直接改成'+h+'吧！'
   for(const other of [second.replace(String(h),'195'),second.replace('高度','宽度'),second.replace('当前','右侧'),
@@ -213,7 +224,7 @@ it('leaves competing titles, different card edits, quoted speech and missing lit
 
 it('keeps interjections and a noisy particle outside complete pixel edits with corroborated addresses',async()=>{
   const {board,run,model}=setup()
-  const width=randomInt(312,358)
+  const width=randomInt(321,358)
   const full='哎，赶紧。把。现在。这。张。卡片的。宽改成'+width+'像素呗。'
   const other='哎赶紧把现在这张卡片的宽改成'+width+'像素北'
   await run(full,other)
@@ -546,7 +557,7 @@ it('binds one postfixed axis to an unambiguous selection or corner only with two
   for(const [axis,field] of [['宽','width'],['高','height']]as const){
     const {board,run,model}=setup()
     board.state.selection.selectedNodeIds=['b']
-    const n=randomInt(field==='width'?307:196,field==='width'?351:234)
+    const n=field==='width'?randomInt(321,351):randomInt(196,234)
     const lead='这卡片现在就给我调成'
     const a=lead+n+'，那么'+axis+'。'
     const b='这个卡片现在就给我调成'+n+'那么'+axis
