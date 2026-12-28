@@ -1,3 +1,4 @@
+import { townTransaction, wallet } from './town-points.js'
 import { townHomes, studyShares } from './town-homes.js'
 import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices, townPoster } from './digital-office.js'
 import { officeReply } from './office-reply.js'
@@ -576,6 +577,7 @@ export async function handleMessaging(request, env, ctx) {
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
     '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
     '/digital-office/notices': 'GET', '/digital-office/homes': 'GET',
+    '/digital-office/credits': 'POST', '/digital-office/upgrade': 'POST',
     '/digital-office/talks': method === 'GET' ? 'GET' : 'POST', '/digital-office/talks/read': 'POST',
     '/digital-office/talks/members': 'GET',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
@@ -625,11 +627,24 @@ export async function handleMessaging(request, env, ctx) {
       return await schedule(db, request, user, method === 'GET' ? null : await readJson(request),
         { requireRequest, json, authError, isId, members: path.endsWith('/members') })
     }
+    if (path === '/digital-office/credits' || path === '/digital-office/upgrade') {
+      if (env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key:'town-points:'+user.id })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY',429)
+      }
+      return await townTransaction(db,user.id,path.endsWith('/credits'),await readJson(request,6144),
+        { requireRequest, json, authError })
+    }
     if (path === '/digital-office/homes') {
       const org = url.searchParams.get('org')
       const resident = url.search === '?mine=1' ? user.id : url.searchParams.get('resident')
       const homes = resident ? await studyShares(db,user.id,org,resident) : await townHomes(db,user.id,org)
-      return homes ? json(homes) : authError('FORBIDDEN',403)
+      if (!homes) return authError('FORBIDDEN',403)
+      if (resident) return json(homes)
+      const points = await wallet(db,user.id)
+      const own = homes.homes.find(h => h.mine)
+      if (own) own.level = points.level
+      return json({...homes, wallet:points})
     }
     if (path === '/digital-office/notices') {
       if (url.searchParams.has('screen')) return json(await townPoster(db, user.id))

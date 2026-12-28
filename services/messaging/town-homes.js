@@ -13,13 +13,16 @@ const eligible = `FROM yigoutong_org_assignments m
 const member = 'EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE organization_id=?1 AND user_id=?2)'
 
 const profileFields = `u.id,coalesce(nullif(trim(u.display_name),''),u.username) AS owner,
+  coalesce((SELECT max(points.level) FROM digital_town_points points
+    WHERE points.owner_id=u.id AND points.level>1),1) AS level,
   json_extract(profile.payload,'$.character') AS character,
   CASE WHEN json_type(profile.payload,'$.appearance')='object' THEN json_extract(profile.payload,'$.appearance') END AS appearance`
-function residence({ id, owner, character, appearance }, viewer, lot, blueprint) {
+function residence({ id, owner, character, appearance, level }, viewer, lot, blueprint) {
   const look = appearance && readAppearance(JSON.parse(appearance))
   return {
     lot,
     blueprint,
+    level,
     id,
     owner,
     mine: id === viewer,

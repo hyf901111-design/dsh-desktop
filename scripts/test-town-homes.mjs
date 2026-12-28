@@ -1,3 +1,4 @@
+import { checkTownPoints } from './test-town-points.mjs'
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
 
@@ -36,6 +37,7 @@ export async function checkTownHomes({run,transport,expect,call,db}) {
   assert.equal(one.homes.find(r=>r.id==='u1').appearance.outfit,9)
   assert.doesNotMatch(JSON.stringify(one),/private-persona|voice|membership|account23|secret-password/)
   assert.deepEqual((await read('u23','')).homes.map(r=>r.id),['u23'])
+  await checkTownPoints({transport, read, run})
   const list=await expect(call(admin))
   assert.equal(list.homes.filter(h=>h.private).length,1)
   const job=(lot,opts={})=>({organizationId:'ef',operationId:randomUUID(),reason:'本地验证换房',
@@ -54,11 +56,14 @@ export async function checkTownHomes({run,transport,expect,call,db}) {
   await expect(call(admin,job(2,{revision:list.revision+1})))
   assert.equal((await home()).find(r=>r.id===one.homes[1].id).lot,fixed)
   assert.equal((await home()).find(r=>r.mine).lot,2)
+  assert.equal((await home()).find(r=>r.mine).level,3)
   assert.equal((await db.prepare("SELECT count(*) AS n FROM admin_audit WHERE action='move-town-home'").first()).n,2)
   // Same display names, but different owners, and a direct dual member.
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',3)")
   const dual=await read('u0','?org=other')
   assert.equal(dual.organizations.length,2)
+  assert.equal(dual.wallet.balance,10)
+  assert.equal(dual.homes.find(r=>r.mine).level,3)
   assert.deepEqual(dual.homes.map(h=>h.id),['u23','u0'])
   assert.equal((await home()).length,20)
   const a='a'.repeat(32), b='b'.repeat(32)
