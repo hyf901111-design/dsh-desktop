@@ -3519,7 +3519,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
           const row=ctrl('push-'+i)
           await row.click()
           expect(await row.locator('time').getAttribute('datetime')).toBe(data.rows[i][3].replace(' ','T'))
-          expect(await row.locator('.push-stars').textContent()).toBe(data.rows[i][1].toLocaleString('en-US')+' Stars')
+          expect(await row.locator('.push-stars').textContent()).toBe(data.rows[i][1].toLocaleString('en-US')+(data.rows[i][1]===1?' Star':' Stars'))
           expect(await row.evaluate(n=>n.scrollWidth<=n.clientWidth+1)).toBe(true)
           expect(await host.locator('a[slot]').getAttribute('href')).toBe('https://github.com/'+repos[i])
         }

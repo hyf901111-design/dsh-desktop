@@ -602,7 +602,9 @@ svg.trace{display:block;flex:auto;height:clamp(96px,25cqi,156px);width:0}
 }
 .quote-activity .row:not(.labels){min-height:35px}
 .quote-activity .row .value{font-variant-numeric:tabular-nums}
-.quote-activity .row.signed .value{color:color-mix(in srgb,var(--ink) 64%,var(--sherlock-text))}
+.quote-activity .row.signed .value,.quote-detail .quote-facts .signed dd{
+ color:color-mix(in srgb,var(--ink) 64%,var(--sherlock-text))
+}
 .quote-activity .track{height:7px}
 .quote-activity .row .value{white-space:nowrap}
 @container (min-width:245px) and (max-width:390px){
@@ -1588,6 +1590,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  function quoteActivity(d){
   return d.record?.quote&&data.columns.includes('成交量（手）')
  }
+ function quoteTone(v){
+  return v>0?'var(--sherlock-price-up,var(--sherlock-market-positive,#d14343))':
+    'var(--sherlock-price-down,var(--sherlock-market-negative,#198364))'
+ }
  function quoteNumber(value){
   if(!finite(value))return '—'
   const fixed=value.toFixed(2)
@@ -1760,9 +1766,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    if(activity){
     const move=signed&&finite(r.level)&&r.level!==0
     if(move)hit.classList.add('signed')
-    hit.style.setProperty('--ink',!move?'var(--action)':r.level>0?
-     'var(--sherlock-price-up,var(--sherlock-market-positive,#d14343))':
-     'var(--sherlock-price-down,var(--sherlock-market-negative,#198364))')
+    hit.style.setProperty('--ink',move?quoteTone(r.level):'var(--action)')
    }
    if(temporal)hit.addEventListener('keydown',e=>navigate(e,r.i))
    const rank=key==='rank'&&!span?.insufficient&&finite(r.level)?1+s.ranked.findIndex(a=>a.level===r.level):null
@@ -2387,6 +2391,10 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     else dt.textContent=quoteActivity(d)?label.replace(/^行情涨跌/u,'涨跌'):label
     const pending=d.record?.quote&&record[i]===0&&(fields.session.includes(i)||i===fields.prices[0])
     const v=record[i]
+    if(quoteActivity(d)&&/^行情涨跌(?:额|幅)/u.test(label)&&finite(v)&&v!==0){
+     term.classList.add('signed')
+     term.style.setProperty('--ink',quoteTone(v))
+    }
     const value=label==='成交量（手）'&&Number.isSafeInteger(v)?v.toLocaleString('zh-CN'):
      quoteActivity(d)&&finite(v)?(/涨跌/u.test(label)&&v>0?'+':'')+quoteNumber(v):v
     el(term,'dd','',pending?'—':value??'—')
