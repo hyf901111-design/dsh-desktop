@@ -6353,6 +6353,57 @@ it('keeps online repairs on one literal selector and never repairs a name, quote
   expect(onlineControl('类型筛选恢复到全部类型','scheduled')).toBe('类型选全部类型')
 })
 
+it('checks two exact spoken choices across punctuation without treating ordinary refusals as repairs',()=>{
+  const pick=<T,>(items:readonly T[])=>items[randomInt(items.length)]!
+  for(const [mode,options]of [
+    ['scheduled',['已开启','已暂停','已完成']],
+    ['knowledge',['文件资料','经验记忆']],
+    ['integrations',['应用','技能','MCP','插件']]
+  ]as const){
+    const a=pick<string>(options),b=pick(options.filter((x:string)=>x!==a))
+    for(const text of [
+      '别选，'+a+'，选，'+b+'。',
+      pick(['不对','说错了','口误了'])+pick(['啦','哦','噢','呀'])+'，不要，'+a+'就选'+b+'吧。',
+      '嗯，不对啦，不是 '+a.toLowerCase()+' 选 '+b+' 哦。',
+    ]){
+      expect(onlineRevision(text,mode),text).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+      for(const bad of ['他说'+text,'如果'+text,'搜索'+text,text+'但是别改',text+'吗？',text.replace(b,'全部类型'),text+'再清空搜索框'])
+        expect(onlineRevision(bad,mode),bad).toBeUndefined()
+    }
+    for(const bad of ['不要'+a+'选'+b,'不是'+a,'别选'+a+'，别选'+b,'不要'+a+'，选'+a,'别选'+a+'，选全部','不对哦，不要'+a+'选全部','不对，不要'+a+'还是算了'])
+      expect(onlineRevision(bad,mode),bad).toBeUndefined()
+  }
+  expect(onlineRevision('不对啦，不要经验记忆，选文件资聊。','knowledge')).toBeUndefined()
+})
+
+it('keeps courtesy phrases outside a closed command and clears only the named search input',()=>{
+  const pick=<T,>(items:readonly T[])=>items[randomInt(items.length)]!
+  const pages=['笔记','研究看板','定时任务','插件中心','知识库','电子表格','聊天']
+  const category=pick(['技能','MCP','应用','插件'])
+  const term=pick(['物料','周报','校对','产品目录'])
+  for(const lead of ['帮个忙呗，','喂，','劳驾，']){
+    const page=pick(pages)
+    expect(onlineControl(lead+'去'+page+'页面。','knowledge')).toBe('打开'+page)
+    expect(onlineControl(lead+'去插件中心，分类里选'+category+'，列表里搜'+term+'。','scheduled')).toBe('去插件中心，选'+category+'，再搜索'+term)
+    for(const ending of ['吗？','就别操作了','里的说明','然后发给我']){
+      const no=lead+'去'+page+'页面'+ending
+      expect(onlineControl(no,'knowledge')).toBe(no)
+    }
+  }
+  const x='选'+category+'分类，把搜索框里的字清掉。'
+  expect(onlineControl(x,'integrations')).toBe('把分类切到'+category+'，再清空搜索框')
+  expect(onlineControl(x,'scheduled')).toBe(x)
+  for(const invalid of [x.replace('搜索框','输入框'),x.replace('里的字','下面的文件'),x.replace('分类','状态'),x+'然后重置别的筛选',x.replace('。','吗？')])
+    expect(onlineControl(invalid,'integrations'),invalid).toBe(invalid)
+  const slot=pick(['已完成','已开启','已暂停'])
+  for(const [mode,role,val]of [['scheduled','状态',slot],['integrations','分类',category],['knowledge','页签','文件资料']] as const){
+    const raw='哎，就在这个'+role+'里，帮我选一下'+val+'。'
+    expect(onlineControl(raw,mode)).toBe('点击'+val+'标签')
+    for(const no of ['假设'+raw,raw+'先别选',raw.replace('。','吗？'),raw.replace('选一下','删除')])
+      expect(onlineControl(no,mode)).toBe(no)
+  }
+})
+
 it('uses the complete spoken destination and every named choice without partial or reported actions',()=>{
   const pick=<T,>(v:readonly T[])=>v[randomInt(v.length)]!
   const targets=['聊天','知识库','笔记','插件中心','演示文稿','定时任务','工作首页','研究看板']
@@ -6586,6 +6637,14 @@ it.each(['scheduled','integrations'])('applies the selected %s option and clears
     await say(prefix+'，'+suffix)
     expect(await search.inputValue()).toBe('')
     expect((await get({})).selected).toMatchObject(task?{status:'completed',type:'global'}:{category:'skills'})
+    if(!task){
+      await say('搜索'+term)
+      expect(await search.inputValue()).toBe(term)
+      const [label,category]=randomInt(2)?['应用','apps']:['插件','plugins']
+      await say('选'+label+'分类，把搜索框里的字清掉。')
+      expect(await search.inputValue()).toBe('')
+      expect((await get({})).selected).toMatchObject({category})
+    }
     expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
   }finally{await page.close()}
 })
