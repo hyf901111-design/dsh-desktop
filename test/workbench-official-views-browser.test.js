@@ -10385,6 +10385,66 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },45000)
 
+  for(const [variable,names] of [['EWORK_VERIFY_EXPO_BUDGET',['场地','机票','交通']],['EWORK_VERIFY_PARTS_BUDGET',['显示器','支架','线材']]]){
+    it.runIf(process.env[variable])('keeps named outlays and highlights the largest absolute change on the real daily budget · '+variable,async()=>{
+      const read=file=>JSON.parse(readFileSync(process.env[variable]+'/'+file+'.json','utf8'))
+      const {request,provider}=read('observed')
+      expect(provider).toBe('ework-ark')
+      const [native]=read('native')
+      const {amounts}=native.publicData
+      const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+      const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+      const entries=q=>panelComposition(native,q,[native])
+      const plan=entries(request)
+      expect(plan.expenses).toEqual(amounts.map((item,i)=>({...item,label:names[i]})))
+      expect(entries(request.replace(names[1],''))?.expenses).toBeUndefined()
+      expect(entries(request.replace(names[1],names[0]))?.expenses).toBeUndefined()
+      const output=composeOutput(native.finalOutput,plan)
+      expect(composeOutput(output,plan)).toBe(output)
+      const cents=n=>n.toFixed(2)
+      const money=n=>n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2})
+      const signed=n=>Math.abs(n)<.005?'0.00':(n<0?'−':'+')+money(Math.abs(n))
+      const costs=data.detailRows.map(row=>{
+        const rate=code=>code==='EUR'?1:row[data.detailColumns.indexOf('EUR/'+code)]
+        return amounts.map(a=>a.amount*rate('CNY')/rate(a.currency))
+      })
+      const sum=xs=>xs.reduce((a,b)=>a+b,0)
+      await verify({data,output},async(f,_,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const key=k=>host.locator('[data-key="'+k+'"]')
+        const lines=host.locator('button.bill-row')
+        await key('bill-line-0').waitFor()
+        expect(await lines.locator('.bill-item').allTextContents()).toEqual(names)
+        for(const [i,values] of costs.entries()){
+          await key('date').selectOption(String(i))
+          const changes=values.map((v,j)=>v-costs[0][j])
+          const peak=Math.max(...changes.map(Math.abs))
+          const winners=names.filter((_,j)=>peak>=.005&&cents(Math.abs(changes[j]))===cents(peak))
+          expect(await host.locator('.bill-totals b').textContent()).toBe(money(sum(values))+'元')
+          expect(await host.locator('.bill-compared strong').textContent()).toBe(signed(sum(values)-sum(costs[0])))
+          expect(await lines.locator('.bill-delta').allTextContents()).toEqual(changes.map(signed))
+          expect(await host.locator('.bill-driver').textContent()).toContain(winners.join('、')||'无变化')
+          expect(await host.locator('.bill-row[data-largest] .bill-item').allTextContents()).toEqual(winners)
+        }
+        for(const [i,name]of names.entries()){
+          const active=key('bill-line-'+i)
+          expect(await active.getAttribute('aria-label')).toContain(name)
+          await active.press('Enter')
+          expect(await host.locator('.bill-equation').textContent()).toContain(amounts[i].currency)
+          await key('angle-fixings').click()
+          expect(await host.locator('.fixing-report table').getAttribute('aria-label')).toContain(amounts[i].currency)
+          await key('analysis').click()
+          expect(await active.getAttribute('aria-pressed')).toBe('true')
+        }
+        for(const size of width>500?[886,732,642,532,497]:[445,399,376,358,315,283]){
+          await page.setViewportSize({width:size,height:462})
+          expect(await host.locator('.bill-row,.bill-name,.bill-driver,.bill-totals,.bill-summary,.bill-delta').evaluateAll(nodes=>
+            nodes.length>3&&nodes.every(n=>n.scrollWidth<=n.clientWidth+1)),'width '+size).toBe(true)
+        }
+      })
+    },60000)
+  }
+
   it.runIf(process.env.EWORK_VERIFY_PURCHASES)('separates alternative payments from opposite changes on one recorded ECB order',async()=>{
     const path=process.env.EWORK_VERIFY_PURCHASES
     const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))

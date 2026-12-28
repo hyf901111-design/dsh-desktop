@@ -1,5 +1,5 @@
 import {worldBankIndicatorUnit} from './workbench-world-bank.js'
-import {dailyReferenceRequest,referenceSpending} from './workbench-ecb-currencies.js'
+import {dailyReferenceRequest,referenceSpending,namedExpenses,expenseReading} from './workbench-ecb-currencies.js'
 import {defaultNavRanking} from './template-data-contract.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
 import {annualLevels,amountColumns,shareColumns} from './workbench-income-scope.js'
@@ -629,7 +629,7 @@ function compositionPlan(panel,request,neighbors){
  }
  if(temporal&&profile==='ecb-cny-comparison'&&!panel.compose?.length&&(!neighbors||neighbors.length===1)){
   const purpose=referenceSpending(request,panel.publicData.amounts)
-  if(purpose)return {rows:[purpose==='total'?'outlay: total':'outlay'],first:'composed',tabs:['outlay','trace','fixings']}
+  if(purpose)return {...namedExpenses(request),rows:[purpose==='total'?'outlay: total':'outlay'],first:'composed',tabs:['outlay','trace','fixings']}
  }
  if(temporal&&profile==='ecb-cny-comparison'&&panel.publicData.amounts?.length>1&&
     dailyReferenceRequest(request)&&!panel.compose?.length&&
@@ -829,7 +829,7 @@ export function composeOutput(output,reading){
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
   const tabs=cleanViewTabs(reading.tabs)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...(reading.eventHours===true&&rows.length===1&&rows[0]==='map'&&!reading.depthFilter?{eventHours:true}:{}),...priceRankSetting(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...expenseReading(reading.expenses),...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...(reading.eventHours===true&&rows.length===1&&rows[0]==='map'&&!reading.depthFilter?{eventHours:true}:{}),...priceRankSetting(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

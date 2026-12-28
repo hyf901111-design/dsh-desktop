@@ -3234,7 +3234,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
    const level=(n,unit,signed)=>joined&&unit==='%'&&finite(n)?
     (n>0?'+':'')+(n===0?'0':n.toFixed(4))+'%':withUnit(n,unit,signed)
    const observation={node,onResize,el,btn,named,pick,vec,fmt,ledgerNumber,withUnit:level,pigment,plotTone,scale,choose,navigate,
-    fixing:sharedNames&&joined?{...joined,index:from+current,names:fxNames}:undefined,
+    fixing:sharedNames&&joined?{...joined,index:from+current,names:fxNames,expenses:model.reading.expenses}:undefined,
     mini,fullTrace,traceFocus:!sliced()&&!rangeOpen?(all,index)=>{
      fullTrace=all
      if(index!==undefined)choose(person,index)

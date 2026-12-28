@@ -54,13 +54,32 @@ export function allowEcbReference(text){
 
 // Do not infer an amount for "100日元、英镑和欧元" or reverse a CNY budget.
 // The general planner can handle free-form amounts or explicit cross pairs.
+// Only keep a name when every amount has a different explicit label
+// immediately before it. A sentence fragment is never a currency label.
+function expenseLabel(before){
+ const name=/(?:^|[。:，,;；、\n])\s*([\p{Script=Han}]{2,7}?)(?:需要|要|需|为|共|计)?\s*[:：]?$/u.exec(before)?.[1]
+ if(name&&!/合计|分别|一共|每笔|折算|折合|换算|比较|预算|需要|前往|汇率|付给|支付|总共|总计|[我把用请和或将让算按看选是的要不这那]/u.test(name))return name
+}
+
+export function expenseReading(items){
+ if(!Array.isArray(items)||items.length<2||items.length>4||
+    items.some(v=>typeof v?.label!=='string'||!/^[\p{Script=Han}]{2,7}$/u.test(v.label)||
+      typeof v.currency!=='string'||!Object.hasOwn(ecbLabels,v.currency)||
+      !Number.isInteger(v.amount)||v.amount<1||v.amount>1000000)||
+    new Set(items.map(v=>v.currency)).size!==items.length||new Set(items.map(v=>v.label)).size!==items.length)return {}
+ return {expenses:Object.freeze(items.map(({currency,amount,label})=>Object.freeze({currency,amount,label})))}
+}
+export const namedExpenses=text=>expenseReading(collectAmounts(text.normalize('NFKC'),true,true))
 export function namedEcbAmounts(text,unique=false){
+ return collectAmounts(text,unique,false)
+}
+function collectAmounts(text,unique,annotate){
  if(!/(?:人民币|\bCNY\b)/iu.test(text)||
     /(?:人民币|CNY)\s*(?:可以?|能|大概|大约)?\s*(?:兑|换|购买|\/|对)|(?:\d|百|千|万)\s*(?:元|人民币|CNY)|(?:把|将|用)\s*(?:人民币|CNY)|(?:兑|换|对|\/)\s*(?!人民币|CNY)(?:美元|欧元|日元|英镑|[A-Z]{3})|排除|除了|剔除|不计|不要|不用|不含|不看|不要算|不包括|俄罗|卢布|台币|澳门元|越南盾|迪拉姆|比特币|韩圆|万元|百元|千元|元钱/iu.test(text))return
  if(/UTC/iu.test(text))text=dailyRequest(text)?.withoutTime??text
  const currencies=['(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])',...[...names.keys()].sort((a,b)=>b.length-a.length)]
  const terms=[...text.matchAll(new RegExp(currencies.join('|'),'giu'))]
- const found=new Map()
+ const found=new Map(),items=[]
  let explicit
  for(const term of terms){
   const currency=names.get(term[0])??term[0].toUpperCase()
@@ -83,9 +102,10 @@ export function namedEcbAmounts(text,unique=false){
   if(amount>1000000||explicit!==undefined&&explicit!==!!token||found.has(currency)&&(unique||found.get(currency)!==amount))return
   explicit=!!token
   found.set(currency,amount)
+  if(annotate&&token)items.push({currency,amount,label:expenseLabel(before)})
  }
  if(!found.size||found.size>4)return
- return Array.from(found,([currency,amount])=>({currency,amount}))
+ return annotate?items:Array.from(found,([currency,amount])=>({currency,amount}))
 }
 
 // Compare the actual amounts, not the sizes of the exchange rates.
