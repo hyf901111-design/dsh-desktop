@@ -1,3 +1,4 @@
+import { porch } from './hills-porch'
 import { guardPanel } from './hills-guard'
 import { createMarket } from './hills-market'
 import { homeLevels, type HomeLevel } from '../../../src/shared/town-points'
@@ -45,6 +46,11 @@ export function createHills(
   modal.setAttribute('aria-label', community)
   document.body.append(modal)
 
+  const preview = porch(button, modal)
+  let parked: HillsStage | undefined
+  button.onpointermove = (e) => preview.hover(parked, e)
+  button.onpointerleave = button.onpointerdown = preview.leave
+  window.addEventListener('blur', preview.leave, { signal })
   let surfaces: Surfaces | undefined
   let stage: HillsStage | undefined
   let homes: TownHomes | undefined
@@ -70,36 +76,36 @@ export function createHills(
   let picture = ''
   let preferredOrg: string | undefined
   let preferredArea = 0
+  function release() {
+    preview.reset()
+    parked?.dispose()
+    parked = undefined
+  }
   function erase() {
+    release()
     image.width = 1
     image.height = 1
     picture = ''
     image.removeAttribute('data-ready')
   }
+  function pictureKey(residents: Resident[]) {
+    return JSON.stringify([night, residents])
+  }
   function paint(residents: Resident[], active?: HillsStage) {
     if (!surfaces) return
-    const key = JSON.stringify([night, residents.map((r) => [r.id, r.blueprint, r.lot, r.level])])
-    if (picture === key) return
-    let temporary: HillsStage | undefined
+    const key = pictureKey(residents)
+    if (picture === key && (parked || active)) return
+    release()
     try {
-      if (!active)
-        temporary = new HillsStage(
-          document.createElement('canvas'),
-          residents,
-          night,
-          surfaces,
-          reduced,
-          () => {},
-          true,
-        )
-      ;(active ?? temporary!).aerial(image, !!active)
+      const scene =
+        active ??
+        (parked = new HillsStage(document.createElement('canvas'), residents, night, surfaces, reduced, locate, true))
+      scene.aerial(image, !!active)
       picture = key
       image.setAttribute('data-ready', '')
     } catch (error) {
       erase()
       console.warn('社区全景暂时无法显示', error)
-    } finally {
-      temporary?.dispose()
     }
   }
   function refreshOverview() {
@@ -203,8 +209,14 @@ export function createHills(
       if (index !== area) changeArea(index)
     },
     visit,
-    zoom: (factor) => stage?.pan(0, 0, factor),
-    overview: () => stage?.overview(),
+    zoom: (factor) => {
+      highlight()
+      stage?.pan(0, 0, factor)
+    },
+    overview: () => {
+      highlight()
+      stage?.overview()
+    },
   })
 
   const guard = guardPanel(modal, guide, () => stage?.speak())
@@ -212,7 +224,10 @@ export function createHills(
     if (hovering === p) return
     if (typeof hovering === 'object') markers.get(hovering)?.removeAttribute('data-lit')
     hovering = p
-    if (typeof p === 'object') markers.get(p)?.setAttribute('data-lit', '')
+    if (typeof p === 'object' && stage) {
+      markers.get(p)?.setAttribute('data-lit', '')
+      preview.show(stage, p, false)
+    } else preview.leave()
     controls.gate.toggleAttribute('data-lit', p === 'guard')
     controls.stall.toggleAttribute('data-lit', p === 'market')
     controls.wrapper.toggleAttribute('data-home', !!p)
@@ -274,6 +289,7 @@ export function createHills(
     }
   }
   function makeMarkers() {
+    preview.leave()
     hovering = undefined
     markers.clear()
     controls.pins.replaceChildren()
@@ -289,7 +305,7 @@ export function createHills(
       const number = document.createElement('small')
       number.textContent = address(p.home.lot)
       pin.append(name, number)
-      pin.title = number.textContent + ' · ' + owner + (p.home.level ? ' · ' + homeLevels[p.home.level - 1]!.name : '')
+      pin.setAttribute('aria-description', p.home.level ? homeLevels[p.home.level - 1]!.name : '')
       pin.setAttribute('aria-label', '进入' + owner + '的家 · ' + number.textContent)
       pin.toggleAttribute('data-self', p.home.mine)
       pin.onpointerenter = () => {
@@ -329,11 +345,15 @@ export function createHills(
     if (!same) loseStudy()
     mouse = undefined
     controls.wrapper.removeAttribute('data-dragging')
-    const canvas = document.createElement('canvas')
+    const reuse = parked && pictureKey(residents) === picture ? parked : undefined
+    if (reuse) parked = undefined
+    release()
+    const canvas = reuse?.canvas ?? document.createElement('canvas')
     canvas.setAttribute('aria-label', '住宅地图，可拖动或滚轮缩放')
     controls.wrapper.replaceChildren(canvas)
     try {
-      stage = new HillsStage(canvas, residents, night, surfaces, reduced, locate)
+      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate)
+      if (reuse) stage.arrive(view().w, view().h)
       preferredArea = index
       preferredOrg = homes.organization?.id
       paint(residents, stage)
@@ -465,6 +485,23 @@ export function createHills(
     window.clearTimeout(timer)
     cancelAnimationFrame(frame)
     if (!modal.open) return
+    preview.reset()
+    if (
+      visible &&
+      leaving &&
+      !signal.aborted &&
+      !document.hidden &&
+      !refreshing &&
+      stage &&
+      !stage.currentParcel &&
+      homes
+    ) {
+      // Keep the already verified scene until the next roster refresh.
+      // No second town, cutaway, or WebGL context remains alive.
+      parked = stage
+      stage = undefined
+      parked.aerial(image, false)
+    }
     clear()
     phase = 0
     pose()
@@ -503,6 +540,7 @@ export function createHills(
       return
     }
     if (returning) return
+    highlight()
     leaving = true
     modal.removeAttribute('data-ready')
     revision++
@@ -617,7 +655,12 @@ export function createHills(
   window.addEventListener(
     'odyssey:homes-expired',
     () => {
-      if (!modal.open || leaving) return
+      if (!modal.open || leaving) {
+        revision++
+        invalidateRoster()
+        refreshOverview()
+        return
+      }
       revision++
       pending = refreshing = false
       modal.removeAttribute('data-checking')
@@ -641,6 +684,7 @@ export function createHills(
     'abort',
     () => {
       hide()
+      erase()
       modal.remove()
       style.remove()
     },
@@ -650,6 +694,7 @@ export function createHills(
   return {
     button,
     pose,
+    leave: preview.leave,
     hide() {
       visible = false
       hide()
@@ -675,6 +720,7 @@ export function createHills(
     },
     open() {
       if (signal.aborted || modal.open) return
+      preview.reset()
       leaving = refreshing = pending = false
       modal.removeAttribute('data-checking')
       modal.removeAttribute('data-ready')

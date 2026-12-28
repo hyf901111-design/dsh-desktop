@@ -217,6 +217,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   }
   function highlight(target?: HTMLElement) {
     if (lit === target) return
+    if (lit === hills.button) hills.leave()
     lit?.removeAttribute('data-lit')
     lit = target
     if (!target) {

@@ -139,6 +139,9 @@ export class HillsStage {
   private asking = false
   private speakingUntil = 0
   private house?: ReturnType<typeof cutaway>
+  private peek?: ReturnType<typeof cutaway>
+  private peekLevel = 0
+  private peekTarget = 0
   private flight?: Flight
   private frame = 0
   private lastTick = 0
@@ -172,6 +175,9 @@ export class HillsStage {
     this.current = this.street = mapShot(this.parcels, this.w / this.h)
     if (!aerial) this.resize(this.w, this.h, true)
   }
+  get canvas() {
+    return this.renderer.domElement
+  }
   get parcels() {
     return this.park.parcels
   }
@@ -184,8 +190,8 @@ export class HillsStage {
   get span() {
     return this.current.span
   }
-  private insideShot(reading = false): Shot {
-    const { inside, parcel } = this.house!
+  private insideShot(reading = false, room = this.house!): Shot {
+    const { inside, parcel } = room
     const { design, plot, center } = parcel
     if (reading) {
       const row = shelfLayout(4, this.w, this.h).row
@@ -216,6 +222,7 @@ export class HillsStage {
     if (!this.frame) this.frame = requestAnimationFrame(this.tick)
   }
   private fly(end: Shot, duration: number, done?: () => void) {
+    this.stopPeek()
     const arc = scenicArc(this.current, end)
     this.flight = {
       start: this.current,
@@ -232,7 +239,15 @@ export class HillsStage {
       this.invalidate()
       return
     }
+    const delta = Math.min(50, time - this.lastTick)
     this.lastTick = time
+    if (this.peek) {
+      const step = this.reduced.matches ? 1 : delta / 253
+      this.peekLevel = clamp(this.peekLevel + (this.peekTarget ? step : -step), 0, 1)
+      this.peek.update(0.39 + 0.61 * this.peekLevel, 0)
+      if (!this.peekLevel && !this.peekTarget) this.stopPeek()
+      else if (this.peekLevel !== this.peekTarget) this.invalidate()
+    }
     const f = this.flight
     let completed: Flight | undefined
     if (f) {
@@ -353,10 +368,96 @@ export class HillsStage {
     }
     this.draw()
   }
+  // A single live cutaway is shared by hovering and entering. Picking always
+  // uses the original oriented volume, even after the roof has disappeared.
+  private stopPeek() {
+    if (!this.peek) return
+    this.peek.dispose()
+    this.peek = undefined
+    this.peekLevel = this.peekTarget = 0
+    this.park.roof()
+    this.shadowSpan = 0
+  }
+  fromBack(p: Parcel) {
+    return cos(this.current.yaw - p.plot.yaw) < 0
+  }
+  closePreview() {
+    if (!this.peek) return
+    this.peekTarget = 0
+    this.invalidate()
+  }
+  preview(p: Parcel, inset?: HTMLCanvasElement, aerial?: HTMLCanvasElement) {
+    if (this.house || this.asking || this.flight) return false
+    if (this.peek?.parcel !== p) {
+      this.stopPeek()
+      this.peek = cutaway(p, this.night, this.surfaces)
+      this.scene.add(this.peek.root)
+      this.park.roof(p.home.lot)
+      this.shadowSpan = 0
+    }
+    this.peekTarget = 1
+    if (inset) this.portrait(this.peek, inset)
+    if (aerial) {
+      this.peek.update(1, 0)
+      this.draw()
+      const xy = this.project(p.center, 1.86)
+      // The surrounding town should not brighten while one roof is open.
+      const size = 126
+      const x = Math.round(xy.x) - size / 2
+      const y = Math.round(xy.y) - size / 2
+      aerial.width = aerial.height = size
+      aerial.style.left = (100 * x) / this.w + '%'
+      aerial.style.top = (100 * y) / this.h + '%'
+      aerial.style.width = (100 * size) / this.w + '%'
+      aerial.style.height = (100 * size) / this.h + '%'
+      aerial.getContext('2d')!.drawImage(this.canvas, x, y, size, size, 0, 0, size, size)
+      this.stopPeek()
+    } else {
+      this.peek.update(0.39 + this.peekLevel * 0.61, 0)
+      this.invalidate()
+    }
+    return true
+  }
+  // A roof can be just ten pixels wide from across the river. Borrow this
+  // frame's viewport for a detailed look at the actual home and its owner.
+  private portrait(room: ReturnType<typeof cutaway>, target: HTMLCanvasElement) {
+    const { current, w, h, renderer } = this
+    const dpr = renderer.getPixelRatio()
+    const width = (target.width = Math.min(528, this.canvas.width, Math.floor(this.canvas.height * 1.5)))
+    const height = (target.height = Math.round(width / 1.5))
+    const intensity = this.lights.sky.intensity
+    try {
+      this.w = width / dpr
+      this.h = height / dpr
+      room.update(1, 0)
+      this.current = this.insideShot(false, room)
+      this.lights.sky.intensity = 1.96
+      renderer.setViewport(0, 0, this.w, this.h)
+      this.draw()
+      target
+        .getContext('2d')!
+        .drawImage(this.canvas, 0, this.canvas.height - height, width, height, 0, 0, width, height)
+    } finally {
+      this.w = w
+      this.h = h
+      this.current = current
+      this.lights.sky.intensity = intensity
+      renderer.setViewport(0, 0, w, h)
+      this.shadowSpan = 0
+    }
+    // The caller draws the original camera again before the next display.
+    if (this.canvas.isConnected) this.draw()
+  }
   // Capture before opening a roof. Neither resident names nor file information
   // are rasterized, and this transient canvas is never persisted.
   aerial(target: HTMLCanvasElement, restore: boolean) {
     if (this.house) return
+    if (!restore) {
+      this.stopPeek()
+      this.flight = undefined
+      cancelAnimationFrame(this.frame)
+      this.frame = 0
+    }
     const { w, h, current } = this
     this.current = { ...this.street, center: new T.Vector3(), span: valley.height / valley.scale }
     this.w = target.width = valley.width * 32
@@ -366,8 +467,17 @@ export class HillsStage {
     this.draw()
     target.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0)
     featherVerge(target)
-    this.current = current
-    if (restore) this.resize(w, h, true)
+    if (restore) {
+      this.current = current
+      this.resize(w, h, true)
+    }
+  }
+  // The overview and the full-size view use the same GPU objects. Reuse
+  // them across the flight and release them when the roster is invalidated.
+  arrive(w: number, h: number) {
+    this.stopPeek()
+    this.current = this.street = mapShot(this.parcels, w / h)
+    this.resize(w, h, true)
   }
   align(t: number, view: MapView) {
     const frame = valleyFlight(t, view, this.street)
@@ -385,6 +495,7 @@ export class HillsStage {
   }
   pan(dx: number, dy: number, factor = 1, cx = 0, cy = 0) {
     if (this.house || this.asking) return
+    this.stopPeek()
     this.flight = undefined
     const { center, span } = this.current
     const size = clamp(span * factor, 18, max(28, min(258, (437 * this.h) / this.w)))
@@ -507,9 +618,17 @@ export class HillsStage {
   }
   enter(p: Parcel, done: () => void) {
     this.street = { ...this.current, indoors: 0, reading: 0 }
-    this.house = cutaway(p, this.night, this.surfaces)
-    this.park.roof(p.home.lot)
-    this.scene.add(this.house.root)
+    if (this.peek?.parcel === p) {
+      this.house = this.peek
+      this.peek = undefined
+      this.current = { ...this.current, indoors: 0.39 + 0.61 * this.peekLevel }
+      this.peekTarget = this.peekLevel = 0
+    } else {
+      this.stopPeek()
+      this.house = cutaway(p, this.night, this.surfaces)
+      this.park.roof(p.home.lot)
+      this.scene.add(this.house.root)
+    }
     this.fly(this.insideShot(), 1090, done)
   }
   read(on: boolean, done: () => void) {
@@ -545,6 +664,7 @@ export class HillsStage {
   dispose() {
     cancelAnimationFrame(this.frame)
     this.flight = undefined
+    this.stopPeek()
     this.clearRoom()
     this.guard.dispose()
     this.park.dispose()

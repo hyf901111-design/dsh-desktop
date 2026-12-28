@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest'
+import { plotFor, groundHeight } from '../packages/digital-efund/src/hills-plan'
+import { townPoint, valley } from '../packages/digital-efund/src/hills-overview'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -141,6 +143,19 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await scene.getByText('易方达数字社区', { exact: true }).waitFor()
     await capture('town')
+    const approach = scene.locator('#venue-home .hill-portrait')
+    const lot = plotFor(2)
+    const roof = townPoint({ ...lot, y: groundHeight(lot.x, lot.z) + 1.6 })
+    await tab.mouse.move(
+      box.x + box.width * (0.5 + (roof.x - valley.x) / valley.width),
+      box.y + box.height * (0.5 + (roof.y - valley.y) / valley.height),
+    )
+    await approach.getByText('小岚', { exact: true }).waitFor()
+    expect(await approach.innerText()).toContain('002 号')
+    await capture('town-hover')
+    await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await approach.waitFor({ state: 'detached' })
+    expect(queries).toEqual([])
     await tab.emulateMedia({ reducedMotion: 'no-preference' })
     await tab.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
     await hills.locator('.hill-pins button').first().waitFor({ state: 'attached' })
@@ -207,7 +222,14 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     // Tap the actual roof below its label. Neither map hover nor entering
     // a home can fetch file metadata or send a message.
     const point = await pin.boundingBox()
+    await tab.mouse.move(point.x + point.width / 2, point.y + point.height + 63)
+    await hills.locator('.hill-portrait').getByText('小岚', { exact: true }).waitFor()
+    await tab.waitForTimeout(460)
+    expect(await study.isVisible()).toBe(false)
+    expect(queries).toEqual([])
+    await capture('hover')
     await tab.mouse.click(point.x + point.width / 2, point.y + point.height + 63)
+    await hills.locator('.hill-portrait').waitFor({ state: 'detached' })
     await study.waitFor()
     expect(await study.getAttribute('data-resident')).toBe('u0')
     expect(await hills.locator('#hills-owner').innerText()).toBe('小岚的家 · 山景别墅')
@@ -328,6 +350,12 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await hills.locator('[data-menu="area"]:visible').waitFor()
     expect(await hills.locator('.hill-pins button').count()).toBe(120)
     await capture('full')
+    await back.click()
+    await hills.waitFor({ state: 'hidden' })
+    await capture('town-full')
+    await landmark.press('Enter')
+    await scene.locator('#hills-view[data-ready]').waitFor()
+    await hills.locator('[data-menu="area"]:visible').waitFor()
     await search.click()
     await list.getByRole('searchbox').fill('121')
     await list.getByText('住户121').click()

@@ -3,9 +3,6 @@
   filter: none;
   --building: polygon(3% 16%, 10% 9%, 46% 19%, 70% 38%, 90% 59%, 85% 94%, 47% 82%, 9% 68%, 3% 50%);
 }
-#community-map #town-hills[data-lit] {
-  filter: brightness(1.08) saturate(1.14);
-}
 #town-hills canvas {
   display: block;
   width: 100%;
@@ -506,5 +503,70 @@
   }
   #hills-guard header {
     display: none;
+  }
+}
+
+#venue-home:has(#town-hills[data-preview]) #venue-pin {
+  visibility: hidden;
+}
+#town-hills canvas.hill-patch {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  mask-image: radial-gradient(closest-side, black 58%, transparent 100%);
+  transition: opacity 220ms ease;
+}
+.hill-portrait {
+  position: absolute;
+  pointer-events: none;
+  z-index: 8;
+  border: 1px solid #ffffff33;
+  border-radius: 15px;
+  background: #19242dea;
+  color: #fff;
+  backdrop-filter: blur(18px);
+  box-shadow: 0 6px 24px #101b2844;
+  width: min(224px, 63vw, 54vh);
+  padding: 4px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 6px;
+  box-sizing: border-box;
+  font: 550 13px/1.45 var(--ui-font, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+}
+.hill-portrait[hidden] {
+  display: none;
+}
+#hills-view .hill-portrait > canvas,
+#venue-home .hill-portrait > canvas {
+  position: static;
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  grid-column: 1/-1;
+  border-radius: 11px;
+}
+.hill-portrait strong {
+  margin: 6px 0 3px 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hill-portrait span {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.76;
+  margin: 6px 8px 3px 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hill-portrait {
+    animation: hill-portrait-in 180ms ease-out both;
+  }
+  @keyframes hill-portrait-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.97);
+    }
   }
 }
