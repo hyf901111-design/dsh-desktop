@@ -549,7 +549,7 @@ const publicPages = ['工作首页','首页','笔记','电子表格','表格','�
 export const publicPageName = '(?:' + publicPages.join('|') + ')'
 const paneName = '(?:[左右](?:[边侧]的)?(?:侧边?栏|边栏)|右侧屏|底部面板)'
 const closingPane = new RegExp('^(?:(?:关闭|关掉|关上)(?:一下)?' + paneName + '|(?:把|将)?' + paneName + '(?:关掉|关闭|关上))$', 'u')
-const paneAction = '(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)'
+const paneAction = '(?:展开来?|打开|拉开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?|合起来)'
 // A destination can follow a first-person request to take the speaker
 // somewhere. Consume the entire location and any repeated imperative.
 // Never treat a document, a recipient or the start of a search as a page.
@@ -559,7 +559,7 @@ const pageOpening =
   '(?:把|将)(?:我(?:带|切换?)|(?:当前页面?|页面|(?:当前)?界面)切换?)[到去])'
 const pageRequest = new RegExp(
   pageOpening + '(' + publicPageName + ')' +
-  pagePlace + '(?:去?(?:看看|看一下)|[，,]?(?:现在就|马上|立刻|赶紧)(?:进去?|切过去))?$', 'u',
+  pagePlace + '(?:去?(?:看看|看一下|看一眼|瞧一眼)|[，,]?(?:现在就|马上|立刻|赶紧)(?:进去?|切过去))?$', 'u',
 )
 // “回” alone can be part of a description. Require an explicit first
 // person request and a page locator, never a file name or a search term.
@@ -708,16 +708,23 @@ export function fixedNavigationPhrase(text: string) {
     showPage.exec(words) ?? usePage.exec(words) ?? repeatDisplay.exec(body) ?? visitPage.exec(body) ?? openForWork.exec(body) ??
     switchNow.exec(body) ?? selfVisit.exec(body) ?? pageVisit.exec(words) ?? takeMe.exec(words) ?? openThere.exec(words) ?? routeThere.exec(words)
   if (page) return { kind: 'page', phrase: '打开' + page[1] } as const
-  const pane = paneRequest.exec(body)
+  // A repeated invitation belongs to the command only before an
+  // explicit object marker and a complete panel. Keep 来回, 来去,
+  // dictation and names intact everywhere else.
+  const invitation=/^来[，,]?(?:来[，,]?)?(?=(?:[帮给替]我|麻烦你?|请你?)?[把将])/u
+  const panelBody=invitation.test(words)?navigationBody(words.replace(invitation,'')):body
+  const pane = paneRequest.exec(panelBody)
   // A direction and a literal sidebar noun must both be present.
   // 右边那个 on its own might refer to any control in the document.
-  const assigned = body.replace(/^([把将])([左右])[边侧]的?(?:[这那]一?个)?(侧边?栏|边栏)给?(?=打开|展开|显示|收起|折叠|隐藏)/u,'$1$2$3')
+  const assigned = panelBody
+    .replace(/^([把将])([左右])[边侧]的?(?:[这那]一?[个条]?)?(侧边?栏|边栏)给?(?=打开|展开|拉开|显示|收起|合起来|折叠|隐藏)/u,'$1$2$3')
+    .replace(/^([把将][左右])[边侧]的?[这那]一?(?:个|条)?栏(?=打开|展开|拉开|显示|收起|合起来|折叠|隐藏)/u,'$1侧栏')
   const reversed = pane ? undefined : paneFirst.exec(assigned)
   const close = !pane && !reversed ? closeForWork.exec(words) : undefined
   const target = (pane?.[2] ?? reversed?.[1] ?? close?.[1])?.replace(/^([左右])[侧边]的/u,'$1')
   const action = pane?.[1] ?? reversed?.[2] ?? (close && '收起')
   if (target && action)
-    return { kind: 'pane', phrase: (/^(?:展开|打开|显示)/u.test(action) ? '打开' : '关闭') + target } as const
+    return { kind: 'pane', phrase: (/^(?:展开|打开|拉开|显示)/u.test(action) ? '打开' : '关闭') + target } as const
 }
 
 export function spokenNavigation(text: string) {

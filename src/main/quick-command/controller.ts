@@ -1002,6 +1002,32 @@ export class CommandController {
         return
       }
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
+      // A complete local and hosted reading can still disagree about
+      // the side or direction after the fast acoustic check abstains.
+      // Neither reading may redirect the other to a different panel.
+      if(preferClient&&route&&typeof route.target==='object'&&spoken){
+        const peer=fixedNavigation(spoken)?.target
+        if(peer){
+          if(typeof peer!=='object'||route.target.panel!==peer.panel||route.target.open!==peer.open){
+            this.failureRevision++
+            if(revision===this.previewRevision)this.displaySpeech('','面板或展开方向不一致，已保留原状',1800)
+            return
+          }
+          if(mayConfirm&&text){
+            if(!binding||!observed||following||!stableRevision()||!this.execution.clientFocused?.()||
+                this.game.active||this.task||this.pending.length||!sameBinding(observed.binding,binding)||
+                !sameBinding(binding,workspace?.current())||this.failureRevision!==failureRevision||
+                this.view.turn!==turn||revision!==this.previewRevision){
+              this.failureRevision++
+              if(revision===this.previewRevision)this.displaySpeech('','当前界面已变化，请重新指定面板',1800)
+              return
+            }
+            this.displaySpeech(text,undefined,240)
+            this.dispatch(text,true,true,undefined,undefined,{...route,origin:binding})
+            return
+          }
+        }
+      }
       const resolved = text && (stopCommand(text) || endListening(text) || clientCommands(text,preferClient))
       if (cloud && preferClient && !resolved && this.execution.clientFocused?.()) {
         // A broad verb can also look like an external desktop task. If both

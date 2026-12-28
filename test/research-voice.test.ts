@@ -823,6 +823,43 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('waits for the second whole reading before pulling a named sidebar or visiting a page',async()=>{
+    const side=randomInt(2)?'左':'右'
+    const other=side==='左'?'右':'左'
+    const lead=randomInt(2)?'给我把':'帮我把'
+    const pane='来来'+lead+side+'边那一栏拉开'
+    const page=randomInt(2)?'插件中心':'知识库'
+    const target=page==='插件中心'?'plugin':'knowledge'
+    const ask='麻烦到'+page+'乔一眼'
+    const hosted=ask.replace('乔','瞧')
+    for(const [device,remote,expected,moved]of [
+      [pane,pane.replace('来来','来，来，')+'。',{kind:'panel',panel:side==='左'?'left':'right',open:true}],
+      [ask,hosted+'。',target],[hosted,ask+'。',target],
+      [pane,pane+'。',undefined,true],
+      [pane,pane.replace('拉开','合起来'),undefined],
+      [pane,pane.replace(side,other),undefined],[ask,ask+'。',undefined],
+      [ask,hosted.replace(page,'定时任务'),undefined],[ask,hosted+'，先别动。',undefined],
+    ]as const){
+      const {f,run,editor,say,control,binding}=pairedCapture(async()=>undefined)
+      try{
+        const first=say(device,[remote.slice(0,5)])
+        await vi.waitFor(()=>expect(first.finished,device).toBe(true))
+        expect(control).not.toHaveBeenCalled()
+        if(moved)binding.generation='reopened'
+        first.receive({type:'final',text:remote})
+        if(expected){
+          await vi.waitFor(()=>expect(control,device).toHaveBeenCalledOnce(),{timeout:900})
+          expect(control.mock.calls[0]![0]).toEqual(expected)
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,60))
+          expect(control).not.toHaveBeenCalled()
+        }
+        expect(f.run).not.toHaveBeenCalled()
+        expect(editor).not.toHaveBeenCalled()
+        expect(run).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
   it('keeps the side and the noun 边栏 distinct across late partials without repairing either final',async()=>{
     for(const side of ['左','右']){
       const opposite=side==='左'?'右':'左'

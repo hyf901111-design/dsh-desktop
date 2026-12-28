@@ -150,6 +150,10 @@ export function fixedNavigation(text: string): FixedNavigation | undefined {
 const pageSound = new RegExp('^((?:(?:麻烦你?|请你?|帮我|替我|给我|带我)[，,]?){0,3})(取|静)(一下' + publicPageName + '(?:[这那]一?页|页面)?)$', 'u')
 const objectSound = new RegExp('^((?:你|您)?(?:马上|赶紧|快点?|立刻)?去)吧(' + publicPageName +
   '(?:这个页面|页面)?(?:给我|帮我)?(?:打开|点开|调出来)(?:吧|呗|啊)?)$', 'u')
+// The homophone cannot identify a page, a search term or an action.
+// The peer must also contain the literal verb after this same public name.
+const lookSound = new RegExp('^((?:(?:请你?|麻烦你?|[帮给替带]我)[，,]?){0,3}(?:去|到|进入|前往)' +
+  publicPageName + '(?:页面|里(?:面)?)?)乔一眼([吧呗]?)$', 'u')
 export function pageVerbReview(text: string) {
   if (text.length > 36 || /[\r\n?？]/u.test(text)) return
   const words = text.replace(/ /gu, '').replace(/[。.!！]$/u, '')
@@ -157,6 +161,8 @@ export function pageVerbReview(text: string) {
   // complete reading must supply 把 and parse as a single built-in page.
   const marker = objectSound.exec(words)
   if (marker) return marker[1]! + '把' + marker[2]!
+  const look = lookSound.exec(words)
+  if (look) return look[1]! + '瞧一眼' + look[2]!
   const match = pageSound.exec(words)
   if (match) return match[1]! + (match[2] === '取' ? '去' : '进') + match[3]!
 }
