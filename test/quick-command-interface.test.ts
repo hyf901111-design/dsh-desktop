@@ -900,6 +900,36 @@ it('uses the current task status for fronted and conversational display requests
   }finally{await page.close()}
 })
 
+it('never drops a spoken integration category before searching the current list',async()=>{
+  const {page,get,state,navigate,probe,run}=await fixture('plugin')
+  try {
+    await run('分类改成技能')
+    const ui=new ClientInterface(probe,navigate,()=>true)
+    const term=['行程','发票','年报','目录','日历'][randomInt(5)]!
+    const first='还是在应用里头帮我搜一下'+term+'。'
+    const second='请在 MC P 里面，给我搜索'+term
+    const before=await get({})
+    for(const [text,local] of [
+      [first,undefined],[first,'搜一下'+term],[first,first.replace('应用','插件')],
+      [first,first.replace(term,'别的')],[second,second.replace('MC P','技能')],
+      [second,second.replace(term,term+'提醒')],[first,first+'等我确认'],
+      ['还是在应用里头帮我搜一下','还是在应用里头帮我搜一下'],
+    ] as const) {
+      await ui.run({text,local},new AbortController().signal,()=>{}).catch(()=>{})
+      expect((await get({})).selected,text).toEqual(before.selected)
+      expect((await get({})).facts,text).toEqual(before.facts)
+    }
+    for(const [text,local,value] of [[first,first.slice(0,-1),'apps'],[second,second.replace(' MC P ','MCP'),'mcp']] as const){
+      await run(text,local)
+      const current=await get({})
+      expect(current.selected?.category).toBe(value)
+      expect((await get({token:current.token,matchSearch:term})).searchMatches).toBe(true)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('requires the same spoken category, search term and urgency when locating a list item',async()=>{
   const {page,get,state,navigate,run}=await fixture('plugin')
   try{

@@ -605,9 +605,13 @@ function validTabTerm(term: string,spoken=false,literal=false) {
 // followed by a search. Bind both words to the current list. As with
 // searchWithin, an urgency suffix needs a boundary in one of the reads.
 function locativeCategory(phrase: string, urgency?: string) {
-  const match=/^((?:请你?|麻烦你?|帮我|给我|替我|先){0,3})(在|从)( *[mｍ] *[cｃ] *[pｐ] *|技能|插件|应用)((?:[这那]个)?(?:分类|类别))?(里面?|中|内)[，,]?(查找|查一下|查|找一下|找找)(.+)$/iu.exec(phrase)
+  const match=/^((?:还是|继续)?(?:请你?|麻烦你?|帮我|给我|替我|先){0,3})(在|从)( *[mｍ] *[cｃ] *[pｐ] *|技能|插件|应用)((?:[这那]个)?(?:分类|类别))?(里[面头]?|中|内)[，,]?((?:帮我|给我|替我|帮忙)?)(查找|查一下|查|找一下|找找|搜一搜|搜(?:索)?(?:一下)?|检索)(.*)$/iu.exec(phrase)
   if (!match) return
-  const [,intro,at,label,role,where,verb,literal]=match
+  const [,intro,at,label,role,where,help,verb,literal]=match
+  // Do not let a missing literal change an active category, or let
+  // another planner drop the explicit scope and write to the old list.
+  if (!literal) return {blocked:true} as const
+  if (/^(?:搜|检索)/u.test(verb!) && /^(?:框|栏|词|键|内容)/u.test(literal)) return
   const name=label!.normalize('NFKC').replace(/ /gu,'').toUpperCase()
   const value=Object.entries(interfaceFields.category).find(([,title])=>title===name)?.[0]
   const query=urgency ? literal!.slice(0,-urgency.length).replace(/[，,]$/u,'') : literal!
@@ -615,7 +619,7 @@ function locativeCategory(phrase: string, urgency?: string) {
       !replacementTerm(query) || deferredQuery.test(query) ||
       /^(?:看|到|一?下|找|有没有|有没|有几|哪个|什么)|是否|如何|怎么|运行|启用|费用|安装|权限/u.test(query))
     return {blocked:true} as const
-  const key=['locative',intro,at,name,role,where,verb,query,urgency].join('|')
+  const key=['locative',intro,at,name,role,where,help,verb,query,urgency].join('|')
   const change={field:'category',value} as InterfaceChange
   return {blocked:false,key,alias:false,change,query,report:undefined,go:undefined} as const
 }
