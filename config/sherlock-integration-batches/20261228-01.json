@@ -9,27 +9,50 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "重开看板时恢复用户选定的每日检查时间",
+        "featureName": "让线上单句识别理解完整页面和控件指令，核对词尾和明确改选",
         "branch": "codex/feat/siren-board-20261228",
-        "baseCommit": "eebd69651db3485325d165fde5836cdb97b24009",
-        "tipCommit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
+        "baseCommit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
+        "tipCommit": "17c39937d83d9da495315b93094f8124d57863f5",
         "commits": [
           {
-            "commit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
+            "commit": "2df94aba05a2b8cedccdb6e8696b3fde12f94645",
             "parents": [
-              "eebd69651db3485325d165fde5836cdb97b24009"
+              "4efbdced75982cdb97c28f6af8cd1137a1f70bc9"
             ],
-            "subject": "重开看板时按已保存的每日时刻重算下一次取数，保留到期补查与来源默认时间"
+            "subject": "按完整页面和筛选栏理解在线口语，核对改选、双侧栏与列表词尾"
+          },
+          {
+            "commit": "17c39937d83d9da495315b93094f8124d57863f5",
+            "parents": [
+              "2df94aba05a2b8cedccdb6e8696b3fde12f94645"
+            ],
+            "subject": "核实在线搜索的完整原词，在匹配结果与执行前同时校验语气词和筛选条件"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/dsh-research-task-runtime/component-data-refresh.js"
+            "path": "src/main/quick-command/client-interface.ts"
           },
           {
             "status": "M",
-            "path": "test/workbench-reference-clock.test.js"
+            "path": "src/main/quick-command/interface-batch.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/quick-command/interface-clauses.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/quick-command/online-control.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/quick-command/scene-query.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/quick-command-interface.test.ts"
           }
         ],
         "checks": [
@@ -38,13 +61,13 @@
               "git",
               "diff",
               "--check",
-              "eebd69651db3485325d165fde5836cdb97b24009",
+              "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
               "HEAD"
             ],
             "outcome": "passed",
-            "summary": "检查恢复调度的变更差异",
-            "verifiedCommit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
-            "completedAt": "2026-12-28T15:47:40Z",
+            "summary": "检查本次语音控制改动",
+            "verifiedCommit": "17c39937d83d9da495315b93094f8124d57863f5",
+            "completedAt": "2026-12-28T16:01:16Z",
             "timeoutMs": 300000
           },
           {
@@ -56,15 +79,14 @@
               "test",
               "--no-file-parallelism",
               "--testTimeout=72000",
-              "test/workbench-reference-clock.test.js",
-              "test/workbench-daily-check.test.js",
+              "test/quick-command-interface.test.ts",
               "-t",
-              "restores the saved daily clock|runs the selected clock|pins a real daily Crossref binding|respects TARGET closures"
+              "checks the complete selector across|requires an explicit destination or two|checks the full named selector|requires a literal two-option|grounds spoken endings|rejects an unresolved clause|checks both word orders|resolves a spoken field|requires a complete directed page|recognizes an explicit replacement|limits time-qualified corrections|recognizes a fully restated selector|keeps online repairs|composes complete online page|executes an online phrase|checks every addressed action|requires an independent positive selection|binds a spoken restart|verifies both controls|grounds named selectors|checks the current view before|keeps spoken sentence particles separate|blocks reports of completed searches|only trims a spoken classifier|rejects a page change|keeps explicit paired sidebar|resolves complete spoken selector clauses|supports a bounded|retains task status|keeps literal list searches|can count all tasks|corroborates a spoken keyword|uses the complete spoken destination|keeps spoken sentence particles separate|composes complete online page|checks the complete selector across|keeps an online lookup ending|pairs a direct list search|binds a spoken destination|grounds a scoped search"
             ],
             "outcome": "passed",
-            "summary": "用三张已保存的真实看板核对指定时刻和默认发布时刻，核对实际在线取数",
-            "verifiedCommit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
-            "completedAt": "2026-12-28T15:47:53Z",
+            "summary": "验证在线指令整句、控件归属、改选、搜索词尾和不执行的边界",
+            "verifiedCommit": "17c39937d83d9da495315b93094f8124d57863f5",
+            "completedAt": "2026-12-28T16:01:29Z",
             "timeoutMs": 300000
           },
           {
@@ -75,53 +97,23 @@
             ],
             "outcome": "passed",
             "summary": "主进程类型检查通过",
-            "verifiedCommit": "4efbdced75982cdb97c28f6af8cd1137a1f70bc9",
-            "completedAt": "2026-12-28T15:48:17Z",
+            "verifiedCommit": "17c39937d83d9da495315b93094f8124d57863f5",
+            "completedAt": "2026-12-28T16:01:54Z",
             "timeoutMs": 300000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "用真实看板的持久化记录在隔离副本复核，核对 09:00、09:30 和央行默认日历。只调整下一次检查，未变更已有组件内容和取数规则。"
+          "summary": "核对可见的侧栏、分类与任务选择，检查带有口语词尾的真实界面搜索输入和未找到的原词。查看上一轮真实签名窗口中出现的漏步骤，不将已见回放计作泛化结果。"
         },
         "acceptanceCriteria": [
-          "重新打开有指定每日时刻的看板时，下一次检查遵守已保存的选择。",
-          "保留默认发布时间，关闭画布不发起后台取数。"
+          "组合操作同时识别目标页面与已知筛选控件，未确认作用域不做半次操作。",
+          "当前页面可见的选项间支持显式改选。问句、明示不执行、搜索词原本包含结尾时保持原意。"
         ],
         "risks": [
-          "数据是否更新仍取决于公开来源的发布时间，欧洲央行数据是每日参考价。"
+          "在线识别错字和隐含的上下文仍可能引起未命中。随机口语由在线合成，Skydive 未进入收音状态。"
         ],
-        "generatedAt": "2026-12-28T15:48:32.315Z"
-      },
-      "merged": {
-        "mergeCommit": "44e6df489cae16b5c10cd0a6a5892bb553169267",
-        "verificationCommit": "44e6df489cae16b5c10cd0a6a5892bb553169267",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--no-file-parallelism",
-              "test/free-data-sources.test.js",
-              "test/workbench-population-intent.test.js",
-              "test/workbench-bindings.test.js",
-              "test/workbench-reference-clock.test.js",
-              "test/workbench-refresh-scope.test.js",
-              "test/workbench-surface-intent.test.js",
-              "-t",
-              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
-            "verifiedCommit": "44e6df489cae16b5c10cd0a6a5892bb553169267",
-            "completedAt": "2026-12-28T15:48:56.550Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-12-28T15:48:56.550Z"
+        "generatedAt": "2026-12-28T16:02:02.003Z"
       }
     }
   ],
