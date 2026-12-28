@@ -6626,6 +6626,63 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_SELECTED_YEARS)('compares two selected years in signed points with the recorded WDI series and original table',async()=>{
+    const path=process.env.EWORK_VERIFY_SELECTED_YEARS
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const native=JSON.parse(readFileSync(path+'/native.json','utf8')).find(item=>item.publicData?.profile==='world-bank-trend')
+    const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+    const {initialAnnualContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput,annualEndpoints}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {views}=planningBindings(request)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    expect(views[0].publicData.requests).toEqual(native.publicData.requests)
+    expect(native.publicData.intervalMinutes).toBe(0)
+    expect(JSON.parse(native.publicData.requests[0].parameters_json)).toEqual({
+      country:'IDN;VNM;PHL',indicator:'EG.ELC.RNEW.ZS',start:2012,end:2021})
+    const tools=raw=>initialAnnualContext({},schemas,raw,planningBindings(raw).views)?.tools.map(t=>t.name)
+    expect(tools(request)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const dates of ['选择任意两个年份','调整起止年份','切换2个年份','选取两个年份'])
+      expect(annualEndpoints(views[0],request.replace('选两个年份',dates))).toBe('endpoints')
+    for(const part of ['选两个年份，比较各国的年度增长率','不要选两个年份，比较各国提高了多少个百分点',
+      '选两个年份，看每年各国提高多少个百分点','选两个年份，看各国相对变化了多少个百分点',
+      '选两个年份，看各国之间的差距提高了多少个百分点','选两个年份，看各国提高了多少千分点',
+      '选两个年份，看各国相对于 2016 年提高了多少个百分点']){
+      const raw=request.replace('选两个年份，比较各国提高了多少个百分点',part)
+      expect(annualEndpoints(views[0],raw),part).toBeUndefined()
+      expect(tools(raw),part).toBeUndefined()
+    }
+    for(const extra of ['另列一张数据表。','再做一份报告。','推断原因。','每天更新。'])
+      expect(tools(request+extra),extra).toBeUndefined()
+    const reading=panelComposition(views[0],request)
+    expect(reading.rows).toEqual(['endpoints'])
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    await verify({data,output},async(f,_data,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=name=>host.locator('[data-key="'+name+'"]')
+      const from=key('end-from'),to=key('end-to')
+      const order=async()=>host.locator('.end-row').evaluateAll(nodes=>nodes.map(n=>n.dataset.key))
+      const read=async(a,b)=>{
+        expect(await from.locator('option:checked').textContent()).toBe(data.labels[a])
+        expect(await to.locator('option:checked').textContent()).toBe(data.labels[b])
+        const rows=data.series.map((s,i)=>({i,delta:s.values[b]-s.values[a]})).sort((x,y)=>y.delta-x.delta)
+        expect(await order()).toEqual(rows.map(r=>'end-row-'+r.i))
+        for(const {i,delta} of rows)
+          expect(Number(await key('end-row-'+i).locator('b').textContent())).toBeCloseTo(delta,1)
+        expect(await host.locator('.end-fields').innerText()).toContain('百分点')
+        expect(await host.evaluate(el=>el.scrollWidth<=el.clientWidth+1),String(width)).toBe(true)
+      }
+      await read(0,data.labels.length-1)
+      await from.selectOption({label:data.labels[2]})
+      await to.selectOption({label:data.labels[7]})
+      await read(2,7)
+      await key('original-matrix').click()
+      const original=await f.locator('.comparison-map').innerText()
+      for(const year of data.labels)expect(original).toContain(year)
+      await key('analysis').click()
+      await read(2,7)
+    })
+  },60000)
+
   it('keeps signed annual changes, missing endpoints and intermediate year selection distinct',async()=>{
     const text='在研究里建一个电力看板，比较挪威、瑞典和芬兰 2000 至 2022 年来自世界银行的可再生能源发电占比，比较两端相差几个百分点，看谁上升最多。'
     const {views}=planningBindings(text)

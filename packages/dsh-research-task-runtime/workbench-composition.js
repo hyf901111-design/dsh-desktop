@@ -216,13 +216,14 @@ export function annualEndpoints(panel,text){
  }
  // For rates, an explicit signed difference in points belongs to
  // the selected dates. A cumulative return or growth rate does not.
- const pointsChange=/(?:变化|变动|增加|减少|上升|下降|提高|降低)(?:的|了)?(?:多少|几个)?(?:百分|千分)点/u.test(raw)
+ const pointsChange=/(?:变化|变动|增加|减少|上升|下降|提高|降低)(?:的|了)?(?:多少个?|几个)?(?:百分|千分)点/u.test(raw)
  const changeText=pointsChange?raw.replace(/累计(?=变化|变动|增加|减少|上升|下降|提高|降低)/u,''):raw
  if(/同比|年均|复合|累计|增长率|回撤|转折|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|每一?年(?:中|内)|按年度看谁|逐年(?:排|比较|对比|看)|年际|两两|净增加率|翻倍|倍数|比上年|峰值|谷值|最高年|最低年/u.test(changeText))return
  if(/(?:不看|不要|别|不必|不用|无需|不需要|排除|不比较).{0,8}(?:首尾|首末|两端|[涨跌降升增减]幅|上升|下降|增减|变化|变动|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
  // A fall in a rate can mean a relative percentage or a difference
  // in points. Only the latter has the same scale as the observations.
  if(/相对(?:增|降|升|变|跌|减)|百分之|百分比(?:变化|变动|计算)|按(?:百分比|%)/u.test(raw))return
+ if(/百分点/u.test(raw)&&/千分点/u.test(raw))return
  const pointUnit=/百分点/u.test(raw)?'%':/千分点/u.test(raw)?'‰':null
  if(pointUnit&&pointUnit!==worldBankIndicatorUnit(params.indicator))return
  if(!pointUnit&&/[涨跌降升增减]幅/u.test(raw))return
@@ -231,13 +232,25 @@ export function annualEndpoints(panel,text){
  const ends=/(?:首末|首尾|两端|起止|第一年(?:和|与|至|到|比)最后一年|期初[与到和至跟比]期末|期末(?:减去?|[与和比])期初)/u.exec(raw)
  if(up&&down)return
  if(pointUnit&&pointsChange){
-  const span=raw.replace(/(?:逐年|每年)(?:的)?(?:数据|原值|原数|明细|读数)/gu,'')
+  const span=raw.replace(/(?:逐年|每年)(?:的)?(?:原始数据|原始?表格?|数据|原值|原数|明细|读数)/gu,'')
   if(/(?:逐|每|各|当|去)年|每隔?[两一二三四五六七八九十\d]+年|近年|环比/u.test(span))return
   const period=/(?:^|[^\d一二三四五六七八九十])(\d{1,2}|[一二三四五六七八九]?十[一二三四五六七八九]?|[两一二三四五六七八九])年(?:内|间|来)?的?(?:累计)?(?:变化|变动|增加|减少|上升|下降|提高|降低)/u.exec(span)
   if(period){
    const n=period[1].replace('两','二'),at=n.indexOf('十'),digit=c=>'零一二三四五六七八九'.indexOf(c??'零')
    const years=/^\d+$/u.test(n)?Number(n):at<0?digit(n):(at?digit(n[0]):1)*10+digit(n[at+1])
    if(years!==params.end-params.start)return
+  }
+  // Choosing two dates and reading each economy's change is the
+  // same signed subtraction as the endpoints of a fixed range.
+  const dates=/(?:选(?:择|取)?|切换|指定|挑(?:选)?)(?:任意)?[两二2]个?年份|(?:选(?:择)?|调整|指定|切换)起止年(?:份)?/u
+  if(dates.test(span)){
+   const intent=span.replace(/(?:不用|不要|无需|不必|不需要)自动(?:更新|刷新)/gu,'')
+   if(/(?:不要|不必|不用|无需|别|禁止|不想|不能|不允许|不需要|不比较|不)[^,。;]{0,10}(?:选|指定|切换|调整|挑|变动|增加|减少|提高|降低|上升|下降)/u.test(intent))return
+   if(/跨国差|差距|相差|之间|以.+为基准|差额|基年|逐期|涨幅|增幅|降幅|增速|平均|每隔/u.test(span))return
+   if(!/(?:各(?:个)?(?:国|经济体|地区)|每一?个(?:国家|经济体|地区)|分别|各自)/u.test(span))return
+   const years=span.match(/(?:19|20)\d{2}/gu)??[]
+   if(years.some(y=>Number(y)!==params.start&&Number(y)!==params.end))return
+   return down?'endpoints: down':'endpoints'
   }
   if(period||/期末|期初|首末|首尾|累计|整个区间/u.test(raw))return down?'endpoints: down':'endpoints'
  }
