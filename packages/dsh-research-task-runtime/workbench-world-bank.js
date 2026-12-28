@@ -106,6 +106,7 @@ export function worldBankHistory(title, view, parameters, response) {
         pages[i].units?.value!==sourceUnit||coverage?.countries?.join(';')!==country||
         coverage.start!==expected.start||coverage.end!==expected.end||pages[i].releasedAt!==releasedAt||
         link.origin!=='https://api.worldbank.org'||decodeURIComponent(link.pathname)!=='/v2/country/'+country+'/indicator/'+indicator||
+        link.searchParams.getAll('source').some(id=>id!=='2')||
         link.searchParams.get('date')!==expected.start+':'+expected.end)
       throw Error('世界银行响应与所选指标、国家、年份或发布日期不匹配。')
     const suffix=batches.length>1?' · '+expected.start+'–'+expected.end:''
