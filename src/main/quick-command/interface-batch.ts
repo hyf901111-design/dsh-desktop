@@ -701,16 +701,24 @@ export function searchThenFilter(raw:string) {
   if(!find)return
   const prefix=text.slice(0,find.index).replace(/ /gu,'')
   const nav=/^(?:去|前往|到|打开|回到|进入|切换?到)(定时任务|计划任务|任务中心|插件中心)(?:页面|页)?[，,]?(?:在?(?:当前|这个)?列表(?:里面?|中|内)?)?[，,]?(?:帮我|给我|替我)?$/u.exec(prefix)
-  if(!nav&&!/^(?:把|在|将)?(?:当前|这个)?任务列表(?:里面?|内|中)$/u.test(prefix))return
+  // A bare “列表” names the visible list only. It authorizes no
+  // navigation. The live surface must offer the exact named selector.
+  const here=/^(?:把|在|将)?(?:当前|这个)?(任务)?列表(?:里面?|内|中)?[，,]?(?:帮我|给我|替我)?$/u.exec(prefix)
+  if(!nav&&!here)return
+  // “把列表里搜出 X 的，状态…” has its own paired grammar. Let it
+  // validate the complement instead of treating 出 and 的 as data.
+  if(here&&!here[1]&&spokenListObject(raw))return
   const rest=text.slice(find.index+find[0].length)
-  const edge=/([，,]?(?:然后再?|再|接着|顺便|并且)?[，,]?[把将]?)(?:任务)?(状态|类型|分类|类别)(?:筛选)?([，,]?)(给我|帮我)?(?=改|设|选|切|换|只看|就看|筛)/u.exec(rest)
+  // Quoted dictation owns the entire string, including selector words.
+  if(here&&!here[1]&&/^(?:“[^“”]+”|「[^「」]+」|"[^"]+")$/u.test(rest))return
+  const edge=/([，,]?(?:然后再?|再|接着|顺便|并且)?[，,]?[把将]?)(?:任务)?(状态|类型|分类|类别)(?:筛选)?([，,]?)(给我|帮我)?(?=改|设|选|切|换|只看|就看|就选|筛)/u.exec(rest)
   if(!edge)return
   const term=rest.slice(0,edge.index)
-  const change=/^(改[成为]|设(?:置)?[成为]|选中?|切换?到|换成|只看|就看|筛[成为])([a-zA-Z\p{Script=Han}]{2,5}?)([吧呀啊]?)$/u.exec(rest.slice(edge.index+edge[0].length))
+  const change=/^(改[成为]|设(?:置)?[成为]|(?:就)?选中?|切换?到|换成|只看|就看|筛[成为])([a-zA-Z\p{Script=Han}]{2,5}?)([吧呀啊]?)$/u.exec(rest.slice(edge.index+edge[0].length))
   if(!change||/[\r\n?？]/u.test(raw)||!plainListTerm(term)||
      /这[一条项个]|那[一条项个]|任务|记录|[的把将和或与]$|出来|搜到|就好|就行|给我|帮我|同事|说|之前|之后|下次|稍后|如果|开头|结尾|先别|文件|这次|那次|改为|然后|[啊呗吧呀]$/u.test(term))return null
   const field=literalFilter(edge[2]+'选'+change[2])
-  const plugin=nav?.[1]==='插件中心'
+  const plugin=nav?.[1]==='插件中心'||!!(here&&!here[1]&&field?.field==='category')
   if(!field||(plugin?field.field!=='category':field.field!=='type'&&field.field!=='status'))return null
   // “年度任务状态” could be a longer title or a task edit. An
   // explicit 任务 needs a filter cue. 把 alone may end a name (拖把).
@@ -718,7 +726,7 @@ export function searchThenFilter(raw:string) {
   if(namedTask&&!edge[0].includes('筛选')&&!/^(?:就看|只看|筛)/u.test(change[1]!))return null
   const divider=edge[1]!.replace(/[把将]$/u,'')
   const boundary=divider||(!namedTask&&!edge[1]&&
-    (edge[3]||edge[4]||/只看|就看/u.test(change[1]!)))
+    (edge[3]||edge[4]||/只看|就看|就选/u.test(change[1]!)))
   const query=spokenTaskTerm(find[0],term)
   if(!taskSearchCells(field,query))return null
   return {go:nav?(plugin?'plugin' as const:'scheduled' as const):undefined,
