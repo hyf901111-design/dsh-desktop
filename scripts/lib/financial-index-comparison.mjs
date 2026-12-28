@@ -80,7 +80,6 @@ export function FinancialIndexComparison({spec,quotes,info,tiles,format,percent,
  const range=main?h('div',{className:'ew-idx-options',role:'group','aria-label':word('比较区间','Compare over')},
   action(cursor?word('回到最新','Latest'):word('最新涨跌','Latest'),()=>{setPeriod(0);setPicked('')},!span&&!cursor,0),
   ...windows.map(n=>action(n+word('日','D'),()=>{setPeriod(n);setPicked('')},span===n&&!cursor,n))):null
- const swap=order.length>=2?action(main?word('卡片','Tiles'):word('比较','Compare'),()=>setMode(!main),undefined,'view'):null
  const dateTitle=until&&index===0?word('基准日 ','Base ')+short(until):
   until?short(days[0])+' → '+short(until):model.sameDay?short(model.date):''
  const times=new Map(info.rows.map(t=>[t.key,t]))
@@ -96,10 +95,15 @@ export function FinancialIndexComparison({spec,quotes,info,tiles,format,percent,
  }
  const inspect=main&&h('button',{type:'button',className:'ew-idx-action ew-idx-inspect',onClick:()=>setDetail(!detail)},
    detail?word('排名','Rank'):word('走势','Trend'))
- const controls=h('div',{className:'ew-idx-controls'},range,inspect,swap)
- const tileView=h('div',{className:'ew-indices-grid',style:{'--index-columns':Math.min(6,tiles.length)}},tiles)
- if(!main)return !swap?tileView:h('div',{className:'ew-idx-tiles'},h('div',{className:'ew-idx-top'},
-  text('span','ew-idx-muted',word('各市场最新报价','Latest market quotes')),controls),tileView)
+ const controls=h('div',{className:'ew-idx-controls',role:'group','aria-label':word('指数视图','Index view')},
+  action(word('行情','Quotes'),()=>setMode(false),!main,'quotes'),
+  action(word('比较','Compare'),()=>setMode(true),main,'compare'),inspect)
+ const top=h('div',{className:'ew-idx-top'},controls,main?range:
+  text('span','ew-idx-muted',word('各市场最新报价','Latest market quotes')))
+ // Balance the last row before the container constrains the column count.
+ const columns=Math.ceil(tiles.length/Math.max(1,Math.ceil(tiles.length/6)))
+ const tileView=h('div',{className:'ew-indices-grid',style:{'--index-columns':Math.max(1,columns)}},tiles)
+ if(!main)return order.length<2?tileView:h('div',{className:'ew-idx-tiles'},top,tileView)
  const x=v=>max===min?50:(v-min)/(max-min)*100
  const rows=order.map(r=>{
   const time=times.get(r.key)
@@ -170,7 +174,7 @@ export function FinancialIndexComparison({spec,quotes,info,tiles,format,percent,
     text('span','',short(days.at(-1)))))
  }
  return h('div',{className:'ew-idx-study','data-detail':detail?'chart':'rank','data-index-reading':cursor||undefined,'data-index-view':span||'quotes'},
-  h('div',{className:'ew-idx-top'},h('div',{className:'ew-idx-summary'},dateTitle&&text('span','ew-idx-muted',dateTitle),leader()),controls),
+  top,h('div',{className:'ew-idx-summary'},dateTitle&&text('span','ew-idx-muted',dateTitle),leader()),
   h('div',{className:'ew-idx-content'},
    h('div',{className:'ew-idx-ranking',role:'group','aria-label':word('选择指数','Select index')},rows),
    chart()))
