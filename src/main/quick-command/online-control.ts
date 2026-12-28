@@ -91,16 +91,20 @@ const columns = new RegExp('^(?:把)?(?:任务)?(?:状态(?:那边|那儿|这里
 
 const pageMode={插件中心:'integrations',知识库:'knowledge',计划任务:'scheduled',定时任务:'scheduled'} as const
 const pageOption=new RegExp('^(去|到|打开|切到|切换到|进入|进|倒)(?:一下|下)?(插件中心|知识库|定时任务|计划任务)'+
-  '(?:里|的|中|里面)?(?:再|然后)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留)?'+option+
-  '(分类|[这那]一?(?:栏|类|项)|页签|标签|的任务|的)?(?:再|然后|接着)?(?:在[那这](?:里|儿)?|在列表里)?'+
+  '(?:里|的|中|里面)?(?:再|然后)?(状态|分类|页签)?(选[择中]?|点[开击]?|切换?到|筛选?[出到]?|只看|只留|[\\p{Script=Han}])?'+option+
+  '(分类|[这那]一?(?:栏|类|项)|页签|标签|的任务|的)?(?:再|然后|接着)?(?:在[那这](?:里|儿)?|在列表(?:里|中)|列表(?=搜|查|检索))?'+
   '(?:(?:搜索|查找|检索|搜一下|查一下|找一下|搜|查)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
 function routeAndSelect(text:string,raw:string){
   const match=pageOption.exec(text)
   if(!match)return
-  const [,verb,page,action,label,role,word]=match
+  const [,verb,page,field,action,label,role,word]=match
+  // A misheard one-syllable verb needs both a literal field and a
+  // value in the destination's selector. Never alter the query itself.
+  if(action?.length===1&&!/^[选点筛]$/u.test(action)&&(!field||!sameLabel(action,'选')))return
   const slot=value(label!)
   if(!slot||slot.mode!==pageMode[page as keyof typeof pageMode]||slot.field==='type'||
-     !action&&!(role&&word)||verb==='倒'&&(!action||word)||
+     (field&&(!action||fields[slot.field]!==field))||
+     !action&&!(role&&word)||verb==='倒'&&(!action||word||field)||
      (role==='分类'||role?.endsWith('类'))&&slot.field!=='category'||
      role==='的任务'&&slot.field!=='status')return
   if(word&&(!plainNoun(word)||slot.field==='library'||!raw.replace(/[。!.！]$/u,'').endsWith(word)))return
@@ -138,8 +142,20 @@ const together=new RegExp('^(?:把|将)?(?:左'+side+'(?:跟|和|还有|以及|�
 const oneSide=new RegExp('^(?:把|将)?([左右])'+side+'(?:先|给我|帮我)?'+openClose+'(?:先)?$','u')
 const toggle=(word:string)=>/^(?:展|打)/u.test(word)?'展开':'收起'
 
+// An explicit follow-up directive must identify one closed selector.
+// "这个选项在哪里" without the subsequent instruction is just a question.
+const locateAndPick=new RegExp('^'+option+'(?:在)?哪(?:里|儿)(?:呢|啊)?[，,?？]'+
+  '(?:帮我|给我|请你?)?(?:选中|选|切到|点选|点击)它(?:吧|一下)?[。.!！]?$','iu')
+const continuePick=new RegExp('^(?:然后|接着|接下来)[，,]?(状态|分类|页签|类型)(?:选[择中]?|切换?到|改成)'+
+  option+'(?:啊|呀|呗|吧)[?？。.!！]?$','iu')
+
 function publicControl(speech:string,mode?:string) {
-  const polite=courteous.exec(speech.replace(/ /gu,''))?.[1]
+  const words=speech.replace(/ /gu,'')
+  const ask=locateAndPick.exec(words)
+  if(ask)return select(ask[1]!,mode)
+  const follow=continuePick.exec(words)
+  if(follow)return select(follow[2]!,mode,follow[1])
+  const polite=courteous.exec(words)?.[1]
   const body=compact(polite??speech).replace(/^(?:啊|嗯|哦)[?？]/u,'').replace(lead,'')
   if(!body||/[?？]/u.test(body))return
   const page=visit.exec(body)??pageThenVerb.exec(body)

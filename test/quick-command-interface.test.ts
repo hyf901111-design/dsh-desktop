@@ -5721,6 +5721,28 @@ it('retains task status when searching and checks spoken classifiers against an 
   }
 })
 
+it('uses the named page, facet and literal term together and requires an imperative after a location question',()=>{
+  const word=['季度','行程','西区','晨报'][randomInt(4)]!
+  for(const [page,role,label,mode] of [['定时任务','状态','已开启','scheduled'],['插件中心','分类','应用','integrations']] as const){
+    for(const verb of ['选','选择','悬']){
+      const clause='去'+page+'，'+role+verb+label+'，列表搜'+word
+      expect(onlineControl(clause,'knowledge')).toBe('去'+page+'，选'+label+'，再搜索'+word)
+      for(const raw of [clause+'然后下载',clause+'？',clause+'，算了',clause.replace(role,'类型'),clause.replace(word,'“'+word+'”'),
+        clause.replace(verb,'不选'),clause.replace(verb,'横'),clause.replace(role+verb,'悬')])
+        expect(onlineControl(raw,'knowledge'),raw).toBe(raw)
+    }
+    const follow='然后'+role+'选'+label+'啊？'
+    const which=label+'在哪里呢？选中它。'
+    for(const raw of [follow,which]){
+      expect(onlineControl(raw,mode)).toBe('点击'+label+'标签')
+      expect(onlineControl(raw,'knowledge')).toBe(raw)
+    }
+    for(const raw of [follow.replace('啊','吗'),which.replace('选中它。',''),which+'先不用了',which.replace('选中它。','能选中它吗？'),
+      '别选'+label,'他说'+which,follow+'还是算了','把'+label+'在哪儿告诉我','然后选'+label+'啊？'])
+      expect(onlineControl(raw,mode),raw).toBe(raw)
+  }
+})
+
 it('recognizes a fully restated selector and an explicit input-only reset in online speech',()=>{
   for(const [mode,a,b] of [['scheduled','已暂停','已完成'],['integrations','MCP','技能'],['knowledge','文件资料','经验记忆']]){
     const [from,to]=randomInt(2)?[a,b]:[b,a]
