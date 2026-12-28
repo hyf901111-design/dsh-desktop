@@ -59,3 +59,36 @@ it('discards an inconsistent map and an old response during a change of account'
     expect((await f.request({action:'homes'})).status).toBe(401)
   } finally { f.service.dispose() }
 })
+
+it('保安问询绑定当前账号，不转发模型参数、目录或历史，不接受错配的回答及重复门牌', async()=>{
+  const f=officeFixture()
+  const prompt={action:'ask-guard',org:'second',text:'谁住在这里？',previous:'请问一下',lastLot:2}
+  let count=0
+  let edits:Record<string,unknown>={}
+  const targets=[{id:'u3',lot:102}]
+  f.account.messagingRequest=async(path,init)=>{
+    expect(path).toBe('/digital-office/guard')
+    expect(init.method).toBe('POST')
+    count++
+    const {id,...body}=JSON.parse(String(init.body))
+    expect(id).toMatch(/^[\da-f-]{36}$/)
+    expect(body).toEqual({org:prompt.org,text:prompt.text,previous:prompt.previous,lastLot:2})
+    return Response.json({id,model:'deepseek-v4.1-flash',text:'请看这里。',targets:[{...targets[0],phone:'private'}],system:'private',...edits})
+  }
+  try{
+    for(const patch of [{org:'bad?'},{text:' '},{previous:8},{lastLot:0},{model:'other'},{targets}]){
+      expect((await f.request({...prompt,...patch})).status).toBe(400)
+    }
+    expect(count).toBe(0)
+    expect((await f.request(prompt))).toEqual({status:200,body:{model:'deepseek-v4.1-flash',text:'请看这里。',targets}})
+    edits={model:null}
+    expect((await f.request(prompt)).status).toBe(200)
+    for(const patch of [{id:'other'},{model:'unknown'},{text:'\u202etest'},{targets:[...targets,...targets]},{targets:[{id:'x',lot:-1}]}]) {
+      edits=patch
+      expect((await f.request(prompt)).status).toBe(502)
+    }
+    f.account.messagingRequest=async()=>{f.account.generation++;return Response.json({})}
+    expect((await f.request(prompt)).status).toBe(401)
+    expect(f.delivered).toEqual([])
+  }finally{f.service.dispose()}
+})

@@ -1,3 +1,4 @@
+import { getTownGuide, saveTownGuide } from './town-guide.mjs'
 import { readHomes, moveHome } from './town-homes.mjs'
 import { readOffice, saveOffice } from './digital-office.mjs'
 import { listTownNotices, saveTownNotice } from './town-notices.mjs'
@@ -7,6 +8,7 @@ import { AdminError } from './repository.mjs'
 import { AiQuotaError } from '../accounts/ai-quota.js'
 export const apiJson=(value,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}})
 export const adminBodyLimit = path => path === '/api/digital-office' ? 256 * 1024 :
+  path === '/api/digital-office/guide' ? 96 * 1024 :
   path === '/api/digital-office/notices' ? 24 * 1024 : 8192
 export async function readAdminBody(request) {
   const limit = adminBodyLimit(new URL(request.url).pathname)
@@ -24,6 +26,7 @@ export async function handleAdminApi(request,repo,bucket) {
       return apiJson({error:'聊天组织数据表尚未初始化，请先应用账号数据库迁移',code:'MIGRATION_REQUIRED'},503)
     }
     if(request.method==='GET'){
+      if(path==='/api/digital-office/guide')return apiJson(await getTownGuide(repo,params.get('organizationId')))
       if(path==='/api/digital-office/homes')return apiJson(await readHomes(repo,params.get('organizationId')))
       if(path==='/api/digital-office')return apiJson(await readOffice(repo,params.get('organizationId')))
       if(path==='/api/digital-office/notices' && params.has('media'))return await adminPoster(repo,bucket,params)
@@ -65,6 +68,7 @@ export async function handleAdminApi(request,repo,bucket) {
         return apiJson(await saveTownNotice(repo,input,params.get('organizationId'),bucket,files))
       }
       const input=await readAdminBody(request)
+      if(path==='/api/digital-office/guide')return apiJson(await saveTownGuide(repo,params.get('organizationId'),input))
       if(path==='/api/digital-office/homes')return apiJson(await moveHome(repo,params.get('organizationId'),input))
       if(path==='/api/digital-office')return apiJson(await saveOffice(repo,input,params.get('organizationId')))
       if(path==='/api/digital-office/notices')return apiJson(await saveTownNotice(repo,input,params.get('organizationId'),bucket))

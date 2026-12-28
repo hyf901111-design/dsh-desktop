@@ -1,3 +1,4 @@
+import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek-flash.js'
 import { isHomeLevel, readWallet, homeLevels } from '../shared/town-points'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import type { Neighborhood, Resident } from '../../packages/digital-efund/src/resident'
@@ -146,6 +147,66 @@ export async function upgradeHome(
     if (!wallet || wallet.level !== level || (body.spent !== 0 && body.spent !== homeLevels[level - 1]!.cost))
       return fail(502)
     return { status: 200, body: { wallet, spent: body.spent } }
+  } catch {
+    return fail(current() ? 502 : 401)
+  }
+}
+
+export async function askTownGuard(
+  account: Pick<AccountService, 'messagingRequest'>,
+  input: Record<string, unknown>,
+  current: () => boolean,
+): Promise<OfficeReply> {
+  const { org, text, previous, lastLot } = input
+  const safe = (s: unknown, n: number): s is string =>
+    typeof s === 'string' &&
+    s.trim().length > 0 &&
+    s.length <= n &&
+    !/[\p{Bidi_Control}\p{Cc}]/u.test(s.replace(/[\n\t]/g, ''))
+  if (!current()) return fail(401)
+  if (
+    Object.keys(input).some((k) => !['action', 'org', 'text', 'previous', 'lastLot'].includes(k)) ||
+    (org !== undefined && !key(org)) ||
+    !safe(text, 600) ||
+    (previous !== undefined && !safe(previous, 320)) ||
+    (lastLot !== undefined && (typeof lastLot !== 'number' || !Number.isSafeInteger(lastLot) || lastLot <= 0))
+  )
+    return fail(400)
+  const id = crypto.randomUUID()
+  const response = await account.messagingRequest(
+    '/digital-office/guard',
+    {
+      method: 'POST',
+      cache: 'no-store',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ org, id, text: text.trim(), previous, lastLot }),
+    },
+    AbortSignal.timeout(30_000),
+  )
+  if (!current() || !response.ok) {
+    await response.body?.cancel().catch(() => {})
+    return fail(current() ? response.status : 401)
+  }
+  try {
+    const data = JSON.parse(new TextDecoder().decode(await limitedResponse(response, 512 * 1024)))
+    if (!current()) return fail(401)
+    if (
+      data.id !== id ||
+      !safe(data.text, 1600) ||
+      (data.model !== null && data.model !== deepSeekFlash.id) ||
+      !Array.isArray(data.targets)
+    )
+      return fail(502)
+    const targets: { id: string; lot: number }[] = []
+    const owners = new Set<string>(),
+      lots = new Set<number>()
+    for (const { id, lot } of data.targets) {
+      if (!key(id) || !Number.isSafeInteger(lot) || lot <= 0 || owners.has(id) || lots.has(lot)) return fail(502)
+      owners.add(id)
+      lots.add(lot)
+      targets.push({ id, lot })
+    }
+    return { status: 200, body: { text: data.text.trim(), model: data.model, targets } }
   } catch {
     return fail(current() ? 502 : 401)
   }

@@ -1,3 +1,4 @@
+import {checkTownGuard, guardProbe} from './test-town-guard.mjs'
 import {checkTownHomes} from './test-town-homes.mjs'
 // Exercise both production handlers against one throwaway D1. Never use a
 // real credential, send messages, call a model or contact the live service.
@@ -17,7 +18,7 @@ const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
   import messaging from './services/messaging/worker.js'
   export default {fetch(req,env,ctx) {
     if (new URL(req.url).origin === env.ADMIN_ORIGIN) return admin.fetch(req,env,ctx)
-    return messaging.fetch(req,{...env,HOSTED_GROUP_AI:{}},ctx)
+    return messaging.fetch(req,{...env,HOSTED_GROUP_AI:{answer:args=>(${guardProbe.toString()})(args,env.ACCOUNTS_DB)}},ctx)
   }}
 `},bundle:true,write:false,format:'esm',platform:'neutral',external:['node:*']})
 const mf = new Miniflare(convertV4MiniflareOptions({workers:[{
@@ -87,13 +88,14 @@ try {
   await apply('0046_town_notice_media.sql')
   await apply('0047_town_homes.sql')
   await apply('0048_town_points.sql')
+  await apply('0049_town_guide.sql')
   assert.deepEqual(await locations(),old)
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','invalid',1,121)"))
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('missing','library',1,121)"))
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','library',0,121)"))
   await run("DELETE FROM digital_office_presence")
   const transport = id => (url,init) => {
-    assert.ok(init.method==='GET'||(init.method==='POST'&&/\/(?:cloud-knowledge|digital-office\/(?:presence|credits|upgrade))$/.test(url)))
+    assert.ok(init.method==='GET'||(init.method==='POST'&&/\/(?:cloud-knowledge|digital-office\/(?:presence|credits|upgrade|guard))$/.test(url)))
     assert.ok(url.includes('/v1/messaging/'))
     const headers = new Headers(init.headers)
     headers.set('authorization','Bearer '+tokens.get(id))
@@ -104,6 +106,7 @@ try {
   await run("INSERT INTO users(id,username,display_name,password_hash,created_at,invite_hash,disabled) VALUES('solo','solo','solo','secret-password',unixepoch(),'fake',0)")
   await run("INSERT INTO sessions VALUES(?,'solo',unixepoch()+3600)",hash(tokens.get('solo')))
   await run("INSERT INTO yigoutong_assistant_sync VALUES('solo','athena:personal','profile',1,'{}')")
+  await checkTownGuard({run,transport,expect,call,db})
   await checkTownHomes({run,transport,expect,call,db})
   await run("DELETE FROM sessions WHERE user_id='solo'")
   await run("DELETE FROM yigoutong_assistant_sync WHERE user_id='solo'")

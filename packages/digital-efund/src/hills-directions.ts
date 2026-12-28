@@ -40,8 +40,8 @@ export function directions(lot: number) {
   return '在大门的' + side + vertical + '方'
 }
 
-// All responses stay on the machine. Never resolve a name through contacts,
-// an assistant, a global directory, or another organization's home list.
+// Only match against the calling account's visible homes in the selected
+// organization. A model must never resolve or generate an address.
 export function askGuard<T extends Neighbor>(question: string, neighbors: T[], last?: T): Reply<T> {
   const q = normalize(question)
   const respond = (line: string, residents: T[] = []): Reply<T> => ({ line, residents })
@@ -74,18 +74,28 @@ export function askGuard<T extends Neighbor>(question: string, neighbors: T[], l
   const names = (r: T) => [normalize(r.owner), normalize(r.name ?? '')].filter(Boolean)
   const direct = neighbors.filter((r) => names(r).includes(q))
   if (direct.length) return select(direct)
-  const mentioned = neighbors.filter((r) => names(r).some((n) => n.length > 1 && q.includes(n)))
+  const refersTo = (n: string) => {
+    const offset = q.indexOf(n)
+    if (n.length < 2 || offset < 0) return false
+    // Do not match a shorter username inside a different account's label.
+    const previous = q[offset - 1] ?? ''
+    const next = q[offset + n.length] ?? ''
+    return !(/[a-z0-9]$/.test(n) && /[a-z0-9]/.test(next)) && !(/^[a-z0-9]/.test(n) && /[a-z0-9]/.test(previous))
+  }
+  const mentioned = neighbors.filter((r) => names(r).some(refersTo))
   if (mentioned.length) {
     const longest = Math.max(
       ...mentioned.flatMap((r) =>
         names(r)
-          .filter((n) => q.includes(n))
+          .filter(refersTo)
           .map((n) => n.length),
       ),
     )
-    return select(mentioned.filter((r) => names(r).some((n) => n.length === longest && q.includes(n))))
+    return select(mentioned.filter((r) => names(r).some((n) => n.length === longest && refersTo(n))))
   }
-  const no = q.match(/(\d{1,7}|[零〇一二两三四五六七八九十百千]{1,7})(?:号|栋|幢|宅|室|$)/u)
+  const no =
+    q.match(/(\d{1,7}|[零〇一二两三四五六七八九十百千]{1,7})(?:号|栋|幢|宅|室)/u) ??
+    q.match(/^(?:门牌|门牌号)?(\d{1,7}|[零〇一二两三四五六七八九十百千]{1,7})$/u)
   if (no) {
     const r = neighbors.find((r) => r.lot === houseNumber(no[1]!))
     if (r) return found(r)
