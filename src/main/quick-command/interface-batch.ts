@@ -6,7 +6,7 @@ import {
 } from '../../shared/command-interface'
 import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { splitConstraint,politeStart } from './scene-constraints'
-import { lookupObject, repeatedSearchObject, searchWordEnding, spokenSearchEnd } from './interface-clauses'
+import { lookupObject, repeatedSearchObject, searchWordEnding, spokenSearchEnd, spokenListLiteral } from './interface-clauses'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
 import { echoedTaskField, formFilter, urgentTaskChoice, literalFilter, literalListSwitch, literalTaskAssignments, spokenMenuEdits, relativeOrder, retainedOrder, spokenFields } from './interface-form'
@@ -822,13 +822,15 @@ function linkedTaskEdits(raw:string) {
 
 // A fallback may recognize a valid single selector in one hearing even
 // when the other contains two. Require both fields before any write.
-export function assertTaskEdits(raw:string, changes:readonly InterfaceChange[]) {
+export function assertTaskEdits(raw:string, changes:readonly InterfaceChange[], onlineFinal=false) {
   const first = queryBeforeFilter(raw)
   if (first === false) throw Error(noScope)
   const pair = first ? undefined : linkedTaskEdits(raw)
   const required = first?.cells ?? (pair ? [pair.first.cell, pair.second.cell] : [])
   for (const cell of required) {
-    if(!changes.some(c=>c.field===cell.field&&c.value===cell.id))throw Error(noScope)
+    const full=onlineFinal && pair?.particle==='呗' && cell.field==='search'
+      ? spokenListLiteral(raw,cell.id) : cell.id
+    if(!changes.some(c=>c.field===cell.field&&(c.value===cell.id||c.value===full)))throw Error(noScope)
   }
 }
 

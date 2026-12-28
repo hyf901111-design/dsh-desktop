@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { onlineControl, onlinePageCandidate, onlineQueryReset, onlineRevision } from '../src/main/quick-command/online-control'
 import type { LiveScene } from '../src/shared/command-live'
-import { batchCandidate, listBatch } from '../src/main/quick-command/interface-batch'
+import { assertTaskEdits, batchCandidate, listBatch } from '../src/main/quick-command/interface-batch'
 import { fileRead } from '../src/main/quick-command/interface-file-fields'
 import { viewForm } from '../src/main/quick-command/interface-form'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
@@ -5845,6 +5845,18 @@ it('blocks reports of completed searches without interpreting a quoted term',()=
     expect(interfaceVeto(actual),actual).toBe(false)
 })
 
+it('keeps an online lookup ending only when it was spoken and verifies the entire task pair',()=>{
+  const word=['工作周报','季度纪要','外勤记录','物资调度'][randomInt(4)]!
+  const request='状态改成已完成，再搜一下'+word+'呗'
+  const check=(term:string)=>assertTaskEdits(request,[{field:'status',value:'completed'},{field:'search',value:term}],true)
+  expect(()=>check(word+'呗')).not.toThrow()
+  expect(()=>check(word)).not.toThrow()
+  for(const other of [word+'吧',word+'哦','其它'+word+'呗',word+'呗呗'])
+    expect(()=>check(other)).toThrow()
+  expect(()=>assertTaskEdits(request,[{field:'search',value:word+'呗'}],true)).toThrow()
+  expect(()=>assertTaskEdits(request.slice(0,-1),[{field:'status',value:'completed'},{field:'search',value:word+'呗'}],true)).toThrow()
+})
+
 it('keeps spoken sentence particles separate only with matching results in the selected list',async()=>{
   const {page,navigate,get,probe,state}=await fixture()
   const mode='scheduled',binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
@@ -5852,12 +5864,12 @@ it('keeps spoken sentence particles separate only with matching results in the s
   const search=page.locator('.st-search input')
   const say=(raw:string)=>client.run({text:onlineControl(raw,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
   try{
-    for(const suffix of ['啦','了','呗']){
-      const noun=['清点','西区'][randomInt(2)]!
+    for(const suffix of ['啦','了','呗'])for(const noun of ['清点','西区']){
       const scope=noun==='清点'?'已完成':'全部'
       const phrase='在状态筛选中选'+scope+'，然后列表里搜'+noun+suffix+'。'
       const command=onlineControl(phrase,mode)
       expect(command).toContain(noun+suffix)
+      expect(command).toBe('状态改成'+scope+'，再搜一下'+noun+suffix)
       if(suffix==='啦'){
         const view=await get({})
         expect(()=>listBatch(command,undefined,view)).toThrow()

@@ -206,6 +206,10 @@ function scopedSearch(raw:string,label:string,field:'category'|'status',word:str
   if(polite)return fields[field]+'选'+label+'，'+polite[0]+word
   return (field==='category'?'把分类切到':'状态改成')+label+'，再搜一下'+word
 }
+// For a complete list command, validate the noun but keep the full
+// spoken word for the destination list, including a possible literal 呗.
+const listNoun=(word:string)=>plainNoun(word)||
+  (word.length>2&&word.endsWith('呗')&&plainNoun(word.slice(0,-1)))
 function explicitScope(spoken:string,mode:string,raw:string){
   const plain=spoken.replace(/[，,]/gu,'')
   // Keep the final syllable as part of the query, even when the
@@ -217,7 +221,7 @@ function explicitScope(spoken:string,mode:string,raw:string){
       ?? /^(.{4,15}?)(?:然后再?|接着|再)(?:搜索|搜一下|搜|检索|查找)(?:当前|这个)?列表(?:里面?|中|内)的([\p{Script=Han}A-Za-z0-9]{2,13})$/u.exec(plain)
     const chosen=withQuery&&taskClause(withQuery[1]!)
     const word=withQuery?.[2]
-    if(chosen?.field==='status'&&word&&plainNoun(word)&&utterance.endsWith(word))
+    if(chosen?.field==='status'&&word&&listNoun(word)&&utterance.endsWith(word))
       return scopedSearch(utterance,chosen.label,'status',word)
   }
   const hit=namedScope.exec(plain)
@@ -225,7 +229,7 @@ function explicitScope(spoken:string,mode:string,raw:string){
   const role=hit[1]??hit[2], slot=value(hit[3]!), term=hit[4]
   if(!slot||slot.mode!==mode||fields[slot.field]!== (role==='标签'?'页签':role))return
   if(!term)return select(slot.label,mode)
-  if(!plainNoun(term)||!utterance.endsWith(term))return
+  if(!utterance.endsWith(term)||!(slot.field==='library'?plainNoun(term):listNoun(term)))return
   if(slot.field==='library'){
     if(!raw.replace(/[。!.！]$/u,'').endsWith(term))return
     // The file port independently checks the active library and revision.

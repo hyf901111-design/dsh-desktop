@@ -11,7 +11,7 @@ import { LiteralQuestion } from './literal-question'
 import type { InterfaceCommand } from './interface-native'
 import type { InterfaceStep } from './interface-intent'
 import { syllables } from './interface-sounds'
-import { explicitSearch as explicit } from './interface-clauses'
+import { explicitSearch as explicit, spokenListLiteral } from './interface-clauses'
 
 const uncertain = '未能在同一列表中核实关键词，请再说一遍，未修改筛选'
 
@@ -276,7 +276,11 @@ export async function groundQuery(
     if (answer) throw Error(uncertain)
     return view
   }
-  const word = search.value
+  // A generic batch parser may have treated 呗 as a courtesy ending.
+  // For an online list query, restore exactly what was dictated before
+  // checking the destination. Only a complete list can support a shorter
+  // reading, and the unmodified word always has priority.
+  const word = fromSpeech ? spokenListLiteral(request.text,search.value) : search.value
   if (!/^\p{Script=Han}{2,16}$/u.test(word)) {
     if (answer) throw Error(uncertain)
     return view
