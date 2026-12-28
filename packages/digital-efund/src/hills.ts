@@ -1,4 +1,4 @@
-import { type HouseStyle } from '../../../src/shared/town-decor'
+import { selectedItem, type HouseStyle, type HomeItem } from '../../../src/shared/town-decor'
 import { readFloor, type FloorPlan } from '../../../src/shared/town-floor'
 import { homeEditor } from './hills-editor'
 import { parkAddresses, residentialMarker } from './hills-outer'
@@ -69,7 +69,7 @@ export function createHills(
     store.hidden = false
   }
   let directMarket = false
-  let returningHome: Resident | undefined
+  let returningHome: { person: Resident; arrange: boolean } | undefined
   const modal = document.createElement('dialog')
   modal.id = 'hills-view'
   modal.setAttribute('aria-label', '住宅用地')
@@ -218,11 +218,43 @@ export function createHills(
       JSON.stringify(fresh.interior ?? null) === JSON.stringify(readFloor(floor) ?? null)
     )
   }
+  async function decorate(item: HomeItem, price: number, version: number, lot: number) {
+    const self = homes?.homes.find((h) => h.mine)
+    if (
+      !desktop ||
+      !homes ||
+      !market.active ||
+      stage?.currentParcel ||
+      leaving ||
+      refreshing ||
+      self?.lot !== lot ||
+      homes.closet?.version !== version
+    )
+      return false
+    const order = ++revision,
+      org = homes.organization?.id
+    pending = false
+    window.clearTimeout(timer)
+    // A successful write and a lost receipt are indistinguishable to the
+    // browser. Re-read the directory, including its public projection, once.
+    await desktop.request({ action: 'decorate-home', org, lot, sku: item.sku, price, version }).catch(() => undefined)
+    if (order !== revision || !modal.open || leaving || signal.aborted) return false
+    await load(org, true)
+    const fresh = homes?.homes.find((h) => h.mine && h.id === self.id)
+    if (revision !== order + 1 || homes?.organization?.id !== org || fresh?.lot !== lot) return false
+    return item.slot === 'furniture'
+      ? !!homes?.closet?.owned.includes(item.sku)
+      : selectedItem(fresh.look, item.slot) === item.sku
+  }
   const market = createMarket(signal, {
     upgrade,
-    visit: (person) => {
+    decorate,
+    surfaces: () => surfaces,
+    night: () => night,
+    direct: () => directMarket,
+    visit: (person, arrange = false) => {
       if (!directMarket) {
-        if (person) visit(person)
+        if (person) visit(person, arrange)
         else controls.showLots()
         return
       }
@@ -231,7 +263,7 @@ export function createHills(
       modal.removeAttribute('data-store')
       modal.removeAttribute('data-ready')
       phase = 0
-      returningHome = person
+      returningHome = person ? { person, arrange } : undefined
       area = person ? districtOf(person.lot) : preferredArea
       controls.leave.focus({ preventScroll: true })
       changeArea(area)
@@ -654,7 +686,7 @@ export function createHills(
     }
     schedule()
   }
-  function visit(resident: Resident) {
+  function visit(resident: Resident, arrange = false) {
     if (phase < 1 || !stage || !homes || stage.currentParcel || leaving || refreshing) return
     const index = districtOf(resident.lot)
     if (area !== index) changeArea(index)
@@ -665,7 +697,14 @@ export function createHills(
     controls.clearPicker()
     controls.leave.focus({ preventScroll: true })
     preview.reset()
-    stage.enter(p, menu, revealed)
+    stage.enter(
+      p,
+      () => {
+        menu()
+        if (arrange && p.home.mine && stage?.currentParcel === p) openEditor(false)
+      },
+      revealed,
+    )
     menu()
   }
   function pose() {
@@ -756,7 +795,7 @@ export function createHills(
       requested = undefined
       const target = returningHome
       returningHome = undefined
-      if (target && homes?.homes.some((h) => h.mine && h.id === target.id)) visit(target)
+      if (target && homes?.homes.some((h) => h.mine && h.id === target.person.id)) visit(target.person, target.arrange)
     }
   }
   function back() {
@@ -995,6 +1034,7 @@ export function createHills(
     theme(dark: boolean) {
       if (dark === night) return
       night = dark
+      market.theme()
       if (stage && modal.open) {
         const choosing = sites.open
         changeArea(area, true)

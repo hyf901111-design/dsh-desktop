@@ -1,14 +1,22 @@
 import { dailyUploads, uploadPoints, homeLevels, type HomeLevel } from '../../../src/shared/town-points'
+import { decorCatalog, itemPrice, selectedItem, type HomeItem } from '../../../src/shared/town-decor'
 import type { Resident, TownHomes } from './resident'
+import type { Surfaces } from './surfaces'
 import { homeDesign, floorArea } from './home-design'
 import { displayModels } from './hills-models'
-import { coin, close, rotate } from './town-glyphs'
+import { counters, type Counter } from './hills-hall'
+import { showHall, showroom } from './hills-showroom'
+import { coin, close, rotate, back, check, home } from './town-glyphs'
 import styles from './hills-market.css?raw'
 
 const names = ['一', '二', '三']
 type Callbacks = {
   upgrade: (level: HomeLevel) => Promise<boolean>
-  visit: (resident?: Resident) => void
+  decorate: (item: HomeItem, price: number, version: number, lot: number) => Promise<boolean>
+  visit: (resident?: Resident, arrange?: boolean) => void
+  surfaces: () => Surfaces | undefined
+  night: () => boolean
+  direct: () => boolean
   dismiss: () => void
 }
 
@@ -21,10 +29,19 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
   document.head.append(style)
   modal.innerHTML = `
     <header>
-      <h2 id="hills-market-title">建材市场</h2>
+      <button type="button" class="hm-back">${back}<span></span></button>
+      <h2 id="hills-market-title">市场</h2>
       <div class="hm-balance" title="我的社区积分">${coin}<strong></strong> 积分</div>
-      <button type="button" class="hm-close" title="关闭" aria-label="关闭建材市场">${close}</button>
+      <button type="button" class="hm-close" title="关闭市场" aria-label="关闭市场">${close}</button>
     </header>
+    <section class="hm-hall" aria-label="市场大厅"></section>
+    <section class="hm-display" hidden>
+      <div class="hm-desk">
+        <div class="hm-rotate">${rotate} 拖动旋转</div>
+        <div class="hm-caption"><strong></strong><span></span></div>
+      </div>
+      <div class="hm-options" role="group" aria-label="挑选商品"></div>
+    </section>
     <section class="hm-models" aria-label="住宅等级对比">
       <div class="hm-labels">
         ${homeLevels.map(({ level }) => `<div data-rank="${level}"><span>${names[level - 1]}级</span><small>当前</small></div>`).join('')}
@@ -50,49 +67,131 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
         <div class="hm-rule"></div>
       </div>
       <div class="hm-actions">
-        <button type="button" id="hills-go-home">回家看看</button>
-        <button type="button" id="hills-upgrade" disabled></button>
+        <button type="button" id="hills-go-home">${home}<span></span></button>
+        <button type="button" id="hills-upgrade" hidden disabled></button>
+        <button type="button" id="hills-decorate" hidden disabled></button>
       </div>
     </footer>`
   document.body.append(modal)
-  const button = (q: string) => modal.querySelector<HTMLButtonElement>(q)!
+  const get = <E extends HTMLElement = HTMLElement>(q: string) => modal.querySelector<E>(q)!
   const text = (q: string, v: string) => {
-    modal.querySelector(q)!.textContent = v
+    get(q).textContent = v
   }
-  const upgrade = button('#hills-upgrade')
-  const visit = button('#hills-go-home')
-  const turntable = modal.querySelector<HTMLElement>('.hm-turntable')!
+  const upgrade = get<HTMLButtonElement>('#hills-upgrade')
+  const buy = get<HTMLButtonElement>('#hills-decorate')
+  const visit = get<HTMLButtonElement>('#hills-go-home')
+  const leave = get<HTMLButtonElement>('.hm-back')
+  const hall = get('.hm-hall'),
+    display = get('.hm-display'),
+    compare = get('.hm-models')
+  const choices = get('.hm-options'),
+    turntable = get('.hm-turntable')
   let owner: Resident | undefined, homes: TownHomes | undefined
-  let clearModels: (() => void) | undefined
+  let clearHall: (() => void) | undefined,
+    clearModels: (() => void) | undefined,
+    booth: ReturnType<typeof showroom> | undefined
+  let zone: Counter | undefined, selected: HomeItem | undefined
   let series = '',
     busy = false,
-    change = 0
-  let message = ''
+    change = 0,
+    message = '',
+    dark = false
+  const options = new Map<HomeItem, HTMLButtonElement>()
+
+  function release(closing = false) {
+    if (closing || dark !== actions.night()) {
+      clearHall?.()
+      clearHall = undefined
+    }
+    clearModels?.()
+    clearModels = undefined
+    booth?.reset()
+    if (closing) {
+      booth?.dispose()
+      booth = undefined
+    }
+    turntable.replaceChildren()
+    choices.replaceChildren()
+    options.clear()
+    selected = undefined
+    series = message = ''
+    modal.removeAttribute('data-static')
+    delete upgrade.dataset.level
+    for (const k of ['org', 'lot', 'sku', 'price', 'version']) delete buy.dataset[k]
+    upgrade.disabled = buy.disabled = true
+    upgrade.hidden = buy.hidden = true
+  }
   function closeMarket() {
     change++
     if (modal.open) {
       modal.close()
       queueMicrotask(actions.dismiss)
     }
-    series = message = ''
-    homes = owner = undefined
-    clearModels?.()
-    clearModels = undefined
-    turntable.replaceChildren()
+    release(true)
+    homes = owner = zone = undefined
     busy = false
     text('.hm-balance strong', '')
     text('.hm-result', '')
     text('.hm-rule', '')
-    delete upgrade.dataset.level
-    upgrade.disabled = true
+  }
+  function openZone(id?: Counter) {
+    if (busy || !modal.open) return
+    const previous = zone
+    const surfaces = actions.surfaces()
+    if (!surfaces) return closeMarket()
+    release()
+    zone = id
+    modal.dataset.zone = id ?? 'hall'
+    hall.hidden = !!id
+    compare.hidden = id !== 'expand'
+    display.hidden = !id || id === 'expand'
+    leave.disabled = false
+    modal.scrollTop = 0
+    text('.hm-back span', id ? '返回市场' : actions.direct() ? '返回小镇' : '返回住宅用地')
+    text('h2', counters.find((c) => c.id === id)?.name ?? '市场')
+    if (!id) {
+      dark = actions.night()
+      clearHall ??= showHall(hall, surfaces, dark, openZone)
+    } else if (id !== 'expand') {
+      booth ??= showroom(get('.hm-desk'), surfaces)
+      for (const item of decorCatalog) {
+        if (item.slot !== id) continue
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.dataset.sku = item.sku
+        button.innerHTML = '<i></i><b></b><small></small><span>' + check + '</span>'
+        button.querySelector('i')!.style.backgroundColor = item.color
+        button.querySelector('b')!.textContent = item.name
+        button.onclick = () => {
+          if (busy || !homes || !modal.open || selected === item) return
+          selected = item
+          message = ''
+          update(homes)
+        }
+        choices.append(button)
+        options.set(item, button)
+        if (!selected || equipped(item)) selected = item
+      }
+    }
+    update(homes)
+    const focus = previous && !id ? hall.querySelector<HTMLButtonElement>('[data-counter="' + previous + '"]') : leave
+    if (id || previous) focus?.focus({ preventScroll: true })
+  }
+  function equipped(item: HomeItem) {
+    return (
+      !!owner &&
+      (item.slot === 'furniture'
+        ? !!homes?.closet?.owned.includes(item.sku)
+        : selectedItem(owner.look, item.slot) === item.sku)
+    )
   }
   function preview() {
     const id = owner?.id ?? 'preview'
     const blueprint = owner?.blueprint ?? owner?.lot ?? 1
-    const key = JSON.stringify([id, blueprint])
+    const key = JSON.stringify([id, blueprint, owner?.look])
     if (key === series) return
     series = key
-    const designs = homeLevels.map(({ level }) => homeDesign(id, blueprint, level))
+    const designs = homeLevels.map(({ level }) => homeDesign(id, blueprint, level, owner?.look))
     for (const d of designs) text('[data-rank="' + d.level + '"] .hm-area', floorArea(d) + ' m²')
     clearModels?.()
     clearModels = undefined
@@ -109,47 +208,90 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
       console.warn('暂时无法显示住宅模型', error)
     }
   }
-  function update(data?: TownHomes) {
-    if (!modal.open || !data) return
-    homes = data
-    const nextOwner = homes.homes.find((h) => h.mine)
-    if (owner?.id && nextOwner?.id !== owner.id) return closeMarket()
-    owner = nextOwner
+  function levels(data: TownHomes) {
     preview()
-    const wallet = homes.wallet
+    const wallet = data.wallet
     const level = wallet?.level ?? owner?.level
     const next = level && level < 3 ? homeLevels[Number(level)] : undefined
     const gap = Math.max(0, (next?.cost ?? 0) - (wallet?.balance ?? 0))
-    text('.hm-balance strong', wallet?.balance.toLocaleString('zh-CN') ?? '—')
     for (const el of modal.querySelectorAll<HTMLElement>('[data-rank]')) {
       const rank = Number(el.dataset.rank)
       el.toggleAttribute('data-current', !!owner && rank === level)
       el.toggleAttribute('data-built', !!owner && !!level && rank <= level)
     }
-    visit.hidden = busy || (owner ? !message && !!next : !homes.vacantLots?.length)
-    visit.textContent = owner ? '回家看看' : '选地建房'
     upgrade.hidden = !next || !owner || !wallet
     upgrade.disabled = busy || gap > 0 || upgrade.hidden
     if (next && owner && wallet) {
       upgrade.dataset.level = String(next.level)
       upgrade.textContent = busy ? '升级中…' : next.cost + ' 积分升级至' + names[next.level - 1] + '级'
     } else delete upgrade.dataset.level
-    const docs = Math.ceil(gap / uploadPoints)
-    const quota = dailyUploads - (wallet?.today ?? 0)
-    const tip = !wallet
-      ? '暂时无法读取积分'
-      : !owner
-        ? homes.vacantLots?.length
-          ? '在住宅用地选择空地，免费建房'
-          : '请先创建并同步数字分身'
-        : !next
-          ? '山景别墅已是最高等级'
-          : !gap
-            ? '可以升级为' + next.name
-            : quota === 0
-              ? '今日积分已领满，明天再来吧'
-              : '再上传 ' + docs + ' 份新文档可升级为' + next.name
-    text('.hm-result', busy ? '正在升级住宅…' : message || tip)
+    if (!owner) return '选好地块后，从一级住宅开始'
+    if (!wallet) return '暂时无法读取积分'
+    if (!next) return '山景别墅已是最高等级'
+    if (!gap) return '可以升级为' + next.name
+    return wallet.today >= dailyUploads
+      ? '今日积分已领满，明天再来吧'
+      : '再上传 ' + Math.ceil(gap / uploadPoints) + ' 份新文档可升级为' + next.name
+  }
+  function product(data: TownHomes, item: HomeItem) {
+    const { closet, wallet, organization } = data
+    const furniture = item.slot === 'furniture'
+    const current = equipped(item)
+    const price = itemPrice(item, closet ?? { version: 0, owned: [] })
+    const enough = !!wallet && wallet.balance >= price
+    for (const [entry, b] of options) {
+      const cost = itemPrice(entry, closet ?? { version: 0, owned: [] })
+      b.setAttribute('aria-pressed', String(entry === item))
+      b.disabled = busy
+      b.querySelector('small')!.textContent = equipped(entry)
+        ? furniture
+          ? '已解锁'
+          : '使用中'
+        : cost
+          ? cost + ' 积分'
+          : entry.cost && closet?.owned.includes(entry.sku)
+            ? '已拥有'
+            : '免费'
+    }
+    text('.hm-caption strong', item.name)
+    text('.hm-caption span', item.hint)
+    booth?.show(owner, item)
+    buy.hidden = !owner || !closet || !wallet || current
+    buy.disabled = busy || buy.hidden || !enough
+    if (organization) buy.dataset.org = organization.id
+    else delete buy.dataset.org
+    if (closet && owner)
+      Object.assign(buy.dataset, {
+        lot: String(owner.lot),
+        sku: item.sku,
+        price: String(price),
+        version: String(closet.version),
+      })
+    buy.textContent = busy ? '处理中…' : price ? price + ' 积分' + (furniture ? '解锁' : '购买并使用') : '免费使用'
+    if (!owner) return '建房后可以在这里搭配自己的家'
+    if (!closet || !wallet) return '暂时无法读取已购商品'
+    if (current) return furniture ? '已解锁，回家后可自由摆放' : '家中正在使用' + item.name
+    if (!enough) return '还差 ' + (price - wallet.balance) + ' 积分'
+    if (item.slot === 'style' && !closet.starter) return '首款住宅风格免费，保留已有布置'
+    if (furniture) return '解锁后，在家中「布置房间」里摆放'
+    return price ? '购买后可随时换回已拥有的款式' : '换用已拥有的款式不消耗积分'
+  }
+  function update(data?: TownHomes) {
+    if (!modal.open || !data) return
+    const next = data.homes.find((h) => h.mine)
+    if (owner && (owner.id !== next?.id || owner.lot !== next.lot)) return closeMarket()
+    owner = next
+    homes = data
+    const { wallet } = data
+    text('.hm-balance strong', wallet?.balance.toLocaleString('zh-CN') ?? '—')
+    modal.toggleAttribute('data-busy', busy)
+    leave.disabled = busy
+    visit.hidden = !owner && !data.vacantLots?.length
+    visit.disabled = busy
+    modal.toggleAttribute('data-owner', !!owner)
+    text('#hills-go-home span', !owner ? '选地建房' : zone === 'furniture' ? '回家布置' : '回家看看')
+    const result = zone === 'expand' ? levels(data) : selected ? product(data, selected) : '点击柜台挑选商品'
+    text('.hm-result', busy ? (zone === 'expand' ? '正在升级住宅…' : '正在更新住宅…') : message || result)
     text(
       '.hm-rule',
       '知识库上传新文档每份 +' +
@@ -157,13 +299,48 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
         ' 积分，同一内容只计一次' +
         (wallet ? ' · 今日 ' + wallet.today + '/' + dailyUploads + ' 份' : ''),
     )
-    modal.toggleAttribute('data-busy', busy)
   }
   visit.onclick = () => {
     if (busy || visit.hidden) return
-    const person = owner
+    const person = owner,
+      arrange = zone === 'furniture'
     closeMarket()
-    actions.visit(person)
+    actions.visit(person, arrange)
+  }
+  buy.onclick = async (e) => {
+    if (
+      !e.isTrusted ||
+      e.detail > 1 ||
+      !modal.open ||
+      busy ||
+      buy.disabled ||
+      buy.hidden ||
+      !homes?.closet ||
+      !homes.wallet ||
+      !selected ||
+      !owner ||
+      equipped(selected)
+    )
+      return
+    const item = selected
+    const price = itemPrice(item, homes.closet)
+    if (price !== Number(buy.dataset.price) || price > homes.wallet.balance || item.sku !== buy.dataset.sku) return
+    const order = ++change
+    busy = true
+    message = ''
+    const pending = actions.decorate(item, price, homes.closet.version, owner.lot)
+    update(homes)
+    const ok = await pending.catch(() => false)
+    if (!modal.open || order !== change) return
+    busy = false
+    message =
+      ok || equipped(item)
+        ? item.slot === 'furniture'
+          ? '已解锁' + item.name + '，可回家摆放'
+          : '已换用' + item.name
+        : '未确认本次变更，请核对积分和已有款式'
+    update(homes)
+    if (!visit.hidden && buy.hidden) visit.focus({ preventScroll: true })
   }
   upgrade.onclick = async (e) => {
     if (!e.isTrusted || busy || upgrade.disabled || !owner || !homes?.wallet || !modal.open || e.detail > 1) return
@@ -182,7 +359,8 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     update(homes)
     if (!visit.hidden) visit.focus({ preventScroll: true })
   }
-  button('.hm-close').onclick = closeMarket
+  leave.onclick = () => (zone ? openZone() : closeMarket())
+  get('.hm-close').onclick = closeMarket
   modal.oncancel = (e) => {
     e.preventDefault()
     closeMarket()
@@ -192,11 +370,6 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     e.stopPropagation()
     e.preventDefault()
     if (!e.repeat) closeMarket()
-  }
-  modal.onclick = (e) => {
-    if (e.target !== modal) return
-    const b = modal.getBoundingClientRect()
-    if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) closeMarket()
   }
   signal.addEventListener(
     'abort',
@@ -210,8 +383,13 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
   return {
     open(data: TownHomes) {
       if (modal.open || signal.aborted) return
+      homes = data
+      owner = data.homes.find((h) => h.mine)
       modal.showModal()
-      update(data)
+      openZone()
+    },
+    theme() {
+      if (modal.open && !zone && dark !== actions.night()) openZone()
     },
     update,
     close: closeMarket,
