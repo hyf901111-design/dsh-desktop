@@ -1,7 +1,7 @@
 import {chatAppGuidance,chatAppIntent} from './chat-app-publication.js'
 import {appFactoryTurnId} from './app-factory-turn.js'
 import {allowsWorkspaceAttachment,workspaceAttachmentTool,assetLookupGuidance, authoredInstruction, isExternalLookup, permittedWebReferences, permitsWebCall, publicWebTools, requestsPublicAssetLookup, scopedWebTool, requestsWebLookup, restrictsWebLookup} from './client-web-scope.js'
-import {isLostViewResult,isVisibleCapabilityTool} from './client-visible-binding.js'
+import {isLostCanvasResult,isLostViewResult,isVisibleCapabilityTool,requiresBoundCanvas} from './client-visible-binding.js'
 import {workspaceAuthoredText} from './client-mode-reference.js'
 import {canvasHumanText} from './canvas-task-routing.js'
 import {interruptedBoardRequest} from './workbench-resume-request.js'
@@ -99,16 +99,22 @@ export function clientModeTurn(session) {
       state.message = undefined
       state.turnId = event.type === 'turn/start' ? data?.turn : undefined
       state.viewLostFor = undefined
+      state.canvasLostFor = undefined
       state.visibleCalls.clear()
     }
-    if (event.type === 'tool/call' && state.message?.id && state.turnId !== undefined && data?.turn === state.turnId && typeof data.callId === 'string' && isVisibleCapabilityTool(data.name)) {
-      state.visibleCalls.set(data.callId, state.message.id)
+    if (event.type === 'tool/call' && state.message?.id && state.turnId !== undefined && data?.turn === state.turnId && typeof data.callId === 'string' &&
+        (isVisibleCapabilityTool(data.name) || requiresBoundCanvas(data.name))) {
+      state.visibleCalls.set(data.callId, {owner:state.message.id, canvas:requiresBoundCanvas(data.name)})
     }
     if (event.type === 'tool/result' && state.turnId !== undefined && data?.turn === state.turnId) {
       const callId = data.message?.source?.callId
-      const owner = state.visibleCalls.get(callId)
+      const call = state.visibleCalls.get(callId)
       state.visibleCalls.delete(callId)
-      if (owner && owner === state.message?.id && isLostViewResult(data.message, callId)) state.viewLostFor = owner
+      if (call && call.owner === state.message?.id) {
+        if (call.canvas) {
+          if (isLostCanvasResult(data.message, callId)) state.canvasLostFor = call.owner
+        } else if (isLostViewResult(data.message, callId)) state.viewLostFor = call.owner
+      }
     }
     if (event.type === 'user/message' && data?.source?.kind === 'user') {
       state.message = data
@@ -166,6 +172,10 @@ export function clientModeTurn(session) {
 
 // Before user/message is committed, the loop's actual claim identifies the
 // admitted draft. Queued or cancelled messages do not enter this projection.
+export function lostResearchCanvas(session, turn) {
+  return Boolean(turn?.mode === 'research' && turn.messageId && projections.get(session)?.canvasLostFor === turn.messageId)
+}
+
 export function lostVisibleClientView(session, turn) {
   return Boolean(turn?.messageId && projections.get(session)?.viewLostFor === turn.messageId)
 }
@@ -302,6 +312,15 @@ function describeTurn(mode, text, factory, videoRevision, attachedImage = false)
 const offlineBrowserOps = ['observe','edit','undo','close']
 const imageTools = new Set(['image_generate', 'image_edit_layer'])
 const pastConversation = /(?:跨会话|历史(?:会话|对话|聊天|消息)(?:记录)?|(?:之前|此前|上次|上回|过去|其他|另一个|以前).{0,12}(?:对话|会话|聊天)|\b(?:past|previous|earlier|prior|other|older) (?:chat|conversation|session)s?\b|\bchat history\b)/iu
+// Keep mode restrictions intact. A question about the behaviour of a
+// series may nevertheless be part of an explicit board brief. Only use
+// this exception for deciding when to narrate planning progress.
+export function asksAboutTrendOnly(turn) {
+  if (turn?.mode !== 'research' || turn.simple || !turn.readOnly || !turn.text) return false
+  const prose = turn.text.replace(/(?:怎么|怎样|如何)(?:变化|变动|波动|演变|增长|下降|走势)/gu, '')
+  return prose !== turn.text && !advice.test(prose) && !explicitlyReadOnly.test(turn.text)
+}
+
 export function requestsHistorySearch(text) {
   return typeof text === 'string' && pastConversation.test(text) &&
     /(?:找|搜|检索|查|核对|核实|确认|回顾|回忆|提到|说过|聊过|讨论|继续|上次|上回|根据|依据|参考|哪|什么|怎么做的|是否|\b(?:search|find|check|recall|review|look up|continue|what|where|when|did|mentioned|said|based on)\b)/iu.test(text) &&

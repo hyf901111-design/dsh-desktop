@@ -109,6 +109,9 @@ export function countAllTasks(view: InterfaceSnapshot, text: string, local?: str
     if (taskNameGroup(raw)) return 'all'
     const s = raw.replace(/[\s，,。？！!?]/gu, '')
     const count = /多少|几条|几个|数量|总数|任务数|数数|数清|一共/u.test(s)
+    // Count a requested filter only after applying it. A population
+    // count here would describe the old view and swallow the switch.
+    if (/(?:任务)?(?:类型|状态)(?:先|直接|就)?(?:换[成到为]|切换?[到成为]|设(?:置)?[为成]|调整?[到成为]|选[中为成择]?)/u.test(s)) return
     if ((!count && !detail.test(s)) ||
         /当前|这[个些批]|筛选后|筛出来|搜出|结果里|这里|里面的|哪个|各自|状态分布|占比|百分|比例|比较|相差|只[看显留]|仅显示|重置|清空|清除(?!总共)|启动|执行|停用|关掉|撤销|选择|切到|改[成为]|排序|先把|清掉|打开|搜索|筛[出下]/u.test(s)) return
     if (/所有.{0,12}任务|全部任务|筛选前|过滤前|未筛选时/u.test(s)) return 'all'

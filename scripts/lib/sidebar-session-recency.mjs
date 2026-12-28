@@ -25,6 +25,24 @@ export function recordSidebarSessionUse(id, content = true) {
 export function recordSidebarDirectoryUse(id) {
   recordSidebarSessionUse(id, false)
 }
+// The macOS menu can remember a successful visit. Its history must not
+// trigger a sidebar activity event or overwrite a board's edit time.
+export function menuBarRecency(openedId) {
+  const key='sherlock.menu-bar.visits.v1'
+  const entries=times=>Object.entries(times).filter(([id,time])=>id&&id.length<=128&&Number.isSafeInteger(time))
+  const visits=new Map(entries(sidebarUsageTimes(key)))
+  const recent=new Map(entries(sidebarUsageTimes()))
+  const latest=items=>[...items].sort((a,b)=>b[1]-a[1]).slice(0,60)
+  for(const [id,time] of visits)recent.set(id,Math.max(recent.get(id)??0,time))
+  if(typeof openedId==='string'&&openedId&&openedId.length<=128){
+    let next=Date.now()
+    for(const time of recent.values())if(time>=next&&time<Number.MAX_SAFE_INTEGER)next=time+1
+    visits.set(openedId,next)
+    recent.set(openedId,next)
+    try{localStorage.setItem(key,JSON.stringify(Object.fromEntries(latest(visits))))}catch{}
+  }
+  return latest(recent)
+}
 export function subscribeSidebarUsage(listener) {
   document.addEventListener('sherlock-sidebar-recency',listener)
   return ()=>document.removeEventListener('sherlock-sidebar-recency',listener)
@@ -55,16 +73,32 @@ export function flushSpreadsheetBeforeSessionChange(doc, destination) {
   if (current && current !== destination) return doc.defaultView?.dshDesktop?.spreadsheetFlush?.(current)
 }
 
+const authoredCommitHeader='const commitUpdate = (patch, persist = true, authored = true) => {'
+// The grid, shared knowledge and home studies wrap this function at different
+// stages of installation. Accept a clean vendor file and an already patched one.
+export function canvasCommitHeader(source) {
+  return source.includes(authoredCommitHeader)?authoredCommitHeader:'const commitUpdate = (patch, persist = true) => {'
+}
+
 /** Count successful content transactions and completed gestures. Mere persistence also saves viewport and responsive layout. */
 export function patchCanvasSessionActivity(source) {
   const start=source.indexOf('function createResearchWorkspaceSession('),end=source.indexOf('class ResearchWorkspaceRegistry',start)
   if(start<0||end<0)throw Error('无法定位画板编辑模块。')
   const prefix=source.slice(0,start),suffix=source.slice(end);source=source.slice(start,end)
-  const marker='/* ework:canvas-session-activity:v3 */'
+  const marker='/* ework:canvas-session-activity:v4 */'
   if(source.includes(marker))return prefix+source+suffix
   const replace=(before,after)=>{
     if(source.split(before).length!==2)throw Error('Canvas edit commit anchor drifted: '+before.slice(0,90))
     source=source.replace(before,after)
+  }
+  const header=canvasCommitHeader(source)
+  if(header!==authoredCommitHeader)replace(header,authoredCommitHeader)
+  const authoredHistory='recordHistory(before,true,result && authored)'
+  const v3='/* ework:canvas-session-activity:v3 */'
+  if(source.includes(v3)){
+    replace(v3,marker)
+    replace('recordHistory(before,true,result)',authoredHistory)
+    return prefix+source+suffix
   }
   const oldRecorder='const recordCanvasActivity=before=>{if(before && canvasContentChanged(before,snapshot))recordSidebarSessionUse(sessionId)};'
   const recorder=`const recordCanvasActivity=before=>{
@@ -74,6 +108,7 @@ export function patchCanvasSessionActivity(source) {
   const oldMarker='/* ework:canvas-session-activity:v2 */'
   if(source.includes(oldMarker)){
     replace(oldMarker,marker)
+    replace('recordHistory(before,true,result)',authoredHistory)
     replace(oldRecorder,recorder)
     return prefix+source+suffix
   }
@@ -95,7 +130,7 @@ ${persist}`)
   replace(recordHistory,'const recordHistory = (before, clearRedo = true, authored = true) => {\n                if(authored)recordCanvasActivity(before);')
   replace('pendingHistoryTransaction = null;\n\t\t\t\treturn recordHistory(before);','pendingHistoryTransaction = null;\n\t\t\t\treturn recordHistory(before,true,false);')
   const commit='const result = update(patch, persist);\n\t\t\t\trecordHistory(before);'
-  replace(commit,commit.replace('recordHistory(before)','recordHistory(before,true,result)'))
+  replace(commit,commit.replace('recordHistory(before)',authoredHistory))
   const restore=/publish\(\{ \.\.\.snapshot, files: entry\.files, artifacts: artifacts2,[^\n]+?, true, true\);/
   const restores=[...source.matchAll(new RegExp(restore,'g'))]
   if(restores.length!==1)throw Error('无法定位画板撤销的持久化确认。')

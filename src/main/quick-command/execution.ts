@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 import { PageChanged, PageControl, resolvePage, type InspectBrowser, type MonitorWindow, type Observation, type Page, type WindowTarget } from './target'
 import { clientBrowserInput, clientBrowserRequest, commandWebsite, isContinuation, searchQuery, websiteSearch, websiteSequence, type WebTarget } from './web'
+import type { FixedNavigation } from './choice-confirmation'
 import type { InterfaceNavigation } from './interface-intent'
 import { focusedNavigation } from './voice-intent'
 import { sendThenClose, SendThenClose } from './send-then-close'
@@ -269,7 +270,7 @@ export class CommandExecution {
     })
   }
 
-  async control(target:InterfaceNavigation,signal:AbortSignal){
+  async control(target:InterfaceNavigation | FixedNavigation['target'],signal:AbortSignal){
     signal.throwIfAborted()
     if(!this.navigate||!this.clientFocused())throw Error('当前窗口已切换')
     this.clearContext()

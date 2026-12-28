@@ -1,3 +1,4 @@
+import { readAppearance, primaryName } from '../../packages/digital-efund/tools/appearance.mjs'
 import { accountDeletedMessage, hasArchivedAudience, removeUnusedHistory } from './history.js'
 import { authorizedHostedReply, enqueueGroupKnowledge } from './group-knowledge.js'
 import { addedExternalContact, canChatWithContactAssistant, contactAssistantEnabled, primaryAssistant, regularRoom, sharesOrganization } from './contact-assistants.js'
@@ -111,8 +112,10 @@ const roomRows = `
     u.id AS memberId, owner.user_id AS ownerId,
     CASE WHEN NOT ${sharesOrganization('actor', 'm')} THEN ${displayNameColumn('u')} END AS externalMemberName,
     avatar.revision AS avatarRevision, private_seat.id AS contactAssistantId, private_chat.owner_user_id AS contactOwnerId,
-    coalesce(json_extract(profile.payload, '$.name'), private_seat.name) AS contactAssistantName,
+    ${displayNameColumn('peer_user')} AS contactOwnerName,
+    CASE WHEN actor.user_id=private_chat.owner_user_id THEN ${displayNameColumn('request_user')} END AS contactVisitorName,
     coalesce(json_extract(profile.payload, '$.character'), private_seat.character) AS contactAssistantCharacter,
+    json_extract(profile.payload, '$.appearance') AS contactAppearance,
     request_user.disabled=0 AND peer_user.disabled=0 AND ${contactAssistantEnabled}
       AND ${canChatWithContactAssistant('requester', 'peer')} AS contactAssistantAvailable
   FROM (${memberScope}) actor
@@ -135,8 +138,9 @@ const roomRows = `
 `
 
 const roomAssistantRows = `
-  SELECT a.room_id, a.id, a.profile_id AS profileId, a.name AS shortName, a.character AS initialCharacter,
+  SELECT a.room_id, a.id, a.profile_id AS profileId, ${displayNameColumn('u')} AS ownerDisplayName, a.name AS shortName, a.character AS initialCharacter,
     coalesce(json_extract(identity.payload, '$.character'), a.character) AS character, u.id AS ownerId,
+    CASE WHEN a.profile_id='${primaryAssistant}' THEN json_extract(identity.payload, '$.appearance') END AS appearanceJson,
     NOT (${permitsGroupMention('a')}) AS groupMentionDisabled,
     ${displayNameColumn('u')} || '的' || coalesce(json_extract(identity.payload, '$.name'), a.name) AS name
   FROM (${memberScope}) actor
@@ -165,27 +169,50 @@ const roomJoinRows = `
   ) WHERE position <= 50 ORDER BY createdAt, id
 `
 
+// Expose only validated styling fields from a primary profile. Never return
+// the profile itself, its persona, model, memory or knowledge settings.
+function withAppearance(raw) {
+  if (typeof raw !== 'string' || raw.length > 1024) return {}
+  try {
+    const appearance = readAppearance(JSON.parse(raw))
+    return appearance ? { appearance } : {}
+  } catch { return {} }
+}
+
 function collectRooms(rows, assistants, joins = []) {
   const roomById = new Map()
   for (const { id, name, memberId, ownerId, externalMemberName, avatarRevision,
-    contactAssistantId, contactOwnerId, contactAssistantName, contactAssistantCharacter, contactAssistantAvailable, requesterId } of rows) {
-    if (!roomById.has(id)) roomById.set(id, { id, name, memberIds: [], ...(ownerId ? { ownerId } : {}),
+    contactAssistantId, contactOwnerId, contactOwnerName, contactVisitorName, contactAssistantCharacter, contactAppearance, contactAssistantAvailable, requesterId } of rows) {
+    const contactAssistantName = primaryName(contactOwnerName)
+    const title = !contactAssistantId ? name : contactVisitorName ? (contactVisitorName + '与' + contactAssistantName).slice(0,157) + '的会话' : contactAssistantName
+    if (!roomById.has(id)) roomById.set(id, { id, name: title, memberIds: [], ...(ownerId ? { ownerId } : {}),
       ...(contactAssistantId && { contactAssistant: { id: contactAssistantId, ownerId: contactOwnerId, name: contactAssistantName,
-        character: contactAssistantCharacter, ...(requesterId && { requesterId }), ...(contactAssistantAvailable ? {} : { unavailable: true }) } }) })
+        character: contactAssistantCharacter, ...withAppearance(contactAppearance), ...(requesterId && { requesterId }), ...(contactAssistantAvailable ? {} : { unavailable: true }) } }) })
     const room = roomById.get(id)
     room.memberIds.push(memberId)
     if (externalMemberName) (room.externalMembers ??= []).push({ id: memberId, name: externalMemberName, ...withAvatar(avatarRevision) })
   }
-  for (const { room_id, shortName, initialCharacter, groupMentionDisabled, ...assistant } of assistants) {
+  for (const { room_id, shortName, initialCharacter, ownerDisplayName, groupMentionDisabled, appearanceJson, ...assistant } of assistants) {
     const room = roomById.get(room_id)
-    if (room) (room.assistants ??= []).push({ ...assistant, ...(groupMentionDisabled && { groupMentionEnabled: false }) })
+    if (assistant.profileId === primaryAssistant) assistant.name = primaryName(ownerDisplayName)
+    if (room) (room.assistants ??= []).push({ ...assistant, ...withAppearance(appearanceJson), ...(groupMentionDisabled && { groupMentionEnabled: false }) })
   }
   for (const { room_id, people, reason, ...event } of joins) {
     const room = roomById.get(room_id)
     if (!room) continue
     // Older clients always label joinNotices as joins. Keep departures separate on the wire.
     if (reason) (room.assistantDepartures ??= []).push({ ...event, people: JSON.parse(people), reason })
-    else (room.joinNotices ??= []).push({ ...event, people: JSON.parse(people) })
+    else {
+      // Older clients sent a character name on invite. Use the same primary
+      // identity as the roster, scoped to this room and this exact seat.
+      const joined = JSON.parse(people)
+      for (const person of joined) {
+        if (!person.assistantCharacter) continue
+        const seat = room.assistants?.find(item => item.id === person.id && item.profileId === primaryAssistant)
+        if (seat) person.name = seat.name
+      }
+      (room.joinNotices ??= []).push({ ...event, people: joined })
+    }
   }
   return Array.from(roomById.values())
 }
@@ -223,7 +250,8 @@ export async function writeAccountAvatar(db, owner, revision, png, ifMissing = f
 
 const contactAssistantProfiles = `
   SELECT peer.user_id AS ownerId, ${displayNameColumn('target')} AS ownerName, actor.organization_id AS organizationId,
-    json_extract(profile.payload, '$.name') AS name, json_extract(profile.payload, '$.character') AS character
+    json_extract(profile.payload, '$.name') AS name, json_extract(profile.payload, '$.character') AS character,
+    json_extract(profile.payload, '$.appearance') AS appearanceJson
   FROM (${memberScope}) actor
   JOIN yigoutong_assistant_sync profile ON profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'
   JOIN users target ON target.id=profile.user_id AND target.disabled=0
@@ -306,7 +334,7 @@ export async function readDirectory(db, user, hostedAssistants = false, particip
     `).bind(user.id),
     db.prepare(roomAssistantRows).bind(user.id, null),
     db.prepare(roomJoinRows).bind(user.id, null),
-    db.prepare(`SELECT ownerId, name, character FROM (${contactAssistantProfiles}) WHERE ?2 ORDER BY ownerId`)
+    db.prepare(`SELECT ownerId, ownerName, character, appearanceJson FROM (${contactAssistantProfiles}) WHERE ?2 ORDER BY ownerId`)
       .bind(user.id, Number(hostedAssistants))
   ])
   const hasMultipleOrganizations = organizations.results.length > 1
@@ -323,7 +351,8 @@ export async function readDirectory(db, user, hostedAssistants = false, particip
     ...(personalContacts.results.length && { personalContacts: personalContacts.results.map(({ avatarRevision, ...contact }) => ({
       ...contact, ...withAvatar(avatarRevision)
     })) }),
-    ...(hostedAssistants && { contactAssistants: contactAssistants.results }),
+    ...(hostedAssistants && { contactAssistants: contactAssistants.results.map(({ ownerName, appearanceJson, ...identity }) =>
+      ({ ...identity, name: primaryName(ownerName), ...withAppearance(appearanceJson) })) }),
     ...(hostedAssistants && participation && { contactParticipation: true }),
     rooms: collectRooms(rooms.results, assistants.results, joins.results).map(room => {
       if (participation || !room.contactAssistant?.requesterId) return room
@@ -518,7 +547,7 @@ export async function manageRoom(db, actor, change, maxMembers, now) {
 }
 
 export function ownedRoomAssistant(db, actor, roomId, id) {
-  return db.prepare(`SELECT coalesce(json_extract(profile.payload, '$.name'), seat.name) AS name
+  return db.prepare(`SELECT seat.profile_id AS profileId, coalesce(json_extract(profile.payload, '$.name'), seat.name) AS name
     FROM yigoutong_room_assistants seat
     JOIN yigoutong_organization_members membership ON membership.membership_id=seat.owner_membership_id
     LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=membership.user_id AND profile.kind='profile' AND profile.assistant_id=seat.profile_id
@@ -528,7 +557,7 @@ export function ownedRoomAssistant(db, actor, roomId, id) {
 
 export async function roomKnowledgeParticipants(db, actor, roomId) {
   const { results } = await db.prepare(`
-    SELECT seat.id, seat.name AS original, coalesce(json_extract(profile.payload, '$.name'), seat.name) AS alias, ${displayNameColumn('owner')} AS ownerName
+    SELECT seat.id, seat.profile_id AS profileId, seat.name AS original, coalesce(json_extract(profile.payload, '$.name'), seat.name) AS alias, ${displayNameColumn('owner')} AS ownerName
     FROM yigoutong_room_members member
     JOIN yigoutong_room_assistants seat ON seat.room_id=member.room_id
     JOIN yigoutong_organization_members membership ON membership.membership_id=seat.owner_membership_id
@@ -536,7 +565,11 @@ export async function roomKnowledgeParticipants(db, actor, roomId) {
     LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=membership.user_id AND profile.kind='profile' AND profile.assistant_id=seat.profile_id
     WHERE member.room_id=? AND member.membership_id=? ORDER BY seat.id
   `).bind(roomId, actor.membership_id).all()
-  return results.map(({ id, alias, original, ownerName }, index) => ({ id, alias, ownerName, originalName: `${ownerName}的${original}`, name: `${ownerName}的${alias}`, key: `A${index + 1}` }))
+  return results.map(({ id, alias, original, ownerName, profileId }, index) => ({
+    id, ownerName, originalName: `${ownerName}的${original}`, key: `A${index + 1}`,
+    alias: profileId === primaryAssistant ? primaryName(ownerName) : alias,
+    name: profileId === primaryAssistant ? primaryName(ownerName) : `${ownerName}的${alias}`
+  }))
 }
 
 export async function setAssistantTyping(db, actor, { roomId, assistantId, messageId, active }, now) {

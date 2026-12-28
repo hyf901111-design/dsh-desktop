@@ -1,4 +1,5 @@
 import { verifyBundledTaskTools } from './lib/verify-bundled-task-tools.mjs'
+import { verifyResearchRuntimeParity } from './lib/research-runtime-parity.mjs'
 import { verifyHomePresentationAssets } from './lib/home-presentation-assets.mjs'
 import { verifyProfileRuntimePatches } from './lib/profile-runtime-patches.mjs'
 import { existsSync, readFileSync } from 'node:fs'
@@ -173,6 +174,7 @@ try {
     const updateRecovery = path.join(resourcesPath, 'update-recovery.cjs')
     if (!existsSync(updateRecovery)) throw new Error('macOS rename recovery helper is missing')
     execFileSync(runtimeNode, ['-e', "const h=require(process.argv[1]); if(typeof h.guard!=='function'||typeof h.repairDock!=='function')process.exit(1)", updateRecovery], { stdio: 'inherit' })
+    verifyResearchRuntimeParity(resourcesPath)
     await verifyProfileRuntimePatches(runtimeRoot, path.join(resourcesPath, 'sherlock-plugin-profile', 'modules'))
     execFileSync(runtimeNode, [path.resolve('scripts/validate-integration-catalog.mjs'), path.join(resourcesPath, 'integration-catalog')], { stdio: 'inherit' })
     if (existsSync(path.join(resourcesPath, 'integration-catalog', 'test')) || existsSync(path.join(runtimeRoot, 'test', 'fixtures', 'integrations'))) throw new Error('Integration test fixtures must not be packaged')

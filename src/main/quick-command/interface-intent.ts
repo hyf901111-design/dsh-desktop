@@ -1,28 +1,31 @@
+import { cancelsChoice,directedReselection } from './choice-revision'
+import { beforeReadback, listNoun, sequenceCandidate } from './choice-sequence'
 import {inventoryReading,verifyComparison,toolPredicate} from './interface-inventory'
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
-import { batchCandidate } from './interface-batch'
+import { batchCandidate, categoryKeyword, plainListTerm } from './interface-batch'
+import { taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
-import { shellSequence } from './interface-series'
+import { panelScope, shellSequence } from './interface-series'
 import { analysisCandidate } from './interface-analysis'
 import { controlCandidate } from './interface-controls'
 import { routedChoice } from './interface-activation'
 import { listAction,opensListForCount } from './interface-list-action'
-import { extractQuery, spokenQuery } from './interface-query'
+import { explicitListQuery, extractQuery, spokenQuery } from './interface-query'
 import { asksCapabilities } from './interface-catalog'
 import { asksPosition, rowQuestion } from './interface-rows'
 import { taskFacets } from './interface-facets'
 import { optionPhrase } from './interface-choice'
 import { nativeCandidate } from './interface-native'
-import { protectedInterfaceRead, qualifiedInterface, interfaceLabels, viewDirective } from './interface-speech'
+import { protectedInterfaceRead, qualifiedInterface, interfaceLabels, sameLabel, viewDirective } from './interface-speech'
 import { clientCommands, type ClientControl } from '../../shared/command-navigation'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { rowSlice } from './interface-slice-language'
 import { type InterfaceChange, type InterfaceFact, type InterfaceSnapshot } from '../../shared/command-interface'
 
-import { scopedSearch } from './interface-search'
+import { listLookup, scopedSearch, politeBoxReading } from './interface-search'
 import { appearanceRequest,layoutProgram } from './scene-properties'
 import { incompleteTabChange, shellFacts } from './interface-shell'
 export type ViewNavigation = 'scheduled'|'plugin'|'knowledge'|Extract<ClientControl,{kind:'panel'|'tab'|'order'}>
@@ -49,13 +52,17 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   const correction=listCorrection(raw)
   if(correction)return correctionApplies(correction,mode)
   const text=interfaceLabels(compact(raw))
-  if(!text||text.length>240||other.test(text))return false
+  if(!text||text.length>240||(other.test(text)&&!listNoun(raw)))return false
+  if (mode==='scheduled'&&taggedTaskCandidate(raw)) return true
+  if (visibleListSwitch(raw,mode)) return true
+  if(sequenceCandidate(raw))return true
   if(mode==='scheduled'||mode==='integrations'){
-    if(mode==='integrations'&&(toolPredicate(raw)||verifyComparison(raw)||inventoryReading(raw)))return true
+    if(mode==='integrations'&&(categorySwitch(raw)||toolPredicate(raw)||verifyComparison(raw)||inventoryReading(raw)))return true
+    if (politeBoxReading(raw)||explicitListQuery(raw)) return true
     if(namePredicate(raw,mode)||listEnvelope(raw)||batchCandidate(raw,mode)||rowSlice(raw))return true
     // Classification is not permission. An incomplete compound edit
     // still belongs to the client and must not reach desktop automation.
-    try{ if(scopedSearch(raw)||listAction(raw,mode))return true }catch{return true}
+    try{ if(listLookup(raw)||scopedSearch(raw)||listAction(raw,mode))return true }catch{return true}
   }
   if(layoutProgram(raw)||appearanceRequest(raw)||shellFacts(raw)||usageQuestion(raw)||asksCapabilities(raw)||nativeCandidate(text,mode)||controlCandidate(raw,mode)||analysisCandidate(text,mode))return true
   if(/^(?:先|请你?|给我|再|帮我|把|将){1,5}[左右底](?:边|侧|下|部|手边)?(?:的|那|这|一|整|大|小|块|个){0,5}(?:面板|侧栏|栏|侧屏|抽屉)\p{Script=Han}{2,5}[。！!]?$/u.test(text))return true
@@ -98,12 +105,30 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   return read.test(text)||direct.test(text)
 }
 
+// A past report has no command to search again. Check only the first
+// verb, so a time inside a query, a title or dictation stays literal.
+function describedLookup(text: string) {
+  const verb = /搜(?:索)?|查找/u.exec(text)
+  if (!verb || !/^(?:出来了|到了|了|过)/u.test(text.slice(verb.index+verb[0].length))) return false
+  const before = text.slice(0,verb.index)
+  if (/输入(?!框)|填写|键入|填入|粘贴|[“「《『"‘']|标题|名称|名字|检索词|关键词/u.test(before)) return false
+  return /刚才|刚刚|方才|之前|以前|昨天|上回|上次|上周|前几天|早就|我今天|已经|原来|曾经|好像|听说|据说|当时|是不是/u.test(before) ||
+    /^(?:嗯|对了|啊|[，,]){0,3}[我他她]们?(?:在|去|把|将|给|先|$)/u.test(before)
+}
+
 export function interfaceVeto(raw:string){
+  if (/(?:这样|这么|那样)(?:说|讲|表达|描述|下指令)(?:对吗|对不对|行吗|可以吗|准确吗|合适吗)[啊呀呢]?[。.!！?？]*$/u.test(compact(raw))
+      && /[左右](?:侧边?|边).{0,14}(?:栏|面板)/u.test(raw)
+      && !/输入(?!框)|填写|搜索|检索|键入|粘贴/u.test(raw)) return true
+  if (describedLookup(compact(raw))) return true
+  // A scoped reset must not absorb a second request to remove records.
+  if (/(?:把|将)(?:这些|所有|当前的?|那些|全部)?(?:任务|插件|文件|条目|记录)(?:也|都|全|一并|顺便|给我){0,3}(?:清[空除掉理了]|删[除掉了])/u.test(compact(raw))) return true
   if (verifyComparison(raw)) return false
   if(/^(?:刚才|刚刚|方才|昨天|之前|我听)[\p{Script=Han}]{1,7}(?:说|提到|讲)[，,]?要?(?:把|将|切换|打开|展开|关闭|收起)/u.test(compact(raw)))return true
   const plain = compact(qualifiedInterface(raw) ?? raw)
-  const text = plain.replace(
-    /^(?:(?:现在|请你?|麻烦你?|帮我|给我|先|再|把|将|[，,。]){0,8})类别(?=切|[调改换选设])/u,
+  const text = plain.includes('类别') && (literalFilter(plain)?.field==='category'||leadingCategorySelection(plain)||
+    categoryKeyword(raw)||/^(?:我[在从把将]?)类别(?:里|之中|中|内|这儿|这里)/u.test(plain)) ? plain.replace('类别','分类') : plain.replace(
+    /^(?:[你您](?=把|将)|我(?=[把将]?类别))?(?:(?:现在|请你?|麻烦你?|帮我|给我|先|再|把|将|[，,。]){0,8})类别(?=切|[调改换选设]|筛选?[成为](?:技能|插件|应用|MCP))/iu,
     (phrase) => phrase.slice(0, -2) + '分类',
   )
   // Two readers can agree on the visible selector while one also
@@ -118,8 +143,12 @@ export function interfaceVeto(raw:string){
     )
   )
     return true
+  // Only this verb slot can denote input inside a search field. Keep
+  // checking the literal itself. checkedSearch still needs both readings.
+  const box = text.includes('写入') && politeBoxReading(raw)
+  const riskText = box && box.prefix.endsWith('写入') ? box.term : text
   return (
-    !text || text.length > 240 || other.test(text) || withdrawnRequest(text) || risky.test(text) || withheld.test(text)
+    !text || text.length > 240 || (other.test(text) && !listNoun(raw)) || withdrawnRequest(text) || risky.test(riskText) || withheld.test(beforeReadback(text))
   )
 }
 
@@ -175,6 +204,38 @@ const close = /收[到起一掉]|收回|收收|合[上拢]|折叠|隐藏|藏[起
 const mutating = /清除(?:这些|那些|全部|所有|选中的)(?:任务|插件|文件|数据|内容)(?!筛选|条件|的筛选)|(?:启动|运行|执行|禁用|停用|启用|暂停)(?:这些|那些|这个|那个|它们?|他们|全部|所有|第[一二三四五六七八九\d])|(?:这些|那些|这个|那个|它们|他们|插件|任务|技能)(?:全|都|统统|全部|全都|通通|先|给我|帮我)*(?:开|关|停|运行|执行|启动|启用|停用|删除|禁用|暂停)(?:一下|了|掉|起来)(?!的|吗|没|有)|(?:把|给|先|请|帮我|替我|所有|全部|都|直接|立刻|现在|重新|开始|赶紧|马上|^)(?:再|都|给我|帮我|先|一下|那个)?(?:停用|启用|禁用|运行|执行|暂停|终止|启动|继续|恢复运行)(?!的|了|中|着|状态|有|和|或|多少|几|跟|以及)|(?:任务|插件|技能).{0,8}(?:停掉|关掉|打开开关|禁用掉|启动一下|跑一下|开起来|暂停一下|继续跑|全关|全开|停了吧)|(?:暂停|执行|停用|启用|继续)(?:这|那|第|全部|所有|一下|一个|任务|插件|技能)/u
 const askOnly = /只[读查问]|不用[动改换]|只想知道|想问|请问|怎么|咋排|如何|是否|是不是|有没有|为什么|建议|应该|需要吗|能[做否]到|可不可以只查|有没|会不会|要不要|可以.{0,6}吗|在[哪几]|哪[个几一]|还有|什么|啥|哪些|多[少大]|几[条个项]|吗[呀啊]?[?？]?$/u
 const fieldWord = /搜(?:索)?(?:框|条件|词|的|过|了)|查询(?:框|条件)|关键[词字]/u
+// A list can reset controls, never erase the records they describe. Check
+// both original readings before a compound or single-field plan can drop
+// an object. Keep "文件来源筛选" and readbacks after a reset distinct.
+const erase = /清(?:空|掉|了|干净|一下|理掉?|除)|抹掉|去掉|删(?:掉|除|了)|移除|重置/gu
+const quantity = '(?:(?:全部|所有|选中|当前|这[些批]|那[些批])的?)?'
+const subset = '(?:(?:列表|任务列表)(?:里|中)的?)?(?:(?:刚[才刚]?|方才)?(?:已?筛选?|搜(?:索)?)(?:出来?|到)?的)?'
+const history = '(?:(?:搜索|检索|查询|任务)(?:历史记录|记录|历史)|历史(?:搜索|查询|记录))'
+const results = '(?:(?:搜索|筛选|查询|检索)?结果(?:列表)?|(?:已(?:暂停|开启|完成)的?)?(?:定时|组件|全局)?任务|插件|文件|记录|条目)'
+const records = '(?:' + history + '|' + results + ')'
+const afterErase = new RegExp('^(?:(?:搜索|检索)[框栏][里中]的?)?' + quantity + subset + quantity + records +
+  '(?=$|[。!?、,吧呀呗啊了下]|然后|再|后|的?(?:内容|数据)|以及|[跟和与])','u')
+const beforeErase = new RegExp(records + '(?:的?(?:内容|数据))?(?:都|全都?|统统|全部|一并)?(?:给我?|帮我)?$','u')
+const historyAndFilter = new RegExp('(?:搜索|检索|筛选|查询).{0,12}(?:和|以及|跟|还有)(?:任务|搜索|历史|查询|检索)?记录|' +
+  history + '(?:和|以及|跟|还有)(?:筛选|条件|关键词|搜索框)','u')
+export function checkListReset(raw:string) {
+  if (raw.length>240 || !/清|抹|删|去掉|移除|重置/u.test(raw)) return
+  const body=raw.normalize('NFKC').replace(/\s/gu,'')
+  const mixedHistory=historyAndFilter.test(body)
+  for (const match of body.matchAll(erase)) {
+    const before=body.slice(0,match.index)
+    const after=body.slice(match.index+match[0].length)
+    // In a tab switch followed by a new lookup, 插件 is the tab.
+    // The batch parser still has to verify the switch and both terms.
+    const tabLookup=/插件$/u.test(before)&&/^,?(?:再)?搜(?!索?(?:历史|记录|结果))/u.test(after)&&
+      (/(?:切换?|换|转)(?:回|到)插件$/u.test(before)||sameLabel(before.slice(-4),'切回插件'))
+    if (afterErase.test(after) || mixedHistory ||
+        /(?:永久|彻底)$/u.test(before) && /筛选|搜索|任务|插件|文件|记录|结果/u.test(after) ||
+        beforeErase.test(before) && !tabLookup && !/^(?:当前|全部|所有)?(?:筛选|过滤|条件|搜索|检索|类型|状态|关键[词字]|排序|来源)/u.test(after))
+      throw Error('未删除记录或结果，列表保持原样。如需清空输入，请说「清空搜索框」')
+  }
+}
+
 // Exclude preserved fields before expanding a collective reset. Voice
 // punctuation is optional, so both prefix and suffix qualifications work.
 function clearScope(body:string){
@@ -189,10 +250,21 @@ function clearScope(body:string){
     for(const f of fields(segment))preserve.add(f)
     return ''
   })
+  // The batch planner handles complete assignments plus a reset. If it
+  // could not bind every clause, never reinterpret a requested selection
+  // as another field to clear.
+  if (/(?:切换?[到成回]|换[成为到]|改[成为]|筛选?[成为]|限定[为到在]|限制[为到在]|设(?:置)?[为成]|调整?[到成为]|选[到中择]|(?:状态|类型)(?:先|也)?选(?!项)|只[看留]|仅显示|只显示)/u.test(target))
+    throw Error('没有确认要设置和要清除的条件，已保留原来的列表')
   // A look-back refers to the retained facet, never a second field
   // requested for deletion ("清掉…，仍然看原来的类型").
   const action=target.split(/[，,]?(?:再|继续|接着|仍然|照常|还是|依旧)(?:用|看|显示|照|按)(?:之前|原来|先前|刚才|原先|当前)(?:的)?/u,1)[0]!
   const named=fields(action)
+  // An unresolved selector and a separate erase must never become a
+  // blanket reset. In particular a missing 选 can leave just the field
+  // and the spoken value before “然后只清掉搜索框”.
+  if (named.includes('search') && named.length>1 &&
+      /只(?:把|将)?(?:清[空除掉理]|擦掉|抹掉|搜索|查找|检索|关键[词字])|(?:状态|类型).{0,10}(?:暂停|开启|完成|组件任务|全局任务)|(?:状态|类型)(?:里面?|中|[这那]一?栏).{1,16}(?:再|接着|然后|顺便)/u.test(action))
+    throw Error('没有确认要设置和要清除的条件，已保留原来的列表')
   const all=/(?:全部|所有|整个|一切)(?:的)?(?:筛选|过滤|条件|限制)|(?:筛选|过滤)(?:条件)?(?:都|全部|全都|统统)|清空全部|恢复默认|(?:恢复|还原|重置)(?:到|为|成)?(?:全部|所有)(?:的)?(?:定时)?任务/u.test(action)
   if(!named.length&&!all&&!/筛选|条件|过滤|全部|恢复|重置|不限/u.test(target))throw Error('请说明想清除哪项条件')
   const result=new Set((all||!named.length?keys:named).filter(f=>!preserve.has(f)))
@@ -242,7 +314,10 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   // accounted for every subject. Don't let a panel in a mixed utterance
   // eclipse an unmatched file, external window or second action.
   if(panel && (opening || hiding) &&
-     /还有|以及|一并|一起|同时|顺便|并且|另[外一]|或者|文档|幻灯片|表格|[、和跟与]|接着|然后|全都/u.test(targetBody))
+     (/还有|以及|一并|一起|同时|顺便|并且|另[外一]|或者|文档|幻灯片|表格|[、和跟与]|接着|然后|全都/u.test(targetBody) ||
+      /(?:展开|打开|显示|关闭|收起|折叠|隐藏|关掉|收好|合上)(?:来|一?下|吧|呗|哦|哈)?[，,。]?(?:再|也|还)/u.test(targetBody) ||
+      (targetBody.match(/(?:打开|展开|显示|关闭|收起|折叠|隐藏|关掉|收好|合上)(?!的|了的|状态|着|过)/gu)?.length??0)>1 ||
+      (targetBody.match(/[左右](?:侧边?|边)栏/gu)?.length??0)>1))
     throw Error('没确认所有操作对象，请逐个说明要调整的面板')
   if(preserve&&(!panel||({left:left,right:right,bottom:bottom}[panel]).test(preserve[1]!)))
     throw Error('没确认需要保留的面板，已保持界面不变')
@@ -272,6 +347,11 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
   }
   const surface=current??view.surface
   if(surface==='scheduled'){
+    // ASR can retain a status while losing the selection verb. Never
+    // degrade the whole request into a page-only launch or naked search.
+    // Look only before the literal, so searching for 已完成 remains valid.
+    if(!changing&&!clearing&&(destination||isSearch)&&/(?:已开启|已暂停|已完成|组件任务|全局任务)/u.test(controls))
+      throw Error('听到了任务条件，请明确说「只看」或「点击」哪个标签，未改动列表')
     if(changing&&!clearing){
       const {states,types}=taskFacets(controls)
       if(states.length>1||types.length>1||/或者/u.test(controls))
@@ -290,6 +370,8 @@ function localPlan(text:string,view:InterfaceSnapshot):InterfacePlan {
     }
   }
   if(surface==='integrations'&&(opening||changing||isSearch)){
+    if (clearing && /(?:分类|类别)(?:先|也)?(?:改[成为]|换[成为到]|选(?!项)|切换?[到成回]|筛选?[成为]|调[到成为]|设(?:置)?[成为])/u.test(body))
+      throw Error('没有确认要设置和要清除的条件，已保留原来的列表')
     const category=unique([[/技能/u,'skills'],[/应用(?!程序|内|里)/u,'apps'],[/MCP/iu,'mcp'],[/插件(?:页签|标签|分类|这一栏|列表|栏|选项卡)/u,'plugins']],controls)
     if(category)steps.push({field:'category',value:category})
   }
@@ -344,8 +426,40 @@ function observesShell(text:string){
   return /(?:是|是否|已经|正|还)(?:在|被)?(?:展开|收起|折叠|关闭|显示|打开|隐藏|选中)|还是(?:已经|在)?(?:展开|收起|折叠|关闭|显示|打开|隐藏)|(?:展开|打开|关闭|收起|折叠|隐藏)(?:了|着|起来)?(?:没[有]?|的状态|吗|了吧|对吧)/u.test(head)
 }
 
+// A literal in the scope of “不选/不点” cannot be offered to generic
+// option matching, even when a later phrase mentions another category.
+// The separate replacement path checks two complete readings first.
+export function rejectedSelection(text:string){
+  const compact=text.replace(/[\s，,。]/gu,'')
+  if(cancelsChoice(compact)||directedReselection(compact.toLowerCase()))return true
+  if(/^(?:技能|应用|插件|mcp|已暂停|已开启|已完成|全部|文件资料|经验记忆)(?:的?(?:[这那]个)?(?:页签|标签页?|分类|选项卡?|按钮)|[这那]一栏)?(?:哎|诶|爱|啊|嗯)?我?(?:说[错反岔差]了|口误)/iu.test(compact))return true
+  return /(?:不|没)(?:想|再|会|有)?(?:去|再)?(?:选[中择回]?|点[击开按]?|切换?[到去回]|换[到回])(?:一下|下)?(?:这[个项]|那[个项])?(?:技能|应用|插件|mcp|已暂停|已开启|已完成|全部|文件资料|经验记忆)/iu.test(text.replace(/[\s，,]/gu,''))
+}
+
 export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
-  if(interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
+  checkListReset(text)
+  if(rejectedSelection(text)||interfaceVeto(text))throw Error('未确认客户端操作，已跳过')
+  const lookup=explicitListQuery(text)
+  if(lookup && (view.surface==='scheduled'||view.surface==='integrations')){
+    const term=extractQuery(spokenQuery(lookup))
+    if(!view.fields.search||!term||!plainListTerm(term)||/点开|清空|删除|重新|改[成为]|查找|检索|取消|打开|密码|算了|暂停一下/u.test(term))
+      throw Error('未确认完整的搜索词，已保留当前列表')
+    return {steps:[{field:'search',value:term}],facts:['filters','count']}
+  }
+  // A generic list envelope can hide the only field of a literal reset.
+  const resetTarget = searchResetTarget(text)
+  if (resetTarget && resetTarget !== 'current' && resetTarget !== view.surface) throw Error('指定的搜索框不在当前页面')
+  if (resetTarget && (view.surface === 'scheduled' || view.surface === 'integrations')) {
+    if (!view.fields.search) throw Error('当前列表没有可用的搜索框')
+    return {steps:[{field:'search',value:''}], facts:['filters','count']}
+  }
+  const literal=literalListSwitch(text,view.surface)
+  if(literal){
+    if(!view.fields[literal.field]?.includes(literal.value))throw Error('当前列表没有显示指定的选项，未切换')
+    return {steps:[literal],facts:['filters','count']}
+  }
+  const category = view.surface === 'integrations' && categorySwitch(text)
+  if (category) return { steps:[{field:'category',value:category}],facts:['filters','count'] }
   const route=routedChoice(text)
   if(route===null)throw Error('没有确认目标页面中的选项，未切换页面')
   if(route){
@@ -353,6 +467,13 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
     return {steps:view.surface===surface?[route.change]:[{go:route.go},route.change],facts:[]}
   }
   const layout=layoutProgram(text)
+  const scoped=panelScope(text)
+  if(scoped){
+    if(scoped.ambiguous || scoped.scope!==view.surface)throw Error('当前页面与提到的页面不同，未调整面板')
+    // Do not let a past-tense statement or unsupported clause reach
+    // the permissive one-panel fallback below.
+    if(layout?.scope!==scoped.scope)return {steps:[],facts:factsFor(text,view)}
+  }
   if(layout)return {steps:layout.actions.map(go=>({go})),facts:[]}
   const observation=shellFacts(text)
   if(observation)return {steps:[],facts:observation}

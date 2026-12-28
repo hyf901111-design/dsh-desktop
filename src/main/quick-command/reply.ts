@@ -64,6 +64,37 @@ function compactDimensions(text:string, units:number){
   return width(both)<=units?both:width(result)<=units?result:shorten(axis+'度相差 '+conclusion[3]+' 像素',units)
 }
 
+// An exact receipt can be condensed without guessing which sentence
+// is the answer. Never suppress a warning or turn a partial list into a
+// complete one. The command panel keeps the unabridged response.
+function compactSelection(text: string, units: number) {
+  const result = /^(?:定时任务。|插件中心。)?当前选择(技能|应用|插件|MCP|(?:已开启|已暂停|已完成|全部)、(?:全部类型|全局任务|组件任务))。当前列表共 (\d+) (条任务|项)(。已输入搜索词)?(?:。(名称为|前 6 项为)([^。；!?！？]+))?$/u.exec(text)
+  if (!result) return
+  const scope = result[1]!.replace(/、全部类型$/u, '').replace(/^全部$/u, '全部任务')
+  const count = Number(result[2])
+  const amount = (result[4] ? '搜索结果 ' : '') + result[2] + (result[3] === '项' ? ' 项' : ' 条')
+  const heading = scope + ' · ' + amount
+  if (width(heading) > units) return
+  if (!result[6]) return heading
+  const rows = result[6].split('、')
+  const preview = result[5] === '前 6 项为'
+  if (rows.some(row => !row.trim()) || preview !== (count > 6) || rows.length !== Math.min(count,6)) return
+  const answer = heading + ' · ' + (preview ? '前 6 项为' : '') + result[6]
+  if (width(answer) <= units) return answer
+  // Prefer a complete name to a clipped number or partial identifier.
+  const first = heading + ' · ' + rows[0] + '等'
+  return count > 1 && width(first) <= units ? first : heading
+}
+
+function compactAlternatives(text: string, units: number) {
+  const pair = /^(?:关键词有两种听法|列表里有相近的关键词)。(1「[^「」。]+」 2「[^「」。]+」)。请说“用第一个”或“用第二个”，暂未修改$/u.exec(text)
+  if (!pair) return
+  const options = '待选 ' + pair[1]
+  const instruction = options + ' · 请说“用第一个”或“用第二个”'
+  if (width(instruction) <= units) return instruction
+  return width(options) <= units ? options : shorten('请在 Siren 面板核对两个关键词',units)
+}
+
 export function briefReply({ line, error, progress }: ReplyNotice, boundsWidth = 560) {
   // A complete line in regular windows, up to two short lines on a small display.
   const units = Math.max(18, Math.min(76, 2 * Math.floor((boundsWidth - 68) / 10)))
@@ -83,7 +114,8 @@ export function briefReply({ line, error, progress }: ReplyNotice, boundsWidth =
     )
   )
     return error ? '没能完成，请查看 Siren 面板' : '请查看 Siren 面板中的结果'
-  const summary=!error&&(compactStates(text,units)??compactDimensions(text,units))
+  const summary = error ? compactAlternatives(text,units) :
+    compactSelection(text,units) ?? compactStates(text,units) ?? compactDimensions(text,units)
   if(summary)return summary
   // Keep both populations when filters hide some of the requested rows.
   // Reserve the remaining space for the actual answer, including names.

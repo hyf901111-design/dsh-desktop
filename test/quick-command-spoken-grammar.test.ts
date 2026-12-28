@@ -67,6 +67,70 @@ it('keeps movement and viewing attached to a known object', () => {
   ])
 })
 
+it('requires an imperative pointing to the same built-in destination as a spoken intention',()=>{
+  for(const [page,to] of [['表格','spreadsheet'],['笔记','note'],['演示文稿','presentation'],['知识库','knowledge'],['研究看板','research']]){
+    for(const text of ['这会儿我要用'+page+'，直接帮我切过去。','我现在想用'+page+'应用帮我跳过去',
+      '去把'+page+'那个打开，顺便给我拉出来呗','此刻，我得用'+page+'，请切换过去']){
+      expect(targets(text),text).toEqual([to])
+      expect(clientCommands(text,false),text).toBeUndefined()
+    }
+    for(const other of ['帮我把'+page+'那份报告打开','我明天要用'+page+'，帮我切过去',
+      '同事说这会我要用'+page+'直接帮我切过去','我要用'+page+'处理报销，直接帮我切过去',
+      '我要用'+page+'，不用切过去','这会儿我要用'+page+'，帮我切过去吗？','这会我要用'+page+'，先别切过去',
+      '去把'+page+'那个打开，顺便帮我把文件拉出来','我要用'+page+'，帮我切过去，算了',
+      '去把'+page+'那个打开，顺便给我拉出来先等等']){
+      expect(targets(other),other).toBeUndefined()
+    }
+  }
+})
+
+it('keeps stated personal intent distinct from an added document operation',()=>{
+  for(const [page,target] of [['笔记','note'],['表格','spreadsheet'],['研究看板','research'],['图像工厂','image-factory']]){
+    for(const text of ['帮我赶紧去'+page+'里看看，现在就做','去把'+page+'打开，我要整理下思路',
+      '先将'+page+'页面调出来我需要梳理一下想法','请进'+page+'里面看一眼马上进去']){
+      expect(targets(text),text).toEqual([target])
+      expect(clientCommands(text,false),text).toBeUndefined()
+      for(const extra of ['吗？','，先别动','，把标题发给他','，然后把那份表调出来']){
+        expect(targets(text+extra),text+extra).not.toEqual([target])
+      }
+    }
+    for(const phrase of ['有人说去把'+page+'打开，我要整理下思路','把'+page+'那份文件打开我要整理思路',
+      '帮我去'+page+'里看看余额，现在就做','去把'+page+'打开，我要整理下第二页'])
+      expect(targets(phrase),phrase).toBeUndefined()
+  }
+})
+
+it('binds an urgent final aside only to a complete request to enter one workspace',()=>{
+ for(const [page,target] of [['研究看板','research'],['插件中心','plugin'],['定时任务','scheduled'],['知识库','knowledge']] as const){
+  for(const word of ['麻烦你去','帮我转到','请进入','带我打开']){
+   const speech=word+page+'看一眼，现在就弄。'
+   expect(targets(speech),speech).toEqual([target])
+  }
+  for(const ask of ['别帮我','有人说帮我','刚才我说请','请问怎么','如果你愿意就帮我']){
+   expect(targets(ask+'去'+page+'看看现在就弄')).toBeUndefined()
+  }
+  for(const tail of ['看看现在就弄吗？','看看现在就弄完发给他','看看，先别进去','搜一下采购','现在就做，不用了']){
+   const speech='帮我去'+page+tail
+   expect(targets(speech),speech).toBeUndefined()
+  }
+ }
+})
+
+it('accepts opening directly to a named workspace without guessing places, titles or follow-ups',()=>{
+  for(const [page,target] of [['研究看板','research'],['插件中心','plugin'],['定时任务','scheduled'],['知识库','knowledge']]){
+    for(const ask of ['哎，现在给我','诶，直接','帮我','麻烦你再']){
+      const speech=ask+'开到'+page+'呗。'
+      expect.soft(targets(speech),speech).toEqual([target])
+    }
+    for(const frame of ['车开到','先别开到','听说开到','我刚才说开到','请问怎么开到']){
+      expect.soft(targets(frame+page)).toBeUndefined()
+    }
+  }
+  for(const speech of ['开到笔记','开到表格第三页','直接开到插件中心升级插件','开到图像工厂吗？','开到知识库站','把页面开到聊天里发给同事']){
+    expect.soft(targets(speech),speech).toBeUndefined()
+  }
+})
+
 it('requires an action and resolves all clauses including the last one', () => {
   for (const text of [
     '右面那条侧边栏', '右侧的面板，我刚才让你展开了吗', '别把下方那条工具栏收回去',
@@ -106,15 +170,28 @@ it('separates named blank creation, shorthand on a welcome screen, and viewing e
 })
 
 it('expands only both explicit side panels, retaining every subsequent action and the step limit',()=>{
-  for (const request of ['把左右两栏一起收起来','左右两边的面板都合上吧','麻烦关掉左侧栏和右侧栏']) {
+  for (const request of ['把左右两栏一起收起来','左右两边的面板都合上吧','麻烦关掉左侧栏和右侧栏',
+    '把左侧、右侧面板全都收起来','左右边栏全收起']) {
     expect(targets(request),request).toEqual([
       {kind:'panel',panel:'left',open:false}, {kind:'panel',panel:'right',open:false}
     ])
+  }
+  expect(targets('请把右侧左侧边栏都关闭')).toEqual([
+    {kind:'panel',panel:'right',open:false}, {kind:'panel',panel:'left',open:false}
+  ])
+  for (const request of ['给我把左侧右侧边栏全打开','给我把左侧，右侧边栏打开。','将右边和左边的面板全部展开']) {
+    const steps = targets(request)
+    expect(steps,request).toHaveLength(2)
+    expect(steps,request).toEqual(expect.arrayContaining([
+      {kind:'panel',panel:'left',open:true}, {kind:'panel',panel:'right',open:true}
+    ]))
   }
   expect(targets('展开左右两个侧栏，接着去表格')).toEqual([
     {kind:'panel',panel:'left',open:true}, {kind:'panel',panel:'right',open:true}, 'spreadsheet'
   ])
   for (const text of ['收起两边','展开左右窗户','看看左右两栏','展开左右两栏，然后删除文件',
+    '左侧右侧全打开','把左侧左侧边栏全打开','把左侧，右侧边栏全打开吗','左侧右侧边栏全打开再删文件',
+    '先别把左侧右侧边栏全打开','把左侧右侧边栏里的网页全打开','如果把左侧，右侧边栏全打开就好了',
     '展开左右两栏，然后回到首页，打开浏览器，切到笔记，进入演示'])
     expect(targets(text),text).toBeUndefined()
 })
@@ -129,6 +206,14 @@ it('keeps the app binding through history and selection and rejects unrelated qu
     expect(targets(text),text).toBeUndefined()
 })
 
+it('lets an explicit request point back to its page while retaining a second requested page',()=>{
+  expect(targets('麻烦你去图像工厂，我现在要看那个页面。')).toEqual(['image-factory'])
+  expect(targets('切到研究看板我想看看这一页')).toEqual(['research'])
+  for (const other of ['上一页','下一页','第十页','第15页的内容']) {
+    expect(targets('打开表格，我要看'+other),other).toBeUndefined()
+    expect(targets('把笔记打开我想看一下'+other),other).toBeUndefined()
+  }
+})
 it('separates a brief purpose from an explicit destination without dropping other actions',()=>{
   for(const label of ['研究看板','知识库','演示文稿','插件中心']) {
     for(const reason of ['留着晚上开会用','我找份材料','我先对照数据','方便下午讨论']) {

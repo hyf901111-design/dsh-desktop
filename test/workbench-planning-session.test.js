@@ -57,3 +57,42 @@ it('reloads already-written unmarked planning events through the real disk persi
     expect((await new PersistenceCoordinator(ctx, backend).load(s.id)).events).toHaveLength(legacy.length + 1)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
+
+// Optional acceptance replay of an actual research turn. Count history
+// reads, not machine-dependent timings or an artificial sequence of deltas.
+const authoring=process.env.EWORK_VERIFY_WORKBENCH_STREAM
+it.runIf(authoring)('keeps streamed arguments off the planning history path while processing real source receipts',async()=>{
+  const {events,schemas,request}=JSON.parse(await readFile(authoring,'utf8'))
+  const transcript=[],hooks=new Map(),controller=new AbortController()
+  let inspections=0,chunks=0,receipts=0,active=false
+  const session={get events(){inspections++;return transcript}}
+  const agent={session}
+  const dispose=registerWorkbenchExecutionPolicy({
+    systemPrompt:{context:()=>()=>{}},tools:{},
+    on(type,fn){hooks.set(type,fn);return()=>hooks.delete(type)},
+  })
+  try{
+    const listen=hooks.get('session/event')
+    for(const event of events){
+      transcript.push(event)
+      if(!active){
+        if(event.type!=='user/message'||event.data.source?.kind!=='user')continue
+        expect(event.data.content[0].text).toBe(request)
+        const plan=await hooks.get('agent/request-context')(
+          {agent,signal:controller.signal,step:1,turn:1},()=>({tools:schemas,messages:[event.data]}))
+        expect(plan.tools.some(t=>t.name==='research_workbench_create')).toBe(true)
+        active=true
+        continue
+      }
+      const before=inspections
+      listen(session,event)
+      if(event.type==='assistant/chunk'){
+        chunks++
+        if(inspections!==before)throw Error('Stream fragment triggered a history lookup at '+event.seq)
+      }else if(event.type==='tool/result'&&inspections>before)receipts++
+    }
+    expect(chunks).toBeGreaterThan(1000)
+    expect(receipts).toBeGreaterThan(0)
+    expect(transcript.some(e=>e.type==='turn/end')).toBe(true)
+  }finally{dispose()}
+})

@@ -1,6 +1,9 @@
 import { isMessagingAssistant, messagingRoomAssistantPeople, MESSAGING_ATHENA } from '../../shared/messaging'
 import { athenaCharacter, DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
-import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { createCommunityChat, type CommunityChat } from './community-chat'
+import { announcementsKey, unreadTalks, type TalkReceipt } from '../../shared/theater-talks'
+import { AnnouncementFeed, AnnouncementIcon, AnnouncementRow } from './announcements'
 import { createPortal } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { MESSAGING_ATTACHMENT_COUNT, MESSAGING_ATTACHMENT_LIMIT, MESSAGING_FORWARD_LIMIT, messagingContactOrganizations, messagingConversationId, messagingDirectContacts, messagingGroupContacts, messagingOrganizations, recalledMessagingMessage,
@@ -56,11 +59,12 @@ const messagePageSize = 100
 const showInRecents = (item: MessagingConversation) => !isMessagingAssistant(item.id) || !!item.lastMessage
 const receptionKey = 'reception'
 const receptionBackKey = 'reception-back'
+type RecentRow = MessagingConversation | typeof receptionKey | typeof announcementsKey
 function groupRecents(snapshot: MessagingSnapshot) {
   const contactChats = new Map(snapshot.directory?.rooms.flatMap(room => room.contactAssistant
     ? [[messagingConversationId('group', room.id), room.contactAssistant] as const] : []))
   const reception: MessagingConversation[] = [], ordinary: MessagingConversation[] = []
-  const rows: (MessagingConversation | typeof receptionKey)[] = []
+  const rows: RecentRow[] = []
   let unread = 0
   for (const item of snapshot.conversations) {
     if (!showInRecents(item)) continue
@@ -74,7 +78,15 @@ function groupRecents(snapshot: MessagingSnapshot) {
       rows.push(item)
     }
   }
-  return { reception, ordinary, rows, unread, contactChats }
+  const latest = snapshot.talks?.[0]
+  if (latest) {
+    const index = rows.findIndex(row => {
+      const entry = row === receptionKey ? reception[0] : row
+      return entry && typeof entry !== 'string' && entry.updatedAt <= latest.updatedAt * 1000
+    })
+    rows.splice(index < 0 ? rows.length : index, 0, announcementsKey)
+  }
+  return { reception, ordinary, rows, unread, contactChats, announcements: unreadTalks(snapshot.talks) }
 }
 
 type QuickSessions = {
@@ -110,10 +122,12 @@ function SessionRowContent({ conversation, namesById, selfAvatar, assistant, con
       {reception ? <span className="im-avatar im-reception-icon"><MessagingIcon name="robot" /></span>
         : visitor && contactAssistant ? <>
         <Avatar name={namesById.get(visitor) ?? title} personId={visitor} />
-        <span className="im-reception-agent"><Avatar name={contactAssistant.name} athena character={contactAssistant.character} /></span>
+        <span className="im-reception-agent"><Avatar name={contactAssistant.name} athena character={contactAssistant.character}
+          assistantOwnerId={contactAssistant.ownerId} appearance={contactAssistant.appearance} /></span>
       </> : <Avatar name={title} group={kind === 'group' && !contactAssistant} athena={!!(assistant ?? contactAssistant)}
         personId={conversation.id.startsWith('direct:') ? conversation.id.slice('direct:'.length) : undefined}
-        character={(assistant ?? contactAssistant)?.character} self={self} image={self ? selfAvatar.image : undefined} />}
+        assistantOwnerId={conversation.id === MESSAGING_ATHENA ? selfAvatar.accountId : contactAssistant?.ownerId}
+        appearance={(assistant ?? contactAssistant)?.appearance} character={(assistant ?? contactAssistant)?.character} self={self} image={self ? selfAvatar.image : undefined} />}
       {unread > 0 && <span className="im-session-unread">{unread > 99 ? '99+' : unread}</span>}
     </span>
     <span className="im-session-text">
@@ -150,7 +164,9 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
     recent = next
     listeners.forEach(listener => listener())
   }
-  const quickRow = (item: MessagingConversation | typeof receptionKey) => item === receptionKey
+  const quickRow = (item: RecentRow) => item === announcementsKey
+    ? { key: announcementsKey, sessionId: announcementsKey, title: '公告', unread: recent?.sections.announcements ?? 0 }
+    : item === receptionKey
     ? { key: receptionKey, sessionId: receptionKey, title: '智能体接待', unread: recent?.sections.unread ?? 0 }
     : { key: item.id, sessionId: item.id, title: item.title, unread: item.unread }
   const attachSidebar = () => {
@@ -189,7 +205,8 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
         },
         subscribe,
         async open(item) {
-          if (!recent?.snapshot.conversations.some(conversation => conversation.id === item.sessionId)) return
+          if (!recent || !(item.sessionId === announcementsKey ? recent.snapshot.talks?.length :
+            recent.snapshot.conversations.some(conversation => conversation.id === item.sessionId))) return
           show(false)
           if (host.current()?.surface === 'messaging') await recent.select(item.sessionId)
         }
@@ -224,7 +241,8 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   const searchHistory = () => showSidebarSessionSearch(doc, {
     chatOnly: true, messaging: searchBridge(false), results: () => [], subscribe: () => () => {}, open: async () => {}
   })
-  root.render(<Workspace bridge={bridge} sidebar={sidebar} doc={doc} updateQuickSessions={updateQuickSessions} searchHistory={searchHistory} />)
+  const community = createCommunityChat(doc)
+  root.render(<Workspace bridge={bridge} sidebar={sidebar} doc={doc} community={community} updateQuickSessions={updateQuickSessions} searchHistory={searchHistory} />)
   function show(expandSidebar: boolean) {
     const entering = host.current()?.surface !== 'messaging'
     host.open('messaging')
@@ -236,8 +254,22 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   }
   return {
     search: searchBridge(true),
+    openCommunityChat: community.open,
     // Explore can use the existing account snapshot without opening a conversation.
     assistant: { request: bridge.request, getSnapshot: () => recent?.snapshot, subscribe },
+    announcements: {
+      getSnapshot: () => recent?.snapshot,
+      subscribe,
+      async read(accountId: string, items: TalkReceipt[]) {
+        await bridge.request({ action: 'read-talks', accountId, items })
+      },
+      open(accountId: string, talkId: number) {
+        if (recent?.snapshot.accountId !== accountId || !recent.snapshot.talks?.some(item => item.id === talkId)) return
+        show(true)
+        const detail: MessagingNotificationTarget = { conversationId: announcementsKey, accountId, talkId }
+        doc.dispatchEvent(new win.CustomEvent('sherlock:messaging-open-conversation', { detail }))
+      }
+    },
     open() { show(true) },
     openConversation(_event: unknown, target: MessagingNotificationTarget) {
       show(true)
@@ -253,12 +285,19 @@ export function mountMessagingWorkspace(doc: Document, host: WorkspaceSurfaceHos
   }
 }
 
-function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }: {
+function Workspace({ bridge, sidebar, doc, community, updateQuickSessions, searchHistory }: {
+  community: CommunityChat
   searchHistory(): void
   bridge: MessagingBridge; sidebar: HTMLElement; doc: Document; updateQuickSessions(next: QuickSessions): void
 }) {
   const win = doc.defaultView!
   const [active, setActive] = useState(doc.body.dataset.workspaceSurface === 'messaging')
+  const dock = useSyncExternalStore(community.subscribe, community.getSnapshot)
+  const visit = !active ? dock?.conversation : undefined
+  const [opened, setOpened] = useState<{ visit: NonNullable<typeof visit>; id?: string; error?: string }>()
+  const [retry, setRetry] = useState(0)
+  const visibleDock = useRef<string>()
+  const visibleThread = useRef<string | null>(null)
   const [snapshot, setSnapshot] = useState(initialSnapshot)
   const [quickRows, setQuickRows] = useState<SwitcherRowSlot[]>([])
   useLayoutEffect(() => {
@@ -282,6 +321,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
   const searchOpen = contactQuery !== null
   const contactInput = useRef<HTMLInputElement>(null)
   const [selection, setSelection] = useState<string | null>(null)
+  const [announcementTarget, setAnnouncementTarget] = useState<{ id?: number }>()
   const [thread, setThread] = useState(emptyThread(null))
   const recalls = useRecallDrafts(win, snapshot.accountId)
   const restoredDraft = useRef<MessagingDraft>()
@@ -344,11 +384,20 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     }
   }, [active, win])
 
+  function isReading(id: string | null) {
+    return !!id && (activeRef.current || (visibleDock.current === id && !!community.getSnapshot()?.visible))
+  }
   function publishThread(id: string | null) {
-    if (doc.body.dataset.eworkMessagingConversation === (id ?? undefined)) return
-    if (id !== null) doc.body.dataset.eworkMessagingConversation = id
-    else delete doc.body.dataset.eworkMessagingConversation
-    doc.dispatchEvent(new win.Event('sherlock:messaging-context-change'))
+    // A docked thread participates in read receipts and notifications. Only
+    // Chat owns the workspace's current-conversation context for AI actions.
+    const context = activeRef.current ? id : null
+    if (doc.body.dataset.eworkMessagingConversation !== (context ?? undefined)) {
+      if (context !== null) doc.body.dataset.eworkMessagingConversation = context
+      else delete doc.body.dataset.eworkMessagingConversation
+      doc.dispatchEvent(new win.Event('sherlock:messaging-context-change'))
+    }
+    if (visibleThread.current === id) return
+    visibleThread.current = id
     void bridge.request({ action: 'set-visible-thread', conversationId: id }).catch(() => {})
   }
 
@@ -467,13 +516,13 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
       if (epoch !== accountEpoch.current || serial !== snapshotSerial.current) return
       setSnapshot(data)
       const id = selected.current
-      if (!id || !activeRef.current || data.status === 'signed-out') return
+      if (!id || !isReading(id) || data.status === 'signed-out') return
       if (!data.conversations.some(item => item.id === id)) {
         closeConversation(id)
         return
       }
       await readThread(id, true)
-      if (epoch === accountEpoch.current && selected.current === id && activeRef.current && doc.hasFocus() &&
+      if (epoch === accountEpoch.current && selected.current === id && isReading(id) && doc.hasFocus() &&
           data.conversations.some(item => item.id === id && item.unread)) {
         const marked = await bridge.request({ action: 'mark-read', conversationId: id })
         if (epoch === accountEpoch.current && selected.current === id && serial === snapshotSerial.current) {
@@ -502,10 +551,10 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     const changed = () => { void refresh() }
     const showRecent = () => selectView('recent')
     const openConversation = (event: Event) => {
-      const { accountId, conversationId } = (event as CustomEvent<MessagingNotificationTarget>).detail
+      const { accountId, conversationId, talkId } = (event as CustomEvent<MessagingNotificationTarget>).detail
       if (!activeRef.current || (account.current && account.current !== accountId)) return
       selectView('recent')
-      void select(conversationId)
+      void select(conversationId, undefined, false, talkId)
     }
     const aiDraftReady = (event: Event) => {
       const id = (event as CustomEvent<string>).detail
@@ -529,6 +578,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
       setAccountProfile(id ? { id, username: detail.username, displayName: detail.displayName,
         image: image?.startsWith('data:image/png;base64,') ? image : undefined } : undefined)
       if (account.current === id) return
+      if (community.getSnapshot()?.conversation.accountId !== id) community.getSnapshot()?.conversation.dismiss()
       doc.dispatchEvent(new win.Event('sherlock:messaging-account-changed'))
       account.current = id
       setSearchTarget(undefined)
@@ -591,13 +641,27 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     return () => doc.removeEventListener('pointerdown', onOutside, true)
   }, [doc, menu])
 
-  async function select(id: string, messageId?: string) {
+  async function select(id: string, messageId?: string, openingDock = false, talkId?: number) {
     setSearchTarget(messageId ? { id: messageId, conversationId: id } : undefined)
     if (messageId) setSelectedMessages(undefined)
     const epoch = accountEpoch.current
     const alreadySelected = selected.current === id
     const reading = readingPositions.current.get(id)
     setMode('dialogue')
+    if (id === announcementsKey) {
+      // A system feed has no writable thread. Keep the previous draft, but
+      // never send the synthetic row id to message, draft or assistant APIs.
+      if (selected.current) void flush(selected.current).catch(() => {})
+      selected.current = null
+      historyRevision.current++
+      threadSerial.current++
+      publishThread(null)
+      setSelection(id); setMenu(undefined); setDialog(undefined); setSelectedMessages(undefined)
+      setLoadingThread(false); setLoadingEarlier(false); setExhausted(false)
+      applyThread(emptyThread(null))
+      setAnnouncementTarget({ id: Number.isSafeInteger(talkId) ? talkId : undefined })
+      return
+    }
     if (!alreadySelected) {
       if (selected.current) void flush(selected.current).catch(() => {})
       historyRevision.current++
@@ -622,6 +686,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     } catch (error) {
       if (epoch === accountEpoch.current && selected.current === id) {
         setLoadingThread(false)
+        if (openingDock) throw error
         tell(errorMessage(error, '暂时无法打开此会话'))
       }
     }
@@ -662,10 +727,13 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     const created = await run(() => bridge.request({ action: 'create-direct', userId }), '暂时无法打开会话')
     if (created) { setDialog(undefined); selectView('recent'); await select(created.id) }
   }
+  function requestAssistant(accountId: string, ownerId: string) {
+    return bridge.request({ action: 'open-contact-assistant', accountId, ownerId })
+  }
   async function openContactAssistant(ownerId: string) {
     const accountId = snapshot.accountId
     if (!accountId) return
-    const created = await run(() => bridge.request({ action: 'open-contact-assistant', accountId, ownerId }), '暂时无法打开对方的主智能体')
+    const created = await run(() => requestAssistant(accountId, ownerId), '暂时无法打开对方的主智能体')
     if (created && activeRef.current) { selectView('recent'); await select(created.id) }
   }
   async function createGroup(title: string, userIds: string[], assistantIds: string[]) {
@@ -934,12 +1002,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     for (const room of directory?.rooms ?? []) {
       const scope = messagingConversationId('group', room.id) + '/'
       for (const seat of room.assistants ?? []) names.set(scope + seat.id, seat.name)
-      // Shared private chats carry a separate seat. Its name omits the owner's prefix.
+      // The primary name already includes its owner's display name.
       const chat = room.contactAssistant
-      if (chat) {
-        const owner = chat.ownerId && names.get(chat.ownerId)
-        names.set(scope + chat.id, owner ? `${owner}的${chat.name}` : chat.name)
-      }
+      if (chat) names.set(scope + chat.id, chat.name)
     }
     return names
   }, [directory, assistants])
@@ -1013,8 +1078,71 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
         bridge.request({ action: 'set-reaction', accountId, conversationId: id, messageId, emoji, active })
     }
   }, [accountId, bridge, current?.id])
-  const conversationTitle = current?.id === selfId ? self?.name ?? current.title : current?.title ?? '聊天'
+  const viewingAnnouncements = selection === announcementsKey && !!snapshot.talks?.length
+  useEffect(() => {
+    if (selection === announcementsKey && !snapshot.talks?.length) setSelection(null)
+  }, [selection, snapshot.talks])
+  async function readAnnouncements(items: TalkReceipt[]) {
+    if (!accountId || !activeRef.current) return
+    const epoch = accountEpoch.current
+    try {
+      await bridge.request({ action: 'read-talks', accountId, items })
+      if (epoch === accountEpoch.current) await refresh()
+    } catch {
+      if (epoch === accountEpoch.current) tell('公告已读状态未能同步')
+    }
+  }
+  const conversationTitle = viewingAnnouncements ? '公告' : current?.id === selfId ? self?.name ?? current.title : current?.title ?? '聊天'
   const contactChat = current && contactChats.get(current.id)
+  // Resolve the same contact-assistant room used by the IM contact shortcut.
+  // A delayed reply from a previous click must not replace another visitor.
+  useEffect(() => {
+    setOpened(undefined)
+    if (!visit) return
+    const epoch = accountEpoch.current
+    const opening = visit
+    const { accountId, peer } = opening
+    let cancelled = false
+    const valid = () => !cancelled && !activeRef.current && epoch === accountEpoch.current &&
+      community.getSnapshot()?.conversation === visit
+    async function open() {
+      const { id } = await requestAssistant(accountId, peer.id)
+      if (!valid()) return
+      const data = await bridge.request({ action: 'snapshot' })
+      if (!valid()) return
+      const room = data.directory?.rooms.find(item => messagingConversationId('group', item.id) === id)
+      const chat = room?.contactAssistant
+      if (data.accountId !== accountId || !data.conversations.some(item => item.id === id) ||
+          chat?.ownerId !== peer.id || (chat.requesterId && chat.requesterId !== accountId))
+        throw Error('对方的数字分身暂不可聊天。')
+      setSnapshot(data)
+      selectView('recent')
+      await select(id, undefined, true)
+      if (valid()) setOpened({ visit: opening, id })
+    }
+    void open().catch(error => {
+      if (valid()) setOpened({ visit, error: errorMessage(error, '暂时无法打开对话') })
+    })
+    return () => { cancelled = true }
+  }, [visit, retry, community])
+  const resolved = visit && opened?.visit === visit ? opened : undefined
+  const inDock = !!(visit && resolved?.id && accountId === visit.accountId && current?.id === resolved.id &&
+    thread.conversationId === current.id && contactChat?.ownerId === visit.peer.id &&
+    (!contactChat.requesterId || contactChat.requesterId === accountId))
+  const readingDock = inDock && dock?.visible ? resolved?.id : undefined
+  useLayoutEffect(() => {
+    visibleDock.current = readingDock
+    if (!readingDock) return
+    publishThread(readingDock)
+    void refresh()
+    visit?.target.querySelector<HTMLTextAreaElement>('.im-composer textarea')?.focus({ preventScroll: true })
+    return () => {
+      visibleDock.current = undefined
+      if (!activeRef.current) publishThread(null)
+      void flush(readingDock).catch(() => {})
+      setDialog(undefined); setMenu(undefined); setSelectedMessages(undefined)
+    }
+  }, [readingDock, visit])
   const participatingOwner = contactChat?.requesterId && contactChat.ownerId === snapshot.accountId
   useLayoutEffect(() => {
     if (participatingOwner) setView('reception')
@@ -1034,7 +1162,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
   const groupExternalIds = new Set([...externalIds, ...(groupRoom?.externalMembers ?? []).map(person => person.id)])
   const athena = snapshot.conversations.find(item => item.id === MESSAGING_ATHENA)
   const myAssistants: MessagingPerson[] = athena ? [...assistants].map(([id, identity]) =>
-    ({ id, name: identity.name, assistantCharacter: identity.character })) : []
+    ({ id, name: identity.name, assistantCharacter: identity.character,
+      ...(id === MESSAGING_ATHENA && { assistantOwnerId: accountId ?? undefined, appearance: identity.appearance }) })) : []
   const assistantsExpanded = !!searchTerm || !assistantsCollapsed
   const assistantContacts = [...assistants].filter(([id, identity]) => {
     if (id === MESSAGING_ATHENA && !athena) return false
@@ -1066,7 +1195,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     const draft = restoredDraft.current
     if (!draft) return
     restoredDraft.current = undefined
-    if (!activeRef.current || draft !== thread.draft || selected.current !== draft.conversationId) return
+    if (!isReading(draft.conversationId) || draft !== thread.draft || selected.current !== draft.conversationId) return
     const field = chatScope.current?.querySelector<HTMLTextAreaElement>('.im-composer textarea')
     if (!field || field.value !== draft.text) return
     field.focus({ preventScroll: true })
@@ -1077,7 +1206,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
   function editAgain(message: MessagingMessage) {
     const entry = recalls.find(message)
     const id = message.conversationId
-    if (!entry || !activeRef.current || !canCompose || operation.current || selected.current !== id ||
+    if (!entry || !isReading(id) || !canCompose || operation.current || selected.current !== id ||
         rendered.current.conversationId !== id || !rendered.current.messages.some(row => row.id === message.id && row.recalled)) return
     try {
       const { draft, messages } = rendered.current
@@ -1223,8 +1352,26 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
         assistant={assistants.get(item.id)} contactAssistant={contactChats.get(item.id)} />
     </button>
 
+  function showThread(layout: React.ReactNode) {
+    if (!visit) return layout
+    const { peer, target, dismiss } = visit
+    const identity = inDock && contactChat ? contactChat : peer
+    const error = resolved?.error || (resolved?.id && !inDock ? '对方的数字分身暂不可聊天。' : '')
+    return createPortal(<>
+      <header className="im-community-heading">
+        <Avatar name={identity.name} athena character={identity.character} assistantOwnerId={peer.id} appearance={identity.appearance} />
+        <strong title={identity.name}>{identity.name}</strong>
+        <IconButton icon="close" label="关闭对话" onClick={dismiss} />
+      </header>
+      {inDock ? layout : <div className="im-community-status" role="status">
+        {error || '正在打开对话…'}
+        {error && <button type="button" className="im-secondary" onClick={() => setRetry(n => n + 1)}>重试</button>}
+      </div>}
+    </>, target)
+  }
   return <ContactAvatars.Provider value={accountId ? { accountId, revisions: contactAvatarRevisions, load: loadContactAvatar } : null}>
     {quickRows.map(({ host, key }) => {
+      if (key === announcementsKey) return createPortal(<AnnouncementRow talks={snapshot.talks ?? []} />, host, key)
       if (key === receptionKey) return createPortal(receptionContent, host, key)
       if (key === receptionBackKey) return createPortal(backContent, host, key)
       const item = quickConversations?.get(key)
@@ -1265,14 +1412,20 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
         </div>
       </div>
       {view === 'recent' ? <div className="im-recent" aria-label="最近会话">
-        {sections.rows.map(item => item === receptionKey
+        {sections.rows.map(item => item === announcementsKey
+          ? <button key={item} type="button" className="im-session" aria-current={viewingAnnouncements ? 'true' : undefined}
+              aria-label={sections.announcements ? `公告，${sections.announcements} 条未读` : '公告'} title="公告"
+              onClick={() => void select(item)}>
+              <AnnouncementRow talks={snapshot.talks ?? []} />
+            </button>
+          : item === receptionKey
           ? <button key={receptionKey} type="button" className="im-session" ref={receptionEntry}
               aria-label={`智能体接待，${sections.reception.length} 个会话，${sections.unread} 条未读`}
               aria-current={participatingOwner ? 'true' : undefined} onClick={() => navigateReception(true)}>
               {receptionContent}
             </button>
           : sessionRow(item))}
-        {!recent.length && !sections.reception.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
+        {!sections.rows.length && <p className="im-sidebar-empty">{snapshot.status === 'connecting' ? '正在加载…' : '暂无会话'}</p>}
       </div> : <>
         <div id={contactSearchId} className="im-contact-search" data-open={searchOpen} aria-hidden={!searchOpen}>
           <div>
@@ -1302,8 +1455,9 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
             <div className="im-organized-members" id={assistantContactsId} hidden={!assistantsExpanded}>
               {assistantsExpanded && assistantContacts.map(([id, identity]) => <div className="im-assistant-contact-row" key={id}>
                 <button type="button" className="im-person-row im-athena-contact"
-                  aria-current={selection === id ? 'true' : undefined} onClick={() => void select(id)} {...conversationMenuProps(id, 'assistant-contact')}>
-                  <Avatar name={identity.name} athena character={identity.character} />
+                  title={identity.name} aria-current={selection === id ? 'true' : undefined} onClick={() => void select(id)} {...conversationMenuProps(id, 'assistant-contact')}>
+                  <Avatar name={identity.name} athena character={identity.character}
+                    assistantOwnerId={id === MESSAGING_ATHENA ? accountId : undefined} appearance={identity.appearance} />
                   <span className="im-assistant-name"><span>{identity.name}</span><AssistantBadge id={id} /></span>
                 </button>
                 <IconButton icon="settings" label={id === MESSAGING_ATHENA ? '助手设置' : `${identity.name} 的助手设置`}
@@ -1340,18 +1494,23 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
       </>}
       </>}
     </div>, sidebar)}
+    {showThread(<>
     <div className="im-layout" ref={chatScope} onKeyDown={event => {
-      if (event.key !== 'Escape' || dialog || event.defaultPrevented) return
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing || dialog || event.defaultPrevented) return
       if (menu || selectedMessages) {
         event.preventDefault(); event.stopPropagation()
         if (menu) setMenu(undefined)
         else endMessageSelection()
+      } else if (visit) {
+        event.preventDefault(); event.stopPropagation()
+        visit.dismiss()
       }
     }}>
       <div className="im-conversation">
-        <header className="im-header workspace-app-topbar" ref={header}>
+        {!visit && <header className="im-header workspace-app-topbar" ref={header}>
           <div className="workspace-app-title workspace-app-heading" title={conversationTitle}>
-            <MessagingIcon name={groupRoom || current?.kind === 'group' && !contactChat ? 'people' : 'chat'} /><span>{conversationTitle}</span>
+            {viewingAnnouncements ? <AnnouncementIcon /> :
+              <MessagingIcon name={groupRoom || current?.kind === 'group' && !contactChat ? 'people' : 'chat'} />}<span>{conversationTitle}</span>
           </div>
           {snapshot.status === 'offline' && <button type="button" className="im-network-status" onClick={() => void refresh(true)}>离线 · 重连</button>}
           {snapshot.recording && <button type="button" className="im-recording-stop"
@@ -1375,7 +1534,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
           </div>}
           {current && groupRoom && <IconButton icon="people" label="群资料和成员" className="im-members-button"
             onClick={() => setDialog({ type: 'group-details', conversationId: current.id })} />}
-        </header>
+        </header>}
         <div className="im-conversation-content" id={`${tabsId}-panel`} role={current && !contactChat ? 'tabpanel' : undefined}
           aria-labelledby={current && !contactChat ? `${tabsId}-${mode}` : undefined}
           onDragOver={overConversation}
@@ -1387,7 +1546,8 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
           {showDrop && <div className="im-drop-hint" aria-hidden="true">
             <MessagingIcon name="clip" />松开鼠标添加附件
           </div>}
-          {current && signedIn ? mode === 'dialogue' || contactChat ? <>
+          {viewingAnnouncements && signedIn ? active && <AnnouncementFeed key={accountId} talks={snapshot.talks!}
+            target={announcementTarget} onRead={readAnnouncements} /> : current && signedIn ? mode === 'dialogue' || contactChat ? <>
             <Messages key={`${accountId}:${current.id}`} messages={displayedMessages} accountId={snapshot.accountId ?? directory?.self.id}
               conversationId={current.id} group={current.kind === 'group' && !contactChat} people={allPeople} directory={directory}
               searchTarget={searchTarget?.conversationId === current.id ? searchTarget : undefined}
@@ -1396,7 +1556,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
               groupAssistantTyping={thread.groupAssistantTyping} groupAssistantProgress={thread.groupAssistantProgress}
               groupAssistantProgressById={thread.groupAssistantProgressById}
               reactionApi={reactionApi} report={error => tell(errorMessage(error, '暂时无法添加表情回应。'))}
-              accountProfile={accountProfile} active={active} canSend={canCompose} athenaPending={thread.athenaPending} assistant={contactChat ?? assistant}
+              accountProfile={accountProfile} active={active || !!readingDock} canSend={canCompose} athenaPending={thread.athenaPending} assistant={contactChat ?? assistant}
               contactChat={!!contactChat} openContactAssistant={id => void openContactAssistant(id)}
               canLoadEarlier={canLoadEarlier} loadingEarlier={loadingEarlier} loading={loadingThread} selectedMenu={chosenMessage?.id} load={load} videoSource={bridge.videoSource}
               selectedMessages={selectedMessages} toggleMessage={toggleMessage}
@@ -1451,7 +1611,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
       </div>
       {status && <div className="im-toast" role="status">{status}</div>}
     </div>
-    {menu && (chosenMessage || chosenConversation) && active && createPortal(<div className="im-context" ref={menuBox} role="menu"
+    {menu && (chosenMessage || chosenConversation) && (active || readingDock) && createPortal(<div className="im-context" ref={menuBox} role="menu"
       aria-label={chosenConversation ? `${chosenConversation.title}${deletingAssistant ? '智能体操作' : '会话操作'}` : '消息操作'}
       style={{ left: menu.x, top: menu.y }} onKeyDown={event => {
         if (event.key === 'Escape') {
@@ -1548,6 +1708,7 @@ function Workspace({ bridge, sidebar, doc, updateQuickSessions, searchHistory }:
     {(dialog?.type === 'remove-conversation' || dialog?.type === 'remove-assistant' || dialog?.type === 'remove-messages') &&
       <DeleteDialog target={dialog} dismiss={() => setDialog(dialog.type === 'remove-assistant' ? dialog.settings : undefined)} confirm={deleteLocal}
         errorText={error => errorMessage(error, '暂时无法删除，请重试。')} />}
+    </>)}
   </ContactAvatars.Provider>
 }
 

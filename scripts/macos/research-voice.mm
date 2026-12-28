@@ -12,6 +12,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <iterator>
 #include <memory>
 #include <string>
 #include "command-audio.hpp"
@@ -197,6 +198,21 @@ static bool CanvasObservationCandidate(NSString *intent) {
   return false;
 }
 
+static NSUInteger SelectorLength(NSString *words);
+
+// A first-person reading or example announces a quote. A later ASR
+// revision may delete that lead-in and leave only the quoted command.
+// Keep the form bounded to the start of the turn, outside dictation.
+static bool ExampleLead(NSString *compact, bool only) {
+  if (![compact containsString:@"我"]) return false;
+  static NSRegularExpression *const lead = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:啊|哎|嗯|那个|对了){0,3}(?:先?(?:别动|别操作|不要执行|不用操作))?"
+       "我(?:现在|(?:只|就)?是[在再]?|先|在)?(?:(?:读|念)(?:一下)?(?:这句(?:话)?|那句(?:话)?|一?个例子)|举一?个例子)"
+      options:0 error:nil];
+  NSTextCheckingResult *hit = [lead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)];
+  return hit && (!only || hit.range.length == compact.length);
+}
+
 static bool CommandCaution(NSString *words) {
   if (!words.length) return false;
   // On-device recognition may put whitespace between a modal and its
@@ -209,7 +225,54 @@ static bool CommandCaution(NSString *words) {
       withString:@"" options:NSRegularExpressionSearch range:NSMakeRange(0, words.length)];
   intent = [intent stringByReplacingOccurrencesOfString:@"[，,。！？!?、；;]" withString:@""
       options:NSRegularExpressionSearch range:NSMakeRange(0, intent.length)];
-  if (PendingObjection(words)) return true;
+  if (PendingObjection(words) || ExampleLead(intent, false)) return true;
+  // A time or an indirect object can separate the speaker from 说.
+  // Keep the attribution on the device even if a later update drops it.
+  if ([intent rangeOfString:
+      @"^(?:啊|哎|嗯|那个|对了){0,3}(?:同事|朋友|有人|别人|对方|[他她]们?)(?:刚才|刚刚?|之前|当时|那时候|那会儿?|昨天|上午|上次|曾经|原来)?"
+       "(?:也|还|又|特意)?(?:(?:跟|对)[我你他她]们?)?(?:说|讲|让|叫|建议|提到|提议|要求)|我(?:只|就)?是(?:在)?(?:复述|转述|引用)"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // A short cancellation after a complete selection belongs to the
+  // whole turn, even if the final recognition loses the last word.
+  if (intent.length <= 48 && [intent hasSuffix:@"取消"] &&
+      SelectorLength([intent substringToIndex:intent.length - 2])) return true;
+  // 取消 plus a request to leave the current state intact still vetoes
+  // the first clause. Do not treat 取消筛选 or a quoted field as a stop.
+  if ([intent containsString:@"取消"] && [intent rangeOfString:
+      @"取消(?:了|吧|掉|这步|这个操作|刚才的操作)?(?:先|就|还是|请)?(?:保持|保留|维持)(?:原样|原状|现状|不变)(?:就好|就行|吧|啊|呀)?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // A spoken stop can follow a complete task filter. Keep this ahead
+  // of the closed-list exceptions. Explicit dictation was split above.
+  if ([intent containsString:@"别"] && [intent rangeOfString:
+      @"(?<![分差类级特区识个])别(?:再|真的?|给我|帮我)?(?:执行|操作|做了|动手)(?:了|吧|啊|哈|呀)?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // A change of mind can follow a valid navigation, with or without
+  // punctuation. The object of a dictation was excluded above.
+  if ([intent containsString:@"不"] && [intent rangeOfString:
+      @"(?:^|但是?|不过|可是|还是)我?(?:先|暂时|就|还是)?不(?:去|过去|切换?|跳|进|打开|开|看|点|选|改|做|弄|用)了[吧啊呀]?$"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // An abandoned option can be followed by a new label. Keep the
+  // objection local even when Speech uses 弄 instead of 点 or 选.
+  if (intent.length <= 64 && [intent rangeOfString:
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先){0,4}(?:别|不要?)弄"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // Withhold a dismissed library tab even when the user follows
+  // it with a complete replacement. Only the local readers can agree.
+  if (intent.length <= 64 && [intent rangeOfString:
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|先){0,4}(?:别|不要)管(?:[这那](?:些|个))?(?:文件资料|经验记忆)"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  // A correction may lack a standalone cancellation verb. Keep it
+  // under the same local veto as “别点 A”, even before the second noun.
+  // This only withholds audio; the native layer cannot select a label.
+  if (intent.length <= 64 && [intent rangeOfString:
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|嘿|助手|搭档){0,5}(?:全部|已开启|已完成|已暂停|应用|插件|技能|[mM][cC][pP]|文件资料|经验记忆)(?:这个|那个)?(?:说错|口误|不点了|不选了)"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  if (intent.length <= 64 && [intent rangeOfString:
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我){0,3}(?:不是.{2,14}(?:点|选|我想?要的是)|(?:先?(?:点|选|切换?[到至成]|换[到成])|我(?:想|要)看).{1,20}?(?:说[错反]|口误))"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
+  if (intent.length <= 64 && [intent rangeOfString:
+      @"^(?:现在|麻烦你?|劳驾|给我|请你?|帮我|替我|嘿|助手|搭档){0,5}[把将]?(?:任务状态|状态|分类|类别|标签页?|页签|选项卡)(?:先|帮我|给我|替我)?(?:我刚(?:才|刚)?说|选|改成|换成|调到|切换?到).{1,16}?(?:说[错反]|口误)"
+      options:NSRegularExpressionSearch].location != NSNotFound) return true;
   if ([intent rangeOfString:@"(?:没(?:有)?|不(?:打算|准备|是要)?)(?:发出?|发送|下达|下|给你下|提)(?:任何|什么|这个|这条)?(?:操作|控制|执行|语音)?(?:指令|命令)"
                     options:NSRegularExpressionSearch].location != NSNotFound) return true;
   // Preserve an independent stop after a complete question. It must
@@ -515,6 +578,633 @@ static bool FulfilledCanvasLimit(NSString *draft, NSString *final) {
   return [s hasPrefix:draft] && s.length>draft.length && CanvasObservationCandidate(s) && !CommandCaution(final);
 }
 
+// These rules only adjust the endpoint. No text or UI action is
+// synthesized here. Both recognizers must still return their finals.
+static NSString *const NavigationPage = @"(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)";
+
+static bool ClosedNavigation(NSString *words) {
+  if (!words.length || words.length > 36) return false;
+  // “把…打开” already has an object. An open-ended “打开” must retain
+  // the usual long pause. Keep commas at the end and extra clauses out.
+  static NSRegularExpression *const pattern = [] {
+    NSString *pane = @"(?:[左右](?:侧边?栏|边栏)|右侧屏|底部面板)";
+    NSString *workspace = @"(?:工作首页|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂)";
+    NSString *view = @"(?:的|[这那]个)(?:页面|界面)";
+    NSString *action = @"(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)";
+    NSString *request = [NSString stringWithFormat:
+        @"^(?:(?:请你?|帮我|给我|替我|劳驾|麻烦你?|顺手|帮忙|带我|我想|我要|先|再|(?:咱们?)?现在就?|接下来|然后|接着|马上|直接|赶紧|立刻|快点?)[，,]?){0,4}"
+         "(?:(?:打开|点开|调出|进入?|去|到|转到|前往|切换?[到去回]|跳到|回到|返回到?)(?:一下)?%@(?:[这那]一?页|页面)?|"
+         "(?:打开|调出|进入?|前往|转到|切换?到|去)(?:一下|下)?%@%@|"
+         "[把将]当前(?:页面|界面)(?:转到|换到|切换?到|跳到)%@(?:%@)?|"
+         "去?[把将]%@%@(?:给我)?(?:打开|调出来)(?:一下)?|"
+         "(?:把|将)%@(?:打开|调出来)|%@(?:一下)?%@|(?:把|将)%@%@(?:一下)?)[吧呀啊呗]?[。！!]?$",
+        NavigationPage, workspace, view, workspace, view, workspace, view, NavigationPage, action, pane, pane, action];
+    return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
+  }();
+  NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+  if ([pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return true;
+  // A directed pane can include a demonstrative. Keep the same quiet
+  // sample requirement and the same withdrawal budget as a short name.
+  if (![s containsString:@"栏"]) return false;
+  static NSRegularExpression *const assigned = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:嗯|哎|诶|欸|嘿|请你?|麻烦你?|劳驾|帮我|给我|替我|顺手|先|再|现在就?|赶紧|马上|立刻|快点?|直接)[，,]?){0,4}"
+       "(?:把|将)[左右][边侧]的?(?:[这那]一?个)?(?:侧边?栏|边栏)(?:给我?|替我|帮我|马上|赶紧|直接|快点|先)?"
+       "(?:展开来?|打开|显示|折叠(?:起来)?|隐藏(?:起来)?|收起来?)(?:一下)?[吧呀啊呗]?[。！!]?$"
+      options:0 error:nil];
+  return [assigned firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+}
+
+// Keep left-rail location and page together. Only the final may ask
+// for remaining time. Never shorten the endpoint for a partial rail
+// name or turn it into an unqualified shortcut.
+static bool RailNavigation(NSString *words) {
+  if (words.length > 52 || ![words containsString:@"左"]) return false;
+  static NSRegularExpression *const pattern = [] {
+    NSString *request = [NSString stringWithFormat:
+        @"^(?:(?:好[的了]?|嗯|那|现在|接下来|然后|接着|再|先|就|请你?|麻烦你?|劳驾|替我|帮我|给我|顺手|帮忙|你|在客户端|客户端)[，,]?){0,6}"
+         "(?:打开|点开|切换?到|点击|轻点|点按|点)(?:一下|下)?[，,]?左(?:侧边?栏|边栏|侧|边)(?:上|里)?的?"
+         "(?:%@|主页|演示|图像)(?:的?(?:入口|按钮|图标))?(?:吧|谢谢)?[。.!！]?$",NavigationPage];
+    return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
+  }();
+  NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+  return [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+}
+
+// A verb at the end normally waits for an object. In two complete
+// 把… clauses the objects have both been named. This only sets the
+// silence budget. Final transcripts still go through the UI planner.
+static bool AssignedSidebars(NSString *words) {
+  if (words.length < 12 || words.length > 60 ||
+      ![words containsString:@"左"] || ![words containsString:@"右"]) return false;
+  static NSRegularExpression *const pair = [] {
+    NSString *subject = @"(?:把|将)([左右])(?:侧边?栏|边栏)";
+    NSString *command = [NSString stringWithFormat:
+        @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|顺手|先|现在)[，,]?){0,4}"
+         "%@(?:展开来?|打开|显示|收起来?|隐藏|折叠|关掉|关闭)(?:一下)?"
+         "[，,]?(?:然后再?|再|接着|同时|并且)?[，,]?(?:帮我|给我|替我)?"
+         "%@(?:展开|打开|收起|折叠|关掉|关闭)$",subject,subject];
+    return [NSRegularExpression regularExpressionWithPattern:command options:0 error:nil];
+  }();
+  NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+  NSTextCheckingResult *hit = [pair firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
+  return hit && [s characterAtIndex:[hit rangeAtIndex:1].location] != [s characterAtIndex:[hit rangeAtIndex:2].location];
+}
+
+// Only detect a possible boundary after complete filter assignments.
+// Never consume just the first half of an unfinished second condition.
+static bool ClosedTaskFilters(NSString *words) {
+  if (words.length > 56 || (![words containsString:@"类型"] && ![words containsString:@"状态"])) return false;
+  static NSRegularExpression *const pattern = [] {
+    NSString *lead = @"(?:请你?|麻烦你?|劳驾|替我|给我|帮我|先|现在|顺手|帮忙){0,4}(?:把|将)?(?:任务)?";
+    NSString *verb = @"(?:就|先|直接)?(?:切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选择?|选成)";
+    NSString *status = [NSString stringWithFormat:@"%@状态%@(?:全部|已开启|已完成|已暂停)",lead,verb];
+    NSString *type = [NSString stringWithFormat:@"%@类型%@(?:全部类型|全局任务|组件任务)",lead,verb];
+    // Speech often omits punctuation between conditions. A second
+    // explicit field, verb and matching value still have to be present.
+    NSString *link = @"(?:[，,]?(?:然后再?|再|接着|同时|并且)[，,]?|[，,])?";
+    NSString *request = [NSString stringWithFormat:@"^(?:%@(?:%@%@)?|%@(?:%@%@)?)[。！!]?$",
+                         status,link,type,type,link,status];
+    return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
+  }();
+  return [pattern firstMatchInString:words options:0 range:NSMakeRange(0,words.length)] != nil;
+}
+
+// A category change can end on the literal option itself. No queries,
+// arbitrary names or single verbs. This controls only the pause timer.
+static bool ClosedCategory(NSString *words) {
+  if (words.length > 36 || (![words containsString:@"分类"] && ![words containsString:@"类别"])) return false;
+  static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:请你?|麻烦你?|劳驾|给我|帮我|替我|先|现在|赶紧|快点?|立刻|马上|直接)[，,]?){0,4}"
+       "(?:把|将)?(?:(?:分类|类别)(?:改[成为]|换[成为]|调整?[到成为]|设(?:置)?[为成]|切换?[到成为]|选[中为成择]?)|"
+       "(?:在|从)?(?:分类|类别)(?:里(?:面)?|中)(?:挑|选择|选中|选)(?:一下)?)"
+       "(?:技能|应用|插件|MCP)(?:[那这]个)?[吧呗呀啊]?[。！!]?$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+  return [pattern firstMatchInString:words options:0 range:NSMakeRange(0,words.length)] != nil;
+}
+
+static NSString *ClauseWords(NSString *words);
+
+// A final 的 or 点开 can complete a constrained filter. Match the
+// whole public field and value, never a row title or a partial name.
+static bool ClosedSelectorTail(NSString *words) {
+  if (words.length > 40 || (![words hasSuffix:@"的"] && ![words hasSuffix:@"点开"])) return false;
+  static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
+    @"^(?:请你?|帮我|给我|替我|先|现在|直接|赶紧|快点?){0,3}(?:"
+     "(?:在)?(?:任务)?状态(?:[这那]一?栏|筛选栏)(?:给我看|只看|只显示|筛出)已(?:开启|暂停|完成)的|"
+     "(?:在)?(?:任务)?类型(?:[这那]一?栏|筛选栏)(?:给我看|只看|只显示|筛出)(?:组件|全局)任务的|"
+     "(?:把|将)?(?:分类|类别)(?:里[面头]?|中|内)的(?:应用|技能|插件|MCP)(?:给我|帮我|替我)?点开)$"
+    options:NSRegularExpressionCaseInsensitive error:nil];
+  NSString *s = ClauseWords(words);
+  return [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+}
+
+// A speaker can pause between a filter and a query, a dimension and its
+// counterpart, or a named cell and the next row. Only hold an initial,
+// unqualified stem. The recognizers still have to confirm all targets and
+// values. Never extend the deadline again for the next assignment.
+static double FirstFieldPause(NSString *s, double span) {
+  if (s.length < 4 || s.length > 32 || span < .14 * s.length) return 0;
+  const double pace = span / s.length;
+  // A partial public option may not yet name a valid target (a
+  // single letter, syllable or a second selector without its value).
+  // Let the recognizer finish it, without completing any text here.
+  static NSRegularExpression *const pending = [NSRegularExpression regularExpressionWithPattern:
+      @"^[嗯诶哎啊嘿]?(?:请你?|你|先|帮我|给我|赶紧|现在){0,3}(?:"
+       "[把将]?(?:任务)?(?:分类|类别|类型|状态)(?:改[为成到]|设[为成]|换成|选中?|要)(?:已[开暂完]?|全(?:部类|局任?)?|组件任?|[Mm])?|"
+       "(?:在|选)?(?:分类|类别)(?:里面?|中|内)的?(?:应|技|插|[Mm])|"
+       "(?:全局|组件)任务(?:[这那]个)?类型(?:任务)?状态|"
+       "[把将][左右]侧?边?栏(?:收[齐集]?|展|打))$" options:0 error:nil];
+  if ([pending firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.68, 3.5 * pace);
+  static NSRegularExpression *const field = [NSRegularExpression regularExpressionWithPattern:
+      @"^[嗯诶哎啊嘿]?(?:快点?|请你?|麻烦你?|帮我|替我|给我|先|现在|直接){0,2}(?:"
+       "(?:(?:[把将]?(?:插件中心的?)?(?:分类|类别)(?:里|中)?(?:改[为成到]|选中?|点选?|设[为成]|换成|切换?到)|"
+       "(?:分类|类别)我想看)(?:技能?|应用?|插件?|[Mm][Cc][Pp]?))|"
+       "(?:我要看(?:到|的是)?(?:定时任务里)?|去定时任务里?[把将]?状态(?:选|调到|改成|里)?)"
+       "已(?:暂停|完成|开启)(?:状态)?(?:的(?:条目?|项目?|任务))?|"
+       "([把将](?:左[上下]|右[上下]|当前|选中)的?(?:[这那]一?[个张块])?(?:卡片|组件)的?"
+       "[宽高]度?[\\p{Han}]{0,2}[到为成][0-9]{2,4})|"
+       "(?:改|换)一?下表头)$" options:0 error:nil];
+  NSTextCheckingResult *first = [field firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
+  if (first) {
+    // A slow first dimension can be followed by its counterpart.
+    // A unit, final particle or second assignment ends the grace.
+    if ([first rangeAtIndex:1].location != NSNotFound && pace > .24)
+      return std::min(.90, 3 * pace);
+    return std::min(.70, 3.8 * pace);
+  }
+  // An explicit row/column scope or a card dimension can govern two
+  // assignments. A recognizer may still be revising the measure or 里
+  // at the pause. Only reserve audio time here. No transcript is
+  // repaired and a second value, a unit or a final particle ends it.
+  if ([s containsString:@"把"] || [s containsString:@"将"]) {
+    static NSRegularExpression *const scoped = [] {
+      NSString *lead = @"^(?:[嗯诶哎啊嘿]对?|那对|对了?)?(?:快点?|请你?|麻烦你?|帮我|替我|给我|先|现在|马上|赶紧|直接){0,3}";
+      NSString *subject =
+        @"(?:[把将](?:[\\p{Han}]{2,8}(?:(?:[这那]一?)?(?:[列栏](?:里面?|中|内|离)|列表)|[这那]一?(?:行|项|条(?:记录)?)的?|对应的)"
+         "[\\p{Han}]{2,10}|[\\p{Han}]{2,7}里[\\p{Han}]{2,8}|"
+         "[\\p{Han}]{1,6}[量额数率价值][中内立力李][\\p{Han}]{2,8}|"
+         "[\\p{Han}]{0,12}(?:卡片|组件)的?[\\p{Han}]{1,2})|"
+         "我?看(?:着|看|一下|下)?(?:[这那]张?)?表格?呢?[把将][\\p{Han}]{4,16})";
+      NSString *verb = @"(?:改[成为到]|调整?[到成为]|设(?:置)?[为成]|换成)";
+      NSString *request = [NSString stringWithFormat:
+          @"%@(?!.*(?:说|如果|输入|搜索|只|仅|再把|再将|然后|接着|%@.+%@))"
+           "%@%@[0-9一二三四五六七八九十百千零两]{1,8}$",lead,verb,verb,subject,verb];
+      return [NSRegularExpression regularExpressionWithPattern:request options:0 error:nil];
+    }();
+    if ([scoped firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) {
+      // A first-person table preface can introduce just one value.
+      // Keep that weaker cue shorter than an explicit shared column.
+      if ([s hasPrefix:@"我看"]) return std::min(.64, 3.25 * pace);
+      return std::min(.82, 4.8 * pace);
+    }
+  }
+  if (pace < .175 || ![s containsString:@"的"]) return 0;
+  static NSRegularExpression *const measure = [NSRegularExpression regularExpressionWithPattern:
+      @"^[嗯诶哎啊嘿]?(?:请你?|帮我|麻烦你?|替我|给我)[把将]"
+       "(?!.*(?:说|如果|输入|搜索|再把|再将|然后|接着|[改调设换][到为成].+[改调设换]))"
+       "[\\p{Han}]{2,8}的[\\p{Han}]{2,8}(?:改[成为到]|调到|设[为成]|换成)[0-9]{1,8}$"
+      options:0 error:nil];
+  return [measure firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] ?
+      std::min(.70, 3.35 * pace) : 0;
+}
+
+// A slow request can pause after its source and destination, before
+// a question ending or a qualification. A sheet reference can precede
+// the actual cell or another amount. Count only the recorded speech
+// span, and never add this allowance on top of another silence timer.
+static double AddressedPause(NSString *words, double span) {
+  if (span < .45 || words.length < 2 || words.length > 44) return 0;
+  NSString *s = ClauseWords(words);
+  if (s.length < 2) return 0;
+  const double fieldPause = FirstFieldPause(s, span);
+  if (span < .21 * s.length) return fieldPause;
+  const double pace = span / s.length;
+  // A topic can precede its predicate by a full pause. Apple may still
+  // be finalizing the role noun (状态那… / 关键词…) at the first quiet
+  // sample. Limit the extra budget to unassigned roles and vocatives.
+  // A selected card or metric can be named before any property,
+  // row or amount. Once the predicate starts it owns its own timing.
+  // Never turn a fragment into a command or match inside a literal.
+  static NSRegularExpression *const topic = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:[嘿喂诶哎]?(?:小助手|搭档|助理|塞壬)|"
+       "(?:请你?|帮我|麻烦你?|给我|替我|先|把|将|在){0,3}(?:"
+       "(?:任务)?(?:状态|类型|分类|类别)(?:[这那]一?[栏项列个]?|筛选栏)|"
+       "[左右](?:侧|边|侧边|边栏|侧边栏)[这那](?:里|边|一?[栏块列])?|"
+       "(?:改|换)(?:一?下|一?个)(?:关键[词字]?|(?:搜索|检索|查询)[词字])|"
+       "(?:现在|当前|已经)选(?:中|定)的?[这那](?:[一1]?[张个块](?:卡片?|组件)?)?|"
+       "改一?下(?:库存|单价|预算|(?!.*(?:改|设|换|调|说|输入|不要|别|取消|搜索))[\\p{Han}]{1,6}[量额数率值])|"
+       "(?:刚才|刚刚|上一步)的?[那这](?:一?[个次处步])?(?:编辑?|修改|操作)))$"
+      options:0 error:nil];
+  if (s.length <= 22 && [topic firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.82, 3.8 * pace);
+  static NSRegularExpression *const table = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:我(?:正在|正|在)?)?看(?:看|着|一下|下)?(?:这[张个]?)?表格?呢?$" options:0 error:nil];
+  if (s.length <= 10 && [table firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.8, 3 * pace);
+
+  // Speech can emit 那 / 这一 just before committing a row reference.
+  // The fragment cannot name a target and buys no time for a complete
+  // question, a quotation or any text after the reference.
+  if (s.length <= 24 && [s containsString:@"看"]) {
+    static NSRegularExpression *const stem = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:我|请你?|麻烦你?|帮我|给我|先|再){0,3}看(?:看|一下|下)?"
+         "(?!.*(?:说|输入|搜索|改|多少|哪|别|不|取消|设|调|然后|是否))"
+         "[\\p{Han}a-zA-Z0-9]{2,10}[这那]一?$" options:0 error:nil];
+    if ([stem firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+      return std::min(.82, 3.8 * pace);
+  }
+
+  // A row or cell can be the topic of a question or of an edit.
+  // Keep the actual audio together. The eventual predicate and target
+  // still have to be established by both readers in the open sheet.
+  if (s.length <= 32 && ([s hasSuffix:@"行"] || [s hasSuffix:@"列"] ||
+                          [s hasSuffix:@"格"] || [s hasSuffix:@"格子"])) {
+    static NSRegularExpression *const reference = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:我|请你?|麻烦你?|帮我|给我|先|再){0,3}看(?:看|一下|下)?"
+         "(?:(?:当前|这张)?表格?[里中内]面?)?"
+         "(?!.*(?:是否|怎么|哪|需要|如果|可以|吗|然后|不要|别|取消|输入|改成|改为|换成|设为|搜索))"
+         "[\\p{Han}a-zA-Z0-9]{2,16}的?[这那]一?(?:行|列|个?格子?)$"
+        options:0 error:nil];
+    if ([reference firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+      return std::min(.82, 3.8 * pace);
+  }
+
+  static NSRegularExpression *const transfer = [] {
+    NSString *page = @"(?:定时任务|计划任务|知识库|插件中心|研究看板|工作首页|笔记|电子表格|表格|演示文稿|图像工厂|聊天)(?:页面?|[这那]一?页)?";
+    NSString *verb = @"(?:打开|点开|去|进入?|前往|转[到去]|跳到|回到?|切换?[到去]|换到)(?:一下)?";
+    NSString *lead = @"(?:请你?|帮我|带我|替我|麻烦你?|给我|帮忙)";
+    NSString *modal = @"(?:你|您)?(?:能不能|能否|可不可以|可以|能)";
+    NSString *pattern = [NSString stringWithFormat:
+        @"^(?:(?:%@)?%@{1,3}先?(?:离开|切出|从)%@(?:然后|接着|再)?(?:直接|马上|现在就|立刻)?(?:带我|帮我)?%@%@|"
+         "%@%@{1,3}%@%@[吗么]?[？?]?)$",modal,lead,page,verb,page,modal,lead,verb,page];
+    return [NSRegularExpression regularExpressionWithPattern:pattern options:0 error:nil];
+  }();
+  if ([transfer firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.82, 3.6 * pace);
+
+  // Speech can render “三百一十…五” as 310 while the ones digit is
+  // still to come. A slow, single assignment ending at a place-value
+  // boundary gets a short grace period. Never supply a digit or change
+  // the transcript. Units, particles and completed pairs need no grace.
+  if (([s hasSuffix:@"0"] || [s hasSuffix:@"十"] || [s hasSuffix:@"百"] || [s hasSuffix:@"千"]) &&
+      ([s containsString:@"把"] || [s containsString:@"将"])) {
+    static NSRegularExpression *const roundValue = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:请你?|麻烦你?|帮忙|帮我|替我|给我|快点?|马上|赶紧|立刻|先|现在){0,4}[把将]"
+         "(?:[A-Za-z]{1,3}[1-9][0-9]{0,6}|(?!.*(?:再把|再将|然后|接着|[改调设换][为成到].+[改调设换]|搜索|输入))"
+         "[\\p{Han}]{2,22})(?:改[成为到]|调整?[到成为]|设(?:置)?[为成]|换成)"
+         "(?:[1-9][0-9]{0,7}0|[一二三四五六七八九零两百十千]{0,8}[十百千])$" options:0 error:nil];
+    if ([roundValue firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+      return std::max(fieldPause, std::min(.76, 3 * pace));
+  }
+  if (fieldPause > 0) return fieldPause;
+
+  // Only the first explicitly addressed assignment can reserve a
+  // beat for a second one. A bare option or a rapid edit ends normally.
+  if (pace < .25 || !([s containsString:@"把"] || [s containsString:@"将"])) return 0;
+  static NSRegularExpression *const first = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|麻烦你?|替我|给我|快点?|马上|赶紧|立刻){1,3}[把将](?:"
+       "任务(?:类型|状态)(?:就|先|直接)?(?:改[为成到]|换成|切换?到|设(?:置)?[为成]|调整?[到成为]|筛选?成)"
+       "(?:已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)[吧呗]?|"
+       "[\\p{Han}]{2,12}[这那]一?[行列]的[\\p{Han}]{2,12}(?:改[成为到]|调到|设[为成])"
+       "[零一二三四五六七八九十两百千0-9]{1,10})$" options:0 error:nil];
+  if ([first firstMatchInString:s options:0 range:NSMakeRange(0,s.length)])
+    return std::min(.68, 2.6 * pace);
+  return 0;
+}
+
+// The last syllable of a list destination is often still missing at a
+// clause break. A slower "带我到 …" or a trailing page modifier can
+// precede the actual selection. Base this small extension on the input
+// samples, never on how long the recognizer took to deliver its prefix.
+static double ListLeadPause(NSString *words, double span, bool closedNavigation) {
+  if (span < .45 || words.length < 3 || words.length > 30) return 0;
+  static NSRegularExpression *const lead = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|替我|给我|麻烦你?|现在|先|再|劳驾|顺手){0,4}(?:"
+       "(?:带我)?(?:打开|点开|进入?|回到|转到|去|到|切换?[到去回])(?:一下)?"
+       "(?:知识?|芝士|定时任?|计划任?|插件中|(?:定时任务|计划任务|知识库|插件中心)[这那](?:一?页?|个页?面?))|"
+       "带我(?:去|到|进入|回到|切换?到)(?:一下)?(?:定时任务|计划任务|知识库|插件中心))$"
+      options:0 error:nil];
+  NSString *compact = ClauseWords(words);
+  if (!compact.length) return 0;
+  if ([lead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) {
+    // A missing final syllable can be followed immediately by an
+    // option. Leave one more beat only for an incomplete public name.
+    const bool partial = [compact hasSuffix:@"插件中"] || [compact hasSuffix:@"知识"] ||
+      [compact hasSuffix:@"定时任"] || [compact hasSuffix:@"计划任"];
+    return std::min(.68, (partial ? 3.5 : 2.6) * span / compact.length);
+  }
+  // A complete page name can still lead a selection or a search.
+  // Keep the shorter allowance for a spoken ending, and never wait
+  // again after the following selection itself is complete.
+  if (closedNavigation && ([compact hasSuffix:@"插件中心"] || [compact hasSuffix:@"知识库"] ||
+                           [compact hasSuffix:@"定时任务"] || [compact hasSuffix:@"计划任务"]))
+    return std::min(.68, 2.4 * span / compact.length);
+  // The last recognition window can overlap the page name just
+  // before a second clause. Preserve the cadence of the actual name.
+  static NSRegularExpression *const repeated = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|替我|给我|麻烦你?|现在|先|再|劳驾|顺手|快点?|赶紧){0,4}(?:带我)?"
+       "(?:打开|调出|点开|进入?|回到|转到|去|到|切换?[到去回])(?:一下)?"
+       "(知识库|定时任务|计划任务|插件中心)([\\p{Han}]{1,3})$"
+      options:0 error:nil];
+  NSTextCheckingResult *hit = [repeated firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)];
+  if (hit) {
+    NSString *page = [compact substringWithRange:[hit rangeAtIndex:1]];
+    const NSRange echo = [hit rangeAtIndex:2];
+    if ([page containsString:[compact substringWithRange:echo]])
+      return std::min(.68, 2.6 * span / (compact.length - echo.length));
+  }
+  // In slow, addressed speech the speaker may still qualify a list
+  // change. Only reserve this time for one list operation. Do not
+  // extend ordinary fast navigation, document edits or a second step.
+  if (span < .19 * compact.length) return 0;
+  // Slow navigation followed by a task filter can still carry a
+  // query for the new list. A search or a spoken ending closes it.
+  if ([compact hasSuffix:@"任务"]) {
+    static NSRegularExpression *const listFilter = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:[你您]?(?:能不能|可不可以|能否))?(?:请你?|帮我|替我|给我|麻烦你?|劳驾|现在|先|再|顺手){0,4}"
+         "(?:(?:打开|进入|切换?到|去|回到|转到|前往)(?:定时任务|计划任务|任务中心)|"
+         "(?:把|将)(?:定时任务|计划任务|任务中心)(?:打开|调出来))"
+         "(?:然后再?|接着|再|并且)?(?:帮我|给我|请你?)?(?:只看|只显示|筛选出?)"
+         "(?:已开启|已完成|已暂停|全部)的?(?:定时)?任务$"
+        options:0 error:nil];
+    if ([listFilter firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)])
+      return std::min(.68, 3 * span / compact.length);
+  }
+  static NSRegularExpression *const spoken = [NSRegularExpression regularExpressionWithPattern:
+      @"^[嗯诶哎嘿哦]?(?:[你您]?(?:能不能|可不可以|能否|能))?"
+       "(?:请你?|顺手|给我|帮我|麻烦你?|帮忙|马上|快点?|赶紧|现在|先|再|去){1,4}(?:"
+       "(?:把|将)(?:定时任务|计划任务|知识库|插件中心)(?:打开?|调出?|点开?|看看?)吧?|"
+       "(?:把|将)?(?:分类|类别)(?:就|先|直接)?(?:改[成为到]|换成|调整?[到成为]|设(?:置)?[为成]|切换?[到成]|选择?)"
+       "(?:插件|应用|技能|MCP)[吧呗]?|"
+       "(?:把|将)(?:当前|这个)?列表(?:里|中|上)?的(?:[\\p{Han}]{1,3}[词字]|(?:搜索|检索|筛选)(?:条件|框|栏)?)"
+       "(?:改[为成]|换成|调整到|设为)[^改换撤再并接然后]{1,14}[吗吧呗])$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+  if ([spoken firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)])
+    return std::min(.68, 3 * span / compact.length);
+  return 0;
+}
+
+static NSUInteger SelectorLength(NSString *s) {
+  // A rolling partial can echo the tab role or filter value at the
+  // acoustic boundary. Only discount this in the speaking-rate estimate.
+  static NSRegularExpression *const single = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:[你您]?(?:能不能|可不可以|能否))?(?:请你?|麻烦你?|给我|帮我|替我|劳驾|顺手|帮忙|现在|先|再|接着|然后){0,4}(?:"
+       "(?:点[击按]?|选择?|选中|切换?[到回])(?:一下|下)?"
+       "(?:全部|已开启|已完成|已暂停|经验记忆记?|文件资料资?|应用|技能|插件|MCP)"
+       "(?:的?(?:[这那]个)?(标签页?|页签|选项卡?|分类|[这那]一栏)([\\p{Han}]{1,3})?)?|"
+       "(?:把|将)?(?:任务)?(?:状态|类型)(?:就|先|直接|帮我|给我|替我)?(?:切换?[到回成]|选[择中为]?|调整?[到成为]|改[成为到]|设(?:置)?[为成]|换成|筛成|筛选成?)"
+       "(已开启|已完成|已暂停|全部(?:类型)?|组件任务|全局任务)([\\p{Han}]{1,3})?|"
+       "(?:把|将)[左右](?:侧边?栏|边栏)(?:收起(?:来)?|展开来?|折叠(?:起来)?|隐藏(?:起来)?|显示出来))$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+  NSTextCheckingResult *match = [single firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
+  if (!match) return 0;
+  const NSUInteger noun = [match rangeAtIndex:3].length ? 3 : 1;
+  NSRange repeat = [match rangeAtIndex:noun + 1];
+  if (!repeat.length) return s.length;
+  // Count a repeated fragment only once in the rate estimate. A
+  // different word or a terminal particle ends this special case.
+  NSString *label = [s substringWithRange:[match rangeAtIndex:noun]];
+  return [label containsString:[s substringWithRange:repeat]] ? s.length - repeat.length : 0;
+}
+
+// A standalone tab choice, a single task filter or “把…收起来” can
+// sound complete just before an objection. Give the speaker up to
+// three syllables to continue at their own pace. Do not extend explicit
+// endings, a second filter, a full report or a different kind of action.
+// This function can only postpone endAudio. It never rewrites speech.
+static double SelectorGrace(NSString *words, double span) {
+  if (span <= .32 || words.length < 3 || words.length > 46) return 0;
+  NSString *s = ClauseWords(words);
+  if (s.length < 3) return 0;
+  const NSUInteger syllables = SelectorLength(s);
+  if (!syllables) {
+    // In slower conversational speech a pane request often precedes
+    // another one on the opposite side. Keep the fast endpoint for a
+    // bare verb + pane, a terminal particle or an already complete pair.
+    if (span <= .20 * s.length || ![s containsString:@"栏"]) return 0;
+    static NSRegularExpression *const pane = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?:请你?|麻烦你?|给我|帮我|替我|劳驾|顺手|帮忙|现在|先|再){0,4}(?:"
+         "(?:把|将)[左右](?:侧边?栏|边栏)(?:打开|展开|收起|折叠|隐藏)(?:一下)?|"
+         "(?:打开|展开|收起|折叠|隐藏)(?:一下)?[左右](?:侧边?栏|边栏))$"
+        options:0 error:nil];
+    if (![pane firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] ||
+        (![s containsString:@"一下"] && [s rangeOfString:@"^(?:打开|展开|收起|折叠|隐藏)"
+                                     options:NSRegularExpressionSearch].location != NSNotFound)) return 0;
+  }
+  return std::min(.68, 3 * span / (syllables ? syllables : s.length));
+}
+
+// A pause after the rejected option can precede an explicit correction.
+// A clipped status or type may have its final syllable revised by Speech.
+// Neither pattern supplies text or releases a vetoed recording.
+static bool HesitantCommand(NSString *words) {
+  if (words.length < 2 || words.length > 42) return false;
+  // A field location or an invitation to replace a keyword does not
+  // identify a value yet. Only extend the current audio segment. The
+  // normal deadline still applies once a value or a veto is present.
+  if ([words containsString:@"栏"] || [words containsString:@"分类"] ||
+      [words containsString:@"类别"] || [words containsString:@"词"] || [words containsString:@"字"]) {
+    static NSRegularExpression *const field = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:[嗯诶嘿哎]|请你?|麻烦你?|帮我|给我|替我|先|再|接着|然后){0,4}(?:"
+       "(?:在|把|将)?(?:任务)?(?:状态|类型)(?:[这那]一?栏|筛选栏)|"
+       "(?:把|将)?(?:分类|类别)(?:里[面头]?|中|内)|"
+       "(?:改|换)(?:一?下|一?个)(?:关键[词字]|搜索词|检索词|查询词))$"
+      options:0 error:nil];
+    NSString *s = ClauseWords(words);
+    if ([field firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return true;
+  }
+  // Keep the subject and any protection of earlier edits in this turn.
+  // An aside without an object is not a separate command. A full undo
+  // with its qualification has no extra wait.
+  if ([words containsString:@"撤"] || [words containsString:@"看"] || [words containsString:@"问"]) {
+    static NSRegularExpression *const aside = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:[嗯哎哦啊])?(?:那|让我|请|先|我先?)?(?:想)?(?:问一下|问下|看看|看一下|正?在?看着(?:这张)?表格?呢?)|"
+       "(?:[嗯诶哎嘿哦])?(?:请你?|帮我|给我|麻烦你?|替我|赶紧|快点?|马上|只|就|把|将){0,5}"
+       "(?:在?(?:看板|画布|画板)[上里中]?)?(?:刚才|刚刚|上一步|刚)"
+       "[^撤别不等]{1,19}撤(?:了|销掉?|掉|回(?:来)?)?)$"
+      options:0 error:nil];
+    NSString *s = ClauseWords(words);
+    if ([aside firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return true;
+  }
+  // The recognizer may lag by the last verb or the last syllable of
+  // 全部 when a list or pane request reaches a quiet interval. Limit
+  // this to a single incomplete subject. A complete standalone filter
+  // or panel action still uses the shorter, closed-command timer.
+  if ([words containsString:@"把"] || [words containsString:@"将"] ||
+      [words containsString:@"状态"] || [words containsString:@"类型"]) {
+    static NSRegularExpression *const incomplete = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手|帮忙|首先|先|再|接着|然后){0,5}(?:"
+       "(?:把|将)[左右](?:侧边?栏?|边边?栏?|栏)(?:展|显|收|隐|折|打|关)?|"
+       "(?:把|将)?(?:任务)?(?:状态|类型)(?:(?:就|直接|先)?(?:切换?[到回成]|改[成到为]|调整?[到成为]|设(?:置)?[成为]|换成|选[择中为]?|筛选?成)"
+       "(?:全|已[开完暂]?|组(?:件任?)?|全局任?|全部类)|筛选?|悬疑?)?)$"
+      options:0 error:nil];
+    NSString *compact = ClauseWords(words);
+    if ([incomplete firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)]) return true;
+  }
+  // A bare public option (or its unfinished name) can still acquire
+  // a role, a second clause or an explicit self-correction. This only
+  // changes the pause. A complete button/selector uses its usual path.
+  if ([words containsString:@"点"] || [words containsString:@"选"] ||
+      [words containsString:@"切"] || [words containsString:@"看"]) {
+    static NSRegularExpression *const bare = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|先){0,3}(?:点[击按]?|选[择中]?|切换?到)(?:一下|下)?"
+       "(?:全部?|已(?:开启?|完成?|暂停?)?|经(?:验(?:记忆?)?)?|文(?:件(?:资料?)?)?|插件?|应用?|技能?|M(?:CP?)?)"
+       "(?:[这那](?:一?个|一)?[页标按选]?)?|"
+       "(?:先)?(?:别|不要)(?:点[击按]?|选[择中]?)(?:一下)?(?:经验记忆记|文件资料资)|"
+       "我(?:想|要)看(?:插件|应用|技能|MCP)|"
+       "(?:全部|已开启|已完成|已暂停|经验记忆|文件资料|应用|技能|插件|MCP)(?:这个|那个)?不(?:点|选)了|"
+       "我(?:想要?|要)看[看到]?(?:(?:应用|技能|插件|MCP)(?:分类|类别)|(?:已开启|已完成|已暂停|全部)的?任务|(?:经验记忆|文件资料)(?:页签|标签页?)))$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+    NSString *compact = ClauseWords(words);
+    if ([bare firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
+    // A speaker can pause on the correction itself, before naming the
+    // replacement. Retain the complete veto for the local review.
+    // “核对…对不对” ends a question. It is not a dangling “不对”.
+    // Still apply the ordinary caution and read-only checks at the end.
+    const bool checking = [compact hasSuffix:@"对不对"];
+    if (([compact hasSuffix:@"不对"] && !checking) || [compact hasSuffix:@"口误"] ||
+        [compact hasSuffix:@"说错了"] || [compact hasSuffix:@"说反了"]) return true;
+  }
+  // A pause between card dimensions can otherwise commit the first
+  // resize and detach the second from its target. Never extend a pair,
+  // "only", or an instruction explicitly ending with a final particle.
+  if ([words containsString:@"宽"] || [words containsString:@"高"] || [words containsString:@"表头"]) {
+    static NSRegularExpression *const editLead = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|帮我|帮忙|替我|给我|先){0,3}(?:"
+       "(?:把|将)?[^宽高只仅]{0,14}(?:卡片?|卡块|组件)的?[宽高]度?(?:改[成为到]|调整?[到成]|设(?:置)?[成为])"
+       // A partial 像 or a provisional 项 after the number has not
+       // finished the unit. Only buy time, never infer a size or unit.
+       "[0-9零一二两三四五六七八九十百千]{1,10}(?:个?(?:像素?|项|象)|个)?|(?:改|改动|修改|换)(?:一下|一改|下)?(?:这[个列]的?)?表头)$"
+      options:0 error:nil];
+    NSString *compact = ClauseWords(words);
+    if ([editLead firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
+  }
+  // A request to see a named page or leave the current view can be
+  // followed by the actual imperative. Do not extend "open <page>".
+  if ([words containsString:@"看"] || [words containsString:@"离开"] || [words containsString:@"从"]) {
+    // A speaker can pause between naming a cell and telling us what
+    // to do. This buys time only for the two nouns, never a number,
+    // the actual assignment, a question or a second separate command.
+    static NSRegularExpression *const looking = [NSRegularExpression regularExpressionWithPattern:
+      @"^我(?:看一下|正?在看|正?看着|刚看到)(?!.*(?:改|设|调|多少|哪|吗|怎么|是否|打开|点击|切换|然后|撤销|别|不))"
+       "\\p{Han}{2,14}的\\p{Han}{1,14}$" options:0 error:nil];
+    // The last syllable can arrive only at the endpoint. A clipped
+    // wish names neither a complete destination nor an imperative.
+    static NSRegularExpression *const wish = [NSRegularExpression regularExpressionWithPattern:
+      @"^我(?:想要?|要)(?:看[看到]?|看一下)(?:工(?:作首?)?|首|笔|电(?:子表?)?|表|演(?:示文?)?|研(?:究看?)?|"
+       "知识?|插(?:件中?)?|定(?:时任?)?|计(?:划任?)?|图(?:像工?)?|聊)$"
+      options:0 error:nil];
+    static NSRegularExpression *const pageLead = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:我(?:想要?|要)(?:看[看到]?|看一下)(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)"
+       "(?:[这那](?:一?页|个页面)|页面)?|(?:请你?|帮我|给我|麻烦你?)?(?:先)?(?:离开|从)"
+       "(?:(?:当前|现在的?|现在这个|这一个|这个)(?:页面?|界面)|"
+       "(?:工作首页|首页|笔记|电子表格|表格|演示文稿|研究看板|知识库|插件中心|定时任务|计划任务|图像工厂|聊天)(?:页面?)?))$"
+      options:0 error:nil];
+    NSString *compact = ClauseWords(words);
+    const NSRange range = NSMakeRange(0, compact.length);
+    if ([looking firstMatchInString:compact options:0 range:range] ||
+        [pageLead firstMatchInString:compact options:0 range:range] ||
+        [wish firstMatchInString:compact options:0 range:range]) return true;
+  }
+  // The first of two controls can already be grammatically complete.
+  // Only extend a *single* list step with an ordering cue, not an
+  // ordinary standalone filter or a finished pair. A provisional 向 or
+  // 悬 cannot select anything: these spellings affect the pause only.
+  static NSRegularExpression *const firstStep = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手){0,4}(?:首先|先|向)(?:请你?|帮我|给我|把|将){0,2}"
+       "(?:(?:任务)?(?:状态|类型|分类|类别)(?:(?:选[择中]?|悬|切换?[到回]|改[成为]|换[成为]|设[成为]|调[到为])"
+       "(?:全部(?:类型?)?|组件任务?|全局任务?|[已疑](?:开启|完成|暂停)?|插件|技能|应用|[mM][cC][pP])?)?|"
+       "(?:点[击按]?|选[择中]?|切换?[到回])(?:一下)?(?:全部|已开启|已完成|已暂停|经验记忆|文件资料|插件|应用|技能|[mM][cC][pP])"
+       "(?:标签页?|分类|按钮|页签|选项卡?)?|(?:打开|去|进入|切换?[到回])(?:定时任务|计划任务|知识库|插件中心))$"
+      options:0 error:nil];
+  if ([words containsString:@"先"] || [words containsString:@"向"]) {
+    NSString *compact = ClauseWords(words);
+    if ([firstStep firstMatchInString:compact options:0 range:NSMakeRange(0, compact.length)]) return true;
+  }
+  static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:请你?|麻烦你?|帮我|给我|替我|劳驾|现在|顺手)[，,]?){0,4}"
+       "(?:(?:先)?(?:(?:别|不要)(?:点[击按]?|选[择中]?|弄)|不弄)(?:一下)?[\\p{Han}a-zA-Z]{1,4}了?|"
+       "(?:把|将)?(?:任务)?(?:状态(?:(?:悬疑|选[择中]?已|(?:设[为成]|改[为成]|调到|切换?到|换成)已)[暂完开]?|(?:筛选?|删)成(?:全|已[暂完开]?)?)|"
+       "类型(?:选择?|设[为成]|改[为成]|调到|切换?到|换成)(?:组件任?|全局任?|全部类?)))$"
+      options:0 error:nil];
+  return [pattern firstMatchInString:words options:0 range:NSMakeRange(0,words.length)] != nil;
+}
+
+static bool ClosedListChoice(NSString *words) {
+  if (!words.length || words.length > 90) return false;
+  static NSRegularExpression *const pattern = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:(?:请你?|麻烦你?|劳驾|替我|帮我|给我|先|再|然后|接着|接下来|现在|顺手|帮忙)[，,]?){0,4}"
+       "(?:(?:打开|进入|去)(定时任务|计划任务|插件中心|知识库)(?:之后|后)?[，,]?(?:然后|再|接着)?[，,]?)?"
+       "(?:帮我|给我)?(?:点击|点按|按下|点|选中|选择|选|切换?到)(?:一下|下)?[，,]?"
+       "(全部|已暂停|已完成|已开启|技能|应用|插件|MCP|文件资料|经验记忆)"
+       "(?:的?(?:这个|那个)?(按钮|标签页?|页签|选项卡?|分类|这一栏|那一栏))?"
+       "(?:[，,]?(?:然后|再|接着)?[，,]?(?:给我|帮我)?(?:告诉我|报一下|念一下|读出|列出)"
+       "(?:结果的?|这几(?:个|条|项)(?:任务|工具)?的?)?(名字|名称|有哪些|有几[个条项]|数量|总数))?[。！!]?$"
+      options:0 error:nil];
+  NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+  if (ClosedTaskFilters(s) || ClosedCategory(s)) return true;
+  NSTextCheckingResult *match = [pattern firstMatchInString:s options:0 range:NSMakeRange(0,s.length)];
+  if (!match || ([match rangeAtIndex:3].location==NSNotFound && [match rangeAtIndex:4].location==NSNotFound)) return false;
+  // “全部” alone can be a bulk action. It needs a named tab.
+  NSString *choice = [s substringWithRange:[match rangeAtIndex:2]];
+  const BOOL all = [choice isEqualToString:@"全部"];
+  if (all && ([match rangeAtIndex:3].location == NSNotFound ||
+      ![@[@"标签",@"标签页",@"页签",@"选项卡",@"这一栏",@"那一栏"] containsObject:[s substringWithRange:[match rangeAtIndex:3]]])) return false;
+  if ([match rangeAtIndex:1].location==NSNotFound) return true;
+  NSString *page = [s substringWithRange:[match rangeAtIndex:1]];
+  if ([page hasSuffix:@"任务"]) return all || [choice hasPrefix:@"已"];
+  if ([page isEqualToString:@"知识库"])
+    return [match rangeAtIndex:4].location==NSNotFound && [@[@"文件资料",@"经验记忆"] containsObject:choice];
+  return [@[@"技能",@"应用",@"插件",@"MCP"] containsObject:choice];
+}
+
+static NSString *ClauseWords(NSString *words) {
+  NSCharacterSet *stops = [NSCharacterSet characterSetWithCharactersInString:@" ，,、。!！；;：:\t\n"];
+  return [[words componentsSeparatedByCharactersInSet:stops] componentsJoinedByString:@""];
+}
+
+// Only a timing hint after recognition. Never mark a command complete,
+// start transmission or choose a destination on the basis of this match.
+// The controller independently checks the visible option and the scene.
+static bool NamedListPause(NSString *words) {
+  if (!words.length || words.length > 56) return false;
+  static NSRegularExpression *const named = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|帮忙|替我|给我|麻烦你?|劳驾|先|再|然后|现在|接着|接下来|顺手|来吧|赶紧){0,4}"
+       "(?:切换?[到回]|换[到回]|选回|调成|我要看|把|将|(?:点击|点按|按下|点|选中|选择|选)(?:一下|下)?)"
+       "(?:全部|已暂停|已完成|已开启|技能|应用|插件|MCP|文件资料|经验记忆)"
+       "(?:[这那](?:一?个|一)?)?(?:按钮|标签页?|页签|选项卡?|分类|栏|页|项)?(?:打开)?$"
+      options:NSRegularExpressionCaseInsensitive error:nil];
+  NSString *s = ClauseWords(words);
+  return [named firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] != nil;
+}
+
+// Speech may insert a full stop mid-command and delete the entire
+// dangling clause on endAudio. Keep it as a constraint until the final.
+// Deliberately exclude titles, dictation and mere occurrences of 点.
+static NSString *PendingContinuation(NSString *words) {
+  if (!words.length || words.length > 160) return nil;
+  static NSRegularExpression *const pending = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|麻烦你?|帮我|给我|替我|劳驾|顺手|帮忙|先|再|现在|奥德赛|塞壬|Siren){0,5}"
+       "(?:打开|点开|调出|进入|回到|转到|前往|去|切换?到|点击|点按|点一下|点|选中|按下|展开|收起|折叠|把)"
+       "(?:(?!输入|写入|填写|键入|名为|标题|改成|替换|粘贴|叫做|听写).){0,125}"
+       "(?:(?:然后|接着|并且|再)(?:帮我|给我)?(?:点(?:击|一下|按)?|选(?:中|择|一下)?|按下|切换?到|搜(?:索|一下)?|查找|打开|进入|告诉我|念一下|报一下|读出|列出)?|"
+       "(?:定时任务|计划任务|插件中心|知识库)(?:后)?(?:点(?:击|一下|按)?|按下|选中|切换?到)|"
+       "(?:按钮|页签|选项卡|标签页?|分类|已暂停|已开启|已完成|应用|技能|插件)(?:搜(?:索|一下)?|查找|告诉我|念一下|读出|报一下))"
+       "$"
+      options:0 error:nil];
+  NSString *s = ClauseWords(words);
+  return [pending firstMatchInString:s options:0 range:NSMakeRange(0,s.length)] ? s : nil;
+}
+
+static bool PreservesContinuation(NSString *prefix, NSString *text) {
+  if (!prefix.length) return true;
+  NSString *full = ClauseWords(text);
+  // Leave the unchanged transcript intact for the main-process final
+  // gate. In particular a partial is never allowed to replace the final.
+  return [full hasPrefix:prefix];
+}
+
 static bool ConflictingCommand(NSString *text, NSString *witness) {
   if (!CommandCaution(text)) return false;
   if (!witness.length || text.length > 140 || witness.length > 140) return true;
@@ -581,6 +1271,9 @@ static bool ConflictingCommand(NSString *text, NSString *witness) {
 struct VoiceEvent {
   std::string type, requestID, state, text, code, message, witness, peer, reviewText;
   double level = 0;
+  size_t quietAfterSample = 0;
+  unsigned continuationMs = 0;
+  bool sustainedSpeech = false;
   bool clearSpeech = false;
   std::vector<int16_t> commandPcm;
 };
@@ -598,6 +1291,11 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
   if (napi_create_object(env, &object) != napi_ok) return;
   SetString(env, object, "type", event->type);
   if (!event->requestID.empty()) SetString(env, object, "requestId", event->requestID);
+  if (event->quietAfterSample) {
+    napi_value sample;
+    if (napi_create_double(env, event->quietAfterSample, &sample) == napi_ok)
+      napi_set_named_property(env, object, "quietAfterSample", sample);
+  }
   if (event->type == "state") SetString(env, object, "state", event->state);
   if (event->type == "partial" || event->type == "final" || event->type == "utterance") SetString(env, object, "text", event->text);
   if (!event->reviewText.empty()) SetString(env, object, "reviewText", event->reviewText);
@@ -610,10 +1308,20 @@ static void DeliverEvent(napi_env env, napi_value callback, void *, void *data) 
     if (napi_create_buffer_copy(env, event->commandPcm.size()*sizeof(int16_t), event->commandPcm.data(), nullptr, &bytes) == napi_ok)
       napi_set_named_property(env,object,event->witness.empty() ? "commandPcm" : "reviewTail",bytes);
   }
+  if (event->sustainedSpeech) {
+    napi_value flag;
+    if (napi_get_boolean(env,true,&flag) == napi_ok)
+      napi_set_named_property(env,object,"sustainedSpeech",flag);
+  }
   if (event->clearSpeech) {
     napi_value clear;
     napi_get_boolean(env,true,&clear);
     napi_set_named_property(env,object,"clearSpeech",clear);
+  }
+  if (event->continuationMs) {
+    napi_value remaining;
+    if (napi_create_uint32(env, event->continuationMs, &remaining) == napi_ok)
+      napi_set_named_property(env,object,"continuationMs",remaining);
   }
   if (event->type == "error") {
     SetString(env, object, "code", event->code);
@@ -704,14 +1412,20 @@ struct CommandSpeech {
   CommandBackground background;
   CommandSpeech commandSpeech;
   CommandAudio clip;
+  double segmentSpan, segmentVoiceEnd;
   size_t streamed;
   BOOL streamFailed;
   size_t analyzed;
   os_unfair_lock audioLock;
+  dispatch_queue_t deferredAudio;
+  std::atomic<unsigned> deferredFrames;
   BOOL acceptsAudio;
   std::atomic<double> peakRMS;
   std::atomic<double> lastSoundTime;
   std::atomic<double> lastPCM;
+#if SHERLOCK_VOICE_PCM_LAB
+  std::atomic<double> fileLag;
+#endif
   bool stalled;
   std::atomic<bool> heardAudio;
   std::atomic<bool> audioFailed;
@@ -720,6 +1434,7 @@ struct CommandSpeech {
 @property(nonatomic, copy) NSString *requestID;
 @property(nonatomic, copy) NSString *locale;
 @property(nonatomic, copy) NSString *transcript;
+@property(nonatomic) BOOL pauseAfterRewrite;
 @property(nonatomic, strong) AVAudioConverter *commandConverter;
 #if SV_ANALYZER
 @property(nonatomic, strong) SVCommandAnalyzer *analyzer;
@@ -731,6 +1446,7 @@ struct CommandSpeech {
 @property(nonatomic) BOOL calculationOnly;
 @property(nonatomic,copy) NSString *reviewPeer;
 @property(nonatomic) BOOL questionReview;
+@property(nonatomic,copy) NSString *continuation;
 @property(nonatomic,copy) NSString *limitDraft;
 @property(nonatomic,copy) NSString *limitAlternate;
 @property(nonatomic, copy) NSString *state;
@@ -745,6 +1461,9 @@ struct CommandSpeech {
 @property(nonatomic) BOOL retriedIdle;
 @property(nonatomic) double stoppedAt;
 @property(nonatomic, strong) AVAudioEngine *engine;
+#if SHERLOCK_VOICE_PCM_LAB
+@property(nonatomic, copy) AVAudioNodeTapBlock fileInput;
+#endif
 @property(nonatomic, strong) SFSpeechRecognizer *recognizer;
 @property(nonatomic, strong) SFSpeechAudioBufferRecognitionRequest *request;
 @property(nonatomic, strong) SFSpeechRecognitionTask *task;
@@ -755,10 +1474,16 @@ struct CommandSpeech {
 - (instancetype)init {
   if ((self = [super init])) {
     audioLock = OS_UNFAIR_LOCK_INIT;
+    deferredFrames.store(0);
+    deferredAudio = dispatch_queue_create("sherlock.voice.contended",
+      dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
     acceptsAudio = NO;
     peakRMS.store(0);
     lastSoundTime.store(0);
     lastPCM.store(0);
+#if SHERLOCK_VOICE_PCM_LAB
+    fileLag.store(0);
+#endif
     stalled = false;
     heardAudio.store(false);
     audioFailed.store(false);
@@ -769,6 +1494,82 @@ struct CommandSpeech {
   return self;
 }
 @end
+
+// The tap is the single producer. A snapshot of the current phrase can
+// briefly own audioLock. Preserve a contended frame without waiting on
+// the audio thread or retaining a buffer that the engine may reuse.
+static void AppendVoiceFrame(SVVoiceSession *current, AVAudioPCMBuffer *buffer, BOOL enhance) {
+  if (!current->acceptsAudio || current->audioFailed.load()) return;
+  @try {
+    if (buffer.frameLength) current->lastPCM.store(Now());
+    AVAudioPCMBuffer *audio = buffer;
+    double squares = 0;
+    const AVAudioFrameCount frames = buffer.frameLength;
+    const AVAudioChannelCount channels = buffer.format.channelCount;
+    if (buffer.floatChannelData && frames && channels) {
+      const BOOL interleaved = buffer.format.interleaved;
+      for (AVAudioChannelCount channel = 0; channel < channels; channel++) {
+        const float *values = buffer.floatChannelData[interleaved ? 0 : channel];
+        for (AVAudioFrameCount frame = 0; frame < frames; frame++) {
+          const double value = values[interleaved ? frame * channels + channel : frame];
+          squares += value * value;
+        }
+      }
+      const double rms = std::sqrt(squares / (static_cast<double>(frames) * channels));
+      if (buffer.format.sampleRate == current->clip.rate)
+        current->clip.append(buffer.floatChannelData[0],frames,interleaved ? channels : 1);
+      if (enhance) audio = current->commandSpeech.buffer(buffer,rms);
+      double prior = current->peakRMS.load();
+      while (rms > prior && !current->peakRMS.compare_exchange_weak(prior, rms)) {}
+      if (rms >= 0.009) {
+        current->soundRunSeconds += frames / buffer.format.sampleRate;
+        if (current->soundRunSeconds >= 0.12) {
+          current->heardAudio.store(true);
+          current->lastSoundTime.store(Now());
+        }
+      } else current->soundRunSeconds = 0;
+    }
+    [current.request appendAudioPCMBuffer:audio];
+  } @catch (__unused NSException *exception) {
+    current->acceptsAudio = NO;
+    current->audioFailed.store(true);
+  }
+}
+
+static void ReceiveVoiceFrame(SVVoiceSession *session, AVAudioPCMBuffer *buffer, BOOL enhance) {
+  if (!session || !buffer.frameLength || session->audioFailed.load()) return;
+  // Once a frame has been handed off, later buffers must not jump the queue.
+  if (!session->deferredFrames.load() && os_unfair_lock_trylock(&session->audioLock)) {
+    AppendVoiceFrame(session, buffer, enhance);
+    os_unfair_lock_unlock(&session->audioLock);
+    return;
+  }
+  if (session->deferredFrames.load() >= 4) {
+    // Treat sustained pressure as a broken input, never as a shortened phrase.
+    session->audioFailed.store(true);
+    return;
+  }
+  AVAudioPCMBuffer *saved = nil;
+  @try { saved = [buffer copy]; }
+  @catch (__unused NSException *exception) {}
+  if (!saved || saved.frameLength != buffer.frameLength) {
+    session->audioFailed.store(true);
+    return;
+  }
+  session->deferredFrames.fetch_add(1);
+  dispatch_async(session->deferredAudio, ^{
+    os_unfair_lock_lock(&session->audioLock);
+    AppendVoiceFrame(session, saved, enhance);
+    os_unfair_lock_unlock(&session->audioLock);
+    session->deferredFrames.fetch_sub(1);
+  });
+}
+
+// Only the controller or the file-clock observer may wait. Never call this
+// from a tap, a delivery block, or while holding audioLock.
+static void DrainVoiceFrames(SVVoiceSession *session) {
+  if (session->deferredFrames.load()) dispatch_sync(session->deferredAudio, ^{});
+}
 
 @interface SVVoiceController : NSObject
 @property(nonatomic) napi_threadsafe_function callback;
@@ -861,6 +1662,12 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   [self emit:std::move(event)];
 }
 
+- (BOOL)inputHealthy:(SVVoiceSession *)session {
+  if (!session->audioFailed.load()) return YES;
+  [self error:@"audio_error" message:@"语音输入中断，请检查麦克风后重试。" session:session];
+  return NO;
+}
+
 - (void)stopAudio:(SVVoiceSession *)session {
   // Audio callbacks only try this lock. The main thread can briefly wait for an
   // append, but the real-time callback never waits for main-thread cleanup.
@@ -917,6 +1724,15 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #if SHERLOCK_VOICE_TESTING
   // The test artifact never requests privacy permissions or opens audio.
   return;
+#elif SHERLOCK_VOICE_PCM_LAB
+  // A diagnostic file is not microphone input. Never open an audio device,
+  // present a consent dialog, or replace a missing recognition permission.
+  if (![requestID hasPrefix:@"command-cloud-"] ||
+      SFSpeechRecognizer.authorizationStatus != SFSpeechRecognizerAuthorizationStatusAuthorized) {
+    [self error:@"speech_denied" message:@"录音诊断要求已有本机语音识别授权和已登录的指令服务。" session:session];
+    return;
+  }
+  [self beginListening:session];
 #else
   NSDictionary *info = NSBundle.mainBundle.infoDictionary;
   if (![info[@"NSMicrophoneUsageDescription"] isKindOfClass:NSString.class] ||
@@ -978,17 +1794,31 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     request.taskHint = SFSpeechRecognitionTaskHintSearch;
     // Bias the recognizer toward UI terms, without rewriting the user's
     // words or turning ambiguous transcripts into potentially unsafe clicks.
-    request.contextualStrings = @[@"点击", @"打开", @"点开", @"点一下", @"搜索框", @"搜索结果",
+    // Keep the 100-entry budget for public vocabulary only. Never insert
+    // a row name, a search value or data from the user's documents.
+    // A corner name with 角 does not cover the shorter spoken position.
+    // Keep both, especially for card edits where the side must be literal.
+    static NSString *const terms[] = {@"点击", @"打开", @"点开", @"点一下", @"搜索框",
                                   @"输入框", @"链接", @"按钮", @"输入", @"搜索", @"查询", @"查看",
-                                  @"点击链接", @"点击搜索框", @"在搜索框里输入", @"在输入框中输入",
+                                  @"劳驾",
                                   @"第一项", @"第二项", @"第三项", @"奥德赛", @"研究看板", @"知识库",
                                   @"经验记忆", @"工作首页", @"图像", @"演示文稿", @"插件市场",
                                   @"定时任务", @"工作区", @"最近项目", @"新建会话", @"搜索会话",
-                                  @"侧边栏", @"左侧栏", @"右侧屏", @"底部面板", @"页签",
+                                  @"侧边栏", @"左侧栏", @"底部面板", @"页签",
+                                  @"Siren", @"塞壬", @"选中", @"已暂停", @"已完成", @"已开启", @"技能", @"选项卡",
                                   @"切到", @"切换到", @"展开", @"收起来", @"插件中心", @"MCP",
+                                  @"任务状态", @"任务类型", @"全局任务", @"组件任务", @"全部类型", @"只看",
+                                  @"文件资料", @"应用分类", @"技能分类", @"MCP分类", @"任务列表",
+                                  @"搜索词", @"检索词", @"搜索栏", @"右侧栏", @"收起", @"折叠",
+                                  @"选一下", @"标签页", @"图像工厂", @"左侧边栏", @"右侧边栏",
+                                  @"搜一下", @"搜一搜", @"先别点", @"不要选", @"不对", @"改点", @"取消", @"算了",
                                   @"筛选", @"关键词", @"升序", @"降序", @"会话生成", @"手动上传",
                                   @"研究画布", @"画布", @"卡片", @"组件", @"右上角", @"左上角",
-                                  @"右下角", @"左下角", @"像素", @"撤销", @"模板", @"副标题"];
+                                  @"右下角", @"左下角", @"像素", @"撤销", @"模板", @"副标题",
+                                  @"左上", @"左下", @"右上", @"右下", @"切回"};
+    static_assert(std::size(terms) <= 100, "Too many on-device speech hints");
+    static NSArray<NSString *> *const hints = [NSArray arrayWithObjects:terms count:std::size(terms)];
+    request.contextualStrings = hints;
   } else {
     request.taskHint = SFSpeechRecognitionTaskHintDictation;
   }
@@ -1015,10 +1845,13 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 
 // Reuse the resampler for the whole utterance. Neither conversion nor N-API
 // calls belong on the audio tap. A failed frame invalidates the entire stream.
-- (void)commandFrame:(const std::vector<float>&)samples session:(SVVoiceSession *)session last:(BOOL)last {
+- (void)commandFrame:(const std::vector<float>&)samples session:(SVVoiceSession *)session
+                last:(BOOL)last quietAfterSample:(size_t)mark sustained:(bool)sustained {
   if (session->streamFailed || (samples.empty() && !last)) return;
   VoiceEvent event;
   event.type = last ? "command-end" : "command-frame";
+  event.sustainedSpeech = sustained && !last;
+  if (!session.caution) event.quietAfterSample = mark;
   if (last && session.caution) {
     // This is still a reset. Only the main process can validate a closed
     // client grammar against *both* on-device readings. Never finish a
@@ -1067,10 +1900,22 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   CommandAudio &clip = session->clip;
   os_unfair_lock_lock(&session->audioLock);
   const bool ready = clip.eligible() && clip.total-clip.beginning() >= session->streamed + clip.rate*.10;
+  const bool lead = !ready && !session->streamed && clip.takeLead();
+  const size_t mark = ready ? clip.quietAfterSample() : 0;
+  // A quiet speaker can stay below the UI meter threshold. Count
+  // only frames that cleared the adaptive floor, never the initial
+  // lookback, a silent tail or elapsed time since the first onset.
+  const bool sustained = ready && clip.voiced >= clip.rate*.26 && clip.total - clip.lastStrong <= clip.rate*.08;
   auto samples = ready ? clip.clip(session->streamed) : std::vector<float>();
   os_unfair_lock_unlock(&session->audioLock);
   session->streamed += samples.size();
-  if (ready) [self commandFrame:samples session:session last:NO];
+  if (lead) {
+    VoiceEvent event;
+    event.type = "command-lead";
+    event.requestID = session.requestID.UTF8String;
+    [self emit:std::move(event)];
+  }
+  if (ready) [self commandFrame:samples session:session last:NO quietAfterSample:mark sustained:sustained];
 }
 
 - (void)resetStream:(SVVoiceSession *)session {
@@ -1082,6 +1927,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 // Keep the engine and tap alive. While Speech finalizes the previous phrase,
 // the next on-device request already accepts audio, bounded by the final timeout.
 - (void)rotateCommand:(SVVoiceSession *)session submit:(BOOL)submit {
+  DrainVoiceFrames(session);
+  if (![self inputHealthy:session]) return;
   session->background = {};
 #if SV_ANALYZER
   [session.analyzer cancel];
@@ -1091,6 +1938,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session.calculationOnly = submit && (qualified || candidate);
   const bool warned = submit && !qualified && ConflictingCommand(session.transcript, session.confidence >= .60 ? session.candidate : nil);
   const bool alternate = submit && session.confidence >= .60 && !candidate && ConflictingCommand(session.candidate, session.transcript);
+  session.continuation = submit ? PendingContinuation(session.transcript) : nil;
   session.limitDraft = warned ? PendingCanvasLimit(session.transcript) : nil;
   session.limitAlternate = alternate ? PendingCanvasLimit(session.candidate) : nil;
   session.caution = (warned && !session.limitDraft) || (alternate && !session.limitAlternate);
@@ -1108,6 +1956,12 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   os_unfair_lock_lock(&session->audioLock);
   session.request = next;
   const bool eligible = collect && session->clip.eligible();
+  const size_t mark = eligible ? session->clip.quietAfterSample() : 0;
+  // Snapshot the same phrase as the final packet, before the tap starts
+  // the next one. Pre-roll and recognition latency are not speech.
+  const auto &clip = session->clip;
+  session->segmentSpan = eligible ? (clip.last - clip.first) / clip.rate : 0;
+  session->segmentVoiceEnd = eligible ? Now() - clip.quiet() : 0;
   if (eligible) samples = session->clip.clip(session->streamed);
   session->clip.reset();
   session->heardAudio.store(false);
@@ -1118,7 +1972,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   session.questionReview = review && eligible && !session->streamFailed && session.reviewPeer.length &&
       ([session.reviewPeer rangeOfString:@"[?？]\\s*$" options:NSRegularExpressionSearch].location != NSNotFound ||
        [session.transcript rangeOfString:@"[?？]\\s*$" options:NSRegularExpressionSearch].location != NSNotFound);
-  if (eligible) [self commandFrame:samples session:session last:YES];
+  if (eligible) [self commandFrame:samples session:session last:YES quietAfterSample:mark sustained:false];
   session.reviewPeer = nil;
   if ((!eligible && session->streamed) || session->streamFailed) {
     VoiceEvent reset;
@@ -1163,6 +2017,9 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     }
     session.recognizer.queue = NSOperationQueue.mainQueue;
     session.request = [self newAudioRequest:session];
+#if SHERLOCK_VOICE_PCM_LAB
+    AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:44100 channels:1];
+#else
     session.engine = [AVAudioEngine new];
     AVAudioInputNode *input = session.engine.inputNode;
     // Freefall v0.3.0 (8fc22dd), Audio.swift: after a device switch the
@@ -1173,6 +2030,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       [self error:@"microphone_unavailable" message:@"没有可用的麦克风，请检查声音输入设备。" session:session];
       return;
     }
+#endif
     __weak SVVoiceController *weakSelf = self;
     __weak SVVoiceSession *weakSession = session;
     [self recognize:session];
@@ -1192,46 +2050,13 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     }
 #endif
     session->acceptsAudio = YES;
-    [input installTapOnBus:0 bufferSize:1024 format:format block:^(AVAudioPCMBuffer *buffer, __unused AVAudioTime *time) {
-      SVVoiceSession *current = weakSession;
-      if (!current || !os_unfair_lock_trylock(&current->audioLock)) return;
-      if (!current->acceptsAudio) { os_unfair_lock_unlock(&current->audioLock); return; }
-      @try {
-      if (buffer.frameLength) current->lastPCM.store(Now());
-      AVAudioPCMBuffer *audio = buffer;
-      double squares = 0;
-      const AVAudioFrameCount frames = buffer.frameLength;
-      const AVAudioChannelCount channels = buffer.format.channelCount;
-      if (buffer.floatChannelData && frames && channels) {
-        const BOOL interleaved = buffer.format.interleaved;
-        for (AVAudioChannelCount channel = 0; channel < channels; channel++) {
-          const float *values = buffer.floatChannelData[interleaved ? 0 : channel];
-          for (AVAudioFrameCount frame = 0; frame < frames; frame++) {
-            const double value = values[interleaved ? frame * channels + channel : frame];
-            squares += value * value;
-          }
-        }
-        const double rms = std::sqrt(squares / (static_cast<double>(frames) * channels));
-        if (buffer.format.sampleRate == current->clip.rate)
-          current->clip.append(buffer.floatChannelData[0],frames,interleaved ? channels : 1);
-        if (enhance) audio = current->commandSpeech.buffer(buffer,rms);
-        double prior = current->peakRMS.load();
-        while (rms > prior && !current->peakRMS.compare_exchange_weak(prior, rms)) {}
-        if (rms >= 0.009) {
-          current->soundRunSeconds += frames / buffer.format.sampleRate;
-          if (current->soundRunSeconds >= 0.12) {
-            current->heardAudio.store(true);
-            current->lastSoundTime.store(Now());
-          }
-        } else current->soundRunSeconds = 0;
-      }
-      [current.request appendAudioPCMBuffer:audio];
-      } @catch (__unused NSException *exception) {
-        current->acceptsAudio = NO;
-        current->audioFailed.store(true);
-      }
-      os_unfair_lock_unlock(&current->audioLock);
-    }];
+    AVAudioNodeTapBlock consume = ^(AVAudioPCMBuffer *buffer, __unused AVAudioTime *time) {
+      ReceiveVoiceFrame(weakSession, buffer, enhance);
+    };
+#if SHERLOCK_VOICE_PCM_LAB
+    session.fileInput = consume;
+#else
+    [input installTapOnBus:0 bufferSize:1024 format:format block:consume];
     session.tapInstalled = YES;
     [session.engine prepare];
     NSError *error = nil;
@@ -1239,6 +2064,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
       [self error:@"microphone_unavailable" message:@"无法启动麦克风，请检查声音输入设备后重试。" session:session];
       return;
     }
+#endif
     [self state:@"listening" session:session];
     session.timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
     dispatch_source_set_timer(session.timer, dispatch_time(DISPATCH_TIME_NOW, 0), NSEC_PER_SEC / 30, NSEC_PER_MSEC * 5);
@@ -1255,6 +2081,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 - (void)result:(SVVoiceSession *)session text:(NSString *)text final:(BOOL)final failed:(BOOL)failed {
   if (![self current:session] || [session.state isEqualToString:@"authorizing"]) return;
   if (session->stalled) return;
+  if (![self inputHealthy:session]) return;
   // During automatic segmentation the next request is already recording.
   // Discard a failed final instead of replaying its partial or losing the
   // next command. A second consecutive failure still surfaces an error.
@@ -1292,6 +2119,14 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   // erase a usable partial transcript already shown to the user.
   if ([text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length &&
       ![text isEqualToString:session.transcript]) {
+    // A decoder can replace the first syllable of an option while the
+    // rest of the label is still on screen. Retain only the pause, never
+    // copy the old verb or label back into a transcript. Recompute on
+    // every update, including the first after a recognition reset.
+    NSString *previous = session.transcript;
+    session.pauseAfterRewrite = !final && previous.length >= 3 && previous.length <= 42 &&
+      [session.requestID hasPrefix:@"command-cloud-"] && text.length <= previous.length &&
+      [text hasSuffix:[previous substringFromIndex:previous.length-2]] && HesitantCommand(previous);
     session.transcript = text;
     if ([text stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length) {
       session.heardSpeech = YES;
@@ -1307,16 +2142,42 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     VoiceEvent event;
     // Once the provisional transcript vetoes this clip, a revised local
     // final must not revive it simply by changing the leading verb.
-    const BOOL conflict = (!FulfilledCanvasLimit(session.limitDraft,text) ||
+    const BOOL conflict = (!PreservesContinuation(session.continuation,text) ||
+        !FulfilledCanvasLimit(session.limitDraft,text) ||
         !FulfilledCanvasLimit(session.limitAlternate,text) ||
         (session.caution && !CommandCaution(text)) ||
         (session.calculationOnly && !CalculationLimit(text,false))) &&
         [text rangeOfString:@"^(?:停止监听|别听了|停止|取消|停一下)[。！!]*$"
                     options:NSRegularExpressionSearch].location == NSNotFound;
     event.type = conflict ? "input-incomplete" : "utterance";
-    if (conflict && session.questionReview && session.caution && !CommandCaution(text) &&
+    // An unusually early local pair can finish before a speaker has
+    // time to say “先别”. Keep listening and decoding immediately.
+    // Credit both measured silence and time spent waiting for the final.
+    // This hint cannot extend the recognition deadline or enable a route.
+    const bool timed = !conflict && !session.caution && session->segmentSpan > 0;
+    const bool listOption = timed && NamedListPause(text);
+    if (timed && (listOption || ClosedNavigation(text) || RailNavigation(text))) {
+      NSString *clause = ClauseWords(text);
+      const double cadence = session->segmentSpan / std::max<NSUInteger>(1, clause.length);
+      // A pane can close before the first frames of a withdrawal arrive.
+      // A short first verb is a poor predictor of this pause. Give a single
+      // pane the measured-silence budget including the next audio callback.
+      // A page named in the left rail is still ordinary page navigation.
+      const bool first = [clause containsString:@"先"];
+      const bool pane = ([clause containsString:@"栏"] || [clause containsString:@"右侧屏"] ||
+                         [clause containsString:@"底部面板"]) && ClosedNavigation(text);
+      // A list switch can finish a full audio callback ahead of a
+      // retraction. Credit time already spent in silence and on ASR.
+      const double budget = first ? .76 : listOption ? .74 : pane ? .72 :
+          (cadence >= .17 ? std::min(.68, 2.7 * cadence) : 0);
+      const double rest = budget - (Now() - session->segmentVoiceEnd);
+      if (rest > 0)
+        event.continuationMs = static_cast<unsigned>(1000 * std::min(.36, rest));
+    }
+    if (conflict && !session.continuation && session.questionReview && session.caution && !CommandCaution(text) &&
         text.length && text.length <= 120) event.reviewText = text.UTF8String;
     session.questionReview = NO;
+    session.continuation = nil;
     event.requestID = session.requestID.UTF8String;
     event.text = text.UTF8String;
     event.clearSpeech = session.clearSpeech;
@@ -1344,6 +2205,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if (![session.state isEqualToString:@"listening"]) return;
   session.stoppedAt = Now();
   [self state:@"transcribing" session:session];
+  DrainVoiceFrames(session);
   [self stopAudio:session];
   if (!session.audioEnded) { session.audioEnded = YES; [session.request endAudio]; }
 }
@@ -1395,7 +2257,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   // heard a common homophone. A drawing can also be a literal user query.
   if (([words containsString:@"绘画"] && [session.transcript containsString:@"会话"]) ||
       ([words containsString:@"工作曲"] && [session.transcript containsString:@"工作区"])) return NO;
-  if (unfinished && quiet < .85 && words.length <= session.transcript.length) return YES;
+  if (quiet < .85 && ((unfinished && (words.length <= session.transcript.length ||
+      PendingContinuation(session.transcript))) || PendingContinuation(words))) return YES;
   const BOOL clear = session.confidence >= .86;
   [self rotateCommand:session submit:YES];
   session.clearSpeech = clear;
@@ -1407,7 +2270,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #endif
 
 - (void)tick:(SVVoiceSession *)session now:(double)now {
-  if (![self current:session]) return;
+  if (![self current:session] || ![self inputHealthy:session]) return;
   if ([session.state isEqualToString:@"transcribing"]) {
     // A final callback is not guaranteed after endAudio (e.g. a recognizer
     // service interruption). Retain the last complete partial after a bound.
@@ -1418,10 +2281,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     return;
   }
   if (![session.state isEqualToString:@"listening"]) return;
-  if (session->audioFailed.load()) {
-    [self error:@"audio_error" message:@"语音输入中断，请检查麦克风后重试。" session:session];
-    return;
-  }
+  // Do not decide a pause while the next frame is waiting to be appended.
+  if (session->deferredFrames.load()) return;
   // Freefall v0.3.0 MicrophoneAudioWatch: quiet PCM is healthy input. A
   // stalled tap must never act as a pause and submit a clipped command.
   if ([session.requestID hasPrefix:@"command-"]) {
@@ -1486,9 +2347,27 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // “搜索” normally needs a query, except for the name of the search panel.
     const BOOL searchPanel = [clause rangeOfString:@"^(?:请|帮我)?(?:打开|关闭|收起)(?:会话|对话|绘画)搜索[。！]?$"
                                         options:NSRegularExpressionSearch].location != NSNotFound;
-    const BOOL needsObject = !searchPanel && [clause rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的)$"
-                                  options:NSRegularExpressionSearch].location != NSNotFound;
-    const BOOL unfinished = needsObject || punctuation;
+    const BOOL needsObject = PendingContinuation(words) || (!searchPanel && [clause rangeOfString:@"(帮我|请|打开|进入|切换到|回到|新建|展开|收起|折叠|打开名为|按时间顺序|按工作区|奥德赛里?|搜索|搜一下|查找|点击|点开|点一下|选择|第[一二两三四五六七八九十0-9]*|在.{0,16}(搜索框|输入框|搜索栏|文本框|备注栏?)[中里内]?|输入|填写|填入|键入|发送后|关闭|关掉|然后|接着|并且|再|不要|把|的)$"
+                                  options:NSRegularExpressionSearch].location != NSNotFound);
+    const BOOL closedNavigation = session->streamed && quiet && !backgroundPause && !punctuation &&
+      !session.caution && ClosedNavigation(words);
+    // Bound the extra wait by actual quiet input. A fresh speech buffer
+    // restarts the ordinary timer. Never defer the session length limit.
+    if (session->streamed && !backgroundPause && elapsed < 89 && (!needsObject || closedNavigation)) {
+      os_unfair_lock_lock(&session->audioLock);
+      const CommandAudio &clip = session->clip;
+      const bool eligible = clip.eligible();
+      const double silence = eligible ? clip.quiet() : 0;
+      const double span = eligible ? (clip.last - clip.first) / clip.rate : 0;
+      os_unfair_lock_unlock(&session->audioLock);
+      if (eligible && silence < .85 && clause.length <= 34 && [clause containsString:@"我"] &&
+          ExampleLead(ClauseWords(clause), true)) return;
+      if (eligible && silence < .90 && silence < AddressedPause(clause, span)) return;
+      if (eligible && silence < .68 &&
+          ((session.pauseAfterRewrite && clause.length) || HesitantCommand(clause) ||
+           silence < ListLeadPause(clause, span, closedNavigation) || silence < SelectorGrace(clause, span))) return;
+    }
+    const BOOL unfinished = (needsObject && !closedNavigation) || punctuation;
     // A cloud turn has its own sample clock. A late rewrite from Speech
     // must not extend an actual pause into the next sentence. Keep time for
     // an unfinished object or conjunction, even if the room is silent.
@@ -1525,8 +2404,13 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
         [clause rangeOfString:@"(?:打开|关掉|关闭|点[击开下]|按下|选中|输入(?!框)|切换到|改成|改为|然后|接着|不要|不是)"
                       options:NSRegularExpressionSearch].location == NSNotFound &&
         ClientObservationCandidate(clause);
-      const bool softPause = completeBlank || trailingParticle || guardedTail || queryTail || purposeTail || (punctuation && !needsObject);
-      if (silence >= (softPause ? .53 : needsObject ? .85 : .43)) {
+      // Keep a full hesitant pause for a possible second constraint.
+      const bool selector = needsObject && silence >= .68 && quiet && !punctuation &&
+        !session.caution && !session.pauseAfterRewrite && ClosedSelectorTail(clause);
+      const bool softPause = completeBlank || trailingParticle || guardedTail || queryTail || purposeTail || selector || (punctuation && !needsObject);
+      const bool pairedPanes = needsObject && silence >= .58 && quiet && !punctuation &&
+        !session.caution && !session.pauseAfterRewrite && AssignedSidebars(clause);
+      if (pairedPanes || silence >= (softPause ? .53 : needsObject ? .85 : .43)) {
         [self rotateCommand:session submit:YES];
         return;
       }
@@ -1535,7 +2419,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     // For complete navigation phrases use the actual quiet samples. The
     // last loud hardware buffer can end well after its last voiced sample.
     const BOOL navigation = quiet && !backgroundPause && !unfinished && !session.caution &&
-      (searchPanel || [words rangeOfString:@"^(?:请|帮我)?(?:奥德赛[，, ]*)?(?:打开|回到|返回|切换到|展开|折叠|收起)"
+      (searchPanel || closedNavigation || [words rangeOfString:@"^(?:请|帮我)?(?:奥德赛[，, ]*)?(?:打开|回到|返回|切换到|展开|折叠|收起)"
                            @"(?:工作首页|研究看板|笔记|表格|演示文稿|插件(?:市场)?|定时任务|知识库|聊天|侧边栏|左侧栏|底部面板|右侧屏|右侧的?(?:工作|文件|知识库)(?:页签)?)"
                            @"(?:[，, ]*(?:然后|再|接着)?(?:打开最近项目|展开底部面板|切换到经验记忆))?[。！]?$"
                    options:NSRegularExpressionSearch].location != NSNotFound);
@@ -1545,12 +2429,24 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
     if (session->streamed && quiet && !backgroundPause && !unfinished && !session.caution &&
         now - session->background.lastTail >= .26) {
       os_unfair_lock_lock(&session->audioLock);
-      const double silence = session->clip.eligible() ? session->clip.quiet() : 0;
+      const CommandAudio &clip = session->clip;
+      const double silence = clip.eligible() ? clip.quiet() : 0;
+      const double span = silence > 0 ? (clip.last - clip.first) / clip.rate : 0;
       os_unfair_lock_unlock(&session->audioLock);
+      // A short break after a list destination often precedes a filter
+      // or tab name. For slower Mandarin speech reserve two syllables of
+      // real silence, capped by the normal endpoint. Count neither the
+      // wake-up interval nor missing audio frames toward this pause.
+      if (closedNavigation && silence >= .32 &&
+          ([words containsString:@"插件中心"] || [words containsString:@"知识库"] ||
+           [words containsString:@"定时任务"] || [words containsString:@"计划任务"])) {
+        const double grace = std::min(.43, 2 * span / ClauseWords(words).length);
+        if (silence < grace) return;
+      }
       const BOOL pendingPane = silence >= .36 &&
           [words rangeOfString:@"^(?:请|帮我)?(?:展开|收起|折叠)(?:底部[面板]{0,3}|[左右]侧[栏屏]{0,2}|侧边栏?栏?)[。！]?$"
                        options:NSRegularExpressionSearch].location != NSNotFound;
-      if ((navigation && silence >= .32) || pendingPane) {
+      if ((silence >= .32 && (navigation || ClosedListChoice(words))) || pendingPane) {
         [self rotateCommand:session submit:YES];
         return;
       }
@@ -1881,6 +2777,50 @@ static napi_value TestSpeechBuffer(napi_env env, napi_callback_info info) {
   return output;
 }
 
+// Hold a real controller read across several deliveries. Reuse and change
+// the same input buffer to catch copies that alias a later callback.
+static napi_value TestAudioHandoff(napi_env env, napi_callback_info info) {
+  napi_value values[2]; if (!Arguments(env, info, 2, values)) return nullptr;
+  uint32_t count = 0;
+  bool cancel = false;
+  if (napi_get_value_uint32(env, values[0], &count) != napi_ok || count > 6 ||
+      !BooleanArgument(env, values[1], &cancel)) return Undefined(env);
+  SVVoiceSession *session = [SVVoiceSession new];
+  session->acceptsAudio = YES;
+  session->clip.prepare(16000);
+  AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:16000 channels:1];
+  AVAudioPCMBuffer *raw = [[AVAudioPCMBuffer alloc] initWithPCMFormat:format frameCapacity:320];
+  raw.frameLength = 320;
+  auto send = [&](unsigned index) {
+    std::fill_n(raw.floatChannelData[0], 320, static_cast<float>(index) / 16);
+    ReceiveVoiceFrame(session, raw, NO);
+  };
+  send(1);
+  os_unfair_lock_lock(&session->audioLock);
+  for (unsigned i = 0; i < count; ++i) send(i + 2);
+  std::fill_n(raw.floatChannelData[0], 320, 0.f);
+  const unsigned queued = session->deferredFrames.load();
+  if (cancel) session->acceptsAudio = NO;
+  os_unfair_lock_unlock(&session->audioLock);
+  DrainVoiceFrames(session);
+  send(count + 2);
+  napi_value result;
+  napi_create_array(env, &result);
+  unsigned i = 0;
+  auto push = [&](unsigned n) {
+    napi_value v;
+    napi_create_uint32(env, n, &v);
+    napi_set_element(env, result, i++, v);
+  };
+  push(queued);
+  push(session->deferredFrames.load());
+  push(session->audioFailed.load() ? 1 : 0);
+  push(session->clip.total);
+  for (size_t pos = 0; pos < session->clip.total; pos += 320)
+    push(static_cast<unsigned>(session->clip.ring[pos] * 16));
+  return result;
+}
+
 static napi_value TestCommandAudio(napi_env env, napi_callback_info info) {
   napi_value values[2]; if (!Arguments(env, info, 2, values)) return nullptr;
   AddonState *state = State(env); if (!state) return nullptr;
@@ -1933,6 +2873,10 @@ static napi_value TestFn(napi_env env, napi_callback_info info) {
 }
 #endif
 
+#if SHERLOCK_VOICE_PCM_LAB
+#include "../siren-random/lab/pcm-frame.hpp"
+#endif
+
 static void Cleanup(void *data) {
   AddonState *state = static_cast<AddonState *>(data);
   [state->controller dispose];
@@ -1954,10 +2898,15 @@ static napi_value Register(napi_env env, napi_value exports) {
     {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"cancel", nullptr, Cancel, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"dispose", nullptr, Dispose, nullptr, nullptr, nullptr, napi_default, nullptr},
+#if SHERLOCK_VOICE_PCM_LAB
+    {"__fileFrame", nullptr, FileFrame, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"__fileTiming", nullptr, FileTiming, nullptr, nullptr, nullptr, napi_default, nullptr},
+#endif
 #if SHERLOCK_VOICE_TESTING
     {"__testAuthorize", nullptr, TestAuthorize, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testConflict", nullptr, TestConflictingCommand, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testResult", nullptr, TestResult, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"__testAudioHandoff", nullptr, TestAudioHandoff, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testCommandAudio", nullptr, TestCommandAudio, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testTick", nullptr, TestTick, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"__testSpeechBuffer", nullptr, TestSpeechBuffer, nullptr, nullptr, nullptr, napi_default, nullptr},

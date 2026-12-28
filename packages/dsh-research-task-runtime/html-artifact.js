@@ -10,6 +10,11 @@ import { installWorkbenchScrollbars, isWorkbenchScrollbarMessage } from './workb
 import { refineStoredSpecialChartHtml } from './special-chart-layout.js'
 import { refineStoredTemplateHtml } from './stored-template-refinements.js'
 import { refineComponentReadingFooter } from './component-reading-footer.js'
+import { enhanceComposition } from './composition-view.js'
+import { enhancePeriodTable } from './period-table-reader.js'
+import { enhanceDatedTable } from './dated-table-reader.js'
+import { enhanceCorporateActions } from './financial-actions.js'
+import { enhancePublications } from './publication-view.js'
 import { refineCandlestickHtml } from './market-candlestick.js'
 import { createWorkbenchRefreshSurface, installWorkbenchRefresh, isWorkbenchViewState, workbenchContentRevision, workbenchRefreshCss } from './workbench-refresh.js'
 import { serializeWorkbenchContent, installWorkbenchExport } from './workbench-export.js'
@@ -56,9 +61,14 @@ export function researchHtmlText(html, { maxCharacters = 120_000 } = {}) {
 export function compactHostDashboardHtml(html) {
   if (typeof html !== 'string') return html
   html = refineComponentReadingFooter(refineStoredTemplateHtml(refineStoredSpecialChartHtml(refineCandlestickHtml(html))))
+  // Some saved NAV comparisons carry an automatic, unconfigured ranking.
+  // Give the dated reader first refusal, preserving the original model.
+  const linked = html.includes('"columns":["净值日期",') && html.includes('"reading":') ? enhanceDatedTable(html) : html
+  html = linked !== html ? linked : enhancePeriodTable(enhanceDatedTable(enhancePublications(enhanceComposition(html))))
+  html = enhanceCorporateActions(html)
   // Previously saved host-rendered market cards keep their original HTML.
   // Apply the same surface and disclosure geometry while loading their preview.
-  if (html.includes('data-sherlock-market=') && html.includes('data-sherlock-design=') && !html.includes('ODYSSEY_MARKET_PRESENTATION_V3'))
+  if (html.includes('data-sherlock-market=') && html.includes('data-sherlock-design=') && !html.includes('ODYSSEY_MARKET_PRESENTATION_V4'))
     html = html.replace('</head>', `<style>${MARKET_PRESENTATION_CSS}</style></head>`)
   // Saved host-rendered cards retain their HTML. Apply the same density fixes
   // on load so users do not need to regenerate a board to see the correction.
@@ -563,7 +573,7 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       // Metrics are a bounded scrolling grid. Its visible clipping edge is not
       // the natural height of its rows. Max-content tracks keep these tile
       // boxes intrinsic even when the user has made the card too short.
-      let intrinsicMetrics = false, intrinsicTable = false;
+      let intrinsicMetrics = false, intrinsicTable = false, scrollableRows = false;
       if (workbench && document.body.dataset.sherlockMarket === 'metrics') {
         const grid = document.body.querySelector('.market-metrics');
         const tiles = Array.from(grid?.children ?? []).filter(visible).map(el => el.getBoundingClientRect());
@@ -588,7 +598,7 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
         // Generated KPIs use an auto-height body. Its box includes the tiles,
         // wrapped labels, expanded details, and padding at the current width.
         const body = document.body;
-        if (body.querySelector('.indicator-grid > .indicator-tile') && getComputedStyle(body).display !== 'none') {
+        if (body.querySelector('.indicator-grid .indicator-tile') && getComputedStyle(body).display !== 'none') {
           bottom = body.getBoundingClientRect().height;
           intrinsicMetrics = true;
         }
@@ -600,12 +610,32 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
         if (table) {
           const pixels=value=>Math.max(0,parseFloat(value)||0);
           const insets=element=>{const s=getComputedStyle(element);return pixels(s.paddingTop)+pixels(s.paddingBottom)+pixels(s.borderTopWidth)+pixels(s.borderBottomWidth)};
-          const margins=element=>{const s=getComputedStyle(element);return pixels(s.marginTop)+pixels(s.marginBottom)};
+          // The row reader uses margin-block-end:auto to decide whether
+          // there is room for details. Its resolved pixels are spare space,
+          // not content to feed back into the next grid measurement.
+          const margins=element=>{
+            const s=getComputedStyle(element);
+            return pixels(s.marginTop)+(element.hasAttribute('data-row-reader')?0:pixels(s.marginBottom));
+          };
           const rows=Array.from(table.querySelectorAll('tbody tr')).filter(visible);
-          let height=insets(document.body)+(table.querySelector('thead')?.getBoundingClientRect().height||0)
-            +rows.reduce((sum,row)=>sum+row.getBoundingClientRect().height,0)+insets(wrap)+margins(wrap)
-            // Reserve a real horizontal scrollbar even on overlay-scrollbar Macs.
-            +(table.scrollWidth>wrap.clientWidth+1?16:0);
+          // Only an actual, visible row viewport can trade a few rows for
+          // clearance above the canvas toolbar. Never clip a linked chart,
+          // a long custom page, an expanded inspector or a bare HTML table.
+          const pageSize=Number(document.querySelector('.terminal-table-pagination select')?.value);
+          scrollableRows=visible(wrap)&&rows.length>=8&&rows.length<=25&&(!pageSize||pageSize<=25)&&
+            !table.querySelector('colgroup')&&
+            ['auto','scroll'].includes(getComputedStyle(wrap).overflowY);
+          // Ignore row padding distributed to fill a manually resized
+          // viewport. Arrange must not turn that padding into extra rows.
+          const natural=Number(wrap.dataset.readerNatural);
+          const fitted=natural>0&&natural<=44&&wrap.style.getPropertyValue('--reader-row-height');
+          // Hidden source tables contribute no border, scrollbar or margins.
+          let height=insets(document.body)+(!visible(wrap)?0:(table.querySelector('thead')?.getBoundingClientRect().height||0)
+            +(fitted?rows.length*natural:rows.reduce((sum,row)=>sum+row.getBoundingClientRect().height,0))+insets(wrap)+margins(wrap)
+            // Only a space-consuming scrollbar belongs to the measured
+            // height. Workbench scrollbars are normally hidden by the host.
+            +(table.scrollWidth>wrap.clientWidth+1?Math.max(0,wrap.offsetHeight-wrap.clientHeight
+              -pixels(getComputedStyle(wrap).borderTopWidth)-pixels(getComputedStyle(wrap).borderBottomWidth)):0));
           for(const element of Array.from(document.body.children).filter(visible)) {
             if(element===wrap)continue;
             if(element.matches('script,style'))continue;
@@ -613,13 +643,153 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
               const boxes=Array.from(element.children).filter(visible).map(el=>el.getBoundingClientRect());
               const natural=(boxes.length?Math.max(...boxes.map(b=>b.bottom))-Math.min(...boxes.map(b=>b.top)):0)+insets(element);
               height+=Math.min(240,natural)+margins(element);
-            } else height+=element.getBoundingClientRect().height+margins(element);
+            } else {
+              height+=element.getBoundingClientRect().height+margins(element);
+              // Include the selected record's natural field rows, even
+              // when a short viewport currently allows only a few of them.
+              // The disclosure itself limits the height of very long rows.
+              if(element.matches('details[data-row-reader][open]')){
+                const fields=element.querySelector('.table-reading-row');
+                const cap=fields&&pixels(getComputedStyle(fields).getPropertyValue('--reader-cap'));
+                if(cap&&visible(fields))height+=Math.max(0,Math.min(cap,fields.scrollHeight)-fields.clientHeight);
+              }
+              // A calendar in a shared grid row distributes the spare
+              // height over weeks. Do not feed that space back into Arrange.
+              const days=element.matches('[data-dated-reader="trading-calendar"]')&&element.shadowRoot?.querySelector('.days');
+              if(days&&visible(days)&&days.children.length){
+                const weeks=days.children.length/7;
+                const cell=pixels(getComputedStyle(days.firstElementChild).minHeight);
+                const gap=pixels(getComputedStyle(days).rowGap);
+                const detail=days.nextElementSibling;
+                if(cell>0&&Number.isInteger(weeks)&&detail?.classList.contains('detail')){
+                  const grid=days.getBoundingClientRect(),side=detail.getBoundingClientRect();
+                  const minimum=cell*weeks+gap*(weeks-1);
+                  const bottom=element.getBoundingClientRect().bottom;
+                  if(side.left>=grid.right&&detail.lastElementChild){
+                    // In two columns the divider stretches with the calendar.
+                    // Only the contents of either column set the minimum.
+                    const content=Math.max(grid.top+minimum,detail.lastElementChild.getBoundingClientRect().bottom);
+                    height-=Math.max(0,bottom-content);
+                  }else{
+                    height-=Math.max(0,grid.height-minimum);
+                    height-=Math.max(0,bottom-side.bottom);
+                  }
+                }
+              }
+              // A short, manually resized ranking may show a pager. Arrange
+              // to the actual header and rows, independent of its clipping.
+              const list=element.shadowRoot?.querySelector('.quote-columns .column-scroll');
+              if (list) {
+                // Preserve a compact viewport for longer lists and grow to the
+                // last actual row for short ones. Closing a disclosure removes
+                // its footprint even if the previous height was much larger.
+                const sample=[...list.querySelectorAll('.field-head,.field-row')].slice(0,7);
+                const receipt=list.querySelector('.field-receipt');
+                if (receipt) height+=Number(receipt.dataset.natural)||receipt.getBoundingClientRect().height;
+                height+=sample.reduce((h,row)=>h+row.getBoundingClientRect().height,0)-list.getBoundingClientRect().height;
+              }
+              const cumulative=element.shadowRoot?.querySelector('.cov-list[data-fit-rows]');
+              if(cumulative && cumulative.closest('.band')?.childElementCount===1){
+                // Auto-fit to whole records, not the subset that happened
+                // to fit in the previous iframe. Manual resizing still
+                // uses the scrollable list and keyboard/pointer pager.
+                const sample=Array.from(cumulative.children).slice(0,Number(cumulative.dataset.fitRows));
+                const wanted=sample.reduce((h,row)=>h+row.getBoundingClientRect().height,0);
+                height+=Math.min(520,Math.ceil(wanted))-cumulative.getBoundingClientRect().height;
+              }
+              const grid=element.shadowRoot?.querySelector('.move-grid[data-fit-rows]');
+              if(grid){
+                const shown=Array.from(grid.children).slice(0,1 + Number(grid.dataset.fitRows));
+                const rowsHeight=shown.reduce((h,row)=>h+row.getBoundingClientRect().height,0);
+                height+=rowsHeight-grid.getBoundingClientRect().height;
+              }
+            }
           }
           bottom=height;
           intrinsicTable = true;
         }
       }
-      if (workbench && document.body.dataset.researchKind === 'view' && document.querySelector('[data-view-page-size]')) intrinsicTable = true;
+      // The active analysis lives in a shadow tree, with its own natural
+      // block height. Feed that height to the grid (also after changing tabs)
+      // instead of retaining the space reserved for the original chart.
+      if (workbench && document.body.matches('[data-reading-mounted][data-reading-active][data-chart-template]') &&
+          document.body.querySelector(':scope > [data-reading-composition]')) {
+        bottom = document.body.getBoundingClientRect().height;
+        intrinsicMetrics = true;
+      }
+      // Use the actual controls, legend, readout and source disclosure.
+      // Give a daily plot its own height independent of the old viewport.
+      // The original plot and matrix share the analysis tab bar. They
+      // must report their own height too, even after a taller/shorter
+      // reading. The intrinsic target uses width, never the previous tab.
+      // Both the original chart beside reading tabs and an independent
+      // non-calendar chart can be much shorter than the planner's estimate.
+      const originalChart = workbench && document.body.matches('[data-chart-template][data-reading-mounted]:not([data-reading-active])') &&
+        document.body.querySelector(':scope > [data-reading-composition]')?.shadowRoot;
+      if (workbench && (originalChart || document.body.matches('[data-chart-template]:not([data-reading-mounted])'))) {
+        const figure=document.querySelector('body>figure:has(svg.template-chart)');
+        const plot=figure?.querySelector('svg.template-chart');
+        const grid=figure?.querySelector('.comparison-map');
+        if (figure && plot) {
+          if(visible(plot)){
+            // The Cartesian renderer restores a 240px plot over the
+            // opened data table. Horizontal bars can need still more
+            // space to keep every category readable.
+            const measured=plot.getBoundingClientRect().height;
+            const expanded=document.body.dataset.componentReadingTabs==='expanded';
+            const minimum=Math.min(measured,Number(plot.getAttribute('data-minimum-plot-height'))||0);
+            const plotHeight=measured>240?measured:expanded?240:Math.max(176,minimum,Math.min(240,Math.round(figure.clientWidth*.4)));
+            bottom=document.body.getBoundingClientRect().height+plotHeight-measured;
+            intrinsicMetrics=true;
+          }else if(grid&&visible(grid)){
+            const measured=Number(grid.dataset.rowsHeight);
+            const target=measured>0&&measured<=320?measured:320;
+            bottom=document.body.getBoundingClientRect().height+Math.min(target,grid.scrollHeight)-grid.clientHeight;
+            intrinsicMetrics=true;
+          }
+        }
+      }
+      if (workbench && document.body.matches('body:is([data-chart-template="scatter"],[data-chart-template="bubble"]):not([data-reading-mounted])') &&
+          document.body.querySelector('figure .special-plot > svg.special-chart')) {
+        bottom = document.body.getBoundingClientRect().height;
+        intrinsicMetrics = true;
+      }
+      // All generated dataset views flow in one shell. A pager is optional.
+      // Include row padding, the last divider, and changes to filters or
+      // selection without retaining the frame reserved by the planner.
+      if (workbench && document.body.dataset.researchKind === 'view') {
+        const shell = document.body.querySelector(':scope > main.dv-shell');
+        if (shell && visible(shell) && document.getElementById('dataset-view-source')) {
+          const padding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+          bottom = shell.getBoundingClientRect().bottom + window.scrollY + padding;
+          intrinsicTable = true;
+        } else if (document.querySelector('[data-view-page-size]')) intrinsicTable = true;
+      }
+      // Market distribution and heatmap panels size themselves by width.
+      // Report the layout box, including its last inset, when the key moves
+      // below the plot or is collapsed. Ignore offscreen rows in the key.
+      if (workbench && ['heatmap','breadth','ticker-information'].includes(document.body.dataset.sherlockMarket)) {
+        const layout = document.body.querySelector(':scope > .market-heat-layout, :scope > .market-breadth, :scope > .financial-profile:has(.ticker-summary)');
+        if (visible(layout)) {
+          const padding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+          bottom = Math.max(bottom, layout.getBoundingClientRect().bottom + window.scrollY + padding);
+          intrinsicMetrics = true;
+        }
+      }
+      // The event rail itself scrolls above 480px. Include header, notes and
+      // expanded details up to that limit, independent of the prior card.
+      if (workbench && document.body.matches('body[data-sherlock-template="timeline"]') &&
+          document.body.querySelector(':scope > .activity-list')) {
+        bottom = document.body.getBoundingClientRect().height;
+        intrinsicMetrics = true;
+      }
+      // Let short bibliographies size to the last visible paper. Lengthy
+      // results scroll inside the reader, keeping adjacent panels nearby.
+      if (workbench && document.body.hasAttribute('data-publications') &&
+          document.body.querySelector('main.research-feed')) {
+        bottom = Math.min(526,document.body.getBoundingClientRect().height);
+        intrinsicMetrics = true;
+      }
       if (workbench && document.body.hasAttribute('data-readable-snapshot')) {
         const content = document.body.querySelector(':scope > [data-workbench-content-fit]');
         if (content && visible(content)) {
@@ -646,11 +816,25 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           contentHeight += Math.max(0,children.length - 1) * pixels(getComputedStyle(profile).rowGap);
           for (const element of children) {
             let height = element.getBoundingClientRect().height;
-            if (element.classList.contains('snapshot-table-wrap')) {
+            if (profile.dataset.priceLayout === 'v4' && element.tagName === 'CANVAS') {
+              // Flex fills a manually sized card. Arrange needs a stable
+              // preferred height independent of the previous frame.
+              height = Math.max(176, Math.min(305, element.clientWidth * .44));
+            } else if (element.classList.contains('snapshot-table-wrap') || element.hasAttribute('data-price-table')) {
               const table = element.querySelector('table');
               const header = table?.querySelector('thead')?.getBoundingClientRect().height ?? 0;
-              const rows = Array.from(table?.querySelectorAll('tbody tr') ?? []).filter(visible).slice(0, 6);
-              height = Math.max(120, Math.min(320, header + rows.reduce((total,row) => total + row.getBoundingClientRect().height, 0))) + insets(element);
+              const price = element.hasAttribute('data-price-table');
+              const rows = Array.from(table?.querySelectorAll('tbody tr') ?? []).filter(visible).slice(0, price ? 10 : 6);
+              const minimum = price ? (rows.length <= 2 ? 60 : 122) : 120;
+              height = Math.max(minimum, Math.min(320, header + rows.reduce((total,row) => total + row.getBoundingClientRect().height, 0))) + insets(element);
+            } else if (element.classList.contains('company-financial-table-wrap')) {
+              const table = element.querySelector('table');
+              if (table) height = Math.min(352,table.getBoundingClientRect().height + insets(element) +
+                (table.scrollWidth > element.clientWidth + 1 ? 16 : 0));
+            } else if (element.hasAttribute('data-statement-readout')) {
+              // Flex shrinking and the standalone reader's 45vh limit both
+              // depend on the old frame. Size to the actual history once.
+              height = Math.min(216,element.scrollHeight + Math.max(0,element.offsetHeight - element.clientHeight));
             } else if (element.classList.contains('snapshot-overview-strip')) {
               height = Math.min(320, Math.max(0, ...Array.from(element.children).filter(visible).map(child => child.getBoundingClientRect().height + margins(child)))) + insets(element);
             }
@@ -658,24 +842,33 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           }
           const footer = document.body.querySelector(':scope > .market-footer');
           let footerHeight = 0;
-          if (footer) {
+          if (visible(footer)) {
             // An empty source slot still occupies a wrapped flex line and its
             // trailing gap; include its position even when its height is zero.
             const boxes = Array.from(footer.children).filter(visible).map(element => element.getBoundingClientRect());
             footerHeight = (boxes.length ? Math.max(...boxes.map(box => box.bottom)) - Math.min(...boxes.map(box => box.top)) : 0) + insets(footer) + margins(footer);
           }
           bottom = insets(document.body) + contentHeight + margins(profile) + footerHeight;
+          if (profile.matches('.financial-statements,.corporate-actions')) {
+            bottom = Math.min(560,bottom);
+            intrinsicMetrics = true;
+          }
         }
       }
       const width = Math.min(2400, Math.ceil(right > viewportWidth + 2 ? right + 16 : viewportWidth))
       const height = Math.min(12000, Math.ceil(bottom > viewportHeight + 2 ? bottom + 32 : viewportHeight))
       const key = width + ':' + height
       if (workbench && bottom > 0) {
-        const disclosureOpen = Array.from(document.querySelectorAll('details[open]')).some(element => visible(element) && element.getClientRects().length > 0)
-        const naturalHeight = Math.min(12000, Math.ceil(bottom)), intrinsicKey = viewportWidth + ':' + naturalHeight + ':' + intrinsicMetrics + ':' + intrinsicTable + ':' + disclosureOpen
+        // A user-sized card is allowed to grow temporarily for an open
+        // disclosure. Its trusted analysis lives outside the document query.
+        const hasOpenDetails = scope => Array.from(scope.querySelectorAll('details[open]')).some(element => visible(element) && element.getClientRects().length > 0)
+        const analysis = document.body.querySelector(':scope > [data-reading-composition]')?.shadowRoot
+        const disclosureOpen = hasOpenDetails(document) || !!analysis && hasOpenDetails(analysis)
+        scrollableRows=scrollableRows&&intrinsicTable&&!intrinsicMetrics&&!disclosureOpen
+        const naturalHeight = Math.min(12000, Math.ceil(bottom)), intrinsicKey = viewportWidth + ':' + naturalHeight + ':' + intrinsicMetrics + ':' + intrinsicTable + ':' + disclosureOpen + ':' + scrollableRows
         if (intrinsicKey !== previousIntrinsic) {
           previousIntrinsic = intrinsicKey
-          parent.postMessage({ type: 'sherlock-workbench-content-size', width: Math.min(2400, viewportWidth), height: naturalHeight, ...(intrinsicMetrics ? { intrinsicMetrics: true } : intrinsicTable ? { intrinsicTable: true } : {}), ...(disclosureOpen ? { disclosureOpen: true } : {}) }, '*')
+          parent.postMessage({ type: 'sherlock-workbench-content-size', width: Math.min(2400, viewportWidth), height: naturalHeight, ...(intrinsicMetrics ? { intrinsicMetrics: true } : intrinsicTable ? { intrinsicTable: true } : {}), ...(disclosureOpen ? { disclosureOpen: true } : {}), ...(scrollableRows ? { scrollableRows: true } : {}) }, '*')
         }
       }
       if (reports < 6 && key !== previous) {
@@ -692,6 +885,13 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
     if (typeof ResizeObserver === 'function') {
       observer = new ResizeObserver(schedule)
       observer.observe(document.body)
+      // A profile has a viewport-height body. Its visible rows and the
+      // selected subject can change size without resizing the frame.
+      // Returning from analysis to a compact original table also leaves
+      // the body at 100% height. Observe the changing toolbar and table.
+      if (workbench) for (const child of document.querySelectorAll('.financial-statements > *, .company-financial-table-wrap table, .corporate-actions > *, [data-price-layout="v4"] > *, [data-price-table] table, body > [data-period-reader], body[data-sherlock-market="table"] > [data-reading-composition], body[data-reading-mounted] > .market-table-wrap table')) {
+        observer.observe(child)
+      }
     }
     addEventListener('resize', schedule)
     document.addEventListener('load', schedule, true)
@@ -745,7 +945,9 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
     parent.postMessage(message, '*')
   }, { capture: true, passive: false })
   document.addEventListener('click', event => {
-    const anchor = event.target?.closest?.('a[href]')
+    // Shadow DOM retargets the verified release link to its reader.
+    const anchor = event.target?.closest?.('a[href]') ||
+      (event.target?.matches?.('[data-dated-reader]') && event.composedPath().find(el=>el?.matches?.('a[href]')))
     if (!anchor) return
     event.preventDefault()
     if (!event.isTrusted) return
@@ -904,6 +1106,9 @@ export const RESEARCH_HTML_INTERACTION_RUNTIME = String.raw`function researchInt
     }
     let el=event.target;
     if(!(el instanceof Element))return;
+    // The workbench view snapshot already records inspection choices by
+    // subject and time. Replaying a retargeted shadow click loses both.
+    if(el.hasAttribute('data-reading-composition')&&el.shadowRoot)return;
     // Opening a native select is transient browser UI; only its value changes persist.
     if(el.matches('select') && type!=='change')return;
     // Keep the actual target: canvas, SVG and delegated grid handlers need it.
@@ -1028,14 +1233,15 @@ const RESEARCH_HTML_OUTER_THEME_RUNTIME = String.raw`function researchHtmlOuterT
       if (data.type === 'sherlock-source-request' && Object.keys(data).length === 2 && typeof data.url === 'string' && data.url.length <= 8192) { parent.postMessage({ type: data.type, url: data.url }, '*'); return }
     }
     if (!standalone && event.source === frame.contentWindow && data && typeof data === 'object' && !Array.isArray(data) &&
-        Object.keys(data).length === 3 + (data.type === 'sherlock-workbench-content-size' ? Number(data.intrinsicMetrics === true || data.intrinsicTable === true) + Number(data.disclosureOpen === true) : 0) && Object.hasOwn(data, 'type') && Object.hasOwn(data, 'width') && Object.hasOwn(data, 'height') &&
+        Object.keys(data).length === 3 + (data.type === 'sherlock-workbench-content-size' ? Number(data.intrinsicMetrics === true || data.intrinsicTable === true) + Number(data.disclosureOpen === true) +
+          Number(data.scrollableRows === true && data.intrinsicTable === true && !data.disclosureOpen) : 0) && Object.hasOwn(data, 'type') && Object.hasOwn(data, 'width') && Object.hasOwn(data, 'height') &&
         ['sherlock-content-size', 'sherlock-workbench-content-size'].includes(data.type) && Number.isInteger(data.width) && Number.isInteger(data.height) &&
         data.width >= 1 && data.width <= 2400 && data.height >= 1 && data.height <= 12000) {
-      const key = data.width + ':' + data.height + ':' + (data.intrinsicMetrics === true) + ':' + (data.intrinsicTable === true) + ':' + (data.disclosureOpen === true)
+      const key = data.width + ':' + data.height + ':' + (data.intrinsicMetrics === true) + ':' + (data.intrinsicTable === true) + ':' + (data.disclosureOpen === true) + ':' + (data.scrollableRows === true)
       if (data.type === 'sherlock-workbench-content-size') {
         if (key !== previousIntrinsicSize) {
           previousIntrinsicSize = key
-          parent.postMessage({ type: data.type, width: data.width, height: data.height, ...(data.intrinsicMetrics === true ? { intrinsicMetrics: true } : data.intrinsicTable === true ? { intrinsicTable: true } : {}), ...(data.disclosureOpen === true ? { disclosureOpen: true } : {}) }, '*')
+          parent.postMessage({ type: data.type, width: data.width, height: data.height, ...(data.intrinsicMetrics === true ? { intrinsicMetrics: true } : data.intrinsicTable === true ? { intrinsicTable: true } : {}), ...(data.disclosureOpen === true ? { disclosureOpen: true } : {}), ...(data.scrollableRows === true ? { scrollableRows: true } : {}) }, '*')
         }
         return
       }
@@ -1066,6 +1272,148 @@ const RESEARCH_HTML_OUTER_THEME_RUNTIME = String.raw`function researchHtmlOuterT
   publish()
 }`
 
+// Native select popups are separate windows that never reach the projector.
+// This function is embedded in both projection renderers. Each draws the
+// options locally, without taking labels or actions out of a sandbox.
+export function createTheaterPicker(notify) {
+  let picker
+  function close() {
+    if (!picker) return
+    picker.host.remove()
+    picker = undefined
+    notify?.(false)
+  }
+  function open(select, data = {}) {
+    close()
+    if (!select.isConnected || select.matches(':disabled') || select.multiple || select.size > 1) return
+    const rect = select.getBoundingClientRect()
+    const topEdge = Math.max(0, data.top || 0)
+    const bottomEdge = Math.min(innerHeight, data.bottom || innerHeight)
+    const above = rect.top - topEdge, below = bottomEdge - rect.bottom
+    const up = below < 370 && above > below
+    const height = Math.min(370, Math.max(56, (up ? above : below)-8))
+    const host = document.createElement('div')
+    host.popover = 'manual'
+    const root = host.attachShadow({mode:'open'})
+    const style = document.createElement('style')
+    style.textContent = `
+      :host{all:initial;display:block;position:fixed;inset:auto;box-sizing:border-box;
+        width:max-content;max-width:min(520px,100vw - 8px);min-width:${Math.min(innerWidth-8, Math.max(158,rect.width))}px;
+        padding:4px;border-radius:8px;border:1px solid var(--sherlock-border);
+        box-shadow:0 6px 24px #0004;color:var(--sherlock-text);background:var(--sherlock-surface);
+        font:13px/1.35 var(--sherlock-font-sans)}
+      div{overflow:auto;scrollbar-width:thin;max-height:${height-10}px}
+      button{display:block;width:100%;border:0;border-radius:5px;background:transparent;
+        text-align:left;font:inherit;color:inherit;overflow-wrap:anywhere;padding:6px 10px 6px 26px}
+      button[aria-selected=true]{color:var(--sherlock-chart-1);font-weight:600}
+      button[aria-selected=true]::before{content:"✓";display:inline-block;width:18px;margin-left:-18px}
+      button:disabled{opacity:.45}
+      button[data-active]:enabled{background:var(--sherlock-surface-muted)}
+    `
+    const list = document.createElement('div')
+    list.setAttribute('role','listbox')
+    let current
+    for (const option of select.options) {
+      if (option.hidden || option.closest('optgroup[hidden]')) continue
+      const row = document.createElement('button')
+      row.setAttribute('role','option')
+      row.setAttribute('aria-selected',String(option.selected))
+      row.textContent = option.label
+      row.disabled = option.matches(':disabled')
+      row.onpointerenter = () => row.toggleAttribute('data-active',true)
+      row.onpointerleave = () => row.removeAttribute('data-active')
+      row.onclick = () => {
+        close()
+        if (!select.isConnected || select.matches(':disabled') || option.selected ||
+            option.matches(':disabled') || option.closest('select') !== select) return
+        select.selectedIndex = option.index
+        select.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
+        select.dispatchEvent(new Event('change',{bubbles:true}))
+      }
+      list.append(row)
+      if (option.selected) current = row
+    }
+    if (!list.childElementCount) return
+    root.append(style,list)
+    host.style[up ? 'bottom' : 'top'] = (up ? innerHeight-rect.top+4 : rect.bottom+4) + 'px'
+    document.body.append(host)
+    host.showPopover()
+    host.style.left = Math.max(4, Math.min(rect.left, innerWidth-host.offsetWidth-4)) + 'px'
+    if (current) list.scrollTop = current.offsetTop - (list.clientHeight-current.offsetHeight)/2
+    picker = {host,list,select}
+    notify?.(true)
+  }
+  return {
+    get host() { return picker?.host },
+    open, close,
+    scroll(delta) {
+      if (!picker) return
+      if (Number.isFinite(delta) && picker.select.isConnected) picker.list.scrollTop += delta
+      else close()
+    },
+  }
+}
+
+// Chromium's offscreen window can deliver pointer input to the outer
+// iframe element instead of its out-of-process child. Only a projected
+// document listens for these coordinates, never a normal board or export.
+function installProjectionInput(createPicker) {
+  let previous = []
+  const picker = createPicker(open => top.postMessage({type:'theater-picker',open}, '*'))
+  function pathAt(x, y) {
+    // Hit testing the document alone returns the host of a composition.
+    // Its map, tabs and filters live in one or more open shadow trees.
+    let target = document.elementFromPoint(x, y)
+    while (target?.shadowRoot) {
+      const child = target.shadowRoot.elementFromPoint(x, y)
+      if (!child || child === target) break
+      target = child
+    }
+    const path = []
+    for (let el = target; el; el = el.assignedSlot || el.parentElement || el.getRootNode().host)
+      path.push(el)
+    return path
+  }
+  addEventListener('message', event => {
+    const data = event.data
+    if (event.source !== top) return
+    if (data?.type === 'theater-picker') return data.dismiss ? picker.close() : picker.scroll(data.delta)
+    if (data?.type !== 'theater-pointer') return
+    const leave = data.leave === true
+    if (!leave && ![data.x, data.y].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) return
+    const init = { clientX:leave ? -1 : data.x*innerWidth, clientY:leave ? -1 : data.y*innerHeight,
+      view:window, bubbles:true, composed:true, cancelable:true, pointerType:'mouse', isPrimary:true, pointerId:1 }
+    const path = leave ? [] : pathAt(init.clientX,init.clientY)
+    const target = path[0]
+    function emit(el, name, relatedTarget = null) {
+      const bubbles = name !== 'enter' && name !== 'leave'
+      const opts = {...init, bubbles, composed:bubbles, cancelable:bubbles, relatedTarget, buttons:name === 'down' ? 1 : 0}
+      el.dispatchEvent(new PointerEvent('pointer'+name, opts))
+      return el.dispatchEvent(new MouseEvent('mouse'+name, opts))
+    }
+    if (target !== previous[0]) {
+      const prior = previous[0]
+      if (prior) emit(prior,'out',target)
+      for (const el of previous) if (!path.includes(el)) emit(el,'leave',target)
+      if (target) emit(target,'over',prior)
+      for (let i = path.length - 1; i >= 0; i--) if (!previous.includes(path[i])) emit(path[i],'enter',prior)
+      previous = path
+      const pointing = !!target && !target.closest(':disabled') && (
+        !!target.closest('button,select,summary,label,[role=button],[role=tab],[role=option],input[type=checkbox],input[type=radio]') ||
+        getComputedStyle(target).cursor === 'pointer')
+      top.postMessage({type:'theater-hover',pointing}, '*')
+    }
+    if (!target) return
+    emit(target,'move')
+    if (data.click === true && picker.host && !path.includes(picker.host)) return picker.close()
+    if (data.click !== true || path.some(el => el.matches(':disabled,input[type=file],input[type=password]'))) return
+    if (emit(target,'down')) path.find(el => el.matches('button,a[href],input,select,summary,textarea,[tabindex]'))?.focus({preventScroll:true})
+    emit(target,'up')
+    const activate = target.dispatchEvent(new MouseEvent('click',{...init,detail:1}))
+    if (activate && target instanceof HTMLSelectElement) picker.open(target, data)
+  })
+}
+
 const HTML_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'"
 const escapeAttribute = (value) => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
@@ -1088,7 +1436,9 @@ export function buildResearchHtmlPreview(html, title = '交互网页', initialTh
   // Declare all defaults first in their own layer, including theme variables.
   // Keep THEME_CSS unwrapped for the separate trusted native-canvas consumer.
   const baseStyle = `${options.workbench ? '@layer ework-workbench;' + WORKBENCH_PRESENTATION_CSS + workbenchRefreshCss : ''}@layer sherlock-terminal;@layer sherlock-component-defaults{${RESEARCH_COMPONENT_THEME_CSS}${RESEARCH_COMPONENT_BASE_CSS}}`
-  const inner = `<!doctype html><html data-sherlock-theme="${fixedTheme || theme}"><head><meta charset="utf-8">${policy}<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${baseStyle}</style><style>${RESEARCH_COMPONENT_CONTROLS_CSS}${RESEARCH_COMPONENT_PROFILE_CSS}${researchComponentScrollbarCss('html', 'html[data-sherlock-theme="dark"]', options.workbench === true)}${researchComponentTypographyCss('html', { notoFont: runtimeFont ? 'runtime' : 'embedded' })}</style>${lockedRuntime}</head><body>${displayHtml}</body></html>`
+  const projectionInput = options.projection === true
+    ? '<script>(' + installProjectionInput.toString() + ')(' + createTheaterPicker.toString() + ')</script>' : ''
+  const inner = `<!doctype html><html data-sherlock-theme="${fixedTheme || theme}"><head><meta charset="utf-8">${policy}<meta http-equiv="Content-Security-Policy" content="require-trusted-types-for 'script'; trusted-types 'none'"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${baseStyle}</style><style>${RESEARCH_COMPONENT_CONTROLS_CSS}${RESEARCH_COMPONENT_PROFILE_CSS}${researchComponentScrollbarCss('html', 'html[data-sherlock-theme="dark"]', options.workbench === true)}${researchComponentTypographyCss('html', { notoFont: runtimeFont ? 'runtime' : 'embedded' })}</style>${lockedRuntime}${projectionInput}</head><body>${displayHtml}</body></html>`
   const serialized = JSON.stringify(inner).replace(/</g, '\\u003c')
   const outerRuntime = `const validWorkbenchLocaleMessage=${validWorkbenchLocaleMessage.toString()};const validWorkbenchStyleMessage=${validWorkbenchStyleMessage.toString()};const isWorkbenchViewState=${isWorkbenchViewState.toString()};const isWorkbenchScrollbarMessage=${isWorkbenchScrollbarMessage.toString()};(${RESEARCH_HTML_OUTER_THEME_RUNTIME})(${serialized},${JSON.stringify(theme)},${JSON.stringify(fixedTheme)},${runtimeFont});`
   return `<!doctype html><html data-sherlock-theme="${fixedTheme || theme}"><head><meta charset="utf-8">${policy}<meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeAttribute(title)}</title><style>${RESEARCH_COMPONENT_THEME_CSS}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--sherlock-bg);color:var(--sherlock-text)}iframe{display:block;border:0;width:100%;height:100%;background:var(--sherlock-bg)}iframe[hidden]{display:none}p{padding:24px;font:14px var(--sherlock-font-sans)}</style></head><body><p id="notice">当前浏览器不支持安全交互网页，请使用 EWork Odyssey 或支持 Trusted Types 的新版浏览器。</p><iframe id="preview" hidden title="${escapeAttribute(title)}" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><script>${outerRuntime}</script></body></html>`

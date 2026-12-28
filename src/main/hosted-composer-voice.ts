@@ -133,7 +133,29 @@ export type OpenHostedVoice = (
   signal: AbortSignal, receive: (event: HostedVoiceEvent) => void
 ) => Promise<HostedComposerVoice | undefined>
 export type CommandTranscriber = {
-  (signal: AbortSignal): Promise<string | undefined>
+  // Keep a provisional local decode only when the controller has
+  // accepted the final as eligible for independent confirmation.
+  (signal: AbortSignal, pending?: 'verify-choice'): Promise<string | undefined>
+  // Only corroborate the two complete readings of an already parsed
+  // fixed UI choice. No audio or extra transcript leaves the main side.
+  confirmChoice?: (words: string, signal: AbortSignal, visibleLabel?: (remote: string) => boolean) => Promise<boolean>
+  // Only after a hosted final, for two complete readings of the same
+  // single list search. The decoder cannot introduce a third candidate.
+  // A short term revised during recognition may also be vetoed, never
+  // replaced, when the extra reading confirms the abandoned prefix.
+  matchSearch?: (device: string, hosted: string, signal: AbortSignal) => Promise<'device' | 'hosted' | 'conflict' | undefined>
+  // A narrow disagreement can only confirm a literal sidebar command
+  // already heard by the hosted recognizer. Never propose a replacement.
+  confirmSidebar?: (hosted: string, signal: AbortSignal) => Promise<boolean>
+  // A local reading may veto a disputed final quantity. It cannot supply
+  // text, an amount, or an alternative to the normal hosted confirmation.
+  amountConflict?: (signal: AbortSignal) => Promise<boolean>
+  // Only confirm a disputed row marker from the same completed clip.
+  // No local text or workbook data is returned through this path.
+  rowConfirmed?: (device: string, hosted: string) => boolean
+  pixelsConfirmed?: (device: string, hosted: string) => boolean
+  // A local-only repair of one reversible option. No network fallback.
+  localRevision?: true | 'visible-pair'
   // Release a speculative socket without invoking transcription.
   discard?: () => void
 }

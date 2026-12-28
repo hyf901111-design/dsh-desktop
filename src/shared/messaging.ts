@@ -1,4 +1,5 @@
 import type { AssistantSkill, AthenaIdentity, AthenaProfile } from './athena-profile'
+import type { TalkAnnouncement, TalkReceipt } from './theater-talks'
 import type { AssistantBrief, AssistantPlan, AssistantPlanDraft } from './assistant-plan'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type { KnowledgeFolder } from './knowledge-library'
@@ -27,14 +28,14 @@ export const MESSAGING_REACTION_BATCH = 100
 export const MESSAGING_FORWARD_LIMIT = 30
 export const MESSAGING_FORWARD_BYTES = 64 * 1024
 
-export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string; groupMentionEnabled?: false }
+export type MessagingPerson = { id: string; name: string; avatarRevision?: string; assistantCharacter?: string; assistantOwnerId?: string; appearance?: AthenaIdentity['appearance']; groupMentionEnabled?: false }
 export type MessagingContactAssistant = AthenaIdentity & { ownerId: string }
 export type MessagingContactAssistantChat = AthenaIdentity & { id: string; ownerId: string | null; requesterId?: string; unavailable?: true }
 export type MessagingOrganizationContact = MessagingPerson & { organizationIds?: string[] }
 export type MessagingContactMatch = { contact: MessagingPerson; external: boolean; added: boolean }
 export type MessagingExternalContact = MessagingPerson & { added: boolean }
 export type MessagingRoomAssistantInput = { id: string; profileId: string; name: string; character: string }
-export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string; groupMentionEnabled?: false }
+export type MessagingRoomAssistant = MessagingRoomAssistantInput & { ownerId: string; appearance?: AthenaIdentity['appearance']; groupMentionEnabled?: false }
 export type MessagingGroupJoinNotice = { id: string; createdAt: number; people: MessagingPerson[] }
 export type MessagingGroupMemberNotice = MessagingGroupJoinNotice & { reason?: 'removed' | 'deleted' }
 export type MessagingRoom = {
@@ -44,8 +45,10 @@ export type MessagingRoom = {
   contactAssistant?: MessagingContactAssistantChat;
 }
 export function messagingRoomAssistantPeople(room: MessagingRoom | undefined): MessagingPerson[] {
-  return (room?.assistants ?? []).map(({ id, name, character, groupMentionEnabled }) =>
-    ({ id, name, assistantCharacter: character, ...(groupMentionEnabled === false && { groupMentionEnabled }) }))
+  return (room?.assistants ?? []).map(({ id, name, character, groupMentionEnabled, profileId, ownerId, appearance }) =>
+    ({ id, name, assistantCharacter: character, ...(profileId === MESSAGING_ATHENA && {
+      assistantOwnerId: ownerId, ...(appearance && { appearance }),
+    }), ...(groupMentionEnabled === false && { groupMentionEnabled }) }))
 }
 export function ownsRoomAssistant(room: MessagingRoom, userId: string, memberId: string) {
   return isMessagingGroupAssistant(memberId) && !!room.assistants?.some(seat => seat.id === memberId && seat.ownerId === userId)
@@ -60,6 +63,9 @@ export type MessagingDirectory = {
   self: MessagingPerson
   historySync?: true
   assistantSync?: true
+  assistantAppearance?: true
+  assistantOutfitCount?: number
+  assistantVoice?: true
   assistantMemoryPages?: true
   assistantCloudSkills?: true
   assistantSkillCatalog?: { native: string[]; instructions: true }
@@ -179,6 +185,7 @@ export type MessagingConversation = {
   lastMessage?: MessagingMessage
 }
 export type MessagingSnapshot = {
+  talks?: TalkAnnouncement[]
   status: 'signed-out' | 'connecting' | 'online' | 'offline' | 'organization-required'
   accountId: string | null
   directory: MessagingDirectory | null
@@ -210,7 +217,7 @@ export type MessagingThread = {
 }
 export type MessagingPreview = { attachment: MessagingAttachment; bytes: Uint8Array | null }
 export type MessagingTarget = { conversationId?: string | null }
-export type MessagingNotificationTarget = { accountId: string; conversationId: string }
+export type MessagingNotificationTarget = { accountId: string; conversationId: string; talkId?: number }
 export type MessagingSearchCursor = { createdAt: number; id: string }
 export type MessagingSearchHit = {
   accountId: string
@@ -279,6 +286,7 @@ export type MessagingRequests = {
   'set-reaction': [{ accountId: string; conversationId: string; messageId: string; emoji: string; active: boolean }, { reactions: MessagingReaction[]; recent: string[] }]
   'set-visible-thread': [{ conversationId: string | null }, { ok: true }]
   'mark-read': [{ conversationId: string }, MessagingSnapshot]
+  'read-talks': [{ accountId: string; items: TalkReceipt[] }, MessagingSnapshot]
   'save-draft': [MessagingTarget & { text: string; replyTo?: string | null; mentions?: string[] }, MessagingDraft]
   send: [{ conversationId: string; text: string; attachmentIds?: string[]; replyTo?: string | null; mentions?: string[] }, MessagingMessage]
   'view-group-result': [{ accountId: string; messageId: string }, MessagingMessage | null]

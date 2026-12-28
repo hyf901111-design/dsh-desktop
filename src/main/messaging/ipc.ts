@@ -18,8 +18,10 @@ export function registerMessaging(options: {
   root: string
   getWindow: () => BrowserWindow | undefined
   athena?: import('./athena').AthenaService
+  legacyVoice?(accountId: string): import('../../shared/twin-voice').TwinVoice | undefined
   assistantMemories: import('../memory/assistant-memories').AssistantMemories
   received(notice: MessagingIncomingNotice): void
+  receivedAnnouncement?(accountId: string, talk: import('../../shared/theater-talks').TalkAnnouncement): void
   unreadChanged?(count: number): void
   readKnowledgeAttachment(id: string, signal: AbortSignal): Promise<StoredAttachment>
 }) {
@@ -65,10 +67,12 @@ export function registerMessaging(options: {
     root,
     account,
     athena: options.athena,
+    legacyVoice: options.legacyVoice,
     assistantMemories: options.assistantMemories,
     interpretBrief: completeAssistantText,
     twin: { complete: completeAssistantText, encryption: safeStorage },
     received: options.received,
+    receivedAnnouncement: options.receivedAnnouncement,
     readKnowledgeAttachment: options.readKnowledgeAttachment,
     cloud: new MessagingCloud((route, init, signal) => account.messagingRequest(route, init, signal)),
     changed,

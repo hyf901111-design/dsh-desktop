@@ -50,7 +50,8 @@ export function inspectNames<T>(
   const key = term.toLowerCase()
   const names: string[] = []
   let count = 0,
-    total = 0
+    total = 0,
+    visibleExact = 0
   // Appending another filter must never clobber an existing user search.
   let equivalent = !query
   // A full name can single out a row outside the current text search.
@@ -74,6 +75,7 @@ export function inspectNames<T>(
     if (equivalent && search(row, term) !== hit) equivalent = false
     if (!hit) continue
     count++
+    if (label.trim().toLowerCase() === key) visibleExact++
     if (names.length < 5)
       names.push(
         label
@@ -85,6 +87,7 @@ export function inspectNames<T>(
   return {
     total,
     count,
+    visibleExact,
     names,
     equivalent,
     hasQuery: !!query,

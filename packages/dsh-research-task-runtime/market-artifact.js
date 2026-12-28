@@ -4,12 +4,15 @@ import { trendRuntime, trendAxisLabels } from './market-trend-runtime.js'
 import { refineTrendPresentation } from './market-trend-presentation.js'
 import { marketSeriesViewport, observeMarketSeries } from './market-series-viewport.js'
 import { TEMPLATE_LIMITS, TEMPLATE_RULES, tableShapeIssue } from './template-data-contract.js'
+import {forecastTableLayout, FORECAST_TABLE_CSS} from './market-forecast-table.js'
 import { marketTableRuntime,MARKET_TABLE_PAGINATION_CSS } from './market-table-runtime.js'
 import { candleRuntime, candleControls, CANDLE_CONTROLS_CSS } from './market-candlestick.js'
 import { MARKET_REGULAR_FONT_CSS } from './market-font.js'
 import { WORKBENCH_DESIGN_VERSION } from './workbench-design-contract.js'
 import { renderFundMarketArtifact } from './fund-artifact.js'
+import { HEATMAP_CSS,HEATMAP_RUNTIME } from './market-heatmap.js'
 import { MARKET_PRESENTATION_CSS } from './market-presentation.js'
+import { renderMarketEvents, EVENT_AGENDA_CSS } from './market-events.js'
 import { renderPriceVolume, PRICE_VOLUME_CSS } from './market-price-volume.js'
 import { renderOrderBook, ORDER_BOOK_CSS } from './market-order-book.js'
 import { renderFundFlow, FUND_FLOW_CSS } from './market-fund-flow.js'
@@ -19,7 +22,7 @@ import { renderAllocation, ALLOCATION_CSS } from './market-allocation-donut.js'
 import { renderWaterfall, WATERFALL_CSS } from './market-waterfall.js'
 import { renderFunnel, FUNNEL_CSS } from './market-funnel.js'
 import { renderRiskMatrix, RISK_MATRIX_CSS } from './market-risk-matrix.js'
-import { FINANCIAL_PROFILE_VARIANTS, FINANCIAL_PROFILE_FIELDS, renderFinancialProfile, FINANCIAL_PROFILE_CSS } from './financial-profile.js'
+import { FINANCIAL_PROFILE_VARIANTS, FINANCIAL_PROFILE_FIELDS, renderFinancialProfile, financialProfileCss } from './financial-profile.js'
 // Source family: 21H / 42, node 1217:212753. AI supplies data, the host owns presentation.
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const str=v=>typeof v==='string'&&v.trim().length>0&&v.length<=2000
@@ -48,7 +51,7 @@ const marketPanelFields = {
  breadth: '"advancing":1,"flat":0,"declining":1,"metrics":[{"label":"指标","value":"数值"}]',
  scatter: '"xLabel":"横轴","yLabel":"纵轴","items":[{"label":"标的","x":1,"y":1}]',
  pipeline: '"stages":["阶段一","阶段二"],"items":[{"name":"项目","target":"靶点","stage":1,"nextDate":"日期"}]',
- events: '"items":[{"date":"日期","object":"对象","event":"事件","focus":"关注点","window":"窗口","status":"状态"}]',
+ events: '"items":[{"date":"日期","object":"对象","event":"事件","focus":"关注点","window":"窗口","status":"状态"}]；1–120 条，保留来源日期、状态和顺序，可按对象、日期和状态筛选',
  'fund-kpi': '"items":[{"label":"指标","value":"数值","detail":"可选说明"}]',
  'fund-holdings': '"columns":["列名"],"rows":[["单元格"]]',
  'fund-industry': '"items":[{"label":"行业","weight":1,"benchmark":1}]'
@@ -62,8 +65,18 @@ const trendCss=`body[data-sherlock-market="trend"]{padding-bottom:3px}.market-tr
 const trendSeriesCss=Array.from({length:TEMPLATE_LIMITS.trendSeries},(_,i)=>{const color=['var(--sherlock-chart-1)','var(--sherlock-chart-2)','var(--sherlock-chart-3)','#ad78cf','#d58a39','#589a8d'][i%6];return `.trend-${i+1}{stroke:${color};stroke-dasharray:${i>=6?'5 3':'none'}}body .trend-key.trend-${i+1}{color:${color}!important}.trend-key.trend-${i+1}::before{background:currentColor;border:0}`}).join('')+'.trend-legend{flex-wrap:wrap;overflow:visible;gap:2px 10px;justify-content:flex-end}.trend-head{align-items:flex-start;white-space:normal}.trend-key{max-width:none!important}.trend-readout{white-space:normal;overflow-wrap:anywhere}';
 const trendInteractionCss='.market-trend svg{height:clamp(100px,calc(100vh - 84px),132px)}.trend-readout{min-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sherlock-text);font-size:11px;font-variant-numeric:tabular-nums}.trend-crosshair{stroke:var(--sherlock-chart-crosshair);stroke-width:1;stroke-dasharray:3 3}.trend-selected-dot{fill:var(--sherlock-surface);stroke-width:2;vector-effect:non-scaling-stroke}.trend-key{border:0;padding:0;background:transparent;font:inherit;line-height:inherit;cursor:pointer}.trend-key[aria-pressed="false"]{opacity:.4}.trend-key:focus-visible,.market-trend svg:focus-visible{outline:2px solid var(--sherlock-control-primary);outline-offset:2px}'
 const readableTableCss='body[data-sherlock-market="table"] table{font-size:12px;line-height:17px}body[data-sherlock-market="table"] th,body[data-sherlock-market="table"] td{padding:3px 4px}body[data-sherlock-market="table"] th{font-size:11px;line-height:15px}body[data-sherlock-market="table"] tbody a{color:inherit;text-decoration:underline;text-underline-offset:2px}'
+// Keep links in the validated table, including the second name in an
+// explicit join. Only a matching download receipt can back an npm page.
+function npmPackageLink(s,column,value,sources){
+ const registry=s.exploration?.registry
+ if(!registry||registry.column!==column||s.columns[column]!=='npm 包名'||
+    typeof value!=='string'||!/^(?:@[a-z0-9_.-]{1,100}\/)?[a-z0-9_.-]{1,100}$/u.test(value)||
+    value.split('/').some(v=>v==='.'||v==='..'))return
+ const period=registry.days===7?'last-week':registry.days===30?'last-month':registry.days===1?'last-day':null
+ if(!period||!Array.isArray(sources)||!sources.some(v=>v?.url==='https://api.npmjs.org/downloads/point/'+period+'/'+encodeURIComponent(value)))return
+ return 'https://www.npmjs.com/package/'+value
+}
 const auditTableCss=`.market-table-wrap[data-audit-table]{max-width:100%;overflow:auto}.market-table-wrap[data-audit-table] table{width:max-content;min-width:100%;table-layout:auto}.market-table-wrap[data-audit-table] :is(td,th){white-space:nowrap}.market-table-wrap[data-audit-table] .market-audit-identity{position:sticky;left:0;z-index:1;box-shadow:1px 0 var(--sherlock-border)}.market-table-wrap[data-audit-table] td.market-audit-identity{background:inherit!important}.market-table-wrap[data-audit-table]+.terminal-table-toolbar{margin-top:8px}`
-const heatmapInteractionCss='body[data-sherlock-market="heatmap"] .market-heatmap{min-height:160px}body[data-sherlock-market="heatmap"] .market-heat-row,body[data-sherlock-market="heatmap"] .market-tile{min-height:70px}.market-tile{border:0;font:inherit;text-align:left;cursor:pointer;appearance:none}.market-tile[data-selected="true"]{outline:2px solid var(--sherlock-control-primary);outline-offset:-2px}.market-tile:focus-visible{outline:2px solid var(--sherlock-control-primary);outline-offset:-2px}.market-heat-readout{min-height:16px;margin-top:4px;color:var(--sherlock-text);font-size:11px;line-height:16px;font-variant-numeric:tabular-nums}.market-heat-data{max-height:160px;overflow:auto}.market-heat-data table{width:100%}'
 const medicalCss=`.market-scatter svg{display:block;width:100%;height:168px}.market-scatter .grid{stroke:var(--sherlock-chart-grid);stroke-width:.7}.market-scatter .axis{fill:var(--sherlock-chart-label);font:11px var(--sherlock-font-sans)}.market-scatter circle{fill:color-mix(in srgb,var(--sherlock-chart-1) 32%,var(--sherlock-surface));stroke:var(--sherlock-chart-1);stroke-width:1}.market-scatter .point-label{fill:var(--sherlock-text);font:11px var(--sherlock-font-sans)}.market-scatter .caption{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--sherlock-muted)}.market-pipeline{display:grid;grid-template-columns:42px 34px repeat(var(--stage-count),minmax(0,1fr)) 36px;gap:0 3px;align-items:center;font-size:11px;line-height:15px}.market-pipeline>*{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:2px 0;border-bottom:.5px solid var(--sherlock-border)}.market-pipeline .heading{color:var(--sherlock-muted);background:var(--sherlock-market-table-heading)}.market-pipeline .stage{height:5px;background:var(--sherlock-chart-grid);padding:0;border:0}.market-pipeline .stage[data-active="true"]{background:var(--sherlock-chart-1)}.market-pipeline .next{text-align:right;color:var(--sherlock-muted)}.market-events{width:100%;overflow:auto}.market-events table{table-layout:fixed;font-size:11px;line-height:15px}.market-events th,.market-events td{text-align:left;padding:2px 5px;overflow:hidden;text-overflow:ellipsis}.market-events th{font-size:11px}.market-events th:nth-child(1){width:14%}.market-events th:nth-child(2){width:10%}.market-events th:nth-child(3){width:19%}.market-events th:nth-child(4){width:34%}.market-events th:nth-child(5){width:12%}.market-events th:nth-child(6){width:11%}`
 const medicalRefineCss=`.market-scatter svg{height:142px}.market-scatter .point-label{font:11px var(--sherlock-font-sans);text-anchor:middle}.market-scatter .sample-legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px 4px;margin-top:3px;font:11px/16px var(--sherlock-font-sans)}.market-scatter .sample-legend span{min-width:0;overflow-wrap:anywhere}.market-scatter .sample-legend b{color:var(--sherlock-chart-1)}.market-pipeline{display:block;line-height:13px}.market-pipeline>*{overflow:visible;white-space:normal;text-overflow:clip}.market-pipeline .pipeline-head{display:flex;justify-content:space-between;gap:8px;height:16px;padding:0 2px;color:var(--sherlock-muted);background:var(--sherlock-market-table-heading)}.market-pipeline .pipeline-row{display:block;height:29px;padding:1px 2px 3px;border-bottom:.5px solid var(--sherlock-border)}.market-pipeline .pipeline-primary{display:flex;gap:5px;align-items:center;min-width:0;white-space:nowrap}.market-pipeline .pipeline-primary strong{flex:0 0 45px;font-weight:500}.market-pipeline .pipeline-primary .target{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}.market-pipeline .pipeline-primary time{flex:0 0 64px;text-align:right;color:var(--sherlock-muted)}.market-pipeline .pipeline-progress{display:grid;grid-template-columns:repeat(var(--stage-count),minmax(0,1fr));gap:3px;margin-top:3px}.market-pipeline .pipeline-progress .stage{display:block;height:5px}.market-events td{white-space:normal;overflow-wrap:anywhere;text-overflow:clip;vertical-align:top}.market-events th{white-space:nowrap}.market-events th:nth-child(2){width:15%}.market-events th:nth-child(4){width:29%}.market-events th:nth-child(5){width:13%}.market-events th:nth-child(6){width:10%}`
 const medicalInteractionCss=`.market-scatter .scatter-readout{min-height:14px;color:var(--sherlock-text);font-size:11px;line-height:14px;font-variant-numeric:tabular-nums}.market-scatter [data-scatter-point]{cursor:pointer}.market-scatter [data-scatter-point][data-selected="true"] circle{stroke-width:2.5}.market-scatter .sample-legend button{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;border-radius:3px;padding:1px 2px;background:transparent;color:var(--sherlock-text);font:inherit;text-align:left;cursor:pointer}.market-scatter .sample-legend button[aria-pressed="true"]{background:var(--sherlock-surface-muted)}.market-scatter .sample-legend button:focus-visible,.market-events select:focus-visible,.market-pipeline summary:focus-visible{outline:2px solid var(--sherlock-control-primary)}.market-scatter details,.market-events details{max-height:140px;overflow:auto}.market-pipeline .pipeline-row{height:auto;min-height:29px;margin:0}.market-pipeline .pipeline-row summary{cursor:pointer;list-style:none}.market-pipeline .pipeline-row summary::-webkit-details-marker{display:none}.market-pipeline .pipeline-row[open]{background:var(--sherlock-surface-muted)}.market-pipeline .pipeline-detail{padding:4px 1px 5px;color:var(--sherlock-muted);font-size:11px;line-height:14px;white-space:normal}.market-events .event-filters{display:flex;align-items:center;gap:5px;margin-bottom:3px}.market-events select{max-width:105px;border:1px solid var(--sherlock-control-border);border-radius:3px;background:var(--sherlock-control-bg);color:var(--sherlock-control-text);font:11px var(--sherlock-font-sans)}.market-events .event-count{margin-left:auto;color:var(--sherlock-muted);font-size:11px}.market-events .event-detail{font-size:11px;line-height:13px;color:var(--sherlock-muted)}.market-events .market-empty{padding:8px 2px}`
@@ -75,17 +88,7 @@ function scatterRuntime(items,xLabel,yLabel) {
  buttons.forEach((button,i)=>{button.addEventListener('focus',()=>select(i));button.addEventListener('click',()=>select(i));button.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?items.length-1:Math.max(0,Math.min(items.length-1,i+(event.key==='ArrowLeft'?-1:1)));buttons[next].focus()})})
  select(0)
 }
-function eventsRuntime() {
- const root=document.querySelector('.market-events'),date=root?.querySelector('[data-event-date-filter]'),status=root?.querySelector('[data-event-status-filter]'),rows=[...root.querySelectorAll('[data-event-row]')],count=root?.querySelector('.event-count'),empty=root?.querySelector('.market-empty');if(!date||!status||!count||!empty)return
- const update=()=>{let visible=0;rows.forEach(row=>{row.hidden=Boolean(date.value&&row.dataset.eventDate!==date.value||status.value&&row.dataset.eventStatus!==status.value);if(!row.hidden)visible++});count.textContent=visible+' / '+rows.length+' 项';empty.hidden=visible!==0}
- date.addEventListener('change',update);status.addEventListener('change',update);update()
-}
-function heatmapRuntime() {
- const tiles=[...document.querySelectorAll('.market-tile')],readout=document.querySelector('.market-heat-readout');if(!tiles.length||!readout)return
- const select=index=>{const i=Math.max(0,Math.min(tiles.length-1,index));tiles.forEach((tile,n)=>{tile.dataset.selected=String(n===i);tile.setAttribute('aria-pressed',String(n===i))});readout.textContent=tiles[i].getAttribute('aria-label')}
- tiles.forEach((tile,index)=>{tile.addEventListener('pointerenter',()=>select(index));tile.addEventListener('focus',()=>select(index));tile.addEventListener('click',()=>select(index));tile.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?tiles.length-1:Math.max(0,Math.min(tiles.length-1,index+(['ArrowLeft','ArrowUp'].includes(event.key)?-1:1)));tiles[next].focus()})})
- select(0)
-}
+
 function renderScatter(spec) {
  const xs=spec.items.map(i=>i.x),ys=spec.items.map(i=>i.y);
  const domain=values=>{const min=Math.min(0,...values),max=Math.max(0,...values),pad=(max-min||1)*.08;return [min-pad,max+pad]};
@@ -104,12 +107,7 @@ function renderPipeline(spec) {
  const rows=spec.items.map(item=>`<details class="pipeline-row"><summary aria-label="查看${esc(item.name)}项目详情"><div class="pipeline-primary"><strong>${esc(item.name)}</strong><span class="target">${esc(item.target)}</span><time>${esc(item.nextDate)}</time></div><div class="pipeline-progress">${spec.stages.map((_,i)=>`<i class="stage" data-active="${i<item.stage}" aria-label="${esc(spec.stages[i])}${i<item.stage?'已完成':'未完成'}"></i>`).join('')}</div></summary><div class="pipeline-detail">靶点：${esc(item.target)} · 当前阶段：${esc(item.stage?spec.stages[item.stage-1]:'尚未进入首阶段')} · 下一节点：${esc(item.nextDate)}</div></details>`).join('');
  return `<div class="market-pipeline" style="--stage-count:${count}" role="table" aria-label="${esc(spec.title)}">${header}${rows}</div>`;
 }
-function renderEvents(spec) {
- const dates=[...new Set(spec.items.map(item=>item.date))],statuses=[...new Set(spec.items.map(item=>item.status))];
- const controls=`<div class="event-filters"><select data-event-date-filter aria-label="筛选事件日期"><option value="">全部日期</option>${dates.map(date=>`<option value="${esc(date)}">${esc(date)}</option>`).join('')}</select><select data-event-status-filter aria-label="筛选事件状态"><option value="">全部状态</option>${statuses.map(status=>`<option value="${esc(status)}">${esc(status)}</option>`).join('')}</select><span class="event-count" role="status"></span></div>`;
- const rows=spec.items.map(i=>`<tr class="market-event" data-event-row data-event-date="${esc(i.date)}" data-event-status="${esc(i.status)}"><td><details><summary>${esc(i.date)}</summary><div class="event-detail">${esc(i.object)} · ${esc(i.event)}；${esc(i.focus)}；影响窗口 ${esc(i.window)}；${esc(i.status)}</div></details></td><td>${esc(i.object)}</td><td>${esc(i.event)}</td><td>${esc(i.focus)}</td><td>${esc(i.window)}</td><td>${esc(i.status)}</td></tr>`).join('');
- return `<div class="market-events">${controls}<table><thead><tr>${['日期 / 时间','对象','事件','观察重点','影响窗口','状态'].map(v=>`<th>${v}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table><p class="market-empty" hidden>当前筛选没有匹配的事件</p></div>`;
-}
+
 function trendScale(series) {
  const all=series.flatMap(item=>item.values),rawMin=Math.min(...all),rawMax=Math.max(...all)
  const range=rawMax-rawMin||Math.max(1,Math.abs(rawMax)*.02)
@@ -134,14 +132,14 @@ function renderTrend(spec) {
  const selected=`<line class="trend-crosshair" x1="${x(last)}" y1="${top}" x2="${x(last)}" y2="${bottom}"/>${series.map((item,index)=>`<circle class="trend-selected-dot trend-${index+1}" cx="${x(last)}" cy="${y(item.values[last])}" r="3"/>`).join('')}`
  return `<div class="market-trend"><div class="trend-head"><span>${normalized?'归一化基期 = 100':`同口径序列 · ${labels.length} 个时点`}</span><div class="trend-legend">${legend}</div></div><div class="trend-readout" role="status">${esc(labels[last])} · ${series.map(item=>`${esc(item.name)} ${esc(item.values[last])}`).join(' · ')}</div><svg viewBox="0 0 506 164" preserveAspectRatio="xMidYMid meet" data-series-viewport="v2" role="img" tabindex="0" data-selected-index="${last}" aria-label="${esc(series.map(item=>item.name).join('、'))}趋势图；方向键切换时点">${horizontal}${vertical}${lines}${selected}${axis}</svg><div class="trend-footer"><span>样本：${esc(series.map(item=>item.name).join(' / '))}</span><span>${esc(spec.asOf)}</span></div>${table}</div>`
 }
-export function renderMarketArtifact(s) {
+export function renderMarketArtifact(s,metadata) {
  if(!s||!validOpenTerminalLayout(s))return null
  if(s?.version!==1||s.type!=='market'||!str(s.title)||!str(s.asOf)||s.note!==undefined&&!str(s.note))return null
  if(s.sources!==undefined&&(!Array.isArray(s.sources)||s.sources.length>30||s.sources.some(i=>!str(i?.label)||i.url!==undefined&&i.url!==''&&(!str(i.url)||!safeUrl(i.url)))))return null
  if (['fund-kpi','fund-holdings','fund-industry'].includes(s.variant)) return renderFundMarketArtifact(s)
  const metrics=items=>items.map(i=>`<div class="market-metric"><div class="market-label">${esc(i.label)}</div><strong class="market-value">${esc(i.value)}</strong>${i.detail?`<div class="market-detail">${esc(i.detail)}</div>`:''}</div>`).join('')
  const validMetrics=items=>list(items,12)&&items.every(i=>str(i?.label)&&str(i?.value)&&(i.detail===undefined||str(i.detail)))
- let body='',script=''
+ let body='',script='',forecast
  if(FINANCIAL_PROFILE_VARIANTS.includes(s.variant)) {
   const artifact=renderFinancialProfile(s)
   if(!artifact)return null
@@ -220,16 +218,21 @@ export function renderMarketArtifact(s) {
   const auditTable=s.layoutProfile!=='openterminal'&&s.rows.length<=20&&s.columns.length>=3&&/核对|复核|稽核|对账|原表|原文|逐项|audit|reconcil/iu.test(s.title);
   const identityColumn=auditTable?Math.max(0,labels.findIndex(label=>/代码|编号|编码|证券名称|ticker|symbol|identifier/iu.test(label))):-1;
   const identity=index=>index===identityColumn?' class="market-audit-identity"':'';
+  forecast=forecastTableLayout(s,esc)
   const renderRow = (row, index) => `<tr>${row.map((value, column) => {
-   const href = column === 0 ? s.rowLinks?.[index] : null
+   const href = column === 0 ? s.rowLinks?.[index] : npmPackageLink(s,column,value,metadata?.sources??s.sources)
    const content = href
     ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" aria-label="查看 ${esc(value)} 详情">${esc(value)}</a>`
-    : tableSourceLink(s.columns[column], value) ?? esc(value)
+    : forecast&&column<2?forecast.stamp(value,column):tableSourceLink(s.columns[column], value) ?? esc(value)
    return `<td${identity(column)} data-numeric="${numericColumns[column]}" data-tone="${tone(s.tones?.[index]?.[column])}">${content}</td>`
   }).join('')}</tr>`
   const toolbar=`<div class="terminal-table-toolbar"><input type="search" data-market-search aria-label="搜索表格内容" placeholder="搜索表格内容"><span data-market-count role="status"></span></div>`;
-  body=`${auditTable?'':toolbar}<div class="market-table-wrap"${auditTable?' data-audit-table=""':''}><table${columnLayout}<thead><tr>${s.columns.map((c,i)=>`<th${identity(i)} data-numeric="${numericColumns[i]}"><button data-column="${i}" aria-label="按${esc(c)}排序">${esc(s.layoutProfile==='openterminal'?openTerminalColumnLabel(c):c)}</button></th>`).join('')}</tr></thead><tbody>${s.rows.map(renderRow).join('')}</tbody></table></div>${auditTable?toolbar:''}<div class="terminal-table-readout" role="status"></div>`
+  body=`${auditTable?'':toolbar}<div class="market-table-wrap"${auditTable?' data-audit-table=""':''}><table${forecast?' data-forecast-table':''}${columnLayout}<thead><tr>${s.columns.map((c,i)=>`<th${identity(i)} data-numeric="${numericColumns[i]}"><button data-column="${i}" aria-label="按${esc(c)}排序">${forecast?forecast.heading(c,i):esc(s.layoutProfile==='openterminal'?openTerminalColumnLabel(c):c)}</button></th>`).join('')}</tr></thead><tbody>${s.rows.map(renderRow).join('')}</tbody></table></div>${auditTable?toolbar:''}<div class="terminal-table-readout" role="status"></div>`
   script=`(${marketTableRuntime.toString()})();`
+  if(!s.rows.length&&s.exploration?.windowEnd){
+   body='<section role="status"><p>'+esc(s.asOf)+'</p><strong>'+esc(s.exploration.emptyResult)+'</strong></section>'
+   script=''
+  }
  } else if(s.variant==='candlestick') {
   if(s.datasets!==undefined&&s.candles!==undefined)return null
   const groups=s.datasets??[{symbol:'',name:s.title,candles:s.candles}]
@@ -245,20 +248,22 @@ export function renderMarketArtifact(s) {
   if(!list(s.stages,6)||s.stages.length<2||!s.stages.every(str)||!list(s.items,10)||s.items.some(i=>!str(i?.name)||!str(i?.target)||!Number.isInteger(i.stage)||i.stage<0||i.stage>s.stages.length||!str(i.nextDate)))return null
   body=renderPipeline(s)
  } else if(s.variant==='events') {
-  if(!list(s.items,6)||s.items.some(i=>!['date','object','event','focus','window','status'].every(k=>str(i?.[k]))))return null
-  body=renderEvents(s)
-  script=`(${eventsRuntime.toString()})();`
+  if(!list(s.items,120)||s.items.some(i=>!['date','object','event','focus','window','status'].every(k=>str(i?.[k]))))return null
+  const agenda=renderMarketEvents(s.items,esc)
+  body=agenda.body
+  script=agenda.script
  } else if(s.variant==='heatmap') {
   if(!list(s.items,40)||s.items.some(i=>!str(i?.label)||!finite(i.weight)||i.weight<=0||!finite(i.change)))return null
   const total=s.items.reduce((a,i)=>a+i.weight,0),split=s.items.length>3?Math.ceil(s.items.length*.375):s.items.length,groups=[s.items.slice(0,split),s.items.slice(split)].filter(g=>g.length)
   const absoluteWeights=s.items.some(i=>i.weight>100),weightLabel=absoluteWeights?'样本内权重':'权重',weightText=i=>absoluteWeights?(i.weight/total*100).toFixed(2):String(i.weight)
+  const tone=i=>i.change>0?'positive':i.change<0?'negative':'neutral'
   const label=i=>`${i.label} · ${weightLabel} ${weightText(i)}% · 涨跌 ${i.change>0?'+':''}${i.change.toFixed(2)}%`
-  body=`<div class="market-heatmap">${groups.map(g=>`<div class="market-heat-row" style="flex:${g.reduce((a,i)=>a+i.weight,0)/total}">${g.map(i=>`<button type="button" class="market-tile" style="flex:${i.weight};background:color-mix(in srgb,var(--sherlock-market-${i.change>=0?'positive':'negative'}) ${Math.min(88,42+Math.abs(i.change)/3*46)}%,var(--sherlock-surface))" title="${esc(label(i))}" aria-label="${esc(label(i))}" aria-pressed="false"><strong>${esc(i.label)}</strong><span>${i.change>0?'+':''}${i.change.toFixed(2)}%</span><small>${weightLabel} ${weightText(i)}%</small></button>`).join('')}</div>`).join('')}</div><div class="market-heat-readout" role="status">${esc(label(s.items[0]))}</div><div class="market-scale"><span>−3%</span><span>面积 = ${weightLabel} · 颜色 = 涨跌幅</span><span>+3%</span></div><details class="market-heat-data"><summary>完整热力图数据（${s.items.length} 项）</summary><table><thead><tr><th>标的</th><th>权重</th><th>涨跌幅</th></tr></thead><tbody>${s.items.map(i=>`<tr><td>${esc(i.label)}</td><td>${esc(weightText(i))}%</td><td data-tone="${i.change>=0?'positive':'negative'}">${i.change>0?'+':''}${i.change.toFixed(2)}%</td></tr>`).join('')}</tbody></table></details>`
-  script=`(${heatmapRuntime.toString()})();`
+  body=`<div class="market-heatmap">${groups.map(g=>`<div class="market-heat-row" style="flex:${g.reduce((a,i)=>a+i.weight,0)/total}">${g.map(i=>`<button type="button" class="market-tile" style="flex:${i.weight};background:color-mix(in srgb,var(--sherlock-${i.change?'market-'+tone(i):'muted'}) ${Math.min(88,42+Math.abs(i.change)/3*46)}%,var(--sherlock-surface))" title="${esc(label(i))}" aria-label="${esc(label(i))}" aria-pressed="false"><strong>${esc(i.label)}</strong><span>${i.change>0?'+':''}${i.change.toFixed(2)}%</span><small>${weightLabel} ${weightText(i)}%</small></button>`).join('')}</div>`).join('')}</div><div class="market-heat-readout" role="status">${esc(label(s.items[0]))}</div><div class="market-scale"><span>−3%</span><span>面积 = ${weightLabel} · 颜色 = 涨跌幅</span><span>+3%</span></div><details class="market-heat-data" open><summary>完整热力图数据（${s.items.length} 项）</summary><table><thead><tr><th>标的</th><th>权重</th><th>涨跌幅</th></tr></thead><tbody>${s.items.map(i=>`<tr><td>${esc(i.label)}</td><td>${esc(weightText(i))}%</td><td data-tone="${tone(i)}">${i.change>0?'+':''}${i.change.toFixed(2)}%</td></tr>`).join('')}</tbody></table></details>`
+  script=`(${HEATMAP_RUNTIME})();`
  } else if(s.variant==='breadth') {
   if(!['advancing','flat','declining'].every(k=>Number.isSafeInteger(s[k])&&s[k]>=0)||!validMetrics(s.metrics))return null
   const values=[s.advancing,s.flat,s.declining],total=values.reduce((a,v)=>a+v,0)
-  body=`<div class="market-breadth"><div class="market-distribution"><span class="market-label">市场上涨占比</span><strong class="market-participation">${total?(values[0]/total*100).toFixed(1)+'%':'—'}</strong><div class="market-bar" role="img" aria-label="上涨 ${values[0]}，平盘 ${values[1]}，下跌 ${values[2]}">${values.map((v,i)=>`<i style="flex:${v};background:var(--sherlock-${['market-positive','muted','market-negative'][i]})"></i>`).join('')}</div><div class="market-counts">${values.map((v,i)=>`<span data-tone="${['positive','neutral','negative'][i]}">${['上涨','平盘','下跌'][i]} ${v.toLocaleString('en-US')}</span>`).join('')}</div><span class="market-detail">${esc(s.note??'')}</span></div><div class="market-metrics">${metrics(s.metrics)}</div></div>`
+  body=`<div class="market-breadth"><div class="market-distribution"><span class="market-label">上涨占比</span><strong class="market-participation">${total?(values[0]/total*100).toFixed(1)+'%':'—'}</strong><div class="market-bar" role="img" aria-label="上涨 ${values[0]}，平盘 ${values[1]}，下跌 ${values[2]}">${values.map((v,i)=>`<i style="flex:${v};background:var(--sherlock-${['market-positive','muted','market-negative'][i]})"></i>`).join('')}</div><div class="market-counts">${values.map((v,i)=>`<span data-tone="${['positive','neutral','negative'][i]}">${['上涨','平盘','下跌'][i]} ${v.toLocaleString('en-US')}</span>`).join('')}</div><span class="market-detail">${esc(s.note??'')}</span></div><div class="market-metrics">${metrics(s.metrics)}</div></div>`
  } else return null
  const sources=(s.sources??[]).map(i=>i.url?`<a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer">${esc(i.label)} ↗</a>`:`<span>${esc(i.label)}</span>`).join(' · ')
  const provenance=s.variant==='metrics'||FINANCIAL_PROFILE_VARIANTS.includes(s.variant)?s.asOf:''
@@ -266,7 +271,7 @@ export function renderMarketArtifact(s) {
  const breadthCss=`html,body[data-sherlock-market="breadth"]{height:100%}body[data-sherlock-market="breadth"]{padding:8px 12px}.market-breadth{height:100%;display:grid;grid-template-columns:minmax(220px,1fr) minmax(260px,1fr);gap:18px;align-items:stretch}.market-distribution{min-width:0;display:flex;flex-direction:column;justify-content:center;padding:3px 8px 3px 0}.market-participation{display:block;margin:3px 0 9px;font-size:28px;line-height:30px;font-weight:500;font-variant-numeric:tabular-nums}.market-bar{height:10px;margin:0 0 8px}.market-counts{gap:8px;font-size:11px;line-height:16px}.market-distribution>.market-detail{margin-top:10px;line-height:14px}.market-breadth .market-metrics{min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:center}.market-breadth .market-metric{min-height:64px;padding:7px 8px;background:var(--sherlock-surface-muted)}.market-breadth .market-value{font-size:16px;line-height:20px;margin-top:1px}.market-breadth .market-detail{font-size:11px;line-height:11px;margin-top:0}@media(max-width:620px){.market-breadth{grid-template-columns:1fr;gap:8px;height:auto}.market-distribution{padding:0}.market-participation{font-size:24px;line-height:26px;margin:1px 0 5px}.market-distribution>.market-detail{margin-top:4px}.market-breadth .market-metric{min-height:54px}}`;
  const candleCss=CANDLE_CONTROLS_CSS;
  body=openTerminalMarketBody(s,body)
- const style=css+(s.variant==='table'?MARKET_TABLE_PAGINATION_CSS:'')+(s.variant==='trend'?trendCss+trendInteractionCss+trendSeriesCss:'')+(s.variant==='price-volume'?PRICE_VOLUME_CSS:'')+(s.variant==='order-book'?ORDER_BOOK_CSS:'')+(s.variant==='fund-flow'?FUND_FLOW_CSS:'')+(s.variant==='valuation-band'?VALUATION_BAND_CSS:'')+(s.variant==='equity-drawdown'?EQUITY_DRAWDOWN_CSS:'')+(s.variant==='allocation-donut'?ALLOCATION_CSS:'')+(s.variant==='waterfall'?WATERFALL_CSS:'')+(s.variant==='funnel'?FUNNEL_CSS:'')+(s.variant==='risk-matrix'?RISK_MATRIX_CSS:'')+(s.variant==='table'?readableTableCss+auditTableCss:'')+(s.variant==='candlestick'?candleCss:'')+(s.variant==='breadth'?breadthCss:'')+(s.variant==='heatmap'?heatmapInteractionCss:'')+(['scatter','pipeline','events'].includes(s.variant)?medicalCss+medicalRefineCss+medicalInteractionCss:'')+MARKET_PRESENTATION_CSS+(FINANCIAL_PROFILE_VARIANTS.includes(s.variant)?FINANCIAL_PROFILE_CSS:'')
+ const style=css+(forecast?FORECAST_TABLE_CSS:'')+(s.variant==='table'?MARKET_TABLE_PAGINATION_CSS:'')+(s.variant==='trend'?trendCss+trendInteractionCss+trendSeriesCss:'')+(s.variant==='price-volume'?PRICE_VOLUME_CSS:'')+(s.variant==='order-book'?ORDER_BOOK_CSS:'')+(s.variant==='fund-flow'?FUND_FLOW_CSS:'')+(s.variant==='valuation-band'?VALUATION_BAND_CSS:'')+(s.variant==='equity-drawdown'?EQUITY_DRAWDOWN_CSS:'')+(s.variant==='allocation-donut'?ALLOCATION_CSS:'')+(s.variant==='waterfall'?WATERFALL_CSS:'')+(s.variant==='funnel'?FUNNEL_CSS:'')+(s.variant==='risk-matrix'?RISK_MATRIX_CSS:'')+(s.variant==='table'?readableTableCss+auditTableCss:'')+(s.variant==='candlestick'?candleCss:'')+(s.variant==='breadth'?breadthCss:'')+(s.variant==='heatmap'?HEATMAP_CSS:'')+(['scatter','pipeline'].includes(s.variant)?medicalCss+medicalRefineCss+medicalInteractionCss:'')+ (s.variant==='events'?EVENT_AGENDA_CSS:'')+MARKET_PRESENTATION_CSS+financialProfileCss(s.variant)
  const noteText=s.variant==='breadth'?'':s.note??'';
  const noteHtml=noteText.length>240?`<details class="market-methodology"><summary>完整口径与说明</summary><span>${esc(noteText)}</span></details>`:`<span>${esc(noteText)}</span>`;
  const html=`<!doctype html><html><head><meta charset="utf-8"><meta name="sherlock-header-note" content="${esc(s.asOf)}"><style${s.variant==='candlestick'?' data-candle-viewport="v3"':''}>${style}</style></head><body${s.layoutProfile?` data-layout-profile="${s.layoutProfile}"`:""} data-sherlock-market="${s.variant}" data-sherlock-design="${WORKBENCH_DESIGN_VERSION}"${s.variant==='metrics'?` data-metrics-footer-lines="${footerLines}"`:''}${s.variant==='breadth'?' data-sherlock-breadth-refined=""':''} aria-label="${esc(s.title)}">${body}${(provenance||(s.note&&s.variant!=='breadth')||sources)?`<footer class="market-footer">${provenance?`<span class="market-asof">${esc(provenance)}</span>`:''}${noteHtml}<span>${sources}</span></footer>`:''}${script?`<script>${script}</script>`:''}</body></html>`

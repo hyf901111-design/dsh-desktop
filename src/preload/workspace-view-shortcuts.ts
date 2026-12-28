@@ -345,14 +345,18 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
       `[data-workspace-surface="${surface}"]:not(body,[hidden]) .workspace-app-topbar`)
     if (!header || (surface === 'app-factory' && !isFactoryAppId(active?.mode))) return
     const detail = (surface === 'scheduled' || surface === 'integrations') && header.querySelector('[data-workspace-origin-back]')
-    if (detail || surface === eworkActiveConversationMode) return { app: surface, container: header }
+    // The office keeps its messages in its own panel, so the native chat
+    // transcript can be empty even when a meeting is already in progress.
+    const office = surface === 'app-factory' && !!active && header.dataset.officeSessions === active.mode
+    if (office || detail || surface === eworkActiveConversationMode) return { app: surface, container: header }
   }
   function syncCreation(active: ReturnType<typeof activeWorkspace>) {
     if (!newSession) return
     const target = creationTarget(active)
     if (!target) { add.remove(); return }
     const { app, container } = target
-    const label = newSessionLabels[app][english() ? 1 : 0]
+    const office = container.hasAttribute('data-office-sessions')
+    const label = (office ? ['新建会话', 'New conversation'] : newSessionLabels[app])[english() ? 1 : 0]!
     if (add.title !== label) {
       add.title = label
       add.setAttribute('aria-label', label)
@@ -360,6 +364,7 @@ export function mountSessionWorkspaceViewShortcuts(document: Document, reveal: (
     }
     if (add.parentElement !== container) {
       if (container.hasAttribute('data-srb-utilities')) container.prepend(add)
+      else if (office) container.insertBefore(add, container.querySelector(':scope > .od-venue-home'))
       else container.append(add)
     }
   }

@@ -3,6 +3,7 @@ import type { InterfaceSnapshot } from '../../shared/command-interface'
 import type { ClientControl } from '../../shared/command-navigation'
 import {splitConstraint,politeStart,type Property} from './scene-constraints'
 import { isolatedOrder } from './interface-shell'
+import { pagePanels, requestedCollapse } from './interface-series'
 import {sameLabel} from './interface-sounds'
 
 type Scheme = NonNullable<InterfaceSnapshot['appearance']>
@@ -43,7 +44,7 @@ export function appearanceRequest(raw: string) {
 type Edge = 'left' | 'right' | 'bottom'
 type Setting = Extract<ClientControl, { kind: 'panel' | 'tab' | 'order' }>
 type Resident = Extract<Setting, {kind:'tab'}>['tab']
-type Program = { required?:Condition; actions: Setting[]; keep: Edge[]; from?: Resident; retain?: Resident[];locked?:Locks;source?:{field:Edge|'recent';value:boolean} }
+type Program = { scope?:string; required?:Condition; actions: Setting[]; keep: Edge[]; from?: Resident; retain?: Resident[];locked?:Locks;source?:{field:Edge|'recent';value:boolean} }
 const panes = {
   left: ['左侧', '左边', '左手边', '左栏'],
   right: ['右侧', '右边', '右手边', '右栏', '右屏'],
@@ -209,6 +210,10 @@ function guardedLayout(raw: string): Program | undefined {
 // words, unnamed negations or repeated subjects are dropped. A resident
 // tab also owns the right edge, so it cannot satisfy "keep right".
 export function layoutProgram(raw: string): Program | undefined {
+  const close=requestedCollapse(raw)
+  if(close)return {actions:[close],keep:[]}
+  const scoped=pagePanels(raw)
+  if(scoped)return scoped
   const transition=layoutTransition(raw)
   if(transition)return transition
   if (/[左右底下]/u.test(raw)) {
@@ -276,9 +281,11 @@ export function watchLayout(raw: string, local: string | undefined, view: Interf
     b = local ? layoutProgram(local) : a
   if (!a && !b) return
   if (!a || !b || JSON.stringify(a) !== JSON.stringify(b)) throw Error('未确认要保留的面板或操作，未调整布局')
+  if(a.scope && (!local || a.scope!==view.surface || view.busy))throw Error('请先切换到指定的页面，再调整面板')
   if(a.source && view.shell?.[a.source.field]!==a.source.value)throw Error('当前界面和起点不一致，未切换')
   const required=a.required
   const reconfirm=(next:InterfaceSnapshot)=>{
+    if(a.scope && (next.surface!==a.scope || next.busy))throw Error('页面已变化，已停止调整面板')
     if(!required)return
     if(view.surface!==next.surface||a.actions.some(act=>act.kind==='tab'&&!next.shell?.tabs?.includes(act.tab)))throw Error('没能确认同一页面和目标页签，已停止调整')
     verifyConditions(required,next)
@@ -305,10 +312,11 @@ export function watchLayout(raw: string, local: string | undefined, view: Interf
   if (a.retain && !tabsPresent(view)) throw Error('没看到全部要保留的页签，未切换')
   const before = JSON.stringify(values(view))
   return {
-    reconfirm:required?reconfirm:undefined,
+    reconfirm:required||a.scope?reconfirm:undefined,
     steps: a.actions.map((go) => ({ go })),
     facts:a.retain?['tabs' as const]:[],
     verify(v: InterfaceSnapshot) {
+      if(a.scope)reconfirm(v)
       check?.(v)
       if(a.retain&&!tabsPresent(v))throw Error('未能确认所有页签仍打开，已停止调整')
       if (JSON.stringify(values(v)) !== before) throw Error('要保留的面板已发生变化，已停止后续操作')

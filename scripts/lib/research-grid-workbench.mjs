@@ -119,7 +119,7 @@ try{const saved=storage?.getItem(responsiveArrangeKey);if(saved==='auto'||saved=
                   if(collaborationCanWrite()&&artifacts.some((n,i)=>n!==snapshot.artifacts[i]))update({artifacts},false);
                   pendingHistoryTransaction = null;`)
   change('const persistSnapshot = () => {','const persistSnapshot = () => {\nif(!workbenchGrid.save())return false;')
-  change('persist() { finalizeHistoryTransaction(); persistSnapshot(); if(collaborationGesture){collaborationGesture=false;sherlockBoardsAdapter?.finishGesture(sessionId);} },','persist() { const beforeGesture=pendingHistoryTransaction; if(implicitGenerationResizes.size){const canWrite=collaborationCanWrite();const artifacts=snapshot.artifacts.map(n=>implicitGenerationResizes.has(n.id)&&n.preserveGenerationSize===false?{...n,preserveGenerationSize:true}:n);implicitGenerationResizes.clear();if(canWrite)update({artifacts},false);}finalizeHistoryTransaction(); const durable=persistSnapshot(); if(durable && typeof recordCanvasActivity==="function")recordCanvasActivity(beforeGesture); if(collaborationGesture){collaborationGesture=false;sherlockBoardsAdapter?.finishGesture(sessionId);} return durable; },')
+  change('persist() { finalizeHistoryTransaction(); persistSnapshot(); if(collaborationGesture){collaborationGesture=false;sherlockBoardsAdapter?.finishGesture(sessionId);} },','persist({automaticLayout=false}={}) { const beforeGesture=pendingHistoryTransaction; if(implicitGenerationResizes.size){const canWrite=collaborationCanWrite();const artifacts=snapshot.artifacts.map(n=>implicitGenerationResizes.has(n.id)&&n.preserveGenerationSize===false?{...n,preserveGenerationSize:true}:n);implicitGenerationResizes.clear();if(canWrite)update({artifacts},false);}finalizeHistoryTransaction(); const durable=persistSnapshot(); if(durable && typeof recordCanvasActivity==="function")recordCanvasActivity(automaticLayout?null:beforeGesture); if(collaborationGesture){collaborationGesture=false;sherlockBoardsAdapter?.finishGesture(sessionId);} return durable; },')
   // Planning participates in local selection and geometry, but is not a
   // document node. Persist only selection belonging to durable components.
   change('setSelection(selection) { update({ selection: parseResearchCanvasSelection(JSON.stringify(selection), snapshot.files, snapshot.artifacts) }, true); },','setSelection(selection) { update({ selection: parseResearchCanvasSelection(JSON.stringify(selection), snapshot.files, [...snapshot.artifacts,...workbenchGrid.planningNodes()]) }, true); },')
@@ -155,6 +155,7 @@ try{const saved=storage?.getItem(responsiveArrangeKey);if(saved==='auto'||saved=
     setWorkbenchStyle,
     getWorkbenchCells:()=>workbenchGrid.get(),
     getWorkbenchVisibleCells:()=>workbenchGrid.visible(),
+    setWorkbenchToolbarLimit(height){if(workbenchGrid.toolbarLimit(height))update({},false)},
     setWorkbenchContentHeight(id,value){if(workbenchGrid.contentHeight(id,value)){update({},false);return true}return false},
     getWorkbenchDocument:()=>workbenchGrid.document(snapshot),
     initializeWorkbenchDocument(canvas){

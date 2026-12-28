@@ -120,8 +120,12 @@ if(["save","delete","complete"].includes(action)&&researchPreviewWorkspaces.get(
  // replace one existing component's containerSpec, as the refresh service does.
  change('const canvasActions = canvasWorkspaceActions({','const canvasActionAdapter = {')
  change('canWrite:()=>collaborationCanWrite(),','canWrite:structureCanWrite,')
+ // Propagate the privileged refresh origin through the synchronous commit.
+ // A hidden receipt alone can also be an authored operation.
+ change('commit:(next,before)=>{','commit:(next,before,authored=true)=>{')
+ change('if(commitUpdate(patch,false)===false)','if(commitUpdate(patch,false,authored)===false)')
  const controllerEnd='undo:async()=>sherlockShared(sessionId)?await sherlockBoardsAdapter.undo(sessionId):undo()\n      });'
- change(controllerEnd,'undo:async()=>sherlockShared(sessionId)?await sherlockBoardsAdapter.undo(sessionId):undo()\n      };\nconst canvasActions=canvasWorkspaceActions(canvasActionAdapter);\nconst canvasDataRefreshActions=canvasWorkspaceActions({...canvasActionAdapter,canWrite:collaborationCanWrite});')
+ change(controllerEnd,'undo:async()=>sherlockShared(sessionId)?await sherlockBoardsAdapter.undo(sessionId):undo()\n      };\nconst canvasActions=canvasWorkspaceActions(canvasActionAdapter);\nconst canvasDataRefreshActions=canvasWorkspaceActions({...canvasActionAdapter,canWrite:collaborationCanWrite,commit:(next,before)=>canvasActionAdapter.commit(next,before,false)});')
  change('const result=await canvasActions[method](args,options);',`const refresh=options?.previewToken===researchPreviewDataRefreshToken&&['inspect','apply'].includes(method);
  if(refresh&&method==='apply'&&(!Array.isArray(args?.changes)||args.changes.length!==1||args.changes[0]?.op!=='update'||Object.keys(args.changes[0]?.fields||{}).join(',')!=='containerSpec'||!snapshot.artifacts.some(n=>n.id===args.changes[0].id)))throw Error('数据刷新仅可更新当前组件内容。');
  const result=await (refresh?canvasDataRefreshActions:canvasActions)[method](args,options);`)

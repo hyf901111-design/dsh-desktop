@@ -3,7 +3,7 @@ import { mountSirensTabs } from './sirens'
 import { mountCyclopsTabs } from './cyclops'
 import { ATHENA_APPS, MESSAGING_CHANGED, MESSAGING_OPEN_CONVERSATION, MESSAGING_REQUEST, type MessagingResult } from '../shared/messaging'
 import { MENU_BAR_OPEN, MENU_BAR_RECENCY, type MenuBarTarget } from '../shared/menu-bar-tasks'
-import { sidebarUsageTimes, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
+import { menuBarRecency, subscribeSidebarUsage } from '../../scripts/lib/sidebar-session-recency.mjs'
 import { requestBoardPageAction } from './research-board-dialogs'
 import { mountMessagingWorkspace } from './messaging/workspace'
 import { assistantImages } from './messaging/assistant-images'
@@ -14,6 +14,7 @@ import { factoryPanelIcon, factoryPanelTabs, mountFactoryPanelApps } from './app
 import { bindManagementWorkspace } from './management-workspace'
 import { mountChatAppPublication } from './app-factory/chat-publication'
 import { mountAppFactory } from './app-factory/workspace'
+import { officeTwin } from './messaging/office-twin'
 import { mountKnowledgeAppDrop } from './knowledge/app-drop'
 import { dropKnowledgeOnResearchCanvas, writableResearchCanvas } from './research-knowledge-drop'
 import { showOfficeAccessNotice } from './office-access-notice'
@@ -72,7 +73,8 @@ import type { FactoryPreviewMarkSubmission, FactoryPreviewMarkStorageRequest } f
 import type { PptxAnnotationBridge } from '../shared/pptx-annotations'
 import { developerModeEnabledFromArguments } from '../shared/developer-mode'
 import { appVersionFromArguments } from '../shared/app-info'
-import { POST_UPDATE_INTRO_CLAIM_CHANNEL, POST_UPDATE_INTRO_REPLAY_EVENT } from '../shared/post-update-intro'
+import { POST_UPDATE_INTRO_CLAIM_CHANNEL, POST_UPDATE_INTRO_REPLAY_EVENT, TOWN_PREVIEW_CHANNEL } from '../shared/post-update-intro'
+import { digitalEfundAppId } from '../shared/builtin-workspace-apps'
 import { mountPostUpdateIntro } from './post-update-intro'
 import { createSherlockAboutBridge } from './about-info'
 import {
@@ -90,6 +92,8 @@ import { mountDesktopWindowControls } from './desktop-window-controls'
 import { mountDesktopComputerStop } from './desktop-computer-stop'
 import { WINDOW_CONTROL_CHANNEL, WINDOW_CONTROL_STATE_CHANNEL, type WindowControlState } from '../shared/window-controls'
 import { mountFigmaMotionController } from './figma-motion-controller'
+import { setTwinVoiceStorage } from './twin-voice'
+import { hostedTwinPlayer, setTwinSpeechPlayer } from './twin-speech'
 import { getFactoryProfile, getFactoryApp, setFactoryCatalogStorage, setFactoryProfile } from './app-factory/catalog'
 import { mountHomeAppShortcuts } from './home-app-shortcuts'
 import { mountNavigationShortcuts } from './navigation-shortcuts'
@@ -100,7 +104,7 @@ import { watchCommandScene } from './command-live'
 import type { InterfaceRequest, InterfaceSnapshot } from '../shared/command-interface'
 import { clearCommandPointer, pointAtShortcut, watchCommandInput } from './command-pointer'
 import { commandNumbers } from './command-numbers'
-import { onSidebarAppSession } from './sidebar-app-sessions'
+import { onSidebarAppSession, switchActiveOfficeSession } from './sidebar-app-sessions'
 import { defaultNavigationShortcuts, isFactoryAppId, isPanelGame, type HomeApp, type NavigationRegion, type NavigationShortcut } from '../shared/navigation-shortcuts'
 import { mountImageGenerationFlow } from './image-generation-flow'
 import { imageFactoryOpenEvent, mountImageFactory } from './image-factory/view'
@@ -285,6 +289,11 @@ contextBridge.exposeInMainWorld('dshDesktopDirectoryPicker', {
 const requestBrowser = browserRequest((method, input) => ipcRenderer.invoke('browser-app:request', method, input))
 
 function initializeUi(): void {
+  setTwinVoiceStorage((accountId, change) => ipcRenderer.sendSync('digital-office:twin-audio', accountId, change))
+  setTwinSpeechPlayer(hostedTwinPlayer(
+    (id, request) => ipcRenderer.invoke('digital-office:twin-speech', id, request),
+    id => { void ipcRenderer.invoke('digital-office:cancel-twin-speech', id).catch(() => {}) }
+  ))
   // Native window controls do not scale with the web content zoom level.
   const syncAuthNativeScale = (): void => {
     const value = String(1 / webFrame.getZoomFactor())
@@ -404,10 +413,11 @@ function initializeUi(): void {
     messaging.dispose()
   }, { once: true })
   configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))
-  appFactory = mountAppFactory(document, workspaceSurfaceHost, file => safePathForFile(file,webUtils.getPathForFile))
+  appFactory = mountAppFactory(document, workspaceSurfaceHost,
+    file => safePathForFile(file, webUtils.getPathForFile), officeTwin(messaging.assistant, messaging.openCommunityChat))
   const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))
   window.addEventListener('unload',()=>{unbindFactoryGoal();appFactory?.dispose()},{once:true})
-  mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation())
+  mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation(), undefined, messaging.announcements)
   ipcRenderer.on(OPEN_NOTIFICATION_CENTER, (_event, target) => {
     document.dispatchEvent(new CustomEvent(OPEN_NOTIFICATION_CENTER, { detail: target }))
   })
@@ -852,9 +862,9 @@ function initializeUi(): void {
   ipcRenderer.on('management:changed',refreshManagement)
   window.addEventListener('unload',()=>{unbindManagement();ipcRenderer.removeListener('management:changed',refreshManagement)},{once:true})
   if (process.platform === 'darwin') {
-    const publishUsage = () => void ipcRenderer.invoke(MENU_BAR_RECENCY,
-      Object.entries(sidebarUsageTimes()).sort(([, a], [, b]) => b - a).slice(0, 60)).catch(() => {})
-    const unsubscribeUsage = subscribeSidebarUsage(publishUsage)
+    const publishUsage = (openedId?: string) =>
+      void ipcRenderer.invoke(MENU_BAR_RECENCY, menuBarRecency(openedId)).catch(() => {})
+    const unsubscribeUsage = subscribeSidebarUsage(() => publishUsage())
     const openMenuBarTarget = (_event: unknown, target: MenuBarTarget) => {
       void (async () => {
         await flushBeforeCreate()
@@ -862,6 +872,7 @@ function initializeUi(): void {
         else if (target.kind === 'messaging') messaging.open()
         else if (target.kind === 'session') {
           await requestBoardPageAction(document, 'open-session', target.id)
+          publishUsage(target.id)
           workspaceSurfaceHost.revealConversation()
         }
       })().catch(() => {})
@@ -1044,6 +1055,7 @@ function initializeUi(): void {
     const request = ++workspaceViewRequest, origin = workspaceSurfaceHost.current()
     await flushBeforeCreate()
     if (request !== workspaceViewRequest || workspaceSurfaceHost.current() !== origin) return
+    if (switchActiveOfficeSession(document, app, sessionId)) return
     if (app === 'image-factory') return openImageFactorySource(sessionId)
     const native = app === 'note' ? 'notes' : app === 'research' || app === 'spreadsheet' || app === 'presentation' ? app : 'chat'
     if (!await openKnowledgeSession(document, sessionId, native, false, true)) throw Error('无法打开此会话')
@@ -1353,13 +1365,13 @@ function initializeUi(): void {
       }, signal => openNavigationApp('new-chat', signal, 'top')).catch(error => {
         if (!controller.signal.aborted) console.warn('[desktop] could not start the application demo', error)
       }).finally(() => { introDemo = undefined })
-    }, () => {
+    }, intro => {
       document.querySelector<HTMLButtonElement>('.VOzbGW_overlay button.sherlock-settings-back')?.click()
       window.requestAnimationFrame(() => {
-        void openNavigationApp('odyssey-cyclops', new AbortController().signal, 'home')
-          .catch(error => console.warn('[desktop] could not open the game panel', error))
+        void openNavigationApp(intro === 'town' ? digitalEfundAppId : 'odyssey-cyclops', new AbortController().signal, 'home')
+          .catch(error => console.warn('[desktop] could not open the featured app', error))
       })
-    })
+    }, theme => ipcRenderer.invoke(TOWN_PREVIEW_CHANNEL, theme))
   window.addEventListener('unload', () => { introDemo?.abort(); disposePostUpdateIntro() }, { once: true })
   const disposeWorkspaceContent = mountWorkspaceContentIndicators(document,
     (sessionId, views) => ipcRenderer.invoke('workspace-views:content', sessionId, views))
@@ -1467,6 +1479,8 @@ contextBridge.exposeInMainWorld(
     appFactoryOpenSidebarProject: async (id:string) => appFactory?.openSidebarProject(id),
     appFactoryConversations:(projectId:string, visibleIds:string[])=>appFactory?.conversations(projectId,visibleIds) ?? Promise.resolve([]),
     appFactoryConversationLocation:(sessionId:string)=>appFactory?.conversationLocation(sessionId),
+    appFactoryOfficeSessions:()=>appFactory?.officeSessionRows() ?? '[]',
+    appFactoryOfficeSessionUnused:(projectId:string,id:string)=>appFactory?.unusedOfficeSession(projectId,id) ?? Promise.resolve(false),
     appFactoryRestoreConversation:(sessionId:string,location:import('../shared/app-factory-projects').FactoryConversationLocation)=>appFactory?.restoreConversation(sessionId,location),
     appFactoryBindConversation:(projectId:string, sessionId:string)=>{
       if(!appFactory)throw Error('「创建新应用」尚未就绪。')

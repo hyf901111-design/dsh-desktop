@@ -3,7 +3,7 @@ import { checkReplacement } from './spoken-copy'
 import {unsupportedSlideFacts} from './slide-facts'
 import {headerAnswer} from './inspect-headers'
 import { metricForms } from './matrix-vocabulary'
-import { measurementCue } from './office-speech'
+import { measurementCue, numericAddress } from './office-speech'
 import { referenceFont, resolveSlideRequest } from './workspace-passages'
 import type { ReadSet } from './table-inquiry'
 import { resolveTableRequest, type CellProof } from './workspace-cells'
@@ -17,6 +17,7 @@ import {verifyFormatting} from '../presentation/voice-format'
 import { checkFields, checkedPages } from './inspect-presentation'
 import { IncompleteSlide, templateRequirements, orderedThemes, missingThemes, requestedSlideCount, compileTemplateSlide, presentationTemplate, singleFieldPlan, templateGuide, addressablePage, bindPresentationFields, fieldGuide, requestedSlides, styleAnswer, literalAnswer, slideQuery } from './workspace-presentation'
 import { matchesLabel } from './table-filter'
+import { abbreviatedRecords,batchFollowers } from './table-agreement'
 import { checkFormulaReferences } from './formula-references'
 import { address, parseRange, rangeAddress, safeFormula, type Range } from '../../shared/spreadsheet/workbook'
 import { capabilityArgumentIssue } from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
@@ -27,7 +28,7 @@ type Data = Record<string,any>
 type Plan = {protectSlide?:boolean;cellProof?:CellProof;args:{operations:Data[];createName?:string}}
 type Area = {sheetId:string; range:string}
 type Page = {id:string;elements:Data[];notes?:string;design?:Data}
-type Tab = {sheetId:string;name:string;lastUsedRow:number;lastUsedColumn:number}
+type Tab = {sheetId:string;name:string;lastUsedRow:number;lastUsedColumn:number;samples?:{range:string;cells:unknown[][]}[]}
 export type WorkDocument = {
   revision:string|number; read:string; apply:string; undo:string; blank:boolean; missing:boolean
   recentChartId?:string
@@ -146,6 +147,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
           : (scope.readSet?.seriesBy ?? chart?.seriesBy)
       // A list of record labels can outvote a single shared header in
       // either orientation. Only the measure slots describe that axis.
+      const repeated=abbreviatedRecords(scope.tableRequest)||abbreviatedRecords(scope.tableWitness)
       const metricNames = (typed: WorkScope['tableRequest']) =>
         typed?.kind === 'cellStyle'
           ? typed.conditions.map(c=>c.field).join(' ')
@@ -153,8 +155,8 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
           ? [...typed.measures,...(typed.selection.by==='predicate'?typed.selection.conditions.map(c=>c.field):[]),
               ...(typed.selection.by==='predicate'&&typed.selection.filter?.by==='mean'?[typed.selection.filter.field]:[])].join(' ')
           : typed?.kind === 'numbers'
-            ? typed.changes.map((c) => {
-                const key = c.target.split('的').at(-1)!
+            ? (repeated ? typed.changes.slice(0,1) : typed.changes).map((c) => {
+                const key = numericAddress(c.target)?.[1] ?? c.target.split('的').at(-1)!
                 const u = typed.unit
                 return u ? [key,key+'（'+u+'）',key+'('+u+')',key+'/'+u].join(' ') : key
               }).join(' ')
@@ -164,6 +166,18 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
       const byMeasure = [scope.tableRequest, scope.tableWitness].map(metricNames).filter(Boolean).join(' ')
       const selection = scope.tableRequest?.kind === 'inquiry' && scope.tableRequest.selection
       const search = selection && selection.by === 'predicate' && selection.filter
+      // With no spoken separator the instruction contains both axes.
+      // Length scoring would prefer the longer label as a measure,
+      // or tie on “南区库存”. Find the spoken record prefix on exactly
+      // one axis. joinedCell must still validate the full split.
+      const joined = scope.tableRequest?.kind==='numbers' && scope.tableRequest.joined &&
+        scope.tableWitness?.kind==='numbers' && scope.tableWitness.joined
+        ? scope.tableRequest.changes[0]?.target : undefined
+      const followers=scope.tableWitness&&batchFollowers(scope.tableRequest)
+      const recordCue = followers ? (s:string)=>followers.has(s.normalize('NFKC').trim()) : joined ? (text:string) => {
+        const label=text.normalize('NFKC').trim().toLowerCase()
+        return label.length>=2 && label.length+2<=joined.length && joined.startsWith(label)
+      } : search && search.by === 'label' && !byMeasure.trim() ? (s:string) => matchesLabel(search,s) : undefined
       const table =
         !scope.selected && samples[0]
           ? describeTable(
@@ -174,7 +188,7 @@ export async function readDocument(scope:WorkScope,position:EditorPosition,lease
                 ? (name, category) =>
                     metricForms(name, category, scope.intent === 'read').some((form) => measurementCue(byMeasure, form))
                 : undefined,
-              search && search.by === 'label' && !byMeasure.trim() ? (s) => matchesLabel(search, s) : undefined,
+              recordCue,
             )
           : undefined
       const truncated=!scope.selected&&(width<cols||height<rows)
@@ -264,6 +278,27 @@ export function savedTargets(doc:WorkDocument,plan:Plan){
   return [...targets].slice(0,16).join('、')
 }
 
+// Model-supplied ranges do not prove the user named a cell. A typed
+// rename has already checked the current axis and old label. For a
+// free-form write touching an existing label require a spoken cell or a
+// real selection, and do not accept a paraphrase of the dictated value.
+function checkAxisWrite(tab:Tab|undefined,r:number,c:number,item:unknown,speech:WorkScope['sheetSpeech']) {
+  if (!speech || !tab || (r && c) || r>=tab.lastUsedRow || c>=tab.lastUsedColumn) return
+  const destination=new RegExp('(?:^|[^A-Za-z0-9_])'+address(r,c)+'(?![A-Za-z0-9_])','iu')
+  for (const sample of tab.samples??[]) {
+    const {r0,c0,r1,c1}=parseRange(sample.range)
+    if (r<r0 || r>r1 || c<c0 || c>c1) continue
+    const cell=sample.cells[r-r0]?.[c-c0]
+    const before=validObject(cell)?cell.value:cell
+    if (typeof before!=='string' || !before.trim()) return
+    const after=validObject(item)?item.value:item
+    if (before===after && !(validObject(item)&&item.formula)) return
+    if (speech.readings.every(words=>(speech.selection || destination.test(words.normalize('NFKC'))) &&
+        (typeof after!=='string' || words.includes(after)))) return
+    throw Error('未修改表头或行列名。请说出原名和完整新名称，或指定单元格和内容')
+  }
+}
+
 function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
   const tabs=new Map<string,Tab>((doc.view.sheets??[]).map((tab:Tab)=>[tab.sheetId,tab]))
   const added=new Set<string>(doc.missing?[doc.view.activeSheetId]:[])
@@ -289,9 +324,10 @@ function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
     if(box.c0===box.c1)op.cells=op.cells.map((v:unknown)=>Array.isArray(v)?v:[v])
     else if(box.r0===box.r1&&op.cells.every((v:unknown)=>!Array.isArray(v)))op.cells=[op.cells]
     if(op.cells.length!==box.r1-box.r0+1)deny()
-    for(const row of op.cells){
+    for(const [offset,row] of op.cells.entries()){
       if(!Array.isArray(row)||row.length!==box.c1-box.c0+1)deny()
       for(const [i,item] of row.entries()) {
+        checkAxisWrite(tab,box.r0+offset,box.c0+i,item,scope.sheetSpeech)
         if(scope.formulas&&typeof item==='string'&&item.startsWith('='))row[i]={formula:safeFormula(item)}
         else if(validObject(item)&&Object.hasOwn(item,'formula')){
           if(!scope.formulas)deny()

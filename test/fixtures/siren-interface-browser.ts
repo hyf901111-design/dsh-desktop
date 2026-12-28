@@ -4,6 +4,7 @@ import { mountWorkspaceAppWelcome } from '../../src/preload/workspace-welcome'
 import { sampleLibrary } from './siren-library'
 import { sampleViews } from './siren-interface'
 import { WorkspaceSurfaceHost } from '../../src/preload/workspace-surface-host'
+import { runClientControl } from '../../src/preload/command-navigation'
 import { commandInterface } from '../../src/preload/command-interface'
 import { watchCommandInput } from '../../src/preload/command-pointer'
 import type { InterfaceRequest } from '../../src/shared/command-interface'
@@ -63,6 +64,17 @@ Object.assign(window,{
     }else fill()
   },
   listen: ui.references,
+  async route(action: Extract<Parameters<typeof runClientControl>[1], {kind:'knowledge'|'plugin'}>){
+    const task=new AbortController()
+    if(!input.begin(task))return
+    try{
+      return await runClientControl(document,action,task.signal,async (app,page)=>{
+        if(app==='knowledge')knowledge()
+        else if(app==='plugin')await integrations.open(page)
+        else throw Error('Unsupported route')
+      })
+    }finally{input.end(task)}
+  },
   async activate(action: Parameters<typeof ui.control>[0]){
     const task=new AbortController()
     if(!input.begin(task))return

@@ -47,6 +47,39 @@ export function listPptxSlideParts(read: (part: string) => Buffer) {
   return part
  })
 }
+// Resolve the notes relationship on *each* slide, in presentation order.
+// Numbering in notesSlideN.xml need not match slideN.xml after editing.
+export function pptxSpeakerNotes(bytes: Uint8Array): { notes: string[]; visibleNotes?: string[] } {
+ try {
+  const archive = new PptxArchive(bytes)
+  const parts = listPptxSlideParts(part => archive.read(part))
+  const visible: string[] = []
+  const notes = parts.map(part => {
+   let text = ''
+   try {
+    const rels = xml(archive.read('ppt/slides/_rels/' + path.posix.basename(part) + '.rels'))
+    const target = elements(rels, REL, 'Relationship').find(rel =>
+     rel.getAttribute('Type') === R + '/notesSlide' && rel.getAttribute('TargetMode') !== 'External'
+    )?.getAttribute('Target')
+    const file = target && path.posix.normalize(target.startsWith('/') ? target.slice(1) : 'ppt/slides/' + target)
+    if (file && /^ppt\/notesSlides\/[^/]+\.xml$/.test(file)) {
+     const doc = xml(archive.read(file))
+     text = elements(doc, P, 'sp')
+      .filter(shape => elements(shape, P, 'ph').some(ph => ph.getAttribute('type') === 'body'))
+      .flatMap(shape => elements(shape, A, 'p').map(paragraphText))
+      .join('\n').trim().slice(0, 24000)
+    }
+   } catch { /* Notes are optional. Never substitute another slide's script. */ }
+   const show = xml(archive.read(part)).documentElement?.getAttribute('show')
+   if (show !== '0' && show !== 'false') visible.push(text)
+   return text
+  })
+  return visible.length === notes.length ? { notes } : { notes, visibleNotes: visible }
+ } catch {
+  // The PDF can still be presented if note extraction is unsupported.
+  return { notes: [] }
+ }
+}
 export function readPptxParts(archive: PptxArchive) {
  let count = 0
  return listPptxSlideParts(part => archive.read(part)).map((part, index) => {

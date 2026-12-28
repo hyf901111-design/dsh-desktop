@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFile } from 'node:child_process'
-import { access, mkdir, readdir, rename, rm } from 'node:fs/promises'
+import { access, mkdir, readdir, realpath, rename, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -41,6 +41,16 @@ export async function findNodeApiHeaders() {
 }
 
 export async function buildResearchVoice(options = {}) {
+  // The audio-file diagnostic is built only by the isolated test client.
+  // It has no CLI switch or route to the packaged native output.
+  if (options.pcmLab) {
+    const dir = path.dirname(path.resolve(options.output ?? '.'))
+    const relative = path.relative(projectRoot, dir)
+    if (process.platform !== 'darwin' || options.platform || options.testing ||
+        !/^output\/siren-pcm-[a-z0-9-]+\/tools$/u.test(relative) ||
+        path.basename(options.output ?? '') !== 'research-voice.node' || await realpath(dir) !== dir)
+      throw Error('PCM diagnostics require their own physical macOS test directory.')
+  }
   if (options.platform && options.platform !== 'win32') {
     throw new Error('Use --platform win32 for a Windows voice cross-build. Build other voice targets natively.')
   }
@@ -86,6 +96,7 @@ export async function buildResearchVoice(options = {}) {
       '-bundle', '-undefined', 'dynamic_lookup', '-fobjc-arc',
       '-mmacosx-version-min=12.0', '-arch', cpu, ...extra,
       '-DNAPI_VERSION=8', ...(options.testing ? ['-DSHERLOCK_VOICE_TESTING=1'] : []),
+      ...(options.pcmLab ? ['-DSHERLOCK_VOICE_PCM_LAB=1'] : []),
       '-I', headers,
       '-framework', 'Carbon', '-framework', 'AppKit', '-framework', 'AVFoundation', '-framework', 'Speech',
       path.join(projectRoot, 'scripts', 'macos', 'research-voice.mm'), '-o', temporary

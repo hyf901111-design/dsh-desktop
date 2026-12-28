@@ -3,6 +3,7 @@
 // Builds a separate native test binary. Its fake authorization/audio hooks are
 // compiled out of the production addon, so this never opens a permission prompt.
 import assert from 'node:assert/strict'
+import { randomInt } from 'node:crypto'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -19,6 +20,14 @@ const build = spawnSync(process.execPath, [
 ], { encoding: 'utf8' })
 assert.equal(build.status, 0, `Native voice build failed:\n${build.stdout}\n${build.stderr}`)
 const native = createRequire(import.meta.url)(binary)
+test('a busy command snapshot preserves tap order without reusing buffers or accepting partial input', () => {
+  for (let count=0; count<=4; count++) {
+    const frames=Array.from({length:count+2},(_,i)=>i+1)
+    assert.deepEqual(native.__testAudioHandoff(count,false),[count,0,0,320*frames.length,...frames])
+    assert.deepEqual(native.__testAudioHandoff(count,true),[count,0,0,320,1])
+  }
+  for (const count of [5,6]) assert.deepEqual(native.__testAudioHandoff(count,false),[4,0,1,320,1])
+})
 test('command audio retains soft tails, counts real silence and never decodes a truncated suffix',()=>{
   const output = path.join(temporaryDirectory,'command-audio-test')
   execFileSync('/usr/bin/xcrun',['clang++','-std=c++17','-x','c++','-I',path.join(root,'scripts/macos'),'-','-o',output],
@@ -50,6 +59,70 @@ test('command audio retains soft tails, counts real silence and never decodes a 
         assert(!a.eligible());
         a.reset();
         assert(!a.eligible() && a.quiet()==0);
+      }
+    `})
+  execFileSync(output)
+})
+test('command endpoint and quiet tail do not depend on tap packetization or interleaving',()=>{
+  const output = path.join(temporaryDirectory,'command-frame-test')
+  execFileSync('/usr/bin/xcrun',['clang++','-std=c++17','-x','c++','-I',path.join(root,'scripts/macos'),'-','-o',output],
+    {input:String.raw`
+      #include "command-audio.hpp"
+      int main() {
+        for (const int rate : {16000,44100,48000}) {
+          const size_t step = rate/50;
+          std::vector<float> samples(119*step), stereo(2*samples.size(),.8f);
+          for (size_t i=0; i<samples.size(); ++i) {
+            const double t = double(i)/rate;
+            const double level = i>=17*step && i<81*step ? .04 : .00012;
+            samples[i] = stereo[i*2] = level*std::sin(t*3700) + .00065*std::sin(t*314.159);
+          }
+          CommandAudio reference;
+          reference.prepare(rate);
+          reference.append(samples.data(),samples.size());
+          if (!reference.eligible() || reference.quiet() < .6) return 1;
+          for (const size_t block : {127,320,512,1024,2048}) {
+            CommandAudio a;
+            a.prepare(rate);
+            for (size_t i=0; i<samples.size(); i+=block)
+              a.append(&stereo[2*i],std::min(block,samples.size()-i),2);
+            if (a.first!=reference.first || a.last!=reference.last ||
+                a.voiced!=reference.voiced || a.quiet()!=reference.quiet() ||
+                a.clip()!=reference.clip()) return 2;
+            a.append(samples.data(),step-1);
+            if (a.quiet()!=reference.quiet() || a.takeLead()) return 3;
+            a.reset();
+            a.append(samples.data(),step);
+            if (a.eligible() || a.quiet()!=0 || a.total!=step || a.last || a.takeLead()) return 4;
+            size_t at=step;
+            for (;at<19*step;) {
+              const size_t count = std::min(block,19*step-at);
+              a.append(&stereo[2*at],count,2);
+              at+=count;
+              if (a.takeLead()!=(at==19*step) || a.eligible()) return 8;
+            }
+            if (a.takeLead()) return 9;
+            a.reset();
+            a.append(&stereo[2*17*step],2*step,2);
+            if (!a.takeLead() || a.takeLead() || a.eligible()) return 10;
+          }
+          // Sustained soft audio alone cannot initiate or authorize a
+          // command. It can buy a short grace period after a word.
+          CommandAudio tail;
+          tail.prepare(rate);
+          auto near = [&](double factor) {
+            std::vector<float> part(step);
+            for (size_t i=0;i<step;i++) part[i]=tail.floor*factor*std::sin(2*3.14159265*31*i/step);
+            tail.append(part.data(),step);
+          };
+          for (int i=0;i<10;++i) near(2.52);
+          if (tail.voiced || tail.last || tail.eligible() || tail.takeLead()) return 5;
+          for (int i=0;i<7;++i) near(12);
+          const size_t verified=tail.voiced, stop=tail.last;
+          if (!tail.eligible()) return 6;
+          for (int i=0;i<35;++i) near(2.52);
+          if (tail.voiced!=verified || tail.last<=stop || tail.last>stop+12*step || tail.quiet()<.44) return 7;
+        }
       }
     `})
   execFileSync(output)
@@ -481,6 +554,155 @@ test('only a hosted command emits bounded mono 16k frames, never silence or an o
   }
 })
 
+test('blocks attributed commands with a speaker, time and optional recipient',()=>{
+  for(const text of ['他当时说把插件中心给打开我是在附属你给我保持现在这样',
+    '她昨天还跟我讲，点技能','他们那时候又对我说打开定时任务','打开知识库，我只是在复述']){
+    assert.equal(native.__testConflict(text,text),true,text)
+  }
+  assert.equal(native.__testConflict('把插件中心给打开','把插件中心给打开'),false)
+})
+
+test('holds both labels of a spoken change of mind as a native veto until local review', async()=>{
+  const tone = Buffer.from(Float32Array.from({length:9600},(_,i)=>.17*Math.sin(i*.31)).buffer)
+  for (const [i, phrase] of [
+    '不要选已暂停，选已开启标签', '先别点技能我要点的是应用', '点文件资料不对改点经验记忆标签',
+    '不是插件请点技能这个选项', '点文件资料不对改点经验记忆标签算了',
+    '不是技能，我想要的是应用那个分类', '不是已暂停我要的是已完成标签', '不是插件我要的是技能分类算了',
+    '别弄应用了，现在马上换去技能这个分类', '先不要点经验记忆了还是切回文件资料页签',
+    '不弄文件资料，现在立刻选经验记忆那个标签', '先不弄技能，选应用分类', '不弄文件资料',
+    '把任务状态切到已暂停，等等我说反了，应该选已开启', '分类先选 MCP，说错了，我要的是应用',
+    '先别管这些经验记忆，现在调出文件资料', '别管那些文件资料',
+  ].entries()) {
+    const id = 'command-cloud-revision-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    native.__testCommandAudio(16000,tone)
+    native.__testResult(id,phrase,false,false)
+    native.__testCommandAudio(16000,Buffer.alloc(16*800*4))
+    native.__testTick(id,1.5,.8,true,0)
+    await flush()
+    const held = events.filter(e=>e.requestId===id && e.type==='command-reset')
+    assert.equal(held.length,1,phrase)
+    assert.equal(held[0].witness,phrase)
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='command-end'),phrase)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+    native.cancel(id)
+  }
+})
+
+test('sends one payload-free command lead for adjacent voiced frames without changing stream eligibility',async()=>{
+  for (const id of ['command-cloud-adjacent','command-local-adjacent']) {
+    const frame=(ms,voiced=true)=>native.__testCommandAudio(16000,voiced?
+      Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.023*Math.sin(i*.27)).buffer):
+      Buffer.alloc(16*ms*4))
+    let elapsed=0
+    const tick=async(ms,voiced=true)=>{
+      frame(ms,voiced)
+      elapsed+=ms
+      native.__testTick(id,elapsed/1000,voiced?0:ms/1000,true,voiced ? .023 : 0)
+      await flush()
+    }
+    const notices=type=>events.filter(e=>e.requestId===id&&e.type===type)
+    const cloud=id.startsWith('command-cloud-')?1:0
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try {
+      await tick(20)
+      await tick(180,false)
+      await tick(39)
+      assert.equal(notices('command-lead').length,0)
+      await tick(1)
+      await tick(20)
+      assert.equal(notices('command-lead').length,cloud)
+      if (cloud) assert.deepEqual(notices('command-lead')[0],{type:'command-lead',requestId:id})
+      assert.equal(notices('command-frame').length,0)
+      await tick(40)
+      assert.equal(notices('command-frame').length,cloud)
+      await tick(130)
+      assert.equal(notices('command-lead').length,cloud)
+      native.__testResult(id,'打开笔记',false,false)
+      await tick(860,false)
+      native.__testResult(id,'打开笔记',true,false)
+      await flush()
+      assert.equal(notices('utterance').length,1)
+      elapsed=0
+      await tick(40)
+      assert.equal(notices('command-lead').length,2*cloud)
+    } finally { native.cancel(id) }
+  }
+})
+
+test('marks sustained native voice only after enough sound, never from quiet or elapsed time',async()=>{
+  const id='command-cloud-sustained'
+  const frame=ms=>native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.012*Math.sin(i*.16)).buffer))
+  const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  try {
+    frame(140)
+    native.__testResult(id,'说',false,false)
+    native.__testTick(id,.14,0,true,.016)
+    silence(220)
+    native.__testTick(id,.36,.22,true,0)
+    await flush()
+    const frames=()=>events.filter(e=>e.requestId===id&&e.type==='command-frame')
+    assert.ok(frames().length>=1)
+    assert.ok(frames().every(e=>e.sustainedSpeech===undefined))
+    frame(220)
+    native.__testTick(id,.58,0,true,.016)
+    await flush()
+    assert.equal(frames().at(-1)?.sustainedSpeech,true)
+    silence(180)
+    native.__testTick(id,.76,.18,true,0)
+    await flush()
+    assert.equal(frames().at(-1)?.sustainedSpeech,undefined)
+  }finally{native.cancel(id)}
+})
+
+test('marks uninterrupted measured quiet only after the last sound and changes the mark on resumption',async()=>{
+  const id='command-cloud-quiet-anchor'
+  const tone = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.16*Math.sin(i*.35)).buffer))
+  const silence = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  try {
+    tone(700)
+    native.__testResult(id,'点击已完成标签',false,false)
+    native.__testTick(id,.70,0,true,.18)
+    silence(120)
+    native.__testTick(id,.82,.12,true,0)
+    await flush()
+    const frames = () => events.filter(e=>e.requestId===id && e.type==='command-frame')
+    assert.equal(frames().length,2)
+    assert.ok(frames().every(frame=>frame.quietAfterSample===undefined))
+    silence(120)
+    native.__testTick(id,.94,.24,true,0)
+    await flush()
+    const anchor=frames().at(-1)?.quietAfterSample
+    assert.ok(Number.isSafeInteger(anchor) && anchor>0)
+    tone(260)
+    native.__testTick(id,1.20,0,true,.18)
+    await flush()
+    assert.equal(frames().at(-1)?.quietAfterSample,undefined)
+    native.__testResult(id,'点击已完成标签再看类型',false,false)
+    silence(240)
+    native.__testTick(id,1.44,.24,true,0)
+    await flush()
+    const next=frames().at(-1)?.quietAfterSample
+    assert.ok(next>anchor)
+    assert.equal(events.some(e=>e.requestId===id && e.type==='command-end'),false)
+    silence(800)
+    native.__testTick(id,2.24,1.04,true,0)
+    await flush()
+    const ended=events.filter(e=>e.requestId===id && e.type==='command-end')
+    assert.equal(ended.length,1)
+    assert.equal(ended[0].quietAfterSample,next)
+  } finally {native.cancel(id)}
+})
+
 test('delivers consecutive audio during speech and resets at a negation without flushing it', async()=>{
   const id='command-cloud-stream'
   native.start(id,'zh-CN')
@@ -606,12 +828,58 @@ test('a result check attached to a scoped control is distinct from retracting it
       assert.equal(native.__testConflict(other,words),true,other)
   }
   assert.equal(native.__testConflict('切到知识库，不对，确认一下','切到知识库'),true)
+  for (const head of ['点全部', '先选一下已暂停', '麻烦帮我选择经验记忆标签', '选 MCP'])
+    for (const turn of ['说错', '说错了，选已开启', '说错错了', '口误，改点文件资料'])
+      assert.equal(native.__testConflict(head + '，' + turn, head), true, head + turn)
+  assert.equal(native.__testConflict('在搜索框输入口误记录','在搜索框输入口误记录'),false)
+  for(const head of ['应用那个','文件资料','请把类别改成技能','嘿助手已开启这个','MCP'])
+    for(const ending of ['说错了','口误，现在把分类改为插件'])
+      assert.equal(native.__testConflict(head+ending,head),true,head+ending)
+  for (const head of ['任务状态我刚说已开启', '分类选应用', '页签我刚才说的是文件资料', '帮我把类别改成技能'])
+    for (const turn of ['说错','口误，改点文件资料','哎，说错了，选全部'])
+      assert.equal(native.__testConflict(head + '，' + turn, head), true, head + turn)
+  assert.equal(native.__testConflict('搜索我刚说的文件','搜索我刚说的文件'),false)
+})
+
+test('a self-correction of a switching verb is an objection even when the first intent was complete', () => {
+  for (const start of ['先切到文件资料','请切换到已完成标签','帮我点应用','麻烦换到插件这一栏','状态帮我选已开启','我想看经验记忆','我要看应用']) {
+    for (const change of ['刚才那个说错了','我说反了','说错了，切到已暂停那一栏','口误，改点技能']) {
+      assert.equal(native.__testConflict(start + '，' + change, start), true, start + change)
+    }
+    assert.equal(native.__testConflict(start,start), false, start)
+  }
+  for (const word of ['在搜索框里输入说反了','在输入框填写刚才那个说错了'])
+    assert.equal(native.__testConflict(word,word), false, word)
+})
+
+test('a final spoken objection outranks a complete filter and preserves explicit dictation',()=>{
+  for(const lead of ['选择已暂停这个标签','先点应用分类','把状态切到已开启','点一下 MCP 这一栏']){
+    assert.equal(native.__testConflict(lead+'取消',lead),true,lead)
+    assert.equal(native.__testConflict(lead+'，取消。',lead),true,lead)
+  }
+  for(const words of ['在搜索框里输入取消','在备注里键入先点应用分类取消','取消筛选'])
+    assert.equal(native.__testConflict(words,words),false,words)
+  for(const lead of ['把任务状态筛成已暂停','请点一下已开启','把表格打开']){
+    for (const tail of ['别执行','别操作','不过别执行','但是别操作了','千万别执行啊','还是别做了','先别动手',
+      '取消，保持原样','取消这个操作，先维持现状','取消了，保留原状吧'])
+      assert.equal(native.__testConflict(lead+'，'+tail,lead),true,lead+tail)
+  }
+  for(const words of ['在搜索框里输入别执行','在输入框填写不过别操作','帮我输入“别执行”','在输入框里键入取消保持原样'])
+    assert.equal(native.__testConflict(words,words),false,words)
 })
 
 test('a named speaker in either transcript keeps a quoted client request inert',()=>{
   for(const lead of ['嗯，刚才小陈说','前面林经理跟我说','那个同事建议','方才老宋又问']){
     assert.equal(native.__testConflict(lead+'切到右边文件','切到右边文件'),true, lead)
   }
+})
+
+test('keeps first-person examples off the control path even when speech drops the introduction',()=>{
+  for(const intro of ['我只是在读这句话','嗯，我只是念一下这句','我现在举个例子','我是在读个例子']){
+    assert.equal(native.__testConflict(intro+'，打开知识库','打开知识库'),true,intro)
+  }
+  for(const text of ['请在输入框里输入我现在举个例子','在输入框里填写我只是在读这句话'])
+    assert.equal(native.__testConflict(text,text),false,text)
 })
 
 test('keeps a scoped tab restriction only for a corroborated literal prefix',()=>{
@@ -627,6 +895,8 @@ test('keeps a scoped tab restriction only for a corroborated literal prefix',()=
 test('admits client state questions without treating a new action or cancellation as an inspection', async()=>{
   let id
   const frame=Buffer.from(Float32Array.from({length:4800},(_,i)=>.2*Math.sin(i*2*Math.PI*880/48000)).buffer)
+  // The simulated wall clock cannot advance the PCM silence counter.
+  const pause=Buffer.alloc(48*950*Float32Array.BYTES_PER_ELEMENT)
   let time = 0
   const phrases = [
     '右侧屏现在显示哪个页签？','右侧屏现在显示哪个页签，点击一下？',
@@ -692,6 +962,7 @@ test('admits client state questions without treating a new action or cancellatio
       native.__testTick(id,time+=.1,0,true,.2)
     }
     native.__testResult(id,phrase,false,false)
+    native.__testCommandAudio(48000,pause)
     native.__testTick(id,time+=1,.95,true,0)
     native.__testResult(id,phrase,true,false)
     await flush()
@@ -700,6 +971,39 @@ test('admits client state questions without treating a new action or cancellatio
     assert.equal(eventsForVoice[index].type, index%2 ? 'command-reset' : 'command-end', phrase)
   }
   native.cancel(id)
+})
+
+test('holds an undo through a mid-sentence pause, honoring a delayed withdrawal', async()=>{
+  const audio=ms=>native.__testCommandAudio(16000,Buffer.from(Float32Array.from(
+    {length:ms*16},(_,i)=>.18*Math.sin(.27*i)).buffer))
+  const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*Float32Array.BYTES_PER_ELEMENT))
+  const phrase='把刚才改的那个卡片高度给撤掉'
+  for(const withdraw of [true,false]){
+    const id='command-cloud-undo-pause-'+withdraw
+    const ends=()=>events.filter(e=>e.requestId===id &&
+      ['command-end','command-reset','utterance','error'].includes(e.type)).map(e=>e.type)
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      audio(2180)
+      native.__testResult(id,phrase,false,false)
+      silence(530)
+      native.__testTick(id,2.71,.53,true,0)
+      await flush()
+      assert.deepEqual(ends(),[])
+      if(withdraw){
+        audio(860)
+        native.__testResult(id,phrase+'，先别动了',false,false)
+        silence(900)
+        native.__testTick(id,4.47,.90,true,0)
+      }else{
+        silence(200)
+        native.__testTick(id,2.91,.73,true,0)
+      }
+      await flush()
+      assert.deepEqual(ends(),[withdraw?'command-reset':'command-end'])
+    }finally{native.cancel(id)}
+  }
 })
 
 test('prevents a withdrawn partial from resurfacing as a different imperative on local fallback', async()=>{
@@ -1005,4 +1309,856 @@ test('keeps a bounded threshold question with punctuation only for the completed
   assert.equal(events.filter(e=>e.type==='input-incomplete').length,4)
   assert.equal(events.filter(e=>e.type==='command-end').length,5)
   native.cancel(id)
+})
+
+test('keeps a clipped list value or an initial rejected option across a hesitant pause',async()=>{
+  for(const [i,[first,full,negative]] of [
+    ['麻烦帮我任务状态悬疑完','麻烦帮我任务状态选已完成，然后任务类型选全部类型',false],
+    ['把任务类型换成组件任','把任务类型换成组件任务然后把状态换成已开启',false],
+    ['状态设为已暂','状态设为已暂停，再搜日报',false],
+    ['帮我先任务状态选已完成','帮我先任务状态选已完成，再任务类型选组件任务',false],
+    ['麻烦先把类型换成全局任务','麻烦先把类型换成全局任务，然后选已暂停',false],
+    ['帮我向任务状态','帮我先任务状态选已开启，再把类型选全部类型',false],
+    ['帮我先，任务状态悬已开启。','帮我先，任务状态选已开启，接着找日报',false],
+    ['先点一下技能标签','先点一下技能标签，再搜排班',false],
+    ['请选插','请选插件，刚才那个说错了，切到技能标签页',true],
+    ['点应','点应用，我说反了，点插件',true],
+    ['帮我点经验记忆','帮我点经验记忆，不对，选中文件资料那一栏',true],
+    ['请点插件','请点插件，我说反了，点一下技能这个页签',true],
+    ['选一下已暂停','选一下已暂停，算了别执行',true],
+    ['点一下已开启这个','点一下已开启这个页签，我说错了，别执行',true],
+    ['点技能那个标','点技能那个标签，接着搜索清单',false],
+    ['帮我选文件资料这一','帮我选文件资料这一栏，不对，不选了',true],
+    ['点 M C','点 MCP 那一栏',false],
+    ['我要看到 MCP 分类','我要看到 MCP 分类，直接点开它',false],
+    ['我想看已完成的任务','我想看已完成的任务，算了',true],
+    ['首先去知识库','首先去知识库，切到经验记忆',false],
+    ['我要看到电子表格','我要看到电子表格，直接打开它',false],
+    ['我想看研究看板那个页面','我想看研究看板那个页面，帮我打开一下',false],
+    ['我想看看插件中心','我想看看插件中心，算了先别动',true],
+    ['我想要看到笔','我想要看到笔记，但是不去了',true],
+    ['我想看到定时任','我想看到定时任务，可是我暂时不切了',true],
+    ['我要看到表格','我要看到表格，不过先不打开了吧',true],
+    ['我想看看研究看','我想看看研究看板，直接打开它',false],
+    ['把任务状态删成','把任务状态筛成全部，再在列表里搜目录',false],
+    ['先把状态改成全','先把状态改成全部，再任务类型选组件任务',false],
+    ['状态那一栏','状态那一栏，给我看已开启的',false],
+    ['类型这栏','类型这栏，给我看全局任务',false],
+    ['把分类里头','把分类里头的插件给我点开',false],
+    ['换个关键词','换个关键词，搜一下工作周报',false],
+    ['改一下搜索词','改一下搜索词，算了先不要改',true],
+    ['把任务状态先调整到全','把任务状态先调整到全部，再把类型调整到组件任务',false],
+    ['任务类型调整成全局任','任务类型调整成全局任务，等下先别操作',true],
+    ['先把类型设置为组','先把类型设置为组件任务，状态切换成已完成',false],
+    ['把状态切换成已开','把状态切换成已开启，再确认一下',false],
+    ['把状态改成已完','把状态改成已完成，搜框里的字一起清空',false],
+    ['请把类型选组件任','请把类型选组件任务，再切到已暂停',false],
+    ['麻烦把任务状态筛成已暂','麻烦把任务状态筛成已暂停，不过别执行',true],
+    ['请把任务类型直接设为全','请把任务类型直接设为全局任务',false],
+    ['替我任务状态悬疑','替我任务状态选已暂停，类型改成全局任务',false],
+    ['麻烦把状态','麻烦把状态改成已开启，不过先别改了',true],
+    ['给我把右侧边栏','给我把右侧边栏展开来，再帮我隐藏一下左侧栏',false],
+    ['把左边栏收','把左边栏收起来，再帮我把右侧边栏展开来',false],
+    ['请你把左边栏','请你把左边栏打开一下然后收起右边栏',false],
+    ['先把左侧边栏','先把左侧边栏显示然后把右侧边栏显示',false],
+    ['把状态筛成全','把状态筛成全部，搜索排班',false],
+    ['离开现在这个页面','离开现在这个页面，直接去工作首页',false],
+    ['先离开定时任务','先离开定时任务，马上去聊天',false],
+    ['麻烦你从知识库页面','麻烦你从知识库页面回到工作首页',false],
+    ['从当前页','从当前页切换到笔记',false],
+    ['把当前卡片的宽度改成310','把当前卡片的宽度改成310，高度改成215',false],
+    ['左上那张卡片高度调到二百像素','左上那张卡片高度调到二百像素，宽度调到三百像素',false],
+    ['把当前卡片的高度设成两百像','把当前卡片的高度设成两百像素，别做了',true],
+    ['请把右下那张组件的宽调整到350个像','请把右下那张组件的宽调整到350个像素，然后高度调到230',false],
+    ['左上那张卡片的宽度改为310项','左上那张卡片的宽度改为310像素，不过先别改了',true],
+    ['改一下表头','改一下表头，把访问量改成总访问量',false],
+    ['先把任务状态改成已暂停','先把任务状态改成已暂停，算了不要改',true],
+    ['别弄应用了','别弄应用了，现在马上换去技能这个分类',true],
+    ['不弄经验记忆','不弄经验记忆，直接选文件资料页签',true],
+    ['我看一下桥北的库存','我看一下桥北的库存，改成六十五',false],
+    ['我正在看西区的销量','我正在看西区的销量，先别动',true],
+    ['已完成那个不选了','已完成那个不选了，直接把状态筛选设为已开启',true],
+    ['应用这个不点了','应用这个不点了，还是把分类换成技能吧',true],
+    ['先别点插','先别点插件我要点的是MCP',true],
+    ['不要选经验记忆，','不要选经验记忆，请选文件资料',true],
+    ['别点文件资料资','别点文件资料了，还是选经验记忆',true],
+    ['先不要选经验记忆记','先不要选经验记忆，还是选中文件资料',true],
+  ].entries()) {
+    const id='command-cloud-hesitation-'+i
+    const say=ms=>native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16*ms},(_,j)=>.17*Math.sin(j*.32)).buffer))
+    const pause=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    say(1040)
+    native.__testResult(id,first,false,false)
+    pause(600)
+    native.__testTick(id,1.64,.60,true,0)
+    await flush()
+    const ends=()=>events.filter(e=>e.requestId===id && ['command-end','command-reset','utterance'].includes(e.type))
+    assert.equal(ends().length,0,first)
+    say(880)
+    native.__testResult(id,full,false,false)
+    pause(800)
+    native.__testTick(id,3.32,.80,true,0)
+    await flush()
+    assert.deepEqual(ends().map(e=>e.type),[negative?'command-reset':'command-end'],full)
+    if(negative)assert.equal(ends()[0].witness,full)
+    native.cancel(id)
+  }
+})
+
+test('holds an interrupted choice if the first syllable changes or a correction is still waiting for its object',async()=>{
+  const speak=ms=>native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16*ms},(_,j)=>.17*Math.sin(j*.33)).buffer))
+  const pause=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for (const [i,[first,revised,full]] of [
+    ['选经验记忆','嗯经验记忆','选经验记忆说错了点文件资料'],
+    ['帮我点应用','帮我电应用','帮我点应用算了别点'],
+    ['切到文件资料标签','切到文件资料标签不对','切到文件资料标签不对选经验记忆'],
+    ['选技能','选技能说错了','选技能说错了改点插件'],
+  ].entries()) {
+    const id='command-cloud-revisionhold-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    speak(1260)
+    native.__testResult(id,first,false,false)
+    pause(260)
+    native.__testResult(id,revised,false,false)
+    pause(320)
+    native.__testTick(id,1.84,.58,true,0)
+    await flush()
+    const verdict=()=>events.filter(e=>e.requestId===id&&['command-end','command-reset','utterance'].includes(e.type))
+    assert.deepEqual(verdict(),[],revised)
+    speak(1040)
+    native.__testResult(id,full,false,false)
+    pause(740)
+    native.__testTick(id,3.62,.74,true,0)
+    await flush()
+    assert.deepEqual(verdict().map(e=>e.type),['command-reset'],full)
+    assert.equal(verdict()[0].witness,full)
+    native.cancel(id)
+  }
+})
+
+test('bounds a leading first-step pause by audio time and still finishes a standalone instruction', async () => {
+  const id='command-cloud-first-step'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16000},(_,i)=>.17*Math.sin(i*.23)).buffer))
+  native.__testResult(id,'请先把状态换成已完成',false,false)
+  native.__testCommandAudio(16000,Buffer.alloc(16*600*4))
+  native.__testTick(id,1.6,.6,true,0)
+  native.__testTick(id,1.7,.70,true,0)
+  await flush()
+  const ends=()=>events.filter(e=>e.requestId===id && ['command-end','command-reset','utterance'].includes(e.type))
+  assert.equal(ends().length,0)
+  native.__testCommandAudio(16000,Buffer.alloc(16*160*4))
+  native.__testTick(id,1.76,.76,true,0)
+  await flush()
+  assert.deepEqual(ends().map(e=>e.type),['command-end'])
+  native.cancel(id)
+})
+
+test('ends a bare option promptly once its hesitation allowance runs out', async () => {
+  const id='command-cloud-bare-option'
+  native.start(id,'zh-CN')
+  native.__testAuthorize(id)
+  native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16000},(_,i)=>.17*Math.sin(i*.23)).buffer))
+  native.__testResult(id,'请点技能',false,false)
+  native.__testCommandAudio(16000,Buffer.alloc(16*720*4))
+  native.__testTick(id,1.72,.72,true,0)
+  await flush()
+  assert.equal(events.filter(e=>e.requestId===id && e.type==='command-end').length,1)
+  assert.equal(events.filter(e=>e.requestId===id && e.type==='utterance').length,0)
+  native.cancel(id)
+})
+
+test('uses sampled silence for closed list controls without authorizing actions on provisional text', async () => {
+  const tone = Buffer.from(Float32Array.from({length:6400}, (_,i)=>.17*Math.sin(i*.32)).buffer)
+  for (const [i, phrase] of [
+    '点击已暂停按钮', '打开定时任务，然后点击已完成标签。', '进入插件中心选中技能分类',
+    '打开知识库点击经验记忆选项卡', '点击已暂停再告诉我有几条', '打开插件中心点应用然后读出结果名称',
+    '先帮我把图像工厂打开', '我想去插件中心。', '请带我到定时任务', '麻烦帮我回到工作首页',
+    '劳驾，转到电子表格', '给我显示一下左侧边栏', '请把右边栏隐藏一下', '然后点 MCP 分类',
+    '接下来切回表格', '顺手点开研究看板那一页', '调出知识库', '帮忙切去插件中心',
+    '帮我把左侧边栏收起来','请切换到已完成这一栏','麻烦选一下全部标签页','帮忙选择技能这个选项',
+    '把状态改成已开启','麻烦把任务类型换成组件任务','给我把类型切回全部类型。',
+    '把状态改成全部','把任务类型改成全局任务','请把左边栏收起','帮我把右侧边栏展开',
+    '请把任务状态调为已完成，再把任务类型改成全局任务','任务类型选择组件任务然后任务状态选已暂停',
+    '把状态先选已开启，类型直接改成全部类型','麻烦把类型就设为全局任务状态调整到已暂停',
+    '状态调到已完成任务类型调到组件任务','任务类型直接选全局任务，接着把状态就设为全部。',
+    '把分类换成应用吧','赶紧把类别调到技能','快在分类里挑应用。','立刻展开左侧边栏','咱现在直接去演示文稿吧',
+  ].entries()) {
+    const id = 'command-cloud-choice-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    native.__testCommandAudio(16000,tone)
+    native.__testResult(id,phrase,false,false)
+    native.__testCommandAudio(16000,Buffer.alloc(16*280*4))
+    native.__testTick(id,1,.28,true,0)
+    native.__testTick(id,1.08,.36,true,0)
+    await flush()
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='command-end'),phrase)
+    native.__testCommandAudio(16000,Buffer.alloc(16*80*4))
+    native.__testTick(id,1.10,.38,true,0)
+    await flush()
+    assert.equal(events.filter(e=>e.requestId===id && e.type==='command-end').length,1,phrase)
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='utterance'),phrase)
+    native.__testResult(id,phrase,true,false)
+    await flush()
+    assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[phrase])
+    native.cancel(id)
+  }
+})
+
+test('uses spoken pace to hold a reversible first clause for a correction or withdrawal',async()=>{
+  const speech=ms=>native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.19*Math.sin(i*.22)).buffer))
+  const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for (const [i,[first,span,tail,restored]] of [
+    ['选择已完成标签',1760,'，取消，保持原样'],
+    ['给我切换到应用那个选项卡',2960,'，先别动'],
+    ['把左侧边栏收起来',2140,'，等一下，先别动'],
+    ['请你把右边栏打开一下',2080,'，接着把左边栏收起来'],
+    ['麻烦折叠左侧边栏',1960,'，然后展开右侧栏'],
+    ['帮我展开一下右侧栏',2160,'，等一下，先别动'],
+    ['选经验记忆记',1540,'，我刚刚说错了，改选文件资料'],
+    ['先点 MCP 这一栏一',2760,'说错了，改到技能','先点 MCP 这一栏'],
+    ['请点文件资料那一栏栏',2620,'，先别点','请点文件资料那一栏'],
+    ['帮我点技能分类分',2260,'，取消','帮我点技能分类'],
+    ['先点已暂停这一栏这一',1580,'说错了，点击全部那个标签','先点已暂停这一栏'],
+    ['点一下插件选项卡选项',1560,'，先别动','点一下插件选项卡'],
+    ['点文件资料标签页页',1550,'，取消','点文件资料标签页'],
+    ['请把状态就调成已开启',2420,'，再把类型设为组件任务'],
+    ['请把类型直接选全局任务务',2700,'，接着把状态改成已暂停','请把类型直接选全局任务'],
+    ['帮我把任务状态设为已完成完',2650,'，别改了','帮我把任务状态设为已完成'],
+    ['任务类型调整为组件任务任务',2610,'，任务状态调整为全部','任务类型调整为组件任务'],
+    ['状态就选已开启开',1700,'，取消','状态就选已开启'],
+    ['状态筛选已暂停暂',2320,'，哎不对还是切到全部','状态先选已暂停'],
+    ['状态帮我选已完成',2220,'，说反了，改成已暂停'],
+    ['我要看插件',1480,'，我说反了，帮我选技能'],
+    ['替我把任务类型切成全部类型',2920,'，状态选已暂停'],
+    ['状态选全部',1360,'，搜索工作坊'],
+    ['能不能帮我选一下 MCP 标签',3040,'，接着搜索框填上校历'],
+    ['你可不可以帮我点已开启那个页签',3830,'，先别动'],
+    ['把类型先换成组件任务',2460,'，然后状态切到已完成'],
+    ['先调出知识库库',1700,'，再选文件资料','先调出知识库'],
+    ['麻烦进入定时任务定时',2110,'，切到已完成','麻烦进入定时任务'],
+    ['替我点开插件中心中',2180,'，先别切了','替我点开插件中心'],
+    ['顺手帮我进一下插件中',1740,'心，然后点应用分类'],
+    ['麻烦转到定时任',1250,'务，再选已完成'],
+    ['请你打开计划任务，接着只看已暂停的任务',3880,'，再查找简报'],
+    ['把定时任务打开只看已完成的任务',3170,'，在列表里搜一下报表'],
+    ['你能不能帮我打开定时任务接着只看已开启的任务',4870,'，算了'],
+    ['赶紧把定时任务打',2320,'开，然后选已暂停'],
+    ['快去把知识库打开吧',2280,'，先别操作'],
+    ['麻烦把类别换成插件',2300,'，再搜培训'],
+    ['能帮我把列表里的关键词换成春季计划吗',4840,'，算了'],
+    ['请把列表中的搜索词改成冬至吧',3510,'，再看看数量'],
+    ['切换到插件中心',1700,'，选技能分类再搜音频'],
+    ['替我回到知识库',1760,'，算了，先别动'],
+    ['请进一下定时任务',2120,''],
+    ['先去知识库',2440,''],
+    ['切到已暂停那个页签',2300,''],
+    ['点一下技能分类',1740,''],
+    ['把类型直接设为全局任务',2780,''],
+    ['把右边栏展开',1320,''],
+  ].entries()){
+    const id='command-cloud-instruction-grace-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try {
+      speech(span)
+      native.__testResult(id,first,false,false)
+      silence(560)
+      native.__testTick(id,span/1000+.56,.56,true,0)
+      await flush()
+      const ends=()=>events.filter(e=>e.requestId===id && ['command-end','command-reset','utterance'].includes(e.type))
+      assert.equal(ends().length,0,first)
+      const full=(restored??first)+tail
+      if(tail){
+        speech(900)
+        native.__testResult(id,full,false,false)
+        silence(740)
+        native.__testTick(id,span/1000+2.20,.74,true,0)
+      }else{
+        silence(160)
+        native.__testTick(id,span/1000+.72,.72,true,0)
+      }
+      await flush()
+      const withheld=/别|取消|说[错反]|不对|算了/.test(tail)
+      assert.deepEqual(ends().map(e=>e.type),[withheld?'command-reset':'command-end'],full)
+      if(withheld)assert.equal(ends()[0].witness,full)
+    } finally {native.cancel(id)}
+  }
+})
+
+test('ends two fully assigned opposite sidebars on sampled quiet without shortening a missing object or a veto',async()=>{
+  const speech=ms=>native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.19*Math.sin(i*.22)).buffer))
+  const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for (const [i,[words,complete]] of [
+    ['请你把右边栏展开来，然后把左侧栏折叠',true],
+    ['替我把左侧边栏展开一下，把右侧边栏收起',true],
+    ['将左侧栏隐藏接着把右边栏打开',true],
+    ['把右边栏打开再把左侧栏展开',true],
+    ['把右边栏展开来然后打开',false],
+    ['把右边栏展开来然后把左侧栏打开，',false],
+    ['把右边栏展开来然后把左侧栏文件夹打开',false],
+    ['把左侧栏折叠再把左侧栏打开',false],
+    ['把左侧栏展开然后别把右侧栏打开',false],
+    ['把左侧栏展开然后把右侧栏收起然后打开',false],
+    ['把左侧栏展开然后把右侧栏收起，再',false],
+    ['把左侧栏展开然后把右侧栏收起再帮我打开',false],
+  ].entries()) {
+    const id='command-cloud-complete-panes-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try {
+      speech(3380)
+      native.__testResult(id,words,false,false)
+      const ends=()=>events.filter(e=>e.requestId===id&&['command-end','utterance'].includes(e.type))
+      silence(400)
+      native.__testTick(id,3.78,.40,true,0)
+      await flush()
+      assert.equal(ends().length,0,words)
+      native.__testTick(id,4.02,.64,true,0)
+      await flush()
+      assert.equal(ends().length,0,words+' without new PCM')
+      silence(200)
+      native.__testTick(id,4.08,.70,true,0)
+      await flush()
+      assert.deepEqual(ends().map(e=>e.type),complete?['command-end']:[],words)
+    } finally {native.cancel(id)}
+  }
+})
+
+test('does not extend a quick navigation, a final particle or an already specified second step',async()=>{
+  for (const [i,[text,span]] of [
+    ['请帮我切换到定时任务',1430],['切换到表格',1800],['去插件中心吧',1720],
+    ['打开知识库然后点击经验记忆',3920],['把状态改成已完成然后类型调成全局任务',4620],
+    ['请你把右边栏打开一下',1510],['麻烦折叠左侧边栏',1260],['打开左侧栏',1550],
+    ['麻烦展开右侧栏吧',2440],['折叠左侧栏再展开右侧栏',3170],
+    ['点应用这一栏一',900],['选一下已完成这一栏吧',2390],['请选一下技能分类然后搜日历',3150],
+    ['帮我选技能选项卡呀',2150],['点文件资料这一栏就好',2330],['选应用那一栏这一类',2300],
+    ['请把状态就改成已完成吧',2740],['任务类型调整成全局任务啊',2660],
+    ['帮我把类型直接设为全部类型类',1120],['类型改为组件任务再选已完成完',3150],
+    ['请把列表中的搜索词改成日程吧',1950],['把列表中的搜索词换成收据',3520],
+    ['快把知识库打开吧',1120],['替我把分类改成应用吧',1330],['请把表里的数量改成八吧',3400],
+    ['请把列表里的标题改为清单吧',3160],['请把列表里的检索词改成甜点再选技能吧',4210],
+    ['去定时任务只看已完成的任务',1700],['打开定时任务只看已暂停的任务吧',3640],
+    ['把定时任务打开只看已完成的任务再查找培训',4680],['打开插件中心，点击应用标签',3140],
+    ['先打开定时任务，再筛选已完成的任务，读一下名称',5120],
+  ].entries()){
+    const id='command-cloud-final-lead-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try {
+      native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:span*16},(_,n)=>.16*Math.sin(.27*n)).buffer))
+      native.__testResult(id,text,false,false)
+      native.__testCommandAudio(16000,Buffer.alloc(16*480*4))
+      native.__testTick(id,span/1000+.48,.48,true,0)
+      await flush()
+      assert.deepEqual(events.filter(e=>e.requestId===id &&
+        ['command-end','command-reset','utterance'].includes(e.type)).map(e=>e.type),['command-end'],text)
+    } finally {native.cancel(id)}
+  }
+})
+
+test('keeps a short pause inside a slow list journey without delaying ordinary fast navigation',async()=>{
+  const audio = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.17*Math.sin(i*.32)).buffer))
+  const silence = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for(const [i,[phrase,span,more,slowDestination]] of [
+    ['现在转到插件中心',2020,'再点技能分类'],
+    ['把知识库调出来',1680,'接着选中经验记忆'],
+    ['先去定时任务',1440,'然后点击已完成按钮'],
+    ['把插件中心打开',2100,null],
+    ['麻烦进入知识库',1260,null],
+    ['麻烦进入知识库',2280,null,true],
+    ['去知识库',560,''],
+    ['把插件中心调出来',1100,''],
+    ['给我显示右侧边栏',2020,''],
+    ['现在转到电子表格',2020,''],
+  ].entries()){
+    const id='command-cloud-cadence-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    audio(span)
+    native.__testResult(id,phrase,false,false)
+    silence(380)
+    native.__testTick(id,span/1000+.38,.38,true,0)
+    await flush()
+    const ends=()=>events.filter(e=>e.requestId===id && e.type==='command-end').length
+    assert.equal(ends(),more===''?1:0,phrase)
+    if(more){
+      audio(620)
+      native.__testResult(id,phrase+more,false,false)
+      silence(460)
+      native.__testTick(id,span/1000+1.46,.46,true,0)
+      await flush()
+      assert.equal(ends(),1,phrase)
+    }else if(more===null){
+      silence(80)
+      native.__testTick(id,span/1000+.46,.46,true,0)
+      await flush()
+      if(slowDestination){
+        assert.equal(ends(),0,phrase)
+        silence(240)
+        native.__testTick(id,span/1000+.70,.70,true,0)
+        await flush()
+      }
+      assert.equal(ends(),1,phrase)
+    }
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='utterance'),phrase)
+    const final=phrase+(more??'')
+    native.__testResult(id,final,true,false)
+    await flush()
+    assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[final])
+    native.cancel(id)
+  }
+})
+
+test('keeps a short introduction or recent undo with its continuation without delaying a complete command',async()=>{
+  const audio = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.17*Math.sin(i*.33)).buffer))
+  const pause = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for(const [i,[head,ms,full,blocked]] of [
+    ['我只是在念这句话',740,'我只是在念这句话，打开笔记',true],
+    ['先别动，我现在读个例子',720,'先别动，我现在读个例子，切到工作首页',true],
+    ['我看看',580,'我看看，查一下南区的库存',false],
+    ['我正看着表格呢',580,'我正看着表格呢，把南区的销量改成56',false],
+    // A complete status question still goes to the read-only path.
+    ['问一下',590,'问一下，现在选的是哪个标签？',false],
+    ['请把刚才改的撤了',620,'请把刚才改的撤了，恢复原状',false],
+    ['看板上刚才改的最后一处帮我撤',610,'看板上刚才改的最后一处帮我撤回，先别操作',true],
+    ['刚才最后修改的那处给我撤掉',600,'刚才最后修改的那处给我撤掉，其他地方都照旧',false],
+    // An unqualified final 撤回 retains the native cancellation veto.
+    ['把刚刚改的撤回',610,null,true],
+    ['把刚刚改的撤了',610,null,false],
+    ['我现在举个例子',780,null,true],
+    ['把刚刚改的撤了，其他都不变',490,'',false],
+    ['帮我把当前卡片高度设为220像素',490,null,false],
+    ['帮我把当前卡片高度设为220像素吧',490,'',false],
+    ['把刚才做的那一步撤掉，恢复原样',480,'',false],
+    ['把刚刚改的撤回，其他都不变',490,'',true],
+    ['把刚才做的那一步撤回，恢复原样',480,'',true],
+    ['打开笔记',450,'',false],
+  ].entries()){
+    const id='command-cloud-recent-undo-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      audio(1990)
+      native.__testResult(id,head,false,false)
+      pause(ms)
+      native.__testTick(id,1.99+ms/1000,ms/1000,true,0)
+      await flush()
+      const ends=()=>events.filter(e=>e.requestId===id&&['command-end','command-reset','utterance'].includes(e.type))
+      if (full!==''){
+        assert.equal(ends().length,0,head)
+        if(full){
+          audio(740)
+          native.__testResult(id,full,false,false)
+        }
+        pause(920)
+        native.__testTick(id,2.91+ms/1000+(full ? .74 : 0),.92,true,0)
+        await flush()
+      }
+      assert.deepEqual(ends().map(e=>e.type),[blocked?'command-reset':'command-end'],full||head)
+      if(blocked)assert.equal(ends()[0].witness,full||head)
+    }finally{native.cancel(id)}
+  }
+})
+
+test('reports just the unused navigation pause after a native final without delaying the stream',async()=>{
+  for (const [i,[phrase,ms,quiet,min,max]] of [
+    ['切回研究看板',1260,460,25,108],
+    ['打开工作首页',1740,380,195,300],
+    ['把插件中心的页面打开',2680,450,177,248],
+    ['将当前界面转到研究看板',2950,410,205,289],
+    ['调出工作首页的页面',2540,420,203,278],
+    ['去下定时任务那个页面',2640,485,141,213],
+    ['把知识库的页面打开，别动',3020,910,0,0],
+    ['打开工作首页的页面介绍',2810,480,0,0],
+    ['进入演示文稿',820,380,0,0],
+    ['打开工作首页',1740,860,0,0],
+    ['搜索项目记录',1740,620,0,0],
+    ['切到聊天吧',1400,500,90,180],
+    ['先打开左侧的笔记',1320,460,260,330],
+    ['先展开底部面板',900,500,220,300],
+    ['收起一下左边栏',1220,500,169,242],
+    ['把右侧栏打开',1240,680,0,70],
+    ['嘿，赶紧把右边那个边栏收起来呗。',2060,500,163,242],
+    ['请把左侧的这个侧边栏给展开一下吧',1960,500,163,242],
+    ['麻烦把右边边栏给展开一下',1780,500,163,242],
+    ['嘿，赶紧把右边那个边栏收起来呗，别动',2400,920,0,0],
+    ['把左边那个边栏里的报告给展开',2260,935,0,0],
+    ['折叠右边栏',720,820,0,0],
+    ['显示底部面板',860,440,233,312],
+    ['打开左侧栏的笔记',1050,500,0,0],
+    ['先打开左侧的插件中心',1940,850,0,0],
+    ['请打开左侧的研究看板',2480,470,155,225],
+    ['点一下左边的聊天',1110,480,0,0],
+    ['先打开左侧的工作记录',1920,470,0,0],
+    ['先打开右侧的演示文稿',2000,470,0,0],
+    ['先搜索项目记录',1950,600,0,0],
+    ['麻烦你给我换回文件资料标签',3020,480,222,291],
+    ['我要看全部这一栏',1900,590,109,188],
+    ['切到技能',680,720,0,52],
+    ['帮我点一下已暂停标签页',1600,580,118,196],
+    ['把 MCP 那个页签打开',1400,880,0,0],
+    ['帮我搜索已开启标签',1850,560,0,0],
+    ['先别切到经验记忆那个页签',2410,950,0,0],
+  ].entries()){
+    const id='command-cloud-cadence-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      native.__testCommandAudio(16000,Buffer.alloc(16000*4))
+      native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.12*Math.sin(.31*i)).buffer))
+      native.__testResult(id,phrase,false,false)
+      native.__testCommandAudio(16000,Buffer.alloc(quiet*16*4))
+      native.__testTick(id,1+(ms+quiet)/1000,quiet/1000,true,0)
+      native.__testResult(id,phrase,true,false)
+      await flush()
+      const all=events.filter(e=>e.requestId===id)
+      if(phrase.endsWith('别动')||phrase.startsWith('先别')){
+        assert.ok(all.every(e=>e.continuationMs===undefined))
+        // A veto can reach the controller as the whole wording, but
+        // cannot complete an admitted cloud command or trim the veto.
+        assert.equal(all.find(e=>e.type==='utterance')?.text,phrase)
+        assert.equal(all.some(e=>e.type==='command-end'),false)
+        continue
+      }
+      const end=all.findIndex(e=>e.type==='command-end')
+      assert.ok(end>=0 && end<all.findIndex(e=>e.type==='utterance'),phrase)
+      assert.ok(all.every(e=>e.type==='utterance'||e.continuationMs===undefined))
+      const result=all.find(e=>e.type==='utterance')
+      assert.equal(result?.text,phrase)
+      const remaining=result.continuationMs??0
+      assert.ok(remaining>=min && remaining<=max,phrase+' '+remaining)
+    }finally{native.cancel(id)}
+  }
+})
+
+test('keeps slow list destinations together with a following choice using measured speech cadence',async()=>{
+  const audio = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.17*Math.sin(i*.33)).buffer))
+  const pause = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for(const [i,[prefix,ms,full]] of [
+    ['给我切换到知识',2100,'给我切换到知识库，然后选文件资料标签'],
+    ['请带我去计划任务',1860,'请带我去计划任务，接着点已完成选项'],
+    ['劳驾进入插件中',1880,'劳驾进入插件中心，再选择技能分类'],
+    ['带我去芝士',1640,'带我去知识库，点经验记忆按钮'],
+    ['回到定时任',1460,null],
+    ['带我去定时任务',850,''],
+    ['请切换到笔记',1950,''],
+    // At 216 ms per syllable the lead allowance has elapsed. At
+    // 268 ms it is still open at 540 ms and must end by 720 ms.
+    ['打开知识库',1080,''],
+    ['打开知识库',1340,null],
+  ].entries()){
+    const id='command-cloud-listlead-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    audio(ms)
+    native.__testResult(id,prefix,false,false)
+    pause(540)
+    native.__testTick(id,ms/1000+.54,.54,true,0)
+    await flush()
+    const ends=()=>events.filter(e=>e.requestId===id&&e.type==='command-end').length
+    assert.equal(ends(),full===''?1:0,prefix)
+    if(full){
+      audio(940)
+      native.__testResult(id,full,false,false)
+      pause(470)
+      native.__testTick(id,ms/1000+1.95,.47,true,0)
+    }else if(full===null){
+      pause(180)
+      native.__testTick(id,ms/1000+.72,.72,true,0)
+    }
+    await flush()
+    assert.equal(ends(),1,prefix)
+    assert.ok(!events.some(e=>e.requestId===id && e.type==='utterance'),prefix)
+    if(full){
+      native.__testResult(id,full,true,false)
+      await flush()
+      assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[full])
+    }
+    native.cancel(id)
+  }
+})
+
+test('uses the speaker’s pace for a short table preface, addressed filter or page transfer', async()=>{
+  const label=['卡片','组件'][randomInt(2)]
+  const edge=['宽度','高度'][randomInt(2)]
+  const other=edge==='宽度'?'高':'宽'
+  const first='把当前'+label+'的'+edge+'改成'+randomInt(200,440)
+  const amount=randomInt(117,286)
+  const audio = ms => native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.16*Math.sin(i*.26)).buffer))
+  const pause = ms => native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  for(const [i,[prefix,ms,gap,continuation,blocked]] of [
+    ['状态那一栏',1530,740,'，给我看已开启'],
+    ['任务类型这一项',1820,705,'，换为全局任务'],
+    ['嘿，搭档',1110,650,'，请把右侧边栏展开吧'],
+    ['换个关键词',1300,735,'，查一下季度报告'],
+    ['刚才那个编辑',1700,660,'，往回撤一步'],
+    ['左侧那里',1240,670,'，给我展开吧'],
+    ['右边那列',1270,690,'，给我展开吧'],
+    ['右边那一栏',1360,680,null],
+    ['搜索关键词',1200,490,''],
+    ['我说的是状态那一栏',2100,490,'',true],
+    ['状态那一栏选已完成',1100,490,''],
+    ['换个关键词查年度报告',2570,490,''],
+    ['把左侧那里展开吧',921,490,''],
+    ['状态那',1350,730,'一栏请换为已开启'],
+    ['换一下关键',1260,730,'词，请搜年终总结'],
+    ['刚才那个编',1200,690,'辑，帮忙还原原样'],
+    ['我在读刚才那个编辑',2410,480,''],
+    ['调到搜索框那里',1020,490,''],
+    ['看表呢',1240,660,'，把北苑那行的订单数设为23件'],
+    ['看表呢，把北苑那行的订单数设为23',3360,630,'，江心也设为27'],
+    ['看表呢，把北苑那行的订单数设为23',3360,630,null],
+    ['看表',850,680,'，海淀的客流量是多少'],
+    ['看看云桥那行',1740,740,'，把库存改成287'],
+    ['我看一下华南这一行',2430,760,'，进货量是多少'],
+    ['看表格里云台客流量那个格子',4080,730,'，改成87'],
+    ['请看一下这张表里南海这一列',3210,690,'，再帮我看下总额是多少'],
+    ['我看看东区这行',2180,740,null],
+    ['看看西区那行',920,490,''],
+    ['看看白云那行的订单数是多少',3380,490,''],
+    ['看表格里的金额那个格子改成36',3800,490,''],
+    ['麻烦你帮我从知识库转到插件中心',3620,740,'，好吗'],
+    ['请你离开定时任务，再进知识库那一页',3880,740,'，看看文件资料'],
+    ['能帮我打开一下定时任务',3020,540,'吗，马上过去'],
+    ['帮我把任务状态筛选成已完成吧',4140,580,'，再搜培训'],
+    ['赶紧把任务类型调到全局任务',3660,540,'，再把状态换成已暂停'],
+    ['麻烦你把岳麓这一列的订购数改成185',5020,580,'，江滨改成225'],
+    ['帮我把状态改成全部',1160,480,''],
+    ['请你从知识库转到插件中心',1670,480,''],
+    ['能帮我打开一下定时任务',1640,480,''],
+    ['帮我把任务状态筛成已完成再搜培训',5180,480,''],
+    ['帮我把岳麓这行的订购数改成185，江滨改成225',5860,480,''],
+    ['麻烦帮我从知识库去插件中心，然后选择技能',5800,480,''],
+    ['帮我把任务类型换成组件任务吧',4200,540,null],
+    ['请从插件中心切去知识库',2800,740,null],
+    ['嗯，把分类换成应',1740,565,'用，接着搜财务'],
+    ['把分类改成MC',1510,620,'P再搜索工具箱'],
+    [first,4320,840,'，'+other+'设为'+randomInt(201,410)+'像素'],
+    [first,4320,840,null],
+    [first,2410,760,''],
+    [first+'像素',4320,720,''],
+    [first+'，'+other+'设为224',6200,510,''],
+    ['把分类改成M',2180,570,'CP，再搜索会议'],
+    ['你先选分类里面的应',2860,560,'用，然后搜行程'],
+    ['你把状态设成全',1970,580,'部，再找排期'],
+    ['任务类型要全部类',3140,580,'型，状态也选全部'],
+    ['组件任务那个类型，状态',3920,610,'也切到全部'],
+    ['把右侧边栏收集',2580,600,null],
+    ['我看一下表格，把西湖的到货量改成'+amount,3870,560,'，江南的到货量改成'+randomInt(118,243)],
+    ['那对，赶紧把采购量里桥南改成'+amount,4590,560,'，海湾改成150'],
+    ['帮我把销售量这一列离东城改成'+amount,4200,605,'，大港改为226'],
+    ['我看一下表格，把西湖的到货量改成'+amount,3810,690,''],
+    ['我看一下表格，把西湖的到货量改成'+amount+'件',3810,540,''],
+    ['把状态设成全部了',1990,510,''],
+    ['输入把分类改成M',2200,540,''],
+    ['类别我想看插件',1750,645,'，检索词换成图片'],
+    ['我要看到已完成状态的条',1660,520,'目，再找年报'],
+    ['去定时任务里把状态改成已开启',2940,590,'，搜索月末'],
+    ['把右上那块组件的宽调到375',3080,650,'，高改到245'],
+    ['替我将海东的订购量换成213',2940,595,'，西岭换成124'],
+    ['改下表头',1020,600,'，总额换成当月金额'],
+    ['请把分类设成应用',1780,635,null],
+    ['把分类设成应用',760,490,''],
+    ['把分类设成应用吧',2170,490,''],
+    ['把右上那张卡片的高度改成213像素',3500,815,''],
+    ['把左下卡片的宽改成282，高改成276',4250,490,''],
+    ['把客流量列里东门改成223',2380,720,'，滨江改成220'],
+    ['把客流量列表东门改成223',2380,720,'，滨江改成220'],
+    ['把东湖这一项的退货量改成251',2810,740,'，海滨那项改成223'],
+    ['请把青山那条记录的金额调到151',3140,700,null],
+    ['把进货量那一栏里东港设为九十七',3020,740,'，高新设为三十'],
+    // The last word of a live partial may change before a resumption.
+    // Keep the actual complete transcript, never supply the second field.
+    ['哎，赶紧把江东那行的销售量设为162',3260,650,'，中原那行也设为179'],
+    ['麻烦看着表格，把进货额里云山调到80',3680,620,'，天湖调到65'],
+    ['快把退货量力海滨改成151',2740,720,'，桃花改成123'],
+    ['把合同额里湖西改成95',2440,645,null],
+    ['看下表格，把月订单东区改成26',3120,660,'，北区改成35'],
+    ['马上把现在这个卡片的歌设为390',3150,620,'，宽设为500'],
+    ['请将营业分析组件高度调到325',3180,620,'，宽度调到400'],
+    ['你看我把销售额里江北设成69',3430,490,''],
+    ['输入把销售量里西街改成269',2770,490,''],
+    ['把销售额里南站改成220，北站改成79',3300,490,''],
+    ['把销售额里南站改成220元',2740,490,''],
+    ['把销售额里南站改成220',1220,490,''],
+    ['我看看这个表格',2060,700,'，把仓库的列名改成库房'],
+    ['我看看那个表格',1880,490,''],
+    ['现在选中那',2020,790,'块卡片，高度再调到'+amount],
+    ['当前选中的这张卡',2490,775,'，宽度改成330像素吧'],
+    ['已经选中那块卡片',2460,775,null],
+    // An open first dimension already has its own 680 ms hold.
+    ['把当前选中这张卡的宽改成300像素',3870,540,'，高调成220'],
+    ['把当前选中这张卡的宽改成300像素',3870,715,''],
+    ['把当前选中这张卡的宽改成300像素吧',3870,540,''],
+    ['改一下发货量',1780,600,'，西山改成'+amount],
+    ['帮我改一下到货额',2070,630,'，南湖是34'],
+    ['改下库存',1230,705,null],
+    ['改一下发货量，先别改',2370,530,'',true],
+    ['把到货量改成120件',2710,520,''],
+    ['搜索栏里输入改一下发货量',3260,520,''],
+    ['改一下发货量',940,540,''],
+    ['我看看这表',1450,680,'，把库存列改名'],
+    ['先看一下新城那',2010,630,'行，加五件'],
+    ['我看一下江东那一',2280,695,'条记录的订单数是多少'],
+    ['看看那边的表格',2370,490,''],
+    ['把订单量这列中江北改成102吧',2690,510,''],
+    ['把订单量这列中江北改成102，南岸改成120',4480,510,''],
+    ['把订单量这列中江北改成102',1240,510,''],
+    ['把表格中C2改成123',2820,510,''],
+    ['在知识库搜索把销量列里南岸改成128',3240,510,''],
+    ['帮我把东湖的到货量改成329份',3190,490,''],
+    ['帮我把东湖的到货量改成329，海淀的改成191',4710,490,''],
+    ['搜索框里输入把分类换成技能',3700,490,''],
+    ['我要看到已完成状态的条目，然后搜索年末',3400,490,''],
+  ].entries()){
+    const id='command-cloud-pace-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      const ends=()=>events.filter(e=>e.requestId===id&&['command-end','command-reset'].includes(e.type))
+      audio(ms)
+      native.__testResult(id,prefix,false,false)
+      pause(gap)
+      native.__testTick(id,(ms+gap)/1000,gap/1000,true,0)
+      await flush()
+      assert.equal(ends().length,continuation===''?1:0,prefix)
+      if(continuation){
+        audio(1460)
+        native.__testResult(id,prefix+continuation,false,false)
+        pause(560)
+        native.__testTick(id,(ms+gap+2020)/1000,.56,true,0)
+      }else if(continuation===null){
+        pause(900-gap)
+        native.__testTick(id,ms/1000+.9,.9,true,0)
+      }
+      await flush()
+      assert.equal(ends().length,1,prefix)
+      assert.equal(ends()[0].type,blocked?'command-reset':'command-end',prefix)
+      if(continuation){
+        native.__testResult(id,prefix+continuation,true,false)
+        await flush()
+        assert.deepEqual(events.filter(e=>e.requestId===id&&e.type==='utterance').map(e=>e.text),
+          [prefix+continuation],prefix)
+      }
+    }finally{native.cancel(id)}
+  }
+})
+
+test('keeps a slow round amount until its ones digit or a real end of speech',async()=>{
+  const feed=(ms,voice)=>native.__testCommandAudio(16000,voice?
+    Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.16*Math.sin(i*.26)).buffer):
+    Buffer.alloc(16*ms*4))
+  for(const [i,[head,first,last,ms,hold]] of [
+    ['请将东湖那行订购数调到','240','246吧',4360,true],
+    ['把南山的预算改成','90','94',3180,true],
+    ['把C4改成','160','169',2600,true],
+    ['把访问量这一列的江北设为','三百二十','三百二十六',4540,true],
+    ['把北湖的客流量换成','200',null,4120,true],
+    ['把北湖的客流量换成','207',null,4120,false],
+    ['把北湖的客流量换成','200吧',null,4120,false],
+    ['把销量改成','80',null,920,false],
+    ['请把B2改成90再把C2改成','300',null,5260,false],
+    ['在列表里搜索','160',null,3120,false],
+  ].entries()){
+    const id='command-cloud-round-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      const ends=()=>events.filter(e=>e.requestId===id && ['command-end','command-reset'].includes(e.type))
+      feed(ms,true)
+      native.__testResult(id,head+first,false,false)
+      feed(580,false)
+      native.__testTick(id,ms/1000+.58,.58,true,0)
+      await flush()
+      assert.equal(ends().length,hold?0:1,head+first)
+      if(last){
+        feed(530,true)
+        native.__testResult(id,head+last,false,false)
+        feed(510,false)
+        native.__testTick(id,ms/1000+1.62,.51,true,0)
+      }else if(hold){
+        feed(240,false)
+        native.__testTick(id,ms/1000+.82,.82,true,0)
+      }
+      await flush()
+      assert.deepEqual(ends().map(e=>e.type),['command-end'],head)
+      native.__testResult(id,head+(last??first),true,false)
+      await flush()
+      assert.deepEqual(events.filter(e=>e.requestId===id && e.type==='utterance').map(e=>e.text),[head+(last??first)])
+    }finally{native.cancel(id)}
+  }
+})
+
+test('does not shorten pauses for literals, narration, partial option names or controls outside the list',async()=>{
+  const tone=Buffer.from(Float32Array.from({length:6400},(_,i)=>.17*Math.sin(i*.31)).buffer)
+  for(const [i,phrase] of ['点击已暂停', '点击发送按钮','搜索已暂停按钮','输入点击已暂停按钮','点击已完成标签，',
+    '他说点击已暂停按钮','打开定时任务点击技能标签','点技能搜排版','不对，别点击已完成标签','点击已完成标签？',
+    '任务类型切到组件','任务状态选全部，','帮我把状态切到已开启再','状态改成全局任务',
+    '把状态改成已暂停，等等','把任务状态改成已完成吗','你说任务类型改成组件任务','把类型改成全部类型然后打开',
+    '能不能把分类改成应用','把分类换成应用，再搜','把类别调到技能吗','把分类换成插件中心','在分类里挑一个',
+    '他说把分类选成技能','搜索把分类换成应用','把分类选成应用然后打开','把任务分类切到已开启','把分类改成技能，',
+    '输入把任务状态切到全部','把状态调到已完成再改成已暂停','状态切到全部再把类型换成','类型选全局任务类型选组件任务',
+    '任务状态选全部任务类型设为全局','状态直接改到已暂停类型调为已完成','任务类型选组件任务状态选已开启等一下',
+    '你看任务类型先选全局任务状态设为已暂停','任务类型选组件任务状态选已开启再',
+    '选择全部','选择全部按钮','选择全部然后删除','选中全部选项','切回知识库然后','点开笔记里的',
+    '调出研究看板，','顺手点开浏览器','调出知识库之后，先别操作','选一下全部标签，再',
+    '我想去插件中心，','先帮我把图像工厂打开再','请带我到定时任务吗','请把右边栏隐藏一下好不好',
+    '我说先把左侧栏打开','请把笔记打开然后点','我想去知识库里搜索合同','请先别转到电子表格'].entries()){
+    const id='command-cloud-no-rush-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    native.__testCommandAudio(16000,tone)
+    native.__testResult(id,phrase,false,false)
+    native.__testCommandAudio(16000,Buffer.alloc(16*360*4))
+    native.__testTick(id,1,.36,true,0)
+    await flush()
+    assert.ok(!events.some(e=>e.requestId===id && (e.type==='command-end'||e.state==='transcribing')),phrase)
+    native.cancel(id)
+  }
+})
+
+test('waits through provisional punctuation and rejects a shortened final that dropped the unfinished step',async()=>{
+  const tone=Buffer.from(Float32Array.from({length:6400},(_,i)=>.17*Math.sin(i*.31)).buffer)
+  for(const [i,[partial,final,complete]] of [
+    ['打开定时任务然后。','打开定时任务',false],
+    ['打开定时任务再点','打开定时任务',false],
+    ['打开插件中心选中，','打开插件中心',false],
+    ['现在转到插件中心再帮我选，','现在转到插件中心',false],
+    ['顺手帮我回到知识库接着选中。','顺手帮我回到知识库',false],
+    ['把插件中心调出来再点一下','把插件中心调出来',false],
+    ['点击已暂停按钮再搜','点击已暂停按钮',false],
+    ['点击已开启再告诉我。','点击已开启',false],
+    ['点击已暂停再搜索。','点击已暂停，再搜索晨报',true],
+    ['进入插件中心然后点击','进入插件中心然后点击技能',true],
+    ['进入插件中心然后点击','停一下',true],
+  ].entries()){
+    const id='command-cloud-wait-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    native.__testCommandAudio(16000,tone)
+    native.__testResult(id,partial,false,false)
+    native.__testCommandAudio(16000,Buffer.alloc(16*620*4))
+    native.__testTick(id,1.1,.62,true,0)
+    await flush()
+    assert.ok(!events.some(e=>e.requestId===id && (e.type==='command-end'||e.state==='transcribing')),partial)
+    native.__testCommandAudio(16000,Buffer.alloc(16*280*4))
+    native.__testTick(id,1.38,.90,true,0)
+    native.__testResult(id,final,true,false)
+    await flush()
+    const outcomes=events.filter(e=>e.requestId===id && ['utterance','input-incomplete'].includes(e.type))
+    assert.deepEqual(outcomes.map(e=>e.type),[complete?'utterance':'input-incomplete'],partial)
+    native.cancel(id)
+  }
 })

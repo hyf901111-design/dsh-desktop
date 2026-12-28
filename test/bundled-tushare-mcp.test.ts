@@ -116,6 +116,23 @@ it('真实工具定义变化仍在执行前拒绝旧调用，目录不会被预�
  const current=Object.values(f.service.store.snapshot().tools).find(item=>item.id===tool.id)!
  expect(current.inputSchema.required).toContain('mustProvide')
 })
+it('普通启动只轮换运行环境，复用只读看板绑定的版本，账号轮换仍使旧绑定失效',async()=>{
+ const f=await serviceFixture({bundledDatapro:{request:async()=>{throw new Error('启动不应发送数据请求')},authenticated:()=>true}})
+ const bindings=async()=>{
+  await f.row()
+  return f.service.runtimeSnapshot().connections.map(({id,revision,toolGrants})=>({id,revision,toolGrants}))
+ }
+ const first=await bindings()
+ expect(first).toHaveLength(2)
+ for(let i=0;i<2;i++){
+  const epoch=f.service.runtimeEpoch
+  f.service.rotateRuntime()
+  expect(f.service.runtimeEpoch).not.toBe(epoch)
+  expect(await bindings()).toEqual(first)
+ }
+ f.service.rotateIdentity()
+ expect(await bindings()).toEqual(first.map(c=>({...c,revision:c.revision+1})))
+})
 it('缺少工具定义的内置缓存仍由已知预置安全修复',async()=>{
  const f=await serviceFixture(),first=await f.row(),connection=f.service.store.snapshot().connections[first.id]!
  await f.service.store.change(state=>{delete state.tools[connection.toolGrants[0]!]})

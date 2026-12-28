@@ -1,4 +1,5 @@
 import {completedMeasure,resolveSpokenLabel,spokenHeaders,verifyHeader} from './workspace-metrics'
+import {latestDistinctCell, latestEditOnly, sheetContentUndo, spokenCellRollback} from './recent-edit'
 import {randomUUID} from 'node:crypto'
 import {pinyin} from 'pinyin-pro'
 import {spokenOrdinal} from '../../shared/command-navigation'
@@ -278,7 +279,41 @@ export function projectChartRanges(doc:WorkDocument,scope:WorkScope,text:string,
 const undoKinds:Record<string,string>={加粗:'bold',斜体:'italic',下划线:'underline',底色:'background',背景色:'background',
   字色:'color',文字颜色:'color',字号:'fontSize',对齐:'align',边框:'border',数字格式:'numberFormat',
   格式:'format',样式:'format',表头格式:'header',表头样式:'header',图表:'addChart',公式:'formula'}
+// A backward reference to a whole table edit cannot name another
+// workbook, a cell, or an arbitrary earlier point in time. Keep it
+// distinct from both a generic undo and a chart / formatting request.
+const recentWrite = '(?:(?:刚才|刚刚|刚|上一步|上一次)(?:对(?:这张)?表格?的(?:[那这](?:一|1)?[笔次个处])?(?:修改|改动|更改)|(?:那下|那次)?改表格的(?:动作|操作|[这那]一步))|' +
+  '在?(?:这张)?表格?[里中](?:刚才|刚刚|刚)改的[这那](?:一|1)[步次笔])'
+const reverseWrite = '(?:撤销掉?|撤掉|撤回[来去]?|还原|退回)(?:一下)?'
+// A sheet mentioned only in the lead does not identify the edit.
+// Resolve the singular reference using a fresh numeric write receipt.
+const singleWrite = new RegExp('^(?:' +
+  '(?:请你?|帮我|替我|给我|麻烦你?)?[把将](?:这张)?表格?[里中](?:刚才|刚刚|刚)改的[那这](?:一|1)?条[，,]?' +
+  reverseWrite + '(?:了|吧|就好)?[。！!]?|' +
+  '(?:我(?:正在|正|在)?)?看着(?:这张)?表格?呢[，,？?]?(?:快点?|赶紧|马上)?(?:请你?|帮我|给我|替我)?' +
+  reverseWrite + '(?:刚才|刚刚|刚)(?:[那这][一1](?:[下笔处](?:改的|改动|更改|修改)|步)|改的[那这][一1][笔处])(?:吧|就好)?[。！!]?)$','u')
+const lastWrite = new RegExp('^(?:麻烦你?|请你?|帮我|给我|替我){0,3}(?:' +
+  reverseWrite + recentWrite + '|(?:把|将)?' + recentWrite + '[，,]?(?:帮我|给我|替我)?' + reverseWrite +
+  ')(?:[，,]?(?:吧|就好|就行|好吗|好不好))?[。.!！]?$', 'u')
+// Existing workbook commands have their own confirmation rules. Do
+// not reclassify one reading of a known table edit as a cell request.
+export function cellUndoWords(raw:string){
+  const explicit=sheetContentUndo(raw)
+  if(explicit||raw.length>54||!raw.includes('撤'))return explicit
+  if(!lastWrite.test(raw.replace(/ /gu,'')))return spokenCellRollback(raw)
+}
+export function undoWrite(raw:string){
+  if(latestEditOnly(raw,'sheet')||latestDistinctCell(raw)||cellUndoWords(raw))return true
+  if(raw.length>54 || !raw.includes('表') || !/撤|还原|退回/u.test(raw) || /[\r\n]/u.test(raw))return false
+  const words=raw.replace(/ /gu,'')
+  if(/[？?]$/u.test(words)&&!/(?:好吗|好不好)[？?]$/u.test(words))return false
+  if(/好吗|好不好/u.test(words)&&!/^(?:请|帮我|麻烦|给我|替我)/u.test(words))return false
+  return singleWrite.test(words)||lastWrite.test(words.replace(/[?？]$/u,''))
+}
 export function sheetUndoKind(text:string){
+  if(latestDistinctCell(text))return 'distinctCell'
+  if(cellUndoWords(text) || (text.length<=54 && singleWrite.test(text.replace(/ /gu,''))))return 'singleCell'
+  if(undoWrite(text))return 'sheetEdit'
   // An object can precede the verb. “Keep the data” constrains chart
   // undo to a batch containing only an insertion, never a cell write.
   const words=text.replace(/\s+/gu,'')
@@ -305,6 +340,8 @@ export function sheetUndoKinds(ops:Data[]){
   if(!ops.length)return []
   if(ops.length===1&&ops[0]!.op==='addChart')return ['addChart']
   if(ops.every(op=>op.op==='write'&&Array.isArray(op.cells)&&op.cells.length&&op.cells.flat().every((v:Data)=>v?.formula)))return ['formula']
+  if(ops.every(op=>op.op==='write'&&op.sheetId&&op.range&&Array.isArray(op.cells)&&op.cells.length&&
+      op.cells.flat().every((value:Data)=>!value?.formula)))return ['sheetEdit']
   if(!ops.every(op=>op.op==='format'))return []
   const kinds=['format']
   if(ops.every(op=>parseRange(op.range).r1===0)||ops.every(op=>parseRange(op.range).c1===0))kinds.push('header')

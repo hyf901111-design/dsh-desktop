@@ -152,8 +152,21 @@ export function groupUndo(raw: string) {
 
 // Treat a role and its value separately. Literal titles are never sent
 // through the homophone or numeric normalization used for geometry.
+// Keep the name verb separate from 名称/名字 when ASR omits the
+// pause after 改改. Preserve the whole field, title and any veto.
+export function cornerTitlePhrase(raw:string) {
+  if(raw.length>136||/[\r\n?？]/u.test(raw))return
+  const phrase=/^((?:[嗯诶哎嘿哦啊喂欸](?:对[了啦]?)?[，,。]?)?(?:赶紧|马上|快点?|赶快|直接)?(?:请你?|麻烦你?|帮我|替我|给我)?[把将])(([左右][上下](?:角|方|边)?)的?[这那]?(?:[一1]?[张个块])?(?:卡片|组件|卡块))(?:(改改|改一改|改一下|改下)[，,]?((?:主?标题|名称|名字)[，,]?(?:改成|改为|换成|设为).+)|(改一?个名字?)[，,]?叫(?:做|作)?(.+))$/u.exec(raw)
+  if(!phrase||phrase[4])return phrase
+  // In a spoken 改个名叫… the naming verb implies 标题. Keep the
+  // full address and the verb for live-title collision checks, and
+  // leave the literal value to the ordinary two-reading validator.
+  return [...phrase.slice(0,4),phrase[6],'标题改为'+phrase[7]]
+}
 export function boardRename(raw:string) {
   if(raw.length>116||/[?？吗呢]/u.test(raw))return
+  const split=cornerTitlePhrase(raw)
+  if(split)return split[1]!+split[2]!+split[4]+'，'+split[5]
   const subject=/^(?:请你?|麻烦你?|帮我|给我|现在|先|就|只|直接|把|将|给){0,7}((?:(?:我|已经?|正|当前|刚才|被){0,3}(?:选中|圈选)(?:项)?|[左右][上下](?:角|方|边)?|(?:倒数)?第[一二两三四五六七八九十0-9]{1,3})(?:的|这个|那个|那张|这张|块|张|个){0,3}(?:卡片|卡块|组件|卡)?)\s*(?:改名|更名|重命名)(?:成|为|叫做?|叫作|改成|到)\s*[:：]?\s*(.{1,84})$/u.exec(raw.trim().replace(/[。！!]+$/u,'').replace(/^[,，]/u,''))
   if(!subject||/刚才|之前|改名|附带|还有|也改|不要|别|其实|反悔|然后|算了|等[等下]|改口|撤|停一|不对|再[给把将]|没说|说了|先不|的样子|如果|取消|顺便|并且|执行|例如|复制|启动|一键|确认|新建|还是|的时候|建议|已经|不行|算啦|正在|完了|算不算/u.test(subject[2]!))return
   const part=subject[1]!.replace(/^已经/u,'已')

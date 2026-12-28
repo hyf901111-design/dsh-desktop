@@ -101,6 +101,15 @@ it('keeps totals and per-item states together and distinguishes absence from a f
   a.groups!.results!.count = 11
   expect(() => listProjection(a, '技能里面有几项工具，各自的开关')).toThrow(/缩小/)
 })
+it('counts exact visible names beyond the five examples without counting hidden rows',()=>{
+  const names=['条目1','条目2','条目3','条目4','条目5','条目',' 条目 ','条目']
+  const rows=names.map((label,id)=>({label,id}))
+  const proof=inspectNames(rows,'条目','已选',row=>row.label,row=>row.id!==6)
+  expect(proof.names).toEqual(names.slice(0,5))
+  expect(proof.visibleExact).toBe(2)
+  expect(proof.exact).toBeUndefined()
+})
+
 it('only returns the unique exact match from the owning category on a token-bound read', async () => {
   const view = tools()
   view.facts.search = '已输入搜索词'

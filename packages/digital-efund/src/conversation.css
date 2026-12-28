@@ -1,0 +1,181 @@
+/* Let the client's Conversation tab supply its own surface and theme. */
+:root {
+  --secondary: #686868;
+  --muted: #78787c;
+  --alert: #a74322;
+  --line: rgb(0 0 0 / 13%);
+}
+:root[data-odyssey-theme='dark'] {
+  --secondary: #b2b2b7;
+  --muted: #99999e;
+  --alert: #ffc197;
+  --line: rgb(255 255 255 / 14%);
+}
+html, body, main {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+body {
+  color: var(--compose-fg);
+  font: 400 14px/1.55 var(--ui-font);
+  -webkit-font-smoothing: antialiased;
+}
+#room-feed {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+  padding: 8px clamp(10px, 4.8vw, 20px) 6px;
+}
+#room-feed:focus-visible { outline: 1px solid var(--line); outline-offset: -1px; }
+#empty {
+  position: absolute;
+  inset: 0;
+  padding: 0 12px;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  gap: 5px;
+  color: var(--secondary);
+  font-size: 13px;
+  text-wrap: balance;
+  pointer-events: none;
+}
+#empty strong {
+  color: var(--compose-fg);
+  font-size: 17px;
+  font-weight: 600;
+}
+.team-faces {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.team-faces svg { width: 36px; height: 36px; }
+.team-faces svg:nth-child(2) { width: 42px; height: 42px; }
+@media (max-height: 145px) {
+  #empty { gap: 2px; }
+  .team-faces { margin-bottom: 2px; }
+  .team-faces svg { width: 26px; height: 26px; }
+  .team-faces svg:nth-child(2) { width: 30px; height: 30px; }
+}
+@media (max-height: 90px) {
+  #empty strong { display: none; }
+}
+.im-record { flex: 0 0 28px; }
+.im-sender, .im-time-divider { user-select: none; }
+.im-message[data-mine='true'] .im-sender { text-align: right; }
+.im-message-avatar.portrait { display: grid; place-items: center; }
+.words, .caution {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.caution { font-size: 12px; color: var(--alert); }
+/* The chat workspace's message layout, with narrower insets for the
+   resident pane. The enclosing document keeps the native panel material. */
+:root {
+  --im-bubble: #f1f1f3;
+  --im-own: #e9eaf3;
+}
+:root[data-odyssey-theme='dark'] {
+  --im-bubble: #2c2c2c;
+  --im-own: #323239;
+}
+.im-time-divider {
+  display: block;
+  margin: 12px 0 17px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.im-message {
+  --sender-offset: 0px;
+  position: relative;
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  align-items: flex-start;
+  margin: 0 0 17px;
+}
+.im-message[data-mine='true'] {
+  flex-direction: row-reverse;
+}
+.im-message:has(.im-sender) {
+  --sender-offset: 20px;
+}
+.chat-entry:has(+ .chat-entry .im-message[data-continued='true']) .im-message {
+  margin-bottom: 6px;
+}
+.im-message[data-continued='true']:before {
+  content: '';
+  flex: 0 0 28px;
+}
+.im-message-avatar,
+.im-message-avatar.portrait,
+.im-message-avatar.portrait svg {
+  width: 28px;
+  height: 28px;
+  flex: none;
+}
+.im-message-avatar {
+  margin-top: var(--sender-offset);
+}
+.im-message-avatar.self {
+  display: grid;
+  border-radius: 50%;
+  place-items: center;
+  color: var(--secondary);
+  font-size: 12px;
+  background: var(--im-own);
+}
+.im-message > .im-message-body {
+  display: block;
+  min-width: 0;
+  max-width: min(80%, calc(100% - 36px));
+}
+.im-sender {
+  display: block;
+  height: 16px;
+  margin-bottom: 4px;
+  line-height: 16px;
+  font-size: 12px;
+  color: var(--secondary);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.im-sender strong {
+  font-weight: 500;
+}
+.im-bubble-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+.im-message[data-mine='true'] .im-bubble-stack {
+  align-items: flex-end;
+}
+.im-bubble.words {
+  padding: 10px 13px;
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 15px;
+  background: var(--im-bubble);
+  font: 400 14px/22px var(--ui-font);
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.im-message[data-mine='true'] .im-bubble {
+  background: var(--im-own);
+}

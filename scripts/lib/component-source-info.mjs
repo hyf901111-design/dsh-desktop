@@ -100,7 +100,15 @@ export function getComponentSourceInfo(node){
    const annotation=el.getAttribute('data-component-source-info')?.trim()
    const business=el.querySelector('table,svg,canvas,button,input,select,textarea,[data-sherlock-structure],[data-node-id]')
    if(!annotation&&business&&el.matches('[data-component-source-info],.source-info,.chart-source'))continue
-   const text=annotation||el.textContent?.trim();if(el.matches('.src,footer')&&!annotation&&!/^(?:来源|资料来源|数据来源|参考来源|口径|Sources?\s*[:：])/iu.test(text||''))continue;const modeled=data!==spec&&el.matches('.market-footer,.indicator-method,footer.indicator-footer');if(text&&!modeled&&!notes.includes(text)&&!records.some(row=>row.label===text))notes.push(text)
+   const text=annotation||el.textContent?.trim()
+   if(el.matches('.src,footer')&&!annotation&&!/^(?:来源|资料来源|数据来源|参考来源|口径|Sources?\s*[:：])/iu.test(text||''))continue
+   const modeled=data!==spec&&el.matches('.market-footer,.indicator-method,footer.indicator-footer')
+   // A generated aside contains one paragraph per citation. Joining
+   // their text first loses boundaries, so no single caption can match.
+   const paragraphs=!annotation&&el.matches('aside[data-component-source-info]')&&el.children.length&&
+    [...el.childNodes].every(n=>n.nodeName==='P'||n.nodeType===3&&!n.textContent.trim())
+   if(!modeled)for(const line of paragraphs?[...el.children].map(p=>p.textContent.trim()):[text])
+    if(line&&!notes.includes(line)&&!records.some(row=>row.label===line))notes.push(line)
    if(annotation)continue
    for(const a of el.querySelectorAll('a[href]'))add({label:a.textContent,url:a.getAttribute('href')})
   }
@@ -118,14 +126,73 @@ export function openComponentSource(sessionId,node,mode,trigger,info=getComponen
  if(!owner||owner.dataset.researchNodeId!==node.id||!['details','files'].includes(mode))return false
  window.dispatchEvent(new CustomEvent('sherlock:component-source-open',{detail:{sessionId,nodeId:node.id,title:node.title||node.containerSpec?.title||'组件',mode,info,owner,trigger}}));return true
 }
+// Only mounted cards publish here. A tab opened before a refresh, or
+// restored before the canvas, must follow that exact session and card.
+// Reading the snapshot never starts a new query or reopens a hidden tab.
+export function createMountedSources(){
+ const cards=new Map(),listeners=new Map()
+ return {
+  publish(key,source){
+   cards.set(key,source)
+   listeners.get(key)?.forEach(notify=>notify(source))
+   return ()=>{if(cards.get(key)===source)cards.delete(key)}
+  },
+  watch(key,notify){
+   const set=listeners.get(key)||new Set()
+   set.add(notify)
+   listeners.set(key,set)
+   if(cards.has(key))notify(cards.get(key))
+   return ()=>{set.delete(notify);if(!set.size)listeners.delete(key)}
+  }
+ }
+}
+export const mountedComponentSources=createMountedSources()
 export function ComponentSourceDetailsTab({tab,scope,coordinator}){
- const {jsx,jsxs}=react_jsx_runtime,info=tab.meta.sourceInfo||{records:[],notes:[]},sessionId=scope.sessionId
+ const {jsx,jsxs}=react_jsx_runtime,sessionId=scope.sessionId
+ const [live,setLive]=react.useState(null)
+ const key=tab.id?.startsWith('component-source:'+sessionId+':')?tab.id:null
+ react.useLayoutEffect(()=>key?mountedComponentSources.watch(key,setLive):undefined,[key])
+ const current=live?.key===key?live:null
+ const info=current?.info||tab.meta.sourceInfo||{records:[],notes:[]}
+ const stamp=/^(发布（(?:北京时间|UTC)）) · (.+)$/u.exec(info.asOf||'')
+ // Locations may publish separately. Keep each name alongside its
+ // own clock, even when two reports use different forecast runs.
+ const releases=stamp?.[2].split('；').map(s=>/^(.{1,64}) (\d{4}-\d\d-\d\d \d\d:\d\d)$/u.exec(s))
+ const issued=releases?.length>1&&releases.every(Boolean)?
+  jsx('div',{className:'ew-source-issues',children:releases.map(([,name,at],i)=>
+   jsxs('div',{children:[
+    jsx('span',{children:name+' '}),jsx('time',{children:at}),
+    i<releases.length-1&&jsx('span',{hidden:true,children:'；'})
+   ]},i))}):stamp?.[2]||info.asOf
+ const times=[[stamp?.[1]||'数据时点',issued],['数据范围',info.range]].filter(([,v])=>v)
+ if(info.forecast){
+  const {start,end,zone}=info.forecast
+  times.push(['预报时刻（'+zone+'）',jsxs(react.Fragment,{children:[
+   jsx('time',{children:start+' 至'}),jsx('time',{children:end})
+  ]})])
+ }
+ const [expanded,setExpanded]=react.useState(false)
+ const compact=info.records.some(row=>row.url?.length>38&&row.label!==row.url)
+ const address=row=>{
+  if(!expanded&&compact&&row.label!==row.url){
+   try{return new URL(row.url).host+' ↗'}catch{}
+  }
+  return row.url
+ }
  const [error,setError]=react.useState('');const open=e=>{e.preventDefault();const url=e.currentTarget.href;setError('');Promise.resolve().then(()=>{if(!window.dshDesktop?.conversationBrowser?.openSource)throw Error('浏览器暂不可用');return window.dshDesktop.conversationBrowser.openSource({sessionId,url})}).catch(e=>setError(e.message||'来源网页暂时无法打开'))}
  return jsxs('section',{className:'ew-component-source-details','aria-label':'查看来源信息',children:[
-  jsx('h3',{children:tab.meta.componentTitle}),error&&jsx('p',{role:'alert',children:error}),
-  (info.asOf||info.range)&&jsxs('dl',{children:[info.asOf&&jsxs(react.Fragment,{children:[jsx('dt',{children:'数据时点'}),jsx('dd',{children:info.asOf})]}),info.range&&jsxs(react.Fragment,{children:[jsx('dt',{children:'数据范围'}),jsx('dd',{children:info.range})]})]}),
+  jsx('h3',{children:current?.title||tab.meta.componentTitle}),error&&jsx('p',{role:'alert',children:error}),
+  times.length>0&&jsx('dl',{children:times.map(([k,v])=>jsxs(react.Fragment,{children:[jsx('dt',{children:k}),jsx('dd',{children:v})]},k))}),
   !info.records.length&&!info.notes.length&&jsx('p',{children:'此组件尚未记录来源信息。'}),
-  info.records.map((row,i)=>jsxs('section',{children:[jsx('h4',{children:row.label}),row.url&&jsx('a',{href:row.url,onClick:open,children:row.url}),row.text&&jsx('pre',{children:row.text})]},String(i))),
+  compact&&jsxs('div',{className:'ew-source-heading',children:[
+   jsx('span',{children:info.records.length+' 条来源'}),
+   jsx('button',{type:'button','aria-expanded':expanded,onClick:()=>setExpanded(v=>!v),children:expanded?'收起网址':'显示完整网址'})
+  ]}),
+  info.records.map((row,i)=>jsxs('section',{children:[
+   row.label!==row.url&&jsx('h4',{children:row.label}),
+   row.url&&jsx('a',{href:row.url,title:row.url,onClick:open,children:address(row)}),
+   row.text&&jsx('pre',{children:row.text})
+  ]},String(i))),
   info.notes.map((text,i)=>jsx('pre',{children:text},'note:'+i))
  ]})
 }
@@ -193,13 +260,45 @@ export const componentSourceCss=`
 .odyssey-data-stamp button{border:0;background:transparent;color:inherit;font:inherit;padding:0;cursor:pointer;line-height:16px;text-align:left}
 .odyssey-data-stamp .ew-source-file{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .odyssey-data-stamp .ew-source-actions button{white-space:nowrap}.odyssey-data-stamp button:hover{text-decoration:underline}
-.ew-component-source-details{padding:20px;color:var(--dsw-alias-label-primary);font:13px/1.65 var(--odyssey-font-ui,system-ui);overflow:auto;height:100%;box-sizing:border-box}
-.ew-component-source-details h3{margin:0 0 16px;font-size:15px}.ew-component-source-details h4{font-size:13px;margin:16px 0 6px}.ew-component-source-details pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 18px}.ew-component-source-details a{color:var(--grid-accent,#168fff);overflow-wrap:anywhere}.ew-component-source-details dl{display:grid;grid-template-columns:auto 1fr;gap:8px}.ew-component-source-details dd{margin:0}
+.ew-component-source-details{
+ --source-rule:var(--dsw-alias-border-secondary,color-mix(in srgb,currentColor 15%,transparent));
+ --source-muted:var(--dsw-alias-label-secondary,color-mix(in srgb,currentColor 74%,transparent));
+ container:source-rail / inline-size;height:100%;box-sizing:border-box;overflow:auto;
+ padding:16px;color:var(--dsw-alias-label-primary);font:13px/1.55 var(--odyssey-font-ui,system-ui);
+ overflow-wrap:anywhere;font-variant-numeric:tabular-nums
+}
+.ew-component-source-details h3{font-size:15px;margin:0 0 10px;text-wrap:balance}
+.ew-component-source-details time{display:block;width:fit-content;max-width:100%}
+.ew-source-issues{display:grid;gap:3px 8px;grid-template-columns:auto minmax(8.5em,1fr);align-items:baseline}
+.ew-source-issues>div{display:grid;grid-column:1/-1;grid-template-columns:subgrid;align-items:baseline}
+.ew-source-issues time{font-variant-numeric:tabular-nums}
+@container source-rail (max-width:208px){
+ .ew-source-issues{grid-template-columns:minmax(0,1fr);gap:4px}
+ .ew-source-issues>div{gap:0}
+ .ew-source-issues time{color:var(--source-muted)}
+}
+.ew-source-heading{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 10px;margin:8px 0 4px;font-size:12px;color:var(--source-muted)}
+.ew-source-heading button{font:inherit;color:inherit;border:0;padding:4px 0;cursor:pointer;background:transparent}
+.ew-source-heading button:hover,.ew-source-heading button:focus-visible{text-decoration:underline;color:var(--dsw-alias-label-primary)}
+.ew-component-source-details>section,.ew-component-source-details>pre{
+ margin:0;padding:11px 0;border-top:1px solid var(--source-rule)
+}
+.ew-component-source-details h4{font-size:13px;font-weight:560;margin:0 0 3px;text-wrap:balance}
+.ew-component-source-details pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--source-muted)}
+.ew-component-source-details section pre{margin:6px 0 0}
+.ew-component-source-details a{display:block;color:var(--dsw-alias-text-link,var(--grid-accent,#168fff));font-size:12px;overflow-wrap:anywhere;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 48%,transparent)}
+.ew-component-source-details dl{display:grid;grid-template-columns:max-content minmax(0,1fr);margin:0 0 12px;gap:5px 12px;font-size:12px}
+.ew-component-source-details dt{color:var(--source-muted)}
+.ew-component-source-details dd{margin:0}
+@container source-rail (max-width:308px){
+ .ew-component-source-details dl{grid-template-columns:minmax(0,1fr);gap:2px}
+ .ew-component-source-details dd+dt{margin-top:5px}
+}
 .ew-component-source-files .ew-delivery-open{background:transparent;border:0;padding:0;font:inherit;color:inherit}.ew-component-source-files .ew-delivery-options{padding:3px 7px;font:400 11px/20px var(--odyssey-font-ui,system-ui);background:var(--dsw-alias-bg-base,#fff)}.ew-component-source-files .ew-delivery-menu button{display:block;width:100%;padding:7px 10px;border:0;border-radius:6px;background:transparent;color:inherit;text-align:left;font:400 13px/20px var(--odyssey-font-ui,system-ui)}
 .ew-component-source-files .ew-delivery-card:hover{background:var(--dsw-alias-interactive-bg-hover,#f2f3f5)}.ew-component-source-files .ew-delivery-card .ew-delivery-open:hover{background:transparent}.ew-component-source-files .ew-delivery-card:hover .ew-delivery-options{background:transparent}
 .ew-component-source-files{overflow:visible;max-width:600px}.ew-component-source-files .ew-delivery{max-height:60vh;overflow:auto}.ew-component-source-files{background:var(--dsw-alias-bg-base,#242424);color:var(--dsw-alias-label-primary,#eee)}
 `
-export function componentSourceDefinitions(){return [componentRecordedProvenance,componentSavedSourceModel,componentLinkedDatasetProvenance,getComponentSourceInfo,openComponentSource,ComponentSourceDetailsTab,componentSourceReferencedFiles,ComponentSourceFilesPopup,ComponentSourceHost].map(fn=>fn.toString()).join('\n')}
+export function componentSourceDefinitions(){return 'const mountedComponentSources=('+createMountedSources.toString()+')();\n'+[componentRecordedProvenance,componentSavedSourceModel,componentLinkedDatasetProvenance,getComponentSourceInfo,openComponentSource,ComponentSourceDetailsTab,componentSourceReferencedFiles,ComponentSourceFilesPopup,ComponentSourceHost].map(fn=>fn.toString()).join('\n')}
 export function patchComponentSourceHost(source){
  const marker='/* EWORK_COMPONENT_SOURCE_HOST */'
  if(source.includes(marker))return source.replace('children:[react_jsx_runtime.jsx(ComponentSourceHost,{coordinator:researchSidebar})','children:[!subagentPanel&&react_jsx_runtime.jsx(ComponentSourceHost,{coordinator:researchSidebar})')

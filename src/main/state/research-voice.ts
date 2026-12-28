@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import type { Input } from 'electron'
 import { createResearchVoiceHelper } from './research-voice-helper'
 import { registerTrustedMainWindowHandler, type TrustedWindow } from '../ipc-trust'
-import { CommandVoice } from './command-voice'
+import type { CommandReader } from './siren-reader'
+import { CommandVoice, type CommandAdmission } from './command-voice'
+import { CommandQuotation } from './command-quotation'
 import { type CommandTranscriber, type HostedComposerVoice, type OpenHostedVoice } from '../hosted-composer-voice'
 import { usesFocusedResearchVoiceShortcut } from '../../shared/research-voice'
 import type { ResearchVoiceActiveRequest, ResearchVoiceEvent, ResearchVoiceNativeEvent, ResearchVoiceRequest, ResearchVoiceResult, ResearchVoiceState } from '../../shared/research-voice'
@@ -44,10 +46,11 @@ type ResearchVoiceOptions = {
   cloudAvailable?(): boolean
   commandSession?(): AbortSignal | undefined
   openComposerCloud?: OpenHostedVoice
+  createCommandReader?(): CommandReader
 }
 
 type ActiveResearch = {
-  canStream?: (text: string) => boolean
+  canStream?: CommandAdmission
   command?: (event: ResearchVoiceEvent, transcribe?: CommandTranscriber) => void
   sessionId: string
   window: ResearchVoiceWindow
@@ -58,6 +61,9 @@ type Capture = ResearchVoiceRequest & {
   active: ActiveResearch
   state: ResearchVoiceState
   commands?: CommandVoice
+  quotation?: CommandQuotation
+  startedPhrase?: boolean
+  sustainedPhrase?: boolean
   detachSession?: () => void
   cloud?: { abort: AbortController; connection?: HostedComposerVoice }
 }
@@ -295,6 +301,7 @@ export class ResearchVoiceController {
     const hosted = active.command && this.canCaptureCommands(session)
     const prefix = hosted ? 'command-cloud-' : active.command ? 'command-' : ''
     const capture: Capture = { ...value, nativeRequestId: prefix + randomUUID(), active, state: 'authorizing' }
+    if (active.command) capture.quotation = new CommandQuotation()
     if (hosted && this.options.openComposerCloud) {
       if (session) {
         const revoke = () => { if (this.capture === capture) this.cancelCapture() }
@@ -305,7 +312,8 @@ export class ResearchVoiceController {
         () => this.capture === capture && this.currentActive(active),
         () => this.options.cloudAvailable?.() === true,
         active.canStream ?? (() => false),
-        text => this.send(active, { ...value, type:'partial', source:'cloud', text:text.slice(0,12_000) }))
+        text => this.send(active, { ...value, type:'partial', source:'cloud', text:text.slice(0,12_000) }),
+        active.canStream ? this.options.createCommandReader?.() : undefined)
     }
     this.capture = capture
     this.send(active, { ...value, type: 'state', state: 'authorizing' })
@@ -423,6 +431,44 @@ export class ResearchVoiceController {
     const capture = this.capture
     if (!capture || event.requestId !== capture.nativeRequestId || !this.currentActive(capture.active)) return
     const identity = { sessionId: capture.sessionId, requestId: capture.requestId }
+    const quote = capture.quotation
+    // A short lead can hold an outstanding result, nothing else. In
+    // particular it cannot start a stream, advance a quotation or send
+    // a renderer event. The normal first eligible frame still follows.
+    if (event.type === 'command-lead') {
+      if (!capture.startedPhrase && capture.state === 'listening')
+        capture.active.command?.({ ...identity, type: 'command-lead' })
+      return
+    }
+    // Only native frames from an eligible voice segment can signal a
+    // new phrase. The volume meter alone cannot create a hold.
+    if (event.type === 'command-frame' && capture.active.command && capture.state === 'listening' &&
+        event.commandPcm?.length) {
+      if (!capture.startedPhrase) {
+        capture.startedPhrase = true
+        quote?.onset()
+        capture.active.command({ ...identity, type:'command-onset' })
+      }
+      if (event.sustainedSpeech === true && !capture.sustainedPhrase) {
+        capture.sustainedPhrase = true
+        capture.active.command({ ...identity, type:'command-sustained' })
+      }
+    }
+    if (event.type === 'input-stalled') quote?.interrupted()
+    if (event.type === 'utterance' || event.type === 'input-incomplete' || event.type === 'input-stalled') {
+      capture.startedPhrase = false
+      capture.sustainedPhrase = false
+    }
+    if (event.type === 'command-reset' && quote) {
+      if (typeof event.witness === 'string') quote.observe(event.witness)
+      if (typeof event.peer === 'string' && !quote.held) quote.observe(event.peer)
+    }
+    if (event.type === 'input-incomplete' && quote?.finish(event.reviewText ?? '')) {
+      capture.state = 'listening'
+      capture.commands?.reset()
+      this.send(capture.active, { ...identity, type:'utterance', text:'', quoted:true })
+      return
+    }
     // The native recognizer reports a clipped question as incomplete
     // if the end-of-speech text loses its question mark. Keep it private
     // unless the same document read was proved before the pause. detach
@@ -432,11 +478,16 @@ export class ResearchVoiceController {
       event = {type: 'utterance', requestId: event.requestId, text: event.reviewText}
     }
     if (event.type === 'command-frame' || event.type === 'command-end' || event.type === 'command-reset') {
+      if (quote?.held) {
+        if (event.type === 'command-reset') capture.commands?.reset(true)
+        return
+      }
       if (event.type === 'command-reset') {
         if (capture.state === 'listening' && event.witness && typeof event.peer === 'string')
           capture.commands?.review(event.witness, event.peer, event.reviewTail)
         else capture.commands?.reset(true)
-      } else if (capture.state === 'listening') capture.commands?.frame(event.commandPcm, event.type === 'command-end')
+      } else if (capture.state === 'listening')
+        capture.commands?.frame(event.commandPcm, event.type === 'command-end', event.quietAfterSample)
       return
     }
     if (event.type === 'state') {
@@ -448,7 +499,8 @@ export class ResearchVoiceController {
       if (wasAuthorizing && event.state !== 'authorizing' && capture.active !== this.composer && !capture.active.window.isFocused()) this.cancelAfterBlur(1_000)
       this.send(capture.active, { ...identity, type: 'state', state: event.state })
     } else if (event.type === 'partial' && typeof event.text === 'string') {
-      if (!capture.commands?.partial(event.text)) this.send(capture.active, { ...identity, type: 'partial', text: event.text.slice(0, 12_000) })
+      if (quote?.observe(event.text)) capture.commands?.reset(true)
+      if (quote?.held || !capture.commands?.partial(event.text)) this.send(capture.active, { ...identity, type: 'partial', text: event.text.slice(0, 12_000) })
     } else if ((event.type === 'input-stalled' || event.type === 'input-restored' || event.type === 'input-incomplete') && capture.active.command) {
       // Only this phrase is incomplete. Earlier detached finals can still arrive.
       if (event.type === 'input-incomplete') {
@@ -461,15 +513,43 @@ export class ResearchVoiceController {
     } else if (event.type === 'utterance' && capture.active.command && capture.state === 'transcribing' && typeof event.text === 'string') {
       capture.state = 'listening'
       const utterance = { ...identity, type: 'utterance' as const, text: event.text.trim().slice(0, 12_000),
+        ...(typeof event.continuationMs === 'number' && event.continuationMs > 0 && event.continuationMs <= 360 &&
+          {continuationMs:event.continuationMs}),
         ...(event.clearSpeech === true && {clearSpeech:true}) }
+      if (quote?.finish(utterance.text)) {
+        capture.commands?.reset()
+        this.send(capture.active, { ...utterance, quoted:true })
+        return
+      }
       // Neither PCM nor the authenticated socket can reach a renderer.
       const read = capture.commands?.detach(utterance.text, event.commandPcm)
       if (read) {
         let used = false
-        const consume: CommandTranscriber = signal => {
+        const consume: CommandTranscriber = (signal, pending) => {
           if (used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve('')
           used = true
-          return read(signal)
+          return read(signal, pending)
+        }
+        if (read.localRevision) consume.localRevision = read.localRevision
+        if (read.rowConfirmed) consume.rowConfirmed = (device, hosted) =>
+          used && this.capture === capture && this.currentActive(capture.active) && read.rowConfirmed!(device,hosted)
+        if (read.pixelsConfirmed) consume.pixelsConfirmed = (device, hosted) =>
+          used && this.capture === capture && this.currentActive(capture.active) && read.pixelsConfirmed!(device,hosted)
+        if (read.amountConflict) consume.amountConflict = signal => {
+          if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
+          return read.amountConflict!(signal)
+        }
+        if (read.confirmSidebar) consume.confirmSidebar = (hosted, signal) => {
+          if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
+          return read.confirmSidebar!(hosted, signal)
+        }
+        if (read.matchSearch) consume.matchSearch = (device, hosted, signal) => {
+          if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(undefined)
+          return read.matchSearch!(device, hosted, signal)
+        }
+        if (read.confirmChoice) consume.confirmChoice = (words, signal, visibleLabel) => {
+          if (!used || this.capture !== capture || !this.currentActive(capture.active)) return Promise.resolve(false)
+          return read.confirmChoice!(words, signal, visibleLabel)
         }
         consume.discard = () => {
           if (used) return
@@ -487,7 +567,7 @@ export class ResearchVoiceController {
         this.releaseComposer(capture.active)
         return
       }
-      const text = event.text.trim().slice(0, 12_000)
+      const text = quote?.finish(event.text) ? '' : event.text.trim().slice(0, 12_000)
       this.send(capture.active, text
         ? { ...identity, type: 'final', text }
         : { ...identity, type: 'error', code: 'empty-input', message: '没有识别到语音，请再试一次。' })

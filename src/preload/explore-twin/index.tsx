@@ -78,7 +78,7 @@ function Twin({ doc, source, accountId, en, dark }: {
     }, () => { if (active) setProfile(null) })
     return () => { active = false }
   }, [accountId, request, revision, en, sync?.revision, current?.twinSummaryRevision,
-    current?.directory?.cloudKnowledge, current?.assistant?.name, current?.assistant?.character])
+    current?.directory?.cloudKnowledge, current?.assistant?.name, current?.assistant?.character, JSON.stringify(current?.assistant?.appearance)])
 
   function dismiss() {
     setEditor(undefined)
@@ -117,7 +117,7 @@ function Twin({ doc, source, accountId, en, dark }: {
   ] as const
   const shared = { accountId, assistantId: MESSAGING_ATHENA, request, accountSync: sync }
   return <>
-    <Badge profile={profile} memory={memory} en={en} />
+    <Badge accountId={accountId} profile={profile} memory={memory} en={en} />
     <div className="odyssey-twin-info">
       {rows.map(({ section, heading, action, generated, fallback }) => <section key={section} data-twin-section={section}>
         <i aria-hidden="true" style={{ maskImage: icons[section] }} />

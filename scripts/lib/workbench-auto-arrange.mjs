@@ -66,7 +66,7 @@ export function installWorkbenchAutoArrange(root,workspace,readOnly) {
       // At most one attempt in this mounted view, including failed storage or
       // an interrupted refit. Persisted pending can retry on the next visit.
       ids.forEach(id=>attempted.add(pageKey(id)))
-      arrangeWorkbenchContents(root,workspace,measureWorkbenchContents(root,nodes),'standard',{focus:false,onFinish:durable=>{if(durable)workspace.consumeWorkbenchArrange(ids)}})
+      arrangeWorkbenchContents(root,workspace,measureWorkbenchContents(root,nodes),'standard',{focus:false,automaticLayout:true,onFinish:durable=>{if(durable)workspace.consumeWorkbenchArrange(ids)}})
     })})
   }
   const unsubscribe=workspace.subscribe(check)

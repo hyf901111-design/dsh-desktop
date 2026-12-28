@@ -1,8 +1,9 @@
+import {cleanComposition} from './workbench-composition.js';
 import {disclosureLedgerInput,expandDisclosureLedger} from './workbench-disclosure-ledger.js';
 import {bindHoldingConcentrationMetrics,expandHoldingConcentration,holdingConcentrationInput} from './workbench-holding-concentration.js';
 import {omitRedundantHoldingValueRanking} from './holding-weight-ranking.js';
 import {preparePomodoroCompanion,prepareWorkbenchPomodoro} from './workbench-pomodoro.js';
-import {resolveWorkbenchLibraryPanel,validateWorkbenchLinks,workbenchCompanyScopeIssue,workbenchLinksRequested} from './workbench-library.js';
+import {resolveWorkbenchLibraryPanel,validateWorkbenchLinks,workbenchCompanyScopeIssue,workbenchLinksRequested,plannedWatchlistLink} from './workbench-library.js';
 import {validateWorkbenchTabs} from './workbench-tabs.js';
 import {comparisonWindowInstruction} from './workbench-comparison-window.js';
 import {workbenchLayoutFrames} from './workbench-layout.js';
@@ -27,15 +28,16 @@ import { marketVariant, workbenchDesignTemplate } from './workbench-design-contr
 import { expandSimulatedWorkbenchPreset } from './simulated-workbench-presets.js';
 import { expandLiveWorkbenchPreset } from './live-workbench-presets.js';
 import { isDeepStrictEqual } from 'node:util';
-import { validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative } from './workbench-public-data.js';
+import { PUBLIC_DATA_PROFILES, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative } from './workbench-public-data.js';
+import {journalDateKind} from './workbench-journals.js';
 import {financialWidgetSpec,financialWidgetPlanSpec,financialWidgetDefaults,FINANCIAL_WIDGET_GUIDANCE} from './financial-widget-contract.js';
-import {validateWorkbenchDatasets,simulatedDatasetMetadata,validateDatasetView,parseDatasetViewArtifact,compileDatasetHierarchy,compileDatasetChart,compileSharedDatasetCard,datasetViewDataIssue,resolveWorkbenchPanelLabels,DATASET_VIEW_GUIDANCE} from './dataset-view-contract.js';
+import {validateWorkbenchDatasets,simulatedDatasetMetadata,validateDatasetView,parseDatasetViewArtifact,compileDatasetHierarchy,compileDatasetChart,selectableYearChart,compileSharedDatasetCard,datasetViewDataIssue,resolveWorkbenchPanelLabels,DATASET_VIEW_GUIDANCE} from './dataset-view-contract.js';
 import {generalNewsScope,newsScopeInstruction,newsRecordTableGuidance,retrospectiveNewsRecords,NEWS_CAPACITY_MARKER} from './news-source-scope.js';
 import {TABLE_INPUT_GUIDANCE} from './template-data-contract.js';
 import {authoredPrototypeEvidence} from './workbench-prototype-evidence.js';
 import {compileComponentContent} from './component-content.js';
 import {workbenchReadingScopeCount} from './workbench-panel-delivery.js';
-import {groupedQuantityData,workbenchGroupedQuantityIssue} from './workbench-grouped-quantity.js';
+import {annualReportScopeIssue,groupedQuantityData,workbenchGroupedQuantityIssue} from './workbench-grouped-quantity.js';
 import {normalizeKeyedTableProjection} from './table-projection.js';
 import {applyAuthoredFinanceLedger,authoredFinanceLedger, completeInlineFinancePlan,expandMappedWorkbenchChart,labelRequestedReportSeries,normalizeSharedChart,normalizeSharedKpi,normalizeSpecializedMarketData,preserveRequestedNativePresentation} from './workbench-native-presentation.js';
 import {marketPanelSchema} from './market-artifact.js';
@@ -43,7 +45,7 @@ import {verifiedAggregateRecordCount,verifiedChartRecordCount,verifiedKpiRecordC
 import {resolvePastedWorkbenchPlan,pastedWorkbenchInput} from './workbench-pasted-tables.js';
 import {requestsSignedNetFlows} from './dataset-net-flow-display.js';
 import {datasetViewValue,matchesDatasetViewScope} from './dataset-view-runtime.js';
-import {comparisonNamesForScope,componentCohortRequest,componentDeliveryModel,componentDeliveryScopeIssue,datedRecordIdentities,isActionScope,isCalendarDateScope,isCalendarYearScope,isDatedRecordScope,isDecimalPrecisionScope,isPeriodCalculationInput,mentionsQuantityIdentifierRange,quantityIdentifierRange,verifiesFundManagerGroups,verifiedOutlineCoverage,yearlyRecordIdentities} from './component-delivery-scope.js';
+import {comparisonNamesForScope,componentCohortRequest,componentDeliveryModel,componentDeliveryScopeIssue,datedRecordIdentities,isActionScope,isCalendarDateScope,isCalendarYearScope,isDatedRecordScope,isDecimalPrecisionScope,isPeriodCalculationInput,maskTimeWindows,mentionsQuantityIdentifierRange,quantityIdentifierRange,verifiesFundManagerGroups,verifiedOutlineCoverage,yearlyRecordIdentities} from './component-delivery-scope.js';
 import {wordOutlineCoverage} from './workbench-word-grid.js';
 import {prepareAuthoredLocalForm} from './workbench-authored-form.js';
 import {verifiedFundComparisonOverview} from './workbench-fund-comparison.js';
@@ -60,7 +62,7 @@ const scopeNumber=value=>{
 export function workbenchQuantityDeclarations(text='') {
     const request=text.replace(/```[\s\S]*?```|`[^`]*`|“[^”]*”|「[^」]*」|"[^"\n]*"|^\s*>[^\n]*/gmu,'');
     const pattern=/(?<![A-Za-z\d.])(?:(?:至少|不少于|最少|不低于)\s*)?(\d+|[一二两三四五六七八九十百千]+)\s*(只|家|个|项|条|篇|款|组|位)\s*([\p{L}\p{N}_-]{0,16})/gu;
-    return [...request.matchAll(pattern)].flatMap(match=>{
+    return [...maskTimeWindows(request).matchAll(pattern)].flatMap(match=>{
         const prefix=request.slice(Math.max(0,match.index-18),match.index),suffix=request.slice(match.index+match[0].length);
         if(/(?:每页|前|最多|至多|不超过|不多于|上限(?:为)?|约|大约|例如|比如|无需|不需要|不要|不必|不要求|第)\s*$/u.test(prefix)||/\d\s*[-–—~至]\s*$/u.test(prefix)||/^\s*(?:以内|以下|\/\s*页|每页)/u.test(suffix))return [];
         if(match[2]==='个'&&/^(?:都|均|全部|分别)(?:只)?(?:直接)?(?:用|使用|调用|挂载)(?:现成|已有|原生|内置|组件库(?:里|中)?的)*\s*(?:组件|卡片?|面板)/u.test(match[3]+suffix))return [];
@@ -87,7 +89,7 @@ function panelScopeData(panel,visible=true,datesOnly=false) {
     return {version:1,type:'table',title:panel.title,columns:fields.map(field=>field.key==='id'&&!datesOnly?'记录编号':field.label),rows:dataset.records.filter(record=>!visible||matchesDatasetViewScope(record,data.view.where)).map(record=>fields.map(field=>record[field.key]))};
 }
 function scopeIdentities(data) {
-    if(data?.type==='financial-widget'&&Array.isArray(data.symbols))return data.symbols.map(symbol=>`${symbol.market}:${symbol.code}`);
+    if(data?.type==='financial-widget'&&Array.isArray(data.symbols))return (data.symbolChoices??data.symbols).map(symbol=>`${symbol.market}:${symbol.code}`);
     if(Array.isArray(data?.rows)&&Array.isArray(data.columns)){
         const labels=data.columns.map(column=>typeof column==='string'?column:column.label??column.key??'');
         const stable=labels.findIndex(label=>/编号|代码|\b(?:id|code)\b/iu.test(label));
@@ -143,6 +145,50 @@ function prototypeReportCount(panel,scope,datasets){
 }
 // Runtime callers can pass one completed panel with the retained original
 // request; this reports a deficit without changing or discarding its artifact.
+// A live picker can reach more than its current selection. Follow only a
+// validated watchlist edge, without claiming that any quote has arrived.
+function selectionCount(plan,entry,scope){
+    const spec=entry.artifact;
+    if(spec?.type!=='financial-widget'||spec.widget!=='quote'||scope.unit!=='只'||
+        !/^(?:股票|个股|自选股|标的|证券)/u.test(scope.entity))return;
+    const index=plan.panels.indexOf(entry);
+    const edge=plan.links?.find(link=>link.targetPanel===index);
+    const from=edge?plan.panels[edge.sourcePanel]:spec.linkedWatchlistId?
+        plan.panels.find(q=>q.nodeId===spec.linkedWatchlistId):null;
+    const source=from?.artifact;
+    if(source?.type==='financial-widget'&&source.widget==='watchlist'&&source.symbols?.length)
+        return new Set(scopeIdentities(source)).size;
+}
+// A file used to browse a collection is one file regardless of how many
+// articles it references. Only an actual journal list can satisfy an
+// article count. Keep file, report and export requirements independent.
+function articleBrowser(panel,panels){
+    return panel.type==='files'&&panel.artifact?.type==='files'&&panel.artifact.items?.length===1&&
+        panel.artifact.items[0]?.mimeType==='text/html'&&
+        /作者|署名|刊名|论文|期刊|文章/u.test(panel.prompt)&&/点选|筛选|按作者|查找|检索/u.test(panel.prompt)&&
+        !/每篇.{0,12}(?:一份|单独)|每个文件|分别下载|独立(?:文件|附件)|逐篇下载/u.test(panel.prompt)&&
+        panels.some(p=>p.type==='reports'&&['journal-latest','journal-year'].includes(p.publicData?.profile));
+}
+
+// A successfully connected feed may still cover only part of the user's
+// request. Report the shortfall with the usable list and its refresh rule.
+export function journalCoverageIssue(task,data){
+    const profile=task.publicData?.profile;
+    if(!['journal-latest','journal-year'].includes(profile)||data?.type!=='reports'||!Array.isArray(data.items))return;
+    const scope=workbenchPanelScope(task.prompt)?.scope;
+    if(!scope||/有几篇|不强求|能找到多少|不足.{0,6}(?:也行|也可以|没关系)|只要有|最多\s*\d+\s*篇/u.test(scope))return;
+    const counts=workbenchQuantityDeclarations(scope).filter(s=>s.unit==='篇'&&
+        (!s.entity||/论文|文章|文献|论著/u.test(s.entity))&&!s.displayCount);
+    if(counts.length!==1||counts[0].expected<=data.items.length)return;
+    const query=task.publicData.requests?.[0];
+    if(!query||task.publicData.requests.length!==1)return;
+    const parameters=JSON.parse(query.parameters_json);
+    const online=query.source==='sciencedirect-online'||parameters.dateField==='online';
+    if(journalDateKind(scope)!==(online?'online':'published'))return;
+    const actual=data.items.length,expected=counts[0].expected;
+    return `按${online?'上线':'出版'}日期可核实 ${actual} / ${expected} 篇，尚缺 ${expected-actual} 篇。已保留对应题录和原文链接。`;
+}
+
 export function workbenchScopeDeficits(plan) {
     const original=workbenchQuantityDeclarations(plan.originalRequest).filter(scope=>!scope.periodCalculationInput),deficits=[];
     for(const entry of plan.panels){
@@ -173,11 +219,23 @@ export function workbenchScopeDeficits(plan) {
         });
         const groupedData=local.length?groupedQuantityData(panel.artifact):undefined;
         const localScopes=local.map(scope=>({...scope,groupedIssue:workbenchGroupedQuantityIssue(groupedData,panel.prompt,scope),visible:!scope.sourceOnly}));
-        const candidates=[...localScopes.filter(scope=>scope.groupedIssue!==undefined||!aggregate||!scope.sourceOnly&&!scope.reportedCount||productSourceScope(scope)||aggregateSourceScope(scope)),...inherited.map(scope=>({...scope,visible:scope.displayCount}))];
+        const candidates=[
+            ...localScopes.filter(scope=>scope.groupedIssue!==undefined||!aggregate||!scope.sourceOnly&&!scope.reportedCount||productSourceScope(scope)||aggregateSourceScope(scope)),
+            ...inherited.map(scope=>({...scope,groupedIssue:annualReportScopeIssue(data,plan.originalRequest,scope),visible:scope.displayCount}))
+        ];
+        const browser=articleBrowser(panel,plan.panels);
         for(const scope of candidates){
+            if(browser&&scope.unit==='篇')continue;
+            // This is a requested viewport, not a promise of N acquired
+            // observations. Retain all real row/date checks on non-native
+            // tables and on charts with an unspecified or shorter range.
+            if(data?.type==='financial-widget'&&data.widget==='quote'&&data.period==='1d'&&
+                data.visibleBars===scope.expected&&scope.unit==='个'&&
+                /^交易日(?:的)?(?:不复权)?(?:日?[Kk]线?|日线|走势|量价|行情|成交量|价格|$)/u.test(scope.entity))continue;
             const groupedIssue=scope.groupedIssue;
             if(groupedIssue!==undefined){
-                if(groupedIssue)deficits.push({panel:panel.title,reason:'scope-validation',message:groupedIssue});
+                if(groupedIssue&&!deficits.some(d=>d.panel===panel.title&&d.message===groupedIssue))
+                    deficits.push({panel:panel.title,reason:'scope-validation',message:groupedIssue});
                 continue;
             }
             const outlineCount=recordScope(scope)?outline?.records:countedOutlineGroup(outline,scope,panel.prompt);
@@ -189,7 +247,7 @@ export function workbenchScopeDeficits(plan) {
             const metricCount=scope.unit==='项'&&/^(?:(?:核心|关键|主要|财务|经营|业务|业绩|风险))*指标/u.test(scope.entity)&&
                 data?.type==='chart'&&Array.isArray(data.series)
                 ? new Set(data.series.filter(series=>typeof series?.name==='string'&&series.name.trim()&&Array.isArray(series.values)&&series.values.some(Number.isFinite)).map(series=>series.name.trim())).size : undefined;
-            const actual=comparisonNamesForScope(data,scope.unit,scope.entity)?.length??kpiItems??metricCount??(aggregateSourceScope(scope)?aggregateCount:
+            const actual=selectionCount(plan,entry,scope)??comparisonNamesForScope(data,scope.unit,scope.entity)?.length??kpiItems??metricCount??(aggregateSourceScope(scope)?aggregateCount:
                 outlineCount??wordCoverage?.(scope)??prototypeReportCount(panel,scope,plan.sharedDatasets)??workbenchReadingScopeCount(data,scope.entity)??
                 countWorkbenchRecords(panel,{visible:scope.visible,dated:isDatedRecordScope(scope.unit,scope.entity),
                     datesOnly:isCalendarDateScope(scope.unit,scope.entity),yearly:isCalendarYearScope(scope.unit,scope.entity)}));
@@ -646,6 +704,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
     const seen = new Set();
     const issues = [];
     const ledger = !deferred && !parallel ? authoredFinanceLedger(value.originalRequest) : undefined;
+    const repeatedGroups=value.panels.filter(panel=>panel?.content?.visualization?.kind==='groupedBar').length>1;
     const compilePanel = candidate => {
         if (!candidate || typeof candidate!=='object' || Array.isArray(candidate)) throw Error('每个面板需要有效的 title。');
         // A shared-data view already describes its presentation and has no child prompt to execute.
@@ -657,7 +716,13 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             const {type,...view}=candidate.view;
             candidate={...candidate,view};
         }
-        if ((candidate?.view||candidate?.artifact) && candidate.prompt === undefined &&
+        // A declarative source recipe is executed by the host, with
+        // its own validation below. A missing redundant prompt must not
+        // force another model turn. Keep child-generation tasks explicit.
+        const profile=typeof candidate?.publicData?.profile==='string'&&PUBLIC_DATA_PROFILES[candidate.publicData.profile];
+        const directSource=!isSimulated&&profile&&candidate.type===profile.type&&
+            (profile.ecbView||profile.archive||profile.measurement||profile.journal||profile.tickerView);
+        if ((candidate?.view||candidate?.artifact||directSource) && candidate.prompt === undefined &&
             typeof (candidate.title??candidate.artifact?.title) === 'string') {
             const title=candidate.title??candidate.artifact.title;
             candidate = {...candidate, title, prompt:title};
@@ -680,10 +745,19 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
         if (p?.content !== undefined) {
             if (p.artifact != null || p.view !== undefined || p.publicData !== undefined || p.profile !== undefined || p.requests !== undefined || p.library !== undefined)
                 throw Error('已取得的content不能与另一份artifact、view或取数配置混用；保留同一份完整内容。');
-            const {content,...planned}=p;
+            const {content:provided,...planned}=p;
+            // Map only one unambiguous prose field. Keep the usual validation
+            // for conflicting bodies, unknown fields and structured records.
+            let content=provided;
+            if (p.type==='markdown' && provided && !Array.isArray(provided) && provided.body===undefined &&
+                provided.rows===undefined && provided.metrics===undefined && provided.visualization===undefined) {
+                const {markdown,text,...attributes}=provided;
+                if (typeof markdown==='string' && text===undefined) content={...attributes,body:markdown};
+                if (typeof text==='string' && markdown===undefined) content={...attributes,body:text};
+            }
             const compiled=compileComponentContent(content && typeof content==='object'&&!Array.isArray(content)&&content.title===undefined
                 ? {...content,title:planned.title} : content, {panelTitle:planned.title,panelRequest:planned.prompt,
-                    originalRequest:value.originalRequest,singlePanel:value.panels.length===1});
+                    panelType:p.type,repeatedGroups,originalRequest:value.originalRequest,singlePanel:value.panels.length===1});
             // Capacity snapshots retain the same full model. Acceptance uses
             // the trusted host reader; model HTML is never a bypass token.
             p={...planned,prompt:planned.prompt===undefined?compiled.data.title:planned.prompt,title:compiled.data.title,type:compiled.data.type,artifact:compiled.data};
@@ -742,6 +816,14 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
         }
         if (p.type === 'chart' && p.view !== undefined) {
             if (p.publicData !== undefined || p.profile !== undefined || p.requests !== undefined) throw Error('共同数据图表不能混用取数配置。');
+            if (!isSimulated && p.artifact === undefined && p.compose === undefined) {
+                const annual = selectableYearChart(p.view,datasets,value.originalRequest,p.prompt);
+                // Show absolute sizes on a common bar scale. Ratios keep
+                // their year-to-year path next to the selected value.
+                if (annual) p = {...p,view:annual,compose:[
+                    annual.unit === '%' ? 'series: name spark value' : 'series: name bar value',
+                ]};
+            }
             let variant = p.view.variant ?? p.artifact?.variant;
             const singleChart = value.panels.filter(item=>item?.type==='chart'||item?.view?.variant).length===1;
             const originalVariant = singleChart ? requestedChartVariant(value.originalRequest) : undefined;
@@ -819,7 +901,8 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
         }
         // A declarative recipe already states its renderer. Recover only an
         // absent artifact's metadata alias; never discard supplied records.
-        if(!isSimulated&&p.type==='financial-widget'&&p.artifact===undefined&&p.publicData?.profile==='quotes-table')p={...p,type:'market'};
+        if(!isSimulated&&p.type==='financial-widget'&&p.artifact===undefined&&
+            typeof p.publicData?.profile==='string'&&PUBLIC_DATA_PROFILES[p.publicData.profile]?.type==='market')p={...p,type:'market'};
         if(p.type==='calendar-tool' && (isSimulated || !p.artifact || !acceptArtifactOutput(JSON.stringify(p.artifact))))throw Error('日历工具需使用组件库的真实日历配置。');
         if(p.type==='financial-widget'){
             if(isSimulated)throw Error('内置金融组件读取真实行情，不能用于模拟数据；请使用market/chart模拟模板。');
@@ -829,7 +912,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
                 p={...p,type:'table',prompt};
             }else{
                 if(!p.artifact||p.artifact.type!=='financial-widget')throw Error('内置金融组件必须同时提供artifact标的配置。'+FINANCIAL_WIDGET_GUIDANCE);
-                const spec=financialWidgetPlanSpec(p.artifact,value.originalRequest??'');
+                const spec=financialWidgetPlanSpec(p.artifact,value.originalRequest??'',p.title+' '+p.prompt);
                 if(!spec)throw Error('内置金融组件的标的配置无效。'+FINANCIAL_WIDGET_GUIDANCE);
                 if(candidate?.library===undefined){
                     const issue=workbenchCompanyScopeIssue(spec.widget,p,value.originalRequest);
@@ -863,6 +946,12 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
                     p={...planned,...(quoteTask?{type:quoteTask.type}:newsTask?{type:newsTaskType}:historyTask?{type:'chart'}:{}),prompt};
                 }else{
                     const publicData = validatePublicDataPanel(candidate, sourceType,{strictParameters:true});
+                    if(publicData.profile==='journal-latest' && publicData.requests[0].source==='crossref' && JSON.parse(publicData.requests[0].parameters_json).dateField!=='online'){
+                        const local=p.title+' '+p.prompt;
+                        const subject=value.originalRequest;
+                        if(journalDateKind(local)==='online'||value.panels.length===1&&journalDateKind(subject)==='online')
+                            throw Error('线上发表时间与纸刊日期不同。查询 Crossref 期刊时请在 parameters_json 中指定 dateField="online"，不要用卷期月份代替上线日。');
+                    }
                     const variant = publicDataPanelVariant(publicData);
                     const prefix = variant ? `variant: ${variant}；` : '';
                     p = { ...p, type:sourceType, publicData, prompt: prefix && !p.prompt.startsWith(prefix) ? prefix + p.prompt : p.prompt };
@@ -927,7 +1016,8 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             throw Error(`面板「${p.title}」需要完整 artifact ${p.type==='clock'?'时区配置；live设备时钟同样需要明确城市和IANA时区':'中的实际需求记录；不能生成无关清单或进度样例'}。${operationsTemplateSchema(p.type)}`);
         const selected = isSimulated ? financialTemplatePanel(p, value.title) : p;
         const artifact = isSimulated && !parallel && selected.artifact !== undefined ? prepareSimulatedArtifact(selected) : !isSimulated && selected.artifact !== undefined ? structuredClone(selected.artifact) : undefined;
-        const panel = { ...(selected.layout ? {layout:selected.layout} : {}), title: artifact?.title ?? selected.title.trim(), prompt: selected.prompt.trim(), type: selected.type, size: panelSize(selected), height: PANEL_SIZES[panelSize(selected)], ...(artifact ? { artifact } : {}), ...(selected.view ? {view:selected.view} : {}), ...(selected.hierarchy ? {hierarchy:selected.hierarchy} : {}), ...(selected.publicData ? { publicData: selected.publicData } : {}) };
+        const compose = !isSimulated && cleanComposition(selected.compose);
+        const panel = { ...(compose ? {compose} : {}), ...(selected.layout ? {layout:selected.layout} : {}), title: artifact?.title ?? selected.title.trim(), prompt: selected.prompt.trim(), type: selected.type, size: panelSize(selected), height: PANEL_SIZES[panelSize(selected)], ...(artifact ? { artifact } : {}), ...(selected.view ? {view:selected.view} : {}), ...(selected.hierarchy ? {hierarchy:selected.hierarchy} : {}), ...(selected.publicData ? { publicData: selected.publicData } : {}) };
         workbenchDesignTemplate(panel);
         seen.add(declaredTitle);
         return panel;
@@ -963,7 +1053,8 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
     const implicitPrototypeLinks=Array.isArray(value.links)&&
         authoredPrototypeEvidence(value.originalRequest).files.some(file=>/\.html?$/iu.test(file))&&
         !workbenchLinksRequested(value.originalRequest);
-    const links=validateWorkbenchLinks(value.links,panels,{ignoreUnsupported:implicitPrototypeLinks,omitOptionalLinks});
+    const requestedLinks=isSimulated||implicitPrototypeLinks?value.links:plannedWatchlistLink(value.originalRequest,panels,value.links,tabs);
+    const links=validateWorkbenchLinks(requestedLinks,panels,{ignoreUnsupported:implicitPrototypeLinks,omitOptionalLinks});
     const result = { ...(links ? {links} : {}), requestId: value.requestId.trim(), title, ...(tabs ? {tabs} : {}), ...(value.dataMode ? { dataMode: value.dataMode } : {}), ...(datasets ? {sharedDatasets:datasets} : {}), ...(parallel || deferred ? { generationMode: value.generationMode } : {}), ...(value.sharedContext ? { sharedContext: value.sharedContext.trim() } : {}), ...(value.originalRequest ? { originalRequest: value.originalRequest } : {}), panels };
     if ((deferred || value.originalRequest || value.sharedContext) && panels.some(panel => workbenchPanelPrompt(result, panel).length > 18000)) throw Error('共同场景与面板需求超过单卡生成上限，请压缩面板说明，保留原始需求。');
     const scopeDeficits=workbenchScopeDeficits(result);

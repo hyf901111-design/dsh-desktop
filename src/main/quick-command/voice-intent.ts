@@ -6,12 +6,14 @@ import { controlWords } from './workspace-speech'
 import { preservesOtherFields } from './workspace-fields'
 import { calculationQuestion } from './workspace-questions'
 import { cleanSpeech, stopCommand } from './utterance'
+import { spokenTaskRequest } from './interface-batch'
 import { qualifiedInterface } from './interface-speech'
+import { fixedSidebars } from './interface-series'
 import { catalogAppRequest, clientCommands, clientTranscript } from '../../shared/command-navigation'
 import { repairVoiceLabel } from './voice-labels'
 import { commandWebsite } from './web'
 import { canPlanClient, clientSpeechAttempt } from './client-plan'
-import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { cancelledControl, fixedNavigationPhrase, navigationPrefix, withdrawnRequest } from '../../shared/spoken-navigation'
 
 // Classify locally, before creating a session or forwarding a new step. Never
 // extract an imperative from the middle of a conversation or quoted speech.
@@ -22,7 +24,11 @@ const address = /^(?:(?:你好|嗨|hey)[，, ]*)?(?:随声助手|电脑助手|fr
 const clientInvocation=/^(?:(?:你好|嗨|hey)[，,、\s]*)?(?:奥[。，,\s]*德[。，,\s]*赛|EWork(?:\s*Odyssey)?|Odyssey)(?![a-z])[。，,、：:\s]*(?=(?:请你?|先|再|就|麻烦你?|我想|我刚才|你|现在|刚才|直接|帮我|替我|给我|[，, ]){0,6}(?:(?:我)?(?:刚刚|刚才|上次|上一步)(?:改|调|修改|调整|设(?:置)?)(?:过|好|完)?的|把|将|看[看下]|看一下|查[查下]|查一下|确认|核对|检查|念|读[出一给下]|报[一出]|告诉我|数一下|统计|比较|对比|撤[销消回]|恢复|还原|调整?|改[成为下]|选[中择]|筛选?|切[换去到回]|展开|收起|显示|隐藏|瞧[瞧下]|取消|停[止下]))/iu
 export function withoutAddress(text:string,preferClient=false){
   const phrase=text.replace(address,'').trim()
-  return preferClient?phrase.replace(clientInvocation,'').trim():phrase
+  // 小 + a name normally addresses somebody else. Only consume the
+  // literal assistant address inside a fully resolved two-pane command.
+  if(preferClient&&phrase.startsWith('小助手')&&fixedSidebars(phrase))
+    return phrase.replace(/^小助手[，,、]?/u,'').trim()
+  return preferClient?spokenTaskRequest(phrase.replace(clientInvocation,'').trim()):phrase
 }
 const polite = /^(?:(?:请你?|麻烦你?|你帮我|帮我|帮忙|给我|替我|现在|先|再|然后|接着|继续|在后台|后台|please\b)[，, ]*)+/iu
 const question = /[?？]|(?:吗|嘛|呢|了没|没有|好不好|行不行|对不对|是不是|怎么样|怎么办|怎么弄|对吧|是吧|对吗|知道吧|了吗)[呀啊吧]?$|^(?:怎么|如何|为什么|有没有|要不要|能不能|是不是|你|他|她|我们|刚才|听说|比如|假如|如果)/iu
@@ -40,12 +46,21 @@ const english = /^(?:open|launch|visit|go to|click|double click|select|type|ente
 const privateSpeech = /密码(?!管理器)|验证码|助记词|口令|私钥|密钥|银行卡号|身份证号|(?:password|secret|api[ _-]?key)\b/iu
 const addressedToOthers = /^(?:大家好|同事们|你们|同学们|各位|(?:老|小)[\p{Script=Han}]{1,2})[，,、]?(?:请你?|麻烦你?|帮我|给我)/u
 const reported = /(?:有人|别人|同事|[他她]们?)(?:刚刚?|曾经)?(?:说|问|让|叫|请|要求|建议)|(?:说|问|要求|建议|叫)(?:我|你|他|她|大家)(?:能|可|要|帮|给|把|去|先|再|打开|关闭)|(?:(?<![念读]给)我听|听见|听到|转述|你觉得|他说|她说|我说|你说|说过|说了|的时候)/u
-const retract = /(?:^|[，,。；;、]|然后|接着)(?:先|暂时)?(?:别(?!太|的(?:都)?(?:照旧|保持原样|不变|原封不动))|不要|不对|不必|不是|不想|不许|取消刚才|等一下|算了)|(?:先别|别动|改口|说错了|口误)/u
+const retract = /(?:^|[，,。；;、]|然后|接着)(?:先|暂时)?(?:别(?!太|的(?:都)?(?:照旧|保持原样|不变|原封不动))|不要|不对|不必|不是|不想|不许|取消刚才|等一下|算了)|(?:先别|别动|改口|说[错反]了|口误)/u
+// “打开研究看板是什么意思” mentions the command. Keep quoted
+// fields, search terms and actual control explanations independent.
+export function navigationQuestion(text: string) {
+  if (text.length > 80 || !/[什啥怎]/u.test(text)) return false
+  // A preceding 现在 can already have been removed as a polite lead.
+  const words = withoutAddress(text,true).replace(/ /gu,'').replace(/^就[，,]?/u,'')
+  const request = /^(.+?)[，,]?(?:是(?:什么|啥)|是?(?:什么|啥)意思|(?:有|是)?什么用|会(?:怎样|怎么样))(?:呢|啊|呀)?[?？。.!！]?$/u.exec(words)?.[1]
+  return !!request && (!!navigationPrefix(request) || !!fixedNavigationPhrase(request))
+}
 function vetoSpeech(body: string,query=false) {
-  if (privateSpeech.test(body)) return true
+  if (privateSpeech.test(body) || navigationQuestion(body)) return true
   // Words after a field verb are literal dictation, not a retraction.
   const instruction = body.split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!
-  return withdrawnRequest(instruction) || addressedToOthers.test(instruction) || reported.test(instruction) || !query&&retract.test(instruction)
+  return withdrawnRequest(body) || addressedToOthers.test(instruction) || reported.test(instruction) || !query&&retract.test(instruction)
 }
 
 function guideSpeech(text: string) {
@@ -92,6 +107,18 @@ export function focusedNavigation(text:string) {
       /(?:调出|拉出|展开|收回|收起|收掉|打开|关闭|换成|换到|切换|切到)/u.test(panel)) return true
   if (/^(?:先|再)?(?:把|将)?(?:左|右)(?:边|侧|手边)(?:的|那|这|那个|这个)?(?:栏|侧栏|面板|屏)(?:给我|帮我|先|再|[，,])?(?:打开|展开|关掉|关闭|收起|隐藏|切到|切回)/u.test(body)) return true
   return /^(?:把|将)?(?:切换?到|切回|换到|转到|去|进入|打开|回到|展开|收起|关闭)?(?:一下|一?下子)?(?:工作首页|工作主页|插件中心|研究看板|定时任务|图像工厂|知识库|应用程序|管理我的应用|主题壁纸|管理用量|最近项目|左侧栏|右侧栏|底部面板|右侧屏|聊天|笔记|表格|演示文稿)(?:[，,。]|那边|这里|这边|那儿|去|吧|页|我|帮我|给我|先|再|$)/u.test(body)
+}
+
+// Stop either final from promoting a shorter prefix to a complete plan.
+// A held native pause and a later cloud rewrite can disagree about the
+// last clause. Do not treat words inside dictated values as instructions.
+export function unfinishedStep(text: string) {
+  if (text.length > 160 || /输入|写入|填写|键入|名为|标题|改成|替换|粘贴|叫做|听写|[“「《"']/u.test(text)) return false
+  const s = text.replace(polite, '').replace(/[\s，,。！!；;：:、]/gu, '')
+  if (!/^(?:打开|进入|回到|去|切换?到|点击|点按|点一下|点|选中|按下|展开|收起|折叠|把)/u.test(s)) return false
+  return /(?:然后|接着|并且|再)(?:帮我|给我)?(?:点(?:击|一下|按)?|选中|按下|切换?到|搜(?:索|一下)?|查找|打开|进入|告诉我|念一下|报一下|读出|列出)?$/u.test(s) ||
+    /(?:定时任务|计划任务|插件中心|知识库)后?(?:点(?:击|一下|按)?|按下|选中|切换?到)$/u.test(s) ||
+    /(?:按钮|页签|选项卡|标签页?|分类|已暂停|已开启|已完成|应用|技能|插件)(?:搜(?:索|一下)?|查找|告诉我|念一下|读出|报一下)$/u.test(s)
 }
 
 // Only repair the command boundary, never the contents of a field or query.
@@ -263,6 +290,7 @@ export class VoiceIntent {
     if (/^(?:在)?(?:奥德赛|EWork|Odyssey)(?![a-z])/iu.test(request) &&
         !(preferClient && clientCommands(request,true)?.length)) return false
     const body = request.replace(polite,'')
+    if (navigationQuestion(body) || cancelledControl(request)) return false
     const control=preferClient&&controlWords(request)
     if(preferClient&&(inspectionProof(request)||officeReference(request)||qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work()&&!physical.test(body)&&!privateSpeech.test(body))return true
     if(control&&work()&&!physical.test(body)&&!vetoSpeech(control)&&!privateSpeech.test(body))return true
@@ -312,7 +340,14 @@ export class VoiceIntent {
       return text
     }
     const gameInput = game?.(text)
-    if (gameInput===false || (!gameInput && !directedSpeech(text,recent,preferClient) &&
+    if (!gameInput && preferClient && unfinishedStep(text)) {
+      ignored?.('后半句没听完整，请重新说一遍')
+      return
+    }
+    // A read-only qualifier such as 别改 can be stripped before an
+    // inspection. A complete cancellation must survive that step.
+    if (gameInput===false || (!gameInput && cancelledControl(text)) ||
+        (!gameInput && !directedSpeech(text,recent,preferClient) &&
         (!review || privateSpeech.test(text) || !(preferClient&&(inspectionProof(text)||guideSpeech(text)||canvasIntent(text)))&&vetoSpeech((preferClient&&(qualifiedInterface(text)||controlWords(text))||text).replace(polite,''),preferClient&&calculationQuestion(text)) || !review(text)))) {
       if (text) ignored?.('未识别为指令')
       return

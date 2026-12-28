@@ -1,6 +1,6 @@
 import { Window, type HTMLButtonElement, type HTMLFormElement } from 'happy-dom'
 import { afterEach, expect, it, vi } from 'vitest'
-import { mountResearchBoardNotifications } from '../src/preload/research-board-notifications-ui'
+import { mountResearchBoardNotifications, type TalkNotifications } from '../src/preload/research-board-notifications-ui'
 import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { feedbackLogFilename, feedbackLogImportEvent } from '../src/preload/session-feedback-log'
 import { OPEN_NOTIFICATION_CENTER, type ResearchBoardsBridge, type ResearchBoardsState, type Notification } from '../src/shared/research-boards'
@@ -9,7 +9,7 @@ const cleanups: Array<() => void> = []
 afterEach(() => { cleanups.splice(0).forEach(fn => fn()) })
 const tick = () => new Promise(resolve => setTimeout(resolve, 0))
 function fixture(notes: Notification[] = [], load = async (state: ResearchBoardsState) => state,
-  loadFeedbackLog?: (sessionId: string, signal: AbortSignal) => Promise<string>) {
+  loadFeedbackLog?: (sessionId: string, signal: AbortSignal) => Promise<string>, announcements?: TalkNotifications) {
   const w = new Window({ url: 'https://ework.local' })
   w.document.body.innerHTML = '<aside data-dsh-sidebar-root><footer data-dsh-sidebar-footer><div data-research-board-bell-host></div></footer></aside><button id="outside">outside</button>'
   const state: ResearchBoardsState = { version: 1, eventSeq: 1, account: { status: 'ready', generation: 1, user: { userId: 'u', username: '甲', publicId: '0000000001' } }, favorites: [], boards: [], current: null, recoveries: [], notifications: { cursor: 1, unreadCount: notes.filter(n => !n.readAt).length, pendingCount: notes.filter(n => n.invitation?.status === 'pending').length, notifications: notes } }
@@ -23,12 +23,43 @@ function fixture(notes: Notification[] = [], load = async (state: ResearchBoards
   const bridge: ResearchBoardsBridge = { isSharedSession: () => false, getSnapshot: () => load(state), subscribe: () => () => {}, invoke }
   const document = w.document as unknown as Document
   const host = new WorkspaceSurfaceHost(document)
-  const dispose = mountResearchBoardNotifications(document, bridge, () => host.revealConversation(), loadFeedbackLog)
+  const dispose = mountResearchBoardNotifications(document, bridge, () => host.revealConversation(), loadFeedbackLog, announcements)
   cleanups.push(() => { dispose(); host.dispose(); w.happyDOM.abort() })
   const button = (label: string) => w.document.querySelector<HTMLButtonElement>(`.srb-notifications button[aria-label="${label}"]`)!
   const bell = () => w.document.querySelector<HTMLButtonElement>('.srb-bell')!
   return { w, state, invoke, button, bell, host }
 }
+
+it('shows theater receipts only to their account and separates both sources when marking all read', async () => {
+  let accountId = 'other'
+  const talk = { id: 81, title: '<交流主题>', speaker: '主讲人', organization: '组织', kind: 'reserve' as const,
+    updatedAt: 1790000000, startsAt: 1800000000, endsAt: 1800003600, revision: 3, unread: true }
+  const open = vi.fn()
+  let notify = () => {}
+  const read = vi.fn(async () => { talk.unread = false; notify() })
+  const f = fixture([{ type: 'quotaReset', boardId: '', boardTitle: '普通通知', notificationId: 'a',
+    eventVersion: 2, createdAt: 1, readAt: null }], undefined, undefined, {
+    open, read, getSnapshot: () => ({ accountId, talks: [talk] }),
+    subscribe(fn) { notify = fn; return () => {} }
+  })
+  await tick()
+  f.bell().click()
+  const row = () => f.w.document.querySelector('[data-theater-talk]')
+  expect(row()).toBeNull()
+  accountId = 'u'; notify()
+  expect(f.bell().getAttribute('aria-description')).toBe('2 条未读消息')
+  expect(row()?.textContent).toContain('<交流主题> · 主讲人')
+  expect(row()?.textContent).toContain('北京时间')
+  f.button('全部已读').click()
+  await tick()
+  expect(read).toHaveBeenCalledWith('u', [{ id: 81, revision: 3 }])
+  expect(f.invoke).toHaveBeenCalledWith('notifications.read', { notificationIds: ['a'] })
+  expect(f.bell().dataset.unread).toBe('false')
+  f.button('在公告中查看<交流主题>').click()
+  expect(open).toHaveBeenCalledWith('u', 81)
+  accountId = 'other'; notify(); f.bell().click()
+  expect(row()).toBeNull()
+})
 
 it('opens the matching announcement from a native banner and preserves its full message as text', async () => {
   const announcement = { notificationId: 'system:message', eventVersion: 1, type: 'quotaReset', category: 'adminBroadcast',

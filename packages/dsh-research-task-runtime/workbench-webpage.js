@@ -6,6 +6,7 @@ import {parse} from 'parse5'
 import {observationComparison,renderObservationComparison} from './workbench-observation-page.js'
 import {compactWebpageCss, compactWebpageGuidance, webpageControlGuidance} from './workbench-webpage-compact.js'
 import {costComparisonGuidance, costComparisonSchema, renderCostComparison} from './workbench-cost-page.js'
+import {panelTimeScope} from './workbench-refresh-scope.js'
 
 const COMPACT_PAGE_GUIDANCE = '生成网页优先选 htmlFile.stylePreset="compact-v1"。宿主将易方达官网数据页的紧凑版样式内嵌到文件。按用户操作选用 .filters 筛选行、dl.metrics 指标组、role="tablist"/"tab" 页签、.table-scroll 表格容器和 .numeric 数值列。'
 
@@ -23,7 +24,7 @@ export const WEBPAGE_GUIDANCE = [
 export const WEBPAGE_SCHEMA = {
   type:'object', additionalProperties:false, description:'一份直接嵌入研究看板且可下载的交互网页。适用于用户指定网页或原生控件无法表达的共享状态流程。与其他组件数据字段互斥。',
   properties:{
-    name:{type:'string',required:true,description:'简短、可读的 .html 文件名，不含目录。'},
+    name:{type:'string',required:true,description:'导出时使用的 .html 文件名，不含目录。工具不会按文件名读取项目，手写网页须同时传 html 字段。'},
     stylePreset:{type:'string',enum:['compact-v1'],description:COMPACT_PAGE_GUIDANCE+'用户指定其他设计时可省略并自定义样式。'},
     costComparison:costComparisonSchema,
     observationComparison:{type:'boolean',enum:[true],description:'宿主已识别原表中的日期、各列百分率及明确点名的利差组合时使用。基准日与观察日可以在离线网页切换，曲线、明细与基点差同时更新。'},
@@ -36,7 +37,9 @@ const MAX_BYTES = 256_000
 function preparePageHtml(html, stylePreset) {
   if (stylePreset !== undefined && stylePreset !== 'compact-v1')
     throw Error('网页样式可使用 compact-v1，或省略 stylePreset 自定义样式。')
-  if (typeof html !== 'string' || Buffer.byteLength(html) > MAX_BYTES)
+  if (typeof html !== 'string' || !html.trim())
+    throw Error('缺少 htmlFile.html 正文。name 仅指定导出名，工具不会读取同名文件。请在这次提交中直接填写完整的自包含 HTML。若要定期更新列表，请用已核实的数据源绑定原生组件。')
+  if (Buffer.byteLength(html) > MAX_BYTES)
     throw Error('请提供 256 KB 以内的自包含 HTML 文档。')
   const document = parse(html,{sourceCodeLocationInfo:true})
   const root = document.childNodes.find(node => node.tagName === 'html')
@@ -76,6 +79,11 @@ export function prepareWorkbenchWebpages(args, sessionId, request) {
     if (/(?:只(?:用|要|使用)|仅(?:用|要|使用))原生组件|(?:不要|不用|禁止|别)(?:生成|制作|做成|嵌入|用)?(?:独立|交互|HTML)?网页(?:文件|组件|卡片|[，。！；\s]|$)/iu.test(request ?? ''))
       throw Error('用户已指定原生交付，请按原始需求选择组件。')
     const {htmlFile, ...rest} = panel
+    // A complete static file sometimes arrives with its format as the panel
+    // type. Only repair this label. Leave the payload and all file checks intact.
+    if (rest.type === 'html' && typeof htmlFile?.html === 'string' &&
+        Object.keys(rest).every(key => ['type','title','size','layout','prompt'].includes(key)) &&
+        panelTimeScope(request,'') === 'fixed') rest.type = 'files'
     if (rest.type !== 'files' || ['content','artifact','publicData','library','view','sourceView','profile','requests','intervalMinutes','hierarchy'].some(key => rest[key] !== undefined))
       throw Error('网页文件用 type:"files" 和 htmlFile；需持续更新的信息放在绑定数据源的原生卡上。')
     const {name, stylePreset, costComparison, observationComparison:compare} = htmlFile ?? {}

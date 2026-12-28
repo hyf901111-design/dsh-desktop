@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { zstdCompressSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { troyAppId } from '../src/shared/builtin-workspace-apps'
+import { digitalEfundAppId, troyAppId } from '../src/shared/builtin-workspace-apps'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { serializeFactoryBundle } from '../src/shared/app-factory-bundle'
 
@@ -298,6 +298,18 @@ it('resolves a goal to a confirmed project of its current owner across a restart
   store.close();store=new FactoryProjectStore(root)
   expect(store.projectForGoal(owner,session)).toBe(first)
   expect(store.projectForGoal('other-owner',session)).toBeUndefined()
+})
+
+it('scopes the installed digital office to its own published conversation and signed-in profile', async()=>{
+  const session=sessionId(), other=sessionId()
+  const published={scope:'published', sessionId:session, visibleIds:[session,other]}
+  store.request('bindConversation',owner,digitalEfundAppId,published)
+  expect(()=>bind(digitalEfundAppId,other)).toThrow()
+  expect(await store.request('conversations',owner,digitalEfundAppId,published)).toEqual([session])
+  expect(await store.request('conversations',owner,troyAppId,published)).toEqual([])
+  expect(store.request('conversationLocation',owner,session)).toEqual({projectId:digitalEfundAppId,view:'run'})
+  expect(store.request('conversationLocation','second',session)).toBeUndefined()
+  expect(store.request('list',owner)).toEqual([])
 })
 
 it('keeps built-in Troy progress and conversations per account without an editable project',async()=>{

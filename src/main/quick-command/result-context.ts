@@ -10,6 +10,11 @@ const change =
   /筛选?[出下到成]|过滤出|限定|限制[在到为成]|只[留看显筛要]|仅[显留看]|保留|沿用|重置|切[到回换]|[调改换转设][到回成为]|搜(?:索)?(?!索?[框栏词]|索?(?:到|出|完|后|结果))|检索|查找|清[掉空除]|恢复|排[到在]|按.{0,12}排|从[新旧大小]到[新旧大小]/u
 const relative =
   /(?<!的)[这那]些|[这那]些(?:里面|当中|里|中)|[这那](?:一?[批组]|几[个份条项]|个(?:结果|列表|筛选|范围|分类)|边|里|儿)|本[页批组]|其中|^里面|剩下|余下|(?:刚刚?|刚才|上一步|上次)(?:的)?(?:结果|列表|范围|清单)|上述|(?:搜|筛|查|过滤|检索)(?:选|索)?(?:出来|出|到)(?=的|那|这|后|了|来[的那这])|(?:搜|筛|查|过滤|检索)(?:选|索)?(?:好|过|完|后)|当前(?:的)?(?:列表|结果|范围)|继续|再按/u
+// A pause can turn “pick a category, then search” into two requests.
+// A bare continuation would search the previous category if the first
+// request was rejected. A fresh filter or a standalone lookup can retry.
+const dependentSearch =
+  /^(?:[嗯啊哎诶]|好的?|行|那)?(?:然后|接着|紧接着|接下来|再)(?:再|请你?|帮我|给我|替我|直接|顺便|就){0,3}(?:(?:在|从)?(?:这个|当前|本)?(?:列表|结果|范围)(?:里面?|内|中)?(?:再|就|给我|帮我)?)?(?:搜|查找|检索|[把将]?(?:搜索[栏框词]|检索词|关键[词字])(?:里|中|里的字)?(?:改[成为]|换成|设为|输入|填入))/u
 const standalone =
   /清[掉除空]|重置|回到全部|还原到全部|恢复(?:成|为|到)?(?:完整|所有|全部)|撤销|重新(?:搜索|筛选|检索)/u
 const viewWords = (request: InterfaceCommand) =>
@@ -41,7 +46,9 @@ export class ResultContext {
       return request
     }
     const words = viewWords(request)
-    if (request.confirmed || !words.some((s) => relative.test(s) && !standalone.test(s))) return request
+    if (request.confirmed) return request
+    if (words.some(s => dependentSearch.test(s))) throw Error(noDependency)
+    if (!words.some((s) => relative.test(s) && !standalone.test(s))) return request
     // A new explicit request can always recover. A reference to unconfirmed
     // results can inspect the actual list but never change it in passing.
     return { ...request, readOnly: true, unconfirmedList: true }

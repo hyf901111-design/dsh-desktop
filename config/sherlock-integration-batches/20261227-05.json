@@ -1,0 +1,136 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-05",
+  "branch": "codex/integration/20261227-05",
+  "baseMainCommit": "f2b4a8c525206f05d056d73ed0aeb67ce90cfcd9",
+  "expectedMainCommit": "f2b4a8c525206f05d056d73ed0aeb67ce90cfcd9",
+  "createdAt": "2026-12-26T19:00:24.347Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "图书馆跳转我的共享后同步他人共享数量，避免显示虚假的零",
+        "branch": "codex/feat/office-library-counts-20261227",
+        "baseCommit": "f2b4a8c525206f05d056d73ed0aeb67ce90cfcd9",
+        "tipCommit": "df51aa76db73d9962244d2882667e12359c344ee",
+        "commits": [
+          {
+            "commit": "df51aa76db73d9962244d2882667e12359c344ee",
+            "parents": [
+              "f2b4a8c525206f05d056d73ed0aeb67ce90cfcd9"
+            ],
+            "subject": "从图书馆打开我的共享时同步读取他人共享数量，区分空目录与未加载状态"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/knowledge/workspace.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/knowledge-workspace-rendered.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端类型检查通过",
+            "verifiedCommit": "df51aa76db73d9962244d2882667e12359c344ee",
+            "completedAt": "2026-12-26T19:00:22.095Z",
+            "timeoutMs": 210000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/knowledge-library.test.ts",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "知识库文件分类、共享目录和图书馆权限核对通过",
+            "verifiedCommit": "df51aa76db73d9962244d2882667e12359c344ee",
+            "completedAt": "2026-12-26T19:00:22.095Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "双账号实测发现从数字易方达跳到我的共享后另一目录初始显示零。新增回归测试覆盖等待、加载完成、取消共享、请求失败及原有预览，聚焦的八个浏览器测试已通过。"
+        },
+        "acceptanceCriteria": [
+          "进入我的共享后能看到他人共享的真实数量，无需再点击他人共享。",
+          "首次读取前及失败时不伪造零，空目录才显示零，两个目录保持分离。",
+          "图书馆书架浏览、上传、阅读、撤回和原有知识库右侧预览正常。"
+        ],
+        "risks": [
+          "仅变更本地知识库侧栏读数和回归覆盖，不修改线上文件、共享范围或场景成员。"
+        ],
+        "generatedAt": "2026-12-26T19:00:22.095Z"
+      },
+      "merged": {
+        "mergeCommit": "f4ff54b53d58cd1f240749f9b7d176955a37161b",
+        "verificationCommit": "f4ff54b53d58cd1f240749f9b7d176955a37161b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "f4ff54b53d58cd1f240749f9b7d176955a37161b",
+            "completedAt": "2026-12-26T19:00:51.356Z",
+            "timeoutMs": 210000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/knowledge-library.test.ts",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/knowledge-library.test.ts test/digital-office-library-ipc.test.js test/digital-office-library.test.ts",
+            "verifiedCommit": "f4ff54b53d58cd1f240749f9b7d176955a37161b",
+            "completedAt": "2026-12-26T19:00:51.356Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-26T19:00:51.356Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 210000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/knowledge-library.test.ts",
+        "test/digital-office-library-ipc.test.js",
+        "test/digital-office-library.test.ts"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}

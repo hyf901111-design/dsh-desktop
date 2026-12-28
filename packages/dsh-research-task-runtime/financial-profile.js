@@ -1,9 +1,11 @@
+import {TICKER_RUNTIME} from './market-ticker.js'
 import {openTerminalQuote} from './openterminal-layout.js'
 // Figma 1917:341251 / 341348 / 345704. The model supplies observations;
 // the host owns the quote summary, key/value rows and disclosure table.
 import {FINANCIAL_CHARTING_FIELDS,financialChartingDataIssue,renderFinancialCharting,FINANCIAL_CHARTING_CSS} from './financial-charting.js'
 import {FINANCIAL_RECORDS_VARIANTS,FINANCIAL_RECORDS_FIELDS,financialRecordsDataIssue,renderFinancialRecords,FINANCIAL_RECORDS_CSS} from './financial-records.js'
-import {FINANCIAL_SNAPSHOT_VARIANTS,FINANCIAL_SNAPSHOT_FIELDS,financialSnapshotDataIssue,renderFinancialSnapshot,FINANCIAL_SNAPSHOT_CSS} from './financial-snapshot.js'
+import {FINANCIAL_SNAPSHOT_VARIANTS,FINANCIAL_SNAPSHOT_FIELDS,financialSnapshotDataIssue,renderFinancialSnapshot,FINANCIAL_SNAPSHOT_CSS,FINANCIAL_TABLE_SCROLL_CSS} from './financial-snapshot.js'
+import {PRICE_CONTROLS_CSS,PRICE_HISTORY_CSS} from './price-history-presentation.js'
 import {FINANCIAL_SERIES_VARIANTS,FINANCIAL_SERIES_FIELDS,financialSeriesDataIssue,renderFinancialSeries,FINANCIAL_SERIES_CSS} from './financial-series.js'
 import {FINANCIAL_OWNERSHIP_VARIANTS,FINANCIAL_OWNERSHIP_FIELDS,financialOwnershipDataIssue,renderFinancialOwnership,FINANCIAL_OWNERSHIP_CSS} from './financial-ownership.js'
 import {FINANCIAL_ACTION_VARIANTS,FINANCIAL_ACTION_FIELDS,financialActionDataIssue,renderFinancialActions,FINANCIAL_ACTION_CSS} from './financial-actions.js'
@@ -86,15 +88,7 @@ function financialRowsRuntime(){
  input.addEventListener('input',filter);filter()
  sort?.addEventListener('click',()=>{const descending=sort.dataset.direction!=='descending';sort.dataset.direction=descending?'descending':'ascending';sort.closest('th').setAttribute('aria-sort',sort.dataset.direction);sort.textContent='报酬';const parent=rows[0].parentElement;[...rows].sort((a,b)=>{const av=a.dataset.compensation,bv=b.dataset.compensation;if(av==='')return bv===''?0:1;if(bv==='')return -1;const currency=a.dataset.currency.localeCompare(b.dataset.currency);return currency||(Number(av)-Number(bv))*(descending?-1:1)}).forEach(row=>parent.appendChild(row))})
 }
-function tickerRuntime(labels,values){
- const svg=document.querySelector('[data-ticker-spark]'),readout=document.querySelector('[data-ticker-readout]'),marker=svg?.querySelector('[data-ticker-marker]')
- if(!svg||!readout||!marker)return
- let selected=labels.length-1
- const show=i=>{selected=Math.max(0,Math.min(labels.length-1,i));const x=8+184*selected/(labels.length-1);marker.setAttribute('x1',String(x));marker.setAttribute('x2',String(x));readout.textContent=labels[selected]+' · '+(values[selected]===null?'未提供':values[selected]+' '+svg.dataset.unit);svg.setAttribute('aria-label',readout.textContent+'；左右方向键查看历史报价')}
- svg.addEventListener('pointermove',event=>{const rect=svg.getBoundingClientRect();if(rect.width)show(Math.round(((event.clientX-rect.left)/rect.width*200-8)/184*(labels.length-1)))})
- svg.addEventListener('keydown',event=>{if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();show(event.key==='Home'?0:event.key==='End'?labels.length-1:selected+(event.key==='ArrowLeft'?-1:1))}});show(selected)
-}
-export const FINANCIAL_PROFILE_CSS=`
+const profileBaseCss=`
 body[data-sherlock-market="ticker-information"],body[data-sherlock-market="key-metrics"],body[data-sherlock-market="management-team"]{display:flex;flex-direction:column;height:100vh!important;overflow:hidden!important}
 body .financial-profile{flex:1 1 auto;min-height:0;min-width:0;overflow:auto;scrollbar-width:thin}
 body .financial-symbol{color:var(--sherlock-muted);font-size:11px;line-height:16px;margin:0 0 4px;overflow-wrap:anywhere}
@@ -134,7 +128,26 @@ body .ticker-info span{color:var(--sherlock-muted)}
 body .ticker-missing{font-size:11px;line-height:16px;color:var(--sherlock-muted);margin:4px 0 0}
 body .ticker-history table{min-width:0}
 @media(max-width:600px){body .ticker-summary{grid-template-columns:1fr;gap:6px}body .ticker-spark{max-width:260px;width:100%}body .ticker-spark svg{height:64px}body .ticker-quotes{gap:4px 12px}}
-`+FINANCIAL_SNAPSHOT_CSS+FINANCIAL_SERIES_CSS+FINANCIAL_FUNDAMENTAL_CSS+FINANCIAL_REVENUE_CSS+FINANCIAL_ACTION_CSS+FINANCIAL_OWNERSHIP_CSS+FINANCIAL_RECORDS_CSS+FINANCIAL_CHARTING_CSS
+`
+
+// Keep the common header and footer. Only the requested family's controls,
+// charts and scroll containers belong in a single saved market artifact.
+const profileStyles=[
+ [FINANCIAL_SNAPSHOT_VARIANTS,FINANCIAL_SNAPSHOT_CSS],
+ [FINANCIAL_SERIES_VARIANTS,FINANCIAL_SERIES_CSS],
+ [FINANCIAL_FUNDAMENTAL_VARIANTS,FINANCIAL_FUNDAMENTAL_CSS],
+ [FINANCIAL_REVENUE_VARIANTS,FINANCIAL_REVENUE_CSS],
+ [FINANCIAL_ACTION_VARIANTS,FINANCIAL_ACTION_CSS,FINANCIAL_TABLE_SCROLL_CSS],
+ [FINANCIAL_OWNERSHIP_VARIANTS,FINANCIAL_OWNERSHIP_CSS,FINANCIAL_TABLE_SCROLL_CSS],
+ [FINANCIAL_RECORDS_VARIANTS,FINANCIAL_RECORDS_CSS,FINANCIAL_TABLE_SCROLL_CSS],
+ [['charting'],FINANCIAL_CHARTING_CSS],
+]
+export const FINANCIAL_PROFILE_CSS=profileBaseCss+profileStyles.map(([,css])=>css).join('')+PRICE_CONTROLS_CSS+PRICE_HISTORY_CSS
+export function financialProfileCss(variant){
+ if(!FINANCIAL_PROFILE_VARIANTS.includes(variant))return ''
+ const [,css='',shared='']=profileStyles.find(([variants])=>variants.includes(variant))??[]
+ return profileBaseCss+shared+css+(variant==='price-performance'?PRICE_CONTROLS_CSS+PRICE_HISTORY_CSS:'')
+}
 export function renderFinancialProfile(s){
  if(s.variant==='charting')return renderFinancialCharting(s)
  if(financialProfileDataIssue(s))return null
@@ -154,7 +167,7 @@ export function renderFinancialProfile(s){
    const dots=values.map((v,i)=>v===null?'':`<circle cx="${(8+184*i/(values.length-1)).toFixed(2)}" cy="${(hi===lo?40:68-(v-lo)/range*56).toFixed(2)}" r="1.8"/>`).join('')
    let pen=false;const path=values.map((v,i)=>{if(v===null){pen=false;return ''}const p=(pen?'L':'M')+(8+184*i/(values.length-1)).toFixed(2)+','+(hi===lo?40:68-(v-lo)/range*56).toFixed(2);pen=true;return p}).join(' ')
    spark=`<svg data-ticker-spark data-unit="${esc(s.priceUnit)}" viewBox="0 0 200 80" role="img" tabindex="0" aria-label="历史报价"><path d="${path}"/>${dots}<line data-ticker-marker x1="192" x2="192" y1="8" y2="72"/></svg><p data-ticker-readout role="status"></p><details class="ticker-history"><summary>完整历史报价</summary><table><thead><tr><th>时点</th><th>价格 / ${esc(s.priceUnit)}</th></tr></thead><tbody>${labels.map((label,i)=>`<tr><td>${esc(label)}</td><td>${values[i]===null?'—':esc(values[i])}</td></tr>`).join('')}</tbody></table></details>`
-   script=`(${tickerRuntime.toString()})(${encode(labels)},${encode(values)});`
+   script=`(${TICKER_RUNTIME})(${encode(labels)},${encode(values)});`
   }
   if(s.layoutProfile==='openterminal')return {body:openTerminalQuote(s,spark),script}
   return {body:`<section class="financial-profile"><p class="financial-symbol">${esc(s.symbol)} · ${esc(s.name)}</p><div class="ticker-summary"><div class="ticker-spark">${spark}</div><div><dl class="ticker-quotes"><div><dt>价格</dt><dd data-refresh-key="ticker:price" data-refresh-value="${esc(s.price)}">${s.price===null?'—':esc(s.price)} ${esc(s.priceUnit)}</dd></div><div><dt>当日涨跌</dt><dd data-tone="${direction===null||direction===0?'neutral':direction>0?'positive':'negative'}" data-refresh-key="ticker:change" data-refresh-value="${esc(s.dayChangePercent)}">${signed(s.dayChange)}${s.dayChange===null?'':' '+esc(s.priceUnit)} (${signed(s.dayChangePercent)}${s.dayChangePercent===null?'':'%'})</dd></div></dl><ul class="ticker-info">${s.info.map(i=>`<li><span>${esc(i.label)}：</span>${esc(i.value)}</li>`).join('')}</ul>${s.missing?`<p class="ticker-missing">${esc(s.missing)}</p>`:''}</div></div></section>`,script}

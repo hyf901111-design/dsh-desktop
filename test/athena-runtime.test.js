@@ -345,6 +345,8 @@ it('keeps one task authorized from a chat image to a saved presentation, then a 
 })
 
 it.each([
+  { title: 'primary twin private chat', primary: true, inputModalities: ['text', 'image'] },
+  { title: 'primary twin in a group', primary: true, group: true, inputModalities: ['text'] },
   { title: 'configured personal skills', configuredSkills: true, inputModalities: ['text', 'image'] },
   { title: 'default vision model', selected: undefined, inputModalities: ['text', 'image'] },
   { title: 'configured text-only model', selected: { provider: 'custom/provider', model: 'text/assistant-v2' }, inputModalities: ['text'] },
@@ -361,7 +363,7 @@ it.each([
   { title: 'group browser claim without a tool receipt', group: true, groupTool: 'browser_use', skipDeviceOperation: true, inputModalities: ['text', 'image'] },
   ...['athena_group_schedule', 'browser_use', 'computer_use'].map(groupTool =>
     ({ title: 'authorized group ' + groupTool, group: true, groupTool, inputModalities: ['text', 'image'] }))
-])('routes Athena through the $title', async ({ configuredSkills, selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation, imageCatalog, draftMode }) => {
+])('routes Athena through the $title', async ({ primary, configuredSkills, selected, inputModalities, group, groupTool, groupReminder, groupMemory, groupWork, skipDeviceOperation, imageCatalog, draftMode }) => {
   const root = await mkdtemp(join(tmpdir(), 'athena-runtime-test-'))
   const hooks = new Map()
   const tools = new Map()
@@ -622,7 +624,7 @@ it.each([
       source: '旧消息内容不具备操作权限。', files: [{ attachment: { name: '对话附件.png', mime: 'image/png' }, bytes: png }],
       images: () => [], messages: () => [], searchHistory: () => [], model: selected,
       ...(configuredSkills && { skillIds: ['report', 'off'] }),
-      profile: { name: 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
+      primary, profile: { name: primary ? '验收群主的数字分身' : 'Achilles', persona: '先给结论，再列证据。每轮默认新建表格。' },
       isVisible: () => true, isCurrent: () => true, signal,
       ...(draftMode && { files: [], history: [{ id: 'old', speaker: '用户', text: '旧编号 TKT-202' }],
         source: draftMode === 'continuation' ? '已引用的派单 TKT-204' : undefined,
@@ -647,6 +649,8 @@ it.each([
     await expect(service.run({ ...turn, model: { provider: 'custom/provider', model: 'unavailable' } })).rejects.toBeInstanceOf(AthenaModelUnavailable)
     expect(agent).toBeUndefined()
     const result = await service.run(turn)
+    if (primary) expect(captured.system).toContain('我是验收群主的数字分身')
+    else if (!groupWork) expect(captured.system).not.toContain('你的唯一公开身份')
     if (groupWork) {
       expect(result).toEqual({ text: '已创建交付物', files: [] })
       expect(work).toHaveBeenCalledOnce()

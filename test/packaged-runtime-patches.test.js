@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, copyFile, rm } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, it, vi } from 'vitest'
@@ -29,6 +29,31 @@ it.each(['darwin', 'linux', 'win32'])('restores runtime patches after dependency
       await writeFile(path.join(dir, 'lib/index.js'), 'deduplicated registry copy')
     }
     await expect(verifyProfileRuntimePatches(process.cwd(), path.join(runtime, 'node_modules'))).rejects.toThrow(/parity/)
+    if (platform === 'darwin') {
+      const name = 'dsh-research-task-runtime'
+      const profile = path.join(runtime, '../sherlock-plugin-profile')
+      const app = path.join(runtime, 'node_modules', name)
+      const modules = path.join(profile, 'modules', name)
+      const vendor = path.join(profile, 'vendor', name)
+      for (const dir of [app, modules, vendor]) {
+        await mkdir(dir, { recursive: true })
+        for (const file of ['package.json', 'composition-view.js']) {
+          await copyFile(path.join('packages', name, file), path.join(dir, file))
+        }
+      }
+      // Same package version, different renderer. Never sign a mix of two revisions.
+      for (const dir of [modules, vendor]) {
+        const view = path.join(dir, 'composition-view.js')
+        await writeFile(view, (await readFile(view)).subarray(0, 80))
+        await expect(afterPack(context)).rejects.toThrow(/research runtime.*composition-view\.js/i)
+        await copyFile(path.join(app, 'composition-view.js'), view)
+      }
+      const code = path.join(app, 'component-reading-footer.js')
+      await copyFile(path.join('packages', name, 'component-reading-footer.js'), code)
+      await expect(afterPack(context)).rejects.toThrow(/research runtime.*component-reading-footer\.js/i)
+      await rm(code)
+      await copyFile(path.join('packages', name, 'advanced-chart-view.d.ts'), path.join(modules, 'advanced-chart-view.d.ts'))
+    }
     vi.mocked(installBundledTaskPython).mockClear()
     await afterPack(context)
     expect(installBundledTaskPython).toHaveBeenCalledTimes(platform === 'win32' ? 0 : 1)

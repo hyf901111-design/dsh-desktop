@@ -1,6 +1,7 @@
 import { officeQuantity } from './office-numbers'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { enclosed, onlyCourtesy } from './spoken-literal'
+import { searchWordEnding } from './interface-clauses'
 
 export type Limit = { op: 'lt' | 'le' | 'gt' | 'ge' | 'eq'; value: number }
 export type Test = { field: string; limit: Limit }
@@ -120,26 +121,178 @@ export function matrixQuery(raw: string): MatrixQuery | undefined {
 // Speech usually has no quotation marks. Only accept a fully delimited
 // old label + axis + literal new label. Disagreements must never be
 // delegated to a planner that might silently pick a homophone.
-export const attemptedHeader = (text: string) =>
-  /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(
-    text.replace(/\s+/gu, ''),
-  )
+// In “改一下表头，…改成…” the first verb scopes the edit, the
+// second binds both literal labels. The scope is never a label itself.
+const headerLead = /^((?:请你?|麻烦你?|帮我|给我|替我){0,3}(?:改|修改|换)(?:一下|下)(表头|行名|列名|行标签|列标签))[,，]?/u
+// “把库存这列改成每周库存” could also request an aggregation.
+// Keep an ambiguous change out of the general planner. A typed request
+// (e.g. a format change) is resolved separately before this check.
+export function axisChange(text: string) {
+  return text.length <= 132 && /[这那](?:一|1)?[行列栏](?:的?(?:名字|名称|表头|[行列](?:名|标签)))?[,，]?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我)?(?:直接)?(?:改名|重命名|更名|改[成为]|换成|替换成)/u.test(text.replace(/ /gu,''))
+}
+export const namingAxis = /[这那](?:一|1)?[行列栏](?:的?(?:名字|名称|表头|[行列](?:名|标签))[,，]?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我)?(?:直接)?(?:改|换|替换|重命名|更名)|(?:直接)?(?:改名|重命名|更名))/u
+// “把应收这列换个名字，就叫…” separates the action and the
+// literal replacement. A classifier on its own could mean formatting
+// or replacing a column's data. Require both a naming noun and a
+// second verb, and retain the full surrounding words for agreement.
+const separateName=/[这那](?:一|1)?[行列栏],?(?:我想|请你?|帮我|麻烦你?)?(?:改|换)(?:一?个|一下)(?:名字?|名称|[行列]名)/u
+function twoPartHeader(words:string) {
+  const topic=/^关于(?:这张?|这个|当前)?表格?,?/u.exec(words)?.[0]
+  const lead=topic??/^(?:请你?|帮我|替我|麻烦你?|帮忙|赶紧){0,2}[把将](?:(?:这张?|这个|当前)?表格?[里中]的?)?/u.exec(words)?.[0]
+  if(!lead)return
+  const body=words.slice(lead.length)
+  const hit=/^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列栏]),?(我想|请你?|帮我|麻烦你?)?(?:改|换)(?:一?个|一下)(名字?|名称|[行列]名)),?(就?叫(?:做)?)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(body)
+  if(!hit)return
+  const [,old,qualifier,axis,appeal,role,verb,value,ending='']=hit
+  const row=axis==='行'
+  if(topic&&!appeal||appeal==='我想'&&!verb!.startsWith('就')||
+    row&&role==='列名'||!row&&role==='行名')return
+  if(/^(?:表格?[里中]|把|将|请|麻烦|帮忙)|再把|另外|改动|暂缓|等等|就叫|重命名|请问|可不可以|对吧|好不好|合不合适|还是|打算|之后|过会|提议|考虑/u.test(old!+value!))return
+  return axisTitle(words,old!,value!,row,lead.replace(/,/gu,''),qualifier!.replace(/,/gu,''),ending)
+}
+export const attemptedHeader = (text: string) => {
+  const words = text.replace(/\s+/gu, '')
+  // Near-homophones can flag a failed dictation, never authorize a
+  // rename. In particular a new label has no on-sheet spelling to check.
+  return /(?:[行列][明铭民鸣]|[这那](?:一|1)?个[列猎]头|的列头).{0,36}(?:改(?:叫|名|成|为)|更名|重命名|换(?:成|为|个名字)|替换)/u.test(words) ||
+    headerLead.test(words) || namingAxis.test(words) || separateName.test(words) ||
+    /(?:表头|行名|列名|行标签|列标签).{0,32}(?:改叫|改名|换(?:一?个)?(?:名字|名称)|改成|改为|换成)/u.test(words) ||
+    /(?:表头|列名|行名|列标签|行标签)(?:麻烦你?|请你?|帮我)?(?:改|重命名|替换|换|叫|变|设置)/u.test(words) ||
+    /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|把|将){0,7}(?:这张表的?)?(?:列表头|表头|行名|列名|列标签|行标签).{1,40}?(?:改[成为]|重命名|替换[成为]|换成)/u.test(words)
+}
+// A column or row classifier is not itself a request to rename anything.
+// The user must name the operation or the label itself. Keep the whole
+// request in the agreement, including the bound on each side of the name.
+export function namedAxis(words: string) {
+  if (!axisChange(words)) return
+  const lead = /^(?:[啊哎诶哦嘿嗯](?:对[了啦])?,?)?(?:(?:我看(?:着|下|看|一下)(?:这张?|这个)?表格?|看(?:看|下|一下)?(?:这张?|这个)表格?|给个操作),?)?(?:请你?|麻烦你?|帮我|帮忙|给我|替我|快点?|赶紧){0,3}[把将]((?:当前|这张?|这个)?表格?[里中]的?)?/u.exec(words)
+  const match = /^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列栏]))(的?(?:名字|名称|表头|[行列](?:名|标签)))?(,?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我))?(?:直接)?(改名叫|改名为|重命名为|更名为|改成|改为|换成|替换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(words.slice(lead?.[0].length ?? 0))
+  if (!match) return
+  const [,old,marker,axis,role='',appeal='',verb,value,ending=''] = match
+  // A postposed address to the listener also licenses a record-first
+  // request, but never infer a rename from a classifier alone.
+  if (!role && !verb!.includes('名') ||
+      !lead && !appeal && !/^的(?:表头|[行列](?:名|标签))$/u.test(role) ||
+      !lead && /把|将|请|麻烦|帮忙|给我|应该|希望|建议|确认|是不是|改动|表里|表中/u.test(old!) ||
+      axis === '行' && /^的?(?:表头|列)/u.test(role) || axis !== '行' && /^的?行/u.test(role)) return
+  return axisTitle(words,old!,value!,axis==='行',lead?.[0].includes('看')?lead[0].replace(/,/gu,''):lead?.[1]??'',marker!+role+appeal.replace(',',''),ending)
+}
+function axisTitle(words:string,old:string,value:string,row:boolean,prefix:string,qualifier:string,ending:string) {
+  const names = old + value
+  if (/[我你他她它这那吗呢没别勿不]|[行列]的|表格|当前|每一|整个|整张|第一|刚才|刚刚|上次|只要|应该|好不好|怎么|谁|什么|如何|看|查|核对|确认|听|等一下|清零|全部|百分|合适|或者|同时|顺便|改|换|算|求和|进行|试试|需要|名字|名称|标签|数据|格式|单元格|可以|能否|可否|想问|想要|打算|建议|是否|意见/u.test(names) ||
+      /^[零一二两三四五六七八九十百千万点负]+$/u.test(value) || searchWordEnding.test(value + ending)) return
+  const parsed = literalHeader((row ? '行名' : '列名') + old + '改成' + value)
+  if (parsed && parsed.target === old && parsed.value === value)
+    return { ...parsed, prefix,qualifier,
+      wording:words.replace(/,/gu,'').replace(/[!。]$/u,'') }
+}
+
+// Both recognizers must keep the entire frame. The leading role, filler
+// after it, and any qualifier following the literal name are used again
+// when ruling out a longer or homophonic label on the active sheet.
+export function spokenHeader(words:string) {
+  if (separateName.test(words)) {
+    const pair=twoPartHeader(words)
+    if(pair)return pair
+  }
+  if (!/表头|列头|[行列](?:名|标签)|[行列栏](?:的|改(?:一?个|一下))(?:名字|名称)/u.test(words)) return
+  const lead=/^(?:[啊哎诶哦嘿嗯](?:对[了啦]?)?,?)?(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧){0,3},?/u.exec(words)![0]
+  const body=words.slice(lead.length)
+  // A first-person aside can precede a complete rename without 把. Never
+  // consume the 我 of 帮我看看, or infer a rename from the aside alone.
+  const aside=/^我看看(?:这张?|这个)?表格?呢?,?/u.exec(body)?.[0]??''
+  if (aside && /请|麻烦|帮|给|替/u.test(lead)) return
+  // An explicit “看着这张表，把…” can locate a rename. Do not
+  // swallow the listener's instruction to inspect (帮我看着…).
+  const scope=!lead && /^看着(?:这张?|这个)表格?,?[把将]/u.exec(body)
+  const edit=aside
+    ? aside+(/^[把将]/u.exec(body.slice(aside.length))?.[0]??'')
+    : scope ? scope[0]
+    : /^((?:我(?:正在|正)?看(?:着|一下|下)(?:这张?|这个)?表格?呢?,?)?[把将](?:(?:当前|这张?|这个)?表格?[里中]的?)?|(?:改|修改|换)(?:一下|下)(?:这张?)?表格?[里中]的?)/u.exec(body)?.[0]??''
+  const request=body.slice(edit.length)
+  const urgent=/,?((?:现在|马上|立刻)(?:就)?(?:做|执行))[!。]?$/u.exec(request)
+  const action=/,?(换(?:一?个)?(?:名字|名称)(?:叫|为)|改名叫|改名为|重命名为|更名为|改叫|改成|改为|换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(urgent ? request.slice(0,urgent.index) : request)
+  if (!action || urgent && (!edit || action[3] || /[!。]$/u.test(action[0]))) return
+  const [,verb,value,ending='']=action
+  const address=request.slice(0,action.index)
+  const first=/^((表头|行名|列名|行标签|列标签),?(?:[这那](?:一|1)?个)?)(\p{Script=Han}{2,26}?)([这那](?:一|1)?格)?$/u.exec(address)
+  const last=edit?/^(\p{Script=Han}{2,26}?)((?:的|[这那](?:一|1)?个)(表头|列头|列名称?|行名称?|列标签|行标签)|[这那](?:一|1)?([行列栏])(?:的|改(?:一?个|一下))(?:名字|名称))$/u.exec(address):null
+  if (Boolean(first)===Boolean(last)) return
+  const old=first?first[3]!:last![1]!
+  const role=first?first[2]!:(last![3]??last![4]!)
+  const qualifier=first?(first[4]??''):last![2]!
+  const prefix=lead+edit+(first?.[1]??'')
+  // Keep direct, unqualified renames on the literal parser. They may
+  // include mixed-language names or meaningful leading demonstratives.
+  const hurry=/^(?:把|将)$/u.test(edit) && /(?:赶紧|快点?),?$/u.test(lead)
+  if (!hurry && !urgent && first && !qualifier && !edit.includes('表') && !/[这那]/u.test(first[1]!) && !/叫|名字|名称/u.test(verb!)) return
+  if (/^(?:把|将|请|麻烦|帮忙|给我|快点?|原来|原本)|询问|暂缓|再说|等等|能不能|请问|讨论|之前|以后|一会|下一步|确认|设为|行不行/u.test(old+value!) ||
+      ((!urgent || !first || qualifier) && /计划/u.test(old+value!))) return
+  const cue=prefix.replace(/,/gu,'')
+  const [canonical]=headerScopes(cue)
+  const wording=cue===canonical ? words : words.replace(/^我看下/u,'我看一下')
+  return axisTitle(wording,old,value!,role.startsWith('行'),canonical,qualifier,ending)
+}
+
+// The pause before 把 can disappear along with the 一 in 我看一下.
+// Only the complete self preface is interchangeable. Keep both spellings
+// for the live sheet: either could be part of a longer literal heading.
+export function headerScopes(scope: string): [string, ...string[]] {
+  const match=/^我看一?下((?:这张?|这个)?表格?[把将](?:列名|行名|表头))$/u.exec(scope)
+  return match ? ['我看一下'+match[1], '我看下'+match[1]] : [scope]
+}
+export function introducedHeader(words:string) {
+  const lead = headerLead.exec(words)
+  if (!lead) return
+  const rest = words.slice(lead[0].length).replace(/[。!]$/u,'')
+  // 把 / 将 can introduce the named operand after the role. Keep the
+  // marker in both readings and in the resolver's boundary check. A
+  // longer literal label starting with it must not resolve to a sibling.
+  const marker=/^[把将]/u.exec(rest)?.[0]??''
+  const body = rest.slice(marker.length)
+  if (/^(?:把|将|对于|先|再|不要|请)|看|查|问|检查|确认|试试|如果|说|建议|还有|还是|和|或者|比较|是否|行吗|应该|适合/u.test(body)) return
+  // A recognizer may put the pause after the name instead of after
+  // “改一下表头”. Prove that the comma is exactly at the verb boundary.
+  // Both hearings must retain the full instruction, including the verb.
+  const clause = body.replace(/,(?=改成|改为|重命名为|换成|替换成)/u, '')
+  const parsed = literalHeader(lead[2]! + clause)
+  if (!parsed || !body.startsWith(parsed.target)) return
+  if (clause !== body && (lead[0] !== lead[1] || body[parsed.target.length] !== ',')) return
+  if (/等一等|等下|等我|此后|晚些|暂缓|先缓|停一停|不急|好了没|了没有?$|还没|先放|先留|先等等|缓一缓/u.test(parsed.value)) return
+  return { ...parsed, prefix:lead[1]! + marker, wording:lead[1]! + marker + clause }
+}
 export function literalHeader(line: string) {
+  // Quotation marks are not normally spoken. Parse "表头 A 改成 B"
+  // only as a whole label edit. The dispatch layer compares both full
+  // readings and the resolver checks the actual orientation and revision.
+  const named = /^(?:这张表的?)?(列表头|表头|列名|行名|列标签|行标签)([\p{L}\d·_.-]{2,36}?)(?:改成|改为|重命名为|换成|替换成)(\p{L}[\p{L}\d·_.-]{1,35})$/u.exec(line)
+  if (named) {
+    const [,role,target,value] = named
+    if (/^(?:的|第|叫)|[行列]的?$|限定|保持|另存|备注|添加|删除|放弃|原本|改名|名字|表头|标签|行名|列名|名称|全部|之前|以后|当前|撤销|直接|操作|一下|同时|就好|就行|立刻|现在|谢谢|马上|先停|不[动许用要]|取消|顺便/u.test(target! + value!)) return
+    return checkedHeader(target!,value!,role!.startsWith('行') ? 'row' : 'column')
+  }
   const parts =
     /^([\p{L}\d·_.-]{2,36}?)(?:这|那)(?:一|1)?(栏|列|行)的(表头|列名|行名|列标签|行标签)(?:改成|改为|换成|替换成)(\p{L}[\p{L}\d·_.-]{1,35})$/u.exec(
       line,
     )
+  if (!parts) return
+  const axis = parts[2] === '行' ? ('row' as const) : ('column' as const)
+  if ((axis === 'row') !== parts[3]!.startsWith('行')) return
+  return checkedHeader(parts[1]!,parts[4]!,axis)
+}
+
+function checkedHeader(target:string,value:string,axis:'row'|'column') {
+  // A direction to defer, check or perform another operation can follow
+  // an unquoted name without punctuation. Never append it to the cell.
+  if (/先[缓慢停放留等]|稍[后等]|过[会几]|晚点|回头|缓一缓|明天再|还有|然后|跟着|增加|减少|加一[行列]|[升降]序|从[高低大小]到|做[个张一]|弄错|错了|的话|的事|行么|行嘛|对吗|对吧|[么了啦吧呀嘛啊哦]$|(?:[对是]|好吗|可以|行不行|先等|等等|算了|放着|做完|好不好|好像|一下子)$/u.test(value)) return
   if (
-    !parts ||
-    unsafe.test(parts[1]! + parts[4]!) ||
+    unsafe.test(target + value) ||
     /红色|颜色|色$|字体|加粗|斜体|字号|高亮|对齐|格式|像素|磅$|换行|保留|公式|排序|筛选|缩小|放大|之前|以后|不变|原值|原样|一样|其他|再加|样式|上次|然后|接着|给我|改|换|再|撤|别|勿|不要|执行|原来|刚才|刚刚|叫|还是|重命名|^(?:这个|当前|上面|第[一二三四五六七八九十\d])|一下|[呢吗呀吧呗啊]$/u.test(
-      parts[1]! + parts[4]!,
+      target + value,
     )
   )
     return
-  const axis = parts[2] === '行' ? ('row' as const) : ('column' as const)
-  if ((axis === 'row') !== parts[3]!.startsWith('行')) return
-  return { kind: 'label' as const, target: parts[1]!, value: parts[4]!, axis }
+  return { kind: 'label' as const, target, value, axis }
 }
 
 export function quotedHeader(raw: string) {

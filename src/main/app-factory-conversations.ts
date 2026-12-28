@@ -1,4 +1,4 @@
-import { troyAppId } from '../shared/builtin-workspace-apps'
+import { digitalEfundAppId, troyAppId } from '../shared/builtin-workspace-apps'
 import { createHash } from 'node:crypto'
 import { lstat, readFile, readdir } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -202,8 +202,8 @@ export class FactoryConversations {
       WHEN c.publishedActiveAt IS NOT NULL AND c.publishedActiveAt>=COALESCE(c.draftActiveAt,0) THEN 'run'
       WHEN json_extract(p.payload,'$.html')<>'' THEN 'preview' ELSE 'board' END AS view
       FROM project_conversations c LEFT JOIN projects p ON c.owner=p.owner AND c.id=p.id
-      WHERE c.owner=? AND c.sessionId=? AND (p.id IS NOT NULL OR (c.id=? AND c.publishedActiveAt IS NOT NULL))`)
-      .get(owner,sessionId,troyAppId) as FactoryConversationLocation|undefined
+      WHERE c.owner=? AND c.sessionId=? AND (p.id IS NOT NULL OR (c.id IN (?,?) AND c.publishedActiveAt IS NOT NULL))`)
+      .get(owner,sessionId,troyAppId,digitalEfundAppId) as FactoryConversationLocation|undefined
   }
   rememberView(owner:string,id:string,value:unknown) {
     const {sessionId,view}=object(value)??{}
@@ -255,7 +255,7 @@ export class FactoryConversations {
       ON CONFLICT(sessionId) DO UPDATE SET activeAt=MAX(project_conversations.activeAt,excluded.activeAt),
         confirmed=1,${column}=excluded.${column}
       WHERE project_conversations.owner=excluded.owner AND project_conversations.id=excluded.id`)
-      .run(Date.now(), owner, id, sessionId, owner, id, Number(id === troyAppId && scope === 'published'), owner, id)
+      .run(Date.now(), owner, id, sessionId, owner, id, Number((id === troyAppId || id === digitalEfundAppId) && scope === 'published'), owner, id)
     if (!result.changes) throw Error('项目已删除或此对话已属于其他应用。')
   }
   async list(owner: string, id: string, value: unknown) {
@@ -275,7 +275,7 @@ export class FactoryConversations {
     this.checkOwner(owner)
     const sql=scope==='draft'
       ? 'SELECT sessionId FROM project_conversations WHERE owner=? AND id=? AND draftActiveAt IS NOT NULL ORDER BY draftActiveAt DESC, sessionId'
-      : id===troyAppId
+      : id===troyAppId || id===digitalEfundAppId
       ? 'SELECT sessionId FROM project_conversations WHERE owner=? AND id=? AND publishedActiveAt IS NOT NULL ORDER BY publishedActiveAt DESC, sessionId'
       : 'SELECT sessionId FROM project_conversations WHERE owner=? AND id=? ORDER BY publishedActiveAt IS NULL, COALESCE(publishedActiveAt,draftActiveAt) DESC, sessionId'
     return this.db.prepare(sql).all(owner, id).map(row => String(row.sessionId)).filter(sessionId => visible.has(sessionId))

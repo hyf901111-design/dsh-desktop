@@ -55,6 +55,7 @@ window.addEventListener('DOMContentLoaded', () => {
     $('mic').dataset.turn = String(state.turn ?? 0)
     $('mic').dataset.cloudTurn = String(state.cloudTurn ?? 0)
     const recognition = state.recognition === 'cloud' ? ' · 豆包 Seed ASR 已返回 ' + state.cloudResults + ' 次结果'
+      : state.recognition === 'paired' ? ' · 本机双路核对完成'
       : state.recognition === 'waiting' ? ' · 等待豆包识别结果' : state.recognition === 'fallback' ? ' · 本次使用本机识别' : ''
     $('mic').title = state.speech ? '停止监听' + recognition + (state.streaming ? ' · 豆包 Seed ASR 流式识别中' : '') :
       (shortcut ? '连续语音控制 · '+shortcut : '快捷键被占用，点击说话') + (cloud ? ' · 登录后使用豆包 Seed ASR 识别指令' : '')

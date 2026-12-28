@@ -227,9 +227,11 @@ function singleProperty(text: string): InterfaceFact[] | undefined {
 // fallback to an inferred action for a second, unfinished subject.
 const subject =
   '([左右](?:边|侧|面|手边)?|底(?:部|下|边)?|下(?:方|边|面))(?:的|那|这|一|块|个){0,4}(?:侧边栏|侧栏|侧屏|栏|屏|面板|边栏|抽屉)'
-const verb = '(展开|打开|显示|露出来|恢复显示|恢复回来|恢复|收起来|收起|藏起来|折叠|关掉|关闭|隐藏|合上|收回去|收好)'
+const verb = '(展开来?|打开|显示|露出来|恢复显示|恢复回来|恢复|收起来|收起|藏起来|折叠|关掉|关闭|隐藏|合上|收回去|收好)'
 const objectFirst = new RegExp('^' + subject + '(?:也|再|先|帮我|给我|给|替我|一起|顺便){0,3}' + verb, 'u')
 const verbFirst = new RegExp('^' + verb + '(?:一下)?' + subject, 'u')
+const locationAfterPanel = new RegExp(subject + verb + '(?:一下)?在', 'u')
+export const panelLocation = (raw: string) => raw.length <= 162 && raw.includes('在') && locationAfterPanel.test(clean(raw))
 
 // A complete assignment can end immediately before the next control.
  // Only the structural noun after a fixed tab label may be homophonic.
@@ -258,7 +260,10 @@ export function incompleteTabChange(raw:string) {
 
 export function shellChanges(raw: string): ShellChange[] | undefined {
   if (raw.length > 96 || !/[左右底下]/u.test(raw) || /[?？吗呢]/u.test(raw)) return
-  const literal = clean(raw).replace(opening, '').replace(end, '')
+  const request = clean(raw)
+  // 来着 is a readback or recollection, even without a question mark.
+  if (request.includes('来着')) return
+  const literal = request.replace(opening, '').replace(end, '')
   let text = literal
     .replace(/(底部|底下|下方|下面)的?(?:这|那)?一?排(?:控制|工具|操作)栏/u, '$1面板')
     .replace(/(左(?:边|侧))的?(?:最近使用的?|最近的?)?会话(?:列表|栏)/u, '$1栏')
@@ -278,6 +283,7 @@ export function shellChanges(raw: string): ShellChange[] | undefined {
     if (tab) return [{ kind: 'tab', tab: tabNames[tab[1] as keyof typeof tabNames] }]
   }
   const commands: ShellChange[] = []
+  let spokenJoin = false
   while (text && commands.length < 3) {
     const prefix = text.match(/^(?:然后|再|接着|还要|同时|并且|并|还有|也|把|将|帮我|替我|给我|先|顺便|、){0,5}/u)![0]
     text = text.slice(prefix.length)
@@ -293,9 +299,21 @@ export function shellChanges(raw: string): ShellChange[] | undefined {
     const location = head[match ? 1 : 2]!,
       action = head[match ? 2 : 1]!
     const panel = location.startsWith('左') ? 'left' : location.startsWith('右') ? 'right' : 'bottom'
-    const open = /^(打开|展开|显示|露出来|恢复显示|恢复回来|恢复)$/u.test(action)
+    const open = /^(打开|展开来?|显示|露出来|恢复显示|恢复回来|恢复)$/u.test(action)
     commands.push({ kind: 'panel', panel, open })
     text = text.slice(head[0].length)
+    if (commands.length === 1 && match) {
+      text = text.replace(/^一下(?=然后|再|接着|并且|在)/u,'')
+      // 在 and 再 sound the same. A location may never become an
+      // action. Require a new, personal imperative and both sidebars.
+      if (/^在[帮给替]我[把将][左右]/u.test(text)) {
+        spokenJoin = true
+        text = text.slice(1)
+      }
+    }
   }
+  if (spokenJoin && (commands.length !== 2 ||
+    !commands.some(c => c.kind === 'panel' && c.panel === 'left') ||
+    !commands.some(c => c.kind === 'panel' && c.panel === 'right'))) return
   return !text && (commands.length >= 2||commands[0]?.kind==='tab'||described&&commands.length===1) ? commands : undefined
 }

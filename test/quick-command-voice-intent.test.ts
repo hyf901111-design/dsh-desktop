@@ -1,9 +1,428 @@
 import { it, expect, vi } from 'vitest'
 import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
-import { withdrawnRequest } from '../src/shared/spoken-navigation'
-import { workAdmission } from '../src/main/quick-command/workspace-intent'
+import { randomInt } from 'node:crypto'
+import { fixedNavigationPhrase, withdrawnRequest } from '../src/shared/spoken-navigation'
+import { workAdmission, workCandidate } from '../src/main/quick-command/workspace-intent'
 import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
+import { choiceSequence } from '../src/main/quick-command/choice-sequence'
+import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
+import { disputedSearchVerb } from '../src/main/quick-command/interface-search'
+import { ChoiceAudio } from '../src/main/state/choice-audio'
+
+it('opens the named application page without enabling a plugin or touching an individual file',()=>{
+  const name=['表格','研究看板','笔记','插件中心'][randomInt(4)]!
+  expect(fixedNavigationPhrase('我得看'+name+'了，麻烦现在打开。')).toEqual({kind:'page',phrase:'打开'+name})
+  expect(fixedNavigationPhrase('去把插件中心给开起来吧。')).toEqual({kind:'page',phrase:'打开插件中心'})
+  for(const text of ['把插件给开起来','去把插件中心里第一个给开起来','去把任务给开起来','我得看笔记了，麻烦现在打开收入表',
+    '我得看笔记了，麻烦现在打开吗？','先别把插件中心开起来','他想去把插件中心开起来','把插件中心的服务开起来'])
+    expect(fixedNavigationPhrase(text),text).toBeUndefined()
+})
+
+it('keeps a complete page switch separate from a first-person aside or an immediate request',()=>{
+  for(const name of ['工作首页','研究看板','插件中心','笔记','演示文稿','表格','图像工厂']){
+    const ask='请帮我切换到'+name+'那边吧'
+    for(const text of [
+      ask+'，我自己看看。', '去'+name+'我来瞧一眼', '现在就去'+name+'吧，我还有点事要办。',
+      '快带我去'+name+'我有事要处理', '你赶紧把当前页面切到'+name+'吧，现在就去做。',
+      '麻烦把界面切换到'+name+'立刻做', '去'+name+'里看看，马上就办！',
+      '我要看到'+name+'，现在就前往。'
+    ]){
+      const local=text.replace(/[，。！]/gu,'')
+      for(const phrase of [local,text]){
+        expect(fixedNavigationPhrase(phrase),phrase).toEqual({kind:'page',phrase:'打开'+name})
+        expect(directedSpeech(phrase,false,true),phrase).toBe(true)
+        expect(workCandidate(phrase,'spreadsheet'),phrase).toBe(false)
+        expect(workCandidate(phrase,'presentation'),phrase).toBe(false)
+      }
+      expect(confirmedTranscript(local,text,true),text).toBeTruthy()
+    }
+    for(const words of [
+      ask+'我来看看预算',ask+'我来看看你说的那一份',ask+'我自己看看吗',ask+'我自己看看？',
+      ask+'我有点事要发给你',ask+'我自己看看然后切回去',ask+'你来看看',ask+'我只是说说',
+      '他说'+ask+'我自己看看','别'+ask+'我自己看看','我有事要办'+name,'我正在看'+name+'我有事要处理',
+      '把当前页面切到'+name+'等下再做','把当前页面切到'+name+'我自己现在就做',
+      '去'+name+'里看看能不能马上办','听见他说去'+name+'我来看看','我想看到'+name+'，以后再去',
+      '在输入框里写去'+name+'我来看看','打开'+name+'第一个文件，我来看看'
+    ])expect(fixedNavigationPhrase(words),words).toBeUndefined()
+  }
+})
+
+it('limits spoken requests to visit, return or open a page to a single built-in destination',()=>{
+  for(const name of ['工作首页','研究看板','知识库','图像工厂','定时任务','插件中心','表格','演示文稿','笔记','聊天']){
+    const center=!['表格','演示文稿','笔记','聊天'].includes(name)
+    for(const text of [
+      '嘿，搭档，赶紧把当前页面切到'+name+'吧，现在就做。',
+      '请搭档赶紧把当前页面切到'+name+'。',
+      '麻烦你把界面切换到'+name+'吧，马上做。',
+      '我要看到'+name+'界面，马上打开。',
+      '帮我切过去看'+name+'呀。',
+      '你帮我回'+name+'一趟嘛。',
+      '我想去看看'+name+'，你现在帮我打开。',
+      ...(center?[
+      '给我把'+name+'打开，现在就去做。',
+      '麻烦一下，'+name+'那儿你帮我开开。',
+      '嘿，我这想去'+name+'，你快给我带过去。'
+      ]:[]),
+    ]){
+      const peer=text.replace(/[，。！]/gu,'')
+      for(const spoken of [text,peer]){
+        expect(fixedNavigationPhrase(spoken),spoken).toEqual({kind:'page',phrase:'打开'+name})
+        expect(directedSpeech(spoken,false,true),spoken).toBe(true)
+        expect(workCandidate(spoken,'spreadsheet'),spoken).toBe(false)
+        expect(workCandidate(spoken,'presentation'),spoken).toBe(false)
+      }
+      expect(confirmedTranscript(peer,text,true),text).toBeTruthy()
+    }
+    for(const s of [
+      '帮我回'+name, '你帮我回'+name+'消息', '请回'+name+'等一下',
+      '帮我看'+name+'好不好',
+      '你帮我回'+name+'一趟，给小李发文件',
+      '把'+name+'打开，明天再去做',
+      '请搭档解释怎么把当前页面切到'+name,
+      '给我切过去看'+name+'里最新的任务',
+      '他说给我切过去看'+name,
+      '我想去看看'+name,
+      '我想去看看'+name+'，你现在帮我打开库存',
+      '我还没想好要不要回'+name+'一趟',
+      '请搭档不要把当前页面切到'+name,
+      '发给搭档赶紧把当前页面切到'+name,
+      '在'+name+'里写上现在就去做',
+      '我想去'+name+'，你快给我带过去再删掉',
+      name+'那儿你帮我开开两个',
+      '我想去'+name+'你还没帮我开',
+      '给我把'+name+'打开，现在就去做个预算',
+      '我想看到'+name+'界面，你能打开哪项？',
+      '她说请搭档赶紧把当前页面切到'+name,
+      '嘿搭档快切回'+name+'我后面还要做项目',
+      '我想去'+name+'，你快帮我把它打开后发出来',
+    ])expect(fixedNavigationPhrase(s),s).toBeUndefined()
+  }
+})
+
+it('accepts an immediate return only to a complete built-in page and keeps a trailing courtesy outside the label',()=>{
+  const name=['工作首页','笔记','表格','图像工厂','研究看板','插件中心'][randomInt(6)]!
+  const command='快点儿，我得回'+name+'那页。'
+  for(const text of [command,'我现在想回'+name+'那儿看看，赶紧的。','先切到'+name+'那边去，麻烦啦。']){
+    expect(fixedNavigationPhrase(text)).toEqual({kind:'page',phrase:'打开'+name})
+    for(const other of ['他觉得'+text,'别'+text,text+'吗',text.replace(name,name+'的设置'),text+'等下',
+        text.replace(name,name+'第三页'),text.replace(name,name+'或主页'),text+'然后帮我搜文件'])
+      expect(fixedNavigationPhrase(other),other).toBeUndefined()
+  }
+})
+
+it('preserves the rejected label and requires a whole replacement after an echoed or clipped tap', async () => {
+  const revise = async (parts: readonly string[], final: string, peer = final, cloud = '') => {
+    const voice = new ChoiceAudio()
+    voice.push(Buffer.alloc(2048), 2048)
+    for (const text of parts) voice.observe('local', text)
+    if (cloud) voice.observe('remote', cloud)
+    return voice.revise({ready: true, prepare(){}, dispose(){}, decode:async()=>peer}, final, new AbortController().signal)
+  }
+  for (const [parts, final, target, wrong] of [
+    [['不是用', '不是用请点', '不是应用请点'], '不是应用请点插件这个选项', '插件', '不是技能请点插件这个选项'],
+    [['不要选插件选', '不要选选插件选', '不要选选插件选应'], '不要选插件选应用标签', '应用', '不要选插件选技能标签'],
+  ] as const) {
+    const heard = [...parts, final]
+    expect(await revise(heard, final)).toBe('点击'+target+'标签')
+    expect(await revise(parts, final)).toBeUndefined()
+    expect(await revise([...parts, wrong], final)).toBeUndefined()
+    expect(await revise([...parts, wrong, final], final)).toBeUndefined()
+    expect(await revise([...heard, final+'算了', final], final)).toBeUndefined()
+    expect(await revise(heard, final, wrong)).toBeUndefined()
+    expect(await revise(heard, final, final, wrong)).toBeUndefined()
+  }
+})
+
+it('permits disagreement only within one lookup verb and only on a complete equal term',()=>{
+  expect(disputedSearchVerb('现在查找档案','现在查招档案。')).toEqual({term:'档案',canonical:'device'})
+  expect(disputedSearchVerb('接着嗖一下北岸','接着搜一下北岸。')).toEqual({term:'北岸',canonical:'hosted'})
+  for (const [a,b] of [
+    ['查找档案','查找档案'],['查照档案','查招档案'],['查照档案','查找文档'],
+    ['然后搜东区','嗖东区'],['嗖东区','搜一下东区'],['劳驾嗖一下','劳驾搜一下'],
+    ['你说搜一下课表','你说嗖一下课表'],['可以搜一下课表吗','可以嗖一下课表吗'],
+    ...['东区别动','马上切换','东区并删除','西区。撤销','支付记录','明天等一下','验证码',
+        '北岸并点开','收款凭证','家里寄的快递'].map(term=>['帮我搜一下'+term,'帮我收一下'+term]),
+  ] as string[][])expect(disputedSearchVerb(a!,b!),a).toBeUndefined()
+})
+
+it('does not perform an earlier control when the same turn ends in cancellation',()=>{
+  const gate = new VoiceIntent()
+  for (const [action,tail] of [
+    ['把右侧栏收起一下','，取消，保持原样'],['把右边栏展开来','取消, 维持原样吧'],
+    ['马上切回工作首页','，取。消，保持原样'],['给我打开表格','取消'],
+    ['收起右边栏','，还是别做了'],['请打开图像工厂','，不用了'],['关闭右侧栏','不用了'],
+    ['点一下左侧的知识库','，取消，保持原样'],['请点技能标签','取消维持原样'],
+    ['好，换到演示文稿','还是别改了'],['现在就调出聊天','取消，保持原样'],
+    ['打开笔记','先不要动了'],['调出工作首页','不要再点了'],['先打开表格','暂时不用改了'],
+    ['把当前卡片的宽度改成345像素','取消，保持原样'],
+  ] as const) {
+    const words = action+tail
+    for(let i=0;i<6;i++) gate.level(.45)
+    expect(withdrawnRequest(words),words).toBe(true)
+    expect(gate.canStream(words,true,()=>true),words).toBe(false)
+    expect(gate.accept(words,0,undefined,true,undefined,true,()=>true),words).toBeUndefined()
+    expect(confirmedTranscript(words,action,true),words).toBeUndefined()
+    expect(confirmedTranscript(action,words,true),words).toBeUndefined()
+  }
+  for (const sample of ['输入“取消保持原样”','搜索取消保持原样','搜索会议取消','点一下取消',
+    '点击取消按钮','打开知识库然后取消筛选','把金额改成100，其他保持原样','打开表格，右侧栏保持原样'])
+    expect(withdrawnRequest(sample),sample).toBe(false)
+})
+
+it('holds a reported, deferred or withdrawn command as a single turn',()=>{
+  for(const words of ['领导刚刚在群聊里说帮我打开研究看板','她希望你选中已完成',
+    '前面我提到搜索框里面的字清空','请过一会儿再切到笔记','在列表里检索文档的话呢',
+    '请明天再把关键词改成例会','你能复述一下先清空搜索框吗','分类改成应用然后检索词设为讨论并运行它',
+    '先将搜索栏里输入的内容清掉吧，还是不搜了',
+    '搜索栏里面输入的字清空会执行吗','先选中应用再将关键词换成产品然后告诉大家',
+    '在这个列表里搜节假日，还是不搜了。']){
+    expect(withdrawnRequest(words),words).toBe(true)
+    expect(interfaceVeto(words),words).toBe(true)
+  }
+  for(const words of ['列表里搜「领导说」','输入前面提到的内容','在列表里找「过一会儿再说」',
+    '请切到技能分类然后告诉我第三项是否已启用','把任务状态设为已完成然后告诉我结果',
+    '在搜索框输入会执行吗','输入他想让你选择应用然后告诉大家','在列表里搜“还是不搜了”'])
+    expect(withdrawnRequest(words),words).toBe(false)
+})
+
+it('blocks a denial before any action but preserves it inside a lookup or dictation',()=>{
+  for (const introduction of ['我没说','哎，刚才我可没。说过','他根本没讲','我们并没让你']) {
+    for (const action of ['再找一下上周简报','切到笔记','帮我在列表里搜报表','把搜索框清空'])
+      expect(withdrawnRequest(introduction+action),introduction+action).toBe(true)
+  }
+  for (const verb of ['在列表里搜','检索','输入','在搜索框填入'])
+    expect(withdrawnRequest(verb+'「我没说过」'),verb).toBe(false)
+})
+
+it('normalizes complete list commands in the client while retaining the entire second action',()=>{
+  for (const [request,core] of [
+    ['咱赶紧把任务类型筛选切换到全部类型再检索蓝天计划。','把任务类型筛选切换到全部类型再检索蓝天计划'],
+    ['哎呀，请你将状态筛选选全部接着再检索报告会。','将状态筛选选全部接着再检索报告会'],
+    ['诶，赶快帮我将类型筛选调整为全部类型就行。','将类型筛选调整为全部类型'],
+    ['哎，直接请你将任务状态筛选调整为已开启马上执行。','将任务状态筛选调整为已开启'],
+    ['嘿搭档，直接把状态换到已完成，接着搜Q4复盘！','把状态换到已完成，接着搜Q4复盘'],
+    ['嗯，麻烦你将状态选成全部谢谢。','将状态选成全部'],
+    ['好，马上帮我把类型筛选调整为组件任务，现在就切过去。','把类型筛选调整为组件任务'],
+  ] as const) {
+    expect(withoutAddress(request,true),request).toBe(core)
+    expect(withoutAddress(request),request).toBe(request)
+  }
+  for (const request of [
+    '诶，任务马上执行','小赵请你把状态切到已暂停','我说咱赶快把任务状态切到已暂停',
+    '过几天搭档请把任务类型调到全局任务','哎呀把状态选成已开启然后停用','嗯，把任务状态换到已完成接着再检索',
+    '先别把类型选成全部类型','把类型调到全局任务立刻执行','诶，将状态选已开启然后帮我执行它',
+    '喂，把任务类型设为全局任务，然后再搜客户，等下别动','嗯，输入把状态切到已完成谢谢',
+  ]) expect(withoutAddress(request,true),request).toBe(request)
+})
+
+it('keeps an unfinished reading and a delayed request out of the client',()=>{
+  for(const ask of ['把状态选成全部','将任务类型调到组件任务然后搜索客户']) {
+    for(const example of [
+      '我在读一段话，嘿，赶快请你'+ask+'，还没说完','我正在念这段文字：'+ask,
+      '我刚才在朗读例子，'+ask,'这是一个例句，'+ask,'过几天好，马上帮我'+ask,
+      '等两小时，嗨搭档，那个你帮我'+ask,'等一会儿，麻烦你'+ask,
+    ]) {
+      expect(withdrawnRequest(example),example).toBe(true)
+      expect(interfaceVeto(example),example).toBe(true)
+    }
+  }
+  for(const text of [
+    '我在读一段时间的日志','我在读书，帮我打开文档','在列表里搜我还没讲完',
+    '在输入框填写我正在念这段文字','搜索这是一个例句','打开正在读的报告',
+  ])expect(withdrawnRequest(text),text).toBe(false)
+})
+
+it('defers future requests before applying even the first selector and keeps literal times',()=>{
+  for (const words of [
+    '过几天嘿搭档，现在帮忙将类型选组件任务接着检索灵感。',
+    '过两周把任务状态切到已完成','等15分钟再把右栏展开','下个月麻烦你打开聊天',
+    '诶，改天请你给我切到研究看板','Siren，后天帮我选已暂停','过一阵把类型换到全部类型',
+  ]) {
+    expect(withdrawnRequest(words),words).toBe(true)
+    expect(interfaceVeto(words),words).toBe(true)
+  }
+  for (const words of [
+    '在任务里搜索过几天','在编辑框里输入明天帮我打开日历','把类型设成全局任务接着搜下个月计划',
+    '给我打开明天的计划','明天的日程帮我打开','下周报告查找进展','回头客帮我搜一下','过几天这几个字怎么写',
+  ]) expect(withdrawnRequest(words),words).toBe(false)
+})
+
+it('vetoes an attributed instruction with a time or recipient, keeping dictation literal',()=>{
+  for (const words of [
+    '他当时说把插件中心给打开，我是在复述，你给我保持现在这样。',
+    '他当时说把插件中心给打开我是在附属你给我保持现在这样',
+    '她昨天还跟我讲，把右边的面板收起来','他们那时候又对我说点技能分类',
+    '朋友之前建议把卡片宽度改为330','打开电子表格。我只是在复述。',
+  ]) expect(withdrawnRequest(words),words).toBe(true)
+  for (const words of ['给我打开插件中心','在输入框里输入他当时说把插件中心给打开',
+    '在列表里搜复述课文','查看昨天的任务列表']) expect(withdrawnRequest(words),words).toBe(false)
+})
+
+it('distinguishes talking about a command from an imperative, a lookup or a literal',()=>{
+  for(const words of ['现在只是。说说选已完成这个事。','啊对，别动，我只是想聊聊打开表格的事',
+    '我就提一句，选一下技能','刚才我只是随口说一说，进一下研究看板',
+    '只是讲讲把左边的栏收起来','我就是提一下改成七十','打开知识库，我只是随口说说而已',
+    '搜一下新产品，我就是随口提一句罢了','把卡片标题改成预订，我刚才只是说说而已']){
+    expect(withdrawnRequest(words),words).toBe(true)
+  }
+  for(const words of ['能不能说说这个组件','帮我讲一讲这里的内容','告诉我怎么切换到已完成',
+    '在列表里搜我只是说说','搜索我只是说说而已','把标题改成我只是说说而已',
+    '把搜索框里的词换成说说','在输入框里输入我只是说说，打开表格','请切换到已完成']){
+    expect(withdrawnRequest(words),words).toBe(false)
+  }
+})
+
+it('limits the 小助手 address to an exhaustive client panel change',()=>{
+  const raw='小助手，请你把右边的栏和左边的栏一起收起'
+  expect(withoutAddress(raw,true)).toBe(raw.slice(4))
+  for(const text of [raw.replace('小助手','小郑'),raw.replace('左边的栏','图片'),raw+'，然后发给我',
+    '小助手，帮我打开文档','找标题叫小助手的记录','小助手，帮我把右边栏收起吗？']){
+     expect(withoutAddress(text,true),text).toBe(text)
+  }
+  expect(withoutAddress(raw,false)).toBe(raw)
+})
+
+it('does not extract a live control from a past-tense introduction',()=>{
+  for(const text of ['当时我看下已完成的任务状态切好了再搜一搜雨天咖啡','当时帮我切到定时任务状态为已暂停的列表',
+    '那时候，我想打开知识库','我那会儿是让你收起右侧栏','嗯当时，帮我把左边的侧栏关掉']){
+    const intent=new VoiceIntent()
+    for(let i=0;i<6;i++)intent.level(.6)
+    expect(withdrawnRequest(text),text).toBe(true)
+    expect(interfaceVeto(text),text).toBe(true)
+    expect(intent.canStream(text,true,()=>true),text).toBe(false)
+    expect(intent.accept(text,0,undefined,true,undefined,true,()=>true),text).toBeUndefined()
+    expect(confirmedTranscript(text,'打开知识库',true),text).toBeUndefined()
+    expect(confirmedTranscript('打开知识库',text,true),text).toBeUndefined()
+  }
+  for(const phrase of ['搜索当时的记录','把检索词改成当时的报告','输入那时候我想打开知识库','打开当时的记录','撤销我刚才的编辑'])
+    expect(withdrawnRequest(phrase),phrase).toBe(false)
+})
+
+it('brakes the entire command on a trailing first-person quotation without stripping the search text',()=>{
+  const action='把右边栏展开，然后左侧栏马上收起'
+  for(const tail of ['，我在念原话','我刚才在读原文而已','我是在照着读一句台词','我只是在念，例句','我正在引用原话。']){
+    const raw=action+tail,gate=new VoiceIntent()
+    for(let i=0;i<6;i++)gate.level(.5)
+    expect(withdrawnRequest(raw),raw).toBe(true)
+    expect(interfaceVeto(raw),raw).toBe(true)
+    expect(gate.canStream(raw,true,()=>true),raw).toBe(false)
+    expect(gate.accept(raw,0,undefined,true,undefined,true,()=>true),raw).toBeUndefined()
+    expect(confirmedTranscript(raw,action,true),raw).toBeUndefined()
+    expect(confirmedTranscript(action,raw,true),raw).toBeUndefined()
+  }
+  for(const prefix of ['输入','搜索','在列表里搜','把标题改成','把检索词换成','在输入框里填写']){
+    expect(withdrawnRequest(prefix+'我在念原话'),prefix).toBe(false)
+  }
+})
+
+it('retains first-person example introductions before hearing a valid command',()=>{
+  for (const prefix of ['我现在举个例子','我只是在读这句话','我现在读个例子','我就是念一下这句','嗯，我是在举个例子']) {
+    const quote=prefix+'，打开知识库'
+    expect(withdrawnRequest(quote),quote).toBe(true)
+    expect(withdrawnRequest('在输入框里填写'+quote)).toBe(false)
+  }
+  for (const actual of ['读这句话','打开知识库','在列表里搜读个例子','搜索我现在举个例子'])
+    expect(withdrawnRequest(actual)).toBe(false)
+})
+
+it('does not turn a past search into a request or drop the literal beginning of a query',()=>{
+  for(const bad of ['昨天就把华北名单搜了呀','他刚刚在列表里搜过会计凭证','我在当前列表里把海报搜了',
+    '上回在这页把项目预算搜索了','我今天已经查找过招生简章了','对了，刚才小林把年度会议搜出来了。'])
+    expect(interfaceVeto(bad),bad).toBe(true)
+  for(const ok of ['帮我搜上周的财务报告','在列表里搜索了解行业','给列表里把北区搜了',
+    '在搜索框里输入我昨天搜了财报','请把搜索词改成上周的订单','在列表里搜索“我昨天搜了”'])
+    expect(interfaceVeto(ok),ok).toBe(false)
+})
+
+it('recognizes a bounded sheet undo while continuing to honor retractions of longer commands',()=>{
+  const gate=new VoiceIntent()
+  const sheet=(text:string)=>workAdmission(text,'spreadsheet')
+  for(const text of ['请把表格里最近那次改动撤回','只撤销最后一步，之前的操作保留']){
+    expect(gate.accept(text,1000,undefined,true,undefined,true,sheet)).toBe(text)
+    for(const bad of ['撤回','她说'+text,'别'+text,text+'，算了',text+'，再改别的，撤回',text+'，撤回']){
+      expect(sheet(bad),bad).toBe(false)
+      expect(gate.accept(bad,2000,undefined,true,undefined,true,sheet),bad).toBeUndefined()
+    }
+  }
+})
+
+it('compares the spoken verb before joining a public page name across an ASR comma',()=>{
+  const plain='打开计划任务选中已暂停搜索夜间告诉我有多少条'
+  const pause='打开计划，任务选中，已暂停搜索，夜间告诉我有多少条？'
+  for (const [a,b] of [[plain,pause],[pause,plain]] as const)
+    expect(choiceSequence(a,b)).toMatchObject({go:'scheduled',change:{field:'status',value:'paused'},query:'夜间',report:'count'})
+  for(const other of [pause.replace('选中','点击'),pause.replace('选中',''),pause.replace('计划','计画'),
+    pause.replace('夜间','夜，间'),pause.replace('暂停','完成'),pause.replace('选中','别选中')])
+    expect(()=>choiceSequence(other,plain),other).toThrow()
+})
+
+it('validates an explicit destination, its own filter and the remaining query as one instruction',()=>{
+  for(const [text,page,field,value,query] of [
+    ['顺手帮我切换到定时任务那一页，筛选已暂停的任务，再帮我搜索框填上夜间','scheduled','status','paused','夜间'],
+    ['去定时任务，状态选已完成，搜一下清点。','scheduled','status','completed','清点'],
+    ['劳驾回到定时任务然后把状态切成已完成，再帮我在当前列表里搜下周报告','scheduled','status','completed','下周报告'],
+    ['请到任务中心，任务类型改成全局任务，再查找归档','scheduled','type','global','归档'],
+    ['把插件中心调出来，再帮我点击应用选项卡，再帮我搜索框填上目录。','plugin','category','apps','目录'],
+    ['麻烦你切换到插件中心那一页然后点击MCP选项卡，再搜报表','plugin','category','mcp','报表'],
+    ['去插件中心，把分类切换到技能，接着搜排版','plugin','category','skills','排版'],
+  ] as const) {
+    const peer=text.replace(/[，。]/gu,'')
+    expect(choiceSequence(text,peer),text).toMatchObject({go:page,change:{field,value},query})
+    for(const other of [peer.replace(query,''),'同事说'+peer,peer+'然后打开它',peer+'先别动',
+      peer.replace(/定时任务|插件中心|任务中心/u,page==='scheduled'?'插件中心':'定时任务')])
+      expect(()=>choiceSequence(text,other),other).toThrow()
+  }
+})
+
+it('distinguishes a whole list existence question from a denial of permission',()=>{
+  const q='能不能帮我查一下列表里有没有叫西区的？'
+  expect(withdrawnRequest(q)).toBe(false)
+  expect(interfaceVeto(q)).toBe(false)
+  for (const text of ['没叫你改','我没有叫你点那个','列表里没有叫西区的',
+    '列表里有没有叫你打开的','列表里有没有叫我操作的','列表里有没有叫',
+    '切到应用然后'+q,'他让我问'+q,q+'，算了',q+'别动',q+'然后改成全部']) {
+    expect(withdrawnRequest(text),text).toBe(true)
+  }
+})
+
+it('requires both the field and the literal for a list-scoped find after a selection',()=>{
+  const scoped='把状态切到已暂停在这个列表里搜排班'
+  expect(withdrawnRequest(scoped)).toBe(false)
+  for(const stop of [scoped+'停在这','把状态改成已暂停在这','打开任务然后停在这个列表里搜排班']){
+    expect(withdrawnRequest(stop),stop).toBe(true)
+  }
+  expect(interfaceVeto('先把类别筛成技能，在列表里找翻译')).toBe(false)
+  for(const veto of ['把分类别筛成技能','这类别筛成技能','把类别筛成技能，先别找了','麻烦把类别筛成应用，算了']){
+    expect(interfaceVeto(veto),veto).toBe(true)
+  }
+  for(const [text,peer,field,value,query] of [
+    ['先把分类换成技能，再在列表里找翻译。','先把分类换成技能在列表里找翻译','category','skills','翻译'],
+    ['将任务状态改为已开启，然后在当前列表里查找排班','将任务状态改为已开启然后在当前列表里查找排班','status','enabled','排班'],
+    ['把类别调到应用，接着在这个列表中搜一下月刊','把类别调到应用接着在这个列表中搜一下月刊','category','apps','月刊'],
+    ['点已暂停，在列表里找展厅','点已暂停在列表里找展厅','status','paused','展厅'],
+    ['在分类里挑技能那个，然后在列表里找找手册。','在分类里挑技能那个然后在列表里找找手册','category','skills','手册'],
+    ['分类里选应用那个，然后在列表里搜索下周计划','分类里选应用那个然后在列表里搜索下周计划','category','apps','下周计划'],
+    ['帮我在分类里面选一下插件，接着在当前列表里找归档','帮我在分类里面选一下插件接着在当前列表里找归档','category','plugins','归档'],
+    ['在任务状态里挑已开启，接着在列表中查找校对','在任务状态里挑已开启接着在列表中查找校对','status','enabled','校对'],
+    ['在类型里挑组件任务，再在列表中查找周报','在类型里挑组件任务再在列表中查找周报','type','component','周报'],
+    ['切换到插件，再在列表里找一下提醒','切换到插件再在列表里找一下提醒','category','plugins','提醒'],
+  ] as const)expect(choiceSequence(text,peer),text).toMatchObject({change:{field,value},query})
+  const future='分类里选应用那个，然后在列表里搜索下半年安排'
+  expect(choiceSequence(future,future.replace('，',''))).toMatchObject({change:{field:'category',value:'apps'},query:'下半年安排'})
+  for(const other of [future.replace('下半年','半年'),future.replace('下半年','上半年'),future.replace('在列表','再列表')])
+    expect(()=>choiceSequence(future,other),other).toThrow()
+  const picked='在分类里挑技能那个然后在列表里找找手册'
+  for(const other of [picked.replace('技能','插件'),picked.replace('技能','已完成'),picked.replace('分类','类型'),
+    picked.replace('挑','别挑'),picked.replace('找找手册','找找'),picked+'，再启用',picked+'停一下',
+    picked.replace('技能那个','技能或者插件'),picked.replace('技能那个','技能那个安装按钮')])
+    expect(()=>choiceSequence(picked,other),other).toThrow()
+  const request='把分类改成应用，在列表里找通知'
+  for(const peer of ['把分类改成应用','把分类改成技能在列表里找通知','把状态改成应用在列表里找通知',
+    request+'然后关掉它',request+'算了',request+'怎么样',request+'里的前两项',request.slice(0,-2),'别'+request]){
+    expect(()=>choiceSequence(request,peer),peer).toThrow()
+  }
+})
 
 it('keeps the vocative local until the user asks for a bound action',()=>{
   for(const prefer of [false,true]){
@@ -33,6 +452,25 @@ it('removes only a spoken client address before a real request and preserves dic
   expect(gate.accept('奥德赛，帮我核对选中的卡片，算了',1000,undefined,true,undefined,true,()=>true)).toBeUndefined()
 })
 
+it('rejects a third-party progressive report even when a pause drops the following objection', () => {
+  const pages=['图像工厂','插件中心','知识库','笔记','定时任务']
+  for (const intro of ['他刚才在说', '她。刚才，在，讲', '之前有人正在说', '同事刚刚还在对我讲',
+    '刚才他们还在问', '她今天在会上说', '我的同事刚才还在说', '我们领导一直在讲', '朋友昨天在群里跟我提到', '刚才他在说']) {
+    const target=pages[randomInt(pages.length)]!
+    const quoted=intro+'打开'+target+'来着'
+    expect(withdrawnRequest(quoted),intro).toBe(true)
+    expect(interfaceVeto(quoted),intro).toBe(true)
+    const intent=new VoiceIntent()
+    for(let j=0;j<8;j++)intent.level(.8)
+    expect(intent.accept(quoted,1000,undefined,true,undefined,true,()=>true),intro).toBeUndefined()
+    expect(withdrawnRequest('在输入框里输入'+quoted)).toBe(false)
+    expect(withdrawnRequest('查找'+quoted)).toBe(false)
+  }
+  for (const request of ['打开插件中心','我现在想打开笔记']) {
+    expect(withdrawnRequest(request)).toBe(false)
+  }
+})
+
 it('vetoes a spoken retraction across ASR spacing and prevents a desktop fallback',()=>{
   for (const action of ['打开偏好设置','把右边栏展开','点一下发送','给我打开编号三']) {
     for (const tail of [' 等 等 ，我改主意了','啊，打住','，都别动','，撤回刚才那句话','，先不要了','不对不对','，停在这儿','，并没有让你点','，这回咱不操作哈','，当 我 没 说','我反悔了','，不。执 行这一步','，现在取消了，不弄了','我就不发操作指令了哈','我没有下达任何控制命令']) {
@@ -45,7 +483,14 @@ it('vetoes a spoken retraction across ASR spacing and prevents a desktop fallbac
       expect(confirmedTranscript(action,words,true),words).toBeUndefined()
     }
   }
-  for (const text of ['撤销','输入“等等，先不要了”','在搜索框里输入撤回这条消息','输入等一下我就来']) {
+  for(const text of ['我想要看到笔记，但是不去了','打开知识库不过我先不看了吧','切换到插件中心，可 是不。切 了','点开设置还是不点了']){
+    const gate=new VoiceIntent()
+    for(let i=0;i<8;i++)gate.level(.58)
+    expect(gate.canStream(text,true),text).toBe(false)
+    expect(gate.accept(text,0,undefined,true,undefined,true,()=>true),text).toBeUndefined()
+    expect(confirmedTranscript('打开笔记',text,true),text).toBeUndefined()
+  }
+  for (const text of ['撤销','输入“等等，先不要了”','在搜索框里输入撤回这条消息','输入等一下我就来','输入但是不去了']) {
     expect(directedSpeech(text,true,true),text).toBe(true)
   }
 })
@@ -248,6 +693,48 @@ it('keeps natural client requests streaming as polite prefixes grow but not afte
     expect(gate.canStream(sample,true),sample).toBe(true)
   for(const sample of ['左边的人在开会','知识库有很多资料','告诉我怎么切换到表格','打开空调','能不能别打开表格？','我想看看笔记，算了','打开笔记了吗？','他说要去插件市场'])
     expect(gate.canStream(sample,true),sample).toBe(false)
+})
+
+it('starts a focused read on a named destination after a spoken lead-in, never on urgency alone',()=>{
+  const gate = new VoiceIntent()
+  const visible = (s:string) => streamChoicePrefix(s,'scheduled',[
+    {area:'rail',name:'research'}, {area:'rail',name:'spreadsheet'}, {area:'rail',name:'scheduled'},
+    {area:'rail',name:'presentation'}, {area:'rail',name:'left'},
+    {area:'right',name:'right'}, {area:'right',name:'bottom'},
+  ])
+  for (const sample of [
+    '立刻去研究', '赶紧进入表', '快点切换到电子', '直接跳到定时', '来吧，收起右边',
+    '马上显示一下右侧', '顺手展开左侧边', '接下来展开底部面', '请马上前往演示',
+  ]) {
+    gate.reset()
+    expect(gate.canStream(sample,true,visible),sample).toBe(false)
+    for(let i=0;i<6;i++) gate.level(.4)
+    expect(gate.canStream(sample,false),sample).toBe(false)
+    expect(gate.canStream(sample,true,visible),sample).toBe(true)
+  }
+  for (const sample of [
+    '马上去','赶紧进入','立刻去研','顺手把左','接下来展开','马上去研究院','快点打开窗户','快点打开左侧',
+    '直接跳到定时就可以了','来吧，收起右边是什么','赶紧进入表格吗？','马上去研究密码',
+    '同事说马上去研究','要是马上去研究','先别立刻去研究','我在练习，赶紧进入表',
+    '赶紧进入表，算了','赶紧进入表，先别动','马上显示一下右侧的验证码',
+  ]) expect(gate.canStream(sample,true,visible),sample).toBe(false)
+  for (const sample of ['立刻去研究','快点切换到电子','直接跳到定时','赶紧进入表'])
+    expect(directedSpeech(sample,false,true),sample).toBe(false)
+})
+
+it('keeps questions about a spoken navigation command out of both reads and fallback actions',()=>{
+  const gate = new VoiceIntent()
+  for(const sample of ['打开研究看板是什么意思','马上去定时任务是啥意思啊？','来吧，收起右边是什么',
+    '麻烦你展开右侧边栏，会怎样','请进入电子表格有什么用','切回聊天是什么？','进入表格什么意思',
+    '现在就转到首页是啥意思','直接去定时任务, 会怎么样啊','塞壬，打开表格是什么意思']) {
+    for(let i=0;i<6;i++) gate.level(.4)
+    expect(gate.canStream(sample,true,()=>true),sample).toBe(false)
+    expect(directedSpeech(sample,true,true),sample).toBe(false)
+    expect(gate.accept(sample,1000,undefined,false,undefined,true,()=>true),sample).toBeUndefined()
+    expect(confirmedTranscript(sample,'打开研究看板',true),sample).toBeUndefined()
+  }
+  for (const sample of ['输入“打开研究看板是什么意思”','搜索“进入表格有什么用”','麻烦进入知识库'])
+    expect(directedSpeech(sample,false,true),sample).toBe(true)
 })
 
 it('uses a complete, focused UI request for both streaming and final admission',()=>{
@@ -697,4 +1184,21 @@ it('only resumes absolute native style changes after confirmed read failures, ne
   expect(eligible('把这页的左栏小标题加粗')).toBe(false)
   expect(eligible('把第三页的左栏小标题字号调大一点')).toBe(false)
   expect(eligible('按照刚才的样式把第三页的左栏小标题加粗')).toBe(false)
+})
+
+it('does not let a finished first step make an unfinished continuation executable', () => {
+  for (const words of ['打开定时任务然后。','进入应用之后再','点击已完成按钮，再搜', '打开插件中心，点一下，',
+    '进入插件中心选中','打开知识库，接着切到。','打开定时任务，点已暂停，然后告诉我','打开定时任务，再点击']) {
+    const gate = new VoiceIntent(), ignored = vi.fn(), review = vi.fn(() => true)
+    for (let i=0;i<6;i++) gate.level(.55)
+    expect(gate.accept(words,1000,ignored,true,undefined,true,review),words).toBeUndefined()
+    expect(ignored).toHaveBeenCalledWith(expect.stringContaining('没听完整'))
+    expect(review).not.toHaveBeenCalled()
+  }
+  for (const words of ['打开会话搜索','打开定时任务然后点击已完成标签','打开插件中心点击技能标签搜索翻译',
+    '在输入框中输入打开定时任务然后','搜索九点','点击已暂停按钮然后告诉我有几条']) {
+    const gate = new VoiceIntent()
+    for (let i=0;i<6;i++) gate.level(.55)
+    expect(gate.accept(words,1000,undefined,true,undefined,true,()=>true),words).toBe(words)
+  }
 })

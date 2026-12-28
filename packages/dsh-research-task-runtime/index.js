@@ -106,10 +106,11 @@ import { freeDataInstruction, POLICY_SOURCE_GUIDANCE } from './free-data-skill.j
 import { registerPublicDataTool } from './public-data-tool.js'
 import { createPublicDataClient } from './public-data-client.js'
 import { preparePublicDataPanel, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType } from './workbench-public-data.js'
+import {composeOutput, cleanComposition, panelComposition} from './workbench-composition.js'
 import {newsSourceScopeIssue,newsScopeInstruction,generalNewsScope} from './news-source-scope.js'
 import {filterScopedNewsArtifact} from './news-topic-filter.js'
 import { loadBundledComponentSkill } from './component-skill.js'
-import { deferredWorkbenchPanel, prepareSimulatedArtifact, workbenchPanelScope, workbenchPanelIntent, workbenchScopeDeficits, DATA_FIRST_PRESENTATION, MAX_WORKBENCH_PANELS } from './workbench-plan.js'
+import { deferredWorkbenchPanel, prepareSimulatedArtifact, workbenchPanelScope, workbenchPanelIntent, workbenchScopeDeficits, journalCoverageIssue, DATA_FIRST_PRESENTATION, MAX_WORKBENCH_PANELS } from './workbench-plan.js'
 import {parseDatasetViewArtifact} from './dataset-view-contract.js'
 import { GANTT_GUIDANCE } from './gantt-template-contract.js'
 import { TIMELINE_DATA_GUIDANCE } from './timeline-template-contract.js'
@@ -117,7 +118,7 @@ import { applyBundledSkillPreferences, bundledSkillEnabled } from './bundled-ski
 import {SharedExecutionRuntime,fileExecutionStorage,registerBoardRuntime,assertPrivateResearchSession} from './board-runtime.js'
 import {createFrozenResearchFileLoader} from './context-runtime.js'
 import { registerWorkbench, captureSharedWorkbenchPlan } from './workbench.js'
-import { acceptArtifactOutput, restoreHostTemplateArtifact, retainedTableData, artifactReadableFallback, extractArtifactObjects, restoreArtifactStringQuotes, restoreDeclaredArtifactType, restoreDeclaredChartVariant, workbenchMarketVariantIssue, workbenchMarketRecencyIssue } from './artifact-output.js'
+import { acceptArtifactOutput, restoreHostTemplateArtifact, retainedTableData, rebuildsReading, artifactReadableFallback, extractArtifactObjects, restoreArtifactStringQuotes, restoreDeclaredArtifactType, restoreDeclaredChartVariant, workbenchMarketVariantIssue, workbenchMarketRecencyIssue } from './artifact-output.js'
 import { parseResearchContainerSpec } from './artifact-validator.js'
 import { INTERACTIVE_ARTIFACT_PROMPT } from './interactive-artifact.js'
 import { randomUUID } from 'node:crypto'
@@ -215,7 +216,7 @@ const PUBLIC_DATA_PROGRESS = new Map([
   ['eastmoney-announcements','公司公告'], ['gdelt-news','新闻资讯'],
   ['met-weather','天气预报'], ['open-meteo','天气预报'],
   ['world-bank','世界银行数据'], ['ecb-fx','欧洲央行汇率'],
-  ['crossref','论文信息'], ['github-repo','公开仓库信息'], ['npm-downloads','下载统计']
+  ['crossref','论文信息'], ['sciencedirect-online','期刊上线记录'], ['github-repo','公开仓库信息'], ['npm-downloads','下载统计']
 ])
 
 export class ResearchTaskError extends Error {
@@ -1064,7 +1065,7 @@ function taskDocument(task) {
     ...(task.detail === undefined ? {} : { detail: task.detail }),
     ...(task.sources === undefined ? {} : { sources: task.sources }),
     ...(task.prompt === undefined ? {} : { prompt: task.prompt }),
-    ...(task.publicData ? { publicData: task.publicData, title: task.title, type: task.type, publicDataPrompt: task.publicDataPrompt } : {}),
+    ...(task.publicData ? { publicData: task.publicData, title: task.title, type: task.type, publicDataPrompt: task.publicDataPrompt, reading:task.reading } : {}),
     ...(task.preparedRequirement === undefined ? {} : {preparedRequirement:task.preparedRequirement}),
     ...(task.viewEditSource === undefined ? {} : {viewEditSource:task.viewEditSource}),
     state: task.state,
@@ -1225,6 +1226,7 @@ function restoredTask(raw, now) {
     task.title = requiredString(stored.title, 80, '免费源组件标题无效')
     task.type = stored.type
     task.publicDataPrompt = typeof stored.publicDataPrompt === 'string' ? stored.publicDataPrompt : stored.prompt
+    if (cleanComposition(stored.reading?.rows)) task.reading = stored.reading
   }
   if (stored.preparedRequirement !== undefined) task.preparedRequirement = requiredString(stored.preparedRequirement,5000,'共同数据视图需求无效')
   Object.assign(task,taskDelivery(stored))
@@ -1234,10 +1236,25 @@ function restoredTask(raw, now) {
     const resolved = validateResearchTaskStart({ ...request, sources: stored.resolvedSources }).sources
     if (resolved.every((source, index) => source.type === 'artifact' && source.id === request.sources[index]?.id) && resolved.length === request.sources.length) task.resolvedSources = resolved
   }
+  let restoredReading = false
   if (typeof stored.finalOutput === 'string' && stored.finalOutput.trim().length > 0) {
     try {
       // Restore existing content without retroactively rejecting legacy scripts.
       task.finalOutput = finalText([{ type: 'text', text: stored.finalOutput }], request.kind, false, false)
+      // Tables and narrated charts are rebuilt from validated data on restart.
+      // Apply the saved reading to that fresh output, never reuse old HTML.
+      if (request.kind === 'container' && originalState === 'completed' &&
+          (task.reading || task.hostContext?.workbenchRequest?.dataMode === 'source') &&
+          rebuildsReading(JSON.parse(task.finalOutput))) {
+        let reading = task.reading ?? task.hostContext?.reading
+        if (!reading) {
+          const previous = extractArtifactObjects(stored.finalOutput)
+          if (previous.length === 1) reading = readTemplateModel(previous[0])?.reading
+        }
+        const composed = composeOutput(task.finalOutput, reading)
+        restoredReading = composed !== task.finalOutput && composed !== stored.finalOutput
+        task.finalOutput = composed
+      }
     } catch (error) {
       if (!(error instanceof ResearchTaskError)) throw error
       task.state = 'failed'
@@ -1283,7 +1300,7 @@ function restoredTask(raw, now) {
     delivery = panelDelivery(artifact, task.prompt, task.hostContext, named?.issue && partialDelivery('incomplete-scope', named.issue))
     if (delivery) Object.assign(task, delivery)
   }
-  return { task, changed: interrupted || recoveredScope || Boolean(delivery) }
+  return { task, changed: interrupted || recoveredScope || restoredReading || Boolean(delivery) }
 }
 
 export class ResearchTaskRuntime {
@@ -1420,7 +1437,8 @@ export class ResearchTaskRuntime {
     if (request.kind === 'container') {
       const original = [...this.tasks.values()].reverse().find(task => task.publicData && terminalState(task.state) &&
         task.parentSessionId === request.parentSessionId && task.canvasNodeId === request.canvasNodeId &&
-        [task.prompt, task.publicDataPrompt].includes(sourceRetryPrompt(request.prompt)))
+        [task.prompt, task.publicDataPrompt].includes(sourceRetryPrompt(request.prompt))) ??
+        (!hostContext && this.expiredPublicRequest?.(request.parentSessionId,request.canvasNodeId,sourceRetryPrompt(request.prompt)))
       if (original) {
         const scope=[original.title,original.publicDataPrompt,original.prompt].filter(Boolean).join('\n')
         const requirement = publicDataNewsTaskRequirement(original.publicData, original.type,scope)
@@ -1431,7 +1449,7 @@ export class ResearchTaskRuntime {
         }
         else return (await this.startPublicDataBatch({ parentSessionId: request.parentSessionId, panels: [{
           canvasNodeId: request.canvasNodeId, prompt: original.prompt, publicDataPrompt: original.publicDataPrompt,
-          title: original.title, type: original.type, publicData: original.publicData
+          title: original.title, type: original.type, publicData: original.publicData, reading: original.reading
         }] }))[0]
       }
     }
@@ -1550,7 +1568,7 @@ export class ResearchTaskRuntime {
     await this.authorizeParent?.(parent)
     const prepared = panels.map(panel => {
       const request = validateResearchTaskStart({ parentSessionId: parent, canvasNodeId: panel.canvasNodeId, kind: 'container', prompt: panel.prompt })
-      const output = this.prepareArtifact(panel.artifact)
+      const output = composeOutput(this.prepareArtifact(panel.artifact),panel.reading)
       if (!output) throw new ResearchTaskError('INVALID_OUTPUT', '结构化组件无有效内容')
       const preparedRequirement=panel.artifact?.type==='view'&&panel.preparedRequirement!==undefined
         ? requiredString(panel.preparedRequirement,5000,'共同数据视图需求无效') : undefined
@@ -1607,7 +1625,8 @@ export class ResearchTaskRuntime {
     const requests = panels.map(panel => ({
       ...validateResearchTaskStart({ parentSessionId: parent, canvasNodeId: panel.canvasNodeId, kind: 'container', prompt: panel.prompt }),
       publicData: validatePublicDataPanel(panel.publicData, panel.type), title: requiredString(panel.title, 80, '免费源组件标题无效'), type: panel.type,
-      publicDataPrompt: panel.publicDataPrompt ?? panel.prompt
+      publicDataPrompt: panel.publicDataPrompt ?? panel.prompt,
+      ...(panel.reading ? {reading:panel.reading} : {})
     }))
     if (new Set(requests.map(r => r.canvasNodeId)).size !== requests.length) throw new ResearchTaskError('INVALID_REQUEST', '组件标识重复')
     const tasks = requests.map(request => {
@@ -1641,11 +1660,17 @@ export class ResearchTaskRuntime {
       await this.persist()
       const result = await preparePublicDataPanel(task, this.publicDataClient, task.controller.signal, new Date(this.now()))
       if (task.cancelRequested || terminalState(task.state)) return
-      if (typeof this.adapter.bindData !== 'function') throw Error('宿主自动刷新绑定不可用')
-      await this.adapter.bindData(task, result.recipe, result.output, task.controller.signal)
+      // Fixed intervals are immutable observations, not refreshable quotes.
+      if (!result.fixedHistory) {
+        if (typeof this.adapter.bindData !== 'function') throw Error('宿主自动刷新绑定不可用')
+        await this.adapter.bindData(task, result.recipe, result.output, task.controller.signal)
+      }
       if (task.cancelRequested || terminalState(task.state)) return
       this.appendEvent(task, { type: 'tool-finished', failed: false })
-      await this.finish(task, 'completed', { finalOutput: result.output })
+      const partial = result.partial ?? journalCoverageIssue(task, result.data)
+      const delivery = partial ? partialDelivery('incomplete-scope', partial) : {}
+      await this.finish(task, 'completed', { finalOutput: result.output, ...delivery })
+      this.retainPublicResults?.()
     } catch (error) {
       if (task.cancelRequested || terminalState(task.state)) return
       await this.finish(task, 'failed', { error: publicProgressText(error.message) || '免费来源暂不可用，请重试。' })
@@ -2498,7 +2523,22 @@ export class ResearchTaskRuntime {
     task.state = state
     task.completedAt = this.now()
     task.events = []
-    if (value.finalOutput !== undefined) task.finalOutput = value.finalOutput
+    if (value.finalOutput !== undefined) {
+      task.finalOutput = value.finalOutput
+      const request=task.hostContext?.workbenchRequest
+      if(state==='completed'&&task.kind==='container'&&request?.dataMode==='source'&&
+         typeof task.finalOutput==='string'&&task.finalOutput.includes('sherlock-template-data')){
+        try {
+          const model=readTemplateModel(JSON.parse(task.finalOutput))
+          if(model&&!model.reading){
+            const {type,title}=model.data
+            const reading=task.hostContext.reading??panelComposition(
+              {type,title,artifact:model.data},request.originalRequest)
+            task.finalOutput=composeOutput(task.finalOutput,reading)
+          }
+        } catch { /* Preserve an already accepted component if it has no compatible view. */ }
+      }
+    }
     Object.assign(task,taskDelivery(value))
     if (value.error !== undefined) task.error = value.error
     await this.persist()

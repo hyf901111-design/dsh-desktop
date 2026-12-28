@@ -2,7 +2,7 @@ import {Window} from 'happy-dom'
 import {readFileSync} from 'node:fs'
 import {Script,runInNewContext} from 'node:vm'
 import {afterEach,expect,it,vi} from 'vitest'
-import {recordSidebarDirectoryUse,recordSidebarSessionUse,sidebarContentTimes,sidebarUsageTimes,patchCanvasSessionActivity,patchSidebarSessionExperience} from '../scripts/lib/sidebar-session-recency.mjs'
+import {menuBarRecency,recordSidebarDirectoryUse,recordSidebarSessionUse,sidebarContentTimes,sidebarUsageTimes,patchCanvasSessionActivity,patchSidebarSessionExperience} from '../scripts/lib/sidebar-session-recency.mjs'
 import {patchSessionViewPreferences} from '../scripts/lib/session-view-preferences.mjs'
 import {promoteSidebarOrder} from '../src/preload/sidebar-manual-order'
 afterEach(()=>{vi.unstubAllGlobals();vi.restoreAllMocks()})
@@ -20,6 +20,35 @@ it('counts each actual edit even within the same session and ignores legacy navi
  expect(sidebarUsageTimes().old).toBeGreaterThan(sidebarUsageTimes().other!)
  expect(promoteSidebarOrder([{key:'old',time:sidebarUsageTimes().old!},{key:'other',time:sidebarUsageTimes().other!}],[],{}).order).toEqual(['old','other'])
  w.localStorage.setItem('sherlock.sidebar.activity.v2','invalid');expect(sidebarUsageTimes()).toEqual({})
+})
+it('does not let a menu bar visit promote a board in either sidebar, even after reload',()=>{
+ const w=new Window()
+ vi.stubGlobal('document',w.document);vi.stubGlobal('localStorage',w.localStorage);vi.stubGlobal('Event',w.Event)
+ vi.spyOn(Date,'now').mockReturnValue(1000)
+ recordSidebarSessionUse('board')
+ recordSidebarSessionUse('recent')
+ const events=vi.fn()
+ w.document.addEventListener('sherlock-sidebar-recency',events)
+ const original=sidebarUsageTimes(), content=sidebarContentTimes()
+ const order=['recent','board']
+ const visit=menuBarRecency('board')
+ expect(visit.map(([id])=>id)).toEqual(['board','recent'])
+ expect(menuBarRecency()).toEqual(visit)
+ expect(sidebarUsageTimes()).toEqual(original)
+ expect(sidebarContentTimes()).toEqual(content)
+ expect(events).not.toHaveBeenCalled()
+ const entries=()=>Object.entries(sidebarUsageTimes()).map(([key,time])=>({key,time}))
+ expect(promoteSidebarOrder(entries(),order,original)).toMatchObject({order,changed:false})
+ for(let i=0;i<70;i++) menuBarRecency('opened-'+i)
+ expect(menuBarRecency()).toHaveLength(60)
+ expect(menuBarRecency()[0]?.[0]).toBe('opened-69')
+ expect(sidebarUsageTimes()).toEqual(original)
+ expect(events).not.toHaveBeenCalled()
+ vi.spyOn(Date,'now').mockReturnValue(2000)
+ recordSidebarSessionUse('board')
+ expect(menuBarRecency()[0]?.[0]).toBe('board')
+ expect(promoteSidebarOrder(entries(),order,original).order).toEqual(['board','recent'])
+ expect(events).toHaveBeenCalledTimes(1)
 })
 it('uses the persisted human prompt time for private chats across reopen and ignores assistant and background activity',()=>{
  const source=readFileSync('node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js','utf8')
@@ -121,10 +150,67 @@ function installedCanvasFixture() {
  expect(patchCanvasSessionActivity(source)===source).toBe(true)
  const fake:any=new Proxy(function(){},{get:()=>fake,apply:()=>fake})
  ;(w as any).__ModuleLoader__={load:(value:any)=>descriptor=value}
- runInNewContext(source,{window:w,document:w.document,localStorage:w.localStorage,Event:w.Event,URL,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout})
+ const instrumented=source.replace('exports.ResearchCanvas = ResearchCanvas;',
+   'exports.__autoArrange=installWorkbenchAutoArrange;exports.__refreshToken=researchPreviewDataRefreshToken;exports.ResearchCanvas = ResearchCanvas;')
+ runInNewContext(instrumented,{window:w,document:w.document,localStorage:w.localStorage,Event:w.Event,CSS:w.CSS,crypto,structuredClone,URL,TextEncoder,TextDecoder,AbortController,setTimeout,clearTimeout})
  const bundle=descriptor.factory(()=>fake),values=new Map(),storage={getItem:(key:string)=>values.get(key)??null,setItem:(key:string,value:string)=>{values.set(key,value);return true}}
  return {w,bundle,storage}
 }
+
+function savedDocument() {
+ return {id:'report',messageId:'report',kind:'generated-container',title:'文档',workbenchId:'plan',workbenchIndex:0,
+  x:200,y:240,width:500,height:280,sizeMode:'manual',generationStatus:'completed',containerPrompt:'文档',refreshMinutes:0,
+  containerSpec:{version:1,type:'markdown',title:'文档',content:'正文'},excerpt:'正文'}
+}
+
+it('keeps a pending first fit out of recency when a board is reopened, but records an explicit rearrangement',async()=>{
+ const {w,bundle,storage}=installedCanvasFixture()
+ const id='first-fit'
+ const saved=bundle.createResearchWorkspaceSession(storage,id)
+ saved.setArtifacts([savedDocument()])
+ storage.setItem('sherlock.workbench.auto-arrange.v1:'+id,JSON.stringify({pending:[{id:'plan',ids:['report']}],done:[]}))
+ const clock=()=>w.localStorage.getItem('sherlock.sidebar.content-activity.v1'), before=clock()
+ const workspace=bundle.createResearchWorkspaceSession(storage,id)
+ workspace.setWorkbenchWidth(610)
+ workspace.setCanvasSize({width:610,height:680})
+ expect(workspace.pendingWorkbenchArrange()).toEqual(['plan'])
+ const root=w.document.createElement('div')
+ w.document.body.append(root)
+ vi.spyOn(root,'getBoundingClientRect').mockReturnValue(new w.DOMRect(0,0,610,680))
+ const cells=workspace.getWorkbenchCells()
+ const stop=bundle.__autoArrange(root,workspace,false)
+ try{
+   await vi.waitFor(()=>expect(workspace.pendingWorkbenchArrange()).toEqual([]),{timeout:3000})
+   expect(workspace.getWorkbenchCells()).not.toEqual(cells)
+   const reopened=bundle.createResearchWorkspaceSession(storage,id)
+   reopened.setWorkbenchWidth(610)
+   expect(reopened.pendingWorkbenchArrange()).toEqual([])
+   expect(reopened.getWorkbenchCells()).toEqual(workspace.getWorkbenchCells())
+   expect(clock()).toBe(before)
+   expect(workspace.applyWorkbenchCells(cells,true)).toBe(true)
+   const afterMove=clock()
+   expect(afterMove).not.toBe(before)
+   expect(workspace.organizeCanvas(new Map(),'standard')).toBe(true)
+   expect(clock()).not.toBe(afterMove)
+ } finally {stop();await w.happyDOM.abort()}
+})
+
+it('persists a trusted data refresh without changing recent order, and counts an ordinary edit even if its receipt is silent',async()=>{
+ const {w,bundle,storage}=installedCanvasFixture()
+ const workspace=bundle.createResearchWorkspaceSession(storage,'refresh')
+ workspace.setArtifacts([savedDocument()])
+ const clock=()=>w.localStorage.getItem('sherlock.sidebar.content-activity.v1'), before=clock()
+ const spec=savedDocument().containerSpec
+ const replace=async(content:string,options:object)=>{
+   const {revision}=await workspace.canvasAction('inspect',{ids:['report']},options)
+   return workspace.canvasAction('apply',{revision,requestId:content,changes:[{op:'update',id:'report',fields:{containerSpec:{...spec,content}}}]},options)
+ }
+ await replace('已刷新',{silent:true,previewToken:bundle.__refreshToken})
+ expect(bundle.createResearchWorkspaceSession(storage,'refresh').getSnapshot().artifacts[0].containerSpec.content).toBe('已刷新')
+ expect(clock()).toBe(before)
+ await replace('用户编辑',{silent:true})
+ expect(clock()).not.toBe(before)
+})
 
 it('promotes actual canvas edits, while loading, reopening, selection and viewport persistence leave order unchanged',()=>{
  const {w,bundle,storage}=installedCanvasFixture()

@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-04",
+  "branch": "codex/integration/20261227-04",
+  "baseMainCommit": "d26d7ef6e88e1a82ddfaff84b9307357e77e2487",
+  "expectedMainCommit": "412f80338c2b762249255cd26db55422042c490a",
+  "createdAt": "2026-12-26T18:27:28.683Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达保护图书馆批量共享进度及点击外部时的上传状态",
+        "branch": "codex/feat/office-mentions-20261227",
+        "baseCommit": "647b8064b6b0f416850a77df8aa67d23e5cd54b8",
+        "tipCommit": "15c3d8a5e46018fd35b260ce6bdac6cee44867af",
+        "commits": [
+          {
+            "commit": "15c3d8a5e46018fd35b260ce6bdac6cee44867af",
+            "parents": [
+              "647b8064b6b0f416850a77df8aa67d23e5cd54b8"
+            ],
+            "subject": "图书馆批量共享时保留上传进度，防止点击场景或右侧屏中断队列"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-catalog.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-sharing.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-library-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过，另核对三维入口与对话页类型",
+            "verifiedCommit": "15c3d8a5e46018fd35b260ce6bdac6cee44867af",
+            "completedAt": "2026-12-26T18:30:29.000Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-speaker.test.js",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "聚焦发言身份、提及、直接发送、收件范围、图书馆实际目录、权限和工位",
+            "verifiedCommit": "15c3d8a5e46018fd35b260ce6bdac6cee44867af",
+            "completedAt": "2026-12-26T18:30:29.000Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在浏览器的图书馆服务台验证两份文件批量共享、去重、失败重试和点击右侧屏及服务台时继续上传。确认身份变化停止后续发布，且共享管理仍可直接进入知识库。"
+        },
+        "acceptanceCriteria": [
+          "场景底部只显示本人的透明分身头像，点击人物以可见的提及指定回应方，不出现切换菜单。",
+          "回车或点击一次即可发言和安排任务。两处输入框同步，输入法、补全、无效收件人和脚本操作不会误发。",
+          "图书馆只读他人共享的真实文件和分类，撤回、刷新和账号切换正确，文件在客户端右侧打开。",
+          "服务台及工具栏能选择本机文件，通过知识库上传共享，失败重试及身份切换不误发，进入我的共享可管理。",
+          "批量上传中在右侧屏阅读和再点服务台，已开始的文件继续共享，账号或会话切换及时终止原队列。"
+        ],
+        "risks": [
+          "共享沿用已有权限和知识库服务。真实账号仅读取，写入验证仅在隔离账号进行。保留线上图书馆空名单，桌面仅本机签名构建。"
+        ],
+        "generatedAt": "2026-12-26T18:30:29.000Z"
+      },
+      "merged": {
+        "mergeCommit": "e775a31a969f89f94d695daaa12f7862fbade7e8",
+        "verificationCommit": "e775a31a969f89f94d695daaa12f7862fbade7e8",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "e775a31a969f89f94d695daaa12f7862fbade7e8",
+            "completedAt": "2026-12-26T18:30:43.381Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-speaker.test.js",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-routing.test.js test/digital-office-speaker.test.js test/digital-office-library-ipc.test.js test/digital-office-library.test.ts",
+            "verifiedCommit": "e775a31a969f89f94d695daaa12f7862fbade7e8",
+            "completedAt": "2026-12-26T18:30:43.381Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-26T18:30:43.381Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/digital-office-routing.test.js",
+        "test/digital-office-speaker.test.js",
+        "test/digital-office-library-ipc.test.js",
+        "test/digital-office-library.test.ts"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "d26d7ef6e88e1a82ddfaff84b9307357e77e2487",
+      "mainCommit": "ced7ea8587d213627abb5a9708e8e190e01af95c",
+      "mergeCommit": "e42b7a55bfd58aba4c953c85b6382d2fecbc44c1",
+      "verificationCommit": "e42b7a55bfd58aba4c953c85b6382d2fecbc44c1",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "e42b7a55bfd58aba4c953c85b6382d2fecbc44c1",
+          "completedAt": "2026-12-26T18:31:17.759Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/digital-office-routing.test.js",
+            "test/digital-office-speaker.test.js",
+            "test/digital-office-library-ipc.test.js",
+            "test/digital-office-library.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/digital-office-routing.test.js test/digital-office-speaker.test.js test/digital-office-library-ipc.test.js test/digital-office-library.test.ts",
+          "verifiedCommit": "e42b7a55bfd58aba4c953c85b6382d2fecbc44c1",
+          "completedAt": "2026-12-26T18:31:17.759Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-26T18:31:17.759Z"
+    },
+    {
+      "previousMainCommit": "ced7ea8587d213627abb5a9708e8e190e01af95c",
+      "mainCommit": "412f80338c2b762249255cd26db55422042c490a",
+      "mergeCommit": "47c9773c3e57bb84f09ce9ef5ca8950f78216a0a",
+      "verificationCommit": "47c9773c3e57bb84f09ce9ef5ca8950f78216a0a",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "47c9773c3e57bb84f09ce9ef5ca8950f78216a0a",
+          "completedAt": "2026-12-26T18:36:45.109Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "test/digital-office-routing.test.js",
+            "test/digital-office-speaker.test.js",
+            "test/digital-office-library-ipc.test.js",
+            "test/digital-office-library.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- test/digital-office-routing.test.js test/digital-office-speaker.test.js test/digital-office-library-ipc.test.js test/digital-office-library.test.ts",
+          "verifiedCommit": "47c9773c3e57bb84f09ce9ef5ca8950f78216a0a",
+          "completedAt": "2026-12-26T18:36:45.109Z",
+          "timeoutMs": 240000
+        }
+      ],
+      "recordedAt": "2026-12-26T18:36:45.109Z"
+    }
+  ]
+}

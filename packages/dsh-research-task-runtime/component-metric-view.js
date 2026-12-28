@@ -28,23 +28,50 @@ function namesMeasure(field, text) {
  return pair?.every(code => text.includes(currencies.of(code)))
 }
 
+const unitKey=unit=>unit==='pp'?'百分点':unit==='％'?'%':unit
 function measureUnit(field) {
  const pair = currencyPair(field)
  const suffix = /[（(]((?:(?:元|美元|港元|欧元|人民币|USD|EUR|CNY|吨|件|公里|千瓦时)(?:[/／](?:吨|千克|公斤|克|桶|件|股|份|小时|公里)))|(?:万|千|亿)?(?:手|吨|件|股|份|人|人次)|kg|km|kWh|bp|bps)[）)]$/u.exec(field.label)?.[1]
- return chartFieldUnit(field) ?? suffix ?? (pair ? pair[1]+' per '+pair[0] : undefined)
+ const money = /[（(]((?:千|万|百万|千万|亿)?(?:美元|人民币|港元|欧元|日元|英镑|元|USD|EUR|CNY|HKD|JPY|GBP))[）)]$/u.exec(field.label)?.[1]
+ const annotated=/[（(][^()（）]*[,，]\s*(百分点|%|％|元|万元|亿元|bp|bps|pp)[）)]$/u.exec(field.label)?.[1]
+ return chartFieldUnit(field) ?? annotated ?? suffix ?? money ?? (pair ? pair[1]+' per '+pair[0] : undefined)
 }
 
-function chartUnit(fields, columns, rows, declared, inferred) {
- const sourceUnits = fields.map(measureUnit)
+// Units are metadata, not a reason to discard or rescale source values.
+// Preserve them in tables and detail headers even when a graph is unsuitable.
+export function contentColumnLabel(field){
+ const {unit,label}=field
+ if(unit===undefined)return label
+ if(typeof unit!=='string'||unit.length>24||!unit.trim()||/[\p{Cc}<>]/u.test(unit))throw Error('列单位需要非空的简短文本。')
+ const prior=measureUnit({label,key:field.key})
+ if(prior&&unitKey(prior)!==unitKey(unit))throw Error('列“'+label+'”的单位与列名不一致，请按原始口径保留同一个单位。')
+ return prior||label.endsWith('（'+unit+'）')||label.endsWith('('+unit+')')?label:label+'（'+unit+'）'
+}
+
+// A numeric year is a label only on an identified annual axis. Never
+// reinterpret a security code, rank, time stamp or ordinary amount.
+function annualLabels(rows,axis){
+ if(!matches(axis,/^(?:年|年度|年份|年报|报告年(?:度)?|财年|会计年度|year|(?:fiscal|calendar|report) year)$/iu)||
+    !rows.every(r=>Number.isInteger(r[axis.key])&&r[axis.key]>=1000&&r[axis.key]<=9999))return rows
+ return rows.map(r=>({...r,[axis.key]:String(r[axis.key])}))
+}
+
+function chartUnit(fields, columns, rows, declared, inferred, axis) {
+ const sourceUnits = fields.map(measureUnit).map(unitKey)
  const known = [...new Set(sourceUnits.filter(Boolean))]
- if (known.length > 1 || declared && known.length && declared !== known[0]) return
- const generic = columns.filter(field => matches(field,unitField))
+ if (known.length > 1 || declared && known.length && unitKey(declared) !== known[0]) return
+ // A named currency can be the subject of a ranking (e.g. a return by
+ // currency). Exclude just that axis, and only if EVERY plotted field has an
+ // independent, matching unit. A declared unit alone cannot convert amounts.
+ const currencyAxis = axis && matches(axis,/^(?:币种|currency|ccy)$/iu) &&
+  declared && sourceUnits.every(unit => unit === declared)
+ const generic = columns.filter(field => !(currencyAxis && field === axis) && matches(field,unitField))
  if (generic.length > 1) return
  const [unitColumn] = generic
  const rowUnit = unitColumn && rows[0][unitColumn.key]
  if (unitColumn && (typeof rowUnit !== 'string' || !rowUnit.trim() || !rows.every(row => row[unitColumn.key] === rowUnit))) return
  const unit = declared ?? rowUnit ?? known[0]
- if (rowUnit && rowUnit !== unit || known.length && known[0] !== unit) return
+ if (rowUnit && unitKey(rowUnit) !== unitKey(unit) || known.length && known[0] !== unitKey(unit)) return
  if (inferred && fields.length > 1 && !declared && !rowUnit && sourceUnits.some(value => !value)) return
  return unit ? {unit} : {}
 }
@@ -119,8 +146,23 @@ export function contentChartSelection(content, columns, scope = {}) {
   }
   const axis = fieldFor(view.label), fields = view.values.map(fieldFor)
   if (!axis || !fields.length || fields.some(field => !field) || !distinct(fields)) return
-  if (!chartUnit(fields,columns,rows,view.unit??content.unit,false)) return
-  return {view:{...view,label:axis.key,values:fields.map(field => field.key)},rows}
+  if (!chartUnit(fields,columns,rows,view.unit??content.unit,false,axis)) return
+  const typed=annualLabels(rows,axis)
+  const specified=requestedChartVariant(scope.originalRequest??'')||requestedChartVariant(request)
+  // A visualization hint on a table can select only one of several
+  // measures. Keep the amounts side by side instead of hiding a measure.
+  if(scope.panelType==='table'&&!specified&&matches(axis,periodField)&&
+     columns.some(c=>c!==axis&&!fields.includes(c)&&!matches(c,identifier)&&
+       !matches(c,periodField)&&measureUnit(c)&&rows.every(r=>Number.isFinite(r[c.key]))))return
+  let kind=view.kind
+  // A temporal question and a level comparison need different readings
+  // even if the planner reused identical bar configs across the board.
+  if(scope.repeatedGroups&&!specified&&kind==='groupedBar'&&trend.test(titles)&&
+     matches(axis,periodField)&&typed.length>=3&&fields.length>=2&&fields.length<=6){
+   const times=typed.map(r=>period(r[axis.key]))
+   if(times.every((t,i)=>t&&t.grain===times[0].grain&&(!i||t.order>times[i-1].order)))kind='line'
+  }
+  return {view:{...view,kind,label:axis.key,values:fields.map(field=>field.key)},rows:typed}
  }
  // Preserving the source order and exact values is the point of reconciliation.
  // An explicit chart specification or requested graph still wins.
@@ -143,14 +185,17 @@ export function contentChartSelection(content, columns, scope = {}) {
 
  const periods = columns.filter(field => matches(field,periodField) && new Set(rows.map(row => row[field.key])).size > 1)
  if (periods.length) {
-  if (periods.length !== 1 || rows.length < 3 || !(trend.test(intent) || requested.length || comparison.test(intent))) return
-  const axis = periods[0], times = rows.map(row => period(row[axis.key]))
+  if (periods.length !== 1 || rows.length < 3 || !(scope.panelType==='chart' || trend.test(intent) || requested.length || comparison.test(intent))) return
+  const axis = periods[0], periodRows=annualLabels(rows,axis),times = periodRows.map(row => period(row[axis.key]))
   if (times.some(time => !time || time.grain !== times[0]?.grain) || !distinct(times.map(time => time.order))) return
   // Never connect different subjects observed on different dates as one line.
   if (columns.some(field => field !== axis && (matches(field,categoryField) && rows.every(row => typeof row[field.key] === 'string') || matches(field,/代码|\b(?:symbol|ticker|code)$/iu)) &&
       !selected.includes(field) && new Set(rows.map(row => row[field.key])).size > 1)) return
-  const ordered = rows.map((row,i) => ({row,order:times[i].order})).sort((a,b) => a.order-b.order)
-  return {view:{kind:'line',label:axis.key,...config},rows:ordered.map(item => item.row)}
+  const ordered = periodRows.map((row,i) => ({row,order:times[i].order})).sort((a,b) => a.order-b.order)
+  const gap=selected.length===1&&/^(?:百分点|pp|bps?|基点)$/iu.test(unit.unit??'')&&
+   /偏离|差距|缺口|相差|差值|率差|利差|\bgap\b/iu.test(intent)&&!trend.test(intent)
+  const kind=requestedChartVariant(request)||(gap?'bar':'line')
+  return {view:{kind,label:axis.key,...config},rows:ordered.map(item => item.row)}
  }
  // Keep both ends of a named comparison attached to the same category.
  // Infer a pair only for named measures or semantic counterparts whose

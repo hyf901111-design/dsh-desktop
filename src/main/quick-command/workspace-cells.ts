@@ -1,11 +1,11 @@
 import {translatedInquiry}from './table-language'
-import { bindUnit } from './matrix-vocabulary'
+import { bindUnit, recordKey } from './matrix-vocabulary'
 import type {CellDelta} from './table-receipt'
 import { alignTableNames } from './table-agreement'
 import { evaluateInquiry, type ReadSet } from './table-inquiry'
 import { address, parseRange, type CellFormat } from '../../shared/spreadsheet/workbook'
 import type { WorkDocument } from './workspace-document'
-import { satisfies, type Limit } from './table-constraints'
+import { headerScopes, satisfies, type Limit } from './table-constraints'
 import { categories,readMeasure,stripCategory } from './table-question'
 import type { TableRequest } from './table-request'
 import type { describeTable } from './workspace-tables'
@@ -63,12 +63,19 @@ function resolve(tab: Tab, table: Data, metrics: Metrics, sample: Sample) {
     if (!head.startsWith(row)) return false
     const qualifier = head.slice(row.length)
     if (qualifier === '' || qualifier === '的') return true
+    if (/^[这那](?:一|1)?(?:项|条记录)(?:里|中)?的$/u.test(qualifier)) return true
     const noun = /^[这那](?:一|1)?(.{1,16})的$/u.exec(qualifier)?.[1]
     return !!noun && (noun === category || noun === unit || noun === (byRow ? '列' : '行'))
   }
   const find = (target: string, prior?: Field, descriptive = false) => {
     const word = key(target)
-    const subjects = descriptive ? [word] : [...new Set([word, word.replace(/(?:请你?|麻烦你?|帮我|替我|给我)$/u, '')])]
+    // “给北城” may itself be a label. Keep the literal and the address
+    // without the spoken prefix as candidates until the entire table
+    // resolves exactly one intersection. Never pick the first match.
+    const subjects = descriptive ? [word] : [...new Set([
+      word, word.replace(/(?:请你?|麻烦你?|帮我|替我|给我)$/u, ''),
+      word.replace(/^给(?=[\p{L}\d]{2,30}的[\p{L}\d]{2,30}$)/u, ''),
+    ])]
     const choices = subjects.flatMap((word) =>
       metricsByName.flatMap((m) => {
         if (!word.endsWith(m.key)) return []
@@ -288,6 +295,20 @@ export async function resolveTableRequest(
     const labels=request.kind==='whichMatch'&&hits.length!==1?'按'+tests.map(t=>t.name).join('、')+'，':''
     return { subset: {seriesBy,indices:hits.map(r=>r.index)}, answer: labels+total + (hits.length > 8 ? '，前 8 项' : '') + '，' + names.join('、') }
   }
+  // Both recognizers may choose the same spelling for two different
+  // live labels. Sound can veto a write, never introduce a target.
+  // Share work only within this snapshot, including a multi-cell edit.
+  const sounds = new Map<string,string | undefined>()
+  const pronunciation = (name:string) => {
+    // Use the same tone-independent comparison as the joined-address
+    // resolver. A polyphonic heading can have an uncertain final tone.
+    if (!sounds.has(name)) sounds.set(name,recordKey(name))
+    return sounds.get(name)
+  }
+  const ambiguous = (name:string, axis:string[]) => {
+    const sound = pronunciation(name)
+    return sound && axis.some(other => other !== name && other.length === name.length && pronunciation(other) === sound)
+  }
   if (request.kind === 'label') {
     const rowsAcross = tab.table.seriesBy === 'rows'
     const names = [
@@ -295,6 +316,31 @@ export async function resolveTableRequest(
       ...metricsByName.map((f) => ({ axis: rowsAcross ? 'row' : 'column', name: f.key, ...spot(0, f.index) })),
     ]
     const item = one(names.filter((h) => h.name === key(request.target)))
+    if (request.qualifier || request.prefix) {
+      if (ambiguous(item.name,[...allHeaders,...rows.map(r=>r.key)])) throw Error(missing)
+      // A spoken classifier or a leading role may also be part of
+      // another real title. Require one unambiguous boundary.
+      const boundaries = headerScopes(key(request.prefix ?? '')).map(prefix => ({
+        prefix, full: prefix + item.name + key(request.qualifier ?? '')
+      }))
+      // Both a table phrase and a classifier can border the same name.
+      // Check all alternative boundaries that still span that name.
+      const competitors = [...allHeaders, ...rows.map(r => r.key)]
+      if (boundaries.some(({ prefix, full }) => competitors.some(name => {
+        if (name.length <= item.name.length) return false
+        // The final role syllable may be part of a longer literal
+        // heading, even when the other recognizer spells it as 列名.
+        if (prefix.endsWith('列名') && !request.qualifier && name.length<=full.length) {
+          const alternative=full.slice(-name.length)
+          const sound=pronunciation(name)
+          if (alternative===name || (prefix.slice(0,-1)+'明'+item.name).endsWith(name) ||
+              sound && sound===pronunciation(alternative)) return true
+        }
+        const start = Math.max(0, prefix.length + item.name.length - name.length)
+        const at = full.indexOf(name, start)
+        return at >= 0 && at <= prefix.length
+      }))) throw Error(missing)
+    }
     if (
       (request.axis && item.axis !== request.axis) ||
       allHeaders.includes(key(request.value)) ||
@@ -312,6 +358,118 @@ export async function resolveTableRequest(
     return { operations: [write(item.ref, request.value)], proof }
   }
   if (request.kind === 'numbers') {
+    let changes = request.changes
+    // Short 加/减 needs two readings to distinguish a record prefix
+    // or arithmetic expression from an instruction to mutate a cell.
+    if ((request.recipient || request.addressedDelta || request.joined) && !witness) throw Error(missing)
+    if (request.locator) {
+      if (!witness || (!request.groupAxis && request.changes.length !== 1)) throw Error(missing)
+      const recordsInColumns = tab.table.seriesBy === 'rows'
+      const column = request.groupAxis === 'measure' ? !recordsInColumns : recordsInColumns
+      const frame = request.measureFrame
+      if (frame?.axis && !frame.axis.endsWith('块') &&
+          !(column ? /[列栏]$/u : /行$/u).test(frame.axis)) throw Error(missing)
+      const scoped = request.groupAxis === 'measure' && (!!frame || /^(?:里面?|中)$/u.test(request.locator) || /[把将]$/u.test(request.locator))
+      const recordCue = !request.groupAxis && request.locationCue && /(?:条(?:记录)?|[项份]|[这那]边)$/u.test(request.locator)
+      const fieldColumn = column && request.groupAxis==='measure' && request.locator.endsWith('栏')
+      if (!scoped && !recordCue && !fieldColumn && !request.locator.endsWith('个') && !request.locator.endsWith(column ? '列' : '行')) throw Error(missing)
+      // The two readings matched before resolving any preposition.
+      // Consider all literal splits on the live sheet, including no
+      // split. Neither the first row nor a competing header may be lost.
+      if (request.groupAxis === 'measure') {
+        const head = changes[0]!
+        const [name, metric] = head.target.split('的')
+        if (scoped || request.measureLead) {
+          // The same seam occurs in a fronted measure such as
+          // “库存，请把大桥改成…”: 请把大桥 could itself be a full name.
+          // “库存里面大桥” can also denote a literal label such as
+          // 面大桥 or 库存里. Do not let punctuation choose the split.
+          if (!name || !metric || changes.length < 2) throw Error(missing)
+          const bridge = frame ? frame.axis + frame.link + frame.connectors[0] : request.locator
+          const combined = metric + bridge + name
+          // The final syllable of an edit verb may begin a longer field.
+          const intro = frame?.intro ?? request.measureLead ?? ''
+          const prefix = intro + metric
+          const spoken = intro + combined
+          if ([...allHeaders,...rows.map(r=>r.key)].some(label =>
+            label.length > metric.length && (combined.startsWith(label) || prefix.endsWith(label) || spoken.startsWith(label)) ||
+            label.length > name.length && combined.endsWith(label))) throw Error(missing)
+        }
+        if (!scoped && name && metric && /^(里|中)/u.test(name)) {
+          const scopes = ['', '里', '里面', '中'].filter(s => name.startsWith(s))
+          const candidates = scopes.map(s => name.slice(s.length)).filter(Boolean)
+          if (scopes.some(s => allHeaders.includes(metric + request.locator + s)) ||
+              candidates.some(n => allHeaders.includes(n))) throw Error(missing)
+          const matches = rows.filter(r => candidates.includes(r.key))
+          if (matches.length !== 1 || matches[0]!.key.length < 2) throw Error(missing)
+          changes = [{ ...head, target: matches[0]!.key + '的' + metric }, ...changes.slice(1)]
+        }
+      }
+      for (const [i,change] of changes.entries()) {
+        const [record,measure] = change.target.split('的')
+        if (!record || !measure) throw Error(missing)
+        const suffix = frame ? request.references?.[i] :
+          i && request.groupAxis === 'record' ? request.references?.[i-1] : undefined
+        if (frame) {
+          if (suffix && (recordsInColumns ? /行/u : /列/u).test(suffix)) throw Error(missing)
+          // “然后把新城” may end in a literal label such as “把新城”.
+          // Punctuation alone cannot choose which record was addressed.
+          const connector = frame.connectors[i]
+          if (connector) {
+            const spoken = connector + record
+            if ([...allHeaders,...rows.map(r => r.key)].some(label =>
+              label.length > record.length && spoken.endsWith(label))) throw Error(missing)
+          }
+        }
+        if (suffix) {
+          const longer = record + suffix
+          if (rows.some(r => r.key.length > record.length && longer.startsWith(r.key)) ||
+              allHeaders.some(h => h === longer || (frame && h.length > record.length && longer.startsWith(h)))) throw Error(missing)
+        }
+        if (request.locationCue) {
+          const {lead,link,ending} = request.locationCue
+          const address = record + request.locator + link + measure
+          const alternate = request.locationCue.alternate
+          if (alternate) {
+            // A town, bank or longer literal header can explain the
+            // device wording. Check both possible source strings before
+            // stripping the marker, including a partial prefix match.
+            const original = record + alternate + link + measure
+            if (rows.some(r => r.key.length > record.length && (original.startsWith(r.key) ||
+                r.key.startsWith(record+alternate[0]) || r.key.startsWith(record+'这'))) ||
+                allHeaders.some(h => h.length > measure.length && original.endsWith(h))) throw Error(missing)
+          }
+          // No part of a spoken introducer, locator or scalar suffix
+          // may also complete a different row or a literal heading.
+          // A literal name can span BOTH seams, e.g. a prefix plus
+          // the record and a row marker. Check the complete utterance.
+          const heard = lead + address + ending + request.locationCue.verb
+          if (recordCue && /[项份]$/u.test(request.locator)) {
+            // A neutral counter gives no physical axis. A matching or
+            // longer literal on the other axis cannot be ruled out by it.
+            if (allHeaders.includes(record) || rows.some(r => r.key === measure) ||
+                ambiguous(record,allHeaders) || ambiguous(measure,rows.map(r=>r.key)) ||
+                allHeaders.some(h => h.length > record.length && h.includes(record) && heard.includes(h)) ||
+                rows.some(r => r.key.length > measure.length && r.key.includes(measure) && heard.includes(r.key)))
+              throw Error(missing)
+          }
+          if (rows.some(r => r.key.length > record.length && r.key.includes(record) && heard.includes(r.key)) ||
+              allHeaders.some(h => h.length > measure.length && h.includes(measure) && heard.includes(h)) ||
+              (ending && [ending.slice(1),measure+ending,measure+ending.slice(1)].some(h=>allHeaders.includes(h))))
+            throw Error(missing)
+        }
+        const spoken = record + request.locator + measure
+        if (rows.filter(r => r.key === record).length !== 1 || allHeaders.filter(h => h === measure).length !== 1 ||
+            rows.some(r => r.key.length > record.length && spoken.startsWith(r.key)) ||
+            allHeaders.some(h => h.length > measure.length && spoken.endsWith(h))) throw Error(missing)
+        if (!request.groupAxis) continue
+        // Without a pause, the end of a number can be the beginning
+        // of another record name. Reject both interpretations together.
+        const collides = rows.some(({key}) => key === measure || key === record + '的' ||
+          (key !== record && key.replace(/^[零一二三四五六七八九十两百千]+/u,'') === record))
+        if (collides || allHeaders.includes(measure + request.locator) || allHeaders.includes(record)) throw Error(missing)
+      }
+    }
     if (request.distribution) {
       // A conjunction may be part of a real name. Do not split a single
       // literal row or header into a broadcast to two different cells.
@@ -332,8 +490,15 @@ export async function resolveTableRequest(
     let prior: Field | undefined
     const seen = new Set<string>()
     const deltas:CellDelta[]=[]
-    const operations = request.changes.map((change) => {
-      const { row, source, ref,r,c } = find(change.target, prior)
+    const rowNames = rows.map(item => item.key)
+    const operations = changes.map((change, i) => {
+      const { row, field, source, ref,r,c } = find(change.target, prior)
+      if (ambiguous(row.key,rowNames) || ambiguous(field.key,allHeaders)) throw Error(missing)
+      if (request.locator && row.key + '的' + field.key !== change.target) throw Error(missing)
+      for (const heard of [primary, witness]) {
+        const suffix = heard?.kind === 'numbers' && heard.changes[i]?.possibleSuffix
+        if (suffix && allHeaders.includes(field.key + suffix)) throw Error(missing)
+      }
       prior = row
       if (seen.has(ref)) throw Error('同一单元格出现了两次，请再确认要改的值')
       seen.add(ref)

@@ -11,6 +11,8 @@ const area = { x: -1650, y: 40, width: 1650, height: 950 }
 const pointer = { x: -1400, y: 100 }
 it('keeps the newest answer brief and preserves caveats, numbers, preview and manual confirmation', () => {
   const say = (line: string, error = false, w = 560) => briefReply({ line, client: true, error }, w)
+  const retry = '未操作，请说「打开定时任务，点击已暂停标签」'
+  expect(say(retry,true,360)).toBe(retry)
   expect(say('当前列表共 6 条。已开启全局任务 1 条。')).toBe('已开启全局任务 1 条')
   const list = '当前选择应用。共 3 项。场记，已启用。影集，未启用。用印，已启用'
   expect(say(list)).toBe('共 3 项 · 场记、用印 已启用 · 影集 未启用')
@@ -173,4 +175,30 @@ it('waits for a receipt, clears cancelled results and treats a display failure s
   expect(notify).toHaveBeenLastCalledWith({ line: '已切换到演示', client: true })
   expect(executor.run).toHaveBeenCalledTimes(2)
   c.dispose()
+})
+
+it('keeps the selected scope, count and result names in the short response, without losing warnings', () => {
+  const say=(line:string, w=560, error=false)=>briefReply({line,client:true,error},w)
+  const search='定时任务。当前选择已暂停、全部类型。当前列表共 1 条任务。已输入搜索词。名称为东区晨报'
+  expect(say(search)).toBe('已暂停 · 搜索结果 1 条 · 东区晨报')
+  expect(say('插件中心。当前选择技能。当前列表共 2 项。已输入搜索词。名称为手册排版、图文排版',390))
+    .toBe('技能 · 搜索结果 2 项 · 手册排版、图文排版')
+  expect(say('当前选择已开启、组件任务。当前列表共 0 条任务。已输入搜索词'))
+    .toBe('已开启、组件任务 · 搜索结果 0 条')
+  expect(say('当前选择全部、全部类型。当前列表共 36 条任务。前 6 项为晨报、夕报、海报、报告、消息、通讯'))
+    .toContain('36 条 · 前 6 项')
+  expect(say(search+'。未能确认同一页')).toContain('未能确认同一页')
+  expect(say('只完成部分操作，已停止。'+search,560,true)).toContain('已停止')
+  expect(say(search.replace('东区晨报','东区晨报、另一条'))).not.toContain('1 条 · 东区晨报、另一条')
+  expect(say(search.replace('东区晨报','https://example.com/path'))).not.toContain('example.com')
+})
+
+it('keeps both exact alternatives visible when a keyword needs clarification', () => {
+  const words='关键词有两种听法。1「晨报」 2「尘暴」。请说“用第一个”或“用第二个”，暂未修改'
+  const say=(line:string,w:number)=>briefReply({line,client:true,error:true},w)
+  expect(say(words.replace('关键词有两种听法','列表里有相近的关键词'),440)).toMatch(/1「晨报」.*2「尘暴」/u)
+  expect(say(words,560)).toMatch(/1「晨报」.*2「尘暴」.*用第一个.*用第二个/u)
+  expect(say(words,300)).toMatch(/待选.*1「晨报」.*2「尘暴」/u)
+  expect(say(words.replace('晨报','晨报'.repeat(10)),240)).not.toContain('1「')
+  expect(say(words.replace('晨报','secret'),560)).not.toContain('secret')
 })

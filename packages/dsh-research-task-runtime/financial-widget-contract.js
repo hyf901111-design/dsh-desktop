@@ -2,12 +2,12 @@
 // synthetic prices are stored in this spec. Data is fetched for this configuration.
 import {financialIndexCatalog} from './financial-index-catalog.js'
 import {validFuturesDirectory} from './futures-directory.js'
-import {financialCryptoCodes,financialCryptoPeriods} from './financial-crypto-catalog.js'
+import {financialCryptoCodes,financialCryptoPeriods,financialBitfinexCodes} from './financial-crypto-catalog.js'
 
 export const FINANCIAL_WIDGET_GUIDANCE=[
  '明确创建组件库同款“行情面板”且未指定标的时，用financial-widget.quote和symbols:[]保留原生搜索、周期、指标及未选标的空态。indices用于明确指数需求。空响应显示缺失与配置/重试；来源、行情时点、获取时间与保存时间分别据实显示。',
  '真实行情和K线优先复用组件库内置行情面板（financial-widget.quote），保留MA/VOL/MACD、拖拽浏览、选中后滚轮缩放和默认每60秒自动刷新。工作台panel.type="financial-widget"，首次附artifact:{version:1,type:"financial-widget",widget:"quote",title:"标的行情",symbols:[{code:"已确认的代码",market:"SH|SZ|BJ|HK|US|CRYPTO",name:"标的名称"}]}，其余配置由宿主补默认值。',
- 'BTC/USD、ETH/USD、SOL/USD使用market:"CRYPTO"、dataSource:"kraken"或明确选择的"bitfinex"，selectedSymbol格式为"CRYPTO:BTC/USD"。BTC、XBT、比特币等精确现货别名对应BTC/USD，不能替换为ETF。Kraken和Bitfinex支持1m/1h/1d/1w，使用adjustment:"none"。',
+ 'BTC/USD、ETH/USD、SOL/USD使用market:"CRYPTO"、dataSource:"kraken"或明确选择的"bitfinex"，selectedSymbol格式为"CRYPTO:BTC/USD"。BTC、XBT、比特币等精确现货别名对应BTC/USD，不能替换为ETF。Kraken还支持XRP/USD、DOGE/USD、LTC/USD、ADA/USD、DOT/USD。Kraken和Bitfinex支持1m/1h/1d/1w，使用adjustment:"none"。',
  '证券按实际来源选周期和复权。tushare与datapro限沪深北市场、1d/1w、不复权。备用行情只支持adjustment:"none"；明确要求的周期或复权需要选择支持该能力且已获准的数据源。可将行情标的联动到实时新闻列表，专题新闻可使用已配置的doubao来源。',
  '原生组件只配置标的、来源和显示选项，不填价格、OHLC数组或HTML，不启动逐卡模型。代码或市场尚未确认时先查当前数据工具，不猜股票代码，不用样例代替。模拟记录、指定历史快照、组合对比、未覆盖的币对或数据字段继续使用对应market/chart专业模板及实际来源数据。标准图表交结构化数据，由宿主动态绘图。'
 ].join('')
@@ -51,7 +51,19 @@ export function financialWidgetDefaults(widget){
 }
 // Adapter capability is a host fact. Planner-selected display options cannot
 // turn a successfully mounted shell into an unsupported data request.
-export function financialWidgetPlanSpec(value,request=''){
+export function financialWidgetPlanSpec(value,request='',panelText=''){
+ // A price chart has exactly one active instrument and one request pair.
+ // Keep a bounded picker only for explicit switching, never for overlays.
+ const choices=value?.symbols
+ if(value?.widget==='quote'&&Array.isArray(choices)&&choices.length>1){
+  const intent=[value.title,panelText].join(' ')
+  const selectable=/可切换(?!\s*(?:周期|时间|指标|来源|数据源))|(?:轮流查看|切换|选择)\s*(?:不同|其他|多[只个种])?(?:标的|品种|币种|交易对|个股|指数|[A-Z]{2,}\/[A-Z]{2,})|\bswitch (?:symbols?|instruments?|tickers?)\b/iu
+  const exclude=/(?:不要|不可|不能|不支持|无需|不需要)(?:在.{0,10}间)?切换|叠加|同图对比|同时展示|分别(?:画|做|展示)|每(?:只|个|种).{0,6}一张/u
+  if(choices.length>12||value.symbolChoices!==undefined||exclude.test(intent)||!selectable.test(intent))return null
+  const active=value.selectedSymbol===undefined?choices[0]:choices.find(s=>s&&s.market+':'+s.code===value.selectedSymbol)
+  if(!active)return null
+  value={...value,symbolChoices:choices,symbols:[active],selectedSymbol:active.market+':'+active.code}
+ }
  const configured={...financialWidgetDefaults(value?.widget),...value}
  if(configured.widget==='quote'){
   if(value?.dataSource===undefined&&configured.symbols?.[0]?.market==='CRYPTO')configured.dataSource='kraken'
@@ -86,17 +98,33 @@ export function financialWidgetPlanSpec(value,request=''){
 }
 
 export function financialWidgetSpec(value){
- if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['version','type','widget','title','symbols','period','adjustment','indicators','market','query','selectedSymbol','linkedWatchlistId','linkedSourceId','visibleBars','dataSource','refreshMinutes','refreshEnabled','directory','fundamentalPeriod'].includes(k)))return null
+ if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).some(k=>!['version','type','widget','title','symbols','symbolChoices','period','adjustment','indicators','market','query','selectedSymbol','linkedWatchlistId','linkedSourceId','visibleBars','study','dataSource','refreshMinutes','refreshEnabled','directory','fundamentalPeriod'].includes(k)))return null
  const fundamental=financialFundamentalWidgets.includes(value.widget)
  if(value.fundamentalPeriod!==undefined&&(!['performance','cashflow'].includes(value.widget)||!['reported','annual'].includes(value.fundamentalPeriod)))return null
  if(value.directory!==undefined&&(value.widget!=='futures'||!validFuturesDirectory(value.directory)))return null
  if(value.version!==1||value.type!=='financial-widget'||!fundamental&&!['watchlist','quote','indices','news','announcements','futures'].includes(value.widget)||typeof value.title!=='string'||!value.title.trim()||value.title.length>256)return null
  if(!Array.isArray(value.symbols)||value.symbols.length>(fundamental||['quote','announcements'].includes(value.widget)?1:value.widget==='indices'?64:200)||fundamental&&value.symbols.some(s=>!financialFundamentalSymbol(s)))return null
+ if(value.symbolChoices!==undefined){
+  const {symbolChoices,...single}=value
+  if(value.widget!=='quote'||value.linkedWatchlistId!==undefined||value.symbols.length!==1||
+     !Array.isArray(symbolChoices)||symbolChoices.length<2||symbolChoices.length>12)return null
+  const unique=new Set(),active=value.symbols[0]
+  let found=false
+  for(const option of symbolChoices){
+   if(!financialWidgetSpec({...single,symbols:[option],selectedSymbol:undefined}))return null
+   const key=option.market+':'+option.code
+   if(unique.has(key))return null
+   unique.add(key)
+   if(active?.code===option.code&&active.market===option.market&&active.name===option.name)found=true
+  }
+  if(!found)return null
+ }
  const ids=new Set()
  for(const s of value.symbols){
   if(!s||typeof s!=='object'||Object.keys(s).some(k=>!['code','market','name'].includes(k))||!['SH','SZ','BJ','HK','US','INDEX','CRYPTO'].includes(s.market)||typeof s.code!=='string'||typeof s.name!=='string'||!s.name.trim()||s.name.length>100||/[\u0000-\u001f]/.test(s.name))return null
   if(s.market==='CRYPTO'){
    if(!financialCryptoCodes.includes(s.code)||!['quote','news'].includes(value.widget))return null
+   if(value.dataSource==='bitfinex'&&!financialBitfinexCodes.includes(s.code))return null
   }else if(!/^[A-Z0-9.^-]{1,20}$/.test(s.code))return null
   if(s.market==='INDEX'&&(value.widget!=='indices'||!financialIndexCatalog().some(e=>e.symbol.code===s.code)))return null
   const id=s.market+':'+s.code;if(ids.has(id))return null;ids.add(id)
@@ -108,11 +136,16 @@ export function financialWidgetSpec(value){
  const {periods,adjustments}=historyCapabilities[cryptoSource||mainlandSource?source:'default']
  if(!periods.includes(value.period)||!adjustments.includes(value.adjustment)||!Array.isArray(value.indicators)||new Set(value.indicators).size!==value.indicators.length||value.indicators.some(i=>!['MA','VOL','MACD'].includes(i))||!['all','SH','SZ','BJ','HK','US'].includes(value.market)||typeof value.query!=='string'||value.query.length>100||/[\u0000-\u001f]/.test(value.query))return null
  if(value.selectedSymbol!==undefined&&(!['watchlist','quote'].includes(value.widget)||typeof value.selectedSymbol!=='string'||!ids.has(value.selectedSymbol)))return null
+ if(value.study!==undefined&&(value.study!=='close-drawdown'||value.widget!=='quote'||value.period!=='1d'||
+    value.adjustment!=='none'||!Number.isInteger(value.visibleBars)||value.visibleBars<2||value.symbols.length!==1||
+    !['SH','SZ'].includes(quoteMarket)||!financialFundamentalSymbol(value.symbols[0])||
+    value.symbolChoices||value.linkedWatchlistId||value.indicators.length!==1||!value.indicators.includes('VOL')))return null
  if(value.visibleBars!==undefined&&(value.widget!=='quote'||!Number.isInteger(value.visibleBars)||value.visibleBars<1||value.visibleBars>320))return null
  if(source!==undefined&&!['default','backup','shfe',...financialNewsSources,...financialCryptoSources,...financialMainlandSources].includes(source)||value.refreshMinutes!==undefined&&(!Number.isInteger(value.refreshMinutes)||value.refreshMinutes<0||value.refreshMinutes>10080)||value.refreshEnabled!==undefined&&typeof value.refreshEnabled!=='boolean')return null
  if(value.linkedWatchlistId!==undefined&&(value.widget!=='quote'||typeof value.linkedWatchlistId!=='string'||!value.linkedWatchlistId.trim()||value.linkedWatchlistId.length>200||/[\u0000-\u001f]/.test(value.linkedWatchlistId)))return null
  if(value.linkedSourceId!==undefined&&(!fundamental&&!['news','announcements'].includes(value.widget)||typeof value.linkedSourceId!=='string'||!value.linkedSourceId.trim()||value.linkedSourceId.length>200||/[\u0000-\u001f]/.test(value.linkedSourceId)))return null
- return Object.freeze({...value,symbols:Object.freeze(value.symbols.map(s=>Object.freeze({...s}))),indicators:Object.freeze([...value.indicators])})
+ const freezeSymbols=list=>Object.freeze(list.map(s=>Object.freeze({...s})))
+ return Object.freeze({...value,symbols:freezeSymbols(value.symbols),...(value.symbolChoices?{symbolChoices:freezeSymbols(value.symbolChoices)}:{}),indicators:Object.freeze([...value.indicators])})
 }
 export function changeWatchlist(spec,action){
  if(spec.widget!=='watchlist')return spec
@@ -131,6 +164,7 @@ export function financialLinkSourceId(spec){
  return spec?.widget==='quote'?spec.linkedWatchlistId:['news','announcements',...financialFundamentalWidgets].includes(spec?.widget)?spec.linkedSourceId:undefined
 }
 export function financialCanLink(source,target){
+ if(target?.widget==='quote'&&(target.symbolChoices||target.study))return false
  if(target?.type==='research-study'){if(['peers','news'].includes(target.studyRole))return false;if(['reader','analysis'].includes(target.studyRole))return source?.type==='research-study'&&source.studyRole==='directory';if(target.studyRole==='matrix')return source?.type==='research-study'&&source.studyRole==='valuation';return source?.type==='financial-widget'&&source.widget==='watchlist'}
  return source?.type==='financial-widget'&&target?.type==='financial-widget'&&(source.widget==='watchlist'&&['quote','news','announcements',...financialFundamentalWidgets].includes(target.widget)||source.widget==='quote'&&(target.widget==='news'||target.widget==='announcements'&&source.symbols?.[0]?.market!=='CRYPTO'))
 }

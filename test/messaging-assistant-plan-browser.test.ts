@@ -63,8 +63,10 @@ async function launch(id?: string, dark = false, onOtherDevice = false) {
   page.on('console', (message: any) => { if (['warning','error'].includes(message.type())) errors.push(message.text()) })
   await page.setContent('<!doctype html><style>body{font:14px system-ui}</style><main class="im-workspace" style="inset:0" data-dark="' + dark + '"></main>')
   await page.addStyleTag({ path: 'src/preload/messaging/workspace.css' })
+  if (dark) await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
+  await page.addStyleTag({ path: 'src/preload/desktop-menu-material.css' })
   const state = { id, folders, skills: onOtherDevice ? [] : skills, child, requests: [], profile: {
-    character: 'hermes', name: '项目小助理', persona: '协助团队整理会议。', groupSharedMemory: '原有的群聊说明', skillIds: onOtherDevice ? [] : ['notes'],
+    character: 'hermes', name: id === MESSAGING_ATHENA ? '李明的数字分身' : '项目小助理', persona: '协助团队整理会议。', groupSharedMemory: '原有的群聊说明', skillIds: onOtherDevice ? [] : ['notes'],
     model: { provider: 'my-model', model: 'preview' },
     instructionSkills: [{ id: 'notes', name: '会议小结', instructions: '私人说明', description: '会议纪要' }]
   } }
@@ -87,6 +89,45 @@ async function launch(id?: string, dark = false, onOtherDevice = false) {
   return { page, button, field, stateNow, change, capture, close }
 }
 
+it.each([false, true])('uses desktop menus for models, libraries, skills and permissions (dark: %s)', async dark => {
+  const { page, button, capture, close } = await launch(MESSAGING_ATHENA, dark)
+  try {
+    await button('标准模式').click()
+    const model = page.getByRole('combobox', { name: '模型' })
+    const library = page.getByRole('combobox', { name: '知识库' })
+    const options = page.locator('.im-group-permissions:popover-open')
+    const theme = dark ? 'dark' : 'light'
+    const materials = new Set()
+    for (const [name, trigger] of [
+      ['model', model], ['permissions', button('设置使用范围')], ['skills', button('设置技能')], ['library', library]
+    ]) {
+      await trigger.click()
+      await options.waitFor()
+      await expect.poll(() => trigger.getAttribute('aria-expanded')).toBe('true')
+      const style = await options.evaluate((node: HTMLElement) => {
+        const css = getComputedStyle(node)
+        return [css.backgroundColor, css.backdropFilter, css.borderRadius, css.boxShadow]
+      })
+      expect(style[1]).toContain('blur(')
+      materials.add(JSON.stringify(style))
+      const box = (await options.boundingBox())!
+      expect(box.y + box.height).toBeLessThanOrEqual((await page.locator('.im-assistant-settings form > footer').boundingBox())!.y)
+      await capture('menu-' + name + '-' + theme)
+      await page.keyboard.press('Escape')
+      await options.waitFor({ state: 'hidden' })
+      expect(await trigger.evaluate((node: HTMLElement) => document.activeElement === node)).toBe(true)
+    }
+    expect(materials.size).toBe(1)
+    await model.press('Space')
+    await options.waitFor()
+    await model.press('Home')
+    await model.press('Tab')
+    await options.waitFor({ state: 'hidden' })
+    expect(await model.innerText()).toBe('研究助手模型')
+    expect(await page.getByRole('dialog', { name: '助手设置' }).count()).toBe(1)
+  } finally { await close() }
+}, 30000)
+
 it('shows all five built-in skills with short searchable uses and keeps the local folder name readable', async () => {
   const { page, button, change, close } = await launch()
   try {
@@ -96,8 +137,10 @@ it('shows all five built-in skills with short searchable uses and keeps the loca
       ['ework-equity-research', '研报写作']
     ].map(([slug, name]) => ({ id: 'builtin:' + slug, name, description: '支持按指定格式生成内容。'.repeat(20), enabled: true }))
     await change({ skills: bundled })
-    await page.getByRole('combobox', { name: '知识库' }).selectOption(folders[0]!.id)
-    expect(await page.locator('.im-assistant-select-caption').innerText()).toBe('项目复盘')
+    const library = page.getByRole('combobox', { name: '知识库' })
+    await library.click()
+    await page.getByRole('option', { name: '项目复盘（需主人在线）' }).click()
+    expect(await library.innerText()).toBe('项目复盘')
     expect(await page.getByText(/需你的电脑在线/).isVisible()).toBe(true)
     await button('设置技能').click()
     const list = page.locator('.im-assistant-skill-list')
@@ -237,10 +280,13 @@ it.each([MESSAGING_ATHENA, child])('keeps existing identity, instructions and mo
     await button('保存并应用').waitFor()
     await button('标准模式').click()
     expect(await field('角色设定').inputValue()).toContain('从项目复盘文件夹')
-    expect(await page.getByRole('combobox', { name: '知识库' }).inputValue()).toBe(folders[0]!.id)
+    expect(await page.getByRole('combobox', { name: '知识库' }).getAttribute('value')).toBe(folders[0]!.id)
     expect(await button('设置技能').innerText()).toContain('已选 2 项')
     await button('撤销').click()
-    await field('助手名称').fill('会议搭档')
+    if (id === MESSAGING_ATHENA) {
+      expect(await field('助手名称').isEditable()).toBe(false)
+      expect(await field('助手名称').inputValue()).toBe('李明的数字分身')
+    } else await field('助手名称').fill('会议搭档')
     await button('保存').click()
     await expect.poll(async () => (await stateNow()).result).toBe('saved')
     const { requests, profile } = await stateNow()
@@ -248,7 +294,7 @@ it.each([MESSAGING_ATHENA, child])('keeps existing identity, instructions and mo
     expect(plans).toHaveLength(2)
     expect(JSON.stringify(plans)).not.toMatch(/私人说明|群聊说明|my-model/)
     const saved = requests.find((r: any) => r.action === 'save-athena-profile')
-    expect(saved).toMatchObject({ assistantId: id, initialProfile: profile, profile: { character: 'hermes', name: '会议搭档',
+    expect(saved).toMatchObject({ assistantId: id, initialProfile: profile, profile: { character: 'hermes', name: id === MESSAGING_ATHENA ? '李明的数字分身' : '会议搭档',
       groupSharedMemory: profile.groupSharedMemory, model: profile.model, instructionSkills: profile.instructionSkills } })
     expect(requests.some((r: any) => r.action === 'athena-memory')).toBe(false)
   } finally { await close() }

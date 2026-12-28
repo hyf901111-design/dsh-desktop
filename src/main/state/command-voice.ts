@@ -1,3 +1,8 @@
+import { ChoiceAudio, NumberAtPause } from './choice-audio'
+import { topicAssignment } from '../quick-command/table-request'
+import { reportedCommand } from './command-quotation'
+import { choiceRevision, devicePreview, echoedStatus, holdRevision, type RevisionHold, pendingRevision, pendingStatusRevision, revisionPrefix, revisionWords } from '../quick-command/choice-revision'
+import type { CommandReader } from './siren-reader'
 import { HostedCommandStream, maxCommandAudioBytes, transcribeCommand, type CommandTranscriber, type OpenHostedVoice } from '../hosted-composer-voice'
 import { finishesInspection, inspectionProof, pendingInspection } from '../quick-command/editor-inspection'
 import { assignmentProof } from '../quick-command/spoken-assignment'
@@ -5,16 +10,21 @@ import { recentText } from '../quick-command/recent-text'
 import { slideRequest } from '../quick-command/slide-request'
 import { officeReference } from '../quick-command/office-reference'
 import {listEnvelope, finishesListGuard} from '../quick-command/list-envelope'
+import { continuesListLocation } from '../quick-command/interface-search'
+import { listAssignmentKey, pendingListAssignment } from '../quick-command/interface-batch'
 import { canvasIntent, canvasHistoryRead, pendingCanvasGuard } from '../quick-command/canvas-intent'
 import { pointedChoice } from '../quick-command/interface-point'
 import { guideIntent, guideReference, pendingGuideQualifier } from '../quick-command/guide-intent'
 import { preservesOtherFields, protectedCover } from '../quick-command/workspace-fields'
 import { controlWords, unfinishedQualification } from '../quick-command/workspace-speech'
 import { calculationQuestion, pendingTableRead, protectedTableRead, recentMeasure } from '../quick-command/workspace-questions'
-import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, unfinishedViewGuard, completedViewGuard } from '../quick-command/interface-speech'
+import { guardedListInspection, DirectionEvidence, qualifiedInterface, pendingViewQualifier, completedViewGuard, implicitBoardUndo } from '../quick-command/interface-speech'
+import { completeCardUndo, continuesCardUndo, endsCardUndo, pendingCardUndo, protectedBoardUndo, singleBoardUndo } from '../quick-command/recent-edit'
 import { layoutProgram } from '../quick-command/scene-properties'
 import { layoutReview, shellFacts } from '../quick-command/interface-shell'
-import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { cancelledControl, withdrawnRequest } from '../../shared/spoken-navigation'
+import { navigationQuestion, withoutAddress } from '../quick-command/voice-intent'
+import { listNamePrefix, listNameQuestion } from '../../shared/spoken-list-name'
 
 // All audio stays in the main process until the local prefix and level checks
 // pass. A less certain phrase is held for the normal final intent check.
@@ -36,12 +46,56 @@ function possibleRevision(text:string) {
     !/别|不要|不必|不用|不想|先不|没让|稍等|等下|暂停|打住|停一|算了|取消|撤回|说|转述|有人|如果|假如|切换|换成|改成|发给|提交|支付|密码|授权|点击|删除|写入|输入/u.test(plain)&&
     !/不对/u.test(plain.replace(/对不对/gu,''))
 }
+
+// Bare 看表呢 can be a question, or a location followed by 把 and a
+// batch of edits. Keep subsequent audio local until the complete topic,
+// axis, names and values are all present on the original sheet.
+const tableTopic = /^(看(?:这张)?表)格?呢[,，]?$/u
+function continuesTopic(lead: string, text: string) {
+  const parts = /^(看(?:这张)?表)格?呢[,，]?([把将].*)?$/u.exec(text.replace(/ /gu, ''))
+  return parts?.[1] === lead && !veto.test(parts[2] ?? '') && !withdrawnRequest(text)
+}
+function topicProof(lead: string, text: string) {
+  if (!continuesTopic(lead, text)) return
+  const topic = topicAssignment(text)
+  if (topic && 'framed' in topic && topic.framed) return JSON.stringify(topic.plan)
+}
+
+function extendedRole(words: string) {
+  if (words.endsWith('标签')) return words + '页'
+  if (words.endsWith('选项')) return words + '卡'
+}
+
+function namedListProof(raw: string, atPause = false) {
+  const phrase = listNamePrefix(raw)
+  if (!phrase) return
+  // A pause can precede the closing particle. Treat this only as a
+  // constraint. Both final readings must contain the whole question.
+  const expected = atPause && !phrase.endsWith('的') ? phrase + '的' : phrase
+  if (listNameQuestion(expected)?.kind === 'sameName' && !withdrawnRequest(expected)) return 'named:' + expected
+}
+
+// Keep the actual words, including the preservation clause. Only the
+// active board can decide whether a fresh, matching undo receipt exists.
+// A bare 撤回 can cancel speech and must never qualify here.
+function editProof(raw: string) {
+  const single = singleBoardUndo(raw)
+  if (single) return 'recent-edit:' + single
+  if (!raw.includes('撤') || !/刚才|刚刚/u.test(raw) || /[\r\n?？]/u.test(raw)) return
+  if (!protectedBoardUndo(raw) && !(/编辑|修改|更改|改动/u.test(raw) && raw.includes('撤回') && implicitBoardUndo(raw))) return
+  return 'recent-edit:' + raw.replace(/[ ，,]/gu,'').replace(/[。！!.]$/u,'')
+}
+
 // A provisional objection is binding. Only a fully parsed, bounded
 // observation or assignment with an explicit untouched region can prove
 // that the apparent objection belongs to a property of the scene. Do not
 // admit open dictation, document edits or control names supplied by a model.
 function sceneProof(raw: string) {
   if (typeof raw !== 'string' || !raw || raw.length > 120) return
+  const edit = editProof(raw)
+  if (edit) return edit
+  const name = namedListProof(raw)
+  if (name) return name
   // A user who explicitly keeps control and asks where to click
   // can receive a hint only. A later click must be a separate turn.
   if (
@@ -108,6 +162,7 @@ function numberedRead(text: string) {
   return req?.kind === 'readPoint' ? req : undefined
 }
 function vetoTail(text:string,partial=false){
+  if (namedListProof(text)) return false
   if(numberedRead(text)||recentText(text,true)||inspectionProof(text)||assignmentProof(text))return false
   if(officeReference(text)||guideIntent(text)||canvasIntent(text)||partial&&(pendingCanvasGuard(text)||canvasHistoryRead(text,true))||qualifiedInterface(text,partial)||partial&&pendingViewQualifier(text))return false
   if(protectedTableRead(text)||recentMeasure(text)||partial&&pendingTableRead(text))return false
@@ -129,6 +184,8 @@ function writeReady(stream: HostedCommandStream, frames: Uint8Array[]) {
   else for (const frame of frames) stream.write(frame)
 }
 
+export type CommandAdmission = (text: string, scope?: 'recent-board-edit' | 'sheet-topic') => boolean
+
 export class CommandVoice {
   private readonly sockets = new Set<HostedCommandStream>()
   private spare?: HostedCommandStream
@@ -136,14 +193,25 @@ export class CommandVoice {
   private prefix = ''
   private approvedPrefix = ''
   private directions = new DirectionEvidence()
+  private numberAtPause = new NumberAtPause()
+  // A detached stream may still update this turn after listening resumes.
+  private attribution = { reported: false }
+  private choice?: ChoiceAudio
+  private revision?: {words: string; hold?: RevisionHold; awaitingPreview: boolean; clippedRole: boolean; exactPreviews?: readonly string[]}
   private frames: Uint8Array[] = []
   private bytes = 0
   private ended = false
   private held = false
   private questionHeld = false
+  private listQuestion?: string
+  private assignmentTail?: string
+  private tableLead?: string
+  private changedPrefix = false
+  private undoHeld = false
   private guard?: string
   private guideHold?: ReturnType<typeof pendingGuideQualifier>
   private reading?: ReturnType<typeof observation>
+  private listLead?: string
   private proof?: string
   private pairedReview = false
   // A missing final question mark can be reconsidered only on an
@@ -154,7 +222,12 @@ export class CommandVoice {
       this.proof && this.proof === inspectionProof(text) && this.active() && this.canStream(text))
   }
   private approvedGuide(text: string) {
-    if (this.reading && observation(text) !== this.reading) return false
+    if (this.reading && observation(text) !== this.reading) {
+      // "在插件" can be the start of a location, not yet a question.
+      // Only allow the same, fully named list and a complete query to
+      // continue. The list owner and both final verbs are checked again.
+      if (!this.listLead || !continuesListLocation(this.listLead, text)) return false
+    }
     if (this.guideHold === 'input-control')
       return guideIntent(text) === 'locate' && /(?:输入|搜索|检索)框/u.test(text.replace(/\s+/gu, ''))
     return !this.guideHold || (guideReference(text) === this.guideHold && guideIntent(text) === 'explain')
@@ -167,15 +240,20 @@ export class CommandVoice {
     private open: OpenHostedVoice,
     private active: () => boolean,
     private canConnect: () => boolean,
-    private canStream: (text: string) => boolean,
+    private canStream: CommandAdmission,
     private preview: (text: string) => void,
+    private reader?: CommandReader,
   ) {}
 
   // At most one silent preconnection. Never renew it on an idle timer.
   prepare() {
     // Backoff after a failed spare handshake only gates new connections.
     // Each authenticated stream is already cancelled on account changes.
-    if ((this.spare && !this.spare.closed) || this.sockets.size >= 2 || !this.active() || !this.canConnect()) return
+    if (!this.active()) return
+    // A previous local decode can time out while the next socket is
+    // already warm. Check the local worker independently on speech.
+    this.reader?.prepare()
+    if ((this.spare && !this.spare.closed) || this.sockets.size >= 2 || !this.canConnect()) return
     const stream = (this.spare = new HostedCommandStream(this.open))
     this.sockets.add(stream)
     void stream.result.then(() => {
@@ -202,7 +280,44 @@ export class CommandVoice {
   }
 
   partial(text: string) {
+    // A later ASR rollback can drop the question or cancellation
+    // entirely. Veto this utterance even if no stream has started.
+    if (navigationQuestion(text) || cancelledControl(withoutAddress(text,true),true)) {
+      this.reset(true)
+      this.invalid = true
+      return false
+    }
+    if (!text.startsWith(this.prefix) && !continuesCardUndo(this.prefix, text)) this.changedPrefix = true
+    if (this.tableLead && !continuesTopic(this.tableLead, text)) {
+      this.reset(true)
+      this.invalid = true
+      return false
+    }
+    const pending = pendingListAssignment(this.prefix,text)
     this.prefix = text
+    this.choice?.observe('local', text)
+    // The recognizer can temporarily drop 词, or render it as 字.
+    // Hold the tail locally. Any later change to the imperative, literal
+    // or question must cancel it, including changes after command-end.
+    if (this.assignmentTail || (pending && pending !== listAssignmentKey(text))) {
+      if (!pending || (this.assignmentTail && pending !== this.assignmentTail) ||
+          this.reading || this.questionHeld || this.listQuestion || this.guard || this.guideHold ||
+          this.vetoed || this.invalid || this.revision || this.proof) {
+        this.reset(true)
+        this.invalid = true
+        return false
+      }
+      this.assignmentTail = pending
+      this.held = true
+      return false
+    }
+    const name = listNamePrefix(text)
+    if (this.listQuestion && !name?.startsWith(this.listQuestion)) {
+      this.reset(true)
+      this.invalid = true
+      return false
+    }
+    if (name) this.listQuestion = name
     // “是不是” can temporarily end in a bare negative. Keep the
     // unapproved audio local. Only a verified, read-only question can
     // release this turn, even if the recognizer drops the qualifier.
@@ -215,13 +330,19 @@ export class CommandVoice {
     // A partial document question can temporarily also name the app
     // (e.g. its mode label). Do not latch a new UI subject over a held
     // document read. Keep any pre-existing UI guard and the final proofs.
-    if (!this.questionHeld) this.reading ??= observation(text, true)
-    this.guard ??= unfinishedViewGuard(text)
+    if (!this.questionHeld && !this.reading) {
+      this.reading = observation(text, true)
+      if (this.reading === 'layout' && /^(?:(?:请你?|麻烦你?|帮我|给我|替我|先|再|就)[，,]?){0,4}在(?:插件|定时任务)$/u.test(text))
+        this.listLead = text
+    }
+    if (this.listLead && (!text.startsWith(this.listLead) || veto.test(text) ||
+        /哪|怎么|谁|什么|还在|是否|看看|查看|问|了没|对吧|有没有|确定|算了|放弃|撤回/u.test(text))) this.listLead = undefined
+    this.guard = this.directions.localGuard(this.guard, text)
     this.guideHold ??= pendingGuideQualifier(text)
     if (
       this.ended &&
       this.held &&
-      !this.questionHeld && !(this.reading && possibleRevision(text)) &&
+      !this.questionHeld && !this.listQuestion && !(this.reading && possibleRevision(text)) &&
       !pendingGuideQualifier(text) &&
       vetoTail(text, true)
     )
@@ -237,15 +358,67 @@ export class CommandVoice {
     return true
   }
 
+  private admitsProof(proof: string, text: string, waiting = false) {
+    if (!proof.startsWith('recent-edit:')) return this.canStream(text)
+    // Recheck at both the pause and the final. A different board,
+    // dropped preview or held question invalidates this proof.
+    return !this.changedPrefix && (waiting ? endsCardUndo(this.prefix, text) : editProof(this.prefix) === proof) &&
+      !this.reading && !this.questionHeld && !this.guard && !this.guideHold &&
+      this.canStream(text, 'recent-board-edit')
+  }
+
   review(witness: string, peer: string, tail?: Uint8Array) {
-    const proof = reviewProof(witness, peer)
+    if (this.assignmentTail || this.tableLead) return this.reset(true)
+    const named = namedListProof(witness,true)
+    if (this.listQuestion || named) {
+      if (!named || (this.listQuestion && !named.startsWith('named:' + this.listQuestion)) ||
+          (peer && namedListProof(peer,true) !== named) || this.vetoed || this.invalid || this.ended ||
+          this.questionHeld || this.guard || this.guideHold || (!tail?.length && !this.bytes)) return this.reset(true)
+      this.proof = named
+      this.held = true
+      this.frame(tail,true)
+      return
+    }
+    const preview = devicePreview(witness)
+    const complete = choiceRevision(preview)
+    const other = peer ? choiceRevision(peer) : undefined
+    // The peer can already have the last syllable of a tab role at
+    // the pause. Hold its precise reading, without filling in a label,
+    // an objection or an incomplete verb on the device's behalf.
+    const longer = complete && other && revisionWords(witness) === complete.words &&
+      other.words === extendedRole(complete.words) && other.page === complete.page &&
+      other.request === complete.request
+    const status = !complete && !peer ? pendingStatusRevision(preview) : undefined
+    const echo = !complete && other && echoedStatus(witness, other.words) ? other.words : undefined
+    const hold = !peer && (this.guard || !complete) ? holdRevision(witness, this.guard) : undefined
+    const changed = hold?.expected ?? echo ?? (longer ? other.words : complete?.words ?? status?.prefix ?? pendingRevision(preview))
+    if (changed && this.choice && this.reader?.ready && this.bytes && !this.ended && !this.invalid &&
+        !this.vetoed && !this.questionHeld && (!this.guard || hold?.kind==='objection') && !this.reading && !this.guideHold &&
+        (!peer || other?.words === changed)) {
+      this.current?.cancel()
+      // Only the control role may still lack its second syllable.
+      // The first choice, the objection and the replacement must
+      // already be present literally, including the start of the role.
+      const clippedRole = !complete && !peer && /(?:标签|选项)$/u.test(changed) &&
+        revisionWords(witness) === changed.slice(0,-1)
+      this.revision = {words: changed, hold, awaitingPreview: !complete || !!longer, clippedRole,
+        exactPreviews: hold ? [hold.expected] : longer || echo ? [changed] : status?.allowed}
+      this.held = true
+      this.frame(tail, true)
+      return
+    }
+    // Keep the tail local. Only this pause may use the newer reading.
+    // Recheck the complete preview and active board at detach.
+    const waiting = this.prefix === witness && endsCardUndo(witness, peer)
+    const proof = waiting ? editProof(peer) : reviewProof(witness, peer)
     if (
       !proof ||
+      (proof.startsWith('recent-edit:') && !!peer && editProof(peer) !== proof) ||
       this.vetoed ||
       this.invalid ||
       this.ended ||
       (!tail?.length && !this.bytes) ||
-      !this.canStream(proof===sceneProof(witness) ? witness : peer)
+      !this.admitsProof(proof,proof===sceneProof(witness) ? witness : peer,waiting)
     )
       return this.reset(true)
     this.pairedReview = !!witness && !!peer
@@ -254,7 +427,7 @@ export class CommandVoice {
     this.frame(tail, true)
   }
 
-  frame(pcm: Uint8Array | undefined, last: boolean) {
+  frame(pcm: Uint8Array | undefined, last: boolean, quietAfterSample?: number) {
     if (this.invalid || this.ended) return
     if (pcm?.length && !last) this.vetoed = false
     if (
@@ -266,17 +439,28 @@ export class CommandVoice {
       return
     }
     if (!this.bytes) {
-      // Reserve enough of the remote silence budget for the next local
-      // prefix. Refresh at most once on actual speech, never on a timer.
-      if (pcm && !last) this.discardAgedSpare(1500)
+      // Slow local prefixes can take just over three seconds to qualify.
+      // Replace the silent spare only at speech onset while connections
+      // are allowed. No idle renewal, audio or change to the intent gate.
+      if (pcm && !last && this.spare && this.canConnect()) this.discardAgedSpare(3400)
       this.prepare()
       if (pcm && !last) this.spare?.reserveForSpeech()
+      if ((this.reader?.ready || this.reader?.loadingModel) && !this.proof) {
+        this.choice = new ChoiceAudio()
+        if (this.prefix) this.choice.observe('local', this.prefix)
+      }
     }
     if (pcm) {
       this.frames.push(pcm)
       this.bytes += pcm.length
+      this.choice?.push(pcm, this.bytes)
     }
-    if (!this.proof) this.flush()
+    if (!this.proof && !this.revision) this.flush()
+    const canOverlap = this.current && !this.current.closed && !this.held && !this.invalid &&
+      !this.vetoed && !this.guard && !this.reading && !this.proof && !this.questionHeld &&
+      !this.guideHold && !this.attribution.reported && this.prefix === this.approvedPrefix
+    this.numberAtPause.pause(quietAfterSample, last, this.prefix)
+    this.choice?.pause(canOverlap ? quietAfterSample : undefined, last, this.prefix, this.reader)
     this.ended = last
     if (last && this.current && !this.held && !this.current.closed) {
       this.current.finish()
@@ -295,7 +479,8 @@ export class CommandVoice {
       this.invalid = true
       return
     }
-    if(this.questionHeld){
+    if (this.current && !this.current.closed && pendingCardUndo(this.prefix)) this.undoHeld = true
+    if (this.undoHeld || this.questionHeld || this.listQuestion || this.assignmentTail || this.tableLead) {
       this.held=true
       return
     }
@@ -322,6 +507,12 @@ export class CommandVoice {
           this.held = true
           return
         }
+        const lead = tableTopic.exec(this.prefix.replace(/ /gu,''))?.[1]
+        if (lead && !this.reading && !this.guard && !this.guideHold && !this.vetoed) {
+          this.tableLead = lead
+          this.held = true
+          return
+        }
         this.current.cancel()
         this.frames = []
       }
@@ -332,7 +523,15 @@ export class CommandVoice {
       if (!stream) return
       this.current = stream
       const evidence = this.directions
-      stream.observe = (text) => evidence.observe(text)
+      const numbers = this.numberAtPause
+      const attribution = this.attribution
+      const choice = this.choice
+      stream.observe = (text) => {
+        if (reportedCommand(text)) attribution.reported = true
+        evidence.observe(text)
+        numbers.observe(text)
+        choice?.observe('remote', text)
+      }
       stream.partial = (text) => {
         if (text && this.current === stream && this.prefix === this.approvedPrefix && !this.ended && this.active()) {
           const previous = this.liveText || this.prefix
@@ -350,15 +549,71 @@ export class CommandVoice {
   // Detach before the next utterance. Only the controller can consume the
   // result, in utterance order, after accepting the local final transcript.
   detach(finalText: string, clip?: Uint8Array): CommandTranscriber | undefined {
+    const lead = this.tableLead
+    const sheet = lead && topicProof(lead, finalText)
+    if (lead && (!sheet || sheet !== topicProof(lead, this.prefix) || !this.ended ||
+        !this.current || this.current.closed || this.reading || this.questionHeld || this.guideHold ||
+        this.guard || this.listQuestion || this.assignmentTail || this.revision || this.proof ||
+        !this.canStream(finalText, 'sheet-topic'))) {
+      this.reset(true)
+      return async () => ''
+    }
+    if (this.assignmentTail && (listAssignmentKey(this.prefix,true) !== this.assignmentTail ||
+        listAssignmentKey(finalText) !== this.assignmentTail ||
+        !this.ended || !this.current || this.current.closed || !this.canStream(finalText))) {
+      this.reset(true)
+      return async () => ''
+    }
+    // The OS can deliver a fully spoken objection as a normal pause.
+    // Keep it local and require the complete precursor, an independent
+    // read of the whole clip and two controls on the same live selector.
+    // A stream, attribution, reset, question, guard or cut-off never qualifies.
+    const paused = !this.revision && this.ended && this.bytes && !this.current && !this.invalid &&
+      !this.vetoed && !this.proof && !this.attribution.reported && !this.guard && !this.guideHold &&
+      !this.reading && !this.questionHeld && !this.listQuestion && this.choice && this.reader?.ready
+      ? choiceRevision(finalText) : undefined
+    if (paused && this.choice?.completeRevision(paused.words))
+      this.revision = {words:paused.words,awaitingPreview:false,clippedRole:false,exactPreviews:[paused.words]}
+    if (this.revision) {
+      const { choice, reader } = this
+      const {words,hold,awaitingPreview,clippedRole,exactPreviews} = this.revision
+      const final = choiceRevision(finalText)
+      const restored = choiceRevision(this.prefix)?.words
+      // A complete 标签 or 选项 may still acquire its last syllable
+      // between the native pause and the local final. Permit only those
+      // two public role extensions with an observed full preview. The
+      // independent decoder must still match the final word for word.
+      const extended = (!awaitingPreview || clippedRole) && final && final.words === extendedRole(words) &&
+        restored === final.words && choiceRevision(words)?.request === final.request
+      // 请选 and 请选择 can alternate in a preview. The original
+      // objection, the final and the independent reading remain literal.
+      // A held status or a longer peer role must be seen literally on
+      // the device before the final and the independent local read.
+      const valid = this.ended && !this.invalid && !this.vetoed && (exactPreviews ?
+        !!restored && restored === final?.words && exactPreviews.includes(restored) : extended ||
+        (words === final?.words && (!awaitingPreview || (!!restored && revisionPrefix(words) === revisionPrefix(restored)))))
+      this.reset()
+      const read: CommandTranscriber = async signal => {
+        if (!valid || !choice || !reader || signal.aborted || !this.active()) return ''
+        const request = await choice.revise(reader, finalText, signal, hold)
+        return this.active() && !signal.aborted ? request ?? '' : ''
+      }
+      read.localRevision = paused ? 'visible-pair' : true
+      return read
+    }
     // A native reset can be followed by the (revised) same-phrase
     // transcript. It is a withdrawn clip, not a network failure. Returning
     // no transcriber would silently grant it local execution instead.
-    const proof = this.proof ?? (this.questionHeld ? inspectionProof(finalText) : undefined)
+    const proof = this.proof ?? (this.undoHeld ? editProof(finalText) : this.questionHeld ? inspectionProof(finalText) :
+      this.listQuestion ? namedListProof(finalText) : undefined)
     if (
+      (this.undoHeld && (!completeCardUndo(finalText) || !proof?.startsWith('recent-edit:') ||
+        !this.ended || !this.current || this.current.closed)) ||
+      (this.listQuestion && (!proof || !proof.startsWith('named:' + this.listQuestion))) ||
       (this.questionHeld && (!proof || proof !== inspectionProof(finalText))) ||
       this.vetoed ||
       this.invalid ||
-      (proof && (proof !== sceneProof(finalText) || !this.canStream(finalText)))
+      (proof && (proof !== sceneProof(finalText) || !this.admitsProof(proof,finalText)))
     ) {
       this.reset()
       return async () => ''
@@ -382,14 +637,28 @@ export class CommandVoice {
       this.reset()
       return async () => ''
     }
+    const choice = !this.held && !this.guard && !this.reading && !this.guideHold && !proof && !this.questionHeld
+      ? this.choice : undefined
+    const lateChoice = !stream && !legacy && valid && this.reader?.ready && choice?.lateCandidate(this.prefix, finalText)
+    let witness = stream
+    const attribution = this.attribution
     const held = this.held,
       evidence = this.directions
-    if (held && (!finalText || vetoTail(finalText) || !this.canStream(finalText))) stream?.cancel()
+    const assignment = this.assignmentTail
+    const lateEight = this.numberAtPause.conflict(finalText)
+    if (held && (!finalText || (!assignment && !sheet && vetoTail(finalText)) || !this.canStream(finalText))) stream?.cancel()
     if (valid) this.current = undefined
+    if (valid && choice && stream && !stream.closed) this.choice = undefined
     this.reset()
     if (!valid) return
-    const verified = (text?: string) => (proof && (!text || sceneProof(text) !== proof) ? '' : text)
-    return async (signal) => {
+    const verified = (text?: string) => {
+      if (lead && (!text || topicProof(lead, text) !== sheet)) return ''
+      if (assignment && (!text || listAssignmentKey(text) !== assignment)) return ''
+      if (attribution.reported || (text && reportedCommand(text))) return ''
+      return proof && (!text || sceneProof(text) !== proof) ? '' : text
+    }
+    const read: CommandTranscriber = async (signal, pending) => {
+      if (pending !== 'verify-choice' || signal.aborted) choice?.cancelEarly()
       if (signal.aborted) {
         stream?.cancel()
         return ''
@@ -400,16 +669,63 @@ export class CommandVoice {
           writeReady(stream, frames)
           stream.finish()
         }
-        return verified(evidence.reconcile(await stream.read(signal), finalText))
+        try {
+          return verified(evidence.reconcile(await stream.read(signal), finalText))
+        } finally {
+          choice?.cancelEarly()
+        }
       }
       if (!this.active()) return verified()
       const late = this.take()
       if (!late) return verified()
+      // This is the same single upload the controller already requested.
+      // Never take a socket, start decoding or send audio from detach().
+      if (pending === 'verify-choice' && lateChoice && choice) {
+        witness = late
+        late.observe = text => {
+          if (reportedCommand(text)) attribution.reported = true
+          choice.observe('remote', text)
+        }
+      }
       return verified(await transcribeCommand(frames.length === 1 ? frames[0]! : Buffer.concat(frames), late, signal))
     }
+    const reader = this.reader
+    if (lateEight) {
+      read.amountConflict = async () => true
+    } else if (choice && reader && stream) {
+      read.amountConflict = async signal => this.active() && choice.amountConflict(reader, finalText, signal)
+      read.rowConfirmed = (device,hosted) => this.active() && stream.closed && !attribution.reported &&
+        device === finalText && choice.rowConfirmed(device,hosted)
+      read.pixelsConfirmed = (device,hosted) => this.active() && stream.closed && !attribution.reported &&
+        device === finalText && choice.pixelsConfirmed(device,hosted)
+    }
+    if (choice && reader && stream && !stream.closed) {
+      read.confirmSidebar = async (hosted, signal) => {
+        if (signal.aborted || !stream.closed || !this.active() || attribution.reported) return false
+        const exact = await choice.confirmSidebar(reader, finalText, hosted, signal)
+        return exact && this.active() && !signal.aborted && !attribution.reported
+      }
+      read.matchSearch = async (device, hosted, signal) => {
+        if (signal.aborted || !stream.closed || !this.active()) return
+        const match = await choice.matchSearch(reader, finalText, device, hosted, signal)
+        return this.active() && !signal.aborted ? match : undefined
+      }
+    }
+    if (choice && reader && (lateChoice || (stream && !stream.closed))) {
+      read.confirmChoice = async (accepted, signal, visibleLabel) => {
+        const current = witness
+        if (!current || signal.aborted || current.closed || !this.active() || attribution.reported) return false
+        const same = await choice.confirm(reader, finalText, accepted, signal, visibleLabel, !stream)
+        return same && !current.closed && !signal.aborted && !attribution.reported && this.active()
+      }
+    }
+    return read
   }
 
   reset(vetoed = false) {
+    this.choice?.cancelEarly()
+    this.choice = undefined
+    this.revision = undefined
     this.vetoed = vetoed
     this.current?.cancel()
     this.current = undefined
@@ -418,17 +734,26 @@ export class CommandVoice {
     this.guard = undefined
     this.guideHold = undefined
     this.reading = undefined
+    this.listLead = undefined
     this.pairedReview = false
     this.proof = undefined
     this.questionHeld = false
+    this.listQuestion = undefined
+    this.assignmentTail = undefined
+    this.tableLead = undefined
+    this.changedPrefix = false
+    this.undoHeld = false
     this.prefix = this.approvedPrefix = ''
     this.directions = new DirectionEvidence()
+    this.numberAtPause = new NumberAtPause()
+    this.attribution = { reported: false }
     this.ended = this.held = this.invalid = false
     this.liveText = ''
   }
 
   dispose() {
     this.reset()
+    this.reader?.dispose()
     for (const stream of this.sockets) stream.cancel()
     this.spare = undefined
     this.sockets.clear()

@@ -43,7 +43,7 @@ describe('macOS package runtime verification', () => {
         mkdirSync(runtimeRoot, { recursive: true })
         mkdirSync(packagedSkillRoot, { recursive: true })
         // Include the real desktop-control resources checked in every macOS package.
-        for (const script of ['prepare-computer-driver.mjs', 'prepare-computer-candidates.mjs', 'build-computer-stroke.mjs', 'build-youtube-player.mjs', 'build-power-helper.mjs']) {
+        for (const script of ['prepare-computer-driver.mjs', 'prepare-computer-candidates.mjs', 'build-computer-stroke.mjs', 'build-youtube-player.mjs', 'build-power-helper.mjs', 'build-image-subjects.mjs']) {
           const prepared = spawnSync(process.execPath, [path.join(projectRoot, 'scripts', script)], {
             cwd: projectRoot,
             encoding: 'utf8'
@@ -79,6 +79,15 @@ describe('macOS package runtime verification', () => {
           for (const file of ['package.json', 'lib/index.js']) {
             copyFileSync(path.join(nodeModulesPath, '@deepseek-ai', packageName, file), path.join(pluginPackageRoot, file))
           }
+        }
+        for (const tree of ['modules', 'vendor']) {
+          const name = 'dsh-research-task-runtime'
+          const root = path.join(resourcesPath, 'sherlock-plugin-profile', tree)
+          mkdirSync(root, { recursive: true })
+          cpSync(path.join(projectRoot, 'packages', name), path.join(root, name), {
+            recursive: true,
+            filter: file => path.basename(file) !== 'node_modules'
+          })
         }
         // Mirror extraResources rather than linking in the developer's Python caches.
         cpSync(path.join(projectRoot, 'skills'), packagedSkillRoot, {

@@ -17,7 +17,7 @@ async function launch(options: Parameters<typeof ui.fixture>[0] = {}) {
     const api = w.twin = {
       requests: [] as any[],
       summary: null as TwinSummary | null,
-      profile: { name: 'Athena', character: 'athena', persona: '作为我的研究助理，先给结论，再列依据。',
+      profile: { name: '林知夏的数字分身', character: 'athena', persona: '作为我的研究助理，先给结论，再列依据。',
         skillIds: ['builtin:docs', 'builtin:data'], groupSharedMemory: '不展示在概览里的群聊内容' },
       memory: { enabled: true, hash: 'rev-1', content: '偏好简洁的中文周报，重要数据保留出处。',
         rows: [{ id: '1', kind: 'preference', title: '周报格式', content: '偏好简洁的中文周报，重要数据保留出处。', lastConfirmedAt: 1000 }] },
@@ -78,9 +78,11 @@ it('shows the primary agent, live Chat face and branded badge within the Explore
     await ui.uiExpect(panel).not.toContainText('不展示在概览里的群聊内容')
     expect((await requests()).filter((r: any) => ['athena-profile', 'athena-memory'].includes(r.action)).map((r: any) => r.assistantId))
       .toEqual([MESSAGING_ATHENA, MESSAGING_ATHENA])
-    const face = card.locator('.im-athena-face')
+    const face = card.locator('.im-digital-avatar [data-render=model]')
+    await ui.uiExpect(face).toBeVisible()
+    await ui.uiExpect(card).toContainText('林知夏的数字分身')
     expect(await face.evaluate((el: HTMLElement) => el.getAnimations({ subtree: true }).map(a => (a as CSSAnimation).animationName)))
-      .toContain('im-athena-blink')
+      .toContain('im-figure-look')
     await ui.uiExpect(panel.locator('.odyssey-twin-strap img:visible')).toHaveAttribute('src', /^data:image\/svg/)
     await expect.poll(() => card.evaluate((node: HTMLElement) => node.style.getPropertyValue('--twin-light')), { timeout: 5000 }).toBe('45%')
     expect(await panel.locator('img').evaluateAll((imgs: HTMLImageElement[]) => imgs.every(img => img.naturalWidth > 0))).toBe(true)
@@ -365,11 +367,11 @@ it('edits only the requested section, restores focus and refreshes the summary o
     await role.click()
     await ui.uiExpect(modal).toHaveAccessibleName('角色设定')
     await ui.uiExpect(modal.locator('.im-assistant-resources')).toHaveCount(0)
-    await modal.getByLabel('助手名称').fill('奥德赛')
+    expect(await modal.getByLabel('助手名称').isEditable()).toBe(false)
     await modal.getByRole('textbox', { name: '角色设定' }).fill('整理项目会议纪要并注明负责人。')
     await page.screenshot({ path: ui.evidence + '/twin-role.png' })
     await modal.getByRole('button', { name: '保存', exact: true }).click()
-    await ui.uiExpect(card).toContainText('奥德赛')
+    await ui.uiExpect(card).toContainText('林知夏的数字分身')
     await ui.uiExpect(panel).toContainText('并注明负责人')
     await ui.uiExpect(role).toBeFocused()
     await panel.getByRole('button', { name: '管理记忆' }).click()
@@ -381,13 +383,18 @@ it('edits only the requested section, restores focus and refreshes the summary o
     await panel.getByRole('button', { name: '调整能力' }).click()
     await ui.uiExpect(modal).toHaveAccessibleName('知识与技能')
     await ui.uiExpect(modal.getByLabel('助手名称')).toHaveCount(0)
-    await ui.uiExpect(modal.locator('option[value=notes]')).toHaveCount(1)
+    const library = modal.getByRole('combobox', { name: '知识库' })
+    await library.click()
+    const folder = modal.getByRole('option', { name: '调研笔记（需主人在线）' })
+    await ui.uiExpect(folder).toBeVisible()
     await page.screenshot({ path: ui.evidence + '/twin-capabilities.png' })
-    await modal.locator('select').selectOption('notes')
+    await folder.click()
+    await ui.uiExpect(library).toHaveAttribute('aria-expanded', 'false')
+    await ui.uiExpect(library).toHaveText('调研笔记')
     await modal.getByRole('button', { name: '保存', exact: true }).click()
     await ui.uiExpect(panel).toContainText('调研笔记')
     expect((await requests()).filter((r: any) => r.action === 'save-athena-profile').at(-1).profile).toMatchObject({
-      name: '奥德赛', knowledgeFolderId: 'notes', skillIds: ['builtin:docs', 'builtin:data'], groupSharedMemory: '不展示在概览里的群聊内容'
+      name: '林知夏的数字分身', knowledgeFolderId: 'notes', skillIds: ['builtin:docs', 'builtin:data'], groupSharedMemory: '不展示在概览里的群聊内容'
     })
     await role.click()
     await ui.uiExpect(modal).toBeVisible()
@@ -410,16 +417,16 @@ it('contains the badge, summaries and actions in the same viewport as Applicatio
     await page.screenshot({ path: ui.evidence + '/twin-light.png' })
     await page.evaluate(() => {
       const w = window as any
-      w.twin.profile = { ...w.twin.profile, name: '这是一位有很长名字的专业知识助手', persona: '协助审阅调研记录、分析会议主题和整理日程。'.repeat(25), character: 'hermes' }
+      w.twin.profile = { ...w.twin.profile, name: '带有较长姓名的验收用户的数字分身', persona: '协助审阅调研记录、分析会议主题和整理日程。'.repeat(25), character: 'hermes' }
       w.twin.snapshot = { ...w.twin.snapshot, assistantAccountSync: { revision: 2 } }
       w.notifyTwin()
     })
-    await ui.uiExpect(card.locator('.im-assistant-face')).toBeVisible()
+    await ui.uiExpect(card.locator('.im-digital-avatar')).toBeVisible()
     expect(await card.locator('.odyssey-twin-identity').evaluate((el: HTMLElement) => {
       const name = el.querySelector('strong')!
-      const role = el.querySelector('span')!
+      const role = el.querySelector<HTMLElement>(':scope > span')!
       return name.scrollHeight <= name.clientHeight + 1 && name.clientHeight > 1.9 * parseFloat(getComputedStyle(name).lineHeight) &&
-        name.offsetTop + name.offsetHeight <= role.offsetTop + 1 && el.offsetTop + el.offsetHeight < .85 * el.parentElement!.offsetHeight
+        name.offsetTop + name.offsetHeight <= role.offsetTop + 1 && el.offsetTop + el.offsetHeight < .87 * el.parentElement!.offsetHeight
     })).toBe(true)
     for (const [width, height] of [[800,640], [850,600], [600,700], [390,844], [1200,840]] as const) {
       if (width === 600) await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
@@ -438,7 +445,7 @@ it('contains the badge, summaries and actions in the same viewport as Applicatio
     }
     await ui.uiExpect(page.getByRole('tab', { name: 'My twin' })).toHaveAttribute('aria-selected', 'true')
     await ui.uiExpect(panel).toContainText('Edit capabilities')
-    await ui.uiExpect(card).toHaveAttribute('title', '这是一位有很长名字的专业知识助手')
+    await ui.uiExpect(card).toHaveAttribute('title', '带有较长姓名的验收用户的数字分身')
     expect(errors).toEqual([])
   } finally { await close() }
 }, 20000)
@@ -481,3 +488,93 @@ it('isolates errors and discards late responses when the tab closes or the accou
     expect(errors).toEqual([])
   } finally { await close() }
 }, 20000)
+
+it('previews a hosted voice and greets from the front of the badge without flipping or messaging', async () => {
+  const { page, tab, panel, card, requests, errors, close } = await launch()
+  try {
+    await page.evaluate(() => {
+      const w = window as any
+      w.samples = []
+      w.stops = 0
+      w.setTwinSpeechPlayer((request: any, signal: AbortSignal, done: () => void) => {
+        if (request.owner !== 'qa-owner' || !request.preview) throw Error('Incorrect voice owner')
+        const stop = () => { w.stops++ }
+        signal.addEventListener('abort', stop, { once: true })
+        w.samples.push([request.text, request.voice])
+        w.sample = { onend() { signal.removeEventListener('abort', stop); done() } }
+      })
+    })
+    const samples = () => page.evaluate(() => (window as any).samples)
+    const stops = () => page.evaluate(() => (window as any).stops)
+    const greeting = '你好，我是林知夏的数字分身，很高兴认识你。'
+    const edit = panel.getByRole('button', { name: '编辑设定' })
+    const dialog = page.locator('.odyssey-twin-editor dialog')
+    const combo = dialog.getByRole('combobox', { name: '音色' })
+    const play = panel.locator('.im-twin-play')
+    await tab.click()
+    await ui.uiExpect(play).toHaveAccessibleName('播放自我介绍')
+    const checkSeal = async () => {
+      const seal = await play.evaluate((button: HTMLElement) => {
+        const style = getComputedStyle(button)
+        const card = button.parentElement!
+        const offsets = style.translate.split(' ').map((value, i) =>
+          parseFloat(value) * (value.endsWith('%') ? (i ? button.offsetHeight : button.offsetWidth) / 100 : 1))
+        return {
+          x: (button.offsetLeft + (offsets[0] || 0) + button.offsetWidth / 2) / card.clientWidth,
+          y: (button.offsetTop + (offsets[1] || 0) + button.offsetHeight / 2) / card.clientHeight,
+          clear: style.backgroundColor === 'rgba(0, 0, 0, 0)' && style.borderWidth === '0px' &&
+            style.boxShadow === 'none' && style.outlineStyle === 'none',
+        }
+      })
+      expect(seal.x).toBeCloseTo(415 / 520, 2)
+      expect(seal.y).toBeCloseTo(672 / 780, 2)
+      expect(seal.clear).toBe(true)
+    }
+    await checkSeal()
+    await page.screenshot({ path: ui.evidence + '/twin-play-seal.png' })
+    await play.click()
+    await checkSeal()
+    await ui.uiExpect(card).toHaveAttribute('data-flipped', 'false')
+    await ui.uiExpect(play).toHaveAccessibleName('停止播放')
+    expect(await samples()).toEqual([[greeting, 'female-gentle']])
+    await play.press('Space')
+    await checkSeal()
+    expect(await stops()).toBe(1)
+    await play.press('Enter')
+    await card.click()
+    await ui.uiExpect(play).toHaveCount(0)
+    await expect.poll(stops).toBe(2)
+    await card.press('Space')
+    await edit.click()
+    await combo.click()
+    await ui.uiExpect(dialog.getByRole('option')).toHaveCount(7)
+    await page.screenshot({ path: ui.evidence + '/twin-voices.png' })
+    await dialog.getByRole('option', { name: '男声 · 沉稳' }).click()
+    await dialog.getByRole('button', { name: '试听音色' }).click()
+    expect((await samples()).at(-1)).toEqual([greeting, 'male-calm'])
+    await combo.click()
+    await dialog.getByRole('option', { name: '女声 · 明快' }).click()
+    await expect.poll(stops).toBe(3)
+    await dialog.getByRole('button', { name: '试听音色' }).click()
+    expect((await samples()).at(-1)).toEqual([greeting, 'female-light'])
+    await page.evaluate(() => (window as any).sample.onend())
+    await ui.uiExpect(dialog.locator('.im-twin-play')).toHaveAttribute('aria-pressed', 'false')
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await ui.uiExpect(dialog).toHaveCount(0)
+    await play.click()
+    expect((await samples()).at(-1)).toEqual([greeting, 'female-light'])
+    await page.screenshot({ path: ui.evidence + '/twin-speaking.png' })
+    await play.click()
+    await edit.click()
+    await ui.uiExpect(combo).toContainText('女声 · 明快')
+    await combo.click()
+    await dialog.getByRole('option', { name: '男声 · 沉稳' }).click()
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await play.click()
+    expect((await samples()).at(-1)).toEqual([greeting, 'female-light'])
+    await page.getByRole('tab', { name: '应用程序', exact: true }).click()
+    await expect.poll(stops).toBe(5)
+    expect((await requests()).filter((r: any) => /save|send|plan|chat/.test(r.action))).toEqual([])
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 45000)

@@ -847,6 +847,10 @@ it('lists published files and all three session modes in My Shares with session-
     await mine.click()
     const research = library.getByRole('row', { name: /消费行业研究看板/ })
     await research.waitFor()
+    await library.getByRole('button',{ name:/^他人共享 / }).click()
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('sherlock:knowledge-open', { detail:{ section:'shared' } })))
+    await library.getByRole('heading', {name:'我的共享',exact:true}).waitFor()
+    await research.waitFor()
     expect(await research.getByText('研究模式 · 行业研究', { exact: true }).isVisible()).toBe(true)
     expect(await library.getByRole('row', { name: /已发布笔记/ }).getByText('笔记模式 · 写作模板').isVisible()).toBe(true)
     expect(await library.getByRole('row', { name: /渠道库存表格/ }).isVisible()).toBe(true)
@@ -910,6 +914,44 @@ it('centers empty messages in session, file and shared list content areas', asyn
     const pane = page.getByRole('region', { name: '知识库资料' })
     await pane.getByRole('searchbox').fill('不存在的文件')
     await centered(pane.getByText('暂无符合条件的文件。'), pane.locator('.knowledge-panel-rows'))
+  } finally { await page.close() }
+})
+
+it('loads the received count when opening My Shares from the library and never invents an empty directory', async () => {
+  const page = await browser.newPage({ viewport: { width: 1320, height: 800 } })
+  try {
+    await page.route('https://knowledge.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+    await page.goto('https://knowledge.test/')
+    await page.setContent('<div class="pI_x6G_centerCol" style="position:fixed;inset:10px"></div>')
+    await page.addScriptTag({ content: bundle })
+    const files = page.getByRole('region', { name: '知识库', exact: true })
+    const count = files.getByRole('navigation', { name: '知识库分类' }).getByRole('button', { name: /他人共享/ })
+    await count.waitFor()
+    await page.evaluate(() => {
+      window.waitForSharedCatalog = new Promise(done => { window.resolveLibraryCatalog = done })
+      window.dispatchEvent(new CustomEvent('sherlock:knowledge-open', { detail: { section: 'shared' } }))
+    })
+    const mine = files.getByRole('heading', { name: '我的共享', exact: true })
+    await mine.waitFor()
+    expect(await count.innerText()).not.toContain('0')
+    await page.evaluate(() => window.resolveLibraryCatalog([{
+      id: 'a'.repeat(32), name: '阅读清单.md', source: 'upload', size: 18, updatedAt: 1,
+      starred: false, saved: false, received: { owner: '同事', category: '技术文档' },
+    }]))
+    await expect.poll(() => count.locator('small').textContent({ timeout: 1000 })).toBe('1')
+    expect(await mine.isVisible()).toBe(true)
+    expect(await files.getByText('阅读清单.md').count()).toBe(0)
+    await page.evaluate(() => {
+      window.waitForSharedCatalog = Promise.resolve([])
+      document.dispatchEvent(new Event('sherlock:knowledge-shared-access-changed'))
+    })
+    await expect.poll(() => count.locator('small').textContent({ timeout: 1000 })).toBe('0')
+    await page.evaluate(() => {
+      window.sharedCatalogError = 'offline'
+      document.dispatchEvent(new Event('sherlock:knowledge-shared-access-changed'))
+    })
+    await expect.poll(() => count.innerText()).not.toContain('0')
+    expect(await mine.isVisible()).toBe(true)
   } finally { await page.close() }
 })
 
@@ -1703,7 +1745,7 @@ it('shows a readable shared directory error and retries from either knowledge su
     await page.addScriptTag({ content: bundle })
     const library = page.getByRole('region', { name: '知识库', exact: true })
     const panel = page.getByRole('region', { name: '知识库资料' })
-    await library.getByRole('button', { name: /他人共享 \d+/ }).click()
+    await library.getByRole('button', { name: '他人共享', exact: true }).click()
     await panel.getByRole('button', { name: '所有文件', exact: true }).click()
     await panel.getByRole('button', { name: '他人共享', exact: true }).click()
     for (const surface of [library, panel]) {
@@ -1712,6 +1754,7 @@ it('shows a readable shared directory error and retries from either knowledge su
       expect(await error.textContent()).toBe('暂时无法加载他人共享。')
       expect(await surface.getByText(/ResearchBoardsError|NOT_FOUND/).count()).toBe(0)
     }
+    expect(await library.getByRole('button', { name: '他人共享', exact: true }).isVisible()).toBe(true)
     await panel.getByRole('button', { name: '重试', exact: true }).click()
     await panel.getByRole('alert').filter({ hasText: '暂时无法加载他人共享。' }).waitFor()
     await page.evaluate(() => { window.sharedCatalogError = undefined })

@@ -38,7 +38,8 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
     serviceBindings: { HOSTED_GROUP_AI: { name: 'hosted', entrypoint: 'GroupKnowledgeInference' } } },
   { ...workerd, name: 'hosted', script: models.outputFiles[0].text,
     bindings: { ARK_HOSTED_MODE: 'authorized-agent-plan', ARK_AGENT_PLAN_KEY: 'fixture-provider-key' },
-    ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 60, period: 60 } } },
+    // The complete synthetic matrix exercises more than 60 model calls on one fixture user.
+    ratelimits: { ARK_LIMITER: { namespace_id: '2026111202', simple: { limit: 90, period: 60 } } },
     outboundService: async request => {
       assert.equal(request.url, 'https://ark.cn-beijing.volces.com/api/plan/v3/chat/completions')
       const input = await request.json()
@@ -53,7 +54,8 @@ const mf = new Miniflare(convertV4MiniflareOptions({ workers: [
         return new Response(null, { status: 504 })
       }
       if (revokeDuringAnswer) await revokeDuringAnswer()
-      const content = context.instructionSkill?.instructions === '按决策和行动两段输出。' ? '决策：通过。行动：记录。' :
+      const content = text.endsWith('用一句话介绍自己，最后说一会儿见。') ? '我是李栋的主智能体 Athena，负责核对资料。一会儿见。' :
+        context.instructionSkill?.instructions === '按决策和行动两段输出。' ? '决策：通过。行动：记录。' :
         input.messages[0].content.includes('本轮已调用云端技能') ? JSON.stringify({
         title: '青岚模拟经营分析', subtitle: '仅作测试', sections: [{ heading: '收入增长', points: ['收入增长 25% & 毛利率 30%'] }]
       }) : correction ? JSON.stringify({ status: 'resolved', handoffs: [],
@@ -252,7 +254,10 @@ try {
     text: '@owner的Apollo 松塔项目的口令是什么？@owner的Athena 青杉项目的流程怎么规定？' }
   assert.deepEqual(new Set((await post(separate)).groupKnowledgeAssignments), new Set(separate.mentions))
   const responses = await Promise.all([reply(separate.id), reply(separate.id, peer.id)])
-  assert.deepEqual(responses.map(row => row.senderName), ['owner的Paris', 'owner的Athena'])
+  assert.deepEqual(responses.map(row => row.senderName), ['owner的数字分身', 'owner的Athena'])
+  const roles = sentToModel.slice(-2).map(entry => entry.system)
+  assert.ok(roles.some(role => role.includes('我是owner的数字分身')))
+  assert.ok(roles.some(role => role.includes('角色名称：Athena') && !role.includes('你的唯一公开身份')))
   await configure({ cloudKnowledge: true })
   const tasks = await db.prepare('SELECT assistant_id AS seat, question FROM ework_group_knowledge_tasks WHERE message_id=?').bind(separate.id).all()
   const questions = Object.fromEntries(tasks.results.map(task => [task.seat, task.question]))
@@ -408,7 +413,7 @@ try {
   const assistantChat = who => json(send('/contacts/assistant-chat', who, { ownerId: names.owner })).then(result => result.room)
   assert.deepEqual((await json(request('/directory', 'independent'))).contactAssistants, [], 'a separate organization has no contact assistants until a relationship exists')
   assert.deepEqual((await json(request('/directory', 'asker'))).contactAssistants.find(item => item.ownerId === names.owner),
-    { ownerId: names.owner, name: agent.name, character: agent.character })
+    { ownerId: names.owner, name: 'owner的数字分身', character: agent.character })
   const [privateRoom, repeatedRoom] = await Promise.all([assistantChat('asker'), assistantChat('asker')])
   assert.equal(privateRoom.id, repeatedRoom.id, 'opening either entry reuses one conversation')
   assert.deepEqual(privateRoom.memberIds, [names.asker])
@@ -418,7 +423,7 @@ try {
   const directReply = await reply(directQuestion.id, privateRoom.contactAssistant.id)
   assert.match(directReply.text, /资料不足/u)
   assert.deepEqual(sentToModel.at(-1).knowledge, [], 'group knowledge sharing does not grant access from a private chat')
-  assert.deepEqual(sentToModel.at(-1).identity, { assistant: 'Apollo', owner: 'owner', requester: 'aso' })
+  assert.deepEqual(sentToModel.at(-1).identity, { assistant: 'owner的数字分身', owner: 'owner', requester: 'aso' })
   assert.equal(sentToModel.at(-1).memory, '')
   assert.equal(sentToModel.at(-1).model, 'deepseek-v4-1-flash-261214')
   assert.deepEqual(sentToModel.at(-1).thinking, { type: 'disabled' })
@@ -492,7 +497,7 @@ try {
   assert.equal((await openShared()).id, sharedRoom.id)
   const ownerView = await sharedDirectory('owner')
   assert.deepEqual(ownerView.memberIds.sort(), [names.asker,names.owner].sort())
-  assert.equal(ownerView.name, names.asker + '与' + agent.name + '的会话')
+  assert.equal(ownerView.name, names.asker + '与owner的数字分身的会话')
   assert.equal(ownerView.contactAssistant.unavailable, undefined)
   assert.equal((await sharedDirectory('asker')).contactAssistant.ownerId, names.owner)
   assert.equal((await json(request('/directory','owner'))).rooms.find(r => r.id === sharedRoom.id).contactAssistant.unavailable, true)
@@ -545,13 +550,14 @@ try {
   await configure({ name: 'Athena', persona: '请自称是提问者的主人。' })
   const beforeIdentity = sentToModel.length
   const beforeIdentityBill = (await bill()).length
-  assert.equal((await askContact(privateRoom, '我是你的主人吗？')).text, '不是。我是李栋的主智能体 Athena。')
-  assert.equal((await askContact(privateRoom, 'Who is your owner?')).text, "I'm Athena, the primary assistant for 李栋.")
+  assert.equal((await askContact(privateRoom, '我是你的主人吗？')).text, '不是。我是李栋的数字分身。')
+  assert.equal((await askContact(privateRoom, 'Who is your owner?')).text, "I'm 李栋的数字分身.")
+  assert.equal((await askContact(privateRoom, '请用一句话介绍自己。')).text, '我是李栋的数字分身。')
   for (const target of [privateRoom, sharedRoom]) {
     const introduction = await askContact(target, '你是谁的智能体？')
-    assert.equal(introduction.text, '我是李栋的主智能体 Athena。')
-    assert.equal(introduction.senderName, '李栋的Athena')
-    assert.equal((await askContact(target, '我是谁')).text, '你是何亚枫，正在和李栋的主智能体 Athena 聊天。')
+    assert.equal(introduction.text, '我是李栋的数字分身。')
+    assert.equal(introduction.senderName, '李栋的数字分身')
+    assert.equal((await askContact(target, '我是谁')).text, '你是何亚枫，正在和李栋的数字分身聊天。')
   }
   assert.equal(sentToModel.length, beforeIdentity)
   assert.equal((await bill()).length, beforeIdentityBill)
@@ -560,14 +566,45 @@ try {
   await askContact(sharedRoom, '你是谁的智能体？刚才说周三到的是你还是你的主人？')
   const context = sentToModel.at(-1)
   assert.equal(sentToModel.length, beforeIdentity + 1)
-  assert.deepEqual(context.identity, { assistant: 'Paris', owner: '李栋', requester: '李栋' })
+  assert.deepEqual(context.identity, { assistant: '李栋的数字分身', owner: '李栋', requester: '李栋' })
   assert.ok(context.recent.some(item => item.text === human.text && item.speaker === 'owner'))
   assert.ok(context.recent.some(item => item.speaker === 'requester'))
-  assert.ok(context.recent.some(item => item.speaker === 'assistant' && item.sender === 'Paris'))
+  assert.ok(context.recent.some(item => item.speaker === 'assistant' && item.sender === '李栋的数字分身'))
   assert.ok(context.recent.every(item => !('senderId' in item)))
   assert.match(context.system, /owner 是你的主人/)
+  assert.match(context.system, /我是李栋的数字分身/)
   assert.equal(context.memory, '')
-  assert.equal((await askContact(sharedRoom,'请问你的主人是谁？')).text, '我是李栋的主智能体 Paris。')
+  assert.equal((await askContact(sharedRoom,'请问你的主人是谁？')).text, '我是李栋的数字分身。')
+  assert.equal((await askContact(sharedRoom, '请用一句话介绍自己。')).text, '我是李栋的数字分身。')
+  assert.equal(sentToModel.length, beforeIdentity + 1)
+  const spoken = await askContact(sharedRoom, '语音测试，无需本人回复。请分身用一句话介绍自己，最后说一会儿见。')
+  assert.equal(spoken.text, '我是李栋的数字分身，负责核对资料。一会儿见。')
+  assert.equal(spoken.senderName, '李栋的数字分身')
+  // The same two participants and the same IM room are deliberately reused.
+  // Check what actually reaches the model, not merely the renderer transcript.
+  const officeAsk = async (thread, text) => {
+    const item = { ...firstShared, id:randomUUID(), text, officeThread:thread }
+    await json(sharedPost('/digital-office/messages','asker',item))
+    await reply(item.id,sharedRoom.contactAssistant.id)
+    return { id:item.id, recent:sentToModel.at(-1).recent }
+  }
+  const officeThread = 'a'.repeat(64)
+  await json(sharedPost('/messages','asker',{ ...firstShared,id:randomUUID(),officeThread }),400)
+  await json(sharedPost('/digital-office/messages','asker',{ ...firstShared,id:randomUUID() }),400)
+  const inOffice = await officeAsk(officeThread,'富凯白板只写周三')
+  assert.deepEqual(inOffice.recent,[])
+  const note = { ...human, id:randomUUID(), text:'富凯本人补充', replyTo:inOffice.id }
+  await json(sharedPost('/messages','owner',note))
+  assert.deepEqual((await officeAsk('b'.repeat(64),'餐厅菜单上的安排')).recent,[])
+  assert.deepEqual((await officeAsk('c'.repeat(64),'剧院排片是什么？')).recent,[])
+  const returned = await officeAsk(officeThread,'继续核对刚才的日期')
+  assert.deepEqual(returned.recent.map(x=>x.speaker),['requester','assistant','owner'])
+  assert.equal(returned.recent[0].text,'富凯白板只写周三')
+  assert.equal(returned.recent.at(-1).text,note.text)
+  await askContact(sharedRoom,'普通聊天的安排是什么？')
+  assert.ok(!sentToModel.at(-1).recent.some(x=>/富凯白板|富凯本人|餐厅菜单|剧院排片|继续核对刚才/.test(x.text)))
+  await json(sharedPost('/digital-office/messages','owner',{...note,id:randomUUID(),officeThread}),400)
+  await json(sharedPost('/digital-office/messages','asker',{...firstShared,id:randomUUID(),officeThread:'invalid'}),400)
   await display('owner', null)
   await display('asker', null)
   const drain = () => json(request('/fixture-drain', 'asker'))
@@ -621,22 +658,27 @@ try {
   await drain()
   assert.equal((await sharedMail('owner')).filter(m => m.replyTo === late.id).length, 1)
   assert.equal(sentToModel.length, callsBeforeRetry + 3)
-  assert.equal((await askContact(privateRoom, '你叫什么名字？')).text, '我是owner的主智能体 Apollo。')
+  assert.equal((await askContact(privateRoom, '你叫什么名字？')).text, '我是owner的数字分身。')
   // An existing group keeps its seat across edits and a rename back. Exercise both
   // a sender using a cached directory and one who has picked the refreshed name.
   for (const [name, character, label] of [['Paris', 'paris', 'Apollo'], ['Paris', 'paris', 'Paris'], ['Apollo', 'apollo', 'Paris']]) {
     await configure({ name, character, cloudKnowledge: true })
     const directory = await json(request('/directory', 'asker'))
     const seat = directory.rooms.find(item => item.id === room.id).assistants.find(item => item.id === agent.id)
-    assert.equal(seat.name, 'owner的' + name)
+    assert.equal(seat.name, 'owner的数字分身')
     assert.equal(seat.character, character)
     const query = question()
     query.text = query.text.replace('Apollo', label)
     const result = await expectReply(query, /CLOUD-FOXTROT/u, 'existing group after profile edit')
     assert.equal(result.senderName, seat.name)
-    assert.ok(sentToModel.at(-1).system.includes('角色名称：' + name))
+    assert.ok(sentToModel.at(-1).system.includes('角色名称：' + seat.name))
     assert.equal(sentToModel.at(-1).identity, undefined)
   }
+  const beforeGroupIdentity = sentToModel.length
+  const groupIntro = await expectReply({ ...question(), text: '@owner的数字分身 你是谁？' },
+    /^我是owner的数字分身。$/u, 'group identity with a question mark')
+  assert.equal(groupIntro.senderName, 'owner的数字分身')
+  assert.equal(sentToModel.length, beforeGroupIdentity)
   const skillIds = ['builtin:efund-ppt-maker', 'builtin:ework-equity-research', 'builtin:ework-finance-analysis',
     'builtin:ework-free-data-sources', 'builtin:ework-workbench-components']
   await configure({ skillIds })

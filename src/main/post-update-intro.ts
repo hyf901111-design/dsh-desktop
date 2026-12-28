@@ -8,7 +8,9 @@ import { isFreshDesktopProfile } from './state/launch-root'
 const firstInstallMarker = 'first-install-intro'
 // Key the announcement by feature so skipping a release still shows it once.
 const firstCyclopsRelease = '2.0.0'
-const updateMarker = 'post-update-intro-cyclops-' + firstCyclopsRelease
+const cyclopsMarker = 'post-update-intro-cyclops-' + firstCyclopsRelease
+const firstTownRelease = '2.1.0'
+const townMarker = 'post-update-intro-town-' + firstTownRelease
 
 function markerPaths(userData: string, marker: string) {
   const path = join(userData, marker)
@@ -17,15 +19,21 @@ function markerPaths(userData: string, marker: string) {
 
 /** Keep an eligible introduction pending until the profile reaches the main interface. */
 export function preparePostUpdateIntro(userData: string, version: string): void {
-  const firstInstall = isFreshDesktopProfile(userData)
-  const { pending, shown } = markerPaths(userData, firstInstall ? firstInstallMarker : updateMarker)
-  if (existsSync(shown) || existsSync(pending)) return
-
-  if (!firstInstall) {
-    const previous = bundledPluginProfileVersion(userData)
+  let marker = firstInstallMarker
+  const fresh = isFreshDesktopProfile(userData)
+  const previous = fresh ? undefined : bundledPluginProfileVersion(userData)
+  // A missing plugin receipt also occurs on installations interrupted before setup.
+  if (version === firstTownRelease && !previous) {
+    marker = townMarker
+  } else if (!fresh) {
     if (!previous || !/^\d+\.\d+\.\d+$/u.test(previous) || !/^\d+\.\d+\.\d+$/u.test(version)) return
-    if (compareVersions(previous, firstCyclopsRelease) >= 0 || compareVersions(version, firstCyclopsRelease) < 0) return
+    const crossed = (release: string) => compareVersions(previous, release) < 0 && compareVersions(version, release) >= 0
+    if (crossed(firstTownRelease)) marker = townMarker
+    else if (crossed(firstCyclopsRelease)) marker = cyclopsMarker
+    else return
   }
+  const { pending, shown } = markerPaths(userData, marker)
+  if (existsSync(shown) || existsSync(pending)) return
   mkdirSync(userData, { recursive: true, mode: 0o700 })
   writeFileSync(pending, '', { flag: 'wx', mode: 0o600, flush: true })
 }
@@ -38,7 +46,12 @@ export function claimPostUpdateIntro(userData: string): PostUpdateIntro | false 
     renameSync(pending, shown)
     return true
   }
-  if (claim(updateMarker)) {
+  if (claim(townMarker)) {
+    claim(cyclopsMarker)
+    claim(firstInstallMarker)
+    return 'town'
+  }
+  if (claim(cyclopsMarker)) {
     // A first install that never reached the shell must not queue a second prompt.
     claim(firstInstallMarker)
     return 'cyclops'

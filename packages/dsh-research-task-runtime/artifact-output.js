@@ -9,7 +9,7 @@ import {renderInputArtifact} from './input-artifact.js';
 import {renderAdvancedChart} from './advanced-chart-artifact.js';
 import {renderSpecialChart} from './special-chart-artifact.js';
 import { renderCartesianChart } from './cartesian-chart-artifact.js';
-import { normalizeIndexedTableRows, templateDataIssue } from './template-data-contract.js';
+import { normalizeIndexedTableRows, templateDataIssue, unitNavColumns } from './template-data-contract.js';
 import { CHART_VARIANTS, chartDataIssue, normalizeChartMetadata } from './chart-template-contract.js';
 import {retainTemplateModel,readTemplateModel} from './component-template-registry.js';
 import { renderMarketArtifact } from './market-artifact.js';
@@ -110,6 +110,14 @@ export function retainedTableData(spec) {
  const data=spec?.type==='html'?readTemplateModel(spec)?.data:undefined;
  return data?.type==='table'||data?.type==='market'&&data.variant==='table'?data:undefined;
 }
+// Tables and narrated charts are rebuilt from validated data in
+// acceptArtifactOutput. This applies only to restoring view preferences.
+// Chart HTML must still pass the existing non-table validation path.
+export function rebuildsReading(spec) {
+ const data=spec?.type==='html'?readTemplateModel(spec)?.data:undefined;
+ return data?.type==='table'||data?.type==='market'&&data.variant==='table'||
+   data?.type==='chart'&&typeof data.body==='string'&&!!data.body.trim();
+}
 // An embedded model alone is untrusted. Only byte-identical output from the
 // current host renderer may re-enter the native-data path on a second pass.
 export function restoreHostTemplateArtifact(text) {
@@ -165,7 +173,7 @@ export function acceptArtifactOutput(text,{normalizeChartGeometry=true}={}) {
    if(parsed)return JSON.stringify(retainTemplateModel(appendProvenance(parsed,provenance.html),{...candidate,...provenance.metadata}));
    continue;
   }
-  const spec=parseResearchContainerSpec(renderDatasetViewArtifact(candidate) ?? renderTimelineArtifact(candidate) ?? renderKpiArtifact(candidate,provenance.metadata) ?? renderRssArtifact(candidate) ?? renderNoteArtifact(candidate) ?? renderClockArtifact(candidate) ?? renderInputArtifact(candidate) ?? renderWorkflowArtifact(candidate) ?? renderOperationsArtifact(candidate) ?? renderMarketArtifact(candidate) ?? renderInteractiveArtifact(candidate) ?? renderGanttArtifact(candidate) ?? candidate);
+  const spec=parseResearchContainerSpec(renderDatasetViewArtifact(candidate) ?? renderTimelineArtifact(candidate) ?? renderKpiArtifact(candidate,provenance.metadata) ?? renderRssArtifact(candidate) ?? renderNoteArtifact(candidate) ?? renderClockArtifact(candidate) ?? renderInputArtifact(candidate) ?? renderWorkflowArtifact(candidate) ?? renderOperationsArtifact(candidate) ?? renderMarketArtifact(candidate,provenance.metadata) ?? renderInteractiveArtifact(candidate) ?? renderGanttArtifact(candidate) ?? candidate);
   if(!spec)continue;
   if(spec.type==='table' && !spec.rows.length)continue;
   // Require first-paint content; JS-only blank shells are repaired before publishing.
@@ -316,6 +324,9 @@ function normalizeTemplateAliases(value) {
   const {asOf,note,...outline}=value;
   return {...outline,source:{title:'来源与说明',text:[asOf,note].filter(Boolean).join('\n\n')}};
  }
+ // Keep gaps machine-readable across preview, persistence and re-opening.
+ // A dash in a price or announcement column is not a dated observation.
+ if(unitNavColumns(value))return value;
  const keyed=normalizeKeyedTableProjection(value).data;
  if(keyed!==value)value={...keyed,rows:keyed.rows.map(row=>row.map(cell=>cell===null?'—':cell))};
  // Explicitly empty cells display as missing. Keep the row, including all

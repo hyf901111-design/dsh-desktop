@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {localizedWorkbenchFunctions,workbenchText} from '../scripts/lib/workbench-localization.mjs'
 import {ComponentDataSettingsPanel} from '../scripts/lib/component-data-settings-panel.mjs'
-import {componentDataStatusView,componentDataSourceNames,componentRssStatusView,createComponentDataStatusStore} from '../scripts/lib/component-data-status.mjs'
+import {componentDataStatusView,componentDataStatusDefinitions,componentRssStatusView,createComponentDataStatusStore} from '../scripts/lib/component-data-status.mjs'
 import {newsSourceScopeIssue} from '../packages/dsh-research-task-runtime/news-source-scope.js'
 import {financialClientFixture} from './helpers/financial-widget-client-fixture.js'
 import {publishResearchWorkbenchProgress,observeResearchWorkbenchProgress,workbenchProgressState,requestResearchWorkbenchRetry} from '../scripts/lib/research-workbench-feedback.mjs'
@@ -15,12 +15,15 @@ afterEach(async()=>{await current?.dispose();current=undefined})
 
 it('translates recently added component menu, refresh and source status copy',()=>{
  for(const [zh,en] of [
+  ['刷新状态待确认','Refresh status unknown'],['暂时无法读取更新设置，请重新打开客户端。','Refresh settings are unavailable. Reopen the desktop app.'],
   ['已检查 · 数据无变化','Checked · Data unchanged'],['正在更新数据…','Updating data…'],
   ['尚未读取订阅源','Feed not fetched yet'],['读取失败 · 保留上次条目','Fetch failed · Previous items retained'],
   ['修改音频网址','Edit audio URL'],['重新加载音源','Reload audio'],['打开原视频','Open original video'],
   ['重置页面大小','Reset page zoom'],['刷新行情与资讯','Refresh market data'],['已请求重新载入组件','Component reload requested'],
   ['刷新尚未完成，保留上次数据','Refresh pending; previous data retained'],['等待下一次更新','Waiting for next refresh'],
-  ['每 1 小时','Every 1 hour'],['每 5 分钟','Every 5 minutes'],['基于所选 1 个组件','Based on 1 selected component']
+  ['每 1 小时','Every 1 hour'],['每 5 分钟','Every 5 minutes'],['基于所选 1 个组件','Based on 1 selected component'],
+  ['核对接口并更新','Check and refresh'],['交易日盘后 · 17:05','After close · 17:05'],['下次检查','Next check'],
+  ['每天','Daily'],['每小时','Hourly'],['首次取数','Initial data']
  ])expect(workbenchText(zh,'en')).toBe(en)
  expect(workbenchText(scopeError(),'en')).toContain('Regenerate this component')
  expect(workbenchText('用户中文新闻与分析原文','en')).toBe('用户中文新闻与分析原文')
@@ -29,11 +32,13 @@ it('translates recently added component menu, refresh and source status copy',()
 it('localizes the actual settings and RSS helpers while preserving source fields',()=>{
  const panel=localized(ComponentDataSettingsPanel),rss=localized(componentRssStatusView)
  expect(panel).toContain('useWorkbenchLocale()');expect(panel).toContain('workbenchText(error||binding.error)')
+ expect(panel).toContain('workbenchText("核对接口并更新")')
+ expect(panel).toContain('workbenchText("交易日盘后 · 17:05")')
  expect(panel).not.toContain('workbenchText(title)');expect(panel).not.toContain('workbenchText(binding.dataAsOf)')
  expect(rss).toContain('workbenchText("尚未读取订阅源")')
  const rssView=new Function('workbenchText','return '+rss)(text=>workbenchText(text,'en'))
  expect(rssView({containerSpec:{html:'<script id="sherlock-template-data" type="application/json">{"templateId":"rss","data":{"feeds":[{"title":"用户订阅源名称","url":"https://example.org/feed"}]}}</script>'}})).toMatchObject({time:'Not fetched yet',detail:'Feed not fetched yet',title:'用户订阅源名称：Fetched Not fetched yet'})
- const statusSource=localized(componentDataStatusView),status=new Function('componentDataSourceNames','workbenchText','return '+statusSource)(componentDataSourceNames,text=>workbenchText(text,'en'))
+ const statusSource=localized(componentDataStatusView),status=new Function('workbenchText',componentDataStatusDefinitions()+'\nreturn '+statusSource)(text=>workbenchText(text,'en'))
  expect(status({status:'unchanged',enabled:true,intervalMinutes:1,sourceNames:['用户中文来源']},'unchanged')).toMatchObject({detail:'Checked · Data unchanged',source:'用户中文来源'})
  const generation=readFileSync('scripts/lib/figma-generation-client.mjs','utf8'),range=localizedWorkbenchFunctions(generation).find(row=>row.name==='ResearchGenerationProcess')
  expect(range.after).toContain('workbenchText(researchPublicProgress(node.generationError')

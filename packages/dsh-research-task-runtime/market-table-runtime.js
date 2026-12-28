@@ -19,7 +19,8 @@ export function marketTableRuntime() {
   const describe=row=>{rows.forEach(item=>item.setAttribute('aria-selected',String(item===row)));readout.textContent=row?cells(row).map((cell,index)=>headers[index].textContent+' '+cell.textContent).join(' · '):'没有匹配的数据'};
   const filter=(reset=true)=>{
     if(reset)page=0;
-    const query=search.value.trim().toLocaleLowerCase(),matched=[...table.querySelectorAll('tbody tr')].filter(row=>row.textContent.toLocaleLowerCase().includes(query));
+    const query=search.value.trim().toLocaleLowerCase(),matched=[...table.querySelectorAll('tbody tr')].filter(row=>!query||
+      row.textContent.toLocaleLowerCase().includes(query)||cells(row).some(c=>c.dataset.shortNumber?.includes(query)));
     const pages=Math.max(1,Math.ceil(matched.length/pageSize));page=Math.max(0,Math.min(pages-1,page));
     const shown=paginated?matched.slice(page*pageSize,(page+1)*pageSize):matched,set=new Set(shown);rows.forEach(row=>row.hidden=!set.has(row));
     count.textContent=matched.length+' / '+rows.length+' 项';
@@ -36,6 +37,28 @@ export function marketTableRuntime() {
 }
 
 export const MARKET_TABLE_PAGINATION_CSS=`
+@layer ework-workbench.ework-workbench{
+ body[data-reading-mounted]>.terminal-table-toolbar{gap:7px!important;margin:0 0 7px!important}
+ body[data-reading-mounted]>.terminal-table-toolbar input[data-market-search]{
+  height:27px!important;padding:3px 8px!important;border:0!important;border-radius:4px!important;
+  background:var(--sherlock-surface-muted)!important;box-shadow:none!important;line-height:18px!important
+ }
+ body[data-reading-mounted]>.terminal-table-toolbar input[data-market-search]::placeholder{color:var(--sherlock-muted);opacity:1}
+ body[data-reading-mounted]>.terminal-table-toolbar [data-market-count],
+ body[data-reading-mounted]>.terminal-table-pagination>span{font:400 11px/16px var(--sherlock-font-sans)!important;color:var(--sherlock-muted)!important;font-variant-numeric:tabular-nums!important}
+ body[data-reading-mounted]>.terminal-table-pagination{gap:3px!important;margin-top:4px!important;padding:4px 0!important;border-top:1px solid var(--sherlock-border,#8883)!important}
+ body[data-reading-mounted]>.terminal-table-pagination :is(button,select),
+ body[data-reading-mounted]>.terminal-table-toolbar button{
+  background:transparent!important;border:0!important;box-shadow:none!important;border-radius:4px!important;
+  height:26px!important;min-height:26px!important;font-weight:450!important
+ }
+ body[data-reading-mounted]>.terminal-table-pagination select{padding:2px 3px!important}
+ body[data-reading-mounted]>.terminal-table-pagination :is(button,select):not(:disabled):hover,
+ body[data-reading-mounted]>.terminal-table-toolbar button:not(:disabled):hover{background:var(--sherlock-surface-muted)!important;color:var(--sherlock-control-primary)!important}
+ body[data-reading-mounted]>:is(.terminal-table-pagination,.terminal-table-toolbar) :is(button,select,input):focus-visible{
+  outline:2px solid var(--sherlock-control-primary)!important;outline-offset:-2px!important
+ }
+}
 .terminal-table-pagination{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex:none;margin-top:10px;min-height:28px;font:11px/18px var(--sherlock-font-sans,inherit);color:inherit}
 .terminal-table-pagination>span{margin-right:auto;white-space:nowrap}
 .terminal-table-pagination :is(button,select){box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;height:24px;min-height:24px;padding:2px 5px;border:1px solid var(--sherlock-control-border,#8885);border-radius:2px;background:transparent;color:inherit;font:inherit;cursor:pointer}

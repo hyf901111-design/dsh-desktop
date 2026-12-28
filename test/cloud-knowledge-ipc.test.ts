@@ -130,14 +130,22 @@ it('previews original cloud files read-only in the native viewer and revokes med
   expect((await read()).status).toBe(403)
 })
 
-it('does not deliver partial bytes or bytes received after a cloud account switch', async () => {
+it('projects the full selected cloud document from the trusted client without replacing it with the index snippet', async () => {
+  const client = fixture(async route => route.endsWith('/file') ? new Response(body)
+    : Response.json({ document: { ...document, name: '映后分享.md' }, text: '节选', truncated: true }))
+  const command = {action: 'theater-file', id}
+  expect(() => client.childFrame(command)).toThrow('main EWork Odyssey window')
+  await expect(client.invoke(command)).resolves.toEqual({kind:'document', blocks:[{text: body}]})
+})
+
+it.each(['file-preview','theater-file'])('does not deliver partial bytes or bytes received after a cloud account switch (%s)', async action => {
   let switchAccount = false
   const client = fixture(async route => {
     if (!route.endsWith('/file')) return Response.json({ document, text: body, truncated: false })
     if (switchAccount) client.switchAccount()
     return new Response(switchAccount ? body : 'x')
   })
-  const command = { action: 'file-preview', id, sessionId: '' }
+  const command = { action, id, sessionId: '' }
   await expect(client.invoke(command)).rejects.toThrow('不完整')
   switchAccount = true
   await expect(client.invoke(command)).rejects.toThrow('账号已切换')

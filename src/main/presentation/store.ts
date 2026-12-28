@@ -56,6 +56,8 @@ const visibleText = (html = '') => {
   $('p:not(:last-child)').append('\n')
   return $.root().text()
 }
+export const presentationSpeakerNotes = (deck: Deck) =>
+  deck.slides.map(slide => typeof slide.remark === 'string' ? visibleText(slide.remark).trim().slice(0, 24000) : '')
 export const presentationElementText = (element: Shape) => presentationTextSegments(
   load(element.content ?? element.text?.content ?? '', null, false).root()[0]!)
   .map(segment => segment.text).join('')

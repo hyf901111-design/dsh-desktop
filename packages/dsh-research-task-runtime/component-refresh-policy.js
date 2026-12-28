@@ -1,4 +1,5 @@
 import { expandLiveWorkbenchPreset } from './live-workbench-presets.js';
+import { fixedPublicHistory } from './workbench-data-profiles.js';
 
 // Refresh intent comes from task instructions or a direct human request. Quoted
 // examples and fetched documents must not silently change the saved frequency.
@@ -33,12 +34,17 @@ export function requestedComponentRefreshInterval(text) {
 function configureRefresh(panel, interval) {
   const native = {refreshMinutes:interval,refreshEnabled:interval>0};
   const directive = interval===0 ? manualDirective : `宿主刷新设置：每${interval}分钟自动刷新（intervalMinutes=${interval}）。`;
+  // A refresh directive cannot stand in for a missing generation task.
+  // Use the same title fallback as the compiler for already supplied data.
+  const supplied = panel.content || panel.artifact || panel.view || panel.publicData || panel.library;
+  const prompt = panel.prompt === undefined && supplied
+    ? panel.title ?? panel.artifact?.title ?? panel.content?.title : panel.prompt;
   return { ...panel,
     ...(panel.publicData ? { publicData:{...panel.publicData,intervalMinutes:interval}, ...(Object.hasOwn(panel,'intervalMinutes')?{intervalMinutes:interval}:{}) } : {}),
     ...(panel.profile!==undefined&&panel.requests!==undefined ? {intervalMinutes:interval} : {}),
     ...(panel.library?.id&&panel.library.id!=='builtin-calendar' ? {library:{...panel.library,options:{...panel.library.options,...native}}} : {}),
     ...(panel.artifact?.type==='financial-widget' ? {artifact:{...panel.artifact,...native}} : {}),
-    prompt: `${panel.prompt}\n${directive}`,
+    ...(typeof prompt === 'string' && prompt.trim() ? {prompt:`${prompt}\n${directive}`} : {}),
   };
 }
 
@@ -67,6 +73,8 @@ export function preserveWorkbenchRefreshPreference(args, humanText) {
   });
   if((scoped||interval===undefined)&&!settings.size)return args;
   return {...args,panels:args.panels.map((panel,index)=>{
+    // A board-wide cadence must not turn a closed period into a rolling feed.
+    if(fixedPublicHistory(panel)&&!settings.has(index))return panel;
     const setting=settings.get(index)??(scoped?undefined:interval);
     return setting===undefined?panel:configureRefresh(panel,setting);
   })};

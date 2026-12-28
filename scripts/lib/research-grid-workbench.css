@@ -151,6 +151,42 @@ body [data-ework-grid] [data-research-preview-body]{border:0!important;border-ra
 body [data-ework-grid] [data-research-preview-body]:has(iframe[data-research-html-artifact]){padding:0!important}
 body [data-ework-grid] [data-research-node-id]::before,body [data-ework-grid] [data-research-node-id]:not([data-selected=true])::after{display:none!important}
 body [data-ework-grid] .odyssey-data-stamp{border:0!important;background:var(--grid-card)!important;color:var(--grid-muted)!important;font:400 11px/16px Inter,"Noto Sans SC",system-ui!important;padding:3px 10px!important;min-height:20px!important;cursor:default!important}
+/* Keep the observation period distinct from controls and avoid losing
+   refresh state behind a long provider name or a range spanning two years.
+   The frame budget reserves one 24px line for this entire footer. */
+body [data-ework-grid] [data-research-node-id]>.odyssey-data-stamp{container:ew-stamp / inline-size;gap:8px;box-shadow:inset 0 1px color-mix(in srgb,currentColor 18%,transparent)}
+body [data-ework-grid] .odyssey-data-stamp .odyssey-data-frequency{container:ew-stamp-label / inline-size;flex:1 1 0;gap:0}
+body [data-ework-grid] .odyssey-data-stamp .ew-stamp-sep{flex:none;white-space:pre}
+body [data-ework-grid] .odyssey-data-stamp .ew-stamp-mode{flex:none}
+body [data-ework-grid] .odyssey-data-stamp .ew-source-actions{gap:6px}
+body [data-ework-grid] .odyssey-data-stamp .ew-source-actions button{box-sizing:border-box;min-width:24px;height:22px;text-align:center;color:var(--grid-text,currentColor)}
+body [data-ework-grid] .odyssey-data-stamp .ew-source-actions button:focus-visible{outline:1px solid var(--grid-primary,#2684f5);outline-offset:-1px}
+body [data-ework-grid] .odyssey-data-stamp .ew-source-actions time{padding-right:8px;border-right:1px solid color-mix(in srgb,currentColor 28%,transparent);line-height:12px}
+@container ew-stamp (width < 413px){
+ body [data-ework-grid] .ew-source-actions .ew-stamp-long{display:none}
+}
+@container ew-stamp (width < 330px){
+ body [data-ework-grid] .ew-source-actions time[data-short]{font-size:0}
+ body [data-ework-grid] .ew-source-actions time[data-short]::after{content:attr(data-short);font-size:11px}
+ body [data-ework-grid] .odyssey-data-stamp .ew-source-actions{gap:4px}
+ body [data-ework-grid] .odyssey-data-stamp .ew-source-actions time{padding-right:6px}
+}
+@container ew-stamp (width < 245px){
+ body [data-ework-grid] .odyssey-data-stamp .ew-source-actions button{min-width:22px}
+ body [data-ework-grid] .odyssey-data-stamp .ew-source-actions time{padding-right:4px;letter-spacing:-.18px}
+ body [data-ework-grid] .odyssey-data-stamp .ew-source-actions time[data-end]::after{content:attr(data-end)}
+}
+@container ew-stamp-label (width < 230px){
+ body [data-ework-grid] .odyssey-data-frequency .ew-stamp-origin[data-short] .ew-stamp-full{display:none}
+ body [data-ework-grid] .odyssey-data-frequency .ew-stamp-origin[data-short]::after{content:attr(data-short);font-size:11px}
+}
+@container ew-stamp-label (width < 178px){
+ body [data-ework-grid] .odyssey-data-frequency .ew-stamp-mode[data-short]{font-size:0}
+ body [data-ework-grid] .odyssey-data-frequency .ew-stamp-mode[data-short]::after{content:attr(data-short);font-size:11px}
+}
+@container ew-stamp-label (width < 110px){
+ body [data-ework-grid] .odyssey-data-frequency :is(.ew-stamp-origin,.ew-stamp-sep){display:none}
+}
 body [data-ework-grid] button.odyssey-data-stamp:not(:disabled),body [data-ework-grid] button.odyssey-data-stamp:not(:disabled) *{cursor:pointer!important}
 /* The outline is outside the card's bounds: native WebContentsView surfaces
    paint above renderer overlays, but cannot cover this external edge. */
@@ -185,6 +221,9 @@ body [data-research-canvas][data-ework-grid] [data-research-node-id]{--grid-scro
 body [data-research-canvas][data-ework-grid] [data-research-node-id]:is([data-selected=true],[open]){--grid-scroll-thumb:var(--ework-scroll-thumb,#0000001a)}
 body[data-ds-dark-theme] [data-research-canvas][data-ework-grid] [data-research-node-id]:is([data-selected=true],[open]){--grid-scroll-thumb:var(--ework-scroll-thumb,#333333)}
 @layer ework-workbench{
+/* HTML previews already supply the same content inset as the card title.
+   Keep it once. Native content still uses the wrapper's own padding. */
+body [data-ework-grid] [data-research-node-id] .rScV5Q_containerContent:has(iframe[data-research-html-artifact]){padding:0!important}
 body [data-research-canvas][data-ework-grid] [data-research-node-id] :is([data-research-preview-body],.rScV5Q_previewBody,.rScV5Q_artifactBody,.odyssey-component-primary,.rScV5Q_containerTableScroll,.rScV5Q_containerMarkdown,.rScV5Q_mindMap,.odyssey-generation-records,.rScV5Q_textPreview,textarea){scrollbar-gutter:auto!important;scrollbar-width:none!important;scrollbar-color:var(--grid-scroll-thumb) transparent!important}
 body [data-research-canvas][data-ework-grid] [data-research-node-id] ::-webkit-scrollbar{display:none!important;width:0px!important;height:0px!important;background:transparent!important}
 body [data-research-canvas][data-ework-grid] [data-research-node-id] ::-webkit-scrollbar-thumb{background:var(--grid-scroll-thumb)!important;border-radius:4px!important}

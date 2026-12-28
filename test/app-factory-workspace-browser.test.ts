@@ -91,7 +91,6 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     }
     await load()
     const plus=page.locator('[data-home-app="app-factory"]')
-    const app=page.locator('button[data-home-app^="factory-app-"]')
     const artifact=`<!doctype html><form id="timerForm"><label>备注<input></label><button id="timer" type="submit">开始</button></form><script>timer.textContent=localStorage.getItem('state') || '开始';timerForm.onsubmit=e=>{e.preventDefault();localStorage.setItem('state','运行中');timer.textContent='运行中'}<\/script><button type="button" id="advice">智能建议</button><output id="reply"></output><output id="background"></output><script>if(window.odysseyApp.ai)window.odysseyApp.ai.complete('页面自动调用').catch(()=>{background.textContent='等待手动操作'});advice.onclick=async()=>{reply.textContent=(await window.odysseyApp.ai.complete('如何安排下一次专注？')).text}<\/script>`
     await plus.click()
     await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
@@ -179,6 +178,15 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.getByRole('button',{name:'Annotate app preview'}).click()
     await page.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'zh' })
     const idBeforeTest=await page.locator('body').getAttribute('data-app-factory-project')
+    // Troy and the digital office are built-ins with the same ID prefix.
+    // Follow this project's ID across renames, unlisting and reload.
+    const app=page.locator(`button[data-home-app="${idBeforeTest}"]`)
+    const openPublished=async()=>{
+      await app.waitFor({state:'attached'})
+      if(await app.evaluate((el:HTMLElement)=>!!el.closest('[inert]')))
+        await page.locator('[data-home-app-page=next]').click()
+      await app.click()
+    }
     expect(store.request('readData','browser-fixture',idBeforeTest!,{scope:'draft'})).toEqual({})
     await page.frameLocator('iframe').getByText('开始').click()
     await page.frameLocator('iframe').getByText('运行中').waitFor()
@@ -202,7 +210,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(await app.getAttribute('aria-label')).toBe('测试专注钟')
     store.close();store=new FactoryProjectStore(dir)
     await load()
-    await app.click()
+    await openPublished()
     await expect.poll(()=>page.locator('body').getAttribute('data-app-factory-chat-session')).toBe(first.current)
     expect(await page.evaluate(()=>(window as any).factoryNativeList().ids)).toEqual(first.ids)
     await page.frameLocator('iframe').getByRole('button',{name:'开始'}).click()
@@ -218,7 +226,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     }))
     expect(denied).toBe('form-action')
     await page.getByRole('button',{name:'首页',exact:true}).click()
-    await app.click()
+    await openPublished()
     await page.frameLocator('iframe').getByRole('button',{name:'运行中'}).waitFor()
     const linked=await page.evaluate(()=>(window as any).addExistingConversation('应用运行协作'))
     const currentConversation=()=>page.locator('body').getAttribute('data-app-factory-chat-session')
@@ -256,7 +264,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     expect(restored!.name).toBe('专注计时器')
     await page.getByRole('button',{name:'首页',exact:true}).click()
     expect(await app.getAttribute('aria-label')).toBe('测试专注钟')
-    await app.click()
+    await openPublished()
     await expect.poll(currentConversation).toBe(linked)
     const head=page.locator('.od-app-factory > header')
     const manage=head.getByRole('button',{name:'应用管理',exact:true})
@@ -304,7 +312,7 @@ it('creates a draft from chat, publishes an immutable version before the home pl
     await page.getByRole('button',{name:'首页',exact:true}).click()
     await load()
     expect(await app.getAttribute('aria-label')).toBe('团队专注钟')
-    await app.click()
+    await openPublished()
     await page.frameLocator('iframe').getByRole('button',{name:'运行中'}).waitFor()
     await expect.poll(currentConversation).toBe(linked)
     await page.getByRole('button',{name:'首页',exact:true}).click()

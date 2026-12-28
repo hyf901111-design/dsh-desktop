@@ -1,6 +1,16 @@
 import { expect, it } from 'vitest'
+import { isOfficeMeetingTurn } from '../services/messaging/contact-assistants.js'
 import { nativeSkills, selectCloudSkill } from '../services/messaging/cloud-skills.js'
 import { groupKnowledgeQuestion, groupKnowledgeQuestions, hostedGroupRequests } from '../services/messaging/group-knowledge.js'
+
+it('isolates office assignments without dropping ordinary contact or group chat context', () => {
+  const task = { contactChat: true, question: '【会议讨论】请勿提供个人信息。\n\n全组任务（背景）\n安排例会\n\n你的唯一分工\n核实总时长' }
+  expect(isOfficeMeetingTurn(task)).toBe(true)
+  expect(isOfficeMeetingTurn({ ...task, question: task.question.replace('会议讨论', '会后分工') })).toBe(true)
+  expect(isOfficeMeetingTurn({ ...task, contactChat: false })).toBe(false)
+  expect(isOfficeMeetingTurn({ ...task, question: '【会议讨论】请接着刚才的安排说。' })).toBe(false)
+  expect(isOfficeMeetingTurn({ ...task, question: '关于这段说明：' + task.question })).toBe(false)
+})
 
 it('distinguishes advice about slides from an actual file request', () => {
   const profile = { skillIds: nativeSkills }

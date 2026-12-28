@@ -15,12 +15,13 @@ type ResearchVoiceCaptureEvent =
   | { type: 'level'; level: number }
   | { type: 'input-stalled' | 'input-restored' | 'input-incomplete' }
   | { type: 'final'; text: string }
-  | { type: 'utterance'; text: string; clearSpeech?: boolean }
+  | { type: 'utterance'; text: string; clearSpeech?: boolean; quoted?: true; continuationMs?: number }
   | { type: 'error'; code: string; message: string }
   | { type: 'cancelled' }
 
 export type ResearchVoiceNativeEvent =
-  | { type: 'command-frame' | 'command-end'; requestId: string; commandPcm?: Uint8Array }
+  | { type: 'command-lead'; requestId: string }
+  | { type: 'command-frame' | 'command-end'; requestId: string; commandPcm?: Uint8Array; quietAfterSample?: number; sustainedSpeech?: boolean }
   | { type: 'command-reset'; requestId: string; witness?: string; peer?: string; reviewTail?: Uint8Array }
   | { type: 'command-down'; requestId: string }
   | { type: 'command-up'; requestId: string }
@@ -30,6 +31,7 @@ export type ResearchVoiceNativeEvent =
   | (ResearchVoiceCaptureEvent & { requestId: string; commandPcm?: Uint8Array; reviewText?: string })
 
 export type ResearchVoiceEvent =
+  | ({ type: 'command-lead' | 'command-onset' | 'command-sustained' } & ResearchVoiceRequest)
   | { type: 'toggle'; sessionId: string }
   | { type: 'hold-start'; sessionId: string }
   | { type: 'finish'; sessionId: string }

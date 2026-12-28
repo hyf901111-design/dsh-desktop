@@ -1,0 +1,306 @@
+/* The cabinet, glass lip and mics are drawn in the scene. These luminous
+   controls occupy the projected face of the glass, never the viewport. */
+#cinema[data-reading] #lectern-panel { display: none; }
+#lectern-panel {
+  --compose-hover: #ffffff1a;
+  --compose-fg: #f1f4f5;
+  --compose-muted: #a8b6bb;
+  --signal: #83e4c2;
+  --hardware: linear-gradient(#262d30,#1b2024);
+  --edge: #e7f6ff1f;
+  --controls: clamp(30px,14cqh,43px);
+  background: #06090b;
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: auto;
+  container-type: size;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto minmax(0,1fr);
+  grid-template-columns: 51fr 49fr;
+  gap: 0 8px;
+  color: var(--compose-fg);
+  font: 500 14px/1.4 var(--ui-font);
+  color-scheme: dark;
+  isolation: isolate;
+}
+#lectern-panel[hidden], #lectern-panel [hidden] { display: none !important; }
+@media (prefers-reduced-motion: no-preference) {
+  #lectern-panel:not([hidden]) { animation: lectern-wake 155ms ease-out; }
+}
+@keyframes lectern-wake { from { opacity: 0; } }
+#lectern-panel * { box-sizing: border-box; }
+#lectern-panel #glass-keys {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 51fr 49fr;
+  gap: 8px;
+}
+#source-keys,#speaker-keys,.hardware-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: var(--controls);
+  padding: 0 7px;
+  background: var(--hardware);
+  box-shadow: inset 0 1px var(--edge), inset 0 -1px #080c10;
+}
+#cinema #lectern-panel button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  color: inherit;
+  height: min(32px,calc(var(--controls) - 2px));
+  padding: 0 6px;
+  min-width: 28px;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 540;
+}
+#cinema #lectern-panel button:is([aria-pressed=true],[aria-expanded=true]) { color: var(--signal); }
+#cinema #lectern-panel button:not(:disabled):hover { background-color:#ffffff17; color:white; }
+#cinema #lectern-panel button:not(:disabled):active { background-color:#0005; }
+#cinema #lectern-panel button:focus-visible { outline-color:var(--signal); }
+#cinema #lectern-panel button:disabled { opacity:.4; }
+#cinema #lectern-panel :is(input,textarea) { font-family:inherit; border:0; margin:0; color:inherit; }
+#cinema #lectern-panel :is(input,textarea)::placeholder { color:#92a2a6; }
+#cinema #lectern-panel :is(input,textarea):focus { outline:none; }
+#player-bay,#prompt-bay {
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0,1fr) auto;
+  background: #0f1518;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+}
+#source-keys, #speaker-keys { justify-content: flex-start; min-width:0; }
+#playing-title { margin-right:auto; font-size:13px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#cinema #prompt-key { margin-right:auto; }
+#cinema #lectern-panel #cue-narrate, #cinema #page-deck #cue-narrate {
+  flex: 0 0 auto;
+  font-weight: 600;
+  padding: 0 8px;
+  gap: 5px;
+  white-space: nowrap;
+}
+#cinema #cue-narrate svg { flex: none; }
+#cinema #lectern-panel #cue-narrate:not(:disabled) { color: var(--signal); background-color:#68eac414; }
+#cinema #lectern-panel #cue-narrate:not(:disabled):hover { background-color:#68eac426; }
+#cinema #lectern-panel #cue-narrate[aria-pressed=true] { color: #142a24; background-color: var(--signal); }
+#cinema #lectern-panel #cue-narrate[aria-pressed=true]:hover { background-color: #a3eed4; }
+#cinema #page-deck #cue-narrate { margin-right: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  #cue-narrate[data-state=playing] path + path { animation: lectern-wave 1.25s ease-in-out infinite; }
+  #cue-narrate[data-state=playing] path:last-child { animation-delay: .2s; }
+}
+@keyframes lectern-wave { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
+@media (max-width: 390px) {
+  #cinema #page-deck #cue-narrate { padding-inline: 3px; font-size:12px; gap:3px; margin-right:0; }
+  #cinema #page-deck:has(#cue-narrate:not([hidden])) { gap:1px; }
+}
+#cinema #lectern-panel:not([data-compact]) #monitor-key { display:none; }
+#cinema #lectern-panel:not([data-compact]) #present-media { order:-1; }
+#cinema #lectern-panel #monitor-preview {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  min-height: 0;
+  border-radius:0;
+  background:#030607;
+}
+#confidence { width:100%; height:100%; object-fit:contain; }
+#cinema #lectern-panel :is(#page-deck,#transport) {
+  position: relative;
+  inset: auto;
+  transform: none;
+  width: 100%;
+  max-width: 100%;
+  border: 0;
+  padding: 0;
+  border-radius: 0;
+  gap: 3px;
+  justify-content: center;
+  box-shadow: none;
+  backdrop-filter:none;
+  opacity:1;
+  color: inherit;
+  background: transparent;
+}
+#lectern-panel #book-title { display:none; }
+#lectern-panel #page-deck label { margin-inline: 6px; color: #c0d2d8; }
+#lectern-panel #page-jump { width:auto; min-width:30px; height:23px; text-align:center; border-radius:3px; }
+#lectern-panel #film-volume { width: min(6cqw,58px); }
+#cinema #lectern-panel #transport button { flex:none; padding:0; }
+#lectern-panel #film-seek { accent-color:var(--signal); min-width:24px; }
+#cinema #lectern-panel #film-list {
+  position:absolute;
+  inset:0;
+  z-index:2;
+  width:100%;
+  padding:0;
+  overscroll-behavior:contain;
+  background:linear-gradient(145deg,#20282c,#0d1417);
+  display:flex;
+  flex-direction:column;
+  gap:0;
+  color:#f0f5f7;
+}
+#cinema #lectern-panel #film-list .dismiss {
+  position:absolute;
+  right:4px;
+  top:0;
+  color:var(--compose-muted);
+  z-index:2;
+}
+#cinema #player-bay:has(#film-list:not([hidden])) :is(#monitor-preview,#monitor-controls) { visibility:hidden; }
+#cinema #lectern-panel #film-local { overflow:auto; padding:8px; min-height:0; }
+#cinema:not([data-client-projection]) #lectern-panel #film-local { margin-top:26px; }
+#cinema #lectern-panel #add-film {
+  width:100%;
+  min-height:min(45px,23cqh);
+  border:1px dashed #acbabd63;
+  color:var(--signal);
+  background:#8ad7bf0d;
+}
+#cinema #lectern-panel #cinema-queue button:first-child { justify-content:flex-start; }
+#cinema #lectern-panel #cinema-queue { margin-top:6px; max-height:none; }
+#cinema #lectern-panel #film-error { color:#ffb69e; font-size:12px; margin:3px 10px; }
+.projection-sources,.projection-sources section {
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+}
+.projection-sources > div,.projection-sources nav {
+  display:flex;
+  flex:none;
+  align-items:center;
+  min-width:0;
+  flex-wrap:nowrap;
+  overflow-x:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:none;
+  border-bottom:1px solid var(--edge);
+  padding:0 6px;
+}
+.projection-sources > div { padding-right:34px; }
+#cinema #lectern-panel .projection-sources :is(div[role=group],nav) button {
+  flex-shrink:0;
+  color:#b4c0c5;
+  padding:0 9px;
+  border-radius:0;
+}
+#cinema #lectern-panel .projection-sources :is(div[role=group],nav) button[aria-pressed=true] {
+  color:var(--signal);
+  box-shadow: inset 0 -2px;
+}
+#cinema #lectern-panel .projection-sources nav button { font-size:12px; height:26px; padding:0 6px; }
+#cinema #lectern-panel .projection-sources input {
+  height:30px;
+  flex:none;
+  font-size:13px;
+  width:100%;
+  appearance:none;
+  background:#080d1061;
+  padding:0 13px;
+  user-select:text;
+  -webkit-user-select:text;
+}
+#cinema #lectern-panel .projection-sources input:focus { box-shadow:inset 2px 0 var(--signal); }
+.source-search { display:flex; align-items:center; }
+#cinema #lectern-panel .source-search input { flex:1; min-width:0; }
+#cinema #lectern-panel .source-search button { flex:none; width:33px; color:var(--compose-muted); }
+#cinema #lectern-panel .source-search button[aria-expanded=true] { color:var(--signal); }
+.projection-results, #lectern-panel #film-local, #cue-text {
+  overscroll-behavior:contain;
+  overflow:auto;
+  scrollbar-width:thin;
+  scrollbar-color:#b7c3c951 transparent;
+}
+#cinema #lectern-panel .projection-results .projection-item {
+  width:100%;
+  height: clamp(31px,13.5cqh,43px);
+  border-bottom:1px solid #efffff0e;
+  border-radius:0;
+  padding:0 11px;
+  gap:10px;
+  justify-content:flex-start;
+}
+.projection-item svg { color:#9ac6b7; width:16px; height:16px; }
+.projection-item span { display:flex; align-items:center; gap:5px; flex:1; min-width:0; }
+.projection-item strong,.projection-item small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.projection-item strong { font-size:13px; font-weight:510; }
+.projection-item small { margin-left:auto; max-width:36%; font-size:11px; color:var(--compose-muted); }
+#cinema #lectern-panel .projection-results p { color:var(--compose-muted); text-align:center; margin:10px; }
+.prompt-copy {
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 3%,#1c272b,#10171b);
+}
+.prompt-copy::before {
+  content:"";
+  position:absolute;
+  left:6px;
+  top:20px;
+  width:6px;
+  height:9px;
+  background:var(--signal);
+  clip-path:polygon(0 0,100% 50%,0 100%);
+}
+#cinema #lectern-panel #cue-text {
+  font: 500 clamp(16px,5.97cqh,24px)/1.58 var(--ui-font);
+  display:block;
+  width:100%;
+  height:100%;
+  background:none;
+  resize:none;
+  /* Bring the last line up to the green reading mark, even for two lines. */
+  padding:10px 18px max(10px,calc(100cqh - 2 * var(--controls) - 1lh - 10px));
+  border:0;
+  border-radius:0;
+  user-select:text;
+  -webkit-user-select:text;
+  caret-color:var(--signal);
+}
+#cinema #lectern-panel #cue-text:focus { box-shadow:inset 0 0 0 1px #89ebc24f; }
+#cinema #lectern-panel #cue-play { gap:4px; white-space:nowrap; }
+#cue-speed { font-size:13px; text-align:center; width:3.64em; font-variant-numeric:tabular-nums; }
+#cinema #lectern-panel #cue-slower { margin-left:auto; }
+#lectern-panel[data-compact] { grid-template-columns: minmax(0,1fr); }
+#lectern-panel[data-compact] #glass-keys { display:flex; gap:0; }
+#lectern-panel[data-compact] #speaker-keys { flex:1; padding-left:0; }
+#lectern-panel[data-compact] #source-keys { padding-right:0; }
+#lectern-panel[data-compact] #playing-title { display:none; }
+#lectern-panel[data-compact] #source-keys { flex:none; }
+#lectern-panel[data-compact] #speaker-keys { gap:1px; }
+#cinema #lectern-panel[data-compact] #glass-keys button { padding:0 5px; }
+#cinema #lectern-panel .projection-sources nav { scroll-snap-type:x proximity; }
+#cinema #lectern-panel .projection-sources nav button { scroll-snap-align:start; }
+#lectern-panel[data-compact] #source-keys #present-media { order:-1; }
+#lectern-panel[data-compact][data-prompt] #player-bay,
+#lectern-panel[data-compact]:not([data-prompt]) #prompt-bay { display:none; }
+#cinema #lectern-panel[data-compact] #monitor-key::after { content:"放映"; }
+@container (max-width: 335px) {
+  #cinema #lectern-panel[data-compact] #glass-keys button { padding-inline:3px; font-size:12px; gap:3px; }
+  #lectern-panel[data-compact] #speaker-keys, #lectern-panel[data-compact] #source-keys { padding-inline:2px; }
+}
+@container (max-width: 275px) {
+  #cinema #lectern-panel[data-compact] #monitor-key::after { display:none; }
+  #lectern-panel #cue-play span { display:none; }
+}
+@container (max-height:220px) {
+  #cinema #lectern-panel .projection-sources input { height:25px; }
+  #cinema #lectern-panel .projection-sources nav button { height:23px; }
+  #cinema #lectern-panel .projection-sources nav:has(button:only-child) { display:none; }
+  #cinema #lectern-panel .projection-sources .projection-item { height:28px; }
+}
+@container (max-width:350px) {
+  #cinema #lectern-panel :is(#film-volume,#film-length) { display:none; }
+  #cinema #lectern-panel #transport { gap:1px; }
+  #cinema #lectern-panel #monitor-key::after { content:"播放"; }
+  #cinema #lectern-panel #prompt-key span { font-size:12px; }
+}

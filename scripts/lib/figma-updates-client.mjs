@@ -50,11 +50,17 @@ function patchAboutReleaseNotes(source) {
               className: "sherlock-about-changelog-heading", children: [${heading}, ${creationGuide}]
             }) : ${heading}`)
   }
-  source = exact(source, creationGuide, `jsx("button", {
+  const gameGuide = `jsx("button", {
                 type: "button", "data-about-show-cyclops": true,
                 onClick: () => window.sherlockAbout.showIntroduction("cyclops"),
                 children: chinese ? "重看游戏介绍" : "Replay the game intro"
-              }), ${creationGuide}`)
+              })`
+  source = exact(source, creationGuide, `${gameGuide}, ${creationGuide}`)
+  source = exact(source, gameGuide, `jsx("button", {
+                type: "button", "data-about-show-town": true,
+                onClick: () => window.sherlockAbout.showIntroduction("town"),
+                children: chinese ? "重看小镇介绍" : "Replay the town intro"
+              }), ${gameGuide}`)
   const history = 'jsxs("section", { className: "sherlock-about-changelog", children:'
   return exact(source, history, `updateNotes.length ? jsxs("details", {
               key: update.availableVersion, open: true, className: "sherlock-about-release", "data-about-update-notes": true,

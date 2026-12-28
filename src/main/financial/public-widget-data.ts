@@ -167,10 +167,25 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     if(!rows.size&&failure)throw failure
     return rows
    }
+   // Only mainland A shares have the verified CNY amount convention below.
+   // Never approximate turnover as last price times volume or read the
+   // index/HK/US fields at these offsets.
+   const equityTurnover=(s:SymbolRef,raw:string|undefined)=>{
+    if(!(s.market==='SH'&&/^6\d{5}$/.test(s.code)||s.market==='SZ'&&/^[03]\d{5}$/.test(s.code))||
+       !raw||!/^\d{1,16}(?:\.\d{1,6})?$/.test(raw))return {}
+    const turnoverCny=Number(raw)
+    return turnoverCny<=Number.MAX_SAFE_INTEGER?{turnoverCny}:{}
+   }
    const parseQuote=(s:SymbolRef,fields:string[]|undefined)=>{
     if(!fields||!(s.market==='US'?(fields[2]===quoteCode(s.code)||fields[2]?.startsWith(quoteCode(s.code)+'.')):fields[2]===s.code))throw Error('暂无该证券可用行情')
     const price=number(fields[3]),asOf=tradingDate(fields[30]??'');if(price===null||price<=0||!asOf)throw Error('暂无该证券有效行情')
-    return {...s,price,priceChange:number(fields[31]),changePercent:number(fields[32]),asOf,quotedAt:quoteTimestamp(fields[30]??'',s.market),quality:'公开报价 · 时效未确认',source:'腾讯财经'}
+    // The amount in the price/lot/amount tuple is in yuan. The separate
+    // volume and ten-thousand-yuan totals cross-check its shape and scale.
+    const tuple=fields[35]?.split('/'),total=number(fields[37]),amount=number(tuple?.[2])
+    const turnover=tuple?.length===3&&number(tuple[0])===price&&number(tuple[1])!==null&&
+     number(tuple[1])===number(fields[36])&&total!==null&&total>=0&&amount!==null&&
+     Math.abs(total*10000-amount)<=10000?equityTurnover(s,tuple[2]):{}
+    return {...s,...turnover,price,priceChange:number(fields[31]),changePercent:number(fields[32]),asOf,quotedAt:quoteTimestamp(fields[30]??'',s.market),quality:'公开报价 · 时效未确认',source:'腾讯财经'}
    }
    const sinaQuotes=async(symbols:SymbolRef[])=>{
     const rows=new Map<string,string[]>()
@@ -186,7 +201,7 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     const price=number(fields?.[3]),previous=number(fields?.[2]),asOf=tradingDate(fields?.[30]??''),quotedAt=quoteTimestamp((fields?.[30]??'')+' '+(fields?.[31]??''),s.market)
     if(price===null||price<=0||!asOf||!quotedAt)throw Error('暂无该证券有效行情')
     const priceChange=previous!==null&&previous>0?price-previous:null
-    return {...s,price,priceChange,changePercent:priceChange!==null?priceChange/previous!*100:null,asOf,quotedAt,source:'新浪财经',quality:'公开报价 · 时效未确认'}
+    return {...s,...equityTurnover(s,fields?.[9]),price,priceChange,changePercent:priceChange!==null?priceChange/previous!*100:null,asOf,quotedAt,source:'新浪财经',quality:'公开报价 · 时效未确认'}
    }
    const history=async(s:SymbolRef,period:string,adjustment:string)=>{
     let id=symbolId(s)
@@ -256,7 +271,17 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     const fallback=q.symbols.filter((s:SymbolRef)=>['SH','SZ'].includes(s.market)&&missing.has(symbolId(s)))
     if(fallback.length){try{const backup=await sinaQuotes(fallback);for(const s of fallback){try{values.set(symbolId(s),parseSinaQuote(s,backup.get(symbolId(s))));missing.delete(symbolId(s))}catch{check()}}}catch{check()}}
     const quotes:Row[]=q.symbols.flatMap((s:SymbolRef)=>values.has(symbolId(s))?[values.get(symbolId(s))!]:[])
-    if(q.asset==='index'){const native=quotes.filter(p=>p.market!=='INDEX');for(let i=0;i<native.length;i+=4)await Promise.all(native.slice(i,i+4).map(async quote=>{try{quote.series=(await history(quote as SymbolRef,'1d','none')).bars.slice(-60).map((b:Row)=>b.close)}catch{check();quote.series=[]}}))}
+    if(q.asset==='index'){
+     const native=quotes.filter(p=>p.market!=='INDEX')
+     for(let i=0;i<native.length;i+=4)await Promise.all(native.slice(i,i+4).map(async quote=>{
+      try{
+       const trend=await history(quote as SymbolRef,'1d','none'),bars=trend.bars.slice(-60)
+       quote.series=bars.map((b:Row)=>b.close)
+       quote.seriesDates=bars.map((b:Row)=>b.date)
+       quote.seriesSource=trend.source
+      }catch{check();quote.series=[];quote.seriesDates=[]}
+     }))
+    }
     result={quotes,errors:[...missing.values()],source:[...new Set(quotes.map(p=>p.source))].join(' / ')||'腾讯财经'}
    }else if(q.action==='history'){
     try{result=await history(q.symbols[0],q.period,q.adjustment)}catch(error){check();result={bars:[],error:(error as Error).message,source:'腾讯财经'}}
@@ -312,7 +337,8 @@ export function createPublicFinancialWidgetData(options:{identity:()=>string|nul
     const trend=await history({code:'HSTECH',market:'HK',name:hangSengTech.name},'1d','none')
     const series=trend.bars.slice(-60).map((bar:Row)=>bar.close)
     if(series.length>1){
-     hangSengTech.series=series;hangSengTech.seriesSource=trend.source;delete hangSengTech.seriesError
+     hangSengTech.series=series;hangSengTech.seriesDates=trend.bars.slice(-60).map((bar:Row)=>bar.date)
+     hangSengTech.seriesSource=trend.source;delete hangSengTech.seriesError
      result.errors=result.errors?.filter((error:Row)=>error.code!=='HSTECH.HK'||!String(error.error).startsWith('走势更新失败'))
     }
    }catch{check()}

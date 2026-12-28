@@ -22,7 +22,7 @@ html[data-odyssey-native-window-move] .od-app-factory > .af-header,
 html[data-odyssey-native-window-move] .af-header .workspace-app-title,
 html[data-odyssey-native-window-move] .af-header .workspace-app-title * { -webkit-app-region:no-drag;touch-action:none; }
 .od-app-factory:has(> .af-shade, > .af-publish-overlay, > .af-editor-menu) .af-header { --odyssey-popup-window-drag:no-drag; }
-.od-app-factory .af-header img { width:20px;height:20px; }
+:where(.od-app-factory .af-header) img { width:20px;height:20px; }
 .od-app-factory .af-dialog button { border:0;background:var(--af-control);color:var(--af-text);border-radius:6px;padding:7px 13px;font:inherit;cursor:pointer; }
 .od-app-factory .af-dialog button:hover { background:var(--af-hover); }
 .od-app-factory :is(.af-welcome,.af-dialog) button:focus-visible { outline:2px solid var(--af-focus);outline-offset:2px; }
@@ -101,6 +101,15 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 .od-app-factory .af-header.workspace-app-topbar .workspace-app-title { min-width:0;flex:0 1 auto; }
 .od-app-factory .af-header .af-run-conversations { border:0; padding:3px 5px; border-radius:6px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
 .od-app-factory .af-run-conversations:is(:hover,:focus-visible,[aria-expanded=true]) { background:var(--af-hover); }
+.od-app-factory .af-header[data-office-sessions] > button.workspace-session-add { margin-inline-start:auto; order:1; }
+.od-app-factory .af-header > button.od-venue-home:not([hidden]) {
+  display:grid;place-items:center;order:2;flex:0 0 30px;width:30px;height:30px;
+  color:var(--af-muted);padding:0;border:0;border-radius:7px;background:transparent;
+  cursor:pointer;-webkit-app-region:no-drag;
+}
+.od-app-factory .af-header > button.od-venue-home[hidden] { display:none; }
+.od-app-factory .af-header > button.od-venue-home:is(:hover,:focus-visible) { background:var(--af-control);color:var(--af-text); }
+.od-app-factory .af-header > button.od-venue-home:focus-visible { outline:2px solid var(--af-focus); }
 .od-app-factory .af-header button.af-manage-button {
   display:inline-grid;place-items:center;flex:0 0 30px;width:30px;height:30px;margin-inline-start:auto;padding:0;
   border:0;border-radius:7px;background:var(--odyssey-header-icon-bg,light-dark(#fafafa,#292929));
@@ -117,6 +126,40 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 /* Keep the app frame covered until its document has loaded. */
 .od-app-factory [data-factory-opening] {
   position:absolute;inset:0;display:grid;place-items:center;background:var(--af-canvas);
+}
+.od-app-factory .af-town-opening {
+  position:absolute;inset:0;z-index:1;display:grid;place-items:center;overflow:hidden;
+  color:light-dark(#232323,#fff);
+}
+.od-app-factory .af-town-opening svg {
+  display:block;width:min(20%,clamp(75px,8vw,112.5px));max-height:21%;overflow:visible;
+}
+@media (prefers-reduced-motion:no-preference) {
+  .af-town-opening svg { animation:af-town-arrive .48s cubic-bezier(.2,.75,.18,1) both; }
+  .af-town-opening svg > path {
+    transform-origin:center;transform-box:fill-box;
+    animation:af-town-twinkle 1.85s ease-in-out infinite;
+  }
+  .af-town-opening g > path { animation:af-town-wave 1.85s ease-in-out infinite; }
+  .af-town-opening g > path:nth-child(2) { animation-delay:.065s; }
+  .af-town-opening g > path:nth-child(3) { animation-delay:.13s; }
+  .af-town-opening g > path:nth-child(4) { animation-delay:.195s; }
+  .af-town-opening g > path:nth-child(5) { animation-delay:.26s; }
+  .af-town-opening g > path:nth-child(6) { animation-delay:.12s; }
+  .af-town-opening g > path:nth-child(7) { animation-delay:.2s; }
+  .af-town-opening g > path:nth-child(8) { animation-delay:.28s; }
+  .af-town-opening g > path:nth-child(9) { animation-delay:.36s; }
+}
+@keyframes af-town-arrive { from { opacity:.52;transform:translateY(6px) scale(.94); } }
+@keyframes af-town-wave {
+  0%,34%,100% { transform:translateY(0); }
+  16% { transform:translateY(-4px); }
+}
+@keyframes af-town-twinkle {
+  0% { transform:rotate(0) scale(1); }
+  16% { transform:rotate(-13deg) scale(.84); }
+  37% { transform:rotate(76deg) scale(1.18);filter:drop-shadow(0 0 6px #ffc81965); }
+  52%,100% { transform:rotate(90deg) scale(1); }
 }
 .history-app-preview {flex:1;min-height:0;display:grid;place-items:center}
 .af-opening-preview {box-sizing:border-box;width:min(96%,1220px);max-height:94%;height:min(92%,880px);overflow:hidden;

@@ -13,8 +13,8 @@ import {canvasHumanRequest} from './canvas-task-routing.js'
 import {COMPONENT_SURFACE_STYLE_RULES,PANEL_COLOR_INSTRUCTION} from './design-policy.js'
 import {TRUSTED_TYPES_COMPONENT_INSTRUCTION} from './html-trusted-types-validation.js'
 import {managementListRequested, scopedModeTurn, selectedReadIssue, workspaceReferenceIntent} from './client-mode-reference.js'
-import {LOST_VIEW_GUIDANCE,isVisibleCapabilityTool} from './client-visible-binding.js'
-import {clientModeTurn, isQuickCommand, disallowedModeTool, lostVisibleClientView, modeProfilePrompt, routeModeTools} from './client-mode-profile.js'
+import {LOST_CANVAS_GUIDANCE,LOST_VIEW_GUIDANCE,isVisibleCapabilityTool,requiresBoundCanvas} from './client-visible-binding.js'
+import {clientModeTurn, isQuickCommand, disallowedModeTool, lostResearchCanvas, lostVisibleClientView, modeProfilePrompt, routeModeTools} from './client-mode-profile.js'
 import {homeGuideReplayTools} from './home-guide-replay-route.js'
 import {deferHistorySearchAnswer, historySearchModelMessage, historySearchReceipts} from './history-search-evidence.js'
 import {spreadsheetQuickPrompt} from './spreadsheet-quick-prompts.js'
@@ -245,6 +245,7 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
    return permitsWebCall(scope,exec.name,exec.arguments)?undefined:'本轮按用户限定的资料作答。'
   }
   const original=clientModeTurn(exec.agent?.session)
+  if(requiresBoundCanvas(exec.name)&&lostResearchCanvas(exec.agent?.session,original))return LOST_CANVAS_GUIDANCE
   if(isVisibleCapabilityTool(exec.name)&&lostVisibleClientView(exec.agent?.session,original))return LOST_VIEW_GUIDANCE
   const turn=effectiveTurns.get(original)??original
   const unsupported=turn&&(disallowedModeTool(turn,exec.name,exec.arguments)??(exec.name==='client_action'?selectedReadIssue(turn,exec.arguments):undefined))
@@ -366,6 +367,12 @@ export function registerConversationComponentsPolicy(ctx,{readWorkspaceReference
    const claimed=request.messages?.findLast(message=>message.role==='user'&&message.source?.kind==='user')
    if(claimed&&claimed.id!==turn.messageId)throw Error('当前输入已变化，等待本轮消息后继续。')
    if(turn.noTools)return routeModeTools(request,turn)
+   // A rejected canvas binding only closes operations on an existing
+   // canvas. Keep the normal creation, read-only and source policies.
+   if(lostResearchCanvas(session,turn)){
+    request={...request,system:(request.system||'')+'\n'+LOST_CANVAS_GUIDANCE,
+     tools:request.tools?.filter(tool=>!requiresBoundCanvas(tool.name))}
+   }
    if(lostVisibleClientView(session,turn)){
     const routed=routeModeTools(request,effectiveTurns.get(turn)??turn)
     return {...routed,system:(routed.system||'')+'\n'+LOST_VIEW_GUIDANCE,

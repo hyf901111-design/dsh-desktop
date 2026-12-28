@@ -1,0 +1,196 @@
+/* Shared by the center office and the resident conversation. Metrics follow
+   the native reading composer in figma-reading.css and client-typography.css. */
+:root {
+  --input-lines: 63px;
+  --compose-fg: #252525;
+  --compose-muted: #696b6d;
+  --compose-placeholder: #73767b;
+  --compose-bg: #f9f9f9;
+  --compose-icon: #fff;
+  --ui-font:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
+    'Helvetica Neue', Helvetica, Arial, sans-serif;
+  --compose-hover: rgb(0 0 0 / 6%);
+  --compose-disabled: #9fa0a1;
+}
+:root[data-night],
+:root[data-odyssey-theme='dark'] {
+  --compose-fg: #e5e5e5;
+  --compose-muted: #a0a0a0;
+  --compose-placeholder: #9d9fa3;
+  --compose-bg: #292929;
+  --compose-icon: #19191a;
+  --compose-hover: rgb(255 255 255 / 10%);
+  --compose-disabled: #5c5e62;
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+button,
+textarea,
+input {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+  border: 0;
+  outline: none;
+}
+button {
+  cursor: pointer;
+  color: inherit;
+  background: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+button:disabled {
+  opacity: 0.49;
+  cursor: wait;
+}
+textarea,
+input,
+.selectable {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.member-caption {
+  display: flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+.member-caption > :last-child {
+  flex: none;
+}
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  grid-template-rows: minmax(var(--input-lines), auto) 30px;
+  gap: 9px 12px;
+  padding: 15px 11px 9px 8px;
+  font: 400 16px/24px var(--ui-font);
+  color: var(--compose-fg);
+  background: var(--compose-bg);
+  border-radius: 10.5px;
+}
+.composer textarea {
+  resize: none;
+  display: block;
+  grid-column: 1 / -1;
+  align-self: start;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--input-lines);
+  max-height: 104px;
+  padding: 0 6px 0 9px;
+  background: transparent;
+  scrollbar-width: thin;
+}
+.composer textarea::placeholder {
+  color: var(--compose-placeholder);
+}
+.send {
+  height: 30px;
+  width: 30px;
+  border-radius: 50%;
+  color: var(--compose-icon);
+  background: var(--compose-fg);
+}
+.send:disabled {
+  background: var(--compose-disabled);
+  color: rgb(255 255 255 / 85%);
+  opacity: 1;
+  cursor: default;
+}
+.send:enabled:hover {
+  opacity: 0.84;
+}
+.send:enabled:active {
+  transform: translateY(1px);
+}
+.send svg {
+  stroke: currentColor;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  width: 19px;
+  stroke-width: 2.4;
+}
+.clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+/* Output stays inside its message even in a narrow conversation pane. */
+.office-table {
+  container-type: inline-size;
+  overflow: auto;
+  max-width: 100%;
+  white-space: normal;
+  margin-block: 6px;
+  border-radius: 8px;
+  border: 1px solid var(--line, var(--compose-hover));
+}
+.office-table table {
+  border-collapse: collapse;
+  font: 400 14px/1.55 var(--ui-font);
+  width: 100%;
+}
+.office-table :is(th, td) {
+  text-align: start;
+  padding: 8px 9px;
+  min-width: 5.4em;
+  vertical-align: top;
+}
+.office-table th {
+  font-weight: 600;
+  background: var(--compose-hover);
+}
+.office-table td {
+  border-top: 1px solid var(--line, var(--compose-hover));
+}
+@container (max-width: 320px) {
+  .office-table table:not(:has(th:nth-child(5))) {
+    table-layout: fixed;
+    font-size: 13px;
+  }
+  .office-table table:not(:has(th:nth-child(5))) :is(th, td) {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding: 7px 4px;
+  }
+}
+.report-check {
+  margin: 10px 0 4px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid currentColor;
+  color: var(--secondary, var(--compose-muted));
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* Use the same optical size as the client's transparent contact sprites. */
+svg[data-figure] { scale: 1.18; }
+
+@keyframes office-face {
+  0%,14%,38%,72%,92% { background-position: 0 0; }
+  11%,70% { background-position: 20% 0; }
+  22%,36% { background-position: 40% 0; }
+  25% { background-position: 60% 0; }
+  78%,90% { background-position: 80% 0; }
+  81% { background-position: 100% 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  svg[data-figure] { animation: office-face 5.6s steps(1,end) infinite; }
+}

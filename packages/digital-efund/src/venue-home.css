@@ -1,0 +1,245 @@
+#venue-home {
+  --grass: #99bc7e;
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: clip;
+  outline: 0;
+  border: 0;
+  isolation: isolate;
+  background: var(--grass);
+  color: white;
+  font-family: var(--ui-font, system-ui), sans-serif;
+  touch-action: none;
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-app-region: no-drag;
+  cursor: grab;
+}
+:root[data-odyssey-theme='dark'] #venue-home,
+:root:not([data-odyssey-theme])[data-night] #venue-home {
+  --grass: #16283a;
+}
+:root[data-venue-home]:not([data-arriving]) :is(#cinema, main > :not(#view), #dock) {
+  visibility: hidden;
+}
+:root[data-arriving] :is(#owner-mark, #cinema-bar, #transport, #dock, #quick-reply, #meeting-pin) {
+  animation: venue-appear 175ms ease-out;
+}
+@keyframes venue-appear {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+#community-map {
+  position: absolute;
+  z-index: 0;
+  left: 50%;
+  top: 50%;
+  transform-origin: center;
+  translate: -50% -50%;
+}
+#community-map > img:last-child {
+  z-index: 8000;
+}
+#community-map img {
+  display: block;
+  pointer-events: none;
+  width: 100%;
+  height: 100%;
+  -webkit-user-drag: none;
+}
+#community-map > img,
+#community-map button,
+.community-walker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+#community-map button {
+  display: block;
+  aspect-ratio: 1.2;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  appearance: none;
+  outline: none;
+  pointer-events: none;
+  transition: filter 240ms ease-out;
+  filter: drop-shadow(-3px 5px 3px #20271c33);
+}
+#community-map button > img {
+  position: absolute;
+  inset: 0;
+}
+/* Walls, interior and entrance share a permanent layer. Fade the roof in
+   place so even a reversal halfway through the transition stays aligned. */
+#community-map .venue-roof {
+  transition: opacity 260ms ease-out;
+}
+#venue-home[data-returning] [data-opening] .venue-roof {
+  transition: none;
+}
+#community-map button:is([data-lit], [data-opening]) .venue-roof {
+  opacity: 0;
+  transition: opacity 325ms 35ms ease-in-out;
+}
+#community-map button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  clip-path: var(--building, polygon(0% 34%, 51% 0%, 100% 34%, 100% 66%, 51% 100%, 0% 66%));
+  cursor: pointer;
+  pointer-events: auto;
+}
+#community-map button[data-lit] {
+  filter: drop-shadow(-3px 5px 3px #20271c33) drop-shadow(0 0 2px #fff2af) drop-shadow(0 0 9px #ffce648c);
+}
+.community-walker[data-lit] {
+  filter: brightness(1.13) saturate(1.08) drop-shadow(0 1px 1px #fffbc2) drop-shadow(0 0 2px #fff2af)
+    drop-shadow(0 0 9px #ffce648c);
+}
+.community-walker {
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+.community-walker[data-obscured] canvas { pointer-events:none; }
+.community-walker canvas {
+  width: 100%;
+  height: 100%;
+  transform: scaleY(-1);
+  display: block;
+  pointer-events: auto;
+  clip-path: inset(14% 24% 18% round 48%);
+  cursor: help;
+}
+.community-walker[data-peer] canvas {
+  clip-path: inset(9% 15% 12% round 46%);
+  cursor: pointer;
+}
+.community-walker:focus-visible {
+  outline: 2px solid #fff4c2;
+  border-radius: 45%;
+}
+#venue-home[data-dragging],
+#venue-home[data-dragging] * {
+  cursor: grabbing;
+}
+#venue-home[aria-busy] {
+  cursor: progress;
+}
+#venue-home:is([data-dragging], [aria-busy]) button::before,
+#venue-home:is([data-dragging], [aria-busy]) canvas {
+  pointer-events: none;
+}
+#venue-pin,
+#venue-error {
+  position: absolute;
+  z-index: 1;
+  width: max-content;
+  max-width: calc(100% - 30px);
+  box-sizing: border-box;
+  padding: 7px 14px;
+  margin: 0;
+  border: 1px solid #ffffff30;
+  border-radius: 18px;
+  color: #fff;
+  background: #17231fee;
+  box-shadow: 0 4px 12px #18271d33;
+  font:
+    600 14px/1.35 var(--ui-font, system-ui),
+    sans-serif;
+  letter-spacing: 0.02em;
+  text-align: center;
+  pointer-events: none;
+  animation: venue-appear 115ms ease-out;
+}
+#venue-pin {
+  transform: translate(-50%, -100%);
+}
+#venue-pin::after {
+  content: '';
+  position: absolute;
+  left: calc(50% - 5px);
+  bottom: -6px;
+  border: 5px solid transparent;
+  border-bottom: 0;
+  border-top-color: #17231fee;
+}
+#venue-pin[data-person] {
+  font-size: 13px;
+  font-weight: 500;
+}
+#venue-error {
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+}
+@media (prefers-reduced-motion: reduce) {
+  #venue-home *,
+  :root[data-arriving] main > * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.od-venue-home[data-floating]:not([hidden]) {
+  position: fixed;
+  top: 13px;
+  left: 15px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: #464649;
+  background: #ffffffba;
+  backdrop-filter: blur(14px);
+  cursor: pointer;
+}
+[data-night] .od-venue-home[data-floating] {
+  color: #e5e5e7;
+  background: #2f3034cc;
+}
+.od-venue-home[data-floating]:hover {
+  color: var(--ink);
+}
+
+#community-map #town-fountain {
+  --building:polygon(30% 0,70% 0,71% 40%,98% 53%,100% 72%,82% 90%,52% 97%,17% 90%,0 73%,2% 53%,26% 40%);
+  aspect-ratio:1;
+  filter:none;
+}
+#town-fountain svg {display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+#town-fountain path {fill:none;stroke:#fff;stroke-width:.048;stroke-linecap:round;stroke-dasharray:.088 .338}
+#town-fountain[data-lit]::after {
+  content:'';position:absolute;inset:37.5% 1% 1%;border-radius:50%;
+  box-shadow:inset 0 0 0 1px #fffbe2bf,0 0 7px #ffdc9470;pointer-events:none;
+}
+#town-fountain-view {
+  position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;
+  background:none;border:0;outline:0;padding:0;overflow:hidden;
+  touch-action:none;overscroll-behavior:none;-webkit-app-region:no-drag;
+}
+#town-fountain-view::backdrop {background:none}
+#town-fountain-view[data-ready] {cursor:grab}
+#town-fountain-view[data-ready]:active {cursor:grabbing}
+@media (prefers-reduced-motion:no-preference) {
+  #town-fountain path {animation:town-jet .62s infinite linear}
+  @keyframes town-jet {to {stroke-dashoffset:-1.278}}
+}

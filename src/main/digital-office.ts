@@ -1,0 +1,346 @@
+import { requestTalks } from './theater-talks'
+import { limitedResponse } from './messaging/attachments'
+import { matchesMediaHeader, maxNoticeBytes, maxNoticeFiles, validMediaId, validPlayback } from '../../packages/digital-efund/tools/notice-media.mjs'
+import { isVenue, type VenueId } from '../../packages/digital-efund/tools/seating.mjs'
+import { EWork, Notice, type OfficeTransport } from '../../packages/digital-efund/tools/ework.mjs'
+import { Office } from '../../packages/digital-efund/tools/tasks.mjs'
+import type { OfficeReply } from '../shared/digital-office'
+import type { AccountService } from './account-service'
+import type { MessagingCloudRoute } from './messaging/cloud'
+import type { DigitalOfficeStore } from './digital-office-store'
+
+type Account = Pick<
+  AccountService,
+  | 'accountId'
+  | 'generation'
+  | 'authenticated'
+  | 'messagingRequest'
+  | 'officeHostedRequest'
+  | 'subscribeSessionChanged'
+>
+const actions = new Set([
+  'attach',
+  'sidebar',
+  'session-empty',
+  'archive',
+  'save-draft',
+  'resume',
+  'status',
+  'community',
+  'notices',
+  'notice-screen',
+  'notice-media',
+  'talks',
+  'talk-members',
+  'reserve-talk',
+  'cancel-talk',
+  'refresh',
+  'enter-venue',
+  'set-presence',
+  'post',
+  'plan',
+  'suggest',
+  'send',
+  'whisper',
+  'feedback',
+  'advance',
+  'stop',
+  'retry',
+  'summarize',
+])
+const loggedOut = () => new Notice('请在客户端登录 EWork 后重新打开易方达小镇。', 401)
+const failure = (status: number, error: string): OfficeReply => ({ status, body: { error } })
+
+// Reading the square's bulletin must not enter a room or open a chat. The
+// service derives membership from the account, not from the map or its seats.
+async function readTownNotices(account: Account, input: Record<string, unknown>, current: () => boolean): Promise<OfficeReply> {
+  const {action, before, id, revision, index} = input
+  let path: MessagingCloudRoute
+  if (action === 'notice-screen') path = '/digital-office/notices?screen=1'
+  else if (action === 'notice-media') {
+    if (!validMediaId(id) || !validMediaId(revision) || typeof index !== 'number' ||
+        !Number.isInteger(index) || index < 0 || index >= maxNoticeFiles) return failure(400, '无效的素材编号。')
+    path = `/digital-office/notices?media=${id}-${revision}-${index}`
+  } else {
+    if (before !== undefined && !validMediaId(before)) return failure(400, '无效的公告页码。')
+    path = before === undefined ? '/digital-office/notices' : `/digital-office/notices?before=${before}`
+  }
+  const response = await account.messagingRequest(path, { method: 'GET', cache: 'no-store' },
+    AbortSignal.timeout(action === 'notice-media' ? 60_000 : 15_000))
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {})
+    if (response.status === 401 || !current()) throw loggedOut()
+    return failure(response.status, '暂时无法读取公告。')
+  }
+  const invalid = new Notice('暂时无法读取公告。', 502)
+  if (action === 'notice-media') {
+    const type = response.headers.get('content-type') ?? ''
+    const bytes = await limitedResponse(response,maxNoticeBytes).catch(() => { throw invalid })
+    if (!current()) throw loggedOut()
+    if (!matchesMediaHeader(type, bytes)) throw invalid
+    // Never transfer the whole backing buffer of a pooled Node allocation.
+    return { status:200, body:{ type, bytes:Uint8Array.from(bytes).buffer } }
+  }
+  const page = await response.json()
+  if (!current()) throw loggedOut()
+  function metadata(value: unknown) {
+    if (!validPlayback(value)) throw invalid
+    const { revision, seconds, types } = value
+    return { revision, seconds, types }
+  }
+  if (action === 'notice-screen') {
+    if (page?.id === null) return {status:200,body:{id:null}}
+    if (!validMediaId(page?.id)) throw invalid
+    return {status:200,body:{id:page.id, media:metadata(page.media)}}
+  }
+  if (!Array.isArray(page?.items) || page.items.length > 8) throw invalid
+  let cursor = typeof before === 'number' ? before : Number.MAX_SAFE_INTEGER
+  const items = page.items.map((row: Record<string, unknown>) => {
+    const { id, title, body, organization, publishedAt, updatedAt } = row ?? {}
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id < 1 || id >= cursor ||
+        typeof title !== 'string' || typeof body !== 'string' || typeof organization !== 'string' ||
+        !Number.isSafeInteger(publishedAt) || !Number.isSafeInteger(updatedAt)) throw invalid
+    cursor = id
+    return { id, title, body, organization, publishedAt, updatedAt, ...(row.media == null ? {} : {media:metadata(row.media)}) }
+  })
+  if (page.before !== null && (!items.length || page.before !== cursor)) throw invalid
+  return { status: 200, body: { items, before: page.before } }
+}
+
+// Only the local collaboration engine selects a route. Credentials, private
+// profiles, account history and hosted-model streams stay in the main process.
+function transport(account: Account, current: () => boolean): OfficeTransport {
+  return async (url, init) => {
+    if (!current()) throw loggedOut()
+    const parsed = new URL(url)
+    if (parsed.origin !== 'https://updates.evanarts.com' || parsed.hash) throw new Notice('无效的组织服务。')
+    const route = parsed.pathname + parsed.search
+    const { method, signal, body } = init
+    const send = async () => {
+      if (route === '/v1/hosted-ai/catalog' && method === 'GET') return account.officeHostedRequest('catalog', signal)
+      if (route === '/v1/hosted-ai/chat/completions' && method === 'POST' && typeof body === 'string') {
+        const requestId = new Headers(init.headers).get('x-ework-request-id')
+        if (requestId) return account.officeHostedRequest('chat/completions', signal, body, requestId)
+      }
+      if (route.startsWith('/v1/messaging/')) {
+        const path = route.slice('/v1/messaging'.length)
+        const read =
+          path === '/directory' ||
+          path === '/assistant-sync/profile/athena%3Apersonal' ||
+          /^\/history\?after=\d{1,16}$/.test(path)
+        const write = path === '/contacts/assistant-chat' || path === '/digital-office/messages' ||
+          path === '/digital-office/presence' || path === '/digital-office/reply'
+        if ((read && method === 'GET') || (write && method === 'POST' && typeof body === 'string'))
+          return account.messagingRequest(path as MessagingCloudRoute, init, signal)
+      }
+      throw new Notice('该操作不可用。', 403)
+    }
+    const response = await send()
+    if (current()) return response
+    await response.body?.cancel().catch(() => {})
+    throw loggedOut()
+  }
+}
+
+type Session = {
+  owner: string
+  generation: number
+  link: EWork
+  ready: Promise<Office>
+  office?: Office
+  loaded: Map<string, Set<VenueId>>
+}
+
+// One coordination session per signed-in account generation. Detaching a
+// tab must not discard replies or send again. Logout immediately aborts work.
+export function createDigitalOffice(
+  account: Account,
+  profile: () => string | null,
+  primaryAppearance?: (accountId: string) => unknown,
+  storage?: () => DigitalOfficeStore,
+) {
+  let session: Session | undefined
+  let disposed = false
+  function close() {
+    const old = session
+    session = undefined
+    if (old) void (old.office ?? old.link).close().catch(() => {})
+  }
+  const unsubscribe = account.subscribeSessionChanged(close)
+  function open(owner: string, id: string, venue: VenueId) {
+    const generation = account.generation
+    const current = () =>
+      !disposed &&
+      session === value &&
+      account.authenticated &&
+      account.generation === generation &&
+      account.accountId === id &&
+      profile() === owner
+    const link = new EWork(transport(account, current))
+    const value: Session = {
+      owner,
+      generation,
+      link,
+      loaded: new Map(),
+      ready: Promise.resolve().then(async () => {
+        const directory = await link.attach(id, venue)
+        if (!current()) throw loggedOut()
+        const office = new Office(link, directory)
+        if (storage) office.checkpoint = (entry, active) => {
+          if (current()) storage().checkpoint(owner,office.directory.orgId,entry,active)
+        }
+        return (value.office = office)
+      }),
+    }
+    session = value
+    return value
+  }
+  function theaterScope(owner: unknown, id: unknown) {
+    const office = session?.office
+    if (
+      !session || disposed || !office || office.expired || owner !== session.owner ||
+      account.generation !== session.generation || !account.authenticated || profile() !== owner ||
+      typeof id !== 'string' || !session.loaded.get(id)?.has('theater') || office.venue !== 'theater'
+    ) return
+    const { orgId, area, presence, accountId } = office.directory
+    if (!accountId || accountId !== account.accountId) return
+    // A legacy directory or a local-only visit has no shared auditorium.
+    // The relay handles this scope offline, without probing or joining a server.
+    if (!presence?.allowed.includes('theater') || orgId.startsWith('private:')) {
+      return { org: 'private:' + accountId, area: 'private', generation: session.generation }
+    }
+    if (presence.venue !== 'theater' || !area?.id) return
+    return { org: orgId, area: area.id, generation: session.generation }
+  }
+  return {
+    theaterScope,
+    dispose() {
+      disposed = true
+      unsubscribe()
+      close()
+    },
+    async request(owner: unknown, data: unknown): Promise<OfficeReply> {
+      let used: Session | undefined
+      try {
+        const id = account.accountId
+        if (disposed || !id || !account.authenticated || typeof owner !== 'string' || !owner || profile() !== owner)
+          throw loggedOut()
+        const action = (data as { action?: unknown } | null)?.action
+        if (
+          !data ||
+          typeof data !== 'object' ||
+          Array.isArray(data) ||
+          typeof action !== 'string' ||
+          !actions.has(action) ||
+          JSON.stringify(data).length > 1048576
+        )
+          return failure(400, '请求不完整。')
+        if (
+          session &&
+          (session.generation !== account.generation || owner !== session.owner || session.office?.expired)
+        )
+          close()
+        if (['talks','talk-members','reserve-talk','cancel-talk'].includes(action)) {
+          const input = data as Record<string,unknown>
+          const scope = input.officeSession
+          return await requestTalks(account, input, () => theaterScope(owner,scope))
+        }
+        if (action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
+          const generation = account.generation
+          return await readTownNotices(account, data as Record<string,unknown>, () =>
+            !disposed && account.authenticated && account.accountId === id && account.generation === generation && profile() === owner)
+        }
+        if (action === 'session-empty') {
+          const scope = (data as {officeSession?:unknown}).officeSession
+          return {status:200, body:{empty:storage?.()?.isUnused(owner,scope) === true}}
+        }
+        if (action === 'sidebar') {
+          const venue = (data as {venue?:unknown}).venue ?? session?.office?.venue ?? 'office'
+          if (!isVenue(venue)) return failure(400,'场景无效。')
+          const db = storage?.()
+          const org = session?.office?.directory.orgId
+          const rows = (data as {nativeSidebar?:unknown}).nativeSidebar === true
+            ? db?.sidebar(owner,org,venue) : db?.list(owner,org,venue)
+          return { status:200, body:{ rows:rows ?? [], venue } }
+        }
+        if (!session && action !== 'attach') throw loggedOut()
+        // Reopening a resident office must not remount a former member
+        // from the cached session. Concurrent first loads share one request.
+        const input = data as {
+          officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean; venue?:unknown; fromVenue?:unknown
+          nativeSidebar?:unknown
+        }
+        const venue = input.venue === undefined
+          ? (action === 'attach' ? 'office' : session?.office?.venue ?? 'office')
+          : input.venue
+        if (!isVenue(venue)) return failure(400, '场景无效。')
+        const reopening = action === 'attach' && !!session?.office && !input.switching
+        used = session ?? open(owner, id, venue)
+        const office = await used.ready
+        if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
+        const opening = action === 'attach' || action === 'enter-venue'
+        if (input.fromVenue !== undefined && input.fromVenue !== office.venue && !opening)
+          return failure(409,'场景已切换，请重新打开。')
+        const db = storage?.()
+        const org = office.directory.orgId
+        const entering = opening || action === 'refresh'
+        const current = entering ? venue : office.venue
+        const changedVenue = current !== office.venue
+        // Never create a blank history slot from a late draft, receipt or
+        // action for an unopened session. Entry may move the account's twin,
+        // so it must also originate from an attached native session.
+        const loaded = typeof input.officeSession === 'string' && used.loaded.get(input.officeSession)
+        if (db && ((!entering && (!loaded || !loaded.has(current))) || (action === 'enter-venue' && !loaded)))
+          return failure(409,'请先打开对应的办公室会话。')
+        if (action === 'community') {
+          const visitors = await used.link.community(org)
+          if (used !== session || profile() !== owner || !account.authenticated || account.generation !== used.generation)
+            throw loggedOut()
+          if (current !== office.venue || org !== office.directory.orgId) return failure(409,'场景已切换。')
+          return { status: 200, body: { visitors } }
+        }
+        if (action === 'enter-venue') await office.command(data)
+        else if (reopening || action === 'refresh' || changedVenue) await office.refresh(current)
+        if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
+        if (current !== office.venue) return failure(409,'场景已切换，请重新打开。')
+        const scope = db?.bind(owner,org,input.officeSession,current)
+        if (db && scope) {
+          const rooms = used.loaded.get(scope) ?? new Set<VenueId>()
+          if (!rooms.has(current)) {
+            office.restore(scope,db.history(owner,org,scope,current))
+            rooms.add(current)
+            used.loaded.set(scope,rooms)
+          }
+        }
+        if (action === 'archive') return {status:200,body:{archive:db?.archive(owner,org) ?? []}}
+        if (action === 'save-draft') {
+          if (office.version !== input.version) return failure(409,'成员已变化，请刷新后重新选择。')
+          if (db && scope)
+            db.write(owner,org,scope,current,input.draft,{version:office.version,agents:office.directory.agents})
+          return {status:200,body:{}}
+        }
+        if (primaryAppearance) office.setLocalAppearance(id, primaryAppearance(id))
+        const body = opening || changedVenue ? {
+          ...office.snapshot(), session:'client',
+          ...(db && scope && { rows:input.nativeSidebar === true ? db.sidebar(owner,org,current) : db.list(owner,org,current),
+            savedDraft:db.draft(owner,org,scope,current),
+            hasLegacy:db.hasLegacy(owner,org) })
+        } : action === 'refresh' ? office.snapshot() : await office.command(data)
+        if (current !== office.venue) return failure(409,'场景已切换，请重新打开。')
+        if (
+          used !== session ||
+          !account.authenticated ||
+          profile() !== owner ||
+          account.generation !== used.generation
+        )
+          throw loggedOut()
+        return { status: 200, body }
+      } catch (error) {
+        if (used && used !== session) return failure(401, '账号已切换。')
+        if (used && (!used.office || (error instanceof Notice && error.status === 401))) close()
+        if (error instanceof Notice) return failure(error.status, error.message)
+        return failure(503, '暂时无法连接办公室，请稍后重试。')
+      }
+    },
+  }
+}

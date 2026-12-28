@@ -1,4 +1,5 @@
 import { chestNotificationMessage } from '../shared/cyclops-reward'
+import { talkKey, talkLabels, talkTime, unreadTalks, type TalkAnnouncement, type TalkReceipt } from '../shared/theater-talks'
 import { feedbackImagePicker } from './problem-feedback-images'
 import { MAX_FEEDBACK_IMAGES, isFeedbackImage } from '../../packages/dsh-research-collaboration/feedback-images.js'
 import { isFeedbackLog } from '../../packages/dsh-research-collaboration/feedback-log.js'
@@ -27,13 +28,21 @@ import {
   requestBoardPageAction,
   unwrapBoardReply
 } from './research-board-dialogs'
+export type TalkNotifications = {
+  getSnapshot(): { accountId: string | null; talks?: TalkAnnouncement[] } | undefined
+  subscribe(listener: () => void): () => void
+  read(accountId: string, items: TalkReceipt[]): Promise<void>
+  open(accountId: string, talkId: number): void
+}
+
 export function mountResearchBoardNotifications(
   doc: Document,
   bridge: ResearchBoardsBridge,
   revealWorkspace?: () => void,
   loadFeedbackLog: (sessionId: string, signal: AbortSignal) => Promise<string> =
     (sessionId, signal) => readSessionFeedbackLog(doc.location.origin, sessionId,
-      AbortSignal.any([signal, AbortSignal.timeout(25_000)]))
+      AbortSignal.any([signal, AbortSignal.timeout(25_000)])),
+  announcements?: TalkNotifications
 ) {
   const win = doc.defaultView!
   installBoardUiStyles(doc)
@@ -58,6 +67,20 @@ export function mountResearchBoardNotifications(
     burst = 0,
     aggregate: Notification[] = []
   let panelSignature = ''
+  function talks() {
+    const snapshot = announcements?.getSnapshot()
+    return account && account === snapshot?.accountId ? snapshot.talks ?? [] : []
+  }
+  function centerItems(): Notification[] {
+    if (!state?.account.user) return []
+    const regular = state.notifications.notifications
+    const events = talks().map((talk): Notification => ({
+      type: 'theaterTalk', notificationId: talkKey(talk), eventVersion: talk.revision,
+      boardId: '', boardTitle: '方达剧院 · ' + talkLabels[talk.kind], createdAt: talk.updatedAt * 1000,
+      readAt: talk.unread ? null : talk.updatedAt * 1000
+    }))
+    return events.length ? [...events, ...regular].sort((a, b) => b.createdAt - a.createdAt) : regular
+  }
   let renderedFilter: 'all' | 'unread' | undefined
   let loadFailed = false
   let reconnecting = false
@@ -326,7 +349,7 @@ export function mountResearchBoardNotifications(
     row.className = 'srb-notification'
     row.dataset.notificationId = n.notificationId
     row.dataset.unread = String(!n.readAt)
-    if (!compact && !n.readAt) {
+    if (!compact && !n.readAt && n.type !== 'theaterTalk') {
       row.addEventListener('click', () => {
         if (!n.readAt) void markRead([n.notificationId])
       })
@@ -337,6 +360,26 @@ export function mountResearchBoardNotifications(
     const actor = n.actor as { username?: string; userId?: string } | undefined
     const subtitle = doc.createElement('p')
     subtitle.className = 'srb-notification-subtitle'
+    if (n.type === 'theaterTalk' && announcements) {
+      const talk = talks().find(item => talkKey(item) === n.notificationId)
+      if (talk) {
+        const owner = account
+        const open = () => {
+          if (owner !== account || disposed) return
+          closePanel()
+          announcements!.open(owner, talk.id)
+        }
+        row.dataset.theaterTalk = String(talk.id)
+        const button = boardButton(doc, n.boardTitle, open, '在公告中查看' + talk.title)
+        button.className = 'srb-notification-open'
+        title.replaceChildren(button)
+        subtitle.textContent = talk.title + ' · ' + talk.speaker + '\n' + talkTime(talk) + ' 北京时间'
+        row.addEventListener('click', event => {
+          if (!(event.target as Element).closest('button')) open()
+        })
+        return appendCenterRecord(row, n, title, subtitle)
+      }
+    }
     if (n.type === 'quotaReset') {
       if (n.category === 'adminBroadcast') row.dataset.adminBroadcast = ''
       if (n.category === 'cyclopsChest') {
@@ -555,7 +598,7 @@ export function mountResearchBoardNotifications(
     }
   }
   async function markAllRead() {
-    const ids = state?.account.user ? state.notifications.notifications.filter(n => !n.readAt).map(n => n.notificationId) : []
+    const ids = centerItems().filter(n => !n.readAt).map(n => n.notificationId)
     await markRead(ids, updateUnread() ? latestUpdate?.availableVersion : undefined, true)
   }
   async function markRead(ids: string[], version?: string, all = false) {
@@ -569,16 +612,19 @@ export function mountResearchBoardNotifications(
     renderPanel()
     const current = () => !disposed && marking.has(operation) && owner === account && generation === state?.account.generation
     try {
-      for (let start = 0; start < ids.length; start += 100) {
+      const receipts = talks().filter(talk => talk.unread && ids.includes(talkKey(talk))).map(({ id, revision }) => ({ id, revision }))
+      const regular = ids.filter(id => !id.startsWith('theater:'))
+      if (receipts.length) await announcements?.read(owner, receipts)
+      for (let start = 0; start < regular.length; start += 100) {
         if (!current()) return
-        await call('notifications.read', { notificationIds: ids.slice(start, start + 100) })
+        await call('notifications.read', { notificationIds: regular.slice(start, start + 100) })
       }
       if (!current()) return
       if (version && version === latestUpdate?.availableVersion) {
         updateReadVersion = version
         try { win.localStorage.setItem('ework.update.read', version) } catch {}
       }
-      if (ids.length) await refresh()
+      if (regular.length) await refresh()
       reconcile()
       if (all && panel === openedPanel && current()) showFeedbackToast('已全部标为已读')
     } catch {
@@ -751,8 +797,9 @@ export function mountResearchBoardNotifications(
       return
     }
     // Transfer ticks must not replace controls between pointerdown and click.
+    const notifications = centerItems()
     const signature = JSON.stringify([filter, state?.account.status, state?.account.user?.userId,
-      state?.account.user ? state.notifications.notifications : [], updateReadVersion,
+      notifications, updateReadVersion,
       latestUpdate?.availableVersion, latestUpdate?.phase, latestUpdate?.errorStage, liveUpdatePhase,
       [...marking], feedback, loadFailed, reconnecting, [...invitationStates]])
     if (signature === panelSignature) {
@@ -772,7 +819,6 @@ export function mountResearchBoardNotifications(
     const heading = doc.createElement('h2')
     heading.textContent = '消息中心'
     header.append(heading)
-    const notifications = state?.account.user ? state.notifications.notifications : []
     const unread = notifications.filter(n => !n.readAt).length + Number(updateUnread())
     const read = boardButton(doc, [...marking].some(operation => operation.all) ? '标记中…' : '全部已读', markAllRead, '全部已读')
     read.className = 'srb-notifications-text-action'
@@ -1046,7 +1092,7 @@ export function mountResearchBoardNotifications(
       host.append(bell)
     }
     if (panel) anchor(panel)
-    const unread = (state?.account.user ? state.notifications.unreadCount : 0) + Number(updateUnread())
+    const unread = (state?.account.user ? state.notifications.unreadCount : 0) + unreadTalks(talks()) + Number(updateUnread())
     bell.dataset.unread = String(unread > 0)
     bell.setAttribute('aria-description', unread ? `${unread} 条未读消息` : '')
     showNext()
@@ -1148,6 +1194,11 @@ export function mountResearchBoardNotifications(
   const off = bridge.subscribe((event) => {
     if (event.type === 'state') receive(event.state)
   })
+  const offAnnouncements = announcements?.subscribe(() => {
+    if (disposed) return
+    reconcile()
+    renderPanel()
+  })
   const observer = new win.MutationObserver(reconcile)
   observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: [
     'data-dsh-sidebar-wide', 'data-sidebar-collapsed', 'data-notice-unpositioned', 'data-odyssey-locale', 'data-workspace-surface-hidden', 'aria-hidden', 'inert', 'hidden'
@@ -1206,6 +1257,7 @@ export function mountResearchBoardNotifications(
     disposed = true
     clearProblemLogImport()
     off()
+    offAnnouncements?.()
     observer.disconnect()
     doc.removeEventListener('visibilitychange', visibility)
     feedbackAttachmentDialog?.close()

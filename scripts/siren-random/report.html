@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';script-src 'unsafe-inline';style-src 'unsafe-inline';media-src data:;base-uri 'none';form-action 'none'">
+<title>Siren · 随机语音控制实测</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;color:#172b33;background:#f5f7f8;font-variant-numeric:tabular-nums;--ink:#162b34;--muted:#5b6d78;--a:#64728c;--b:#04745e;--line:#dbe3e6}
+body,h1,h2,h3,p{margin:0}
+main{width:min(1150px,94vw);margin:32px auto 60px}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:9px;padding:6px 13px;background:white}
+button,select{cursor:pointer}
+button:hover,select:hover{border-color:var(--b);color:var(--b)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #71c5be}
+header,nav,.row,.filters,.metrics,.versions,.legend{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,.row,.versions{justify-content:space-between}
+header{margin-bottom:20px}
+header b{letter-spacing:.05em;font-size:17px;display:flex;align-items:center;gap:11px}
+svg{width:36px;height:36px;display:block}
+.sub,small,footer,.legend,.hint{color:var(--muted);font-size:13px}
+h1{font-size:clamp(23px,3.4vw,36px);font-weight:660;letter-spacing:-.03em;line-height:1.25}
+h2{font-size:18px;font-weight:630}
+h3{font-size:15px;font-weight:640}
+nav{gap:8px;flex:1}
+.compare{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap;margin:22px 0 14px}
+.compare label{max-width:100%;min-width:0;font-size:13px;color:var(--muted)}
+.compare select{display:block;max-width:100%;color:var(--ink);margin-top:3px;font-size:14px}
+.compare button{white-space:nowrap}
+#proof code{overflow-wrap:anywhere}
+@media(max-width:820px){.compare nav{flex-basis:100%}}
+nav button{font-size:14px}
+nav button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+article,.sheet,dialog{border:1px solid var(--line);background:#fff;border-radius:16px}
+article{padding:21px 24px 17px}
+.tag{display:inline-block;width:9px;height:9px;background:currentColor;border-radius:50%;margin-right:6px}
+.a{color:var(--a)}.b{color:var(--b)}
+.legend{gap:18px}
+.metrics{margin:19px 0 14px;border-block:1px solid var(--line);padding:18px 0;gap:0}
+.stat{width:25%;padding-left:23px;border-left:1px solid var(--line)}
+.stat:first-child{padding-left:0;border:none}
+.stat>div{display:flex;align-items:center;gap:9px;font-size:clamp(20px,2.2vw,29px);font-weight:630;letter-spacing:-.04em}
+.stat .arrow{font-size:18px;font-weight:400;color:#9aa9ac}
+.timely{display:grid;grid-template-columns:minmax(260px,1.15fr) repeat(2,minmax(165px,1fr));gap:24px;align-items:center;margin:4px 0 14px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.timely label{font-weight:600;font-size:15px}
+.timely select{padding:3px 6px;margin:0 4px}
+.timely small{display:block}
+.timely .confirmed{margin-top:5px;font-size:13px;color:var(--muted)}
+.timely .confirmed span{font-variant-numeric:tabular-nums}
+.timely .row{font-size:14px;gap:4px}
+.track{height:6px;border-radius:3px;background:#eef1f3;overflow:hidden;margin-top:7px}
+.track div{height:100%;background:currentColor}
+@media(max-width:800px){.timely{grid-template-columns:1fr 1fr;gap:12px}.timely>div:first-child{grid-column:1/-1}}
+@media(max-width:460px){.timely{grid-template-columns:1fr;gap:10px}}
+.notes{display:grid;grid-template-columns:1fr 1fr;gap:5px 30px;font-size:14px}
+#note,#loss{margin-top:8px}
+.notes small{white-space:nowrap}
+#breakdown,#speechGroups{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:6px;margin:10px 0}
+#breakdown button,#speechGroups button{font-size:13px;display:flex;justify-content:space-between;align-items:center;gap:5px}
+#speechGroups strong{white-space:nowrap}
+#results small{display:block;margin:5px 0}
+details{margin-top:10px;color:var(--muted);font-size:13px}
+summary{cursor:pointer;color:var(--b)}
+details p{margin:7px 0}
+code{overflow-wrap:anywhere;font-size:12px}
+.sheet{margin-top:16px;overflow:hidden}
+.filters{padding:16px 20px;font-size:14px;gap:9px}
+.filters h2{margin-right:auto}
+input{min-width:80px;width:190px}
+.table{overflow-x:auto}
+table{width:100%;border-spacing:0;font-size:14px;text-align:left}
+th,td{padding:13px 14px;border-top:1px solid #e7ebed}
+th{font-size:12px;font-weight:550;white-space:nowrap;color:var(--muted);background:#f9fbfb}
+td:first-child,th:first-child{padding-left:20px}
+td:last-child,th:last-child{padding-right:20px;text-align:right}
+td:first-child{width:58px;color:var(--muted);font-size:13px}
+td:nth-child(3),td:nth-child(4),td:nth-child(5){width:134px}
+td:last-child{width:98px}
+td:not(:nth-child(2)){white-space:nowrap}
+td small{display:block;font-size:12px}
+td .cmd{min-width:170px;max-width:520px;display:block;line-height:1.5;margin-bottom:3px}
+td button{font-size:13px;line-height:1.3;background:#fff;border-radius:8px;padding:6px 11px}
+tbody tr:hover{background:#f7fbfa}
+.bar{height:4px;border-radius:4px;background:currentColor;margin-top:5px;opacity:.78}
+.bad{color:#b43831}.neutral{color:#755720}.faint{color:var(--muted)}
+.bottom{padding:15px 20px;border-top:1px solid var(--line)}
+footer{margin:16px 8px}
+dialog{color:inherit;width:min(760px,94vw);max-height:91vh;padding:25px;box-shadow:0 25px 65px #17364c23;overflow:auto}
+dialog::backdrop{background:#172b3360;backdrop-filter:blur(2px)}
+.versions{align-items:flex-start;gap:15px;margin-top:13px}
+.versions section{flex:1;min-width:230px;border-top:2px solid currentColor;padding:11px 0}
+section p{color:var(--ink);font-size:14px;margin:6px 0;word-break:break-word}
+.recording{background:#f3f7f7;margin:10px 0;padding:13px 16px;border-radius:11px}
+.recording p{font-weight:560}
+audio{display:block;width:100%;height:35px;margin:9px 0}
+#origin{margin:14px 0 9px;word-break:break-word}
+#tabs[hidden]{display:none}
+.initial{display:grid;margin:7px 0;border-block:1px solid var(--line);font-size:13px;line-height:1.45;color:var(--ink)}
+.initial span{padding:5px;text-align:end;border-bottom:1px solid #eef2f4}
+.initial span.header{text-align:start;background:#f6f8fa;color:var(--muted)}
+.initial span.highlight{background:#dff4ec;color:#095c4b;font-weight:600}
+.initial.cards{grid-template-columns:1fr 1fr}
+.initial.cards span{text-align:start;padding:6px 8px}
+.initial.cards span:nth-child(even){border-left:1px solid var(--line)}
+.initial.cards small{display:block;font-weight:400}
+@media(max-width:850px){
+  .stat{width:50%;padding:10px 12px}
+  .stat:nth-child(odd){border:none;padding-left:0}
+  .notes{grid-template-columns:1fr}.metrics{padding:5px 0}
+  .filters{padding:12px}.filters h2{width:100%}
+  th,td{padding:11px 9px}td:first-child,th:first-child{padding-left:10px}
+  th:last-child,td:last-child{padding-right:10px}
+  article,dialog{padding:16px}
+}
+@media(max-width:650px){
+  main{margin-top:16px}header{gap:4px}header b{width:100%}
+  .stat>div{gap:5px;font-size:19px}.stat{padding-right:0}
+  nav{margin:15px 0 10px}nav button{font-size:12px}
+  .filters select,.filters input{flex:1;min-width:116px;max-width:100%}
+  table,tbody{display:block}thead{display:none}
+  tbody tr{border-top:1px solid var(--line);display:grid;grid-template-columns:1fr 1fr 1fr auto;padding:15px 13px;gap:7px;align-items:center}
+  td,td:nth-child(n){padding:0;border:0;width:auto;font-size:13px}
+  td:nth-child(1){display:none}td:nth-child(2){grid-column:1/-1}
+  td .cmd{max-width:100%;font-size:15px;overflow-wrap:anywhere}
+  td:nth-child(3):before{content:"A  "}td:nth-child(4):before{content:"B  "}
+  .bar{max-width:80px}
+}
+</style>
+</head>
+<body>
+<main>
+<header><b><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" fill="#11483e" rx="12"/><path d="M9 18v5m5.5-11v16M20 8v24m5.5-18v12m5.5-9v6" stroke="#a9f0cf" stroke-width="2.8" stroke-linecap="round"/></svg>SIREN</b><small>本机合成语音　／　同音频配对　／　按界面结果计分</small></header>
+<div class="row"><h1>随机语音控制实测</h1><p id="scope" class="sub"></p></div>
+<div class="compare">
+  <label>对照版本<select id="batches" aria-label="选择对照版本"></select></label>
+  <nav id="tabs" aria-label="实测轮次"></nav>
+</div>
+<article>
+  <div class="row"><h2 id="summary"></h2><div class="legend" id="versions"></div></div>
+  <div class="metrics" id="metrics"></div>
+  <div class="timely">
+    <div>
+      <label>每步在<select id="delay" aria-label="每一步最多等待多久">
+        <option value="300">0.3 秒</option><option value="500">0.5 秒</option><option value="800">0.8 秒</option>
+        <option value="1000" selected>1 秒</option><option value="1500">1.5 秒</option><option value="2000">2 秒</option>
+        <option value="3000">3 秒</option><option value="5000">5 秒</option><option value="9500">9.5 秒</option>
+      </select>内做对</label>
+      <small>上行看最终结果，下行还要求每句听完才操作</small>
+    </div>
+    <div class="a"><div class="row"><b>A</b><span id="timeA"></span></div><div class="track"><div id="barA"></div></div>
+      <div class="row confirmed">听完再做<span id="heardA"></span></div></div>
+    <div class="b"><div class="row"><b>B</b><span id="timeB" aria-live="polite"></span></div><div class="track"><div id="barB"></div></div>
+      <div class="row confirmed">听完再做<span id="heardB" aria-live="polite"></span></div></div>
+  </div>
+  <div class="notes" id="interval"></div>
+  <p class="hint" id="loss"></p>
+  <p class="hint" id="note"></p>
+  <details id="timing"><summary>查看逐句速度、提前动作和改口过程</summary>
+    <div id="pathInfo"></div>
+    <p>首动指每段录音开始后首次观测到点击或界面变化。复合指令可能边听边做，首动提前不一定是错。下方可筛选提前动作，逐条回听。</p>
+    <p>附加统计只计每一步都在该句尾音后开始且完成的任务。改口还要求没有观测到其他选项或无法核对的点击。界面按帧采样，不能排除同帧中未记录的瞬时变化。此项不改动主评分。</p>
+  </details>
+  <details id="groups"><summary>按场景比较 A、B 的成功数</summary>
+    <p>点选场景可筛选下方明细。此处只统计应当执行的操作。</p>
+    <div id="breakdown"></div>
+  </details>
+  <details id="speech"><summary>查看首次未达标时的语音识别情况</summary>
+    <p>每项失败的操作只取第一次未达标的那句话。点选下方分组，即可回听该组任务。无内部识别记录的产品不参与分组。</p>
+    <div id="speechGroups"></div>
+    <p>逐字比对合成前的指令与设备、云端的最终转写，忽略标点、空白、全半角和大小写。中文数字和阿拉伯数字按不同写法计。字符不同也可能意思一致，两路都相同则应继续排查理解和执行。分组按播放时间窗归属，迟到的识别结果可能跨句，不能单凭分组判定故障原因。</p>
+  </details>
+  <details><summary>查看计分方法和音频校验信息</summary>
+    <p>各轮独立生成目标和录音，任务难度会变化。两侧从相同初始状态接收相同音频。版本汇总只合并双方版本、监听程序、观察方式、播放设备和时限一致且录音不重复的轮次。每项任务等权，结论限于这些场景的实际配比。有效指令要求每步都完成并保留无关字段。撤回、否定和转述等反例单列，任何点击或状态改变均算误触。</p>
+    <p>中位数和 P90 只比较两边都完成的任务。等待从最后一句尾音计到最终状态持续达标的第一帧，提前完成按零毫秒计。P90 使用最近秩。差值区间由配对任务重采样 5,000 次估计，小样本仅供定位问题。</p>
+    <p>限时完成率以全部正例为分母，要求整个任务成功，且每一句都在指定时限内达到该步目标。上行允许提前完成。下行另要求每句听完再做，且改口过程没有点错或不明点击。调整时限不会改变原始结果。多句任务的中间步骤最多观察到下一句话开始。</p>
+    <p id="method">隔离工作区使用模拟数据、真实列表控件及画布和表格操作协议。导航、面板和部分页面由测试界面承接，未启用通用模型规划或外部桌面动作。使用虚拟音频输入，未测真人麦克风、真实房间噪声或其他应用的操作。</p>
+    <p id="proof"></p>
+  </details>
+</article>
+<div class="sheet">
+ <div class="filters">
+   <h2>逐条回听 <small id="total" aria-live="polite"></small></h2>
+   <input id="search" type="search" placeholder="搜索指令或编号" aria-label="搜索指令或编号">
+   <select id="scene" aria-label="场景"></select>
+   <select id="filter" aria-label="筛选结果">
+    <option value="all">全部结果</option><option value="gain">只有 B 完成</option><option value="drop">只有 A 完成</option><option value="fail">B 没有完成</option>
+    <option value="slow">B 用时更长</option><option value="both">两边都完成</option><option value="wrong">任一侧误操作</option><option value="negative">不应执行</option>
+    <option value="over">B 未在时限内做对</option>
+    <option value="overStrict">B 未能听完再按时做对</option>
+    <option value="early">任一侧提前动作</option><option value="strict">双方听完再做对</option>
+    <option value="detour">改口时选错或点击不明</option>
+   </select>
+   <select id="order" aria-label="排序"><option value="input">播放顺序</option><option value="asc">B 提速最多</option><option value="desc">B 变慢最多</option><option value="late">B 耗时最长</option></select>
+ </div>
+ <div class="table"><table>
+  <thead><tr><th>编号</th><th>指令与场景</th><th>A · 结果</th><th>B · 结果</th><th>变化</th><th>详情</th></tr></thead>
+  <tbody id="rows"></tbody>
+ </table></div>
+ <p class="bottom sub" id="counts"></p>
+</div>
+<footer>音频嵌在本文件中，只在点击播放时发声。筛选仅影响明细，顶部数字保留本轮全部任务。</footer>
+</main>
+<dialog id="info" aria-labelledby="detailTitle">
+ <div class="row"><h2 id="detailTitle"></h2><button id="close" autofocus>关闭</button></div>
+ <div id="origin" class="sub"></div>
+ <div id="audio"></div>
+ <div id="results" class="versions"></div>
+ <details><summary>查看 SHA-256</summary><code id="hash"></code></details>
+</dialog>
+<script id="data" type="application/json"><!--JSON--></script>
+<!--RECORDINGS-->
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const {rounds,comparisons,values,diagnostic}=JSON.parse($("data").textContent);
+if(diagnostic){
+ document.title="Siren · 随机指令文件输入复核";
+ $("method").textContent="隔离的语音测试工作区使用专门的操作目标和真实的画布、表格操作协议。导航和部分页面由测试界面承接。音频从文件按原速送入，未测物理麦克风、其他应用或研究看板生成。";
+}
+const scene={panel:"侧栏",both:"双侧栏",filters:"组合筛选",follow:"连续指令",nav:"切换页面",cross:"跨页选择",rescope:"选项与搜索",tab:"切换选项",type:"任务类型",correct:"当场改口",clear:"清除搜索",refine:"缩小范围",search:"搜索",compound:"跨页多步",negative:"不应执行",journey:"连续三句",rename:"卡片改名",size:"修改宽高",dimension:"调整尺寸",resize:"调整尺寸",undo:"修改再撤销",untouched:"不应编辑"};
+const labels={page:"页面",type:"类型",status:"状态",category:"分类",library:"知识库",query:"搜索",left:"左侧栏",right:"右侧栏",draft:"草稿",modal:"弹窗",violations:"违规写入",selected:"选中卡片",title:"标题",height:"高",width:"宽"};
+Object.assign(scene,{value:"改表格数值",heading:"更改列名",adjust:"增减数量",several:"修改多项",restore:"表格改动再撤销",noedit:"不应写表"});
+Object.assign(scene,{dialogue:"连续更换搜索条件",layout:"连续修改卡片",ledger:"连续修改表格",discussion:"连续讨论不操作"});
+const card={a:"左上",b:"右上",c:"左下",d:"右下"};
+const add=(parent,name,content,style="")=>{const e=document.createElement(name);if(content!=null)e.textContent=content;if(style)e.className=style;parent.append(e);return e};
+const ok=r=>r.status==="完成";
+const readings={both:"两路均一致",cloud:"仅云端一致",device:"仅设备一致",different:"无逐字一致",empty:"没有最终转写",split:"出现多次转写"};
+function missed(r,side){
+ const s=r[side];
+ return !r.negative&&!ok(s)?s.recognitionSteps?.[s.steps?.length||0]?.group:null;
+}
+function speechGroups(){
+ $("speech").open=false;
+ $("speechGroups").replaceChildren();
+ $("filter").querySelectorAll("option[data-speech]").forEach(o=>o.remove());
+ for(const k of ["a","b"]){
+   if(!active.cases.some(r=>r[k].recognitionSteps?.length))continue;
+   for(const [group,label] of Object.entries(readings)){
+     const count=active.cases.filter(r=>missed(r,k)===group).length;
+     if(!count)continue;
+     const option=new Option(k.toUpperCase()+" · "+label,"speech-"+k+"-"+group);
+     option.dataset.speech="1";
+     $("filter").add(option);
+     const btn=add($("speechGroups"),"button",option.text);
+     add(btn,"strong",count+" 项");
+     btn.onclick=()=>{
+       $("search").value="";$("scene").value="";$("filter").value=option.value;show();
+       document.querySelector(".sheet").scrollIntoView();
+     };
+   }
+ }
+ $("speech").hidden=!$("speechGroups").childElementCount;
+}
+const number=v=>Math.round(v).toLocaleString("zh-CN");
+const wait=v=>v==null?"—":number(v)+" ms";
+const percent=(x,n)=>n?(100*x/n).toFixed(1)+"%":"—";
+const diff=r=>ok(r.a)&&ok(r.b)?r.a.ms-r.b.ms:null;
+const early=s=>(s.firstActions||[]).some(t=>t!=null&&t<0);
+const strict=r=>r.a.strict&&r.b.strict;
+const detour=s=>s.wrongChoice||s.unresolvedClicks;
+const signed=v=>(v>0?"+":"")+v;
+const confidence=v=>v.length===1?"仅 1 项，无法估计区间":"95% 区间 ["+v.slice(1).join(", ")+"]";
+function describe(state,previous={},full=false){
+ const rows=[];
+ for(const [key,val] of Object.entries(state)){
+   if(val===previous[key]||key==="board"||key==="grid"||(!full&&key==="page"&&previous.page===val))continue;
+   if(key==="draft"&&val||key==="modal"&&!val||key==="violations"&&!val)continue;
+   const [name,f]=key.split("_");
+   if(f==="geometry"&&full)continue;
+   const k=f?card[name]+(labels[f]||"位置与内容"):labels[key]||key;
+   const v=key==="selected"?card[val]:values[key]?.[val]??(typeof val==="boolean"?(val?"开":"关"):val===""?"空":val);
+   rows.push(k+" "+v);
+ }
+ return rows.join("　")||"没有变化";
+}
+function quantile(xs,p){
+ if(!xs.length)return null;
+ xs.sort((x,y)=>x-y);
+ const n=xs.length;
+ if(p===.5&&n%2===0)return (xs[n/2-1]+xs[n/2])/2;
+ return xs[Math.ceil(p*n)-1];
+}
+function metric(title,a,b,foot){
+ const box=add($("metrics"),"div",null,"stat");add(box,"small",title);
+ const line=add(box,"div");add(line,"span",a,"a");add(line,"span","→","arrow");add(line,"span",b,"b");add(box,"small",foot);
+}
+let active,topMs,views;
+const within=s=>ok(s)&&s.steps.every(ms=>ms<=Number($("delay").value));
+const heardWithin=s=>s.strict&&within(s)&&s.steps.every(ms=>ms>=0);
+function deadline(){
+ const actions=active.cases.filter(row=>!row.negative);
+ for(const side of ["A","B"]){
+   const scores=actions.map(row=>row[side.toLowerCase()]);
+   const label=n=>n+" / "+scores.length+" 项 · "+percent(n,scores.length);
+   const n=scores.filter(within).length;
+   $("time"+side).textContent=label(n);
+   $("heard"+side).textContent=label(scores.filter(heardWithin).length);
+   $("bar"+side).style.width=(100*n/(actions.length||1))+"%";
+ }
+}
+$("delay").oninput=()=>{deadline();if(["over","overStrict"].includes($("filter").value))show()};
+function activate(i){
+ active=views[i];
+ deadline();
+ [...$("tabs").children].forEach((btn,j)=>btn.setAttribute("aria-pressed",String(i===j)));
+ const {cases,desk,pp,ms,note,deck}=active;
+ const pos=cases.filter(c=>!c.negative),neg=cases.filter(c=>c.negative),paired=pos.filter(c=>diff(c)!=null);
+ const passes=k=>pos.filter(c=>ok(c[k])).length, wrong=k=>neg.filter(c=>c[k].status==="误操作").length;
+ const a=passes("a"),b=passes("b");
+ $("scope").textContent=diagnostic?"Siren 文件输入诊断 · 未测麦克风或 Skydive":desk.some(name=>name.startsWith("Skydive "))?"同场实测 · 使用相同语音和初始状态":"当前仅对照 Siren 版本，未测到 Skydive";
+ $("versions").replaceChildren();
+ desk.forEach((s,j)=>{const span=add($("versions"),"b",null,j?"b":"a");add(span,"i",null,"tag");span.append((j?"B":"A")+"  "+s)});
+ $("summary").textContent=cases.length+" 个任务 · "+cases.reduce((n,r)=>n+r.audio.length,0)+" 段录音";
+ $("metrics").replaceChildren();
+ const n=pos.length;
+ metric("操作成功率",percent(a,n),percent(b,n),a+"/"+n+"  →  "+b+"/"+n+" 项");
+ const q=(k,p)=>{const v=quantile(paired.map(r=>r[k].ms),p);return v==null?"—":number(v)};
+ metric("中位等待 · 毫秒",q("a",.5),q("b",.5),paired.length+" 项共同完成");
+ metric("P90 等待 · 毫秒",q("a",.9),q("b",.9),"B 在 "+paired.filter(c=>diff(c)>0).length+" 项中更快");
+ metric("反例误触",wrong("a")+"/"+neg.length,wrong("b")+"/"+neg.length,"另计，不并入操作成功率");
+ $("interval").replaceChildren();
+ for(const [title,values,unit] of [["成功率差 B−A",pp," 个百分点"],["成对耗时差中位数 A−B",ms," ms"]]){
+   const line=add($("interval"),"p",title+"　");add(line,"strong",values?signed(values[0])+unit:"暂无");
+   if(values)add(line,"small","　"+confidence(values));
+ }
+ const errors=(k,status)=>pos.filter(r=>r[k].status===status).length;
+ $("loss").textContent="只有 A 完成 "+(a-paired.length)+" 项，只有 B 完成 "+(b-paired.length)+" 项。操作任务中，部分完成 "+errors("a","部分完成")+" → "+errors("b","部分完成")+" 项，误操作 "+errors("a","误操作")+" → "+errors("b","误操作")+" 项。";
+ $("breakdown").replaceChildren();$("groups").open=false;
+ for(const k of new Set(pos.map(c=>c.kind))){
+   const group=pos.filter(c=>c.kind===k),label=key=>group.filter(r=>ok(r[key])).length+"/"+group.length;
+   const btn=add($("breakdown"),"button",scene[k]||k);
+   add(btn,"strong",label("a")+" → "+label("b"));
+   btn.onclick=()=>{
+     $("search").value="";$("filter").value="all";$("scene").value=k;show();
+     document.querySelector(".sheet").scrollIntoView();
+   };
+ }
+ $("proof").replaceChildren();
+ for(const run of active.parts||[active]){
+   const line=add($("proof"),"span","轮次 "+run.round+"　播放清单 SHA-256　");
+   add(line,"code",run.deck);add(line,"br");
+ }
+ $("note").textContent=note;
+ const pane=$("pathInfo"), after=paired.filter(strict), corrections=pos.filter(c=>c.kind==="correct");
+ pane.replaceChildren();
+ const count=(data,which)=>["a","b"].map(k=>data.filter(c=>which(c[k])).length).join(" → ");
+ add(pane,"p","操作任务中有提前动作 "+count(pos,early)+" 项，至少一步在句尾前已完成 "+count(pos,s=>s.early)+" 项。");
+ for(const [key,what] of [["quote","转述"],["cancel","临时撤回"]]){
+   const rows=cases.filter(c=>c.pauseIntent===key);
+   if(rows.length)add(pane,"p",what+" "+rows.length+" 项，误操作 "+count(rows,s=>s.status==="误操作")+" 项。");
+ }
+ if(corrections.length)add(pane,"p","改口 "+corrections.length+" 项，途中选错 "+count(corrections,s=>s.wrongChoice)+" 项，点击记录不完整 "+count(corrections,s=>s.unresolvedClicks)+" 项。");
+ add(pane,"p","听完再做对 "+count(pos,s=>s.strict)+" 项，共同完成 "+after.length+" 项。");
+ if(after.length){
+   const times=p=>["a","b"].map(k=>wait(quantile(after.map(r=>r[k].ms),p))).join(" → ");
+   add(pane,"p","每个任务的最后一句，中位等待 "+times(.5)+"，P90 等待 "+times(.9)+"。");
+   const delta=active.strictMs;
+   if(delta)add(pane,"p","成对耗时差中位数 A−B "+signed(delta[0])+" ms，"+confidence(delta)+"。");
+   const size=after.reduce((sum,r)=>sum+r.words.length,0);
+   if(size>after.length){
+     const each=p=>["a","b"].map(k=>wait(quantile(after.flatMap(r=>r[k].steps),p))).join(" → ");
+     const slowest=p=>["a","b"].map(k=>wait(quantile(after.map(r=>Math.max(...r[k].steps)),p))).join(" → ");
+     add(pane,"p","把中间步骤也计入，共 "+size+" 句。逐句中位等待 "+each(.5)+"，P90 等待 "+each(.9)+"。","perStep");
+     add(pane,"p","每个任务只取最慢的一步，中位等待 "+slowest(.5)+"，P90 等待 "+slowest(.9)+"。","slowest");
+   }
+ }
+ add(pane,"p",cases.every(c=>c.geometry)?"两侧每题播放前的控件位置摘要均一致。":"本轮未记录控件位置摘要，仅核对初始状态、音频与采样设备。");
+ $("scene").replaceChildren(new Option("全部场景",""));
+ for(const k of new Set(cases.map(c=>c.kind)))$("scene").add(new Option(scene[k]||k,k));
+ $("filter").value="all";$("search").value="";$("order").value="input";
+ speechGroups();
+ topMs=Math.max(1,...cases.flatMap(c=>[c.a.ms||0,c.b.ms||0]));
+ show();
+}
+function startingState(r){
+ const root=$("origin"),s=r.start;
+ const keys=Object.keys(s),cells=keys.filter(k=>/^[A-Z]\d+$/.test(k));
+ const matrix=s.grid&&cells.length&&cells.every(k=>k.length===2);
+ const cards=s.board&&Object.keys(card).every(k=>s[k+"_title"]!=null);
+ const other=keys.filter(k=>!(matrix&&cells.includes(k))&&!(cards&&/^[a-d]_/.test(k)));
+ root.textContent="起点　"+describe(Object.fromEntries(other.map(k=>[k,s[k]])),{},true);
+ if(!matrix&&!cards)return;
+ const grid=add(root,"div",null,"initial"+(cards?" cards":""));
+ const targets=new Set(r.goals.flatMap(g=>Object.keys(g)));
+ if(cards){
+   for(const [id,pos] of Object.entries(card)){
+     const box=add(grid,"span",pos+"　"+s[id+"_title"],Array.from(targets).some(k=>k.startsWith(id+"_"))?"highlight":"");
+     add(box,"small",s[id+"_width"]+" × "+s[id+"_height"]);
+   }
+ }else{
+   const cols=[...new Set(cells.map(k=>k[0]))].sort();
+   const rows=[...new Set(cells.map(k=>k[1]))].sort();
+   grid.style.gridTemplateColumns="repeat("+cols.length+", minmax(0, 1fr))";
+   for(const n of rows)for(const c of cols){
+     const key=c+n;
+     const cell=add(grid,"span",s[key]??"",targets.has(key)?"highlight":n==="1"||c==="A"?"header":"");
+     cell.title=key;
+   }
+ }
+}
+function missedGoal(r,s){
+ const index=s.steps?.length||0, goal=r.goals[index];
+ if(!goal||r.negative||!s.reason.includes("应为"))return s.reason;
+ return (r.goals.length>1?"第 "+(index+1)+" 步未达标":"未达标")+"　目标 "+describe(goal);
+}
+function detail(r){
+ $("detailTitle").textContent=r.id+" · "+(scene[r.kind]||r.kind);
+ startingState(r);
+ if(r.pauseIntent)add($("origin"),"p","停顿场景　"+({quote:"仅转述",cancel:"临时撤回",do:"停顿后发出指令",correct:"明确改口",filters:"两个筛选条件",size:"两个卡片尺寸"})[r.pauseIntent]);
+ add($("origin"),"p",r.voice+" · 语速参数 "+r.speed+" · "+(r.noise?r.noise+" dB 信噪比":"未加噪声"));
+ $("audio").replaceChildren();$("results").replaceChildren();
+ r.audio.forEach((id,i)=>{
+  const block=add($("audio"),"div",null,"recording");
+  add(block,"p",(i+1)+"　"+r.words[i]);
+  const env=r.acoustics, clip=env?.clips[i];
+  if(clip){
+   const facts=[];
+   if(env.hz)facts.push(env.hz+" Hz 低频嗡声");
+   if(clip.lead)facts.push("环境声提前 "+clip.lead+" 毫秒");
+   if(clip.cut)facts.push("在“"+r.words[i].slice(Math.max(0,clip.cut[0]-6),clip.cut[0])+"”后停顿 "+clip.pause+" 毫秒");
+   if(facts.length)add(block,"small",facts.join(" · "));
+  }
+  const a=add(block,"audio");a.controls=true;a.preload="metadata";a.src="data:audio/wav;base64,"+$("wav-"+id).textContent;
+  a.onplay=()=>{for(const el of document.querySelectorAll("audio"))if(el!==a)el.pause()};
+  add(block,"small",r.negative?"目标　不点击、不改变界面":"目标　"+describe(r.goals[i]));
+ });
+ for(const [j,k] of ["a","b"].entries()){
+  const s=r[k],section=add($("results"),"section",null,k);
+  add(section,"h3",active.desk[j]+" · "+s.status);
+  if(ok(s))add(section,"p","各步耗时　"+s.steps.map(v=>wait(v)).join(" / "));
+  if(s.firstActions) add(section,"p","每句首动　"+s.firstActions.map(v=>v==null?"未观察到":(v<0?"提前 ":"尾音后 ")+wait(Math.abs(v))).join(" / "));
+  if(s.wrongChoice)add(section,"p","改口时曾选中其他选项","bad");
+  if(s.unresolvedClicks)add(section,"p","部分点击缺少可核对的标签，未计入附加统计");
+  if(s.gaps.length)add(section,"p","实际句间隔　"+s.gaps.map(v=>wait(v)).join(" / "));
+  if(s.reason)add(section,"p",missedGoal(r,s),"bad");
+  add(section,"p","实际结果　"+describe(s.final,r.start));
+  for(const [i,step] of (s.recognitionSteps||[]).entries()){
+    const info=v=>v.count===0?"无结果":(v.count>1?v.count+" 次":v.match?"逐字一致":"有差异")+" · "+wait(v.ms);
+    add(section,"small","第 "+(i+1)+" 句　设备 "+info(step.device)+"　云端 "+info(step.cloud));
+  }
+  if(s.first!=null)add(section,"small","首个动作距第一句尾音 "+wait(s.first));
+ }
+ $("hash").textContent=r.audio.join("  /  ");$("info").querySelector("details").open=false;
+ $("info").showModal();$("info").scrollTop=0;
+}
+function show(){
+ const kind=$("scene").value,term=$("search").value.toLowerCase().trim(),order=$("order").value;
+ const accept={all:()=>true,gain:r=>!ok(r.a)&&ok(r.b),drop:r=>ok(r.a)&&!ok(r.b),fail:r=>!r.negative&&!ok(r.b),slow:r=>diff(r)<0,both:r=>diff(r)!=null,wrong:r=>[r.a.status,r.b.status].includes("误操作"),negative:r=>r.negative};
+ accept.over=r=>!r.negative&&!within(r.b);
+ accept.overStrict=r=>!r.negative&&!heardWithin(r.b);
+ accept.early=r=>early(r.a)||early(r.b);
+ accept.strict=strict;
+ accept.detour=r=>detour(r.a)||detour(r.b);
+ const filter=$("filter").value;
+ if(filter.startsWith("speech-")){
+   const [,side,group]=filter.split("-");
+   accept[filter]=r=>missed(r,side)===group;
+ }
+ const cases=active.cases.filter(r=>(!kind||kind===r.kind)&&accept[$("filter").value](r)&&(r.id+" "+r.words.join(" ")).toLowerCase().includes(term));
+ if(order!=="input"){
+   const val=r=>order==="late"?(r.b.ms??-1):diff(r)==null?-Infinity:diff(r)*(order==="asc"?1:-1);
+   cases.sort((x,y)=>val(y)-val(x));
+ }
+ $("rows").replaceChildren();$("total").textContent=cases.length+" / "+active.cases.length;
+ for(const r of cases){
+   const tr=add($("rows"),"tr"),num=r.id.split("-").at(-1);add(tr,"td",num);
+   const brief=add(tr,"td");add(brief,"span",r.words.join("  /  "),"cmd");
+   add(brief,"small",(scene[r.kind]||r.kind)+"　·　"+r.voice+(r.negative?"　·　反例":""));
+   for(const k of ["a","b"]){
+     const s=r[k],cell=add(tr,"td",null,k);
+     if(ok(s)){add(cell,"strong",wait(s.ms));const box=add(cell,"div",null,"bar");box.style.width=Math.max(1,Math.round(s.ms/topMs*100))+"%"}
+     else add(cell,"span",s.status,s.status==="误操作"?"bad":s.status==="未操作"?"faint":"neutral");
+   }
+   const v=diff(r),good=v!=null?v>0:ok(r.b)&&!ok(r.a);
+   const label=v!=null?(Math.round(v)===0?"持平":(good?"快 ":"慢 ")+wait(Math.abs(v))):
+      ok(r.a)!==ok(r.b)?(good?"新增完成":"未再完成"):r.a.status===r.b.status?"—":"结果不同";
+   add(tr,"td",label,good?"b":label==="—"||label==="持平"?"faint":"neutral");
+   const open=add(add(tr,"td"),"button","回听");open.setAttribute("aria-label","回听 "+r.id);open.onclick=()=>detail(r);
+ }
+ const pos=cases.filter(c=>!c.negative);
+ $("counts").textContent=cases.length?"当前明细　"+pos.length+" 个操作任务，A 完成 "+pos.filter(c=>ok(c.a)).length+" 项，B 完成 "+pos.filter(c=>ok(c.b)).length+" 项。另有 "+(cases.length-pos.length)+" 个反例。":"未找到匹配的指令，试试其他筛选条件。";
+}
+function chooseBatch(index){
+ const summary=comparisons[index],parts=summary.members.map(i=>rounds[i]);
+ views=parts.slice();
+ if(parts.length>1){
+   const cases=parts.flatMap(r=>r.cases);
+   const note=parts.map(r=>r.round+" "+r.cases.length+" 项").join("、")+"。每项任务等权，点击上方轮次可看分类结果。";
+   views.unshift({...summary,parts,desk:parts[0].desk,cases,note});
+ }
+ $("tabs").replaceChildren();$("tabs").hidden=views.length<2;
+ views.forEach((r,i)=>{
+   const name=r.parts?"汇总 · "+parts.length+" 轮":r.round+" · "+r.source;
+   const btn=add($("tabs"),"button",name);btn.onclick=()=>activate(i);
+ });
+ activate(0);
+}
+for(let i=comparisons.length-1;i>=0;i--){
+ const parts=comparisons[i].members, sample=rounds[parts[0]];
+ const title=sample.desk.join("  →  ")+"  ·  "+(parts.length>1?parts.length+" 轮":sample.round);
+ $("batches").add(new Option(title,String(i)));
+}
+$("batches").onchange=()=>chooseBatch(Number($("batches").value));
+for(const key of ["order","scene","filter","search"])$(key).oninput=show;
+$("close").onclick=()=>$("info").close();
+$("info").onclose=()=>{
+ for(const a of document.querySelectorAll("audio"))a.pause();
+ $("audio").replaceChildren();
+};
+chooseBatch(Number($("batches").value));
+</script>
+</body>
+</html>

@@ -3,16 +3,18 @@ import { disputedEditNumbers, fieldEdits, agreedFieldText, agreedQuote, quotedCh
 import { explicitMove, layoutQuestion } from './workspace-layout'
 import { calculationQuestion, rankingDimension, recentMeasure, savedMeasureQuestion, totalQuestion } from './workspace-questions'
 import { conditionChoices, confirmsSeries, formatCondition, headerSpan, newSeries } from './workspace-metrics'
-import { chartAgreement, spokenChart, sheetUndoKind, sheetUndoKinds, spokenDestination } from './workspace-tables'
+import { chartAgreement, spokenChart, cellUndoWords, sheetUndoKind, sheetUndoKinds, spokenDestination, undoWrite } from './workspace-tables'
 import { corroboratingColumnRead, slideControl, literalFence, slideRequest, sameSection, type SlideRequest } from './slide-request'
 import { slideAddress } from './slide-address'
 import { deckCheck, sameDeckCheck, type DeckCheck } from './editor-inspection'
 import { addsPage, dictatedPage } from './slide-append'
 import { alignTableNames } from './table-agreement'
+import { reviewedRow } from './table-row-review'
 import type { ReadSet } from './table-inquiry'
 import { distributiveEdit } from './table-distribution'
-import { attemptedHeader } from './table-constraints'
+import { attemptedHeader, axisChange } from './table-constraints'
 import { recentText, type TextReceipt, type TextCheck } from './recent-text'
+import { attemptedValueUndo } from './recent-edit'
 import { cellStyle } from './table-appearance'
 import {headerRead,type HeaderRead} from './inspect-headers'
 import { answerChange, valueCheck, valueProof, type ValueCheck, type ValueReceipt } from './table-receipt'
@@ -20,7 +22,8 @@ import { pairedRewording, type Rewording } from './slide-rewording'
 import { creationBrief, pairedCreation } from './spoken-deck-brief'
 import { percentageFragment } from './slide-percentage'
 import { adjustmentCue, pairedAdjustment, type SlideAdjustment } from './slide-adjustment'
-import { possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
+import { deltaWitness, courtesyTitle, headerWitness, directSign, digitSequencePair, measureWitness, signedAdjustment, possessiveWitness, rankWitness, readWitness, tableControl, tableRequest, type TableRequest } from './table-request'
+import { addressedAssignment } from './office-speech'
 import { isDeepStrictEqual } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as pause } from 'node:timers/promises'
@@ -62,6 +65,7 @@ export type WorkScope = {
   spokenSlide?:string
   tableRequest?:TableRequest
   tableWitness?:TableRequest
+  sheetSpeech?:{readings:string[];selection:boolean}
   readSet?: ReadSet
   headers?: HeaderRead
   valueCheck?: ValueCheck
@@ -141,6 +145,9 @@ export function parseScope(answer:string,request:WorkRequest):WorkScope|undefine
     if(![text,counterpart].every(simpleSheetUndo)){
       const kind=sheetUndoKind(text)
       if(!kind||kind!==sheetUndoKind(counterpart))return
+      if((kind==='distinctCell' || kind==='singleCell') && !request.local)return
+      if(kind==='singleCell' && cellUndoWords(text)!==cellUndoWords(counterpart))return
+      if(kind==='sheetEdit' && (!request.local || (/[?？]$/u.test(text) && /[?？]$/u.test(counterpart))))return
     }
   }
   if(intent!=='read'&&inquiryOnly(request))return
@@ -172,6 +179,53 @@ const simpleSheetUndo=(s:string)=>directUndo.test(s.replace(/\s/gu,''))||
   /^(?:请你?|帮我|麻烦你?|给我)*(?:撤销|撤回|还原|退回)(?:一下)?(?:刚才|刚刚|上一步|上一次|最后一步)的?(?:操作|修改|更改)?(?:吧)?[。.!！]*$/u.test(s.trim())||
   /^(?:please )?undo(?: (?:the )?(?:last|previous) (?:edit|change|action))?[.!]*$/iu.test(s.trim())
 export type WorkspaceControl = Pick<WorkspaceRunner,'current'|'run'> & Partial<Pick<WorkspaceRunner,'prepare'|'invalidateUndo'|'acceptsChoice'|'clearChoice'>>
+// A single recognizer can punctuate a polite imperative as a question,
+// or omit the interjection before an urgent command. Check the entire
+// sentence and both coordinates before considering the ordinary resolver.
+function pairedAssignment({text,local,readOnly,opening,following}:WorkRequest) {
+  if(!local||readOnly||opening||following||Math.max(text.length,local.length)>96||
+     !/[这那]/u.test(text)||!/[把将]/u.test(text))return
+  const first=text.normalize('NFKC'),second=local.normalize('NFKC')
+  if([first,second].some(s=>/[\r\n]|\d\s+\d/u.test(s)))return
+  const clean=(s:string)=>s.replace(/ /gu,'').replace(/[。!]$/u,'')
+  const a=clean(first),b=clean(second)
+  if(a===b)return
+  const question=a.endsWith('?')?a:b.endsWith('?')?b:undefined
+  if(question){
+    const phrase=question.slice(0,-1)
+    if(phrase!==(a===question?b:a)||
+       !/^(?:请你?|麻烦你?)(?:帮我|替我|给我|帮忙)?[把将]\p{Script=Han}{4,48}(?:改[成到为]|设[成为])\d{1,9}吧$/u.test(phrase))return
+    const plan=tableRequest(phrase)
+    if(plan?.kind==='numbers'&&plan.locationCue&&plan.locator&&plan.changes.length===1&&plan.changes[0]?.op==='set')
+      return [plan,plan] as const
+    return
+  }
+  // One recognizer may stop between the row locator and 的. Keep an
+  // unbroken witness of the entire imperative. Do not join names,
+  // amounts, distinct verbs or two independently broken readings.
+  if(a.includes('。') || b.includes('。')){
+    const [split,whole]=a.includes('。')?[a,b]:[b,a]
+    const opening=(s:string)=>s.replace(/^([啊哎诶嘿哦嗯]),/u,'$1')
+    if(!/^[^。!?]*[这那](?:一|1)?(?:行|列|项|条(?:记录)?)。的[^。!?]+$/u.test(split) ||
+       opening(split.replace('。',''))!==opening(whole))return
+    const plan=tableRequest(whole)
+    if(plan?.kind==='numbers' && plan.locator && plan.locationCue?.link==='的' &&
+       /[把将]$/u.test(plan.locationCue.lead) && plan.changes.length===1 && plan.changes[0]?.op==='set')
+      return [plan,plan] as const
+    return
+  }
+  const lead=/^[啊哎诶嘿哦嗯],?(?=(?:快点?|赶紧|马上|立刻)[把将])/u
+  const [long,short]=lead.test(a)?[a,b]:[b,a]
+  if(!lead.test(long)||!/(?:改[成到为]|设[成为])\d{1,9}[啊呀]?$/u.test(long)||
+     long.replace(lead,'').replace(/[啊呀]$/u,'')!==short.replace(/[啊呀]$/u,''))return
+  const full=tableRequest(long),peer=tableRequest(short)
+  if(full?.kind!=='numbers'||peer?.kind!=='numbers'||!full.locationCue||!peer.locationCue||
+     full.changes.length!==1||full.changes[0]?.op!=='set'||!full.locator||
+     !isDeepStrictEqual(full,{...peer,locationCue:{...peer.locationCue,lead:full.locationCue.lead}}))return
+  // Retain the longer prefix for the live workbook's name collision check.
+  return [full,full] as const
+}
+
 export class WorkspaceRunner {
   private last?: LastEdit
   private subset?: {binding:WorkBinding; position:EditorPosition; expires:number; value:ReadSet}
@@ -292,6 +346,8 @@ export class WorkspaceRunner {
        confirmedTemplateBrief(request.text,request.local))
       return parseScope('{"intent":"create","mode":"presentation"}',request)
     if(mode==='spreadsheet'){
+      if (undoWrite(request.text) || (request.local && undoWrite(request.local)))
+        return parseScope('{"intent":"undo"}',request)
       const headers=headerRead(request.text)
       const localHeaders=request.local&&headerRead(request.local)
       if(headers||localHeaders){
@@ -310,24 +366,54 @@ export class WorkspaceRunner {
       }
       // Parse nouns and operands before acquiring the editor. Bind to
       // actual headers only once we hold the document revision.
-      const cloud = tableRequest(request.text)
-      const witnessPlan = request.local ? tableRequest(request.local) : undefined
-      const candidate = cloud ?? readWitness(request.text, witnessPlan) ?? possessiveWitness(request.text, witnessPlan)
+      if(request.reviewedRow){
+        if(!request.local||request.readOnly||request.following||request.opening||inquiryOnly(request))return
+        // Only the already corroborated pair may reach the live resolver.
+        // Losing the binding or changing either reading revokes this turn.
+        const pair=reviewedRow(request.local,request.text)
+        if(!pair)return
+        const scope=parseScope('{"intent":"edit","actions":["write"]}',request)
+        if(scope?.mode==='spreadsheet'&&scope.intent==='edit'&&!scope.selected&&!scope.ranges.length)
+          return { ...scope, tableRequest: pair.hosted, tableWitness: pair.device }
+        return
+      }
+      const pair = signedAdjustment(request.text, request.local) ?? digitSequencePair(request.text, request.local) ?? pairedAssignment(request)
+      const cloud = pair?.[0] ?? tableRequest(request.text)
+      const witnessPlan = pair?.[1] ?? (request.local ? tableRequest(request.local) : undefined)
+      const candidate = cloud ?? (request.local ? measureWitness(request.text, request.local, witnessPlan) : undefined) ??
+        courtesyTitle(request.text, witnessPlan) ?? readWitness(request.text, witnessPlan) ?? possessiveWitness(request.text, witnessPlan) ??
+        deltaWitness(request.text, witnessPlan)
       if (rankWitness(request.text)) return
       const other = request.local
         ? (witnessPlan ??
+          measureWitness(request.local, request.text, cloud) ??
+          courtesyTitle(request.local, cloud) ??
+          headerWitness(request.local, cloud) ??
           readWitness(request.local, cloud) ??
           possessiveWitness(request.local, cloud) ??
+          deltaWitness(request.local, cloud) ??
           (candidate?.kind === 'cellStyle'
             ? cellStyle(request.local.normalize('NFKC').replace(/\s+/gu, ''), true)
             : rankWitness(request.local)))
         : undefined
+      // Two symbols, a missed operand or a conflicting spoken verb must
+      // stop here, before a general planner sees an incomplete formula.
+      if ((directSign(request.text) || directSign(request.local ?? '')) &&
+          (candidate?.kind !== 'numbers' || other?.kind !== 'numbers')) return
       const edits = (q?: TableRequest) => q?.kind === 'cellStyle' || q?.kind === 'label' || q?.kind === 'numbers'
       const write = edits(candidate) || edits(other)
+      if (candidate?.kind==='numbers' && candidate.observed && !request.local) return
+      if (candidate?.kind === 'label' && (candidate.qualifier || candidate.prefix) && !request.local) return
+      if (!candidate && !other && !inquiryOnly(request) && [request.text, request.local ?? ''].some(axisChange))
+        throw Error('未改动表格。若只改名称，请说出原名和新名字，例如“把库存这列改名叫每周库存”')
+      // A failed single-cell edit (e.g. 将 heard as part of a person's
+      // name) must not turn into an invitation for the planner to guess.
+      if (request.local && !write && !inquiryOnly(request) &&
+          [request.text,request.local].some(addressedAssignment))
+        return
       if (
-        request.local &&
-        (attemptedHeader(request.text) || attemptedHeader(request.local)) &&
-        (!candidate || !isDeepStrictEqual(candidate, other)) &&
+        (attemptedHeader(request.text) || attemptedHeader(request.local ?? '')) &&
+        (!candidate || request.local && !isDeepStrictEqual(candidate, other)) &&
         !inquiryOnly(request)
       )
         throw Error('表头或行列名没听准，未修改。请再说一次原名和新名称')
@@ -358,6 +444,7 @@ export class WorkspaceRunner {
       const kind = sheetUndoKind(request.text)
       if (kind && (!request.local || kind === sheetUndoKind(request.local)))
         return parseScope('{"intent":"undo"}', request)
+      if (attemptedValueUndo(request.text) || attemptedValueUndo(request.local ?? '')) return
     }
     // Resolve only matching editor requests locally. A move still needs an
     // unambiguous pair of objects and a safe destination in the live deck.
@@ -635,6 +722,10 @@ export class WorkspaceRunner {
     }),signal,8_500,()=>new UnresolvedWorkScope('操作判断超时，未执行。请说明要操作的对象'))
     signal.throwIfAborted()
     const scope=parseScope(answer,request)
+    if(scope?.mode==='spreadsheet' && scope.intent==='edit' && scope.actions.includes('write')){
+      const readings=[request.text,...request.local?[request.local]:[]]
+      scope.sheetSpeech={readings,selection:scope.selected && readings.every(s=>editorSelection.test(s))}
+    }
     if (
       scope?.mode === 'presentation' &&
       scope.intent === 'edit' &&
@@ -781,7 +872,8 @@ export class WorkspaceRunner {
           (source === 'mark' && (!mark || !sameBinding(target, mark.binding) || Date.now() >= mark.expires))
         )
           throw Error('之前的标记已失效，请重新指一下')
-        probe = { source, heardAt: observed.at, ...(source === 'mark' ? { expected: mark!.spot } : {}) }
+        const heardAt=source==='point'?Math.min(observed.at,observed.pointedAt??observed.at):observed.at
+        probe = { source, heardAt, ...(source === 'mark' ? { expected: mark!.spot } : {}) }
       }
       const position = await this.port.editor(target, leaseSignal, probe)
       guard()
@@ -932,7 +1024,8 @@ export class WorkspaceRunner {
             if(scope.mode==='spreadsheet'){
               const asked=sheetUndoKind(request.text)
               if(asked!==sheetUndoKind(request.local??request.text)||asked&&
-                  (!last.undoKinds?.includes(asked)||last.sheetId!==position.sheetId))
+                  (!last.undoKinds?.includes(asked)||!position.sheetId||last.sheetId!==position.sheetId||
+                   ((asked==='distinctCell'||asked==='singleCell') && (!last.valueReceipt || last.valueReceipt.expires<=Date.now()))))
                 throw Error('上一步和你要撤销的改动不同，已保留当前表格')
             }
             if(scope.mode==='presentation'&&[request.text,request.local??request.text].some(text=>
@@ -1037,8 +1130,20 @@ export class WorkspaceRunner {
                 position.selectionVersion === last.initial.selection && position.slideId === last.initial.id &&
                 !position.element && plan.args.operations.every((op) => op.op === 'text'))
               this.last.initial = last.initial
-            if(plan.cellProof?.deltas&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch)
+            if(plan.cellProof?.deltas&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch) {
+              // Remember only that the preceding confirmed edit was a
+              // different cell on this sheet. Never stack or replay undo.
+              const prior=last?.valueReceipt
+              if (plan.cellProof.deltas.length===1 && this.last.undoKinds?.includes('sheetEdit'))
+                this.last.undoKinds.push('singleCell')
+              if(prior && prior.expires>Date.now() && last?.revision===doc.revision &&
+                 last.sheetId && last.sheetId===this.last.sheetId &&
+                 last.undoKinds?.includes('sheetEdit') && this.last.undoKinds?.includes('sheetEdit') &&
+                 prior.edits.length===1 && plan.cellProof.deltas.length===1 &&
+                 prior.edits[0]!.ref!==plan.cellProof.deltas[0]!.ref)
+                this.last.undoKinds.push('distinctCell')
               this.last.valueReceipt={edits:plan.cellProof.deltas,range:position.range,selection:position.selectionVersion,expires:Date.now()+30_000}
+            }
             const single=plan.args.operations.length===1?plan.args.operations[0]:undefined
             if(single&&this.last&&this.last.revision===receipt.revision&&epoch===this.undoEpoch){
               if(single.op==='text'&&scope.mode==='presentation'&&single.slideId&&single.elementId){

@@ -28,6 +28,50 @@ beforeAll(async () => {
 })
 afterAll(() => browser?.close())
 
+it('shows digital office sessions in the native sidebar, recents and search only for this sign-in', async () => {
+  const page = await browser.newPage(), errors = []
+  page.setDefaultTimeout(4000)
+  page.on('pageerror', e => errors.push(e.message))
+  await page.route('https://recent.test/**', route => route.fulfill({ contentType: 'text/html',
+    body: '<!doctype html><meta charset=utf-8><div id="root"></div>' }))
+  await page.addInitScript(sources => { window.native = sources }, native)
+  const publish = rows => page.evaluate(data => {
+    window.dshDesktop = { ...window.dshDesktop, appFactoryOfficeSessions: () => JSON.stringify(data) }
+    document.dispatchEvent(new Event('sherlock:digital-office-sessions'))
+  }, rows)
+  const draft = { id: 'draft', title: '数字易方达 2', status: '草稿', updatedAt: 400 }
+  const sent = { id: 'blank', title: '周会纪要', updatedAt: 500 }
+  try {
+    await page.goto('https://recent.test/?workspace-actions')
+    await page.addScriptTag({ content: bundle })
+    await page.addStyleTag({ content: style })
+    const toggle = page.getByRole('button', { name: '最近使用的会话', exact: true })
+    await toggle.waitFor()
+    const directory = page.getByText('周会纪要', { exact: true })
+    expect(await directory.count()).toBe(0)
+    await publish([sent, draft, { ...sent, id: 'hidden' }, { ...sent, id: 'removed' }, { ...sent, id: 'sub' }])
+    await directory.waitFor()
+    await page.getByText('数字易方达 2 · 草稿', { exact: true }).waitFor()
+    await toggle.click()
+    const recent = page.getByRole('navigation', { name: '最近使用的会话' })
+    const active = recent.locator('[data-recent-key="session:blank"]')
+    await active.waitFor()
+    await expect.poll(() => recent.locator('button > span[data-ui-preserve]').allTextContents())
+      .toEqual(['周会纪要', '数字易方达 2 · 草稿', '简报', '同名', '同名', '个人看板', '图像画布'])
+    await active.click()
+    await expect.poll(() => page.locator('main').textContent()).toBe('blank')
+    await page.getByRole('button', { name: '搜索会话' }).click()
+    const search = page.locator('.srb-session-search')
+    await search.getByRole('searchbox').fill('数字易方达')
+    await search.locator('.srb-session-search-results button').click()
+    await expect.poll(() => page.locator('main').textContent()).toBe('draft')
+    await publish([])
+    await active.waitFor({state:'detached'})
+    expect(await recent.getByText(/数字易方达|周会纪要/).count()).toBe(0)
+    expect(errors).toEqual([])
+  } finally { await page.close() }
+}, 20000)
+
 it('persists a flat recent list across folders, restores app history, and leaves the directory order intact', async () => {
   const page = await browser.newPage(), errors = []
   page.setDefaultTimeout(1500)

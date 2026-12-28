@@ -27,6 +27,8 @@ export function inspectListNames(
     !b ||
     a.term !== b.term ||
     a.kind !== b.kind ||
+    ('scope' in a && a.scope && a.scope !== surface) ||
+    ('scope' in b && b.scope && b.scope !== surface) ||
     a.limit !== b.limit ||
     request.confirmed ||
     (request.binding && request.binding.mode !== surface) ||
@@ -57,6 +59,11 @@ export function inspectListNames(
       match.names.length !== Math.min(5, match.count)
     )
       throw Error(changed)
+    if (a.kind === 'sameName') {
+      const n = match.visibleExact
+      if (n === undefined || !Number.isSafeInteger(n) || n < 0 || n > match.count) throw Error(changed)
+      return { message: label + '列表中与「' + a.term + '」' + (n ? '同名的有 ' + n + ' 项' : '没有同名项') }
+    }
     const summary = label + '列表中名称含「' + a.term + '」的有 ' + match.count + ' 项'
     if (a.kind === 'inspect') {
       if (!a.limit || !match.count) return { message: summary }

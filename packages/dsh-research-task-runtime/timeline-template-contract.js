@@ -31,11 +31,20 @@ export function timelineOrder(spec){
  const sortable=known.length>0&&kinds.size===1&&!rows.some(r=>r.kind==='unresolved');
  return {sortable,items:sortable?rows.sort((a,b)=>(a.value===null)-(b.value===null)||(b.value??0)-(a.value??0)||a.index-b.index).map(r=>r.item):[...spec.items]};
 }
+// A wall clock can be read even when a missing offset prevents comparison.
+// Never let the device timezone or Date.parse supply an instant for it.
+export function timelineWallTime(raw){
+ const match=typeof raw==='string'&&raw.match(/^(\d{4}-\d{2}-\d{2})[ T]((?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?)$/u);
+ if(!match||match[1].startsWith('0000'))return null;
+ const day=new Date(match[1]+'T00:00:00Z');
+ if(!Number.isFinite(day.getTime())||day.toISOString().slice(0,10)!==match[1])return null;
+ return {clock:match[2],date:match[1]};
+}
 export function timelineDisplayTime(item,spec){
  const key=timeKey(item,spec);
  if(key.kind==='absolute'&&spec.timeZone){const value=new Intl.DateTimeFormat('zh-CN',{timeZone:spec.timeZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(key.value);return {clock:value,date:new Intl.DateTimeFormat('sv-SE',{timeZone:spec.timeZone,year:'numeric',month:'2-digit',day:'2-digit'}).format(key.value)};}
  if(key.kind==='absolute')return {clock:item.time.slice(11,16),date:item.time.slice(0,10),offset:item.time.match(/(Z|[+-]\d{2}:\d{2})$/)[1]};
  if(key.kind==='clock')return {clock:item.time,date:spec.date};
  if(key.kind==='date')return {clock:item.time,date:''};
- return {clock:'时间待定',date:''};
+ return timelineWallTime(item.time)??{clock:'时间待定',date:''};
 }

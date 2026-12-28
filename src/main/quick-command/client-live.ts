@@ -10,6 +10,10 @@ export class ClientLive implements LiveScene {
   private observers = new Set<() => void>()
   private active = false
   private version = 0
+  private controls = 0
+  get listControlsSequence() {
+    return this.controls
+  }
   get sequence() {
     return this.version
   }
@@ -36,13 +40,19 @@ export class ClientLive implements LiveScene {
           ? slots.map(({ name, area }) => ({ name, area }))
           : []
     }
-    this.notify()
+    // Result hydration can finish between explicit navigation and the
+    // next spoken tab. Always wake waiters, but preserve this one fixed
+    // control witness when nothing except results could have changed.
+    const resultsOnly = !lost && !message.interrupt && message.targets === undefined &&
+      message.changed?.length === 1 && message.changed[0] === 'results'
+    this.notify(resultsOnly)
     if (lost) return 'moved'
     if (message.interrupt === 'obscured' || message.interrupt === 'moved') return message.interrupt
   }
 
-  private notify() {
+  private notify(resultsOnly = false) {
     this.version++
+    if (!resultsOnly) this.controls = this.version
     for (const next of this.observers) next()
   }
 

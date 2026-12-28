@@ -74,3 +74,22 @@ it('自动整理保留主视图通栏和同行的自然高度，宽窄往返保�
  expect(grid.arrange(nodes,narrow,1000,700,'auto')).toEqual(wide)
  noOverlap(grid,wide)
 })
+
+it('标准整理拆行后按显示宽度测高，再次双栏时仍按同一行对齐',()=>{
+ const grid=createResearchGrid()
+ // Saved cells and measured CSS pixels from the SSE calendar and ETF trend
+ // sharing a row. The narrower canvas puts each card into its own full row.
+ const saved=[{id:'calendar',x:0,y:15,w:20,h:33,arrangeBand:1,arrangeRow:true},
+  {id:'prices',x:20,y:15,w:20,h:33,arrangeBand:1,arrangeRow:true}]
+ for(const [width,expectedWidth,heights] of [[960,463,[778,449]],[390,366,[778,448]],[572,548,[778,483]],[960,463,[778,449]]]){
+  const m=grid.metrics(width),single=m.minColumns>20
+  const fit=grid.projectArranged(saved,()=>m.minColumns,c=>{
+   expect(c.w*m.step-m.gap).toBeCloseTo(expectedWidth)
+   return Math.ceil((heights[c.id==='calendar'?0:1]+m.gap)/m.rowStep)
+  })
+  expect(fit[1].y).toBe(single?fit[0].h:0)
+  expect(fit[1].h).toBe(single?Math.ceil((heights[1]+m.gap)/m.rowStep):fit[0].h)
+  expect(saved[1]).toMatchObject({x:20,w:20,y:15,h:33})
+  noOverlap(grid,fit)
+ }
+})

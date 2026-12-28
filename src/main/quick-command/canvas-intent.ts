@@ -2,6 +2,7 @@ import { withdrawnRequest } from '../../shared/spoken-navigation'
 import { guardedSize, splitConstraint, type Property } from './scene-constraints'
 import { sameLabel, syllables } from './interface-sounds'
 import { spokenOrdinal } from '../../shared/command-navigation'
+import { latestBoardField, singleBoardUndo } from './recent-edit'
 
 // Descriptions contain no document IDs. The same description must resolve
 // against a complete inspection of the current, still-bound canvas at commit.
@@ -296,6 +297,9 @@ function literalIntent(raw: string): CanvasIntent | undefined {
     explicit &&
     !/[?？]/u.test(raw) &&
     !withdrawnRequest(raw) &&
+    // Keep the whole demonstrative for currentCard, including 块
+    // and 个. Its selection and literal-title guards must run together.
+    !/^现在的?这(?:[一1]?[张个块])?(?:卡片|组件|卡块)$/u.test(explicit[1]!) &&
     !/别|没|不|想|应该|可以|然后|顺便|问|说|报[一出]|查看|检查|假设|第|选中|选定|当前|所有|全部|张|[和与跟]|那[个张]|[最左右]|这张|这个卡片|标题|位置/u.test(
       explicit[1]!,
     )
@@ -479,6 +483,7 @@ function bodyInquiry(raw: string): CanvasIntent | undefined {
 }
 
 export function canvasIntent(raw:string):CanvasIntent|undefined{
+  if (latestBoardField(raw) || singleBoardUndo(raw)) return // Board history owns a one-field undo.
   const detail=bodyInquiry(raw)
   if(detail)return detail
   // A read-only comparison can be clarified after a pause. Bind the

@@ -2,6 +2,9 @@
 // Other resident panels keep the central document's session selected.
 export function createResidentConversations({sessions, workspaces, makeDraft, inputFor, prepare, standalone, isPrivate, transferFactoryWorkspaceDraft, doc, win, error}) {
   const entries = new Map(), listeners = new Set(), cleanup = []
+  const newOfficeSessions = new Map()
+  const isOffice = scope => scope?.scope === 'published' && scope.projectId &&
+    doc.querySelector('[data-office-sessions]')?.dataset.officeSessions === scope.projectId
   const initialProject = doc.body.dataset.appFactoryProject
   const factoryScope=()=>doc.body.dataset.appFactoryConversationScope??'draft'
   let factory = initialProject ? {projectId:initialProject,scope:factoryScope(),existing:true,
@@ -214,6 +217,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       } catch (failure) {view = before;throw failure}
       entry.owner = id
       entry.workspaceId = workspaceId
+      if (entry.provisional === id && isOffice(entry)) newOfficeSessions.set(id,{projectId:entry.projectId})
       // A later visit may have to replace an archived or deleted association.
       delete entry.provisional
       delete entry.requestedId
@@ -357,6 +361,28 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       return node?.kind === 'user' || node?.kind === 'steering' || node?.kind === 'assistant'
     }) : sessions.list.getSnapshot().byId[id]?.blank === true
   }
+  // Only consider sessions allocated here, after another selection succeeds.
+  // A generic blank row says nothing about the messages stored in the town.
+  const reclaimOffice = async (id, entry) => {
+    const check = entry.check = {}
+    const eligible = () => {
+      const {current,byId} = sessions.list.getSnapshot()
+      if (disposed || newOfficeSessions.get(id) !== entry || entry.check !== check ||
+          !current || current === id || !byId[current] || !listed(id) || !blank(id)) return false
+      const title = byId[id].title?.trim()
+      if (title && ![id,'新应用','新会话','New App','New session'].includes(title)) return false
+      const input = inputFor(id)?.snapshot
+      return !input?.draft && !input?.occurrences?.length && !input?.imageIds?.length
+    }
+    try {
+      if (eligible() && await win.dshDesktop?.appFactoryOfficeSessionUnused?.(entry.projectId,id) === true && eligible())
+        await workspaces.archiveSession(id)
+    } catch {
+      // A missing storage connection must never discard a session or block switching.
+    } finally {
+      if (entry.check === check && newOfficeSessions.get(id) === entry) newOfficeSessions.delete(id)
+    }
+  }
   const selectFactoryWorkspace = (sourceId,workspaceId) => {
     const source = selected
     if (!sourceId || source?.id !== sourceId || view?.mode !== 'app-factory' || !isCurrent(source) || !blank(sourceId))
@@ -403,7 +429,10 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
     const current = selected
     if (current?.loading) return
     if (current?.failure) {loadFactory(current);publish();return}
-    if (current ? blank(current.id) : view.vacant || view.pending) {focus();return}
+    // Office messages are deliberately absent from the generic chat log.
+    // An explicit + must still allocate a real, project-bound session.
+    const office = view.mode === 'app-factory' && isOffice(factory)
+    if (!office && (current ? blank(current.id) : view.vacant || view.pending)) {focus();return}
     const entry = (current ? current.next : view.next) ?? makeEntry()
     if (current) current.next = entry
     else view.next = entry
@@ -414,7 +443,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
       if (revision !== request || !isCurrent(entry)) return
       selectSession(entry,id)
       if (entry.mode === 'app-factory') emit('app-factory-new-chat',{sessionId:id})
-      focus()
+      if (!office) focus()
     })()
     newAttempt = {entry,work}
     try {await work} finally {if (newAttempt?.entry === entry) newAttempt = undefined}
@@ -442,6 +471,7 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   }
   const reset = () => {
     request++
+    newOfficeSessions.clear()
     for (const entry of entries.values()) entry.pending?.dispose()
     entries.clear()
     selected = undefined
@@ -518,6 +548,14 @@ export function createResidentConversations({sessions, workspaces, makeDraft, in
   listen('knowledge-identity-changed',()=>{historyRequest++;reset()})
   listen('knowledge-account-changed',()=>{historyRequest++})
   const catalogChanged = () => {
+    if (newOfficeSessions.size) {
+      const {current,byId,phase} = sessions.list.getSnapshot()
+      for (const [id,entry] of newOfficeSessions) {
+        if (current === id) entry.check = undefined
+        else if (!entry.check && current && byId[current] && phase !== 'pending' && workspaces.list.getSnapshot().phase !== 'pending')
+          void reclaimOffice(id,entry)
+      }
+    }
     if (workspaceModes.has(view?.mode)) syncConversation()
     if (selected?.loading && factory && view?.mode === 'app-factory' &&
         sessions.list.getSnapshot().phase !== 'pending' && workspaces.list.getSnapshot().phase !== 'pending' && selected.waitCatalog) {

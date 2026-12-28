@@ -38,6 +38,28 @@ function ResearchPartialDeliveryNotice({ node, onRetry }) {
   const label = labels[mode][english ? 1 : 0];
   const { unmetRequirements = [] } = researchPartialDeliveryFields(node);
   const jsx = react_jsx_runtime.jsx, jsxs = react_jsx_runtime.jsxs;
+  const coverage = mode === 'incomplete-scope' && researchSourceCoverage(node.containerSpec, node);
+  if (coverage && node.generationStatus === 'completed') {
+    const { observed, total } = coverage;
+    const articles = coverage.kind === 'articles';
+    const summary = articles ? (english ? `Article coverage · ${total-observed} fewer than requested` : `本批题录尚缺 ${total-observed} 篇，查看原因`)
+      : english ? `World Bank · ${observed} of ${total} observations available, ${total-observed} missing`
+      : `世界银行 · 有值 ${observed}/${total} 项，缺 ${total-observed} 项`;
+    return jsxs('details', {
+      className:'rScV5Q_containerNotice', 'data-research-partial-delivery':mode, 'data-observation-gaps':total-observed,
+      style:{display:'block',background:'transparent',color:'var(--dsw-alias-label-secondary)',padding:'2px 12px',fontSize:12,lineHeight:'24px'},
+      onPointerDown:e=>e.stopPropagation(),
+      onKeyDown:e=>{if(e.key==='Enter'||e.key===' ')e.stopPropagation()},
+      children:[
+        jsx('summary',{style:{cursor:'pointer'},children:summary}),
+        jsxs('div',{style:{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'2px 12px'},children:[
+          jsx('span',{children:articles?(english?'Only articles with a verified date and a source link are shown.':unmetRequirements[0]):english?'Unreported values are left blank, without interpolation.':'来源未提供的观测保留为空，不补零或插值。'}),
+          onRetry ? jsx('button',{type:'button',style:{color:'var(--dsw-alias-label-primary)',font:'inherit',background:'transparent',border:0,padding:'0 4px',cursor:'pointer',textDecoration:'underline'},
+            onClick:e=>{e.stopPropagation();onRetry(node)},children:english?'Regenerate component':'重新生成组件'}):null
+        ]})
+      ]
+    });
+  }
   const retryable = isPartialWorkbenchNode(node) || ['failed', 'cancelled', 'interrupted'].includes(node.generationStatus);
   return jsxs('div', {
     className: 'rScV5Q_containerNotice', 'data-research-partial-delivery': mode,
@@ -72,7 +94,7 @@ function ResearchDataFallbackContent({ node, children }) {
 }
 
 export function patchResearchPartialDelivery(source) {
-  const marker = '/* SHERLOCK_WORKBENCH_PARTIAL_DELIVERY_V4 */';
+  const marker = '/* SHERLOCK_WORKBENCH_PARTIAL_DELIVERY_V6 */';
   if (source.includes(marker)) return source;
   const replace = (before, after) => {
     if (source.split(before).length !== 2) throw Error('部分交付回执无法定位原生入口：' + before.slice(0, 90));
@@ -84,7 +106,7 @@ export function patchResearchPartialDelivery(source) {
   const preview = source.includes(basePreview)
     ? basePreview
     : basePreview.replace('visible,', 'visible, officePreview,');
-  if (!/\/\* SHERLOCK_WORKBENCH_PARTIAL_DELIVERY_V[23] \*\//u.test(source)) {
+  if (!/\/\* SHERLOCK_WORKBENCH_PARTIAL_DELIVERY_V[2345] \*\//u.test(source)) {
     replace(preview, '(0, react_jsx_runtime.jsx)(ResearchDataFallbackContent, { node, children: ' + preview + ' })');
   }
   const upgradeReceipts = () => {
@@ -98,9 +120,9 @@ export function patchResearchPartialDelivery(source) {
     replace('researchContainerDeliveryFields(spec, inspection, completedAt)', 'researchContainerDeliveryFields(spec, inspection, completedAt, current)');
     return source;
   };
-  const old = source.search(/\/\* SHERLOCK_WORKBENCH_PARTIAL_DELIVERY_V[123] \*\//u);
+  const old = source.search(/\/\* SHERLOCK_WORKBENCH_PARTIAL_DELIVERY_V[12345] \*\//u);
   if (old >= 0) {
-    const currentReceipts = source.includes('/* SHERLOCK_WORKBENCH_PARTIAL_DELIVERY_V3 */');
+    const currentReceipts = /\/\* SHERLOCK_WORKBENCH_PARTIAL_DELIVERY_V[345] \*\//u.test(source);
     const end = source.indexOf(canonical, old);
     if (end < 0) throw Error('部分交付回执升级入口缺失');
     source = source.slice(0, old) + marker + '\n' + definitions + '\n' + source.slice(end);

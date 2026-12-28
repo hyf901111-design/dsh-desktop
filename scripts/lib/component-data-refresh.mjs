@@ -18,7 +18,9 @@ function ComponentDataSettings({sessionId,canvasRoot}) {
   const root=canvasRoot?.current,bridge=window.dshDesktop?.componentData;
   if(!root||!sessionId||sherlockShared(sessionId)||typeof bridge?.setVisible!=='function')return;
   let intersects=true;
-  const monitor=createComponentDataStatusMonitor({sessionId,bridge,store:componentDataStatusStore,isVisible:()=>intersects&&document.visibilityState!=='hidden'&&root.isConnected&&root.getClientRects().length>0});
+  const monitor=createComponentDataStatusMonitor({sessionId,bridge,store:componentDataStatusStore,
+   isVisible:()=>intersects&&document.visibilityState!=='hidden'&&root.isConnected&&root.getClientRects().length>0,
+   isMounted:id=>typeof id==='string'&&!!root.querySelector('[data-research-node-id="'+CSS.escape(id)+'"]')?.getClientRects().length});
   const send=()=>void monitor.refresh();
   const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{intersects=entries.some(e=>e.isIntersecting);send();}):null;
   observer?.observe(root);document.addEventListener('visibilitychange',send);window.addEventListener('sherlock:component-data-changed',send);
@@ -27,7 +29,11 @@ function ComponentDataSettings({sessionId,canvasRoot}) {
  const owns=value=>{const root=canvasRoot?.current,owner=value?.owner;return value?.sessionId===sessionId&&root?.isConnected&&owner?.nodeType===1&&owner.isConnected&&root.contains(owner)&&owner.dataset.researchNodeId===value.nodeId&&(!value.trigger||value.trigger.closest?.('[data-research-node-id]')===owner)&&!sherlockShared(sessionId)};
  react.useEffect(()=>{const open=e=>{const value=e.detail,root=canvasRoot?.current;if(value?.sessionId!==sessionId||(value.surface??'research')!=='research'||value.kind==='financial-widget'||!['settings','refresh'].includes(value.action)||typeof value.nodeId!=='string')return;const owner=value.owner||value.trigger?.closest?.('[data-research-node-id]')||root?.querySelector('[data-research-node-id="'+CSS.escape(value.nodeId)+'"]'),next={...value,owner};if(!owns(next))return;current.current=next;setTarget(next);setError('');setBusy(false);setBinding(null);setLoading(true)};window.addEventListener('sherlock:component-data-open',open);return()=>{current.current=null;window.removeEventListener('sherlock:component-data-open',open)}},[sessionId,canvasRoot]);
  react.useEffect(()=>{
-  if(!target||!owns(target))return;let active=true;
+  if(!target||!owns(target))return;
+  if(typeof window.dshDesktop?.componentData?.request!=='function'){
+   setBusy(false);setLoading(false);setError('暂时无法读取更新设置，请重新打开客户端。');return
+  }
+  let active=true;
   const call=(action,extra={})=>{if(!active||current.current!==target||!owns(target))throw Error('组件已关闭或宿主已变化');return window.dshDesktop.componentData.request(target.sessionId,{action,nodeId:target.nodeId,...extra})};
   const refresh=async()=>{try{const rows=await call('list');if(active)setBinding(rows.find(b=>b.nodeId===target.nodeId)||null)}catch(e){if(active)setError(e.message)}finally{if(active)setLoading(false)}};
   if(target.action==='refresh'){setBusy(true);call('refresh').then(refresh).catch(e=>active&&setError(e.message)).finally(()=>active&&setBusy(false));}else void refresh();
@@ -37,7 +43,7 @@ function ComponentDataSettings({sessionId,canvasRoot}) {
  const close=()=>{current.current=null;setTarget(null)};
  const update=async(action,extra={})=>{if(current.current!==target||!owns(target))return false;setBusy(true);setError('');try{const next=await window.dshDesktop.componentData.request(target.sessionId,{action,nodeId:target.nodeId,...extra});if(current.current!==target||!owns(target))return false;setBinding(next);return true}catch(e){if(current.current===target)setError(e.message);return false}finally{if(current.current===target)setBusy(false);window.dispatchEvent(new Event('sherlock:component-data-changed'))}};
  const change=async settings=>{if(await update('configure',{settings})&&settings.sourceId!==undefined)await update('refresh')};
- return react_jsx_runtime.jsx(ComponentDataSettingsPanel,{title:target.title,binding,error,busy,loading,onChange:change,onRefresh:()=>update('refresh'),onClose:close,trigger:target.trigger,theme:target.theme},target.nodeId);
+ return react_jsx_runtime.jsx(ComponentDataSettingsPanel,{title:target.title,binding,error,busy,loading,onChange:change,onRefresh:()=>update('refresh'),onRecheck:binding?.canRecheck?()=>update('recheck',{revision:binding.revision}):undefined,onClose:close,trigger:target.trigger,theme:target.theme},target.nodeId);
 }
 export function patchComponentDataRefresh(source){
  source=patchComponentSourceHost(patchComponentDataStatus(source));

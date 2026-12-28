@@ -5,7 +5,7 @@ import {flushOutbox} from '../collaboration/repository.js'
 
 const headers={
   'x-content-type-options':'nosniff','referrer-policy':'no-referrer','x-frame-options':'DENY',
-  'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  'content-security-policy':"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   'strict-transport-security':'max-age=31536000','cross-origin-resource-policy':'same-origin','permissions-policy':'camera=(), microphone=(), geolocation=()'
 }
 const secure=response=>{const h=new Headers(response.headers);for(const [key,value]of Object.entries(headers))h.set(key,value);return new Response(response.body,{status:response.status,headers:h})}
@@ -26,7 +26,7 @@ export async function handleOnlineRequest(request,env,ctx){
       if(path==='/api/auth/password'&&request.method==='POST')return secure(await changeAdminPassword(request,admin,env))
       const repo=new AdminRepository(env.ACCOUNTS_DB,{actor:admin.username})
       if(path==='/api/context'&&request.method==='GET')return secure(apiJson({mode:'online',actor:admin.username,environment:'production',label:'生产数据库',database:'sherlock-accounts',csrf:admin.csrf,ready:await repo.ready(),expiresAt:admin.expiresAt}))
-      const response=await handleAdminApi(request,repo)
+      const response=await handleAdminApi(request,repo,env.TOWN_MEDIA)
       if (path === '/api/notifications/broadcast' && request.method === 'POST' && response.ok && env.RESEARCH_NOTIFICATIONS && ctx) {
         const {operationId}=await response.clone().json()
         ctx.waitUntil(flushOutbox(env, `admin-broadcast:${operationId}:`).catch(() => {}))

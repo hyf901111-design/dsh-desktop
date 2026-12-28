@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url'
 import { build } from 'esbuild'
 import { PNG } from 'pngjs'
 import { afterAll, beforeAll, expect, it } from 'vitest'
+import { digitalEfundAppId, troyAppId } from '../src/shared/builtin-workspace-apps'
 
 // Full native CSS and production shell order; retain the empty workspace
 // anchor and mode wrapper. The current client hides the mode trigger, so only
@@ -128,7 +129,7 @@ it('paints each bundled shortcut and its first hover with network requests block
       }
       return count
     }
-    const order = ['messaging', 'browser', 'knowledge', 'image-factory', 'plugin', 'scheduled', 'research', 'note', 'spreadsheet', 'presentation', 'odyssey-cyclops', 'odyssey-sirens', 'odyssey-ithaca', 'manage-apps', 'app-factory']
+    const order = ['messaging', digitalEfundAppId, 'browser', 'knowledge', 'image-factory', 'plugin', 'scheduled', 'research', 'note', 'spreadsheet', 'presentation', 'odyssey-cyclops', 'odyssey-sirens', 'odyssey-ithaca', troyAppId, 'manage-apps', 'app-factory']
     expect(await nav.locator('[data-home-app]').evaluateAll(buttons => buttons.map(button => button.dataset.homeApp))).toEqual(order)
     const knowledge = nav.getByRole('button', { name: '知识库', exact: true })
     await knowledge.click()
@@ -142,6 +143,9 @@ it('paints each bundled shortcut and its first hover with network requests block
     await expect.poll(() => spreadsheet.getAttribute('aria-label')).toBe('表格')
     for (const app of order) {
       const button = nav.locator(`[data-home-app="${app}"]`)
+      if (await button.evaluate(b => !!b.closest('[inert]'))) {
+        await nav.locator('[data-home-app-page="next"]').click()
+      }
       const icon = button.locator('.home-app-shortcut-icon')
       const restingPixels = await brightPixels(icon)
       expect(restingPixels, app).toBeGreaterThan(40)

@@ -68,6 +68,56 @@ function suggest(term: string, rows: KnowledgeViewResult['documents']) {
   return [...found][0]
 }
 
+function checkFileNames(before: KnowledgeViewResult, read: (term: string) => Promise<KnowledgeViewResult>) {
+  return async (word: string) => {
+    const result = await read(word)
+    if (
+      result.section !== 'files' ||
+      result.revision !== before.revision ||
+      !isDeepStrictEqual(result.filter, before.filter) ||
+      result.nameContains !== word ||
+      !Number.isSafeInteger(result.count) ||
+      result.count < result.documents.length ||
+      result.count > before.count ||
+      (result.count > 0 && !result.documents.length) ||
+      result.documents.some((d) => !d.name.normalize('NFKC').toLowerCase().includes(word.toLowerCase()))
+    )
+      throw Error(changed)
+    return result
+  }
+}
+
+// In a request to “搜出 …”, 出 can also begin the search string.
+// Never trim it from dictation, an explicit keyword, or a lexical
+// unit such as 出差. Verify the full search (including metadata)
+// and the shorter alternative without applying a trial filter.
+export async function fileSearchComplement(
+  request: InterfaceCommand,
+  before: KnowledgeViewResult,
+  word: string,
+  read: (term: string) => Promise<KnowledgeViewResult>,
+) {
+  if (!/^出\p{Script=Han}{2,12}$/u.test(word) || !request.local || request.readOnly ||
+      request.confirmed || request.binding?.mode !== 'knowledge' || before.section !== 'files' ||
+      before.filter.query || !safe(word) || /多少|是否|有几|哪些|还是|什么|结果|没有|[吗呢]/u.test(word)) return word
+  const scoped = (raw: string) => /^(?:(?:哎|嘿|搭档|请你?|麻烦你?|帮我|给我|替我|现在|快)[，,]?){0,5}(?:在|把|将)?(?:知识库的?)?(?:文件资料|文件列表)(?:里面?|中|内)(?:给我|帮我|替我)?搜(出\p{Script=Han}{2,12}?)(?:就行|就好|即可)[吧呗]?[。!！]?$/u.exec(raw.trim())?.[1]
+  const full = scoped(request.text)
+  if (!full || scoped(request.local) !== full || !word.startsWith(full) ||
+      !/^(?:就好|就行|即可)?[吧呗]?$/u.test(word.slice(full.length))) return word
+  const verify = checkFileNames(before,read)
+  const literal = await verify(word)
+  if (!literal.nameQueryExact || literal.count) return word
+  if (full !== word) {
+    const complete = await verify(full)
+    if (!complete.nameQueryExact || complete.count) return full
+  }
+  const first = new Intl.Segmenter('zh', {granularity:'word'}).segment(full).containing(0)
+  if (first?.segment !== '出') return full
+  const short = full.slice(1)
+  const match = await verify(short)
+  return match.nameQueryExact && match.count > 0 ? short : full
+}
+
 export async function fileNameFilter(
   request: InterfaceCommand,
   before: KnowledgeViewResult,
@@ -90,22 +140,7 @@ export async function fileNameFilter(
     throw Error(unclear)
   if (choice && (choice.field !== 'library.query' || choice.revision !== before.revision)) throw Error(changed)
   const term = left.term
-  const verify = async (word: string) => {
-    const result = await read(word)
-    if (
-      result.section !== 'files' ||
-      result.revision !== before.revision ||
-      !isDeepStrictEqual(result.filter, before.filter) ||
-      result.nameContains !== word ||
-      !Number.isSafeInteger(result.count) ||
-      result.count < result.documents.length ||
-      result.count > before.count ||
-      (result.count > 0 && !result.documents.length) ||
-      result.documents.some((d) => !d.name.normalize('NFKC').toLowerCase().includes(word.toLowerCase()))
-    )
-      throw Error(changed)
-    return result
-  }
+  const verify = checkFileNames(before,read)
   const original = await verify(term)
   let selected = term
   let result = original

@@ -110,6 +110,7 @@ import { CollaborationClient } from './collaboration-client'
 import { ResearchBoardsStore } from './state/research-boards-store'
 import { OPEN_NOTIFICATION_CENTER, type NotificationCenterTarget } from '../shared/research-boards'
 import { notificationBannerText } from './notification-center-banners'
+import { talkKey, talkLabels, talkTime } from '../shared/theater-talks'
 import {
   ResearchBoardsService,
   registerResearchBoardsHandlers
@@ -118,6 +119,9 @@ import { installPresentation } from './presentation/service'
 import { PresentationStore } from './presentation/store'
 import { assistantPresentation } from './presentation/assistant-presentation'
 import { renderPresentationArchive } from './presentation/archive-renderer'
+import { theaterSessions } from './theater-sessions'
+import { projectResearchBoard } from './theater-board-window'
+import { historySessionId } from '../shared/history-search'
 import { handleEditorAsset } from './presentation/protocol'
 import { installSpreadsheet } from './spreadsheet/ipc'
 import { SpreadsheetStore } from './spreadsheet/store'
@@ -194,7 +198,7 @@ import {
 } from '../shared/desktop-menu'
 import { developerModeArgument } from '../shared/developer-mode'
 import { appVersionArgument } from '../shared/app-info'
-import { POST_UPDATE_INTRO_CLAIM_CHANNEL } from '../shared/post-update-intro'
+import { POST_UPDATE_INTRO_CLAIM_CHANNEL, TOWN_PREVIEW_CHANNEL } from '../shared/post-update-intro'
 import { claimPostUpdateIntro, preparePostUpdateIntro } from './post-update-intro'
 import { buildPluginRecoveryViewModel } from './plugin-recovery-view'
 import { configureDesktopName, resolveDesktopIdentity, type DesktopChannel } from './app-identity'
@@ -214,6 +218,9 @@ import { isLastWorkspaceMode, lastWorkspaceModePrefix, ResearchCanvasStorage } f
 import { migrateLegacySidebarPanels } from './state/sidebar-panel-upgrade-migration'
 import { registerFactoryPreviewLibraries } from './app-factory-preview-libraries'
 import { registerFactoryAi } from './app-factory-ai'
+import { createDigitalOffice } from './digital-office'
+import { relayTheater } from './theater-relay'
+import { audioUpdate, type TwinSpeech, type TwinSpeechResult } from '../shared/twin-voice'
 import { allowsTroyMicrophone, createTroyService } from './troy-night'
 import { registerFactoryProjects } from './app-factory-projects'
 import { registerAppFactoryAssets } from './app-factory-assets'
@@ -231,6 +238,7 @@ import {MacOSLidGuard} from './power/macos-lid-guard'
 import {registerPowerSettingsIpc} from './power/ipc'
 import { registerCommandPanel } from './quick-command/panel'
 import { createWorkHost } from './quick-command/workspace-host'
+import { SirenReader } from './state/siren-reader'
 import { ResearchVoiceController, registerResearchVoiceHandlers } from './state/research-voice'
 import { ResearchCanvasClipboard, registerResearchClipboardHandlers } from './state/research-canvas-clipboard'
 import { CanvasActionBridge, registerCanvasActionHandlers } from './state/canvas-action-bridge'
@@ -310,7 +318,7 @@ let localSearchRuntime: LocalSearchRuntime | undefined
 let researchBoardIntegration:ResearchBoardIntegration|undefined
 let researchClipboardService:ResearchCanvasClipboard|undefined
 let factoryGoalScope: ((sessionId:string)=>{owner:string;projectId:string}|undefined) | undefined
-let athenaFactory: Pick<ReturnType<typeof registerFactoryProjects>, 'athenaDrafts' | 'createAthenaDraft' | 'conversationLocation'> | undefined
+let athenaFactory: Pick<ReturnType<typeof registerFactoryProjects>, 'athenaDrafts' | 'createAthenaDraft' | 'conversationLocation' | 'officeStore'> | undefined
 let researchContextBridge: ResearchContextBridge | undefined
 let disposeResearchContextHandlers: (() => void) | undefined
 let launchDirectory: string
@@ -334,6 +342,9 @@ const researchVoiceController = new ResearchVoiceController({
   locale: 'zh-CN',
   cloudAvailable: () => accountService?.composerVoiceAvailable === true,
   commandSession: () => accountService?.commandVoiceSession,
+  createCommandReader: process.platform === 'darwin'
+    ? () => new SirenReader(join(__dirname, 'siren-reader-process.cjs'), bundledNodePath())
+    : undefined,
   openComposerCloud: (signal, receive) => accountService?.openComposerVoice(signal, receive) ?? Promise.resolve(undefined)
 })
 const researchLinkFrameRegistry = new ResearchLinkFrameRegistry()
@@ -937,7 +948,8 @@ const factoryProfile = () => {
   const owner = navigationOwner()
   return owner === null ? null : createHash('sha256').update(owner).digest('hex')
 }
-function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews): void {
+function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews,
+  messaging: Pick<ReturnType<typeof registerMessaging>['service'], 'primaryAppearance' | 'primaryVoice' | 'refreshAnnouncements'>): void {
   const userData = app.getPath('userData')
   const wallpapers = new CustomHomeWallpaperStore(userData)
   registerHomeThemePreferences(ipcMain, () => mainWindow, userData, id => wallpapers.has(id))
@@ -968,6 +980,66 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
     }))
   athenaFactory = factoryProjects
   registerFactoryAi(ipcMain, () => mainWindow, () => accountService, factoryProjects.allowsAi)
+  // The two chat surfaces and both preview buttons share one playback channel.
+  // Only the trusted preload can use it. Never expose it to an app iframe.
+  let twinRequest: { id: string; controller: AbortController } | undefined
+  registerTrustedMainWindowHandler(ipcMain, 'digital-office:twin-speech', () => mainWindow,
+    async (_event, id: string, request: TwinSpeech): Promise<TwinSpeechResult> => {
+      if (!accountService?.accountId || request?.owner !== accountService.accountId) return { error: 'login' }
+      if (typeof id !== 'string' || !id || id.length > 64) return { error: 'unavailable' }
+      twinRequest?.controller.abort()
+      const controller = new AbortController()
+      twinRequest = { id, controller }
+      try { return await accountService.speakTwin(request, controller.signal) }
+      finally { if (twinRequest?.controller === controller) twinRequest = undefined }
+    })
+  registerTrustedMainWindowHandler(ipcMain, 'digital-office:cancel-twin-speech', () => mainWindow,
+    (_event, id: string) => { if (twinRequest && twinRequest.id === id) twinRequest.controller.abort() })
+  ipcMain.removeAllListeners('digital-office:twin-audio')
+  registerTrustedMainWindowListener(ipcMain, 'digital-office:twin-audio', () => mainWindow,
+    (_event, id: unknown, change?: unknown) => {
+      const owner = factoryProfile()
+      if (!owner || !accountService?.authenticated || typeof id !== 'string' || !id || id !== accountService.accountId) return null
+      try {
+        const update = audioUpdate(change)
+        if (change !== undefined && !update) return null
+        // Only the preset follows the account. The listener's mute switch
+        // remains private to this device, including on older services.
+        const audio = factoryProjects.officeStore().audio(owner, update && 'readAloud' in update ? update : undefined)
+        if (!audio) return null
+        const voice = messaging.primaryVoice(id, update && 'voice' in update ? update.voice : undefined)
+        return voice ? { voice, readAloud: audio.readAloud } : null
+      } catch { return null }
+    }, null)
+  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, id => messaging.primaryAppearance(id), factoryProjects.officeStore)
+  app.once('will-quit', () => digitalOffice?.dispose())
+  ipcMain.removeAllListeners('digital-office:theater')
+  ipcMain.on('digital-office:theater', (event, value:{owner?:unknown;session?:unknown}) => {
+    const [port] = event.ports
+    try {
+      assertTrustedMainWindowEvent(event, mainWindow)
+      const account = accountService
+      if (!port || event.ports.length!==1 || !digitalOffice || !account) return port?.close()
+      relayTheater(port, () => digitalOffice.theaterScope(value?.owner,value?.session),
+        scope => account.connectTheater(scope), fn => account.subscribeSessionChanged(fn),
+        signal => account.theaterAvailable(signal))
+    } catch { port?.close() }
+  })
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office', () => mainWindow, async () => {
+    const [html, conversation] = await Promise.all([
+      readFile(join(__dirname, 'digital-efund.html'), 'utf8'),
+      readFile(join(__dirname, 'digital-efund-conversation.html'), 'utf8')
+    ])
+    return { html, conversation }
+  })
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:digital-office-request', () => mainWindow,
+    async (_event, owner: unknown, data: unknown) => {
+      if (!digitalOffice) return { status: 503, body: { error: '当前 EWork 服务不可用。' } }
+      const result = await digitalOffice.request(owner, data)
+      if (result.status === 200 && data && typeof data === 'object' && 'action' in data &&
+          (data.action === 'reserve-talk' || data.action === 'cancel-talk')) messaging.refreshAnnouncements()
+      return result
+    })
   const troyService = createTroyService(join(userData, 'harness'), factoryProfile, () => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:troy-night', () => mainWindow,
     (_event, owner: unknown, job: Parameters<typeof troyService>[1]) => troyService(owner, job))
@@ -1532,6 +1604,8 @@ async function bootstrap(): Promise<void> {
   registerUpdateHandlers(() => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, POST_UPDATE_INTRO_CLAIM_CHANNEL, () => mainWindow,
     () => app.isPackaged && claimPostUpdateIntro(app.getPath('userData')))
+  registerTrustedMainWindowHandler(ipcMain, TOWN_PREVIEW_CHANNEL, () => mainWindow,
+    (_event, theme: unknown) => readFile(join(__dirname, theme === 'dark' ? 'town-dark.webm' : 'town-light.webm')))
   setUpdateRestartPreparation(() => prepareUpdateRestart(mainWindow, ipcMain, async () => {
     if (!researchBoardsService) throw Error('研究服务尚未就绪，应用尚未退出。')
     await researchBoardsService.prepareForUpdateRestart()
@@ -2291,6 +2365,11 @@ async function bootstrap(): Promise<void> {
   })
   const disposeMessaging = registerMessaging({
     ipcMain, account: accountService, athena, assistantMemories, root: join(app.getPath('userData'), 'messaging'), getWindow: () => mainWindow,
+    legacyVoice(accountId) {
+      const owner = factoryProfile()
+      if (!owner || accountId !== accountService?.accountId) return
+      try { return athenaFactory?.officeStore().audio(owner)?.voice } catch { return }
+    },
     async readKnowledgeAttachment(id, signal) {
       if (id.length === 32) {
         const { document, data } = await knowledgeShared.read(id, AbortSignal.any([signal, AbortSignal.timeout(20_000)]))
@@ -2301,6 +2380,11 @@ async function bootstrap(): Promise<void> {
       return readAttachment(path, document.name)
     },
     unreadChanged(count) { messageUnread = count; refreshMenuBarBadge() },
+    receivedAnnouncement(accountId, talk) {
+      const title = harnessLocale() === 'en' ? 'Fangda Theater' : '方达剧院 · ' + talkLabels[talk.kind]
+      const target = { accountId, notificationId: talkKey(talk) }
+      centerNotifications.show(title, talk.title + ' · ' + talkTime(talk) + ' (UTC+8)', () => openNotificationCenter(target))
+    },
     received: ({ accountId, count, title, message }) => {
       const english = harnessLocale() === 'en'
       const fallback = english ? 'New message' : '新消息'
@@ -2527,6 +2611,51 @@ async function bootstrap(): Promise<void> {
     } catch { /* Unavailable or corrupt sessions stay out of the directory. */ }
     return { id, hasContent }
   }
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:theater-sessions', () => mainWindow,
+    async (_event, profile: string, active: string, source) => {
+      const { owner, generation } = knowledgeIdentity()
+      const check = () => {
+        if (!profile || profile !== factoryProfile() || owner !== knowledgeIdentity().owner || generation !== knowledgeIdentity().generation)
+          throw Error('当前账号已切换，请重新进入方达剧院。')
+      }
+      check()
+      if (typeof active !== 'string' || !historySessionId.test(active) || source !== undefined &&
+          (!source || typeof source.id !== 'string' || !historySessionId.test(source.id) || typeof source.kind !== 'string'))
+        throw Error('会话标识无效。')
+      const sessions = theaterSessions({
+        rpc: taskRpc,
+        allowed: id => !isScheduledSession(id),
+        access: officeSessions, office: athenaFactory?.officeStore(),
+        project: (profile, id) => athenaFactory?.conversationLocation(profile, id)?.projectId,
+        view: id => researchCanvasStorage.peekItem('ework.session.view.v1:' + id),
+        notes: calendarNotes, sheets: knowledgeWorkbooks, decks: presentationStore, images: factoryCanvases,
+        shared: id => !!researchBoardsService?.isSharedSession(id),
+        hasResearch: id => researchBoardsService?.isSharedSession(id)
+          ? knowledgeSessionEvidence(owner, id, 'research').hasContent
+          : ['artifacts', 'files'].some(kind => (researchCanvasStorage.peekItem('sherlock.research.canvas.' + kind + '.v1:' + id)?.length ?? 0) > 2),
+        research: id => {
+          const shared = researchBoardsService?.isSharedSession(id)
+          const canvas = shared ? researchBoardsService!.readSharedCanvas(id)
+            : readStoredResearchCanvas({ getItem: key => researchCanvasStorage.peekItem(key) }, id)
+          const prefix = shared ? 'ework.research.shared-grid.v1:' : 'ework.research.grid.v1:'
+          return {
+            ...canvas,
+            grid: suffix => researchCanvasStorage.peekItem(prefix + id + suffix),
+            calendar: shared ? undefined : nodeId => calendarStore.list({ sessionId: id, nodeId }).events,
+            attachment: shared ? undefined : async (nodeId, authorizationId) =>
+              researchFilePreviewRegistry?.resolveExportSource({ sessionId: id, nodeId, authorizationId }) ?? null,
+            authorize: shared ? () => {
+              if (!researchBoardsService?.isSharedSession(id)) throw Error('共享看板已关闭。')
+              researchBoardsService.authorizeCanvasUse(id, false)
+            } : undefined,
+          }
+        },
+        pdf: deck => renderPresentationArchive(deck, 'pdf')
+      }, { profile, owner, active, check })
+      const result = source === undefined ? await sessions.catalog() : await sessions.read(source)
+      check()
+      return result
+    })
   // Project membership includes explicitly created blank documents. Keep
   // the content-only check below separate for export and content indicators.
   registerTrustedMainWindowHandler(ipcMain, 'workspace-views:sidebar', () => mainWindow, async (_event, app, ids) => {
@@ -2791,7 +2920,7 @@ async function bootstrap(): Promise<void> {
     logPath: join(app.getPath('logs'), 'harness.log'),
     launchProcess: (executablePath, args, options) => spawn(executablePath, args, options),
     onChanged: (snapshot) => {
-      if (snapshot.phase === 'starting') integrationService?.rotateIdentity()
+      if (snapshot.phase === 'starting') integrationService?.rotateRuntime()
       if (snapshot.phase === 'ready' && snapshot.url) {
         void researchBoardsService?.installStarterBoard(launchDirectory)
         void openHarness(snapshot.url).catch(showUnexpectedError)
@@ -2811,7 +2940,7 @@ async function bootstrap(): Promise<void> {
     void factoryBundles?.releaseDraft(owner,id,session.defaultSession,mainWindow?.webContents)?.catch(()=>console.warn('无法清理临时应用预览。'))
   })
   app.once('before-quit',()=>chatReviews.cancel())
-  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews)
+  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews, disposeMessaging.service)
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))
   isScheduledSession = id => scheduledStore.list().some(task => task.sessionId === id || task.runs.some(run => run.sessionId === id))
   let scheduledLoadError: unknown
@@ -2900,6 +3029,8 @@ async function bootstrap(): Promise<void> {
     doubao:(query,count,signal)=>accountService!.doubaoSearch(query,count,signal)
   }})
   registerTrustedMainWindowHandler(ipcMain,'research:financial-widget',()=>mainWindow,(_event,args:unknown)=>financialWidgetData.query(args))
+  registerTrustedMainWindowHandler(ipcMain, 'app-factory:theater-board', () => mainWindow,
+    (_event, token, action) => projectResearchBoard(token, action, args => financialWidgetData.query(args)))
   registerTrustedMainWindowHandler(ipcMain,'research:financial-open-link',()=>mainWindow,(_event,url:unknown)=>openClientLink(mainWindow,url))
   noteComponentLibrary=await installComponentLibrary({ipcMain,getWindow:()=>mainWindow,file:join(app.getPath('userData'),'component-library.json'),readCanvas:id=>researchBoardsService?.isSharedSession(id)?researchBoardsService.readSharedCanvas(id):readStoredResearchCanvas(researchCanvasStorage,id),getBinding:(sessionId,nodeId)=>componentDataService?.engine.list(sessionId).find((b:any)=>b.nodeId===nodeId),owner:integrationOwner})
   const conversationComponentStore=new ConversationComponentStore(join(app.getPath('userData'),'conversation-components.json'))
@@ -2934,13 +3065,14 @@ async function bootstrap(): Promise<void> {
             mainWindow.webContents.send('app-factory:chat-progress',id,text.slice(0,160))
         }
       },source)))
-  await installCalendarService({shared:researchBoardsService?new SharedCalendarStore(researchBoardsService):undefined,getWindow:()=>mainWindow,ensureWindow:async()=>{const url=runtime.snapshot().url;if(url)await openHarness(url)},isShared:id=>researchBoardsService?.isSharedSession(id)===true,english:()=>harnessLocale()==='en',exists:target=>{
+  const calendarStore = await installCalendarService({shared:researchBoardsService?new SharedCalendarStore(researchBoardsService):undefined,getWindow:()=>mainWindow,ensureWindow:async()=>{const url=runtime.snapshot().url;if(url)await openHarness(url)},isShared:id=>researchBoardsService?.isSharedSession(id)===true,english:()=>harnessLocale()==='en',exists:target=>{
     if(readStoredResearchCanvas(researchCanvasStorage,target.sessionId).artifacts.some((n:any)=>n.id===target.nodeId&&n.containerSpec?.type==='calendar-tool'))return true
     try{return canReadNoteSession(target.sessionId)&&findNoteComponent(calendarNotes.load(integrationOwner()||'local',target.sessionId).saved.blocks,target.nodeId)?.containerSpec?.type==='calendar-tool'}catch{return false}
   }})
   ipcMain.handle('component-data:request',async(event,sessionId:string,args:any)=>{
     assertTrustedMainWindowEvent(event,mainWindow)
     if(!componentDataService)throw Error('数据刷新服务不可用')
+    if(args?.action==='recheck')return componentDataService.recheck(sessionId,args.nodeId,args.revision)
     return componentDataService.request(sessionId,args)
   })
   ipcMain.handle('component-data:visibility',(event,sessionId:string,active:boolean)=>{

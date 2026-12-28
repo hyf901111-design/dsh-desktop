@@ -1,11 +1,13 @@
+import { choiceSequence, disputedTabSearch, publicTabPair, retryChoiceHint } from './choice-sequence'
 import { listCorrection, correctionApplies } from './list-correction'
+import { publicPageName } from '../../shared/spoken-navigation'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
-import { batchWitness, listBatch, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
+import { assertTaskEdits, batchWitness, listBatch, needsTaskLookup, needsCategoryLookup, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { inspectInventoryReading,inventoryReading,toolPredicate } from './interface-inventory'
 import { scopedListReading, readCategory } from './interface-scope'
-import { layoutSuggestion, observed } from './interface-series'
+import { fixedSidebars, sidebarTarget, layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
 import { sameBinding } from './workspace-intent'
 import { inspectHiddenName,recordDetails,recordHint,wantsRecordControl } from './scene-records'
@@ -19,21 +21,23 @@ import { asksPosition, positionedNames, readRowAttributes } from './interface-ro
 import { BoardControls } from './interface-board'
 import { taskGroups, groupLabels, switchGroups } from './interface-facets'
 import {ResultContext,uncertainScope,noDependency} from './result-context'
-import { groundQuery, confirmedSearch } from './scene-query'
-import { interfaceFacts, interfaceFields, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
+import { groundQuery, confirmedSearch, requireSearchWord, repeatedFilterQuery } from './scene-query'
+import { interfaceFacts, interfaceFields, type InterfaceChange, type InterfaceFact, type InterfaceProbe, type InterfaceSnapshot } from '../../shared/command-interface'
 import { clearInCurrentGroup, corroborateQuery, interfaceLabels, protectedInterfaceRead, viewDirective } from './interface-speech'
-import { activateControl, controlIntent } from './interface-activation'
+import { activateControl, controlIntent, railDestination, streamChoicePrefix } from './interface-activation'
+import { fixedCategory, fixedTaskFilters } from './choice-confirmation'
+import { fixedSearchReset, visibleListSwitch } from './interface-form'
 import type { GuideSlot } from '../../shared/command-guide'
 import { applyPointedChoice } from './interface-point'
 import { guideIntent, guideReference } from './guide-intent'
 import { LiteralQuestion } from './literal-question'
 import { canvasIntent } from './canvas-intent'
 import { draftGuide,showGuide } from './interface-guide'
-import { factsFor, interfacePlan, interfaceVeto, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
+import { checkListReset, factsFor, interfacePlan, interfaceVeto, rejectedSelection, previousShellFields, type InterfacePlan, type InterfaceNavigation, type ViewNavigation, type InterfaceStep } from './interface-intent'
 
 import {inspectListNames} from './inspect-names'
 import { fileQuestion } from './interface-file-fields'
-import { checkedSearch } from './interface-search'
+import { boxDictation, checkedSearch, disputedBoxSearch, disputedListSearch, disputedSearchVerb, listSearchReading } from './interface-search'
 import { nativeCandidate, runNativeView, type InterfaceCommand, type ViewPort, type LibraryHistory } from './interface-native'
 import { appearanceRequest,watchLayout,preserveSnapshot } from './scene-properties'
 export type { InterfaceCommand } from './interface-native'
@@ -44,6 +48,12 @@ const unknown='没找到对应的客户端控件，请说一下页面或想查�
 const rejected='两次识别的操作或目标不同，请重新指定'
 const blocked='当前界面已变化或控件不可用，请重新指定'
 const modals=new Set(['dialog','settings','explore','session-search'])
+// The renderer reports the active tab or surface. The capability host
+// uses the corresponding document mode. Keep every other mismatch closed.
+function matchesOrigin(mode: string, surface: string) {
+  return mode === surface || (mode === 'conversation' && surface === 'chat') ||
+    (mode === 'image' && surface === 'image-factory')
+}
 function ready(view:InterfaceSnapshot,step:InterfaceStep){
   if('go' in step)return !modals.has(view.surface)
   const fields=view.fields[step.field]
@@ -118,8 +128,14 @@ function details(step:InterfaceStep):InterfaceFact[]{
 // The model maps unfamiliar language to *available fact IDs* only. No DOM,
 // document, search terms, result labels or generated answer leaves this
 // channel. It has no permission to synthesize a write or invoke another tool.
+// A pause may split “I want to see the main view” from the next
+// command. A destination alone has no field for the read planner to
+// resolve. Keep actual questions and requests for page details intact.
+const barePageGoal=new RegExp('^(?:(?:我|咱们?)?(?:现在|就|还)?(?:想要?|要)(?:看[看到]?|看一下))?'+
+  '(?:(?:主|当前|这个|本)(?:界面|页面)|'+publicPageName+'(?:界面|页面)?)[吧呀啊]?[。.!！]?$','u')
 async function resolveFacts(text:string,view:InterfaceSnapshot,interpret:Interpret|undefined,signal:AbortSignal){
   if(!interpret||!/[?？]|哪|看|几|什么|啥|读|念|查|列|数|报|问|确认|告诉|吗|了解|知道|剩/u.test(text))return []
+  if(barePageGoal.test(text.replace(/ /gu,'')))return []
   const ids=(Object.keys(view.facts) as InterfaceFact[]).filter(id=>id!=='names'||/名字|名称|叫|哪些|哪几|列出|念|读/u.test(text))
   const options=ids.map(id=>({id,meaning:interfaceFacts[id]}))
   if(!options.length)return []
@@ -167,6 +183,55 @@ export class ClientInterface {
     }
     return LiteralQuestion.index(text)!==undefined || this.question.depends(text)
   }
+  // A scene token alone never authorizes an action. A later selection
+  // must match exactly one live control on this same version.
+  listScene(){
+    if(this.live?.targets?.length&&this.current())return this.live.listControlsSequence ?? this.live.sequence
+  }
+  canStreamChoice(text: string, followup = false) {
+    const targets = this.live?.targets
+    if (!targets?.length || !this.port ||
+        !/点|按下|选|状态|类型|下拉|去|到|进|前往|回|调出|打开|展开|折叠|收起|隐藏|显示/u.test(text)) return false
+    const mode = this.port.current()?.mode
+    return !!mode && this.current() && streamChoicePrefix(text,mode,targets,followup)
+  }
+  // A colloquial selection can use the local pair only when there is
+  // exactly one matching tab or built-in shortcut in the requested area.
+  // A page pulse (even a transition away and back) expires the reading.
+  visibleChoice(text: string) {
+    const scene = this.live
+    const mode = this.port?.current()?.mode
+    const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
+      mode === 'integrations' ? 'category' : undefined
+    if (!scene?.targets?.length || !mode || !this.current()) return
+    const single=sidebarTarget(text)
+    if(single){
+      const buttons=scene.targets.filter(t=>t.name===single.panel)
+      return buttons.length===1&&buttons[0]!.area===(single.panel==='left'?'rail':'right')?scene.sequence:undefined
+    }
+    if (fixedSidebars(text)) {
+      const left = scene.targets.filter(t => t.name === 'left')
+      const right = scene.targets.filter(t => t.name === 'right')
+      return left.length === 1 && left[0]!.area === 'rail' && right.length === 1 && right[0]!.area === 'right'
+        ? scene.sequence : undefined
+    }
+    const rail = railDestination(text) ?? publicTabPair(text)?.go
+    if (rail) return scene.targets.filter(t => t.area === 'rail' && t.name === rail).length === 1 ?
+      scene.sequence : undefined
+    if (!field) return
+    if (fixedSearchReset(text, mode) || (mode!=='knowledge' && (boxDictation(text) || listSearchReading(text))))
+      return scene.targets.filter(t => t.area === 'center' && t.name === 'query').length === 1 ? scene.sequence : undefined
+    const option = visibleListSwitch(text,mode) ?? (mode === 'integrations' && fixedCategory(text))
+    if (option) return scene.targets.filter(t=>t.area==='center' && t.name===option).length===1 ? scene.sequence : undefined
+    if (mode === 'scheduled' && fixedTaskFilters(text) &&
+        (!text.includes('下拉') || scene.targets.filter(t => t.area === 'center' && t.name === 'type').length === 1) &&
+        scene.targets.filter(t => t.area === 'center' && t.name === 'status.all').length === 1) return scene.sequence
+    const choice = controlIntent(text)
+    if (!choice || !('names' in choice) || choice.names.length !== 1 || (choice.area && choice.area !== 'center')) return
+    const name = choice.names[0]!
+    if (!name.startsWith(field + '.') || scene.targets.filter(t => t.name === name && t.area === 'center').length !== 1) return
+    return scene.sequence
+  }
   anticipate(text:string){
     return draftGuide(text,this.live?.targets??[])
   }
@@ -182,6 +247,8 @@ export class ClientInterface {
       if(question&&(LiteralQuestion.index(request.text)!==undefined||
         request.local&&LiteralQuestion.index(request.local)!==undefined))request=question.bind(request)
       else if(question?.applies(request.binding)&&(question.depends(request.text)||request.local&&question.depends(request.local)))throw question
+      checkListReset(request.text)
+      if(request.local)checkListReset(request.local)
       request=this.results.prepare(request)
       const reply=await this.execute(request,signal,progress,previous)
       if(request.unconfirmedList)return uncertainScope+reply
@@ -203,6 +270,10 @@ export class ClientInterface {
     }
   }
   private async execute(request:InterfaceCommand,signal:AbortSignal,progress:(label:string)=>void,previous?:GuideSlot){
+    // Only the controller can corroborate a replacement on two visible
+    // controls. Never let its unverified text reach a single-field match.
+    if(rejectedSelection(request.text)||request.local&&rejectedSelection(request.local))
+      throw Error('未确认改口后的选项，已保留原选择')
     const correction = listCorrection(request.text)
     const witness = request.local ? listCorrection(request.local) : undefined
     if (correction || witness) {
@@ -235,7 +306,15 @@ export class ClientInterface {
     check()
     if (controlIntent(text) || (local && controlIntent(local))) {
       progress('正在核对目标控件')
-      return activateControl(request, previous, this.probe, this.navigate, signal, check)
+      const target=controlIntent(text)
+      const bound=target&&'names' in target&&target.names.length===1&&
+        /^(?:library|status|category)\./u.test(target.names[0]!)&&request.binding&&this.port
+      const guard=bound?()=>{
+        check()
+        if(!sameBinding(request.binding,bound.current()))throw Error(blocked)
+      }:check
+      guard()
+      return activateControl(request, previous, this.probe, this.navigate, signal, guard)
     }
     if (
       wantsRecordControl(text) &&
@@ -293,6 +372,68 @@ export class ClientInterface {
       return response
     }
     if(interfaceVeto(text)||local&&interfaceVeto(local))throw Error('未确认客户端操作，已跳过')
+    if (!request.readOnly && !inspection && !request.confirmed) {
+      const hint = retryChoiceHint(text,local)
+      if (hint) throw Error(hint)
+    }
+    const sequence=choiceSequence(text,local)
+    if(sequence){
+      if(request.readOnly || inspection || (request.confirmed && request.confirmed.field!=='list.query'))
+        throw Error(rejected)
+      progress('正在核对页面和筛选条件')
+      const selection=request.confirmed?.field==='list.query'?request.confirmed:undefined
+      let initial=await this.probe(selection?{token:selection.revision}:{},signal)
+      check()
+      if(!initial.token || initial.busy || modals.has(initial.surface) || (request.binding && !matchesOrigin(request.binding.mode,initial.surface)))throw Error(blocked)
+      if(this.port && !sameBinding(request.binding,this.port.current()))throw Error(blocked)
+      const {go,change,alternative,report}=sequence
+      let query=sequence.query
+      const surface=go?destination(go):change.field==='category'?'integrations':change.field==='library'?'knowledge':'scheduled'
+      if(!go && initial.surface!==surface)throw Error(blocked)
+      // Disputed literals stay on the original page. Revalidate its token
+      // before executing either option, never choose by pronunciation.
+      if(alternative){
+        if(!query || !local || !request.binding || !this.port)throw Error(rejected)
+        if (selection) {
+          if(selection.term!==query && selection.term!==alternative)throw Error(rejected)
+          query=selection.term
+        } else {
+          const {searchWitness,searchScene}=request
+          const terms=searchWitness && searchScene!==undefined && disputedTabSearch(local,text)
+          if (!terms || terms.device!==alternative || terms.hosted!==query ||
+              (searchWitness!==query && searchWitness!==alternative) || this.visibleChoice(terms.control)!==searchScene)
+            throw new LiteralQuestion(request.binding,{field:'list.query',revision:initial.token},
+              [text,local],[query,alternative])
+          query=searchWitness
+        }
+      }
+      // Knowledge search is available only in the mounted file list.
+      // Do not change sections to discover whether an input exists.
+      const files = !go && change.field==='library'
+      if(files && (change.value!=='files' || initial.selected?.library!=='files' || !query))throw Error(blocked)
+      const batch:InterfaceChange[]=files?[]:[change]
+      if(query!==undefined)batch.push({field:'search',value:query})
+      if (selection?.arrived && (surface!==initial.surface || alternative || !go)) throw Error(blocked)
+      const steps:InterfaceStep[]=go&&!selection?.arrived&&(surface!==initial.surface||sequence.rail)?[{go},...batch]:batch
+      fieldScope(initial,steps)
+      // Both recognizers can agree on a homophone of a visible name.
+      // Keep the proposed spelling separate from the utterance and
+      // ask before changing even the first filter on the bound page.
+      if (!alternative && query && steps===batch && !files && request.binding && this.port) {
+        initial=await groundQuery(request,batch,initial,this.probe,signal,check,'literal')
+        check()
+        if (!sameBinding(request.binding,this.port.current())) throw Error(blocked)
+      } else if (!alternative && selection) throw Error(rejected)
+      this.retained=undefined
+      const checkArrival=!!(steps!==batch && query && !alternative && request.binding && this.port)
+      const {view,completed}=await this.applySteps(initial,request,steps,report?[report]:[],signal,check,{batch,sequence:true,rail:sequence.rail,checkArrival})
+      if(view.surface!==surface || view.busy)throw Error(blocked)
+      if(report && (!view.facts.count || (report==='names' && !view.facts.names && view.groups?.results?.count!==0)))
+        throw Error('筛选已执行，尚未确认列表结果')
+      const binding=this.port?.current()??request.binding
+      if(!binding||binding.mode===surface)this.list.remember({...request,binding},view)
+      return reply(view,[...completed,...(report?[report]:[])])
+    }
     progress('正在核对当前页面')
     const category=inventoryReading(text)?undefined:readCategory(text,local)
     const locked=request.confirmed?.field==='list.query'?request.confirmed.revision:inspection?.prior?.token
@@ -378,13 +519,17 @@ export class ClientInterface {
       }
       return named.message
     }
-    const plan=listBatch(text, local, view)
+    // Both original commands must independently resolve to this field.
+    // The winning term still goes through query checks and readback.
+    const agreedBox=request.searchWitness && local && (boxDictation(local)||disputedSearchVerb(local,text))
+      ? this.witnessedBox(request,view,local,request.searchWitness) : undefined
+    const plan=agreedBox ?? listBatch(text, local, view)
     if (this.retained) {
       if (!this.retained.matches(request, view)) this.retained = undefined
       else if (plan?.expectedQuery) plan.expectedQuery = this.retained.expected(request, plan.expectedQuery)
     }
     const batch=plan?.steps
-    if(batch||request.confirmed?.field==='list.query')view=await groundQuery(request,batch,view,this.probe,signal,check)
+    if(batch)view=await groundQuery(request,batch,view,this.probe,signal,check)
     const verify=batch&&batchWitness(batch,view)
     if (!batch && !inspection && (!request.binding || request.binding.mode === view.surface)) {
       const named=inspectHiddenName(view,text,local,this.probe,signal)
@@ -460,7 +605,7 @@ export class ClientInterface {
     if (batch && readOnly) throw Error('未确认完整条件，未修改列表')
     const scopedTerms = batch ?? (readOnly
       ? undefined
-      : checkedSearch(text, local, view.surface, (a, b) => corroborateQuery(a, b, view)))
+      : checkedSearch(text, local, view, (a, b) => corroborateQuery(a, b, view, text, local)))
     // A whole, corroborated option has stronger evidence than a
     // partially heard assignment. It is still checked against the plan.
     const option = !readOnly && !scopedTerms && local ? spokenOption(text, local, view) : undefined
@@ -558,13 +703,29 @@ export class ClientInterface {
       if(!paired)for(const [i,step] of steps.entries()){
         const second=other[i]!
         if('field'in step&&step.field==='search'&&'field'in second&&second.field==='search'){
-          const resolved=corroborateQuery(step.value,second.value,view)
+          const witness = request.searchWitness
+          const terms = witness && disputedListSearch(local, text)
+          const witnessed = terms && only && !request.confirmed && !view.busy && view.token &&
+            step.value === terms.hosted && second.value === terms.device &&
+            (view.surface === 'scheduled' || view.surface === 'integrations') && request.binding?.mode === view.surface &&
+            this.port && sameBinding(request.binding, this.port.current()) && (witness === step.value || witness === second.value)
+          const resolved = witnessed ? witness : corroborateQuery(step.value,second.value,view,text,local)
           if(resolved===undefined)throw Error(rejected)
           step.value=resolved
         }else if(JSON.stringify(second)!==JSON.stringify(step))throw Error(rejected)
       }
     }
     fieldScope(view,steps)
+    const groundedSearch = !batch && !program && (view.surface==='scheduled' || view.surface==='integrations') &&
+      request.binding?.mode===view.surface && request.local && this.port
+      ? steps.length===1 && steps[0] && 'field' in steps[0] && steps[0].field==='search' && steps[0].value
+        ? [steps[0]] : repeatedFilterQuery(request,steps)
+      : undefined
+    if (groundedSearch) {
+      view=await groundQuery(request,groundedSearch,view,this.probe,signal,check,'literal')
+      check()
+      if (!sameBinding(request.binding,this.port?.current())) throw Error(blocked)
+    } else if (!batch && request.confirmed?.field==='list.query') throw Error(rejected)
     // A previously protected search belongs to its own tab. Do not claim
     // a clear on the active empty field fulfilled a cross-tab request.
     if (view.surface==='integrations' && view.retainedSearchTabs?.length &&
@@ -576,6 +737,27 @@ export class ClientInterface {
     }
     if (view.surface === 'scheduled' || view.surface === 'integrations') {
       if (steps.some(step=>'field' in step && step.field !== 'search')) assertRetainedQuery(text,local,plan?.expectedQuery)
+      if(view.surface==='scheduled'&&steps.length){
+        const edits=steps.filter(step=>'field' in step)
+        // Check the complete spoken pair against the original spelling.
+        // Only a picked list alternative, revalidated by groundQuery,
+        // may differ. Apply and verify the selected spelling unchanged.
+        const picked=request.confirmed?.field==='list.query' ? request.confirmed : undefined
+        const heard=picked?.heard
+        const spokenEdits=heard ? edits.map(edit=>
+          edit.field==='search'&&edit.value===picked.term ? {...edit,value:heard} : edit
+        ) : edits
+        assertTaskEdits(text,spokenEdits)
+        if(local)assertTaskEdits(local,spokenEdits)
+      }
+      // Check the assembled plan after both exact-batch and corroborated
+      // search paths. Neither can silently leave half the request behind.
+      const tasks=view.surface==='scheduled'
+      const required=tasks?needsTaskLookup:needsCategoryLookup
+      if (steps.some(step=>'field' in step) && (required(text) || local && required(local)) &&
+          (!steps.some(step=>'field' in step && (tasks?step.field==='status'||step.field==='type':step.field==='category')) ||
+           !steps.some(step=>'field' in step && step.field==='search' && step.value)))
+        throw Error('没有确认完整的筛选和搜索条件，未修改列表')
       for (const step of steps) if ('field' in step && step.field === 'search') assertSearchLiteral(step.value)
     }
     if (plan?.expectedQuery !== undefined) {
@@ -597,89 +779,15 @@ export class ClientInterface {
         steps[0]!.go.recent !== protectOrder.recent)
     )
       throw Error('左侧会话显示方式当前不可核实，未调整布局')
-    let beforeSearch:InterfaceSnapshot|undefined
-    const completed:InterfaceFact[]=[]
-    try{
-      for(const step of steps){
-        check()
-        if(!ready(view,step))throw Error(blocked)
-        if('go'in step){
-          const surface=destination(step.go)
-          const shell=typeof step.go==='string'?undefined:step.go
-          const owner=view.surface
-          let mark=this.live?.sequence
-          if(shell&&(steps.length>1||program?.reconfirm)){
-            if(!view.shell)throw Error(blocked)
-            // A user or another task may have changed the window since
-            // the previous confirmation. Never reuse stale handles.
-            view=await this.probe({token:view.token},signal)
-            check()
-            if(view.surface!==owner)throw Error(blocked)
-            program?.reconfirm?.(view)
-          }
-          if(!shell||observed(view,shell)!==true){
-            await this.navigate(step.go,signal)
-            check()
-            const next=await this.probe({},signal)
-            if(shell&&(next.surface!==owner||view.shell&&observed(next,shell)!==true))throw Error(blocked)
-            view=next
-          }
-          if(surface){
-            // The shell may acknowledge a surface before its asynchronous
-            // list has rendered. Wait for its actual controls, never retry
-            // navigation or send an action to the previous page.
-            const until=Date.now()+2300
-            const next = steps[steps.indexOf(step) + 1]
-            const needsRows =
-              !!this.live &&
-              ['integrations', 'scheduled'].includes(surface) &&
-              (facts.some((key) => ['count', 'breakdown', 'names'].includes(key)) || !!next)
-            const loading = () => view.busy || (next && !ready(view, next)) || (needsRows && !view.facts.count)
-            while (view.surface === surface && loading() && Date.now() < until) {
-              if (this.live && mark !== undefined) await this.live.wait(mark, until, signal)
-              else await new Promise((resolve) => setTimeout(resolve, 65))
-              check()
-              mark = this.live?.sequence
-              view = await this.probe({}, signal)
-            }
-            if(view.surface!==surface)throw Error(blocked)
-            if(loading())throw Error('页面尚未就绪，已停止后续操作')
-          }
-        }else{
-          if(slot?.listReceipt&&step.field==='search')beforeSearch=view
-          const before=view.surface
-          const previousTab=step.field==='category' && step.rememberSearch && view.selected?.category
-          view=await this.probe({token:view.token,change:step},signal)
-          if(previousTab&&!view.retainedSearchTabs?.some(k=>k===previousTab))throw Error(blocked)
-          if(view.surface!==before)throw Error(blocked)
-          if (verify && !verify(view,step)) throw Error(blocked)
-        }
-        check()
-        program?.verify(view)
-        // A later layout operation can implicitly reset an earlier one.
-        // Stop at the first divergence and report the observed state.
-        if(steps.length>1&&view.shell)for(const prior of steps){
-          if(prior===step)break
-          if('go' in prior&&typeof prior.go!=='string'&&observed(view,prior.go)!==true)throw Error(blocked)
-        }
-        completed.push(...details(step))
-      }
-      if (batch) {
-        check()
-        // The renderer compares private input values, committed results
-        // and node identities. No search text has to leave the window.
-        const matchSearch = plan?.expectedQuery ?? batch.find(step=>step.field==='search')?.value
-        view = await this.probe({ token: view.token, ...(matchSearch!==undefined&&{matchSearch}) }, signal)
-        check()
-        if(matchSearch!==undefined&&!view.searchMatches)throw Error(blocked)
-        if(matchSearch!==undefined)this.retained=confirmedSearch(request,view)
-      }
-      if(steps.some(s=>'field'in s))this.results.clear()
-    }catch(error){
-      if(!completed.length||signal.aborted)throw error
-      const confirmed = completed.some(field=>view.facts[field]) ? reply(view,completed) : '无法确认列表当前状态'
-      throw Error('只完成部分操作，已停止。'+confirmed)
-    }
+    if(agreedBox && (!local || request.searchScene!==this.visibleChoice(local) ||
+        !sameBinding(request.binding,this.port?.current()) || steps.length!==1 || !steps[0] ||
+        !('field' in steps[0]) || steps[0].field!=='search' || steps[0].value!==request.searchWitness))
+      throw Error(blocked)
+    const applied=await this.applySteps(view,request,steps,facts,signal,check,{
+      program,batch:batch ?? groundedSearch,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
+    })
+    view=applied.view
+    const {completed,beforeSearch}=applied
     if (
       protectOrder &&
       (['left', 'right', 'bottom', 'tab'] as const).some((key) => shellBefore?.[key] !== view.shell?.[key])
@@ -719,5 +827,158 @@ export class ClientInterface {
     }
     if(!followUp&&steps.some(step=>'field' in step)&&completed.includes('count'))remember('results')
     return reply(view,[...completed,...facts])
+  }
+
+  private witnessedBox(request:InterfaceCommand,view:InterfaceSnapshot,local:string,witness:string) {
+    const verb=disputedSearchVerb(local,request.text)
+    const terms=verb?{device:verb.term,hosted:verb.term}:disputedBoxSearch(local,request.text)
+    if(!terms || request.readOnly || request.confirmed || request.unconfirmedList ||
+       request.searchScene===undefined || request.searchScene!==this.visibleChoice(local) ||
+       (witness!==terms.device && witness!==terms.hosted) || !view.token || view.busy || !view.fields.search ||
+       (view.surface!=='scheduled' && view.surface!=='integrations') || request.binding?.mode!==view.surface ||
+       !this.port || !sameBinding(request.binding,this.port.current())) throw Error(blocked)
+    if (verb) return {steps:[{field:'search',value:verb.term} as InterfaceChange],expectedQuery:undefined}
+    for(const [raw,value] of [[local,terms.device],[request.text,terms.hosted]] as const){
+      const slot=resolveControl(raw,undefined,view)
+      if(!slot || slot.then || slot.report || slot.change.field!=='search' || slot.change.value!==value)
+        throw Error(blocked)
+    }
+    return {steps:[{field:'search',value:witness} as InterfaceChange],expectedQuery:undefined}
+  }
+
+  private async applySteps(view:InterfaceSnapshot, request:InterfaceCommand, steps:InterfaceStep[],
+    facts:InterfaceFact[], signal:AbortSignal, checkFocus:()=>void, options:{
+      program?:ReturnType<typeof watchLayout>
+      batch?:InterfaceChange[]
+      verify?:ReturnType<typeof batchWitness>
+      expectedQuery?:string
+      watchSearch?:boolean
+      sequence?:boolean
+      checkArrival?:boolean
+      rail?:boolean
+    }){
+    const {program,batch}=options
+    // A renderer token protects one control. Keep the destination's
+    // workspace identity pinned for the rest of the sequence as well.
+    let arrived:InterfaceCommand['binding']
+    const check=()=>{
+      checkFocus()
+      if(arrived&&!sameBinding(arrived,this.port?.current()))throw Error(blocked)
+    }
+    for (const step of steps)
+      if ('field' in step && step.field === 'search' && step.value) requireSearchWord(step.value, request)
+    let {verify}=options
+    let beforeSearch:InterfaceSnapshot|undefined
+    const completed:InterfaceFact[]=[]
+    try{
+      for(const step of steps){
+        check()
+        if(!ready(view,step))throw Error(blocked)
+        if('go'in step){
+          const surface=destination(step.go)
+          const shell=typeof step.go==='string'?undefined:step.go
+          const owner=view.surface
+          let mark=this.live?.sequence
+          if(shell&&(steps.length>1||program?.reconfirm)){
+            if(!view.shell)throw Error(blocked)
+            // A user or another task may have changed the window since
+            // the previous confirmation. Never reuse stale handles.
+            view=await this.probe({token:view.token},signal)
+            check()
+            if(view.surface!==owner)throw Error(blocked)
+            program?.reconfirm?.(view)
+          }
+          if(!shell||observed(view,shell)!==true){
+            if (options.rail && typeof step.go === 'string') {
+              // Resolve again immediately before dispatch. Only the bound
+              // renderer token can activate this particular shortcut.
+              const name=step.go
+              const bound=await this.probe({resolveControl:{names:[name],area:'rail'}},signal)
+              check()
+              if (!bound.token || bound.busy || bound.surface!==owner || bound.matches?.length!==1 ||
+                  bound.matches[0]?.name!==name || bound.matches[0]?.area!=='rail' ||
+                  (this.port && !sameBinding(request.binding,this.port.current()))) throw Error(blocked)
+              await this.navigate({kind:'visible',token:bound.token},signal)
+            } else await this.navigate(step.go,signal)
+            check()
+            const next=await this.probe({},signal)
+            if(shell&&(next.surface!==owner||view.shell&&observed(next,shell)!==true))throw Error(blocked)
+            view=next
+          }
+          if(surface){
+            // The shell may acknowledge a surface before its asynchronous
+            // list has rendered. Wait for its actual controls, never retry
+            // navigation or send an action to the previous page.
+            const until=Date.now()+2300
+            const next = steps[steps.indexOf(step) + 1]
+            const needsRows =
+              !!this.live &&
+              ['integrations', 'scheduled'].includes(surface) &&
+              (facts.some((key) => ['count', 'breakdown', 'names'].includes(key)) || !!next)
+            const loading = () => view.busy || (next && !ready(view, next)) || (needsRows && !view.facts.count)
+            while (view.surface === surface && loading() && Date.now() < until) {
+              if (this.live && mark !== undefined) await this.live.wait(mark, until, signal)
+              else await new Promise((resolve) => setTimeout(resolve, 65))
+              check()
+              mark = this.live?.sequence
+              view = await this.probe({}, signal)
+              check()
+            }
+            if(view.surface!==surface)throw Error(blocked)
+            if(loading())throw Error('页面尚未就绪，已停止后续操作')
+            // Only a confirmed navigation can transfer the search to
+            // the newly mounted list. Probe that list before the first
+            // filter write. A choice belongs to its new token and must
+            // never replay the navigation, including a rail shortcut.
+            if (options.checkArrival) {
+              const binding=this.port?.current()
+              if (!batch || !binding || !request.binding || binding.mode!==surface ||
+                  binding.ownerAccountId!==request.binding.ownerAccountId || !view.token) throw Error(blocked)
+              arrived={...binding}
+              view=await groundQuery({...request,binding:arrived},batch,view,this.probe,signal,check,'arrival')
+              check()
+            }
+          }
+        }else{
+          if(options.watchSearch&&step.field==='search')beforeSearch=view
+          if(options.sequence&&!verify){
+            if(view.busy || !view.token || !batch || batch.some(item=>!ready(view,item)))throw Error(blocked)
+            verify=batchWitness(batch,view)
+          }
+          const before=view.surface
+          const previousTab=step.field==='category' && step.rememberSearch && view.selected?.category
+          view=await this.probe({token:view.token,change:step},signal)
+          if(previousTab&&!view.retainedSearchTabs?.some(k=>k===previousTab))throw Error(blocked)
+          if(view.surface!==before)throw Error(blocked)
+          if (verify && !verify(view,step)) throw Error(blocked)
+        }
+        check()
+        program?.verify(view)
+        // A later layout operation can implicitly reset an earlier one.
+        // Stop at the first divergence and report the observed state.
+        if(steps.length>1&&view.shell)for(const prior of steps){
+          if(prior===step)break
+          if('go' in prior&&typeof prior.go!=='string'&&observed(view,prior.go)!==true)throw Error(blocked)
+        }
+        completed.push(...details(step))
+      }
+      if (batch && (!options.sequence || batch.length>1)) {
+        check()
+        // The renderer compares private input values, committed results
+        // and node identities. No search text has to leave the window.
+        const matchSearch = options.expectedQuery ?? batch.find(step=>step.field==='search')?.value
+        view = await this.probe({ token: view.token, ...(matchSearch!==undefined&&{matchSearch}) }, signal)
+        check()
+        if(matchSearch!==undefined&&!view.searchMatches)throw Error(blocked)
+        if(options.sequence && (!verify || !verify(view,batch[batch.length-1]!)))throw Error(blocked)
+        if(matchSearch!==undefined)this.retained=confirmedSearch(request,view)
+      }
+      if(steps.some(s=>'field'in s))this.results.clear()
+    }catch(error){
+      if(!completed.length||signal.aborted)throw error
+      const confirmed = completed.some(field=>view.facts[field]) ? reply(view,completed) : '无法确认列表当前状态'
+      throw Error('只完成部分操作，已停止。'+confirmed)
+    }
+    return {view,completed,beforeSearch}
   }
 }

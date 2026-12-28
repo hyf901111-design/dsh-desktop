@@ -1,3 +1,4 @@
+import {materializeFundClose} from './workbench-fund-close.js'
 import {isDeepStrictEqual} from 'node:util'
 import {compileObservedSourceView,observedWorkbenchSourceEntries} from './workbench-source-views.js'
 import {compileDatasetChart,parseDatasetViewArtifact,validateWorkbenchDatasets} from './dataset-view-contract.js'
@@ -5,19 +6,21 @@ import {expandBusinessEvidence} from './component-source-projection.js'
 import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
 import {includesRequestCredentials} from './component-request-credentials.js'
 import {materializeEcbCrossRate,observedEcbCrossRate} from './observed-ecb-cross-rate.js'
+import {krakenComparison} from './workbench-crypto-comparison.js'
+import {journalArticles} from './workbench-journals.js'
+import {measurementRows} from './workbench-measurements.js'
 import {matchObservedContent,materializeObservedContent} from './observed-content-refresh.js'
+import {fixedPeriod,panelTimeScope,scopeText as textOf} from './workbench-refresh-scope.js'
 
 // Intervals represent a source check, never a promise about publication time.
 const rollingPublicSources=new Map([
  ['ecb-fx',1440],['tencent-quotes',1],['tencent-history',60],['kraken-ticker',1],['kraken-candles',5],
  ['coinbase-ticker',1],['coinbase-candles',5],['met-weather',60],['usgs-earthquakes',15],
- ['github-repo',60],['npm-downloads',1440],['sina-news',15],['eastmoney-news',15],['gdelt-news',15],['eastmoney-announcements',60],
+ ['treasury-curve',1440],['github-releases',1440],['github-repo',60],['npm-downloads',1440],['sina-news',15],['eastmoney-news',15],['gdelt-news',15],['eastmoney-announcements',60],
 ])
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value)
-const fixedPeriod=/(?:^|[^\d])(?:19|20)\d{2}(?:[-/.年]\d{1,2}|年|[Q季][1-4]|\d{4}(?!\d))|(?:固定|指定)(?:的)?(?:日期|区间|窗口|时点)|回测|复盘|历史快照|历史报告|(?:年报|季报|财务报告|研报|研究报告)(?!更新|监控)|\b(?:backtest|as of \d|historical snapshot|fixed (?:date|period))\b/iu
-const staticOnly=/(?:只|仅)(?:要|用|需|使用|保留|显示|提供)?(?:一份|本次)?(?:静态|快照|已取得的资料|附件)|(?:禁止|不要|不许|不得|无需|不用)联网|(?:不|不要|无需|禁止|不用|不需要)(?:建立|启用)?(?:刷新绑定|刷新|更新)|\b(?:static only|snapshot only|offline only|do not refresh)\b/iu
-const textOf=value=>typeof value==='string'?value.replace(/```[\s\S]*?```/gu,'').replace(/^\s*>.*$/gmu,''):''
-const sourceDay=response=>[response?.dataTime,response?.asOf].find(value=>typeof value==='string'&&value.trim())??'来源未提供数据时点'
+const unknownDay='来源未提供数据时点'
+const sourceDay=response=>[response?.dataTime,response?.asOf].find(value=>typeof value==='string'&&value.trim())??unknownDay
 
 // A date-bound query stays date-bound even if its result happens to contain
 // the last trading day. An open-ended provider query can acquire a new record.
@@ -28,7 +31,7 @@ function hasFixedArgs(value){
   if(text.startsWith('{')||text.startsWith('['))try{return hasFixedArgs(JSON.parse(text))}catch{return true}
   return fixedPeriod.test(text)
  }
- return Object.entries(value).some(([key,item])=>/^(?:start(?:date|_date|period)?|end(?:date|_date|period)?|since|until|as_?of|year|report_?period|fiscal_?year|trade_?date|date)$/iu.test(key)&&item!=null&&item!==''||hasFixedArgs(item))
+ return Object.entries(value).some(([key,item])=>/^(?:start(?:date|_date|period)?|end(?:date|_date|period)?|since|until|as_?of|year|monthlyYear|report_?period|fiscal_?year|trade_?date|date)$/iu.test(key)&&item!=null&&item!==''||hasFixedArgs(item))
 }
 function canReplay(entry,tools){
  if(entry.purpose||!tools.has(entry.tool)||includesRequestCredentials(entry.args)||hasFixedArgs(entry.args))return false
@@ -55,10 +58,20 @@ function sourceChoiceMatches(text,entry){
  })
 }
 export function replayableParentRecords(records,tools,original,panel){
- if(!original||[original,panel].some(text=>fixedPeriod.test(textOf(text))||staticOnly.test(textOf(text))))return []
+ if(panelTimeScope(original,panel)==='fixed')return []
  return observedWorkbenchSourceEntries(records).filter(entry=>canReplay(entry,tools)&&sourceChoiceMatches(original,entry))
   .map(({tool,args,response})=>({tool,args,response}))
 }
+// A receipt time describes when we retrieved a collection. It is not
+// the publication date of every item (e.g. Crossref partial dates).
+function datasetTime(response){
+ const supplied=sourceDay(response)
+ const stamp=response?.receivedAt
+ if(supplied!==unknownDay||response?.quality!=='source-response'||
+    typeof stamp!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/u.test(stamp)||!Number.isFinite(Date.parse(stamp)))return supplied
+ return '获取于 '+stamp.slice(0,16).replace('T',' ')+' UTC · 来源未提供统一数据时点'
+}
+
 function datasetFromSource(declaration,entry){
  const {id,label,identity='id',fields}=declaration
  if(!Array.isArray(fields)||!fields.length||!entry.fields.includes(identity)||
@@ -66,7 +79,7 @@ function datasetFromSource(declaration,entry){
  const keys=fields.map(field=>field.key)
  if(identity!=='id'&&entry.fields.includes('id'))throw Error('来源已有 id，请沿用原始业务编号')
  const records=entry.rows.map(row=>Object.fromEntries([['id',row[identity]],...keys.filter(key=>key!=='id').map(key=>[key,row[key]])]))
- return validateWorkbenchDatasets([{id,label,fields,records,asOf:sourceDay(entry.response),note:entry.label}])[0]
+ return validateWorkbenchDatasets([{id,label,fields,records,asOf:datasetTime(entry.response),note:entry.label}])[0]
 }
 export function resolveObservedWorkbenchDatasets(plan,observed){
  const references=new Map()
@@ -75,9 +88,15 @@ export function resolveObservedWorkbenchDatasets(plan,observed){
  const sharedDatasets=plan.sharedDatasets.map(declaration=>{
   if(!object(declaration)||!Object.hasOwn(declaration,'sourceRef'))return declaration
   const entry=entries.find(item=>item.sourceRef===declaration.sourceRef)
-  if(!entry||Object.keys(declaration).some(key=>!['id','label','sourceRef','identity','fields'].includes(key)))throw Error('共同数据 sourceRef 仅使用本轮来源目录、id、label、identity 和 fields，记录及时点由宿主读取')
-  references.set(declaration.id,declaration)
-  return datasetFromSource(declaration,entry)
+  // Dataset descriptions often carry a redundant date and source
+  // label. Never accept either as evidence or keep them in the replay.
+  const {asOf,note,...reference}=declaration
+  if(!entry||asOf!==undefined&&(typeof asOf!=='string'||asOf.length>500)||
+     note!==undefined&&(typeof note!=='string'||note.length>8000)||
+     Object.keys(reference).some(key=>!['id','label','sourceRef','identity','fields'].includes(key)))
+   throw Error('共同数据 sourceRef 仅使用本轮来源目录、id、label、identity 和 fields，记录及时点由宿主读取')
+  references.set(reference.id,reference)
+  return datasetFromSource(reference,entry)
  })
  return {plan:{...plan,sharedDatasets},references}
 }
@@ -88,7 +107,7 @@ function exactSharedSource(dataset,entries){
  const matches=[]
  for(const entry of entries){
   const name=entry.response.source
-  if(typeof name!=='string'||!name||!dataset.note.includes(name)||dataset.asOf!==sourceDay(entry.response)||
+  if(typeof name!=='string'||!name||!dataset.note.includes(name)||dataset.asOf!==datasetTime(entry.response)||
      dataset.records.length!==entry.rows.length||!keys.length||!keys.every(key=>entry.fields.includes(key)))continue
   // Certify the entire keyed projection, including every row and business
   // field. A coincidentally matching price, date or provider label cannot bind.
@@ -100,9 +119,13 @@ function exactSharedSource(dataset,entries){
  if(matches.length===1)return matches[0]
 }
 
-export function materializeObservedWorkbenchRefresh(mapping,responses){
+export function materializeObservedWorkbenchRefresh(mapping,responses,now=new Date()){
  const projection=mapping.observedWorkbench
- if(projection.kind==='ecb-cross-rate')return materializeEcbCrossRate(mapping,responses)
+ if(projection.kind==='fund-close')return materializeFundClose(mapping,responses,now)
+ if(projection.kind==='ecb-cross-rate')return materializeEcbCrossRate(mapping,responses,now)
+ if(projection.kind==='kraken-comparison')return krakenComparison(mapping,responses.q)
+ if(projection.kind==='journal')return journalArticles(mapping,responses.q)
+ if(projection.kind==='measurements')return measurementRows(mapping,responses)
  const response=expandBusinessEvidence(responses.q)
  const [entry]=observedWorkbenchSourceEntries([{tool:'replay',args:{},response}])
  if(!entry||entry.label!==projection.sourceLabel||!Array.isArray(projection.fields)||projection.fields.some(field=>!entry.fields.includes(field)))throw Error('来源记录不完整或字段已变化，原有数据已保留')
@@ -126,8 +149,9 @@ export function prepareObservedWorkbenchRefresh(panel,{observed,sourceView,datas
  const artifact=panel.artifact
  if(!artifact||!observed?.length||!originalRequest||!['table','chart','view'].includes(artifact.type))return
  const original=textOf(originalRequest),local=textOf(panel.title+'\n'+panel.prompt)
- if(fixedPeriod.test(original)||fixedPeriod.test(local)||staticOnly.test(original)||staticOnly.test(local))return
- const tracking=/(?:实时|监[控测]|跟踪|追踪|滚动|最新|当前|刷新|更新|行情|净值走势|趋势|\b(?:live|monitor|tracking|current|latest|refresh)\b)/iu.test(original+'\n'+local)
+ const timeScope=panelTimeScope(original,local)
+ if(timeScope==='fixed')return
+ const tracking=timeScope==='tracking'||/(?:实时|监[控测]|跟踪|追踪|滚动|最新|当前|刷新|更新|行情|净值走势|趋势|\b(?:live|monitor|tracking|current|latest|refresh)\b)/iu.test(original+'\n'+local)
  const entries=observedWorkbenchSourceEntries(observed).filter(entry=>canReplay(entry,tools)&&(entry.tool==='public_data_query'||tracking))
  if(!entries.length)return
  datasetReference??=exactSharedSource(datasets?.find(dataset=>dataset.id===panel.view?.dataset),entries)

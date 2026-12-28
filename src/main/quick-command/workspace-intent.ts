@@ -6,18 +6,19 @@ import { creationBrief } from './spoken-deck-brief'
 import { pairedCopy } from './spoken-copy'
 import { headerRead } from './inspect-headers'
 import {valueCheck} from './table-receipt'
+import { reviewedRow } from './table-row-review'
 import { gridInspection } from './grid-inspection'
 import { deckCheck } from './editor-inspection'
 import { clientCommands, spokenOrdinal } from '../../shared/command-navigation'
 import { calculationQuestion, protectedTableRead } from './workspace-questions'
 import { confirmsSeries, newSeries } from './workspace-metrics'
 import { fieldTarget, hasPresentationField, preservesOtherFields, quotedChange } from './workspace-fields'
-import { sheetUndoKind, spokenChart } from './workspace-tables'
+import { sheetUndoKind, spokenChart, undoWrite } from './workspace-tables'
 import { slideControl, slideRequest, sameSection, literalFence } from './slide-request'
 import { recentText } from './recent-text'
 import { cellStyle } from './table-appearance'
 import { adjustmentCue, pairedAdjustment } from './slide-adjustment'
-import { possessiveWitness, rankWitness, tableControl, tableRequest } from './table-request'
+import { addressedAccountingMetric, courtesyTitle, signedAdjustment, directSign, reviewBatchDigits, possessiveWitness, rankWitness, tableControl, tableRequest, topicAssignment } from './table-request'
 import { controlWords, noteAddresses, noteCopy } from './workspace-speech'
 import { assignmentProof, parallelAssignments } from './spoken-assignment'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
@@ -32,8 +33,9 @@ export type WorkRequest = {
   text: string
   local?: string
   binding?: WorkBinding
+  reviewedRow?: true
   readOnly?: boolean
-  observed?: { at:number; binding?: WorkBinding; office?: boolean }
+  observed?: { at:number; pointedAt?:number; binding?: WorkBinding; office?: boolean }
   following?: WorkTransition
   opening?: WorkTransition
 }
@@ -81,13 +83,22 @@ const inspection=/^(?:先|再|在(?=帮我)|接着)?(?:请你?|麻烦你?|帮我
 export function deniedWork(text:string) {
   if(deckCheck(text))return false
   if(/对不对/u.test(text)&&gridInspection(text))text=text.replace(/对不对(?=[吧呀啊呢嘛\s。！!？?]*$)/u,'是否正确')
-  if(!text||text.length>1500||withdrawnRequest(slideControl(text)??tableControl(text)??protectedTableRead(text)??text)||blocked.test(text))return true
+  if(!text||text.length>1500||blocked.test(text))return true
+  // A bare trailing 撤回 cancels a request. Here it can instead be the
+  // sole verb of a complete, bounded request to reverse a table write.
+  if(!undoWrite(text)&&withdrawnRequest(slideControl(text)??tableControl(text)??protectedTableRead(text)??text))return true
   const words=text.replace(/\s+/gu,'')
   if(/(?:我|我们)(?:还|还要|还得|还想|得|要|先)(?:再|跟.{1,10})?(?:商量|讨论|确认一下|考虑一下|想想)|还没(?:确定|决定|想好)/u.test(words))return true
   if(calculationQuestion(words))return incidental.test(words.replace('不许','').replace('不要','').replace('不能',''))
   if(words.includes('分别')&&assignmentProof(words))return incidental.test(words.replace('分别','依次'))
   const action=controlWords(words)??(preservesOtherFields(words)?words.replace(/别(?:碰|改|修改)[。.]?$/u,''):words)
   if(/(?:(?<![分特类识区鉴辨性])别|勿|不必|不准|请勿|先不)(?:再|去|帮我|给我|替我|在.{0,8})?(?:添|新增|加|建|补|写|填|放|画|做|算|插入|创建|生成|替换|修改|移动|调整|撤销)/u.test(action.replace(/[，,。]/gu,'')))return true
+  // 我正在 normally introduces narration. Allow only a complete
+  // located assignment here, keeping all vetoes inside the command.
+  if (/^我正在(?:看表格?呢|(?:改|修改|填|编辑)表格?呢?)/u.test(action)) {
+    const plan = tableRequest(text)
+    if (plan?.kind === 'numbers' && plan.locationCue) return incidental.test(action.slice(3))
+  }
   return incidental.test((inspection.test(action)||slideRequest(action)?.kind==='columnStyle')&&!change.test(action)?action.replaceAll('是不是','是否'):action)
 }
 
@@ -99,9 +110,10 @@ export function workCandidate(raw:string, mode?:string) {
   const analysis=workMode(mode)&&(directive.test(words)||inspection.test(words))&&inquiryOnly({text:words})
   if(creationBrief(raw))return true
   if(deckCheck(raw) || assignmentProof(raw))return mode==='presentation'
+  if(mode==='spreadsheet'&&undoWrite(words))return true
   if(headerRead(raw)||valueCheck(raw)||gridInspection(raw))return mode==='spreadsheet'
   if(mode==='presentation'&&recentText(words,true))return true
-  if(mode==='spreadsheet'&&(tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true
+  if(mode==='spreadsheet'&&(directSign(words)||reviewBatchDigits(words)||tableRequest(words)||rankWitness(words)||cellStyle(words.replace(/\s+/gu,''),true)))return true
   if(tableControl(words))return false
   if(protectedTableRead(words))return mode==='spreadsheet'
   if(mode==='presentation'&&(quotedChange(words)||literalFence(words)||slideRequest(words)||adjustmentCue(words)))return true
@@ -144,13 +156,72 @@ export function inquiryOnly(request:WorkRequest) {
   if([request.text,request.local??''].some(t=>t.includes('改')&&tableRequest(t)?.kind==='history'))return true
   if(protectedTableRead(request.text)||request.local&&protectedTableRead(request.local))return true
   if(calculationQuestion(request.text)||request.local&&calculationQuestion(request.local))return true
+  // A spoken topic has to be intact on both channels, with a clause
+  // break on at least one or the explicit 呢 + 把/将 frame for
+  // a group of named records. The table resolver still requires exact
+  // live headers and one bound writable cell. Keep all doubts read-only.
+  if (request.binding?.mode==='spreadsheet') {
+    const a=topicAssignment(request.text), b=request.local && topicAssignment(request.local)
+    if (a || b) return !a || !b || (!a.pause && !b.pause && !('framed' in a && a.framed && 'framed' in b && b.framed)) ||
+      !isDeepStrictEqual(a.plan,b.plan) ||
+      !!request.readOnly || !!request.opening || !!request.following
+  }
+  // A separate spoken aside can introduce a complete header rename.
+  // Require a pause before 把/将 in at least one reading. Strip it only
+  // for the question check, never for the live name/boundary resolver.
+  const titleAside=/^看(?:着|看|下|一下)?(?:这张?|这个)表格?([，,]?)(?=[把将])/u
+  let renameAside=false
+  if(request.binding?.mode==='spreadsheet' && request.local && titleAside.test(request.text) &&
+     !request.readOnly && !request.opening && !request.following &&
+     [request.text,request.local].some(t=>titleAside.exec(t)?.[1])){
+    const a=tableRequest(request.text), b=tableRequest(request.local)
+    if (request.text.startsWith('看着') && titleAside.test(request.local)) {
+      const primary=a ?? courtesyTitle(request.text,b)
+      const peer=b ?? courtesyTitle(request.local,a)
+      renameAside=primary?.kind==='label' &&
+        /^看着(?:这张?|这个)表格?[把将](?:[行列]名|表头)$/u.test(primary.prefix??'') &&
+        !primary.qualifier && isDeepStrictEqual(primary,peer)
+    } else renameAside=a?.kind==='label' && !!a.qualifier && isDeepStrictEqual(a,b)
+  }
+  // Keep inspection read-only unless both readings contain the same
+  // explicit table preface, 把/将, two live coordinates, operation and
+  // amount. A signed number alone cannot turn 看表 into a write.
+  let preface = false
+  if (request.binding?.mode === 'spreadsheet' && request.local &&
+      /^(?:我看一下表格?|看(?:这张)?表格?)[，,]?[把将]/u.test(request.text) && !request.readOnly && !request.opening && !request.following) {
+    const pair = signedAdjustment(request.text, request.local)
+    const a = pair?.[0] ?? tableRequest(request.text)
+    const b = pair?.[1] ?? tableRequest(request.local)
+    // A scalar assignment after 看表格 additionally requires the
+    // independent acoustic review bound to this workbook, never raw text.
+    preface = !!request.reviewedRow && !!reviewedRow(request.local,request.text) ||
+      a?.kind === 'numbers' && !!a.addressedDelta && isDeepStrictEqual(a,b)
+  }
   const append=request.local?confirmsSeries(request.text,request.local):newSeries(request.text)
   return [request.text,request.local??request.text].some(text=>{
-    const words=(controlWords(text)??text).replace(/\s+/gu,'')
+    let words=(controlWords(text)??text).replace(/\s+/gu,'')
+    if (renameAside) words=words.replace(titleAside,'')
+    if (preface) words=words.replace(/^(?:我看一下表格?|看(?:这张)?表格?)[，,]?(?=[把将])/u,'')
+    // An explicit scalar question must stay read-only even when it is
+    // outside the cell parser and a general planner proposes a write.
+    if (request.binding?.mode === 'spreadsheet' &&
+        /(?:改[成到为]|设(?:置)?[成为]|调到|换成|增加|减少|加上?|减去?|减掉|[+−-])[负零〇一二三四五六七八九十两百千点\d.]+[，,]?(?:[?？]|(?:是不是|对不对|行不行|好不好|(?:了|过|对|好|行|可以)?[吗呢])[?？。!！]?)$/u.test(words))
+      return true
+    // 看着表呢 describes the speaker only before a fully parsed
+    // group or a single located assignment. 看表 remains inspection.
+    if (request.binding?.mode === 'spreadsheet' && /^看着表格?呢/u.test(words)) {
+      const plan=tableRequest(text)
+      if (plan?.kind==='numbers' && (plan.groupAxis || plan.locationCue))
+        words=words.replace(/^看着表格?呢[，,]?/u,'')
+    }
     if(/只读|只查|只看|只要(?:结果|答案)|不要修改|^(?:请问|告诉我|我想知道|帮我看看)?(?:能不能|如何|怎么样?|为什么|可不可以|可否|是否)|(?:如何|怎么).{0,5}(?:画|做|生成|制作|插入|添加|创建|填入|写入)|(?:图|表|公式)[吗呢][？?。！!]*$/u.test(words))return true
     if(append)return false
     if(inspection.test(words)&&!change.test(words))return true
     if(artifact.test(words))return false
+    // Only in a complete, addressed adjustment is the 算 inside
+    // 预算/结算 part of a heading. A sign still needs a spoken peer.
+    if (request.binding?.mode === 'spreadsheet' && addressedAccountingMetric(text))
+      words = words.replace(/(?<=[预结])算/gu,'')
     return /^(?:先|再|接着)?(?:请你?|麻烦你?|帮我|帮忙|替我)*(?:看|查|分析|比较|对比|核对|检查|总结|概括|解释|读|告诉我)/u.test(words)||
       inquiry.test(words)&&!change.test(words)||!change.test(words)&&/算|统计|查|找|汇总|合计|排名|排序|sum|calculate/iu.test(words)&&
         !(/(?:调[到至]|改到|[提降补]到)[负零一二三四五六七八九十两百千点\d.-]/u.test(words)&&!/[?？吗呢]|查|找|(?:^|请|帮我|再|重新)算/u.test(words)&&tableRequest(words)?.kind==='numbers')

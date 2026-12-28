@@ -1,0 +1,179 @@
+import {readFileSync} from 'node:fs'
+import {expect,it} from 'vitest'
+import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
+import {captureWorkbenchObservedSources} from '../packages/dsh-research-task-runtime/workbench-observed-sources.js'
+import {preserveWorkbenchRefreshPreference} from '../packages/dsh-research-task-runtime/component-refresh-policy.js'
+import {worldBankHistory} from '../packages/dsh-research-task-runtime/workbench-world-bank.js'
+import {annualSpreads} from '../packages/dsh-research-task-runtime/annual-spreads.js'
+import {panelComposition} from '../packages/dsh-research-task-runtime/workbench-composition.js'
+import {journalWindow} from '../packages/dsh-research-task-runtime/workbench-journals.js'
+import {
+ expandWorkbenchBindings,initialAnnualContext,journalDiscoveryContext,continuePublicBindings,planningBindings,verifiedBindingChoice,bindingPlanningContext
+} from '../packages/dsh-research-task-runtime/workbench-bindings.js'
+
+// Unedited submissions and source receipts stay on the machine that ran
+// the private board. Don't substitute a generated series or a fake tool.
+function readReceipt(file){
+ const {events,request,schemas,submitted}=JSON.parse(readFileSync(file,'utf8'))
+ const messageId=events.find(e=>e.type==='user/message').data.id
+ const observed=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+ const reader=schemas.find(t=>t.name==='public_data_query')
+ const expand=(value=submitted)=>({...expandWorkbenchBindings(value,request,observed,reader),originalRequest:request})
+ return {submitted,request,observed,reader,schemas,events,expand}
+}
+const annual=process.env.EWORK_VERIFY_ANNUAL_HANDOFF
+it.runIf(annual)('keeps the complete reported annual commentary with three bound panels and never starts a child for prose',()=>{
+ const {submitted,request,observed,expand}=readReceipt(annual)
+ expect(observed).toHaveLength(1)
+ const index=submitted.panels.findIndex(p=>p.type==='markdown')
+ const source=submitted.panels[index]
+ const text=source.content.text
+ const input=preserveWorkbenchRefreshPreference(expand(),request)
+ const plan=validateWorkbench(input,{recoverPreparedArtifacts:true})
+ expect(plan.panels.filter(p=>p.publicData)).toHaveLength(3)
+ expect(plan.panels[index].artifact).toMatchObject({type:'markdown',content:text})
+ expect(plan.panels[index].prompt).toContain(source.title)
+ expect(plan.panels[index].prompt).not.toContain('undefined')
+ const {content,...empty}=source
+ const withoutBody=preserveWorkbenchRefreshPreference({...input,panels:[empty]},request)
+ expect(()=>validateWorkbench(withoutBody)).toThrow(/prompt/u)
+ expect(text.match(/^\|\s*20\d{2}\s*\|/gmu)).toHaveLength(13)
+ const compile=content=>validateWorkbench({...input,panels:input.panels.map((p,i)=>i===index?{...p,content}:p)}).panels[index].artifact
+ for(const alias of ['body','markdown','text'])expect(compile({[alias]:text}).content).toBe(text)
+ for(const other of ['body','markdown','rows','metrics','visualization','unrecognized']){
+  expect(()=>compile({text,[other]:text})).toThrow()
+ }
+ expect(()=>compile({text:'  '})).toThrow()
+})
+
+it.runIf(annual)('offers a bounded annual comparison without requiring a catalogue or copied numbers',()=>{
+ const {request,schemas,observed,reader,submitted}=readReceipt(annual)
+ const initial=raw=>initialAnnualContext({},schemas,raw,planningBindings(raw).views)
+ const context=initial(request)
+ expect(context?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const proposal=JSON.parse(context.system.split('\n').at(-1))
+ const accepted=expandWorkbenchBindings({...proposal,requestId:submitted.requestId},request,[],reader)
+ const {panels}=validateWorkbench({...accepted,originalRequest:request})
+ expect(panels.map(p=>p.publicData.profile)).toEqual(['world-bank-trend','world-bank-gap','world-bank-table'])
+ const parameters=JSON.parse(observed[0].args.parameters_json)
+ const result=panels.map(p=>{
+  const {requests,profile,intervalMinutes}=p.publicData
+  expect(intervalMinutes).toBe(0)
+  expect(requests).toHaveLength(1)
+  expect(JSON.parse(requests[0].parameters_json)).toEqual(parameters)
+  const view=profile.replace('world-bank-','')
+  return worldBankHistory(p.title,view,parameters,observed[0].response).data
+ })
+ const [trend,,table]=result
+ expect(table.rows.length).toBe(parameters.end-parameters.start+1)
+ expect(trend.series.map(s=>s.values)).toEqual(table.columns.slice(1).map((_,i)=>table.rows.map(r=>r[i+1])))
+ const spread=annualSpreads({ticks:trend.labels,series:trend.series})
+ expect(spread.high[0].year).toBe('2013')
+ expect(spread.high[0].v).toBeCloseTo(20.778,6)
+ expect(panelComposition(panels[1],request,panels)).toMatchObject({first:'composed',rows:['gap']})
+ expect(panelComposition(panels[0],request,panels).rows.join(' ')).toContain('rank:')
+ for(const clause of ['要求每周更新','只要青年失业率','另列出两两差值','要一个散点图','顺便做预测','单独分析原因','请导出原始文件','还要一个国家分组','请分两个页签']){
+  expect(initial(request+clause),clause).toBeUndefined()
+ }
+})
+
+const prices=process.env.EWORK_VERIFY_INFLATION_HISTORY
+it.runIf(prices)('keeps complete observed CPI series with the widest spread, annual order and source table in a single submission',()=>{
+ const {request,schemas,observed,reader,submitted}=readReceipt(prices)
+ const context=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+ const start=context(request)
+ expect(start?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const proposal=JSON.parse(start.system.split('\n').at(-1))
+ const args=expandWorkbenchBindings({...proposal,requestId:submitted.requestId},request,[],reader)
+ const {panels}=validateWorkbench({...args,originalRequest:request})
+ expect(panels.map(p=>p.publicData.profile)).toEqual(['world-bank-trend','world-bank-gap','world-bank-table'])
+ const receipt=observed.find(e=>e.args.source==='world-bank')
+ const input=JSON.parse(receipt.args.parameters_json)
+ const [trend,,sheet]=panels.map(p=>{
+  expect(p.publicData.intervalMinutes).toBe(0)
+  expect(JSON.parse(p.publicData.requests[0].parameters_json)).toEqual(input)
+  return worldBankHistory(p.title,p.publicData.profile.slice(11),input,receipt.response).data
+ })
+ expect(panelComposition(panels[1],request,panels)).toMatchObject({rows:['gap'],first:'composed'})
+ expect(panelComposition(panels[0],request,panels).rows.join(' ')).toContain('rank:')
+ const spread=annualSpreads({ticks:trend.labels,series:trend.series})
+ const byYear=sheet.rows.map(([year,...values])=>({year,v:Math.max(...values)-Math.min(...values)}))
+ expect(spread.high[0]).toMatchObject(byYear.sort((a,b)=>b.v-a.v)[0])
+ for(const addition of ['另外单列对比表。','还想解释通胀成因。','还想查看各国核心 CPI。','请每月更新。','要两两差距。','分两页。'])
+  expect(context(request+addition),addition).toBeUndefined()
+ for(const s of ['核心 CPI','累计 CPI','食品 CPI','月度 CPI'])
+  expect(planningBindings(request.replace('CPI',s)).views?.length??0,s).toBe(0)
+ for(const q of [request.replace('三国','四国'),request.replace('从高到低','从低到高'),request.replace('最悬殊','最接近')])
+  expect(context(q),q).toBeUndefined()
+})
+
+const climate=process.env.EWORK_VERIFY_JOURNAL_NAVIGATION
+it.runIf(climate)('resolves combined month and title navigation without treating all bylines as all article history',()=>{
+ const {request,schemas,observed,events,expand}=readReceipt(climate)
+ const first=q=>journalDiscoveryContext({},schemas,q)
+ expect(first(request)?.tools.map(t=>t.name)).toEqual(['public_data_query','web_search','research_workbench_source_catalog'])
+ const reads=events.filter(e=>e.type==='tool/call')
+ const actual=continuePublicBindings(request,reads,observed)
+ expect(actual?.views.map(p=>p.id)).toEqual(['journal-latest'])
+ expect(verifiedBindingChoice(request,reads,actual.views,actual.suggestion)).toBe(true)
+ const [{publicData}]=validateWorkbench({...expand(),requestId:events[0].data.id}).panels
+ expect(publicData.intervalMinutes).toBe(1440)
+ expect(publicData.requests).toEqual(actual.views[0].publicData.requests)
+ const receipt=observed.find(e=>e.args.source==='crossref')
+ expect(JSON.parse(publicData.requests[0].parameters_json)).toEqual(JSON.parse(receipt.args.parameters_json))
+ for(const text of ['并按月统计','和搜索标题中的排放','和查找所有作者的历史论文','和检索关键词','和按月份汇总']){
+  const q=request.replace('和搜索标题',text)
+  expect(first(q),q).toBeUndefined()
+ }
+ for(const goal of ['所有作者的其他论文','全部年份','所有合作机构','所有合作者网络'])
+  expect(first(request.replace('所有作者',goal)),goal).toBeUndefined()
+})
+
+const journal=process.env.EWORK_VERIFY_JOURNAL_HANDOFF
+const extended=process.env.EWORK_VERIFY_JOURNAL_EXTENDED
+for(const [i,file] of [journal,extended].entries()){
+ it.runIf(file)('uses the verified online journal window for title search and month navigation, receipt '+(i+1),()=>{
+  const {observed,reader,request,schemas,events,submitted,expand}=readReceipt(file)
+  const initial=journalDiscoveryContext({},schemas,request)
+  expect(initial?.tools.map(t=>t.name)).toEqual(['public_data_query','web_search','research_workbench_source_catalog'])
+  const live=submitted.panels.find(p=>p.publicData?.profile==='journal-latest')
+  const query=live.publicData.requests[0]
+  const params=JSON.parse(query.parameters_json)
+  expect(initial.system).toContain('limit='+params.limit)
+  expect(initial.system).toContain('dateField="online"')
+  expect(planningBindings(request).note).toBeTruthy()
+  // Stop at the original provider reads, before the redundant file work.
+  const calls=events.filter(e=>e.type==='tool/call')
+  const firstFile=calls.findIndex(e=>e.data.name==='bash')
+  const reads=calls.slice(0,firstFile<0?undefined:firstFile)
+  const lookup=reads.findIndex(x=>x.data.name==='web_search')
+  const nextRead=journalDiscoveryContext({},schemas,request,reads.slice(0,lookup+1))
+  expect(nextRead?.tools.map(t=>t.name)).toEqual(['public_data_query','research_workbench_source_catalog'])
+  expect(nextRead.system).toContain('limit='+params.limit)
+  expect(journalDiscoveryContext({},schemas,request,reads)).toBeUndefined()
+  const result=continuePublicBindings(request,reads,observed)
+  expect(result?.views.map(v=>v.id)).toEqual(['journal-latest'])
+  const {views,suggestion,note}=result
+  const actual=views[0].publicData
+  expect(JSON.parse(actual.requests[0].parameters_json)).toEqual(params)
+  expect(actual.requests[0].source).toBe('crossref')
+  expect(suggestion?.handoff).toContain('月份')
+  expect(verifiedBindingChoice(request,reads,views,suggestion)).toBe(true)
+  const next=bindingPlanningContext({},schemas,views,note,suggestion,true)
+  expect(next.tools[0].name).toBe('research_workbench_create')
+  expect(next.tools.some(t=>t.name==='bash')).toBe(false)
+  expect(next.system).toContain('journal-latest')
+  const plan=expand({title:submitted.title,panels:[{binding:views[0].id,type:'reports',title:suggestion.card,layout:'wide'}]})
+  expect(plan.panels[0].publicData.requests).toEqual(actual.requests)
+  expect(reader.name).toBe('public_data_query')
+  expect(continuePublicBindings(request,reads,[])).toBeUndefined()
+  if(firstFile>=0)expect(continuePublicBindings(request,calls,observed)).toBeUndefined()
+  for(const constraint of ['只收录标题包含电池的文章','另查跨刊作者','按月统计篇数','另做一份摘要','还要导出文件']){
+   const extra=request+constraint
+   expect(journalDiscoveryContext({},schemas,extra)).toBeUndefined()
+   const other=continuePublicBindings(extra,reads,observed)
+   expect(verifiedBindingChoice(extra,reads,other?.views,other?.suggestion)).toBe(false)
+  }
+  expect(()=>journalWindow(JSON.parse(observed.at(-1).args.parameters_json),false)).toThrow()
+ })
+}

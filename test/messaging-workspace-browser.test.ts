@@ -544,10 +544,12 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     const guest = { id: 'guest', name: '林远' }
     const assistant = { id: 'athena:12345678-1234-4234-8234-123456789abc', name: 'Apollo', character: 'apollo' }
     const main = { id: MESSAGING_ATHENA, name: 'Athena', character: 'athena' }
-    const room = { id: 'existing', name: '已有群聊', ownerId: 'owner', memberIds: ['self', 'owner', contact.id] }
+    const twin = { id: 'assistant-22222222-2222-4222-8222-222222222222',
+      profileId: MESSAGING_ATHENA, ownerId: contact.id, name: '周宁的数字分身', character: 'athena' }
+    const room = { id: 'existing', name: '已有群聊', ownerId: 'owner', memberIds: ['self', 'owner', contact.id], assistants: [twin] }
     const message = { id: 'prior', senderId: owner.id, senderName: owner.name, conversationId: id, roomId: room.id,
       createdAt: now, status: 'sent', text: '邀请前的消息', mentions: [], attachments: [] }
-    const messages = [message]
+    const messages = [message, { ...message, id: 'reply', senderId: twin.id, senderName: twin.name, createdAt: now + 15, text: '分身回复' }]
     const joinNotices = []
     const snapshot = () => ({ status: 'online', accountId: 'self', assistant: main, subAssistants: [assistant],
       directory: { self: { id: 'self', name: '我' }, organization: { id: 'org', name: '组织' }, contacts: [owner, contact, guest], rooms: [room] },
@@ -563,7 +565,7 @@ it('lets a group member invite contacts and their own assistant and shows the jo
           const seat = { id: 'assistant-98765432-1111-4111-8111-0123456789ab',
             profileId: assistant.id, ownerId: 'self', name: '我的Apollo', character: assistant.character }
           room.memberIds = [...room.memberIds, ...change.memberIds]
-          room.assistants = [seat]
+          room.assistants = [twin, seat]
           joinNotices.push({ id: 'invite-2', createdAt: now + 20, people: [
             guest,
             { id: seat.id, name: seat.name, assistantCharacter: seat.character }
@@ -582,7 +584,8 @@ it('lets a group member invite contacts and their own assistant and shows the jo
         { id: 'deleted', createdAt: now + 35, people: [{ id: 'assistant-98765432-1111-4111-8111-0123456789ac', name: '周宁的助手', assistantCharacter: 'athena' }], reason: 'deleted' })
       app.changed()
     }
-    joinNotices.push({ id: 'invite-1', createdAt: now + 10, people: [contact] })
+    joinNotices.push({ id: 'invite-1', createdAt: now + 10, people: [contact,
+      { id: twin.id, name: '周宁的Athena', assistantCharacter: twin.character }] })
     app.open()
   ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
@@ -601,9 +604,27 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     await page.getByRole('button', { name: '已有群聊', exact: true }).click()
     const history = page.getByRole('region', { name: '消息记录' })
     const timeline = history.locator('.im-message-empty, .im-bubble')
-    await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊'])
+    await expect.poll(() => timeline.allTextContents()).toEqual(['群主沈诺 加入群聊', '邀请前的消息', '周宁、周宁的数字分身 加入群聊', '分身回复'])
+    const unframed = async (selector: string) => {
+      const face = page.locator(selector + ' .im-digital-avatar')
+      await face.waitFor()
+      expect(await face.evaluate((node: HTMLElement) => {
+        const css = getComputedStyle(node)
+        const trigger = node.closest('.im-message-avatar')
+        return css.backgroundColor === 'rgba(0, 0, 0, 0)' && css.borderRadius === '0px' && css.boxShadow === 'none' &&
+          (!trigger || getComputedStyle(trigger).backgroundColor === 'rgba(0, 0, 0, 0)')
+      })).toBe(true)
+    }
+    const reply = '[data-message-id="reply"] .im-message-avatar'
+    await page.locator(reply).hover()
+    await unframed(reply)
+    await page.locator(reply).click()
+    await unframed('.im-profile')
+    await unframed(reply)
+    await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '群资料和成员' }).click()
     const details = page.getByRole('dialog', { name: '群资料' })
+    await unframed('.im-member')
     expect(await details.locator('.im-avatar[data-self="true"] img').getAttribute('src')).toBe(photo)
     expect(await details.locator('.im-avatar[data-self="false"] img').count()).toBe(0)
     await details.getByRole('button', { name: '邀请成员' }).click()
@@ -623,9 +644,10 @@ it('lets a group member invite contacts and their own assistant and shows the jo
     await page.keyboard.press('Escape')
     await page.getByRole('button', { name: '提及群成员' }).click()
     await page.locator('.im-mentions').getByRole('button', { name: '我的Apollo', exact: true }).waitFor()
+    await unframed('.im-mentions')
     await page.evaluate(() => (window as any).addLaterMessage())
     await expect.poll(() => timeline.allTextContents()).toEqual([
-      '群主沈诺 加入群聊', '邀请前的消息', '周宁 加入群聊', '林远、我的Apollo 加入群聊',
+      '群主沈诺 加入群聊', '邀请前的消息', '周宁、周宁的数字分身 加入群聊', '分身回复', '林远、我的Apollo 加入群聊',
       '我的Apollo 已被移出群聊', '邀请后的消息', '周宁的助手 已被删除，退出群聊'
     ])
   } finally { await browser.close() }
@@ -1806,15 +1828,15 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
   const bundle = await build({ stdin: { resolveDir: process.cwd(), contents: `
     import { mountMessagingWorkspace } from './src/preload/messaging/workspace'
     import { WorkspaceSurfaceHost } from './src/preload/workspace-surface-host'
-    const bot = { id:'assistant-11111111-1111-4111-8111-111111111111', name:'Paris', character:'paris',
+    const bot = { id:'assistant-11111111-1111-4111-8111-111111111111', name:'林知夏的数字分身', character:'paris',
       requesterId:'guest', ownerId:'owner' }
     const owner = { id:'owner',name:'林知夏' }, guest = { id:'guest',name:'周宁' }
     const self = window.ownerView ? owner : guest
-    const room = { id:'shared', name:window.ownerView ? '周宁与Paris的会话' : '林知夏的Paris',
+    const room = { id:'shared', name:window.ownerView ? '周宁与林知夏的数字分身的会话' : '林知夏的数字分身',
       contactAssistant:bot, memberIds:['guest','owner'] }
     const conversationId = 'group:shared'
     const messages = [guest,bot,owner].map((p,i) => ({ id:'msg-'+i, conversationId, status:'sent',
-      senderId:p.id, senderName:p===bot ? '林知夏的Paris' : p.name, replyTo:i===2 ? 'msg-1' : undefined,
+      senderId:p.id, senderName:p===bot ? '林知夏的数字分身' : p.name, replyTo:i===2 ? 'msg-1' : undefined,
       text:['几点？','时间待定','下午三点'][i],
       createdAt:Date.now()+i, mentions:[], attachments:[] }))
     const snapshot = { status:'online', accountId:self.id, addedContactIds:[], unread:0, refreshedAt:Date.now(),
@@ -1822,7 +1844,7 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
       conversations:[{ id:conversationId, title:room.name, kind:'group', memberIds:room.memberIds,
         lastMessage:messages.at(-1), updatedAt:Date.now(), unread:0 }] }
     if (window.ownerView) {
-      const second = { ...room, id:'second', name:'赵云与Paris的会话', memberIds:['visitor','owner'],
+      const second = { ...room, id:'second', name:'赵云与林知夏的数字分身的会话', memberIds:['visitor','owner'],
         contactAssistant:{...bot,id:'other-seat',requesterId:'visitor'} }
       snapshot.directory.rooms.push(second)
       snapshot.directory.contacts.push({id:'visitor', name:'赵云'})
@@ -1833,10 +1855,10 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         {id:'direct:guest',kind:'direct',title:'周宁',unread:3,updatedAt:Date.now()})
     }
     window.rename = () => {
-      const name = window.ownerView ? '周宁与海棠的会话' : '林知夏的海棠'
+      const name = window.ownerView ? '周宁与林海棠的数字分身的会话' : '林海棠的数字分身'
       messages.push({ ...messages[1], id:'msg-3', createdAt:messages[2].createdAt+1, text:'Paris 是旧称' })
       snapshot.directory = { ...snapshot.directory, rooms: [
-        { ...room, name, contactAssistant:{ ...bot, name:'海棠', character:'apollo' } },
+        { ...room, name, contactAssistant:{ ...bot, name:'林海棠的数字分身', character:'apollo' } },
         ...snapshot.directory.rooms.slice(1)
       ] }
       snapshot.conversations[0] = { ...snapshot.conversations[0], title:name, lastMessage:messages.at(-1) }
@@ -1899,8 +1921,8 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         expect(await panel.getByRole('button',{name:'私聊'}).count()).toBe(0)
         expect(await panel.locator('strong').allTextContents()).toEqual(['智能体接待','周宁'])
         await quickReception.press('Enter')
-        await panel.getByText('赵云与Paris的会话').waitFor()
-        expect(await panel.locator('strong').allTextContents()).toEqual(['周宁与Paris的会话','赵云与Paris的会话'])
+        await panel.getByText('赵云与林知夏的数字分身的会话').waitFor()
+        expect(await panel.locator('strong').allTextContents()).toEqual(['周宁与林知夏的数字分身的会话','赵云与林知夏的数字分身的会话'])
         await panel.getByRole('button',{name:'返回最近会话'}).press('Enter')
         await quickReception.waitFor()
         await page.keyboard.press('Escape')
@@ -1917,40 +1939,40 @@ it('shows both audiences of a shared assistant thread and lets its owner reply f
         expect(await page.getByText('添加工作区').isVisible()).toBe(false)
         const rowBox = await page.locator('.im-reception-rows .im-session').first().boundingBox()
         expect(await back.boundingBox()).toMatchObject({x:rowBox!.x, width:rowBox!.width, height:44})
-        expect(await page.locator('.im-sidebar .im-session strong').allTextContents()).toEqual(['周宁与Paris的会话','赵云与Paris的会话'])
+        expect(await page.locator('.im-sidebar .im-session strong').allTextContents()).toEqual(['周宁与林知夏的数字分身的会话','赵云与林知夏的数字分身的会话'])
         expect(await page.locator('.im-reception-rows').evaluate((el: HTMLElement)=>getComputedStyle(el).borderBottomWidth)).toBe('0px')
-        expect(await page.locator('.im-reception-agent [data-character=paris]').count()).toBe(2)
+        expect(await page.locator('.im-reception-agent .im-digital-avatar').count()).toBe(2)
         expect(await page.locator('.im-reception-rows .im-session-avatar > .im-avatar').allTextContents()).toEqual(['周','赵'])
-        await page.getByRole('button',{name:'周宁与Paris的会话，2 条未读'}).click()
-        await page.getByRole('button',{name:'周宁与Paris的会话',exact:true}).waitFor()
+        await page.getByRole('button',{name:'周宁与林知夏的数字分身的会话，2 条未读'}).click()
+        await page.getByRole('button',{name:'周宁与林知夏的数字分身的会话',exact:true}).waitFor()
         await back.click({position:{x:rowBox!.width - 8, y:36}})
         await reception.waitFor()
         expect(await reception.getAttribute('aria-label')).toBe('智能体接待，2 个会话，3 条未读')
         expect(await page.locator('.im-reception-rows').count()).toBe(0)
         await page.getByText(/以本人身份回复/).waitFor()
         await reception.click()
-        expect(await page.getByRole('button',{name:'赵云与Paris的会话，3 条未读'}).count()).toBe(1)
+        expect(await page.getByRole('button',{name:'赵云与林知夏的数字分身的会话，3 条未读'}).count()).toBe(1)
       } else {
-        await page.getByRole('button',{name:'林知夏的Paris',exact:true}).click()
+        await page.getByRole('button',{name:'林知夏的数字分身',exact:true}).click()
         expect(await reception.count()).toBe(0)
       }
       await page.getByText(ownerView ? /以本人身份回复/ : /智能体主人可查看/).waitFor()
-      expect(await page.locator('.im-sender').allTextContents()).toEqual(ownerView ? ['周宁','林知夏的Paris'] : ['林知夏的Paris','林知夏'])
+      expect(await page.locator('.im-sender').allTextContents()).toEqual(ownerView ? ['周宁','林知夏的数字分身'] : ['林知夏的数字分身','林知夏'])
       expect(await page.getByRole('button',{name:'群资料和成员'}).count()).toBe(0)
       await page.evaluate(() => Reflect.get(window, 'rename')())
-      const title = ownerView ? '周宁与海棠的会话' : '林知夏的海棠'
+      const title = ownerView ? '周宁与林海棠的数字分身的会话' : '林海棠的数字分身'
       await page.locator('.workspace-app-title').filter({hasText:title}).waitFor()
       const renamed = page.locator('.im-sidebar .im-session').filter({hasText:title})
-      expect(await renamed.locator('small').textContent()).toBe('林知夏的海棠：Paris 是旧称')
-      expect(await renamed.locator('[data-character=apollo]').count()).toBe(1)
+      expect(await renamed.locator('small').textContent()).toBe('林海棠的数字分身：Paris 是旧称')
+      expect(await renamed.locator('.im-digital-avatar').count()).toBe(1)
       await expect.poll(() => page.locator('.im-sender').allTextContents()).toEqual(ownerView
-        ? ['周宁','林知夏的海棠','林知夏的海棠'] : ['林知夏的海棠','林知夏','林知夏的海棠'])
+        ? ['周宁','林海棠的数字分身','林海棠的数字分身'] : ['林海棠的数字分身','林知夏','林海棠的数字分身'])
       const old = page.locator('[data-message-id="msg-1"]')
-      expect(await old.locator('.im-sender').textContent()).toBe('林知夏的海棠')
-      expect(await old.locator('.im-message-avatar [data-character=apollo]').count()).toBe(1)
-      expect(await page.locator('.im-quote').textContent()).toBe('林知夏的海棠 · 时间待定')
+      expect(await old.locator('.im-sender').textContent()).toBe('林海棠的数字分身')
+      expect(await old.locator('.im-message-avatar .im-digital-avatar').count()).toBe(1)
+      expect(await page.locator('.im-quote').textContent()).toBe('林海棠的数字分身 · 时间待定')
       if (!ownerView) { await page.close(); continue }
-      expect(await page.locator('.im-reception-rows .im-session strong').allTextContents()).toEqual([title,'赵云与Paris的会话'])
+      expect(await page.locator('.im-reception-rows .im-session strong').allTextContents()).toEqual([title,'赵云与林知夏的数字分身的会话'])
       const first = page.locator('[data-message-id="msg-0"]')
       await first.locator('.im-bubble').hover()
       const bar = first.locator('.im-hover-actions')
@@ -2013,7 +2035,7 @@ it('opens the contact assistant only from the direct chat header and keeps recen
     const title = page.locator('.im-header .workspace-app-title')
     await row.click()
     await top.waitFor()
-    expect(await top.locator('[data-character=athena]').count()).toBe(1)
+    expect(await top.locator('.im-digital-avatar').count()).toBe(1)
     expect(await top.evaluate((el: Element) => el.getBoundingClientRect().right <= el.nextElementSibling!.getBoundingClientRect().left)).toBe(true)
     await page.getByRole('tab',{name:'文件',exact:true}).click()
     await top.hover()

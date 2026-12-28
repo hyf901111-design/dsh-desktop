@@ -5,6 +5,7 @@ import builderUtil from 'builder-util'
 import { pruneMacArm64Prebuilds } from './lib/prune-macos-arm64-prebuilds.mjs'
 import { installBundledTaskPython } from './lib/bundled-task-python.mjs'
 import { syncProfileRuntimePatches, verifyProfileRuntimePatches } from './lib/profile-runtime-patches.mjs'
+import { verifyResearchRuntimeParity } from './lib/research-runtime-parity.mjs'
 import { readPreviewUpdateConfig } from './lib/windows-preview-update.mjs'
 
 // electron-builder can deduplicate a nested registry copy over the patched
@@ -18,6 +19,7 @@ export default async function afterPack(context) {
   if ((await readFile(path.join(runtimeRoot, 'out/main/odyssey-troy.html'), 'utf8')) !== renderTroy()) {
     throw new Error('The packaged Troy campaign does not match the built-in source.')
   }
+  if (electronPlatformName === 'darwin') verifyResearchRuntimeParity(path.dirname(runtimeRoot))
   await syncProfileRuntimePatches(packager.projectDir, runtimeRoot)
   await verifyProfileRuntimePatches(packager.projectDir, path.join(runtimeRoot, 'node_modules'))
   if (electronPlatformName === 'win32' || electronPlatformName === 'linux') {

@@ -1,0 +1,325 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-06",
+  "branch": "codex/integration/20261227-06",
+  "baseMainCommit": "17559e9fc5af67a5a6ae4a53ffcfa979b7f37de0",
+  "expectedMainCommit": "17559e9fc5af67a5a6ae4a53ffcfa979b7f37de0",
+  "createdAt": "2026-12-26T19:37:37.753Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "在数字易方达用馆内目录册管理共享，在剧院讲台第一视角放映和提词",
+        "branch": "codex/feat/office-podium-20261227",
+        "baseCommit": "22e39d7bfb4a3eeef4d9708ccfa0862948425dd7",
+        "tipCommit": "5c305ea3ef948658650f5cea973d7c9296ec1973",
+        "commits": [
+          {
+            "commit": "0de74ef65cf86abbf846fd9ebb5abe0fe600a86e",
+            "parents": [
+              "22e39d7bfb4a3eeef4d9708ccfa0862948425dd7"
+            ],
+            "subject": "让书架、目录册和上传托盘承担图书馆检索、翻页和共享管理"
+          },
+          {
+            "commit": "5c305ea3ef948658650f5cea973d7c9296ec1973",
+            "parents": [
+              "0de74ef65cf86abbf846fd9ebb5abe0fe600a86e"
+            ],
+            "subject": "在方达剧院从讲台第一视角面向观众，用台面双屏放映和逐页提词"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/actors.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/camera.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/controls.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/library-furniture.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/library-picker.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/library-targets.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/library.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/life.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/motion.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/office.css"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/presenter-console.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/presenter-view.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/presenter.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projection-desk.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projection-link.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projection-picker.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projection.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projector.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/teleprompter.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-hall.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-plan.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/visit.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/knowledge/ipc.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-catalog.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-catalog.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/library-register.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-sharing.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/theater-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/theater-pages.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/theater-render.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/public-library.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-lectern.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-library-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-library-ipc.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端和 Three.js 场景类型检查通过",
+            "verifiedCommit": "5c305ea3ef948658650f5cea973d7c9296ec1973",
+            "completedAt": "2026-12-26T19:36:57.872Z",
+            "timeoutMs": 230000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-projection-content.test.ts",
+              "test/digital-office-projection-sources.test.ts",
+              "test/digital-office-foyer.test.js",
+              "test/knowledge-recent-ipc.test.js",
+              "test/digital-office-venue-seating.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "涉及馆藏权限、翻页渲染、讲台与座位路径的 25 项聚焦检查通过",
+            "verifiedCommit": "5c305ea3ef948658650f5cea973d7c9296ec1973",
+            "completedAt": "2026-12-26T19:36:57.872Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在日夜和窄屏实测目录册、上传托盘、共享登记与撤回，点击 3D 演讲台面向观众，用双屏播放会话、知识库文档、PDF 和本地影片。检查翻页、改稿、回座和切换会话，界面使用无衬线字体。"
+        },
+        "acceptanceCriteria": [
+          "图书馆点击实物进入检索或共享，仅读他人共享上架，自己发布的文件在登记册内管理，右侧正常阅读。",
+          "讲台第一视角面向观众，物理播放器可切源、翻页、接收拖放，能回到观众席。",
+          "私有提词器按页可改可滚动，结束放映和换会话清除，窄宽窗口均可操作。"
+        ],
+        "risks": [
+          "提词修改在本次放映内存中，不改文件或同步到其他人。无文本层的材料支持自行输入。沿用知识库权限和既有场景名单，无线上变更。"
+        ],
+        "generatedAt": "2026-12-26T19:36:57.872Z"
+      },
+      "merged": {
+        "mergeCommit": "9e85bf6c30c1bb0f5e459658f305fda6ec89e57e",
+        "verificationCommit": "9e85bf6c30c1bb0f5e459658f305fda6ec89e57e",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9e85bf6c30c1bb0f5e459658f305fda6ec89e57e",
+            "completedAt": "2026-12-26T19:38:11.007Z",
+            "timeoutMs": 230000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-library-ipc.test.js",
+              "test/digital-office-library.test.ts",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/digital-office-projection-content.test.ts",
+              "test/digital-office-projection-sources.test.ts",
+              "test/digital-office-foyer.test.js",
+              "test/knowledge-recent-ipc.test.js",
+              "test/digital-office-venue-seating.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-library-ipc.test.js test/digital-office-library.test.ts test/digital-office-theater.test.ts test/digital-office-lectern.test.js test/digital-office-projection-content.test.ts test/digital-office-projection-sources.test.ts test/digital-office-foyer.test.js test/knowledge-recent-ipc.test.js test/digital-office-venue-seating.test.ts",
+            "verifiedCommit": "9e85bf6c30c1bb0f5e459658f305fda6ec89e57e",
+            "completedAt": "2026-12-26T19:38:11.007Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-26T19:38:11.007Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 230000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/digital-office-library-ipc.test.js",
+        "test/digital-office-library.test.ts",
+        "test/digital-office-theater.test.ts",
+        "test/digital-office-lectern.test.js",
+        "test/digital-office-projection-content.test.ts",
+        "test/digital-office-projection-sources.test.ts",
+        "test/digital-office-foyer.test.js",
+        "test/knowledge-recent-ipc.test.js",
+        "test/digital-office-venue-seating.test.ts"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}

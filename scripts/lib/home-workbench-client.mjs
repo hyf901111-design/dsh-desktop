@@ -1,3 +1,4 @@
+import {canvasCommitHeader} from './sidebar-session-recency.mjs'
 import {patchHomeWorkbenchProgress,stripHomeWorkbenchProgress} from './home-workbench-progress.mjs'
 import {HOME_WORKBENCH_PANELS} from '../../packages/dsh-research-task-runtime/home-workbench-contract.js'
 import {HOME_BOARD_SMART_PROMPT} from '../../packages/dsh-research-task-runtime/home-board-smart-contract.js'
@@ -69,7 +70,7 @@ function homeGuideComponentPromptSource(node,sessionId){
 }
 
 const START='/* odyssey:home-workbench-client:start:v1 */',END='/* odyssey:home-workbench-client:end:v1 */'
-const patches=[
+const patches=source=>[
  ['study-evidence','return spec.series.map((series)',"if(spec.type==='research-study')return homeWorkbenchStudyText(spec);\nif(spec.type!=='chart')return '';\n"],
  ['parse-session','function parseResearchCanvasArtifactNodes(raw) {','function parseResearchCanvasArtifactNodes(raw, sessionId) {','replace'],
  ['parse-prompts','return boundedResearchCanvasArtifactNodes(JSON.parse(raw));','const nodes=JSON.parse(raw); return boundedResearchCanvasArtifactNodes(sessionId && Array.isArray(nodes) ? nodes.map(node=>restoreHomeGuideComponentRequirement(node,sessionId)) : nodes);','replace'],
@@ -83,7 +84,7 @@ const patches=[
   if(node?.containerSpec?.type!=='research-study'||JSON.stringify(node.containerSpec)!==JSON.stringify(expected)||!spec||spec.studyRole!==expected.studyRole)return false;
   return commitUpdate({artifacts:synchronizeHomeWorkbenchStudies(snapshot.artifacts.map(n=>n.id===nodeId?{...n,containerSpec:spec}:n),nodeId)},true)!==false;
  });\n`],
- ['sync','const commitUpdate = (patch, persist = true) => {','\nif(patch.artifacts)patch={...patch,artifacts:synchronizeHomeWorkbenchStudies(patch.artifacts)};\n','after'],
+ ['sync',canvasCommitHeader(source),'\nif(patch.artifacts)patch={...patch,artifacts:synchronizeHomeWorkbenchStudies(patch.artifacts)};\n','after'],
  ['interactive','const isInteractiveTarget = (target) => typeof target?.closest === "function" && (','target.closest("[data-home-workbench-study]") !== null || ','after'],
  ['dimensions','function researchOptimalDimensions(node = {}, measured = null) {',"\nif(node.containerSpec?.type==='research-study')return {width:node.width||480,height:node.height||380};\n",'after']
 ]
@@ -93,7 +94,7 @@ export function stripHomeWorkbenchClient(source){
   if(source.split(START).length!==2||source.split(END).length!==2)throw Error('Workbench client boundary drifted')
   const a=source.indexOf(START),b=source.indexOf(END,a)+END.length;source=source.slice(0,a)+source.slice(b+(source[b]==='\n'?1:0))
  }
- for(const[id,at,,where]of patches)source=source.replace(new RegExp('/\\* hwb:'+id+':start \\*/[\\s\\S]*?/\\* hwb:'+id+':end \\*/','g'),()=>where==='replace'?at:'')
+ for(const[id,at,,where]of patches(source))source=source.replace(new RegExp('/\\* hwb:'+id+':start \\*/[\\s\\S]*?/\\* hwb:'+id+':end \\*/','g'),()=>where==='replace'?at:'')
  source=source.replace('new Set(["research-study",','new Set([')
  return stripHomeWorkbenchProgress(source)
 }
@@ -111,6 +112,6 @@ export function patchHomeWorkbenchClient(source){
  const types=/const RESEARCH_CONTAINER_TYPES = (?:\/\* @__PURE__ \*\/ )?new Set\(\[[^\]]+\]/
  if(!source.match(types))throw Error('Workbench container schema missing')
  source=source.replace(types,s=>s.replace('new Set([','new Set(["research-study",'))
- for(const[id,at,text,where]of patches)one(at,where==='after'?at+marked(id,text):where==='replace'?marked(id,text):marked(id,text)+at)
+ for(const[id,at,text,where]of patches(source))one(at,where==='after'?at+marked(id,text):where==='replace'?marked(id,text):marked(id,text)+at)
  return source
 }

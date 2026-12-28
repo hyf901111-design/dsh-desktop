@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-03",
+  "branch": "codex/integration/20261227-03",
+  "baseMainCommit": "863976e02bda1b13cf432caea2eac23b035d88aa",
+  "expectedMainCommit": "863976e02bda1b13cf432caea2eac23b035d88aa",
+  "createdAt": "2026-12-26T17:50:05.334Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达场景内切换左栏会话时保留三维视角与独立草稿",
+        "branch": "codex/feat/venue-sessions-20261227",
+        "baseCommit": "9c7624045a2308c18a5634287d444eada89afe99",
+        "tipCommit": "de4cdc5ec22158042df872b2d91784414af1d00c",
+        "commits": [
+          {
+            "commit": "de4cdc5ec22158042df872b2d91784414af1d00c",
+            "parents": [
+              "9c7624045a2308c18a5634287d444eada89afe99"
+            ],
+            "subject": "在数字易方达内切换侧栏会话时保留三维场景、视角和独立草稿"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-app-sessions.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-sidebar-switch.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "客户端 TypeScript 类型检查通过",
+            "verifiedCommit": "de4cdc5ec22158042df872b2d91784414af1d00c",
+            "completedAt": "2026-12-26T17:49:01.132Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-sidebar-switch.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "验证数字易方达左侧栏选会话、连续切换及非活动应用和其他项目的回退路径",
+            "verifiedCommit": "de4cdc5ec22158042df872b2d91784414af1d00c",
+            "completedAt": "2026-12-26T17:49:01.132Z",
+            "timeoutMs": 170000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在内置浏览器测试场景实测从新会话切回侧栏已有会话，三维画布为原节点，未回到大厅，双方输入区按会话匹配草稿，未发送其它会话的确认请求。另验证图书馆书架及右侧文件、剧院放映与多场景切换。"
+        },
+        "acceptanceCriteria": [
+          "已进入数字易方达时，左栏重新选择该应用会话保留当前场景、镜头、角色，且左栏当前行与真实会话同步。",
+          "快速连续选择使用最后一次有效选择，已存草稿和指定分身分别恢复，其他会话的发送确认不能遗留。",
+          "首次打开、其他应用、未挂载及无效目录保持原来的导航与权限校验。"
+        ],
+        "risks": [
+          "只在已挂载的内置数字易方达正式场景中通过现有会话控制器切换。未被控制器接管的请求交还原生导航。客户端只本地构建。"
+        ],
+        "generatedAt": "2026-12-26T17:49:01.132Z"
+      },
+      "merged": {
+        "mergeCommit": "ccbcd1815b4695c755620442d3b868561af2bd79",
+        "verificationCommit": "ccbcd1815b4695c755620442d3b868561af2bd79",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ccbcd1815b4695c755620442d3b868561af2bd79",
+            "completedAt": "2026-12-26T17:50:33.779Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-sidebar-switch.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-sidebar-switch.test.js",
+            "verifiedCommit": "ccbcd1815b4695c755620442d3b868561af2bd79",
+            "completedAt": "2026-12-26T17:50:33.779Z",
+            "timeoutMs": 170000
+          }
+        ],
+        "recordedAt": "2026-12-26T17:50:33.779Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/digital-office-sidebar-switch.test.js"
+      ],
+      "timeoutMs": 170000
+    }
+  ],
+  "mainSynchronizations": []
+}

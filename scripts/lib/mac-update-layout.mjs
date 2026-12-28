@@ -63,14 +63,9 @@ function planPadding(entries, previous) {
       span[i] += span[i + 1]
     }
   }
-  // Absolute local offsets shift after a file grows. When a long series of
-  // unchanged records follows, defer one small regular file (with its adjacent
-  // AppleDouble entry) to restore those offsets. Do not move directories,
-  // symlinks or a sidecar by itself. All payloads and signatures are copied.
   const deferred = new Set()
   let offset = 0
   let budget = 128 * 1024
-  let last
 
   function fits(entry, gap) {
     if (gap === 0) return !entry.padding
@@ -78,29 +73,73 @@ function planPadding(entries, previous) {
     const extraLength = entry.localLength - 30 - entry.header.readUInt16LE(28)
     return extraLength + gap <= 0xffff
   }
+  // An insertion can shift megabytes of otherwise identical ZIP directory
+  // records. Look back from the start of each long run with a sliding window.
+  // Move only whole regular files, keeping each AppleDouble sidecar with its
+  // file. Charge both the padding and the affected headers against the saving.
+  const threshold = 128 * 1024
+  let lastAnchor = 0
+  let anchor = -1
+  const sidecarName = name => '__MACOSX/' + name.replace(/[^/]+$/, '._$&')
+  function deferBefore(i, excess) {
+    if (excess <= 0 || excess > 4 * 1024 * 1024 || i < 2 || deferred.size >= 1024) return
+    const available = Math.min(1024 - deferred.size, 512)
+    let best, end = i, bytes = 0, indexCost = 0
+    // Each record is visited at most once between successive anchors.
+    const limit = Math.max(lastAnchor + 1, i - 2048)
+    function consider(start) {
+      if (start === end || end - start > available) return
+      const gap = bytes - excess
+      if (gap < 0 || gap > 8192 || !fits(entries[start - 1], gap)) return
+      const cost = gap + indexCost
+      if (cost < span[i] / 2 && (!best || cost < best.cost)) best = { start, end, gap, cost }
+    }
+    for (let k = i - 1; k >= limit; k--) {
+      let entry = entries[k]
+      indexCost += entry.header.length
+      const sidecar = entry.name.startsWith('__MACOSX/')
+      if (sidecar && k > limit && entry.name === sidecarName(entries[k - 1].name)) {
+        entry = entries[--k]
+        indexCost += entry.header.length
+      }
+      if (entry.name.startsWith('__MACOSX/') || entry.name.endsWith('/') ||
+          (entry.header.readUInt32LE(38) >>> 28) !== 8 || entry.padding || (sidecar && entries[k + 1].padding) ||
+          (!sidecar && entries[k + 1]?.name === sidecarName(entry.name))) {
+        bytes = 0
+        end = k
+        continue
+      }
+      bytes += entry.end - entry.offset + (sidecar ? entries[k + 1].end - entries[k + 1].offset : 0)
+      while (bytes >= excess && end > k) {
+        consider(k)
+        if (best && indexCost >= best.cost) break
+        const last = entries[--end]
+        const first = last.name.startsWith('__MACOSX/') ? entries[--end] : last
+        bytes -= last.end - last.offset + (first !== last ? first.end - first.offset : 0)
+      }
+      if (best && indexCost >= best.cost) break
+    }
+    if (!best) return
+    for (let k = best.start; k < best.end; k++) deferred.add(entries[k])
+    entries[best.start - 1].padding = best.gap
+    budget -= best.gap
+    offset -= excess
+  }
+
   for (let i = 0; i < entries.length && budget >= 4; i++) {
     const entry = entries[i]
     if (entry.priority >= 2) break
     const length = entry.end - entry.offset
     const next = entries[i + 1]
-    const pair = next?.priority < 2 && next.name.startsWith('__MACOSX/') &&
-      next.name === '__MACOSX/' + entry.name.replace(/[^/]+$/, '._$&')
-    const after = pair ? i + 2 : i + 1
-    if (last && span[after] >= 128 * 1024 && deferred.size < 128 &&
-        !entry.name.startsWith('__MACOSX/') && !entry.name.endsWith('/') &&
-        (entry.header.readUInt32LE(38) >>> 28) === 8) { // Unix regular file
-      const gap = previous.get(entries[after].name) - offset
-      const groupSize = length + (pair ? next.end - next.offset : 0)
-      if (gap >= 0 && gap < groupSize && gap <= 8192 && fits(last, gap)) {
-        deferred.add(entry)
-        if (pair) deferred.add(entries[++i])
-        last.padding = gap
-        offset += gap
-        budget -= gap
-        continue
-      }
+    if (i && span[i] >= threshold && span[i - 1] !== span[i] + entries[i - 1].header.length) {
+      // A growing file can leave its sidecar at the head of an unchanged run.
+      // Anchor after the pair so the window never cuts it in half.
+      anchor = entry.name === sidecarName(entries[i - 1].name) ? i + 1 : i
     }
-    last = entry
+    if (i === anchor && span[i]) {
+      deferBefore(i, offset - previous.get(entry.name))
+      lastAnchor = i
+    }
     offset += length
     if (!span[i + 1]) continue
     const gap = previous.get(next.name) - offset

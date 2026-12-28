@@ -6,17 +6,22 @@ import {workbenchExplicitScope,usesHumanSourceScope} from './workbench-explicit-
 import {workbenchSourcePolicy,workbenchObservedSourcesForPolicy} from './workbench-source-policy.js';
 import {captureWorkbenchObservedSources} from './workbench-observed-sources.js';
 import {workbenchTushareDirectory} from './workbench-source-progress.js';
-import {compileObservedSourceView, observedSourceViews, OBSERVED_SOURCE_GUIDANCE, OBSERVED_SOURCE_VIEW_SCHEMA, OBSERVED_SOURCES_TOOL} from './workbench-source-views.js';
+import {compileObservedSourceView, observedWorkbenchSourceEntries, observedSourceViews, OBSERVED_SOURCE_GUIDANCE, OBSERVED_SOURCE_VIEW_SCHEMA, OBSERVED_SOURCES_TOOL} from './workbench-source-views.js';
+import {observedFundClose,verifiedFundRecipe} from './workbench-fund-close.js';
 import {prepareObservedWorkbenchRefresh,resolveObservedWorkbenchDatasets,workbenchReplayTools} from './workbench-observed-refresh.js';
 import {assertPrivateResearchSession} from './board-runtime.js'
 import {prepareWorkbenchWebpages, saveWorkbenchWebpages, WEBPAGE_SCHEMA} from './workbench-webpage.js'
 import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
+import { checkProjectComparison, expandWorkbenchBindings, liveFinancialPages, livePricePlan } from './workbench-bindings.js';
+import { omitEmptyJournalDuplicate } from './workbench-journals.js';
+import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
 import {workbenchDocumentInputs,workbenchDocumentScope,workbenchDocumentCitationIssue,workbenchDocumentSourceUrlIssue,documentUncertaintyIssue,documentTableEntityCoverageIssue} from './workbench-document-evidence.js';
 import {delimitedTableIntegrityIssue,resolveDelimitedDatasetReferences} from './delimited-evidence.js';
-import {acceptArtifactOutput} from './artifact-output.js';
+import {acceptArtifactOutput, rebuildsReading} from './artifact-output.js';
+import {readTemplateModel} from './component-template-registry.js';
 import {COMPONENT_CONTENT_GUIDANCE} from './component-content.js';
 import {workbenchSourceText} from './workbench-prototype-evidence.js';
 import {groupedScopeRestored} from './workbench-grouped-quantity.js';
@@ -36,6 +41,7 @@ import {LIVE_WORKBENCH_PRESETS} from './live-workbench-presets.js';
 import {generateSimulatedPanel} from './simulated-workbench-generator.js';
 import {marketVariant} from './workbench-design-contract.js';
 import { PUBLIC_DATA_PROFILES } from './workbench-public-data.js';
+import {expiredPublicRequest,retainPublicResults,savedPublicResult} from './workbench-public-retention.js';
 import {DATASET_HIERARCHY_SCHEMA,DATASET_VIEW_GUIDANCE,DATASET_VIEW_SCHEMA,WORKBENCH_DATASETS_SCHEMA,assertWorkbenchViewSources} from './dataset-view-contract.js';
 import {acquireFundComparison,fundComparisonArtifacts,fundComparisonCount,fundComparisonReader,includeFundComparisonOverview,prepareFundComparisonPanel} from './workbench-fund-comparison.js';
 export {validateWorkbench, layoutWorkbench, PANEL_SIZES} from './workbench-plan.js';
@@ -47,7 +53,7 @@ function capturePlanningSources(ctx,exec,session,human,onRejected) {
         schemas, tushareDirectory, onRejected }), tushareDirectory, schemas };
 }
 const publicDataRequestsSchema = { type: 'array', items: { type: 'object', additionalProperties: false, properties: {
-    source: { type: 'string', required: true, enum: ['tencent-quotes','tencent-history','kraken-ticker','kraken-candles','sina-news','ecb-fx'] },
+    source: { type: 'string', required: true, enum: [...new Set(Object.values(PUBLIC_DATA_PROFILES).flatMap(profile=>profile.sources))] },
     parameters_json: { type: 'string', required: true, description: '原来源参数JSON字符串。腾讯报价symbols数组每请求1–12个，超限分面板；例如 {"symbols":["sh510300"]}。Kraken pair:XBTUSD或ETHUSD，分钟图interval:1,limit:60；腾讯历史symbol:sh510300,limit:20（日线）；新浪limit:12。证券交易所必须确认，不猜后缀。' }
 } } };
 const refreshReceipt = () => ({refreshStatus:'unverified',refreshGuidance:'刷新配置待确认；以实际绑定及成功刷新状态为准，不能由计划承诺自动刷新已生效。'});
@@ -80,9 +86,59 @@ function panelForCanvas(plan, {artifact, ...panel}, runtime) {
         }
     } else if (!runtime.tasks || runtime.tasks.has(panel.taskId)) {
         return panel;
+    } else {
+        const retained=savedPublicResult(plan,panel);
+        if(retained)return {...panel,...retained};
     }
     const {taskId, ...expired} = panel;
     return {...expired, error:'组件任务记录已过期，请重试。'};
+}
+
+// An older desktop could acknowledge a plan stored only under a transient
+// loopback origin. Offer its saved output separately from pending deliveries.
+// Never guess between plans, re-run a task or cross a canvas/session boundary.
+export function recoverableWorkbench(plans, sessionId, tasks, now=Date.now()) {
+    const owned=plans.filter(p=>(p.canvasSessionId??p.parentSessionId)===sessionId);
+    if(owned.length!==1)return;
+    const plan=owned[0];
+    if(plan.canvasSessionId||plan.parentSessionId!==sessionId||plan.applied!==true||plan.ready!==true||
+        !Number.isSafeInteger(plan.createdAt)||plan.createdAt>now||now-plan.createdAt>30*86400000||
+        !Array.isArray(plan.panels)||!plan.panels.length||plan.panels.length>30)return;
+    const ids=new Set();
+    for(const panel of plan.panels){
+        const task=tasks?.get(panel.taskId);
+        if(ids.has(panel.nodeId))return;
+        if(task ? task.parentSessionId!==sessionId||task.canvasNodeId!==panel.nodeId||
+            task.state!=='completed'||!task.finalOutput : !savedPublicResult(plan,panel))return;
+        ids.add(panel.nodeId);
+    }
+    return plan;
+}
+
+// A table or narrated chart may already be saved without its reading.
+// Only send inert view settings plus a digest of the expected result. Never
+// stream the original HTML again or replace newer quotes on a mounted board.
+export function archivedTableReadings(plan,tasks) {
+    const readings=[];
+    for(const {nodeId,taskId} of plan.panels){
+        const task=tasks.get(taskId);
+        if(task?.parentSessionId!==plan.parentSessionId||task.canvasNodeId!==nodeId||task.state!=='completed')continue;
+        try {
+            const spec=JSON.parse(task.finalOutput);
+            if(spec?.type!=='html'||!rebuildsReading(spec))continue;
+            const {reading}=readTemplateModel(spec);
+            if(!reading)continue;
+            readings.push({nodeId,taskId,title:spec.title,reading,sha256:createHash('sha256').update(spec.html).digest('hex')});
+        } catch { /* Artifacts without a retained model are left alone. */ }
+    }
+    return {id:plan.id,readings};
+}
+
+function canvasDelivery(p,runtime) {
+    const style=workbenchRequestedStyle(p.originalRequest);
+    return {id:p.id,title:p.title,createdAt:p.createdAt,ready:p.ready,
+        ...(style?{requestedStyle:style}:{}),...(p.tabs?{tabs:p.tabs}:{}),
+        panels:p.panels.map(panel=>panelForCanvas(p,panel,runtime))};
 }
 
 function workbenchPlanReceipt(plan, preparedInput=plan) {
@@ -270,17 +326,54 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         await writeFile(tmp, JSON.stringify(plans), 'utf8');
         await rename(tmp, filePath);
     };
+    // Coalesce concurrent completions behind the same serialized plan
+    // write. Do not delay the first paint on a second disk receipt.
+    let retaining=false;
+    const retain = () => {
+        if(retaining)return;
+        retaining=true;
+        const pending=chain.then(async()=>{
+            retaining=false;
+            if(retainPublicResults(plans,runtime.tasks))await persist();
+        });
+        chain=pending.catch(()=>{});
+    };
+    const publicRetry = (sessionId,nodeId,requirement) =>
+        expiredPublicRequest(plans,runtime.tasks,sessionId,nodeId,requirement);
+    runtime.retainPublicResults=retain;
+    runtime.expiredPublicRequest=publicRetry;
+    // Cover retained terminal jobs from releases before this field existed.
+    retain();
     const create = (args, exec, planningSession = exec.agent?.session) => {
         args = normalizePanelNotes(useArtifactPanelTitles(args));
+        const pairedSource=Array.isArray(args.panels)&&args.panels.length===2&&args.tabs===undefined&&
+            args.panels.some(p=>p?.binding==='income-ledger')&&args.panels.some(p=>p?.variant==='table'&&p.artifact?.sourceId==='tencent-quotes');
+        const misplacedSource=Array.isArray(args.panels)&&args.panels.some(p=>p?.dataMode!==undefined);
+        const validatePlacement=()=>{
+            if(misplacedSource)throw Error('来源模式只填写在工作台上。请省略面板 dataMode，按本轮已核对的范围填写 binding。');
+            if(Array.isArray(args.panels)&&args.panels.some(p=>p?.variant!==undefined&&
+                (p.variant==='candlestick' ? p.binding!==undefined||p.type!=='market'||p.library?.id!=='builtin-quote' : p.binding===undefined)))
+                throw Error('请省略面板顶层 variant。原生行情用 type=market 和 library.id=builtin-quote，普通卡片按需填写 view.variant、artifact.variant 或 publicData.profile。');
+        };
+        if(!pairedSource)validatePlacement();
         // Snapshot the current authored creation before queueing or canvas mounting.
         // A later status question and unrelated chat memory cannot replace this scope.
         const originalHumanRequest = workbenchCreationRequest(planningSession);
         const originalRequest = originalHumanRequest && workbenchSourceText(planningSession, originalHumanRequest);
+        checkProjectComparison(args?.panels,originalRequest);
         if(!originalHumanRequest&&args.sharedDatasets?.some?.(dataset=>dataset?.pastedTable!==undefined))
             throw Error('原始表格只能引用本轮用户消息。');
         const comparisonReferenceTime = new Date();
         const authoredMessageId = originalHumanRequest?.resumedFromMessageId ?? originalHumanRequest?.messageId;
         const originalImageMessageId = authoredMessageId && workbenchRequestImages(planningSession, authoredMessageId).length ? authoredMessageId : undefined;
+        const useBindings=Array.isArray(args?.panels) && args.panels.some(panel=>panel?.binding!==undefined);
+        const canBind = () => originalHumanRequest?.researchComposer && !originalHumanRequest.resumedFromMessageId &&
+            originalRequest && !originalImageMessageId && originalHumanRequest.text===originalRequest &&
+            !sharedPlans.has(planningSession?.id) && !planningDataIntent(originalRequest).simulation &&
+            !workbenchOfflineRequest(originalRequest) &&
+            ctx.tools.schemas?.(exec.agent)?.some(tool=>tool.name==='public_data_query');
+        if (useBindings && !canBind())
+            throw Error('本次请求不使用来源简写，请按已授权范围提交普通面板配置。');
         if (originalRequest && planningDataIntent(originalRequest).sourceOnly && args?.dataMode === 'simulated')
             throw Error('用户要求真实数据，不能降级为模拟模式。保持dataMode:"source"；省略未取得的artifact及不匹配的publicData，只提交原需求的title/prompt/type/size，由独立面板真实取数，缺失如实标注。');
         if (originalRequest) args = { ...args, originalRequest };
@@ -326,6 +419,26 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const {observed:observedSources,tushareDirectory,schemas:sourceSchemas=[]}=captureSources
             ? capturePlanningSources(ctx,exec,planningSession,originalHumanRequest,warning=>sourceCaptureWarnings.add(warning))
             : {};
+        const pagePair = args?.panels?.length===2 && args?.tabs?.length===2;
+        const priceComparison = Array.isArray(args?.panels) && !args.tabs && (args.panels.length===1 ?
+            args.panels[0]?.htmlFile : args.panels.length<=3 && args.panels.some(p=>p?.publicData?.profile==='quotes-table'));
+        const observedPlan = (pagePair || priceComparison) && !useBindings && !documentPaths && observedSources?.length && canBind();
+        const twoPages = observedPlan && pagePair;
+        const incomeReader = (useBindings || twoPages) && observedSources?.length &&
+            sourceSchemas.find(s=>s.name.startsWith('ework__')&&
+                ctx.tools.get?.(s.name,exec.agent)?.[Symbol.for('ework.builtin-tushare.read')]===true);
+        const livePlan = (twoPages || pairedSource && !documentPaths) && incomeReader ?
+            liveFinancialPages(args,originalRequest,observedSources,incomeReader.name,observedWorkbenchSourceEntries(observedSources)) :
+            observedPlan && priceComparison && livePricePlan(args,originalRequest,observedSources);
+        if(pairedSource&&!livePlan)validatePlacement();
+        const closing=useBindings&&args.panels.some(panel=>panel?.binding==='fund-close');
+        const fund=closing&&observedFundClose(originalRequest,observedSources,incomeReader?.name,comparisonReferenceTime);
+        if(closing&&(!fund||args.panels.length!==1||args.tabs))
+            throw Error('收盘对照需单独提交，并核实基金名称、代码、共同交易日与日线数据。');
+        if(useBindings || livePlan){
+            args=expandWorkbenchBindings(livePlan||args,originalRequest,observedSources,incomeReader?.name,comparisonReferenceTime);
+        }
+        if (captureSources) args=omitEmptyJournalDuplicate(args,originalRequest,observedSources);
         const sourceViewReferences=new Map();
         const replayTools=workbenchReplayTools(ctx.get?.('eworkIntegrations')?.snapshot?.tools,sourceSchemas);
         if (args.panels?.some(panel => panel?.sourceView !== undefined)) {
@@ -496,6 +609,9 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                     }
                 }
             }
+            if(fund&&(input.panels.length!==1||scopeDeficits.length||workbenchOfflineRequest(originalRequest)))
+                throw Error('收盘对照无法覆盖全部要求，请按原始范围重新规划。');
+            const fundRecipe=fund&&verifiedFundRecipe(fund,input.panels[0],replayTools);
             // Resolve before queuing so ambiguous human restrictions remain explicit.
             const unavailableTushare=tushareDirectory?.snapshot();
             const contexts = new Map(originalRequest ? input.panels.filter(p => !p.publicData).map(panel => {
@@ -506,17 +622,18 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 return [JSON.stringify([panel.title,panel.type,panel.prompt]), {...(originalImageMessageId ? {sourceMessageId:originalImageMessageId} : {}),sourcePolicy,sourceRequirement:panel.prompt,...(sharedObservedRecords?{sharedObservedRecords}:{}),...(usesHumanSourceScope({originalRequest,dataMode:input.dataMode}) ? {explicitScope:workbenchExplicitScope(originalRequest,panel)} : {}),workbenchRequest:{originalRequest:input.originalRequest,dataMode:input.dataMode ?? 'source'}}];
             }) : []);
             let sharedEvidence;
-            const panelContext = panel => ({...(input.sharedDatasets?{sourcePolicy:{pluginRequired:false,pluginProhibited:false,preferenceRequest:panel.prompt},sourceRequirement:panel.prompt,sharedDatasets:input.sharedDatasets}:{}),...contexts.get(JSON.stringify([panel.title,panel.type,panel.prompt])), ...(sharedEvidence ? {sharedEvidence} : {})});
+            const panelContext = panel => ({reading:readingFor(panel),...(input.sharedDatasets?{sourcePolicy:{pluginRequired:false,pluginProhibited:false,preferenceRequest:panel.prompt},sourceRequirement:panel.prompt,sharedDatasets:input.sharedDatasets}:{}),...contexts.get(JSON.stringify([panel.title,panel.type,panel.prompt])), ...(sharedEvidence ? {sharedEvidence} : {})});
+            const readingFor = panel => input.dataMode==='simulated' ? undefined : panelComposition(panel,originalRequest,input.panels);
             const preparedPanel=panel=>{
                 const hostContext=panelContext(panel);
-                let replay;
-                if(!scopeDeficits.some(issue=>issue.panel===panel.title)&&!workbenchOfflineRequest(originalRequest)){
+                let replay=fundRecipe&&{data:panel.artifact,recipe:fundRecipe};
+                if(!replay&&!scopeDeficits.some(issue=>issue.panel===panel.title)&&!workbenchOfflineRequest(originalRequest)){
                     try{replay=prepareObservedWorkbenchRefresh(panel,{originalRequest,observed:hostContext.sharedObservedRecords,datasets:hostContext.sharedDatasets,
                         authoredContent:args.panels?.find(p=>p?.title?.trim()===panel.title || p?.content?.title?.trim()===panel.title)?.content,
                         sourceView:sourceViewReferences.get(panel.title),datasetReference:observedDatasetInput.references.get(panel.view?.dataset),tools:replayTools});}
                     catch{/* A source that cannot reproduce a complete card still provides its verified initial snapshot. */}
                 }
-                return {canvasNodeId:panel.nodeId,prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime),preparedRequirement:panel.prompt,artifact:replay?.data??panel.artifact,
+                return {reading:readingFor(panel),canvasNodeId:panel.nodeId,prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime),preparedRequirement:panel.prompt,artifact:replay?.data??panel.artifact,
                 ...(replay?{observedRefreshRecipe:replay.recipe}:{}),
                 view:panel.view,documentEvidence:panel.artifact.type==='mind-map'?preparedWordEvidence:undefined,
                 ...(hostContext.workbenchRequest?{hostContext}:{}),...(scopeDeficits.some(item=>item.panel===panel.title)?{scopeDeficits:scopeDeficits.filter(item=>item.panel===panel.title)}:{})};};
@@ -569,7 +686,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 const taskRequest = panel => ({canvasNodeId:panel.nodeId,kind:'container',prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime)});
                 await startGroup(direct, group => runtime.startPublicDataBatch({parentSessionId,panels:group.map(panel=>({
                     canvasNodeId:panel.nodeId, title:panel.title, type:panel.type, prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime),
-                    publicDataPrompt:panel.prompt, publicData:panel.publicData
+                    publicDataPrompt:panel.prompt, publicData:panel.publicData, reading:readingFor(panel)
                 }))}), recordTask);
                 await startGroup(prepared, group => runtime.startPreparedBatch({parentSessionId,panels:group.map(preparedPanel)}), preparedReceipt);
                 if (typeof runtime.startBatch === 'function') {
@@ -694,12 +811,16 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             sharedContext: { type: 'string', description: '仅deferred或完整sharedDatasets。最多3000字符，跨卡共用的事实、总额及紧凑分配、日期、容量、单位和口径；不填逐行明细或完整图表序列。原始用户需求由宿主自动保留，用户明确约束优先。' },
             preset: { type: 'string', enum: [...LIVE_WORKBENCH_PRESETS, ...SIMULATED_WORKBENCH_PRESETS], description: 'cn-hot-etf-live为国内代表性基金ETF真实行情8卡，dataMode:source、panels:[]，无需先query或抄写数据，由宿主取数并自动刷新。其余为模拟预设，须dataMode:simulated。预设不能混用自定义面板。' },
             links:{type:'array',description:'可选。仅为实际需要联动的兼容原生组件填写；普通快照、表格和图表保持独立。panels 零基序号；自选→行情/新闻/公告/财务摘要/业绩趋势/盈利与现金流/分红记录/研报/财报，行情→新闻/公告，每目标至多一个来源。',items:{type:'object',additionalProperties:false,properties:{sourcePanel:{type:'integer',required:true},targetPanel:{type:'integer',required:true}}}},
-            tabs: {type:'array',description:'原生看板页签。要求分页面/按页签切换时必填；每卡恰好归属一页，不在 prompt 中假装有页签。',items:{type:'object',additionalProperties:false,properties:{name:{type:'string',required:true},panelIndexes:{type:'array',required:true,description:'本页 panels 的零起始下标，如 [0,1,2]。',items:{type:'integer'}}}}},
+            tabs: {type:'array',description:'仅用于工作台分页面，每卡恰好归属一页。卡内页签由组件提供，省略顶层 tabs。',items:{type:'object',additionalProperties:false,properties:{name:{type:'string',required:true},panelIndexes:{type:'array',required:true,description:'本页 panels 的零起始下标，如 [0,1,2]。',items:{type:'integer'}}}}},
             panels: { type: 'array', required: true, description: '必填。自定义工作台提交1–30个含title/prompt/type的完整面板，size可省略由宿主按内容排版；已取得内容直接提交content，已有规范组件可提交artifact；完整共同记录用sharedDatasets+view。仅内置preset使用空数组[]。', items: { type: 'object', additionalProperties: false, properties: {
                         title: { type: 'string', description: '卡片标题；已有 content.title 或 artifact.title 时可复用，其他面板必填。' }, prompt: { type: 'string', description: '待取数或生成的卡必须描述研究问题、范围、来源和所需操作。已有完整 content、artifact、共同数据 view 或可直接挂载的 library 可省略，沿用标题；子任务可用 workbench_source_read 复用已授权的资料。' },
                         note: {type:'string',description:'可选，2000 字以内的规划补充说明。经核对的成品附注写入 content.note 或受支持的 artifact.note。'},
+                        binding: {type:'string',description:'仅限本轮提供的来源视图编号，其余面板省略。'},
+                        dataMode: {type:'string',enum:['source'],description:'仅兼容旧报价双表输入，请在工作台顶层填写。'},
+                        variant: {type:'string',enum:['metrics','table','candlestick'],description:'仅兼容旧版来源绑定和原生日 K 的重复标注。新规划省略。'},
                         type: { type: 'string', enum: types, required: true, description: '按用户要完成的判断和实际字段选择呈现，保留明确指定的图形。常规趋势、比较、分布、关系、构成和流向用 chart 的对应变体；金融专用数据可用匹配字段的 market 模板。明确日期的事件用 timeline 或 calendar，带起止时间的排期用 gantt，状态和动作按需用 tasks、progress、approval 或 alerts。核账用可排序、可搜索的 table；view 必须同时提供完整 sharedDatasets 和每卡 view，不作占位。需要逐行展开或超出原生能力的业务交互可用自包含 html；模拟场景保留deferred与sharedContext，真实记录保留来源和数据性质。' }, size: { type: 'string', enum: ['small', 'medium', 'large', 'wide'], description: '可省略，由宿主按内容选择尺寸。通用组件初始规格：small 320×220、medium 656×220、large 656×456；金融 market 组件由宿主以 Figma 源节点为基线按内容密度确定几何，此字段只作画布预设。按内容密度选规格，内容放不下则拆分组件或提供完整阅读入口。字体不缩小。' },
                         layout: {type:'string',enum:['standard','wide'],description:'可选的语义阅读布局；排程、宽对照、图表与独立详情并排时用wide跨整行，其余standard。不要所有面板选同一宽度；手动尺寸优先。'},
+                        compose:compositionSchema,
                         view: {...DATASET_VIEW_SCHEMA,description:'共同记录引用。交互列表/排程用 panel.type:view；图用 panel.type:chart 和一个 records 区，label 为分类字段。横向排名 fields 第一项为排序指标；散点按 X、Y，气泡按 X、Y、面积声明数值字段且各字段有原单位。整体指标用 panel.type:kpi 和全表汇总集。单点事件用 panel.type:timeline 和一个 schedule 区，end 同 start。一张卡只提供一种 content、view 或 artifact。'},
                         hierarchy: DATASET_HIERARCHY_SCHEMA,
                         samplesFromPanel: { type: 'string', description: '仅直方图：引用本工作台一个箱线图面板的完整标题，其artifact.groups必须含原始samples。直方图artifact省略samples/bins，unit与来源一致；宿主自动合并并保留重复观测。' },
@@ -712,10 +833,19 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                         sourceView: {...OBSERVED_SOURCE_VIEW_SCHEMA,description:OBSERVED_SOURCE_GUIDANCE},
                         artifact: { oneOf: [{ type: 'object', additionalProperties: true }, { type: 'null' }], description: '按已注册模板填写 version:1、type、title 和完整数据字段。timeline 用 items:[{id,title,time,status}] 保留真实日期和状态，无 mode；tasks 必填 asOf（原时点，未给出时明确写来源时点未提供）及 items:[{id,title,completed,due,detail}]，可勾选时用 mode:local。content/view 无法表达时可用 histogram/box、scatter、donut/treemap、waterfall/sankey 等原生 chart artifact。保留数据来源、时点和原单位。deferred 模式省略未取得的数据，null 只在该模式允许。' },
                         publicData: { type: 'object', additionalProperties: false, description: '嵌套于panel的已适配来源配置；必须显式填写publicData.profile，只在prompt写profile无效。例如 {"profile":"quotes-table","requests":[{"source":"tencent-quotes","parameters_json":"{\\"symbols\\":[\\"sh510300\\"]}"}],"intervalMinutes":1}。宿主并行取数、渲染模板并保存自动刷新；无需先query、抄写数据或逐卡模型。与artifact/模拟模式互斥。', properties: {
-                            profile: { type: 'string', enum: Object.keys(PUBLIC_DATA_PROFILES), description: 'quotes-table/quotes-metrics用tencent-quotes；crypto-metrics用kraken-ticker（1–8个pair，每请求一个pair，3–8个自动合成表格，宜layout:wide）；price-volume用kraken-candles或tencent-history；candlestick仅tencent-history日线；news用sina-news且panel.type=news；ecb-usd-cny用panel.type=chart，省略requests即取最近30个公布日并每日刷新，其余panel.type=market。应显式提供；仅单个腾讯报价请求且明确声明table类型、market.table或key/label列结构时，缺键可由宿主推导quotes-table。模糊或冲突的显示意图仍报错，显式配置不被覆盖。' },
-                            intervalMinutes: { type: 'number', description: 'ECB日参考汇率默认1440分钟，其他默认1分钟；0仅手动；遵从用户指定的频率。' },
+                            profile: { type: 'string', enum: Object.keys(PUBLIC_DATA_PROFILES), description: 'treasury-curve 用 market，同名来源和空参数查最近两期美国国债。github-releases 用 market，同名来源逐一填 repo，核对首屏 5 条中的最新正式数字版本。github-release-activity 用 market，每个仓库依次配对 github-repo 和 github-releases，填写相同 repo，比较最后推送、Stars 与发版日。github-repositories、npm-downloads、usgs-earthquakes、met-hourly 均用 market，分别接 github-repo、npm-downloads、usgs-earthquakes、met-weather。逐日下载量用 npm-daily，逐包查 npm-downloads（package、period=last-month、dailyDays 同取 7–30 的整数）。原表、筛选和分析在同一组件，按 intervalMinutes 更新。quotes-table/quotes-metrics用tencent-quotes；crypto-metrics用kraken-ticker（1–8个pair，每请求一个pair，3–8个自动合成表格，宜layout:wide）；price-volume用kraken-candles或tencent-history；candlestick仅tencent-history日线；news用sina-news且panel.type=news；ecb-usd-cny用panel.type=chart，省略requests即取最近30个公布日并每日刷新，journal-latest 或 journal-year 用 reports 和单项 crossref（issn、limit，归档才加 year，线上发表加 dateField="online"）；journal-latest 也接受一项 sciencedirect-online（issn、limit，仅出版方本批明确上线的记录）；ecb-cny-summary 用 kpi；index-monthly、world-bank 系列按视图用 chart 或 table；crypto-activity 用 chart。应显式提供；仅单个腾讯报价请求且明确声明table类型、market.table或key/label列结构时，缺键可由宿主推导quotes-table。模糊或冲突的显示意图仍报错，显式配置不被覆盖。' },
+                            intervalMinutes: { type: 'number', description: '历史保持0。ECB、期刊、GitHub、npm 默认每天，MET 逐小时，USGS 半小时，报价每分钟。0 仅手动，遵从用户频率。' },
+                            locations: {type:'array',items:{type:'string'},description:'仅 met-hourly，地点名按请求中的坐标顺序逐一对应。'},
+                            hourlyFields:{type:'array',items:{type:'string',enum:['air_temperature','wind_speed','precipitation_1h']},description:'仅 met-hourly。按需选择气温、风速和从所列时刻起下一小时预报降水量，省略时为气温和风速。'},
+                            thresholdDays: {type:'number',description:'仅 github-releases，填写 1 至 3650 的整数，突出距今天数严格超过该值的项目。'},
+                            timeZone: {type:'string',enum:['UTC','Asia/Shanghai'],description:'仅 met-hourly、usgs-earthquakes、github-releases 和 github-release-activity。'},
                             layoutProfile: { type: 'string', enum: ['openterminal'], description: '仅quotes-table、price-volume、news支持专用OpenTerminal布局；不改变原生金融组件或metrics布局。' },
-                            requests: { ...publicDataRequestsSchema, description: '仅 ecb-usd-cny 可省略；自定义该窗口时提供相同limit的USD及CNY两项ecb-fx请求。其他模板必须提供具体请求。' }
+                            window: { type:'string', enum:['7d','14d','30d','1m','60d','2m','mtd'], description:'ecb-cny 系列的日历区间，默认1m（滚动一个月）。mtd 从本月首个公布日起算。日历天数包含休市日。指定公布日个数时省略此项。' },
+                            observations: { type:'integer', description:'ecb-cny 系列最近几个有报价的公布日，2 至 100 个，波动率至少 3 个。与 window 互斥。' },
+                            amounts: {type:'array',items:{type:'object',additionalProperties:false,properties:{
+                                currency:{type:'string',required:true,description:'外币 ISO 代码'},amount:{type:'integer',required:true,description:'正整数，最高 1000000'}
+                            }},description:'ecb-cny-conversion 须填写 1–4 种不同外币的原始单位数；ecb-cny-comparison 和 ecb-cny-summary 使用相同 amounts，省略时为每 1 欧元及 1 美元。'},
+                            requests: { ...publicDataRequestsSchema, description: 'ecb-cny 系列省略 requests，由宿主读取所有币种的同日参考价。ecb-usd-cny 可省略；自定义该窗口时提供相同limit的USD及CNY两项ecb-fx请求。其他模板必须提供具体请求。' }
                         } }
                     } } },
             sharedDatasets: WORKBENCH_DATASETS_SCHEMA
@@ -807,7 +937,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             if (!isTrustedRequest(req, true))
                 return send(403, { error: 'Request rejected' });
             try {
-                const { parentSessionId, acknowledged = [], mounted = [], delivery } = await readJsonBody(req);
+                const { parentSessionId, acknowledged = [], mounted = [], delivery, includeRecovery } = await readJsonBody(req);
                 await assertPrivateResearchSession(parentSessionId);
                 if (!str(parentSessionId, 256))
                     return send(400, { error: '会话无效' });
@@ -840,11 +970,20 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                     chain = pending.catch(() => { });
                     await pending;
                 }
-                send(200, { ...(deliveryStatus ? {deliveryStatus} : {}), plans: localPlans.filter(p => !p.applied).map(p => ({ id: p.id, title: p.title, createdAt: p.createdAt, ready: p.ready, ...(workbenchRequestedStyle(p.originalRequest)?{requestedStyle:workbenchRequestedStyle(p.originalRequest)}:{}), ...(p.tabs?{tabs:p.tabs}:{}), panels: p.panels.map(panel => panelForCanvas(p,panel,runtime)) })) });
+                const prior=(includeRecovery===true||includeRecovery==='readings')&&!delivery&&!mounted.length&&!acknowledged.length&&
+                    recoverableWorkbench(plans,parentSessionId,runtime.tasks);
+                send(200, {
+                    ...(deliveryStatus ? {deliveryStatus} : {}),
+                    ...(prior ? {recoverable:includeRecovery==='readings'?archivedTableReadings(prior,runtime.tasks):canvasDelivery(prior,runtime)} : {}),
+                    plans:localPlans.filter(p=>!p.applied).map(p=>canvasDelivery(p,runtime))
+                });
             }
             catch {
                 send(400, { error: '工作台读取失败' });
             }
         } });
-    return async () => { disposeEvents?.(); pendingDeliveries.clear(); disposeSourceTool(); disposeTool(); disposeRoute(); if (runtime.inspectPendingGeneration === inspectPendingGeneration) delete runtime.inspectPendingGeneration; if (runtime.workbenchTaskForCanvas === workbenchTaskForCanvas) delete runtime.workbenchTaskForCanvas; await chain; };
+    return async () => { disposeEvents?.(); pendingDeliveries.clear(); disposeSourceTool(); disposeTool(); disposeRoute(); if (runtime.inspectPendingGeneration === inspectPendingGeneration) delete runtime.inspectPendingGeneration; if (runtime.workbenchTaskForCanvas === workbenchTaskForCanvas) delete runtime.workbenchTaskForCanvas;
+        if(runtime.retainPublicResults===retain) delete runtime.retainPublicResults;
+        if(runtime.expiredPublicRequest===publicRetry) delete runtime.expiredPublicRequest;
+        await chain; };
 }

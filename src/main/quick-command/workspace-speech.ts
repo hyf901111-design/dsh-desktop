@@ -2,7 +2,7 @@ import { slideControl } from './slide-request'
 import { tableControl } from './table-request'
 import { pinyin } from 'pinyin-pro'
 import { protectedTableRead } from './workspace-questions'
-import { sheetUndoKind } from './workspace-tables'
+import { sheetUndoKind, undoWrite } from './workspace-tables'
 import { protectedColumn } from './workspace-visual'
 import { hasPresentationField, protectedCover, protectedField, requestedRoles } from './workspace-fields'
 
@@ -167,6 +167,7 @@ export function directedNote(raw:string){
 // Only syntactic control words are returned. The original utterance still
 // goes through withdrawal, privacy and dual-recognition checks.
 export function controlWords(raw:string){
+  if(undoWrite(raw))return '撤销上一次表格修改'
   const slide=slideControl(raw)
   if(slide)return slide
   const table=tableControl(raw)

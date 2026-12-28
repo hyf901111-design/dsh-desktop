@@ -4,6 +4,17 @@ import { officeQuantity } from '../src/main/quick-command/office-numbers'
 import { tableRequest } from '../src/main/quick-command/table-request'
 import { numberLimit } from '../src/main/quick-command/table-constraints'
 
+it('keeps the entire increase verb outside a metric in one or two assignments', () => {
+  for (const s of ['请把新桥的库存增加12','新桥的库存增加十二','将新桥的库存增加12个','把新桥的库存加十二']) {
+    expect(tableRequest(s), s).toMatchObject({ kind:'numbers',changes:[{ target:'新桥的库存',op:'add',amount:12 }] })
+  }
+  expect(tableRequest('把新桥的退货量改成4，再库存增加三')).toMatchObject({
+    kind:'numbers',changes:[{target:'新桥的退货量',op:'set',amount:4},{target:'库存',op:'add',amount:3}],
+  })
+  for (const s of ['把新桥的库存增减12','把新桥的退货量改为四库存增减三','将新桥的库存增减三凑到六'])
+    expect(tableRequest(s),s).toBeUndefined()
+})
+
 it('reads the whole numeric slot, preserving sign and magnitude without guessing missing units', () => {
   for (const [spoken, value] of [
     ['八千零三十一', 8031],

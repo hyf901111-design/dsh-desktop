@@ -1,3 +1,8 @@
+import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices, townPoster } from './digital-office.js'
+import { officeReply } from './office-reply.js'
+import { markTalks, schedule, talkInbox } from './theater-talks.js'
+import { primaryName, outfitCount } from '../../packages/digital-efund/tools/appearance.mjs'
+import { primaryAssistant } from './contact-assistants.js'
 import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
 import { createHash } from 'node:crypto'
 import { authenticate, authError, hash } from '../accounts/auth.js'
@@ -115,7 +120,8 @@ async function runHostedKnowledge(env) {
   const send = async (task, id, output) => {
     const actor = await getMembership(db, task.deliveryUserId)
     if (actor?.membership_id !== task.owner_membership_id) return false
-    const senderName = `${messagingDisplayName({ display_name: task.ownerName, username: task.ownerUsername })}的${task.assistantName}`
+    const ownerName = messagingDisplayName({ display_name: task.ownerName, username: task.ownerUsername })
+    const senderName = task.profileId === primaryAssistant ? primaryName(ownerName) : `${ownerName}的${task.assistantName}`
     const groupAssignments = Array.isArray(output) ? output : []
     const attachments = []
     if (!Array.isArray(output)) {
@@ -156,6 +162,20 @@ function supportsContactParticipation(request) {
   return request.headers.get('x-ework-im-contact-participation') === '1'
 }
 
+// Older clients reject the *entire* appearance when one garment is
+// unrecognised. Substitute only the garment, only on their responses.
+const classicOutfits = [2, 3, 2, 0]
+const supportsOutfits = request => Number(request.headers.get('x-ework-outfits')) >= outfitCount
+function classicLook(person) {
+  const look = person?.appearance
+  const fallback = classicOutfits[look?.outfit - 6]
+  if (fallback !== undefined) person.appearance = { ...look, outfit: fallback }
+}
+function classicRoom(room) {
+  classicLook(room?.contactAssistant)
+  room?.assistants?.forEach(classicLook)
+}
+
 function supportsGroupContinuation(request) {
   return request.headers.get('x-ework-im-group-continuation') === '1'
 }
@@ -165,7 +185,7 @@ function supportsGroupKnowledgeRelay(request) {
 }
 
 async function postMessage(request, db, user, actor, path, env, ctx) {
-  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId, groupAssignments, groupRunFailed } = await readJson(request)
+  const { id, recipientId, roomId, text, replyTo, mentions = [], attachments = [], forwarded, forwardedChildren, assistantId, groupAssignments, groupRunFailed, officeThread } = await readJson(request)
   requireRequest(isId(id) && (isAccountId(recipientId) ? roomId === undefined : recipientId === undefined && isId(roomId)) &&
     recipientId !== user.id && (replyTo === undefined || isId(replyTo)) &&
     typeof text === 'string' && text.length <= MAX_TEXT_LENGTH &&
@@ -173,7 +193,8 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   const files = attachments.map(readAttachment)
   requireRequest(new Set(files.map(file => file.id)).size === files.length && (text.trim() || files.length))
   const mentionIds = readIds(mentions, isAccountId, MAX_ROOM_MEMBERS)
-  const merged = path !== '/messages'
+  const office = path === '/digital-office/messages'
+  const merged = !office && path !== '/messages'
   requireRequest(assistantId === undefined || (!merged && isAssistantId(assistantId) && roomId && replyTo &&
     mentionIds.every(isAssistantId) && (!files.length || !mentionIds.length)))
   requireRequest(groupAssignments === undefined || (assistantId && Array.isArray(groupAssignments) &&
@@ -189,6 +210,11 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
   const enabled = !!env.HOSTED_GROUP_AI
   const contact = roomId && await readContactAssistantRoom(db, actor, roomId)
   const ownerReply = !!contact?.requesterId && contact.ownerId === user.id
+  // This only narrows model context inside an authorized shared contact room.
+  // It is never a credential or a substitute for room membership checks.
+  requireRequest(office
+    ? contact?.requesterId === user.id && !replyTo && typeof officeThread === 'string' && /^[a-f0-9]{64}$/.test(officeThread)
+    : officeThread === undefined)
   if (contact) {
     if (!enabled || contact.unavailable || (contact.requesterId && !supportsContactParticipation(request))) return authError('CONTACT_ASSISTANT_UNAVAILABLE', 403)
     if (assistantId) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
@@ -198,12 +224,14 @@ async function postMessage(request, db, user, actor, path, env, ctx) {
     id, ...(recipientId ? { recipientId } : { roomId }), text,
     mentions: contact && !ownerReply ? [contact.id] : mentionIds, attachments: files, ...(replyTo ? { replyTo } : {}),
     ...(groupAssignments && { groupAssignments: groupAssignments.map(({ assistantId, task }) => ({ assistantId, task: task.trim() })) }),
-    ...(groupRunFailed && { groupRunFailed }), ...record
+    ...(groupRunFailed && { groupRunFailed }), ...(officeThread && { officeThread }), ...record
   }
   const assistant = assistantId && await ownedRoomAssistant(db, actor, roomId, assistantId)
   if (assistantId && !assistant) return authError('MESSAGE_TARGET_UNAVAILABLE', 403)
   const displayName = messagingDisplayName(user)
-  const message = { ...content, senderId: assistantId ?? user.id, senderName: assistant ? `${displayName}的${assistant.name}` : displayName, createdAt: Date.now() }
+  const senderName = !assistant ? displayName : assistant.profileId === primaryAssistant
+    ? primaryName(displayName) : `${displayName}的${assistant.name}`
+  const message = { ...content, senderId: assistantId ?? user.id, senderName, createdAt: Date.now() }
   let questions
   if (contact && !ownerReply) {
     questions = { [contact.id]: { text: text.trim(), kind: 'request' } }
@@ -278,6 +306,7 @@ async function postRoom(request, db, user, actor, withAssistants) {
   const { result, room } = await createRoom(db, actor, { id, name: name.trim(), memberIds: roster, assistants: entries }, Date.now())
   if (result === 'unavailable') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
   if (result === 'conflict') return authError('ROOM_ID_CONFLICT', 409)
+  if (!supportsOutfits(request)) classicRoom(room)
   return json({ room }, result === 'created' ? 201 : 200)
 }
 
@@ -309,6 +338,7 @@ async function postRoomManagement(request, db, actor, withAssistants) {
   if (result === 'forbidden') return authError('ROOM_MANAGEMENT_FORBIDDEN', 403)
   if (result === 'members') return authError('ROOM_MEMBERS_UNAVAILABLE', 403)
   if (result === 'limit') return authError('ROOM_MEMBER_LIMIT_REACHED', 409)
+  if (!supportsOutfits(request)) classicRoom(room)
   return json({ room })
 }
 
@@ -498,11 +528,17 @@ async function assistantMemoryPageRequest(request, db, userId, route, params) {
   return json(saved)
 }
 
-async function assistantSyncRequest(request, db, userId, route, url) {
+async function assistantSyncRequest(request, db, user, route, url) {
+  const userId = user.id
+  const primary = route.kind === 'profile' && route.assistantId === primaryAssistant
   if (route.kind === 'index') return json({ items: await listAssistantSync(db, userId) })
   if (route.operation || url.search) return assistantMemoryPageRequest(request, db, userId, route, url.searchParams)
   if (request.method === 'GET') {
     const saved = await loadAssistantSync(db, userId, route)
+    if (primary && saved?.value) {
+      saved.value.name = primaryName(messagingDisplayName(user))
+      if (!supportsOutfits(request)) classicLook(saved.value)
+    }
     if (route.kind === 'memory' && isAssistantMemoryManifest(saved?.value)) return authError('ASSISTANT_SYNC_PAGES_REQUIRED', 409)
     return saved ? json(saved) : authError('ASSISTANT_SYNC_NOT_FOUND', 404)
   }
@@ -511,6 +547,13 @@ async function assistantSyncRequest(request, db, userId, route, url) {
   requireRequest(Object.keys(body).length === 2 && isAssistantSyncRevision(revision))
   const snapshot = readAssistantSyncValue(route.kind, route.assistantId, value)
   requireRequest(snapshot !== undefined)
+  if (primary) snapshot.name = primaryName(messagingDisplayName(user))
+  if (primary && revision && snapshot.appearance && !supportsOutfits(request)) {
+    // A settings-only save from an older device echoes the substitute.
+    // The revision predicate in writeAssistantSync guards this read.
+    const previous = (await loadAssistantSync(db, userId, route))?.value?.appearance?.outfit
+    if (classicOutfits[previous - 6] === snapshot.appearance.outfit) snapshot.appearance.outfit = previous
+  }
   const saved = await writeAssistantSync(db, userId, route, revision, snapshot)
   if (saved) return json(saved)
   if (route.kind === 'memory' && isAssistantMemoryManifest((await loadAssistantSync(db, userId, route))?.value))
@@ -530,6 +573,10 @@ export async function handleMessaging(request, env, ctx) {
   const groupKnowledgeId = path.startsWith('/group-knowledge/') && isId(path.slice('/group-knowledge/'.length)) ? path.slice('/group-knowledge/'.length) : undefined
   const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
+    '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
+    '/digital-office/notices': 'GET',
+    '/digital-office/talks': method === 'GET' ? 'GET' : 'POST', '/digital-office/talks/read': 'POST',
+    '/digital-office/talks/members': 'GET',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
     '/rooms': 'POST', '/rooms/with-assistants': 'POST', '/rooms/manage': 'POST', '/rooms/invite-with-assistants': 'POST',
     '/rooms/assistant-reminders': method === 'GET' ? 'GET' : 'POST', '/rooms/assistant-typing': 'POST', '/inbox': 'GET', '/ack': 'POST',
@@ -550,9 +597,10 @@ export async function handleMessaging(request, env, ctx) {
   if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
+      (path === '/digital-office/notices' && /^\?(?:before=[1-9]\d{0,15}|screen=1|media=[1-9]\d{0,15}-[1-9]\d{0,15}-\d)$/.test(url.search)) ||
       (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
-    const user = await authenticate(request, env, ['/directory', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
+    const user = await authenticate(request, env, assistantSync?.kind === 'profile' || ['/directory', '/digital-office/messages', '/messages', '/messages/merged', '/messages/merged/nested'].includes(path))
     if (!user) return authError('LOGIN_REQUIRED')
     if (cloudKnowledge) {
       if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
@@ -563,15 +611,83 @@ export async function handleMessaging(request, env, ctx) {
         search: url.searchParams, requireRequest, readBody, readJson, json })
     }
     if (avatarRequest) return await accountAvatar(request, db, user, avatarOwner ?? user.id, privateHeaders, env.MESSAGING_WRITE_LIMITER)
-    if (path === '/directory') return json({ ...await readDirectory(db, user, !!env.HOSTED_GROUP_AI, supportsContactParticipation(request)), historySync: true, assistantSync: true, assistantMemoryPages: true,
-      ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
-      ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
+    if (path === '/digital-office/talks/read') {
+      await markTalks(db, user.id, await readJson(request, 8192), requireRequest)
+      return json({ ok: true })
+    }
+    if (path === '/digital-office/talks' || path === '/digital-office/talks/members') {
+      if (method === 'POST' && env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: 'theater-booking:' + user.id })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      return await schedule(db, request, user, method === 'GET' ? null : await readJson(request),
+        { requireRequest, json, authError, isId, members: path.endsWith('/members') })
+    }
+    if (path === '/digital-office/notices') {
+      if (url.searchParams.has('screen')) return json(await townPoster(db, user.id))
+      if (url.searchParams.has('media')) {
+        const ref = url.searchParams.get('media').split('-').map(Number)
+        requireRequest(ref.every(Number.isSafeInteger))
+        const poster = await townPoster(db, user.id, env.TOWN_MEDIA, ref)
+        return poster ?? authError('NOTICE_MEDIA_NOT_FOUND', 404)
+      }
+      const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER)
+      requireRequest(Number.isSafeInteger(before) && before > 0)
+      return json(await townNotices(db, user.id, before))
+    }
+    if (path === '/digital-office/presence') {
+      const body = await readJson(request, 512)
+      const { venue, revision } = body
+      requireRequest(Object.keys(body).length === 2 && isVenue(venue) &&
+        Number.isSafeInteger(revision) && revision >= 0 && revision < Number.MAX_SAFE_INTEGER)
+      if (env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `office-presence:${user.id}` })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      const status = await setOfficePresence(db, user.id, venue, revision, env.DIGITAL_FUKAI_ORGANIZATION_ID)
+      if (status === 'denied') return authError('OFFICE_VENUE_UNAVAILABLE', 403)
+      if (status === 'stale') return authError('OFFICE_PRESENCE_CHANGED', 409)
+      return json({ venue, revision: revision + 1 })
+    }
+    if (path === '/directory') {
+      const directory = await readDirectory(db, user, !!env.HOSTED_GROUP_AI, supportsContactParticipation(request))
+      if (request.headers.get('x-ework-digital-office') === '1') {
+        const venue = request.headers.get('x-ework-digital-venue') ?? 'office'
+        requireRequest(isVenue(venue))
+        await applyOfficeDirectory(db, directory, venue, env.DIGITAL_FUKAI_ORGANIZATION_ID)
+        if (venue !== 'library' && request.headers.get('x-ework-digital-library') !== '1') {
+          // Three-venue clients reject the whole roster on unknown enum values.
+          // Their presence check only distinguishes "here" from "elsewhere".
+          // Encode the latter using a different known venue on this wire only.
+          // Seats, permissions and the stored location always use the real venue.
+          const presence = directory.digitalOffice.presence
+          presence.allowed = presence.allowed.filter(id => id !== 'library')
+          if (presence.venue === 'library') presence.venue = venue === 'theater' ? 'mcdonalds' : 'theater'
+        }
+        directory.officeThreads = true
+        directory.officeReplies = !!env.HOSTED_GROUP_AI
+      } else if (request.headers.get('x-ework-talk-inbox') === '1') {
+        // Optional reminders must not interrupt contacts or ordinary chats.
+        directory.talks = await talkInbox(db, user.id).catch(() => {
+          console.warn('Theater inbox temporarily unavailable')
+          return []
+        })
+      }
+      if (!supportsOutfits(request)) {
+        directory.contactAssistants?.forEach(classicLook)
+        directory.rooms.forEach(classicRoom)
+      }
+      return json({ ...directory, historySync: true, assistantSync: true, assistantMemoryPages: true, assistantAppearance: true, assistantVoice: true,
+        ...(supportsOutfits(request) && { assistantOutfitCount: outfitCount }),
+        ...(bucket && env.HOSTED_GROUP_AI && { assistantCloudSkills: true, assistantSkillCatalog: { native: nativeSkills, instructions: true } }),
+        ...(bucket && env.HOSTED_GROUP_AI && { cloudKnowledge: true }) })
+    }
     if (assistantSync) {
       if (method === 'PUT' && env.MESSAGING_WRITE_LIMITER) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `assistant-sync:${user.id}` })
         if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
       }
-      return await assistantSyncRequest(request, db, user.id, assistantSync, url)
+      return await assistantSyncRequest(request, db, user, assistantSync, url)
     }
     if (path === '/history' || path === '/history/import' || path === '/history/delete' || path === '/history/conversation/delete' || historyAttachmentId) {
       if (method !== 'GET' && env.MESSAGING_WRITE_LIMITER) {
@@ -606,10 +722,21 @@ export async function handleMessaging(request, env, ctx) {
     }
     if (contactRequest) return await postContact(request, db, user, actor, path === '/contacts/add')
     switch (path) {
+      case '/digital-office/reply': {
+        const body = await readJson(request)
+        const {id,ownerId,venue,mode,text} = body
+        requireRequest(Object.keys(body).length === 5 && isId(id) && isAccountId(ownerId) &&
+          ownerId !== user.id && isVenue(venue) && ['same','meeting','split'].includes(mode) &&
+          typeof text === 'string' && text.trim().length > 0 && text.length <= MAX_TEXT_LENGTH)
+        if (!env.HOSTED_GROUP_AI) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
+        const answer = await officeReply(env,user,body)
+        return answer ? json({id,text:answer}) : authError('OFFICE_SPEAKER_UNAVAILABLE', 403)
+      }
       case '/contacts/assistant-chat': {
         const { ownerId } = await readJson(request, 1024)
         requireRequest(isAccountId(ownerId) && ownerId !== user.id)
         const room = env.HOSTED_GROUP_AI && await openContactAssistant(db, actor, ownerId, Date.now(), supportsContactParticipation(request))
+        if (!supportsOutfits(request)) classicRoom(room)
         return room ? json({ room }) : authError('CONTACT_ASSISTANT_UNAVAILABLE', 403)
       }
       case '/rooms':
@@ -628,6 +755,7 @@ export async function handleMessaging(request, env, ctx) {
         return await setAssistantTyping(db, actor, { roomId, assistantId, messageId, active }, Date.now())
           ? json({ ok: true }) : authError('MESSAGE_TARGET_UNAVAILABLE', 403)
       }
+      case '/digital-office/messages':
       case '/messages':
       case '/messages/merged':
       case '/messages/merged/nested':

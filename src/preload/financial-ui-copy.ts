@@ -74,6 +74,7 @@ export const financialUiCopy: Record<string,string> = {
  '查看创建来源':'View creation source','编辑需求':'Edit request','刷新数据':'Refresh data','数据源与自动更新':'Data source and auto-refresh',
  '数据与自动更新':'Data and auto-refresh','组件数据与自动更新':'Component data and auto-refresh','关闭数据设置':'Close data settings',
  '数据源':'Data source','更新频率':'Refresh interval','数据时点':'Data as of','上次成功':'Last success','下次更新':'Next refresh',
+ '预报较早 · 保留原版':'Older forecast · Kept current edition','来源返回较早的预报':'Source returned an older forecast','预报较早':'Older forecast',
  '已就绪':'Ready','已暂停':'Paused','正在取数':'Fetching data','已更新':'Updated','数据无变化':'Data unchanged','更新失败，保留上次数据':'Update failed; previous data retained',
  '仅手动刷新':'Manual refresh only','仅手动':'Manual only','暂停更新':'Pause updates','恢复更新':'Resume updates','立即更新':'Refresh now','取数中…':'Fetching…',
  '未启用':'Disabled','等待下一次更新':'Waiting for next refresh','离开看板，已暂停自动更新':'Away from board; auto-refresh paused',

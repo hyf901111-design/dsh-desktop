@@ -53,7 +53,7 @@ async function usIndexDailyQuote(s:SymbolRef,io:BackupIO):Promise<Row>{
  if(!last||!previous)throw Error('国际指数有效日线不足')
  const priceChange=last.close-previous.close
  return {...s,price:last.close,priceChange,changePercent:priceChange/previous.close*100,
-  asOf:last.date,timeZone:'America/New_York',quality:'收盘日线',source,seriesSource:source,series:bars.map(bar=>bar.close)}
+  asOf:last.date,timeZone:'America/New_York',quality:'收盘日线',source,seriesSource:source,seriesDates:bars.map(bar=>bar.date),series:bars.map(bar=>bar.close)}
 }
 
 async function history(s:SymbolRef,q:Row,io:BackupIO):Promise<Row>{
@@ -122,7 +122,13 @@ export async function queryBackupFinancialWidget(q:Row,io:BackupIO):Promise<Row>
   let row:Row
   if(mainland(s)){
    row=io.parseSinaQuote(s,sina.get(key(s)))
-   if(q.asset==='index')try{row.series=(await history(s,{period:'1d',adjustment:'none'},io)).bars.slice(-60).map((b:Row)=>b.close);if(row.series.length<2)throw Error('暂无有效走势')}catch(error){io.check();row.series=[];row.seriesError='走势更新失败：'+(error as Error).message}
+   if(q.asset==='index')try{
+    const trend=await history(s,{period:'1d',adjustment:'none'},io),bars=trend.bars.slice(-60)
+    if(bars.length<2)throw Error('暂无有效走势')
+    row.series=bars.map((b:Row)=>b.close)
+    row.seriesDates=bars.map((b:Row)=>b.date)
+    row.seriesSource=trend.source
+   }catch(error){io.check();row.series=[];row.seriesDates=[];row.seriesError='走势更新失败：'+(error as Error).message}
   }else if(s.market==='INDEX'&&s.code==='^RUT'){
    try{row=(await yahoo(s,io)).quote}catch{io.check();row=await usIndexDailyQuote(s,io)}
   }else if(s.market==='INDEX'&&globalCodes[s.code]){
@@ -137,8 +143,14 @@ export async function queryBackupFinancialWidget(q:Row,io:BackupIO):Promise<Row>
     row=daily??(await yahoo(s,io)).quote
    }else{
     row={...s,price,priceChange:num(r.f4),changePercent:num(r.f3),quotedAt:new Date(stamp*1000).toISOString(),asOf:dateAt(stamp,zone),timeZone:zone,source:'东方财富',quality:'公开报价 · 时效未确认',series:[]}
-    if(daily){row.series=daily.series;row.seriesSource=daily.source}
-    else try{row.series=(await yahoo(s,io)).quote.series;if(row.series.length<2)throw Error('暂无有效走势');row.seriesSource='Yahoo Finance'}catch(error){io.check();row.series=[];row.seriesError='走势更新失败：'+(error as Error).message}
+    if(daily){row.series=daily.series;row.seriesDates=daily.seriesDates;row.seriesSource=daily.source}
+    else try{
+     const {quote}=await yahoo(s,io)
+     if(quote.series.length<2)throw Error('暂无有效走势')
+     row.series=quote.series
+     row.seriesDates=quote.seriesDates
+     row.seriesSource='Yahoo Finance'
+    }catch(error){io.check();row.series=[];row.seriesDates=[];row.seriesError='走势更新失败：'+(error as Error).message}
    }
   }else row=(await yahoo(s,io)).quote
   if(q.asset==='index'&&!(row.series?.length>1)&&!row.seriesError)row.seriesError='走势更新失败：暂无有效走势'

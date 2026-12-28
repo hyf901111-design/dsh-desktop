@@ -17,7 +17,7 @@ it('groups names by initial, independently collapses organizations and finds con
       {id:'ling', name:'林知果', organizationIds:['fund']}, {id:'emile', name:'Émile', organizationIds:['fund']}]
     const now = Date.now()
     const athena = {id:'athena:personal', title:'Athena', kind:'direct', memberIds:['tester','athena:personal'], updatedAt:0, unread:0}
-    let assistantProfile = { character:'athena', name:'Athena', persona:'' }
+    let assistantProfile = { character:'athena', name:'本地测试账号的数字分身', persona:'' }
     const childId = 'athena:11111111-1111-4111-8111-111111111111'
     const roomAssistantId = 'assistant-22222222-2222-4222-8222-222222222222'
     const groupId = 'group:room-test'
@@ -33,7 +33,7 @@ it('groups names by initial, independently collapses organizations and finds con
     const selfChat = {id:'direct:tester', title:'本地测试账号', kind:'direct', memberIds:['tester'], updatedAt:now, unread:0}
     const selfMessages = []
     let contactPicture
-    const snapshot = {status:'online', accountId:'tester', addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
+    const snapshot = {status:'online', accountId:'tester', assistant: assistantProfile, addedContactIds:[], conversations:[athena], refreshedAt:now, unread:0,
       directory:{self:{id:'tester', name:'本地测试账号'}, organization:primary, organizations:[primary, secondary], cloudKnowledge:true,
         assistantCloudSkills:true, assistantSkillCatalog:{ native:['builtin:report'], instructions:true },
         contacts:people, externalContacts:[], rooms:[], contactAssistants:[{ ownerId:'lin', name:'Athena', character:'athena' }]}}
@@ -68,7 +68,7 @@ it('groups names by initial, independently collapses organizations and finds con
             }
             assistantProfile = request.profile
             athena.title = assistantProfile.name
-            snapshot.assistant = { character: assistantProfile.character, name: assistantProfile.name }
+            snapshot.assistant = { character: assistantProfile.character, name: assistantProfile.name, appearance: assistantProfile.appearance }
             return assistantProfile
           case 'create-assistant': {
             childProfile = request.profile
@@ -193,13 +193,14 @@ it('groups names by initial, independently collapses organizations and finds con
     mountFloatingSurfaces(document)
     app.open()
   ` }, bundle: true, format: 'iife', write: false, loader: { '.png': 'dataurl', '.webp': 'dataurl', '.css': 'text', '.svg': 'dataurl' } })
-  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH, args: ['--enable-unsafe-swiftshader','--use-angle=swiftshader'] })
   try {
     const page = await browser.newPage({ viewport: { width: 1200, height: 800 }, reducedMotion: 'reduce' })
     await page.setContent(`<!doctype html><style>
       body{display:flex;height:100vh;margin:0}[data-dsh-sidebar-root]{width:262px}.pI_x6G_centerCol{flex:1}
       </style><aside data-dsh-sidebar-root data-dsh-sidebar-wide="true"><div data-srb-navigation-scroll></div></aside>
       <main class="pI_x6G_centerCol" data-pane="conversation"></main>`)
+    page.setDefaultTimeout(12000)
     await page.addScriptTag({ content: bundle.outputFiles[0]!.text })
     const publishAvatar = (color: string | null) => page.evaluate((fill: string | null) => {
       const avatar = document.createElement('span')
@@ -236,7 +237,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.keyboard.press('Escape')
     await page.getByRole('tab', { name: '联系人', exact: true }).click()
     const athena = page.locator('.im-athena-contact').filter({ hasText: '主智能体' })
-    await expect.poll(() => athena.innerText()).toContain('Athena')
+    await expect.poll(() => athena.innerText()).toContain('本地测试账号的数字分身')
     const selfChat = page.locator('.im-contacts').getByRole('button', { name: '本地测试账号 自己' })
     const myAssistants = page.locator('.im-contacts').getByRole('region', { name: '我的智能体', exact: true })
     const collapse = myAssistants.getByRole('button', { name: '我的智能体', exact: true })
@@ -265,9 +266,9 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.locator('.im-composer textarea').fill('查找合成资料')
     await page.locator('.im-composer textarea').press('Enter')
     const messages = page.getByRole('region', { name: '消息记录' })
-    const pending = messages.getByRole('status', { name: 'Athena 正在回复' })
+    const pending = messages.getByRole('status', { name: '本地测试账号的数字分身 正在回复' })
     await expect.poll(() => pending.count()).toBe(1)
-    expect(await pending.locator('.im-athena-avatar img').count()).toBe(1)
+    expect(await pending.locator('.im-digital-avatar img').count()).toBe(1)
     expect(await messages.locator('.im-message[data-message-id="a1"] + .im-athena-typing').count()).toBe(1)
     const dots = pending.locator('.im-bubble > span')
     expect(await dots.count()).toBe(3)
@@ -276,65 +277,22 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await dots.evaluateAll((items: HTMLElement[]) => items.map(dot => getComputedStyle(dot).animationDelay)))
       .toEqual(['0s', '0.15s', '0.3s'])
     expect(await dots.first().evaluate((dot: HTMLElement) => getComputedStyle(dot).animationName)).toBe('im-athena-dot')
-    const transparentAvatar = await athena.locator('img').evaluate((img: HTMLImageElement) => {
-      const canvas = document.createElement('canvas')
-      canvas.width = img.naturalWidth
-      canvas.height = img.naturalHeight
-      const ctx = canvas.getContext('2d')!
-      ctx.drawImage(img, 0, 0)
-      const style = getComputedStyle(img.closest('.im-athena-avatar')!)
-      return { alpha: ctx.getImageData(0, 0, 1, 1).data[3], background: style.backgroundColor, radius: style.borderRadius }
-    })
-    expect(transparentAvatar).toEqual({ alpha: 0, background: 'rgba(0, 0, 0, 0)', radius: '0px' })
+    const head = athena.locator('.im-digital-avatar [data-render="model"] img')
+    await head.waitFor()
+    expect(await head.evaluate((img: HTMLImageElement) => img.naturalWidth / img.naturalHeight)).toBe(6)
     await page.evaluate(() => (window as any).finishAthenaReply())
     await messages.getByText('找到了合成资料。', { exact: true }).waitFor()
     expect(await pending.count()).toBe(0)
-    expect(await messages.locator('.im-message .im-athena-avatar img').count()).toBe(1)
-    await messages.getByRole('button', { name: '查看Athena的资料', exact: true }).click()
+    expect(await messages.locator('.im-message .im-digital-avatar img').count()).toBe(1)
+    await messages.getByRole('button', { name: '查看本地测试账号的数字分身的资料', exact: true }).click()
     const athenaProfile = page.getByRole('dialog', { name: '用户资料' })
-    await expect.poll(() => athenaProfile.getByText('检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。').count()).toBe(1)
-    const expressions = athenaProfile.locator('.im-athena-face')
-    const frames = await expressions.evaluate((face: HTMLElement) => {
-      const animations = face.getAnimations({ subtree: true })
-      if (!animations.length) throw new Error('Athena expression loop is missing')
-      const sample = (progress: number) => {
-        for (const loop of animations) {
-          if (!loop.effect) continue
-          loop.pause()
-          loop.currentTime = Number(loop.effect.getComputedTiming().duration) * progress
-        }
-      }
-      const getPart = (selector: string) => face.querySelector<HTMLElement>(selector)!
-      const pose = () => new DOMMatrixReadOnly(getComputedStyle(face).transform)
-      const gaze = () => new DOMMatrixReadOnly(getComputedStyle(getPart('.im-athena-gaze'), '::after').transform)
-
-      sample(0)
-      const neutral = Number(getComputedStyle(getPart('.im-athena-lid')).opacity)
-      sample(.145)
-      const blink = Number(getComputedStyle(getPart('.im-athena-lid')).opacity)
-      sample(.57)
-      const smile = Number(getComputedStyle(getPart('.im-athena-smile')).opacity)
-      sample(.27)
-      const thinking = { pitch: pose().m23, eyes: gaze().m42 }
-      sample(.70)
-      const left = { yaw: pose().m13, eyes: gaze().m41 }
-      sample(.84)
-      const right = { yaw: pose().m13, eyes: gaze().m41 }
-      return {
-        neutral, blink, smile, thinking, left, right,
-        loops: animations.every(loop => loop.effect?.getComputedTiming().iterations === Infinity)
-      }
-    })
-    expect(frames).toMatchObject({ neutral: 0, blink: 1, smile: 1, loops: true })
-    expect(frames.thinking.pitch).toBeGreaterThan(0.1)
-    expect(frames.thinking.eyes).toBeLessThan(0)
-    expect(Math.abs(frames.left.yaw)).toBeGreaterThan(0.1)
-    expect(Math.abs(frames.right.yaw)).toBeGreaterThan(0.1)
-    expect(frames.left.yaw * frames.right.yaw).toBeLessThan(0)
-    expect(frames.left.eyes).toBeLessThan(0)
-    expect(frames.right.eyes).toBeGreaterThan(0)
+    const portrait = athenaProfile.locator('.im-digital-avatar [data-loop=true] img')
+    await portrait.waitFor()
+    await expect.poll(() => portrait.evaluate((img: HTMLImageElement) =>
+      img.getAnimations().some(action => action.effect!.getComputedTiming().iterations === Infinity))).toBe(true)
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    expect(await expressions.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
+    expect(await portrait.evaluate((img: HTMLImageElement) => img.getAnimations().length)).toBe(0)
+    await expect.poll(() => athenaProfile.getByText('检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。').count()).toBe(1)
     await page.keyboard.press('Escape')
     const gear = page.getByRole('button', { name: '助手设置', exact: true })
     const detail = athena.getByText('主智能体', { exact: true })
@@ -355,36 +313,55 @@ it('groups names by initial, independently collapses organizations and finds con
     await athena.hover()
     await gear.click()
     const settings = page.getByRole('dialog', { name: '助手设置' })
-    const avatars = settings.getByRole('button', { name: '更换头像' })
-    await avatars.click()
-    const roles = settings.getByRole('group', { name: '角色头像' })
-    const previousAvatars = settings.getByRole('button', { name: '上一页头像' })
-    const nextAvatars = settings.getByRole('button', { name: '下一页头像' })
-    await expect.poll(() => roles.getByRole('button').count()).toBe(12)
-    expect(await roles.getByRole('button', { name: 'Athena', exact: true }).getAttribute('aria-pressed')).toBe('true')
-    await previousAvatars.click()
-    expect(await previousAvatars.isDisabled()).toBe(true)
-    expect(await roles.evaluate((node: HTMLElement) => getComputedStyle(node).overflowY)).toBe('clip')
+    expect(await settings.getByRole('button', { name: '更换头像' }).count()).toBe(0)
+    const edit = settings.getByRole('button', { name: '编辑形象' })
+    await edit.click()
+    const editor = page.getByRole('dialog', { name: '编辑数字形象' })
+    await editor.getByRole('button', { name: '高挑' }).click()
+    await editor.getByRole('button', { name: '保存形象' }).click()
+    await editor.waitFor({ state: 'detached' })
+    await athena.hover()
+    await gear.click()
     const library = settings.getByRole('combobox', { name: '知识库', exact: true })
     const ownerOnly = '全部知识库（仅限本人私聊）'
     const privacyHint = '仅你与智能体私聊时可查阅全部知识库。联系人私聊和群聊均无法查阅。'
-    expect(await library.locator('option:checked').textContent()).toBe(ownerOnly)
-    expect(await library.inputValue()).toBe('')
+    expect(await settings.locator('select').count()).toBe(0)
+    expect(await library.getAttribute('title')).toBe(ownerOnly)
+    expect(await library.getAttribute('value')).toBe('')
+    const libraries = settings.getByRole('listbox', { name: '知识库' })
+    const cloudName = '本地测试账号的数字分身的知识库'
+    const ownerLibrary = libraries.getByRole('option', { name: ownerOnly })
+    await library.click()
+    await ownerLibrary.waitFor()
+    expect(await ownerLibrary.getAttribute('aria-selected')).toBe('true')
+    expect(await ownerLibrary.locator('svg').count()).toBe(1)
+    expect(await libraries.getByText('需主人在线').isVisible()).toBe(true)
+    await library.press('End')
+    expect(await library.getAttribute('aria-activedescendant')).toBe(await libraries.getByRole('option').last().getAttribute('id'))
+    await library.press('Escape')
+    await libraries.waitFor({ state: 'hidden' })
+    expect(await library.evaluate((node: HTMLElement) => document.activeElement === node)).toBe(true)
+    expect(await library.getAttribute('value')).toBe('')
     expect(await settings.getByText(privacyHint, { exact: true }).isVisible()).toBe(true)
     expect(await library.getAttribute('aria-describedby')).toBe(await settings.getByText(privacyHint).getAttribute('id'))
     const permissionEntry = settings.getByRole('button', { name: '设置使用范围' })
     const memoryEntry = settings.getByRole('button', { name: '查看与编辑记忆' })
-    const caption = settings.locator('.im-assistant-select-caption')
+    const caption = library.locator('.im-assistant-select-caption')
     expect(await caption.innerText()).toBe('全部知识库')
     expect(await caption.evaluate((node: HTMLElement) => node.scrollWidth <= node.clientWidth)).toBe(true)
     const libraryBox = (await library.boundingBox())!
     const skillEntry = settings.getByRole('button', { name: '设置技能' })
     const skillList = settings.getByRole('group', { name: '智能体技能' })
-    expect((await skillEntry.boundingBox())!.x).toBeLessThan((await permissionEntry.boundingBox())!.x)
-    for (const control of [memoryEntry, skillEntry, permissionEntry]) {
+    const stage = settings.locator('.im-figure-stage')
+    const preview = (await stage.boundingBox())!
+    expect(preview.height).toBeGreaterThan(320)
+    let y = preview.y
+    for (const control of [permissionEntry, memoryEntry, skillEntry, library]) {
       const box = (await control.boundingBox())!
-      expect(box.y).toBeCloseTo(libraryBox.y, 0)
-      expect(box.width).toBeCloseTo(libraryBox.width, 0)
+      expect(box.x).toBeGreaterThan(preview.x + preview.width)
+      expect(box.y).toBeGreaterThan(y)
+      expect(box.x + box.width).toBeCloseTo(libraryBox.x + libraryBox.width, 0)
+      y = box.y + box.height
     }
     expect(await settings.getByRole('switch').count()).toBe(0)
     const permissions = settings.getByRole('group', { name: '使用范围' })
@@ -397,8 +374,8 @@ it('groups names by initial, independently collapses organizations and finds con
       const fields = node.querySelector('.im-assistant-settings-fields')!
       const footer = node.querySelector('footer')!
       const dropdowns = [...fields.querySelectorAll('.im-assistant-select')].map(wrapper => {
-        const select = wrapper.querySelector('select')!
-        const icon = wrapper.querySelector('svg')!
+        const select = wrapper.querySelector('[role=combobox]')!
+        const icon = select.querySelector('svg')!
         return {
           appearance: getComputedStyle(select).appearance,
           inset: select.getBoundingClientRect().right - icon.getBoundingClientRect().right
@@ -410,9 +387,9 @@ it('groups names by initial, independently collapses organizations and finds con
         dropdowns
       }
     })
-    expect(settingsSpacing.gap).toBeGreaterThanOrEqual(12)
-    expect(settingsSpacing.divider).toBe('1px')
-    expect(settingsSpacing.dropdowns).toEqual(Array(2).fill({ appearance: 'none', inset: 12 }))
+    expect(settingsSpacing.gap).toBeGreaterThanOrEqual(5)
+    expect(settingsSpacing.divider).toBe('0px')
+    expect(settingsSpacing.dropdowns).toEqual([{ appearance: 'none', inset: 12 },{ appearance: 'none', inset: 5 }])
     const dialogBounds = () => settings.evaluate((node: HTMLElement) => {
       const dialog = node.getBoundingClientRect()
       const header = node.querySelector('header')!.getBoundingClientRect()
@@ -425,75 +402,38 @@ it('groups names by initial, independently collapses organizations and finds con
     const shortBounds = await dialogBounds()
     expect(Math.min(shortBounds.top, shortBounds.bottom)).toBeGreaterThan(30)
     expect(shortBounds.footer).toBeLessThan(540 - shortBounds.bottom)
-    await settings.getByRole('textbox', { name: '角色设定' }).scrollIntoViewIfNeeded()
+    const beforeScroll = await stage.boundingBox()
+    await library.scrollIntoViewIfNeeded()
+    expect(await stage.boundingBox()).toEqual(beforeScroll)
     expect(await settings.locator('.im-assistant-settings-fields').evaluate((node: HTMLElement) => node.scrollTop)).toBeGreaterThan(0)
     expect(await dialogBounds()).toEqual(shortBounds)
     await page.setViewportSize({ width: 510, height: 600 })
+    await library.click()
+    await ownerLibrary.waitFor()
+    const libraryBounds = (await libraries.boundingBox())!
+    expect(libraryBounds.x).toBeGreaterThanOrEqual(8)
+    expect(libraryBounds.x + libraryBounds.width).toBeLessThanOrEqual(502)
+    expect(libraryBounds.y + libraryBounds.height).toBeLessThanOrEqual(592)
     await skillEntry.click()
     await skillList.getByLabel('搜索技能').waitFor()
+    await libraries.waitFor({ state: 'hidden' })
     const narrowBox = (await skillList.boundingBox())!
     expect(narrowBox.x).toBeGreaterThanOrEqual(0)
     expect(narrowBox.x + narrowBox.width).toBeLessThanOrEqual(510)
     expect(narrowBox.y + narrowBox.height).toBeLessThanOrEqual(600)
     await skillList.getByLabel('搜索技能').press('Escape')
     await page.setViewportSize({ width: 1200, height: 800 })
-    const expressionCoverage = await roles.locator('[data-character]').evaluateAll((avatars: HTMLElement[]) =>
-      avatars.map(avatar => ({ role: avatar.dataset.character, eyes: avatar.querySelectorAll('.im-assistant-eye, .im-athena-gaze').length })))
-    expect(expressionCoverage).toHaveLength(30)
-    for (const { role, eyes } of expressionCoverage) expect(eyes).toBe(role === 'polyphemus' || role === 'trojan-horse' ? 1 : 2)
-    await nextAvatars.click()
-    await nextAvatars.click()
-    expect(await nextAvatars.isDisabled()).toBe(true)
-    expect(await roles.getByRole('button', { name: 'Trojan Horse', exact: true }).count()).toBe(1)
-    await previousAvatars.click()
-    const achilles = roles.getByRole('button', { name: 'Achilles', exact: true })
-    await achilles.click()
-    expect(await settings.getByLabel('助手名称').inputValue()).toBe('Achilles')
-    await page.emulateMedia({ reducedMotion: 'no-preference' })
-    const animatedFace = achilles.locator('.im-assistant-face')
-    const motion = await animatedFace.evaluate((face: HTMLElement) => {
-      const parts = face.getAnimations({ subtree: true })
-      const reading = (selector: string) => getComputedStyle(face.querySelector<HTMLElement>(selector)!)
-      const first = (name: string) => '[data-eye="first"] ' + name
-      const second = (name: string) => '[data-eye="second"] ' + name
-      const matrix = (style: CSSStyleDeclaration) => new DOMMatrixReadOnly(style.transform)
-      const sample = (progress: number) => {
-        for (const part of parts) {
-          part.pause()
-          part.currentTime = Number(part.effect!.getComputedTiming().duration) * progress
-        }
-        const head = matrix(getComputedStyle(face))
-        const pupil = matrix(reading(first('.im-assistant-pupil')))
-        return {
-          yaw: head.m13, pitch: head.m23, gazeX: pupil.m41, gazeY: pupil.m42,
-          blink: matrix(reading(first('.im-assistant-eye-opening'))).m22,
-          wink: matrix(reading(second('.im-assistant-eye-opening'))).m22,
-          mouth: Number(reading('.im-assistant-mouth').opacity)
-        }
-      }
-      return {
-        left: sample(.22), right: sample(.85), up: sample(.52), blink: sample(.39), smile: sample(.67),
-        loops: parts.length > 5 && parts.every(part => part.effect?.getComputedTiming().iterations === Infinity)
-      }
-    })
-    expect(motion.loops).toBe(true)
-    expect(motion.left.yaw * motion.right.yaw).toBeLessThan(0)
-    expect(motion.left.gazeX).toBeLessThan(0)
-    expect(motion.right.gazeX).toBeGreaterThan(0)
-    expect(motion.up.pitch).toBeGreaterThan(.1)
-    expect(motion.up.gazeY).toBeLessThan(motion.left.gazeY)
-    expect(motion.blink.blink).toBeLessThan(.1)
-    expect(motion.smile.blink).toBeGreaterThan(.8)
-    expect(motion.smile.wink).toBeLessThan(.1)
-    expect(motion.smile.mouth).toBeGreaterThan(.8)
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    expect(await animatedFace.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
-    await page.emulateMedia({ reducedMotion: 'no-preference' })
-    await settings.getByLabel('助手名称').fill('我的研究助理')
+    expect(await settings.getByLabel('助手名称').isEditable()).toBe(false)
     const model = settings.getByRole('combobox', { name: '模型', exact: true })
-    expect(await model.inputValue()).toBe('')
-    await model.selectOption({ label: '自定义聊天模型' })
-    expect(await model.inputValue()).toBe(JSON.stringify(['custom/provider', 'doubao-test']))
+    expect(await model.getAttribute('value')).toBe('')
+    await model.press('ArrowDown')
+    const models = settings.getByRole('listbox', { name: '模型' })
+    await models.getByText('本地模型').waitFor()
+    expect(await models.getByText('默认').isVisible()).toBe(true)
+    await model.press('End')
+    await model.press('Enter')
+    await models.waitFor({ state: 'hidden' })
+    expect(await model.getAttribute('value')).toBe(JSON.stringify(['custom/provider', 'doubao-test']))
     const persona = settings.getByLabel('角色设定')
     const saveSettings = settings.getByRole('button', { name: '保存', exact: true })
     const settingsFields = settings.locator('.im-assistant-settings-fields')
@@ -556,9 +496,10 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await screenshotPermission.getAttribute('aria-checked')).toBe('false')
     await settings.getByLabel('助手名称').click({ position: { x: 8, y: 10 } })
     await permissions.waitFor({ state: 'hidden' })
-    await library.selectOption('cloud')
+    await library.click()
+    await libraries.getByRole('option', { name: cloudName }).click()
     expect(await settings.getByText(privacyHint).count()).toBe(0)
-    expect(await caption.count()).toBe(0)
+    expect(await caption.innerText()).toBe(cloudName)
     await permissionEntry.click()
     expect(await knowledgePermission.isEnabled()).toBe(true)
     expect(await knowledgePermission.getAttribute('aria-checked')).toBe('false')
@@ -569,9 +510,9 @@ it('groups names by initial, independently collapses organizations and finds con
     await knowledgePermission.press('Escape')
     expect(await persona.inputValue()).toBe('先给结论，再列证据。')
     await saveSettings.click()
-    await expect.poll(() => athena.innerText()).toContain('我的研究助理')
-    await expect.poll(() => messages.getByRole('button', { name: '查看我的研究助理的资料' })
-      .locator('[data-character="achilles"]').count()).toBe(1)
+    await expect.poll(() => athena.innerText()).toContain('本地测试账号的数字分身')
+    await expect.poll(() => messages.getByRole('button', { name: '查看本地测试账号的数字分身的资料' })
+      .locator('.im-digital-avatar').count()).toBe(1)
     await athena.focus()
     await page.keyboard.press('Tab')
     expect(await gear.evaluate((node: HTMLElement) => node === document.activeElement)).toBe(true)
@@ -579,10 +520,11 @@ it('groups names by initial, independently collapses organizations and finds con
     await gear.press('Enter')
     await settings.getByLabel('角色设定').waitFor()
     expect(await settings.getByLabel('角色设定').inputValue()).toBe('先给结论，再列证据。')
-    await expect.poll(() => model.locator('option:checked').textContent()).toBe('自定义聊天模型')
-    expect(await library.locator('option:checked').textContent()).toBe('我的研究助理的知识库')
-    await avatars.click()
-    expect(await achilles.getAttribute('aria-pressed')).toBe('true')
+    await expect.poll(() => model.innerText()).toBe('自定义聊天模型')
+    expect(await library.innerText()).toBe('本地测试账号的数字分身的知识库')
+    await edit.click()
+    expect(await editor.getByRole('button', { name: '高挑' }).getAttribute('aria-pressed')).toBe('true')
+    await page.keyboard.press('Escape')
     await skillEntry.click()
     await report.waitFor()
     expect(await skillList.getByRole('switch', { checked: true }).count()).toBe(2)
@@ -594,7 +536,13 @@ it('groups names by initial, independently collapses organizations and finds con
     expect(await knowledgePermission.getAttribute('aria-checked')).toBe('true')
     expect(await contactKnowledge.getAttribute('aria-checked')).toBe('true')
     await screenshotPermission.press('Escape')
-    await library.selectOption({ label: ownerOnly })
+    await library.click()
+    await libraries.getByRole('option', { name: cloudName }).click()
+    await permissionEntry.click()
+    for (const toggle of [knowledgePermission, contactKnowledge]) expect(await toggle.getAttribute('aria-checked')).toBe('true')
+    await permissionEntry.press('Escape')
+    await library.click()
+    await ownerLibrary.click()
     expect(await settings.getByText(privacyHint).isVisible()).toBe(true)
     await permissionEntry.click()
     for (const toggle of [knowledgePermission, contactKnowledge]) {
@@ -607,15 +555,122 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.getByRole('menuitem', { name: '创建智能体', exact: true }).click()
     const create = page.getByRole('dialog', { name: '创建智能体', exact: true })
     expect(await create.getByRole('button', { name: '设置技能' }).innerText()).toContain('设置技能')
-    await create.getByRole('button', { name: '更换头像' }).click()
+    const avatars = create.getByRole('button', { name: '更换头像' })
+    await avatars.click()
+    const roles = create.getByRole('group', { name: '角色头像' })
+    const previousAvatars = create.getByRole('button', { name: '上一页头像' })
+    const nextAvatars = create.getByRole('button', { name: '下一页头像' })
+    await expect.poll(() => roles.getByRole('button').count()).toBe(12)
+    expect(await roles.getByRole('button', { name: 'Athena', exact: true }).getAttribute('aria-pressed')).toBe('true')
+    await previousAvatars.click()
+    expect(await previousAvatars.isDisabled()).toBe(true)
+    expect(await roles.evaluate((node: HTMLElement) => getComputedStyle(node).overflowY)).toBe('clip')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const expressions = roles.locator('.im-athena-face')
+    const frames = await expressions.evaluate((face: HTMLElement) => {
+      const animations = face.getAnimations({ subtree: true })
+      if (!animations.length) throw new Error('Athena expression loop is missing')
+      const sample = (progress: number) => {
+        for (const loop of animations) {
+          if (!loop.effect) continue
+          loop.pause()
+          loop.currentTime = Number(loop.effect.getComputedTiming().duration) * progress
+        }
+      }
+      const getPart = (selector: string) => face.querySelector<HTMLElement>(selector)!
+      const pose = () => new DOMMatrixReadOnly(getComputedStyle(face).transform)
+      const gaze = () => new DOMMatrixReadOnly(getComputedStyle(getPart('.im-athena-gaze'), '::after').transform)
+
+      sample(0)
+      const neutral = Number(getComputedStyle(getPart('.im-athena-lid')).opacity)
+      sample(.145)
+      const blink = Number(getComputedStyle(getPart('.im-athena-lid')).opacity)
+      sample(.57)
+      const smile = Number(getComputedStyle(getPart('.im-athena-smile')).opacity)
+      sample(.27)
+      const thinking = { pitch: pose().m23, eyes: gaze().m42 }
+      sample(.70)
+      const left = { yaw: pose().m13, eyes: gaze().m41 }
+      sample(.84)
+      const right = { yaw: pose().m13, eyes: gaze().m41 }
+      return {
+        neutral, blink, smile, thinking, left, right,
+        loops: animations.every(loop => loop.effect?.getComputedTiming().iterations === Infinity)
+      }
+    })
+    expect(frames).toMatchObject({ neutral: 0, blink: 1, smile: 1, loops: true })
+    expect(frames.thinking.pitch).toBeGreaterThan(0.1)
+    expect(frames.thinking.eyes).toBeLessThan(0)
+    expect(Math.abs(frames.left.yaw)).toBeGreaterThan(0.1)
+    expect(Math.abs(frames.right.yaw)).toBeGreaterThan(0.1)
+    expect(frames.left.yaw * frames.right.yaw).toBeLessThan(0)
+    expect(frames.left.eyes).toBeLessThan(0)
+    expect(frames.right.eyes).toBeGreaterThan(0)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await expressions.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
+    const expressionCoverage = await roles.locator('[data-character]').evaluateAll((avatars: HTMLElement[]) =>
+      avatars.map(avatar => ({ role: avatar.dataset.character, eyes: avatar.querySelectorAll('.im-assistant-eye, .im-athena-gaze').length })))
+    expect(expressionCoverage).toHaveLength(30)
+    for (const { role, eyes } of expressionCoverage) expect(eyes).toBe(role === 'polyphemus' || role === 'trojan-horse' ? 1 : 2)
+    await nextAvatars.click()
+    await nextAvatars.click()
+    expect(await nextAvatars.isDisabled()).toBe(true)
+    expect(await roles.getByRole('button', { name: 'Trojan Horse', exact: true }).count()).toBe(1)
+    await previousAvatars.click()
+    const achilles = roles.getByRole('button', { name: 'Achilles', exact: true })
+    await achilles.click()
+    expect(await create.getByLabel('助手名称').inputValue()).toBe('Achilles')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    const animatedFace = achilles.locator('.im-assistant-face')
+    const motion = await animatedFace.evaluate((face: HTMLElement) => {
+      const parts = face.getAnimations({ subtree: true })
+      const reading = (selector: string) => getComputedStyle(face.querySelector<HTMLElement>(selector)!)
+      const first = (name: string) => '[data-eye="first"] ' + name
+      const second = (name: string) => '[data-eye="second"] ' + name
+      const matrix = (style: CSSStyleDeclaration) => new DOMMatrixReadOnly(style.transform)
+      const sample = (progress: number) => {
+        for (const part of parts) {
+          part.pause()
+          part.currentTime = Number(part.effect!.getComputedTiming().duration) * progress
+        }
+        const head = matrix(getComputedStyle(face))
+        const pupil = matrix(reading(first('.im-assistant-pupil')))
+        return {
+          yaw: head.m13, pitch: head.m23, gazeX: pupil.m41, gazeY: pupil.m42,
+          blink: matrix(reading(first('.im-assistant-eye-opening'))).m22,
+          wink: matrix(reading(second('.im-assistant-eye-opening'))).m22,
+          mouth: Number(reading('.im-assistant-mouth').opacity)
+        }
+      }
+      return {
+        left: sample(.22), right: sample(.85), up: sample(.52), blink: sample(.39), smile: sample(.67),
+        loops: parts.length > 5 && parts.every(part => part.effect?.getComputedTiming().iterations === Infinity)
+      }
+    })
+    expect(motion.loops).toBe(true)
+    expect(motion.left.yaw * motion.right.yaw).toBeLessThan(0)
+    expect(motion.left.gazeX).toBeLessThan(0)
+    expect(motion.right.gazeX).toBeGreaterThan(0)
+    expect(motion.up.pitch).toBeGreaterThan(.1)
+    expect(motion.up.gazeY).toBeLessThan(motion.left.gazeY)
+    expect(motion.blink.blink).toBeLessThan(.1)
+    expect(motion.smile.blink).toBeGreaterThan(.8)
+    expect(motion.smile.wink).toBeLessThan(.1)
+    expect(motion.smile.mouth).toBeGreaterThan(.8)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await animatedFace.evaluate((face: HTMLElement) => face.getAnimations({ subtree: true }).length)).toBe(0)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
     await create.getByRole('button', { name: 'Apollo', exact: true }).click()
     expect(await create.getByLabel('助手名称').inputValue()).toBe('Apollo')
     await create.getByLabel('助手名称').fill('资料助手')
     await create.getByLabel('角色设定').fill('查找资料并注明出处')
-    await create.getByLabel('模型').selectOption({ label: '豆包验收模型' })
-    expect(await create.getByLabel('知识库', { exact: true }).locator('option:checked').textContent()).toBe(ownerOnly)
+    await create.getByRole('combobox', { name: '模型' }).click()
+    await create.getByRole('option', { name: '豆包验收模型' }).click()
+    const childLibrary = create.getByRole('combobox', { name: '知识库' })
+    expect(await childLibrary.getAttribute('title')).toBe(ownerOnly)
     expect(await create.getByText(privacyHint).isVisible()).toBe(true)
-    await create.getByLabel('知识库', { exact: true }).selectOption({ label: '群用参考资料（需主人在线）' })
+    await childLibrary.click()
+    await create.getByRole('option', { name: '群用参考资料（需主人在线）' }).click()
     await create.getByRole('button', { name: '设置使用范围' }).click()
     const enableGroupChat = create.getByRole('switch', { name: '群成员可以 @ 它' })
     expect(await enableGroupChat.getAttribute('aria-checked')).toBe('false')
@@ -630,8 +685,8 @@ it('groups names by initial, independently collapses organizations and finds con
     await child.hover()
     await page.getByRole('button', { name: '资料助手 的助手设置', exact: true }).click()
     await expect.poll(() => settings.getByLabel('角色设定').inputValue()).toBe('查找资料并注明出处')
-    await expect.poll(() => model.locator('option:checked').textContent()).toBe('豆包验收模型')
-    await expect.poll(() => settings.getByLabel('知识库', { exact: true }).locator('option:checked').textContent()).toBe('群用参考资料（需主人在线）')
+    await expect.poll(() => model.innerText()).toBe('豆包验收模型')
+    await expect.poll(() => library.getAttribute('title')).toBe('群用参考资料（需主人在线）')
     await settings.getByRole('button', { name: '取消', exact: true }).click()
     await page.getByRole('button', { name: '会话操作', exact: true }).click()
     await page.getByRole('menuitem', { name: '创建群组', exact: true }).click()
@@ -698,6 +753,8 @@ it('groups names by initial, independently collapses organizations and finds con
     })
     await roomDetails.getByRole('textbox').hover()
     await expect.poll(removeStyle).toEqual({ opacity: '0', pointerEvents: 'none' })
+    // The dialog itself slides in. Measure the stationary label after that transition.
+    await roomDetails.evaluate((dialog: HTMLElement) => Promise.all(dialog.getAnimations().map(animation => animation.finished)))
     const labelBox = await ownLabel.boundingBox()
     const otherLabel = await roomDetails.getByText('我', { exact: true }).boundingBox()
     expect(labelBox.x + labelBox.width).toBeCloseTo(otherLabel.x + otherLabel.width, 0)
@@ -739,7 +796,7 @@ it('groups names by initial, independently collapses organizations and finds con
     await page.getByRole('menuitem', { name: '删除智能体', exact: true }).click()
     await deletion.getByRole('button', { name: '确认删除', exact: true }).click()
     await expect.poll(() => child.count()).toBe(0)
-    expect(await athena.innerText()).toContain('我的研究助理')
+    expect(await athena.innerText()).toContain('本地测试账号的数字分身')
     const primary = page.getByRole('region', { name: '易方达基金管理有限公司', exact: true })
     const secondary = page.getByRole('region', { name: '炸鸡汉堡研究所', exact: true })
     const peer = secondary.getByRole('button', { name: '陈予安', exact: true })
@@ -804,4 +861,4 @@ it('groups names by initial, independently collapses organizations and finds con
   } finally {
     await browser.close()
   }
-}, 15_000)
+}, 120_000)

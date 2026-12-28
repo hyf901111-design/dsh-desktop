@@ -1,4 +1,5 @@
-import { isMessagingAssistant, isMessagingGroupAssistant, messagingConversationId, parseProactiveAgentMessage } from '../../shared/messaging'
+import { groupMessage } from '../../shared/chat-behavior'
+import { MESSAGING_ATHENA, isMessagingAssistant, isMessagingGroupAssistant, messagingConversationId, parseProactiveAgentMessage } from '../../shared/messaging'
 import { directedGroupTasks } from '../../shared/group-assistant-addresses'
 import { DEFAULT_ATHENA_PROFILE, type AthenaIdentity } from '../../shared/athena-profile'
 import React, { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type UIEvent } from 'react'
@@ -45,12 +46,6 @@ export function messageActions(message: MessagingMessage, menu: MessageMenu, can
   return actions
 }
 
-function timeSeparator(message: MessagingMessage, earlier?: MessagingMessage) {
-  return !earlier || message.createdAt - earlier.createdAt >= 5 * 60 * 1000 ||
-    new Date(earlier.createdAt).toDateString() !== new Date(message.createdAt).toDateString()
-}
-
-const consecutiveMessageGap = 60_000
 const imagePreviewRuntime = { react: React, portal: createPortal, css: IMAGE_PREVIEW_CSS }
 const releaseImageUrl = (url: string) => URL.revokeObjectURL(url)
 
@@ -152,8 +147,8 @@ function ForwardedDetails({ bundle, children, attachments, load, preview, dismis
   </>
 }
 
-function MessageProfile({ name, self, image, athena, character, personId, organization, username, anchor, dismiss, contactAssistant, contactChat }: {
-  character?: string; personId: string;
+function MessageProfile({ name, self, image, athena, character, personId, assistantOwnerId, appearance, organization, username, anchor, dismiss, contactAssistant, contactChat }: {
+  character?: string; personId: string; assistantOwnerId?: string | null; appearance?: AthenaIdentity['appearance'];
   name: string; self: boolean; image?: string; athena: boolean; organization?: string; username?: string;
   anchor: HTMLButtonElement; dismiss: () => void
   contactAssistant?: { identity: AthenaIdentity; open: () => void }; contactChat?: boolean
@@ -208,7 +203,7 @@ function MessageProfile({ name, self, image, athena, character, personId, organi
     <button type="button" className="im-profile-close" ref={close} aria-label="关闭用户资料" title="关闭" onClick={closeCard}>
       <MessagingIcon name="close" />
     </button>
-    <Avatar name={name} self={self} image={image} athena={athena} character={character} personId={personId} />
+    <Avatar name={name} self={self} image={image} athena={athena} character={character} personId={personId} assistantOwnerId={assistantOwnerId} appearance={appearance} />
     <div className="im-profile-person"><strong>{name}</strong>{self && <span>你</span>}</div>
     {athena && !contactChat && <p className="im-athena-description">{isMessagingGroupAssistant(personId) ? '在群聊中 @ 智能体或引用它的消息即可继续提问。'
       : '检索知识库、记忆和聊天记录，生成图片或视频，打开应用或新建文档。'}</p>}
@@ -231,7 +226,7 @@ export function Messages({ messages, accountId, reedit, conversationId, searchTa
   groupAssistantTyping?: string[];
   groupAssistantProgress?: { assistantId: string; label: string };
   groupAssistantProgressById?: Record<string, string>;
-  assistant?: AthenaIdentity;
+  assistant?: AthenaIdentity & { ownerId?: string | null };
   joinNotice?: MessagingPerson[]; joinNotices?: MessagingGroupMemberNotice[];
   selectedMessages?: ReadonlySet<string>; toggleMessage: (id: string) => void;
   preview: (file: MessagingAttachment) => void; menu: (message: MessagingMessage, event: MouseEvent<HTMLElement>, attachmentId?: string) => void;
@@ -330,7 +325,13 @@ export function Messages({ messages, accountId, reedit, conversationId, searchTa
   const profilePersonId = profilePerson?.id ?? profileMessage?.senderId
   const contactAssistant = directory?.contactAssistants?.find(item => item.ownerId === profilePersonId)
   const author = profilePerson ?? people.find(person => person.id === profilePersonId)
-  const groupAssistantCharacters = new Map(people.filter(person => person.assistantCharacter).map(person => [person.id, person.assistantCharacter]))
+  const groupAssistants = new Map(people.filter(person => person.assistantCharacter).map(person => [person.id, person]))
+  function assistantAvatar(id: string) {
+    const seat = groupAssistants.get(id)
+    return group ? { character: seat?.assistantCharacter, assistantOwnerId: seat?.assistantOwnerId, appearance: seat?.appearance }
+      : { character: assistant.character, assistantOwnerId: conversationId === MESSAGING_ATHENA ? accountId : assistant.ownerId,
+          appearance: assistant.appearance }
+  }
   const typingPeople = group ? people.filter(person => groupAssistantTyping?.includes(person.id))
     : athenaPending ? [{ id: conversationId, name: assistant.name, assistantCharacter: assistant.character }] : []
   const typing = typingPeople.map(person => person.id).join(',')
@@ -556,7 +557,10 @@ export function Messages({ messages, accountId, reedit, conversationId, searchTa
 
   function renderMemberNotice(noticeId: string, joined: MessagingPerson[], reason?: MessagingGroupMemberNotice['reason']) {
     return <p key={noticeId} className="im-message-empty">
-      {joined.map((person, index) => {
+      {joined.map((entry, index) => {
+        // Saved join events can predate the primary twin's derived name.
+        const current = !reason && entry.assistantCharacter ? groupAssistants.get(entry.id) : undefined
+        const person = current?.assistantOwnerId ? current : entry
         const open = !!activeProfile && 'noticeId' in activeProfile && activeProfile.noticeId === noticeId &&
           activeProfile.person.id === person.id
         return <Fragment key={person.id}>
@@ -596,9 +600,7 @@ export function Messages({ messages, accountId, reedit, conversationId, searchTa
         const highlighted = replyHighlight?.id === message.id
         const previousEntry = timeline[index - 1]
         const previousMessage = previousEntry && !('people' in previousEntry) ? previousEntry : undefined
-        const showTime = timeSeparator(message, previousMessage)
-        const continued = !showTime && previousMessage?.senderId === message.senderId && !previousMessage.recalled &&
-          message.createdAt - previousMessage.createdAt <= consecutiveMessageGap
+        const { showTime, continued } = groupMessage(message, previousMessage)
         const parsedAgent = !message.recalled && message.text ? parseProactiveAgentMessage(message.text) : undefined
         const agentSender = parsedAgent?.agentName
         const displayMessage = agentSender ? { ...message, text: parsedAgent.body } : message
@@ -627,7 +629,7 @@ export function Messages({ messages, accountId, reedit, conversationId, searchTa
               aria-label={mine ? '查看我的资料' : `查看${message.senderName}的资料`}
               onClick={event => setProfile(profileMessage?.id === message.id ? undefined : { messageId: message.id, anchor: event.currentTarget })}>
               <Avatar name={message.senderName} athena={isMessagingAssistant(message.senderId) || isMessagingGroupAssistant(message.senderId)}
-                character={group ? groupAssistantCharacters.get(message.senderId) : assistant.character} personId={message.senderId}
+                {...assistantAvatar(message.senderId)} personId={message.senderId}
                 self={mine} image={mine ? ownProfile?.image : undefined} />
             </button>}
             <div className="im-message-body">
@@ -709,7 +711,7 @@ export function Messages({ messages, accountId, reedit, conversationId, searchTa
         const step = groupAssistantProgressById?.[person.id] ??
           (groupAssistantProgress?.assistantId === person.id ? groupAssistantProgress.label : undefined)
         return <div key={person.id} className="im-message im-athena-typing" role="status" aria-label={person.name + ' ' + (step ?? '正在回复')}>
-          <span className="im-message-avatar"><Avatar name={person.name} athena character={person.assistantCharacter} /></span>
+          <span className="im-message-avatar"><Avatar name={person.name} athena {...assistantAvatar(person.id)} /></span>
           <div className="im-message-body">
             {group && <span className="im-sender">{person.name}</span>}
             <div className="im-bubble">
@@ -737,7 +739,7 @@ export function Messages({ messages, accountId, reedit, conversationId, searchTa
     </EworkImageLightbox>}
     {!selecting && activeProfile && profilePersonId && <MessageProfile key={profileMessage?.id ?? profilePersonId} anchor={activeProfile.anchor} dismiss={dismissProfile}
       self={profileIsMine} athena={isMessagingAssistant(profilePersonId) || isMessagingGroupAssistant(profilePersonId)} name={profileName}
-      image={profileIsMine ? ownProfile?.image : undefined} character={group ? author?.assistantCharacter : assistant.character} personId={profilePersonId}
+      image={profileIsMine ? ownProfile?.image : undefined} {...assistantAvatar(profilePersonId)} personId={profilePersonId}
       organization={profileOrganization} username={username} contactChat={contactChat}
       contactAssistant={contactAssistant && { identity: contactAssistant, open: () => openContactAssistant(contactAssistant.ownerId) }} />}
   </div>

@@ -2,6 +2,7 @@ import type { CanvasInspection, CanvasNodeSummary } from '../../../packages/dsh-
 import {spokenOrdinal} from '../../shared/command-navigation'
 import { adjacentLabel,sameLabel,syllables } from './interface-sounds'
 import { pinyin } from 'pinyin-pro'
+import { linkedSize, nextAxis } from './pixel-unit-review'
 import { splitReadback } from './interface-clauses'
 
 type Dimensions = Partial<Record<'width' | 'height', number>>
@@ -74,6 +75,7 @@ export function cornerUndo(raw: string) {
 export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, dimension: (s: string) => number) {
   if (
     !spatialReference(raw) ||
+    splitMeasure.test(raw) ||
     !/[宽高]/u.test(raw) ||
     !/(?:调|改|设|变)/u.test(raw) ||
     doubtful.test(raw) ||
@@ -84,8 +86,8 @@ export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, 
   const text = raw
     .replace(/\s+/gu, '')
     .replace(/[。！!]+$/u, '')
-    .replace(/^(?:请你?|麻烦你?|帮我|给我|再|先|把|将|一下|在|这张|研究看板上|看板上|画布上|[，,。])+/u, '')
-    .replace(/(?:就好|就行|哈|吧|谢谢|啊|啦)+$/u, '')
+    .replace(/^(?:[嗯哎哦诶嘿][，,]?)?(?:请你?|麻烦你?|帮我|给我|给(?=[左右][上下])|再|先|快点?|赶紧|马上|把|将|一下|在|这张|研究看板上|看板上|画布上|[，,。])+/u, '')
+    .replace(/(?:就好|就行|哈|吧|谢谢|啊|啦|呀|哦|呗)+$/u, '')
   const initial = /^(?:调整?|设置?|改)(?:一下)?(?:[，,。])?(?=[左右][上下])/u.exec(text)
   const body = text.slice(initial?.[0].length ?? 0)
   if (!/^[左右][上下]/u.test(body)) return
@@ -132,11 +134,13 @@ export function geometry(view: CanvasInspection, raw: string, resolve: Resolve, 
   return validateProposed(view, updates)
 }
 
+const axisBoundary=new RegExp('^[，,、]?'+nextAxis+'(?=[宽高])','u')
+
 function measure(card: CanvasNodeSummary, rest: string, confirmed: boolean, dimension: (s: string) => number) {
   const fields: Dimensions = {}
   while (rest) {
     const m =
-      /^(宽度?|高度?)(?:帮我|给我)?((?:调|调整|改|设|设置|变|换)(?:为|成|到)?)?([1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,10})((?:个)?(?:像素|px))?/iu.exec(
+      /^(宽度?|高度?)(?:帮我|给我)?((?:也|再)?(?:调整?|改|设置?|变|换)(?:为|成|到|至)?)?([1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,10})([，,]?(?:个)?(?:像素|px))?/iu.exec(
         rest,
       )
     if (!m) return
@@ -154,7 +158,9 @@ function measure(card: CanvasNodeSummary, rest: string, confirmed: boolean, dime
     )
       throw Error('请为每张卡片各指定一次完整的宽度或高度')
     fields[key] = value
-    rest = rest.slice(m[0].length).replace(/^(?:[，,、]?(?:和|再|还有|同时|以及)?)(?=[宽高])/u, '')
+    // Consume a connector only between a complete value and another
+    // dimension. A different object or trailing action stays unparsed.
+    rest = rest.slice(m[0].length).replace(axisBoundary,'')
   }
   return { fields, confirmed }
 }
@@ -186,9 +192,52 @@ export function validateProposed(view: CanvasInspection, updates: GeometryChange
 // size verb additionally requires an independent imperative in both.
 // Polyphonic verbs only at a confirmed imperative boundary. Both
 // transcripts must independently agree on every label, axis and number.
+// A closing request to do both changes together refers to the two
+// measured axes, never a second card. Keep this out of title parsing.
+function twoDimensions(raw:string) {
+  if(raw.length>100||splitMeasure.test(raw)||doubtful.test(raw)||unsafe.test(raw))return
+  const text=raw.replace(/[ ，,]/gu,'').replace(/[。!！]$/u,'')
+  const tail=/(?:这[俩两]|这?两[项个])一起(?:调|调整|改|设置)(?:一下)?[啊吧呀]?$/u.exec(text)
+  if(!tail)return
+  const body=text.slice(0,tail.index)
+  const pair=linkedSize.exec(body)
+  if(!pair||pair[1]===pair[2])return
+  return body
+}
+
 const readings=new Set(pinyin('调',{toneType:'none',type:'array',multiple:true}))
 export function pairedGeometry(a: string, b: string, same: (a: string, b: string) => boolean) {
   if (a.length > 128 || b.length > 128 || unsafe.test(a + b)) return
+  if(a.includes('一起')&&b.includes('一起')){
+    const pair=twoDimensions(a)
+    if(pair&&pair===twoDimensions(b))return pair
+  }
+  // 掉到 alone can describe a measurement. Require the literal verb
+  // on the other channel, an independent command for the other axis
+  // and the exact same two values and address. Never repair data.
+  if ((a.includes('掉到') || b.includes('掉到')) && !splitMeasure.test(a) && !splitMeasure.test(b)) {
+    const clean = (raw:string) => raw.replace(/[ ，,]/gu,'').replace(/[。!！]+$/u,'')
+    const other = clean(a.includes('掉到') ? a : b)
+    const clear = clean(a.includes('掉到') ? b : a)
+    const axes = linkedSize.exec(clear)
+    if (axes && axes[1] !== axes[2] && other.replace(/([宽高]度?)掉到/u,'$1调到') === clear) return clear
+  }
+  // Require a literal particle on one path and an identical absolute
+  // pixel measurement on both. Limit confusions to the final syllable.
+  // Never reinterpret a multiplier, a title, or a split numeric token.
+  if (/像素[呗吧]/u.test(a) || /像素[呗吧]/u.test(b)) {
+    const strip = (raw:string) => raw.replace(/[\s，,]/gu,'').replace(/[。！!]+$/u,'')
+    const first=strip(a), second=strip(b)
+    const literal = /像素[呗吧]$/u.test(first)
+    const [clear,other]=literal?[first,second]:[second,first]
+    // A weak final 呗 can also be transcribed as 为. It cannot be a
+    // dangling connector before another value, qualifier or second action.
+    const suffix=clear.endsWith('呗')?/[倍为]$/u:/版$/u
+    if (!doubtful.test(a+b) && !/[；;\r\n]|标题|名字|名称|更名|改名/u.test(a+b) && !clear.includes('倍') &&
+        !splitMeasure.test(a) && !splitMeasure.test(b) && suffix.test(other) && other.slice(0,-1)===clear.slice(0,-1) &&
+        /[宽高]度?(?:直接)?(?:设(?:置)?|改|调整?)(?:为|成|到)[1-9]\d{1,3}像素[呗吧]$/u.test(clear))
+      return literal ? a : b
+  }
   // A spoken unit can be homophonic. Bind it only to a complete
   // measured edit with the identical target, axes and digits, with
   // one literal unit. The regular geometry parser validates the rest.
@@ -286,31 +335,175 @@ export function selectionEcho(primary:string,device:string){
   if(corroborated===key)return primary
 }
 
+// A deictic size request has no ambient gaze information. Only a
+// singular live selection can supply the target. Require an explicit
+// imperative in both readings, retain competing title interpretations
+// and leave every digit and unit to the normal dimension validators.
+export function pairedCurrentSize(view: CanvasInspection, a: string, b: string): [string,string] | undefined {
+  const part = (raw:string) => {
+    if (raw.length > 120 || splitMeasure.test(raw) || doubtful.test(raw) || unsafe.test(raw) || /[\r\n?？]/u.test(raw)) return
+    const text = raw.normalize('NFKC').replace(/\s+/gu,'')
+    const m = /^((?:(?:那个|哎呀|[哎嗯哦诶好嗨嘿喂唉]),?)?(?:麻烦(?:你|帮忙)?|请你?|给我|帮我|替我|快点?|立刻|马上|现在就|赶快|赶紧|直接){0,3}[把将])((?:我?(?:(?:现在|目前|当前)(?:正在|在)?|正(?:在)?)看着?的|(?:当前|目前|现在)(?:的)?|(?:我|当前|我现在|已)?选中的?)?(?:这(?:一|1)?(?:张|个|块))?)(卡片|卡块|组件)(的?)([宽高]度?(?:设置?|改|调整?)(?:为|成|到|至).+)$/u.exec(text)
+    if (!m || !m[2] || (m[2] === '现在' || m[2] === '现在的') && !m[4]) return
+    const role = m[2]!.replace('1','一') + m[3]
+    const address = m[1]!.replace(',','') + role
+    return {address, role, values:m[5]!}
+  }
+  const left = part(a), right = part(b)
+  if (!left || !right || left.role !== right.role) return
+  const candidates = [left.address, right.address].flatMap(s => [s,s.replace('这一','这'),s.replace('这一','这1')])
+  // A title can start within the polite lead or end at the role.
+  if (view.nodes.some(node => {
+    const label = node.title?.normalize('NFKC').replace(/[\s,。]/gu,'')
+    return label && label.length >= 2 && candidates.some(s => s.includes(label))
+  })) throw Error('指代与卡片标题冲突，请说明卡片的完整名称')
+  const selected = currentCard(view,'把当前卡片的')
+  if (!selected) return
+  return ['把当前卡片的' + left.values, '把当前卡片的' + right.values]
+}
+
+// “当前卡片” has no positional meaning. It can only refer to the
+// single selected node, never the first result or the last edit.
+export function currentCard(view: CanvasInspection, address: string) {
+  const part = /^(?:[嗯哎哦诶嘿好][，,]?)?(?:请你?|麻烦你?|给我|帮我|替我|先|再|快点?|赶紧|马上|把|将|给(?=当前|现在)){0,6}((当前|现在)的?(这(?:[一1]?[张个块])?)?)(卡片|卡块|组件)的?$/u.exec(address)
+  if (!part) return
+  // A leading 现在 may just describe time. Require both the explicit
+  // object marker and a possessive when no demonstrative was spoken.
+  const present = part[2] === '现在' && !part[3]
+  if (present && !/[把将]现在的?(?:卡片|卡块|组件)的$/u.test(address)) return
+  const names = new Set([part[1]!, part[2]!, part[1]! + part[4], part[2]! + part[4]])
+  if (/^[嗯哎哦诶嘿好]/u.test(address)) {
+    const literal = address.replace(/[，,]/gu, '').replace(/的$/u,'')
+    names.add(literal)
+    names.add(literal.slice(0,-part[4]!.length))
+  }
+  if (present) {
+    names.add(part[4]!)
+    names.add(address.slice(0,-1))
+    names.add(address.slice(address.search(/[把将]现在/u),-1))
+  }
+  if (part[3]) {
+    names.add(part[3])
+    names.add(part[3] + part[4])
+    names.add(part[3].replace(/[一1]/u,'') + part[4])
+  }
+  const selection = [...view.selectedIds]
+  const matches = view.nodes.filter(node => node.id === selection[0])
+  if (selection.length !== 1 || matches.length !== 1 ||
+      view.nodes.some(node => node.title && names.has(node.title.normalize('NFKC').replace(/\s+/gu,''))))
+    throw Error('当前卡片指代不唯一，请选中一张卡片并说明名称')
+  return {selection, matches}
+}
+
+// A recognizer can typeset the second axis as a multiplication sign.
+// Never read the sign alone as an edit. Require the other transcript to
+// explicitly assign height, with the same address and literal dimensions.
+export function pairedSizeNotation(a: string, b: string): [string,string] | undefined {
+  if (a.length > 128 || b.length > 128 || a.includes('×') === b.includes('×') ||
+      splitMeasure.test(a) || splitMeasure.test(b) || doubtful.test(a + b) || unsafe.test(a + b) ||
+      /[\r\n；;]|不是|别|保留|保持|或者|还是|标题|名称|名字|命名|改名|撤销|只改/u.test(a + b)) return
+  const compact = a.includes('×') ? a : b
+  const full = compact === a ? b : a
+  const read = (text:string) => /^([^，,。×]{2,72}?(?:卡片|组件)的?宽度?(?:设置?|调整?|改)(?:为|成|到|至)[1-9]\d{1,3}(?:像素|px)?)(×|[，,]?高度?(?:设置?|调整?|改)(?:为|成|到|至))([1-9]\d{1,3}(?:像素|px)?)[。！!]?$/iu.exec(text.replace(/ /gu,''))
+  const x = read(compact), y = read(full)
+  if (!x || !y || x[2] !== '×' || y[2] === '×' || x[1] !== y[1] || x[3] !== y[3]) return
+  const expanded = compact.replace('×',y[2]!)
+  return compact === a ? [expanded,full] : [full,expanded]
+}
+
+// Expand only the terminal two-axis assignment. Require both units of
+// meaning (width/height in either order) and two explicitly linked values.
+// Keep the entire address for the regular name, corner or selection check.
+const sizeValue = '([1-9]\\d{0,4}|[一二两三四五六七八九十百千零]{1,10})(?:(?:个)?(?:像素|px))?'
+const orderedSize = new RegExp('^(.{1,72}?(?:卡片|组件)的?)([宽高])度?(?:和|与)?([宽高])度?' +
+  '(?:分别|依次|都|一起)?(?:设置?|改|调整?)(?:为|成|到|至)' +
+  sizeValue + '(?:和|与|、|乘以|×)' + sizeValue + '(?:就好|就行|吧|呗|哈|呀)?$', 'iu')
+// The axis may follow its value, as in “三百宽、二百高”. The whole
+// assignment, including both axes and the live object, stays mandatory.
+// A pause at an axis is harmless. A pause inside a number is not.
+const trailingAxes = new RegExp('^(.{1,72}?(?:卡片|组件)的?),?(?:直接)?(?:设置?|改|调整?)(?:为|成|到|至)' +
+  sizeValue + ',?([宽高])(?:,|、|和|与)?' + sizeValue + ',?([宽高])(?:就好|就行|吧|呗|哈|呀)?$', 'iu')
+const leadingAxes = new RegExp('^(.{1,72}?(?:卡片|组件)的?),?(?:直接)?(?:设置?|改|调整?)(?:为|成|到|至)' +
+  '([宽高])度?' + sizeValue + '(?:,|、|和|与)?([宽高])度?' + sizeValue + '(?:就好|就行|吧|呗|哈|呀)?$', 'iu')
+export function orderedDimensions(raw: string) {
+  if (raw.length > 128 || splitMeasure.test(raw) || doubtful.test(raw) || unsafe.test(raw) ||
+      /[\r\n]|不是|保留|或者|还是|保持|标题|名称|名字|命名|改名|撤销/u.test(raw)) return
+  const compact=raw.normalize('NFKC').replace(/\s+/gu,'')
+  const lead=leadingAxes.exec(compact)
+  if(lead){
+    if(lead[2]===lead[4]||/别|,|。/u.test(lead[1]!))return
+    return lead[1]!+lead[2]+'改为'+lead[3]+lead[4]+'改为'+lead[5]
+  }
+  const post=trailingAxes.exec(compact)
+  if(post){
+    if(post[3]===post[5]||/别|,|。/u.test(post[1]!))return
+    return post[1]!+post[3]+'改为'+post[2]+post[5]+'改为'+post[4]
+  }
+  const pair = orderedSize.exec(compact)
+  if (!pair || pair[2] === pair[3] || pair[1]!.includes('别')) return
+  return pair[1]! + pair[2] + '改为' + pair[4] + pair[3] + '改为' + pair[5]
+}
+
+// Both the provisional speech guard and the board resolver must
+// recognize the same whole address. Only the live board can bind it.
+export const namedAddress = /^(?:请你?|麻烦你?|帮我|替我|先|给我|把|将){0,5}(名叫|名称叫|名字叫|名为|题为|标题(?:叫|为|是)|叫做)(.{2,72}?)(的|[这那]一?[张块个])(卡片|组件)的?$/u
+
+// Share the address grammar with the pause guard. This recognizes
+// syntax only. Uniqueness and longer literal titles need a live board.
+export const propertyLead = /^(?:(?:劳驾|有劳|烦请|麻烦一下)[，,。]?|(?:hey|[嗨嘿诶欸哎嗯啊哦喂](?:[，,。]?对[了啦]?)?|阿对[了啦]?|对[了啦])[，,。]?(?:(?:赶紧|快点?|赶快|直接)[，,。]?)?|(?:赶紧|快点?|赶快|直接)[，,。]?)(?=(?:帮我|请你?|给我|麻烦你?|替我)?[把将])/iu
+export function literalSizeTarget(address:string){
+  const subject = /^(?:请你?|麻烦你?|帮我|替我|给我|先|再){0,4}(把|将)([\p{L}\d]{2,40}?)((?:的|[这那](?:一?[张块个])?)?(?:卡片|组件))的?$/u.exec(address)
+  if (!subject) return
+  const name = subject[2]!
+  if (/当前|现在|选中|圈选|这|那|第|[左右上下]角|左上|左下|右上|右下|之前|刚才|调整|尺寸|改|其他|所有|每个|两个|一起|另外|分别/u.test(name)) return
+  return subject
+}
+
+// Apply both axes together. The board resolver owns the exact name,
+// and each completed reading has to produce the same validated update.
+export function namedDimensions(view: CanvasInspection, raw: string,
+  resolve: (address: string) => CanvasNodeSummary | undefined, dimension: (s:string) => number) {
+  if (raw.length > 128 || splitMeasure.test(raw) || unsafe.test(raw) || doubtful.test(raw) ||
+      !raw.includes('宽') || !raw.includes('高') || /别|保留|保持|只改|不动|或者|还是|撤销/u.test(raw)) return
+  const text = raw.normalize('NFKC').replace(/\s+/gu,'').replace(/[。!]+$/u,'').replace(/(?:就行|就好|吧|呗|哈|呀|啊)$/u,'')
+  const pair = /^(.{2,72}?(?:卡片|组件)的?)([宽高]度?(?:设(?:置)?|改|调整?)(?:为|成|到).+)$/u.exec(text)
+  if (!pair || !pair[2]!.includes('宽') || !pair[2]!.includes('高')) return
+  const card = resolve(pair[1]!)
+  if (!card) return
+  const result = measure(card,pair[2]!,false,dimension)
+  if (!result?.confirmed || result.fields.width === undefined || result.fields.height === undefined)
+    throw Error('没有核实该卡片的两个尺寸，未更改看板')
+  return validateProposed(view,[{id:card.id,fields:result.fields}])[0]
+}
+
 // Bind the subjects first. One measurement can then be distributed to
 // every named corner, or to a verified selection, in a single transaction.
 // A singular "the selected one" cannot fan out to the whole selection.
 export function sharedGeometry(view:CanvasInspection,raw:string,resolve:Resolve,dimension:(s:string)=>number) {
   if(raw.length>128||splitMeasure.test(raw)||!/[宽高]/u.test(raw)||unsafe.test(raw)||doubtful.test(raw)||/标题|名字|名称|命名|改名|别|不动/u.test(raw))return
   const text=raw.normalize('NFKC').replace(/\s+/gu,'').replace(/[。!]+$/u,'')
-    .replace(/^(?:请你?|麻烦你?|帮我|给我|替我|再|先|把|将|看板上|画布上|一起|同时|,){0,7}/u,'')
-    .replace(/(?:就好|就行|哈|吧|谢谢|啊|啦|呀|哦){0,2}$/u,'')
-  const split=text.search(/[宽高]度?(?=(?:都|一起|同时|分别|均)?(?:改|设|调|变|[0-9一二三四五六七八九十两]))/u)
+    .replace(/^(?:[嗯哎哦诶],?)?(?:请你?|麻烦你?|帮我|给我|替我|再|先|把|将|看板上|画布上|一起|同时|,){0,7}/u,'')
+    .replace(/(?:就好|就行|哈|吧|呗|谢谢|啊|啦|呀|哦){0,2}$/u,'')
+  const split=text.search(/[宽高]度?(?=(?:都|一起|同时|分别|均|直接(?=[改设调变]))?(?:改|设|调|变|[0-9一二三四五六七八九十两]))/u)
   if(split<0)return
   const prefix=text.slice(0,split)
-  const values=text.slice(split).replace(/^([宽高]度?)(?:都|一起|同时|均)/u,'$1')
+  const values=text.slice(split).replace(/^([宽高]度?)(?:都|一起|同时|均|直接(?=[改设调变]))/u,'$1')
   const address=prefix.replace(/^(?:改变|调整?|设置?|修改)(?:一下)?(?:把|将)?/u,'')
     .replace(/(?:的|,)?(?:都|均|一起|同时)?(?:调整?|改|设置?|变)?(?:为|成|到)?[,。]?$/u,'')
   const selected=/^(?:当前|现在|已经|已|正|我|被|手动|刚刚?){0,4}(选中|圈选)(?:的)?(?:那|这)?([一二两三四五六1-6]?)(?:张|块|个|项)?(?:卡片|卡块|组件|卡)?$/u.exec(address)
   const count=/(?:那|这)?([一二两三四五六1-6])(?:张|个|块)(?:卡片|卡块|组件|卡)?$/u.exec(address)
   const subjects=address.slice(0,count?.index??address.length).split(/(?:还有|以及|和|与|跟|、|,)(?:把|将)?/u)
-  if(!selected&&(subjects.length<2||subjects.length>4||subjects.some(s=>!/^([左右][上下])(?:角|边|方)?(?:的)?(?:那|这)?(?:一?[张个块])?(?:卡片|卡块|组件|卡)?$/u.test(s))))return
+  const current=currentCard(view,address)
+  if(!selected&&!current&&(subjects.length<2||subjects.length>4||subjects.some(s=>!/^([左右][上下])(?:角|边|方)?(?:的)?(?:那|这)?(?:一?[张个块])?(?:卡片|卡块|组件|卡)?$/u.test(s))))return
   const confirmed=/调整?|改|设|变/u.test(prefix)
   if(!confirmed&&!/[改调设变]/u.test(values))return
   const wrong='指定的卡片数量或位置与当前画布不符，未更改看板'
   if(view.nodes.some(n=>n.title&&n.title.replace(/\s+/gu,'')===address))throw Error(wrong)
-  const selection=selected?[...view.selectedIds]:undefined
-  const cards=selection?view.nodes.filter(n=>selection.includes(n.id)):subjects.map(s=>resolve(s.slice(0,2)))
-  const expected=selected?(selected[2]?spokenOrdinal(selected[2]):1):count?spokenOrdinal(count[1]!):subjects.length
+  const selection=selected?[...view.selectedIds]:current?.selection
+  const cards=current?.matches??(selection?view.nodes.filter(n=>selection.includes(n.id)):subjects.map(s=>resolve(s.slice(0,2))))
+  // A comma after an interjection can remain in the address. Once the
+  // entire address is a singular reference, it never counts as a list.
+  const expected=current?1:selected?(selected[2]?spokenOrdinal(selected[2]):1):count?spokenOrdinal(count[1]!):subjects.length
   if(!cards.length||cards.length!==expected||selection&&cards.length!==selection.length||new Set(cards.map(c=>c.id)).size!==expected)throw Error(wrong)
   const updates=cards.map(card=>{
     const m=measure(card,values,confirmed,dimension)

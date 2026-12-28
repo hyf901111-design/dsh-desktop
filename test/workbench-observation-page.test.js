@@ -10,6 +10,23 @@ const defaultDateRequest=readFileSync(new URL('./fixtures/workbench-yield-defaul
 const plan={title:'年末曲线',panels:[{title:'利率复盘',type:'files',htmlFile:{name:'利率复盘.html',observationComparison:true}}]}
 const render=request=>prepareWorkbenchWebpages(plan,'study',request)
 
+it('recovers a mislabeled complete static page without converting live bindings or other artifacts',()=>{
+ const html=render(request).pages[0].html
+ const panel={type:'html',title:'历史利差',size:'wide',layout:'wide',htmlFile:{name:'年末曲线.html',html}}
+ const prepare=(overrides={},prompt='把原表做成历史快照，以后不要自动更新。')=>
+  prepareWorkbenchWebpages({panels:[{...panel,...overrides}]},'archived-rates',prompt)
+ const result=prepare()
+ expect(result.pages[0].html).toBe(html)
+ expect(result.args.panels[0]).toMatchObject({type:'files',artifact:{type:'files',presentation:'webpage'}})
+ expect(panel.type).toBe('html')
+ for(const extra of [{intervalMinutes:15},{binding:'quotes'},{type:'market'},{profile:'treasury'},{view:{}}]){
+  expect(()=>prepare(extra)).toThrow('网页文件用')
+ }
+ expect(()=>prepare({},'工作台每天自动更新')).toThrow('网页文件用')
+ expect(()=>prepare({},'只用原生组件')).toThrow('原生交付')
+ expect(()=>prepare({htmlFile:{...panel.htmlFile,name:'../越界.html'}})).toThrow()
+})
+
 it.each([request,defaultDateRequest])('binds a three-day public-source disclosure to the first native create request',async input=>{
  let guard,agent
  const hooks=new Map(),dispose=registerWorkbenchExecutionPolicy({tools:{guard:handler=>{guard=handler;return()=>{}}},systemPrompt:{context:()=>()=>{}},on:(n,fn)=>{hooks.set(n,fn);return()=>{}}})
@@ -72,7 +89,15 @@ it('resolves requested default dates from the actual records and retains the bar
    const doc=win.document
    doc.write(render(other).pages[0].html)
    new Function('document',doc.querySelector('script').textContent)(doc)
-   expect(Array.from(doc.querySelectorAll('select'),s=>s.value)).toEqual(['2024-12-30','2024-12-27','0'])
+   expect(Array.from(doc.querySelectorAll('select'),s=>[s.name,s.value])).toEqual([
+    ['pair','0'],['baseline','2024-12-30'],['observation','2024-12-27']
+   ])
+   expect(doc.querySelector('[data-workbench-time]').querySelectorAll('select')).toHaveLength(2)
+   const curve=doc.querySelector('[role=slider]')
+   curve.dispatchEvent(new win.KeyboardEvent('keydown',{key:'End'}))
+   expect(curve.getAttribute('aria-valuenow')).toBe(String(data.fields.length))
+   expect(curve.getAttribute('aria-valuetext')).toContain(data.fields.at(-1))
+   expect(doc.querySelector('[data-observation-detail]').firstElementChild.textContent).toBe(data.fields.at(-1))
    expect(Array.from(doc.querySelectorAll('output'),e=>Number(e.textContent))).toEqual([31,31,0])
    expect(doc.querySelector('footer a').href).toBe(data.source)
    expect(doc.querySelector('footer a').textContent).toBe(data.publisher)

@@ -1,4 +1,5 @@
 import { normalizeIndexedTableRows, templateDataIssue } from './template-data-contract.js'
+import {composeOutput} from './workbench-composition.js'
 import {normalizeChartMetadata} from './chart-template-contract.js'
 import {normalizeAnnouncementFeed} from './announcement-provenance.js'
 import {randomUUID,createHash} from 'node:crypto'
@@ -14,7 +15,10 @@ import {normalizeChartDetailMapping} from './chart-detail-projection.js'
 import {applyObservedPresentation,observedPresentationMetadata} from './component-provenance-display.js'
 import {calculateSourceValue,validateSourceReduction,reduceSourceValues} from './component-derived-values.js'
 import {normalizeObservedUnitMapping} from './component-unit-projection.js'
+import {fundCalendar} from './workbench-fund-close.js'
+import {afterFundClose,checkCloseInterval,isFundClose,nextComponentCheck,nextFundClose} from './workbench-fund-clock.js'
 import {materializeObservedWorkbenchRefresh} from './workbench-observed-refresh.js'
+import {assertObservationProgress} from './workbench-measurements.js'
 import {includesRequestCredentials} from './component-request-credentials.js'
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const forbidden=new Set(['__proto__','constructor','prototype'])
@@ -471,7 +475,7 @@ export function materializeComponentProjection(mapping,responses,now=new Date(),
  return {data:normalizeAnnouncementFeed(data,sourceRecords),mapping}
 }
 export function materializeComponentMapping(mapping,responses,now=new Date(),sourceRecords=[]){
- if(mapping?.observedWorkbench)return materializeObservedWorkbenchRefresh(mapping,responses)
+ if(mapping?.observedWorkbench)return materializeObservedWorkbenchRefresh(mapping,responses,now)
  return materializeComponentProjection(mapping,responses,now,sourceRecords).data
 }
 function rejectCredentials(value){
@@ -585,11 +589,45 @@ export class ComponentDataRefresh {
    requests=active.requests;mapping=active.mapping
   }else if(input.sourceId!==undefined)throw Error('所选数据源不存在')
   const previous=this.records.find(b=>b.ownerAccountId===owner&&b.sessionId===input.sessionId&&b.nodeId===input.nodeId)
-  const intervalMinutes=preserveSettings&&previous?previous.intervalMinutes:input.intervalMinutes
-  const enabled=intervalMinutes>0&&(preserveSettings&&previous?previous.enabled:true)
-  const binding={id:previous?.id??randomUUID(),revision:(previous?.revision??0)+1,ownerAccountId:owner,sessionId:input.sessionId,nodeId:input.nodeId,workspaceId:input.workspaceId,templateId:model.templateId,templateVersion:model.version,requests,mapping,...(input.newsScope?{newsScope:input.newsScope}:{}),...(sources?{sources,sourceId:selectedSource}:{}),intervalMinutes,enabled,status:enabled?'idle':'paused',failures:0,nextRun:enabled?this.now()+intervalMinutes*60000:null}
+  const retain=preserveSettings&&previous&&isFundClose(previous.mapping)===isFundClose(mapping)
+  const intervalMinutes=retain?previous.intervalMinutes:input.intervalMinutes
+  checkCloseInterval(mapping,intervalMinutes)
+  const enabled=intervalMinutes>0&&(retain?previous.enabled:true)
+  const binding={id:previous?.id??randomUUID(),revision:(previous?.revision??0)+1,ownerAccountId:owner,sessionId:input.sessionId,nodeId:input.nodeId,workspaceId:input.workspaceId,templateId:model.templateId,templateVersion:model.version,requests,mapping,...(input.newsScope?{newsScope:input.newsScope}:{}),...(sources?{sources,sourceId:selectedSource}:{}),
+   ...((isFundClose(mapping)||mapping.observedWorkbench?.settings?.profile==='met-hourly')&&
+     typeof model.data?.asOf==='string'?{dataAsOf:model.data.asOf}:{}),
+   intervalMinutes,enabled,status:enabled?'idle':'paused',failures:0,nextRun:enabled?nextComponentCheck(mapping,intervalMinutes,this.now()):null}
   this.active.get(binding.id)?.controller.abort()
   this.records=this.records.filter(b=>b.id!==binding.id);this.records.push(binding);await this.persist();return structuredClone(binding)
+ }
+ // Re-authorize only the saved read-only calls. Keep the failed receipt
+ // and the last data until a separate refresh actually succeeds.
+ async recheck(id,expectedRevision){
+  const b=this.records.find(row=>row.id===id&&row.ownerAccountId===this.options.owner())
+  const check=()=>{
+   if(!Number.isInteger(expectedRevision)||!b||!b.ownerAccountId||b.ownerAccountId!==this.options.owner()||
+      !this.records.includes(b)||this.stopped||this.active.has(id)||b.revision!==expectedRevision||
+      !b.mapping?.observedWorkbench||b.status!=='error'||b.sources)throw Error('组件数据绑定已变化，请重新读取。')
+  }
+  check()
+  const versions=new Map()
+  const requests=await Promise.all(b.requests.map(async r=>{
+   const validated=await this.options.validateRequest({key:r.key,toolId:r.toolId,args:r.args},b)
+   check()
+   const v=validated.connectionRevision
+   if(!validated.schemaDigest||validated.schemaDigest!==r.schemaDigest||validated.toolId!==r.toolId||
+      validated.connectionId!==r.connectionId||!Number.isSafeInteger(v)||v<1||
+      versions.has(r.connectionId)&&versions.get(r.connectionId)!==v)
+    throw Error('接口定义已变化，请重新绑定数据源。')
+   versions.set(r.connectionId,v)
+   return {...r,connectionRevision:v}
+  }))
+  check()
+  b.requests=requests
+  b.revision++
+  const updated=structuredClone(b)
+  await this.persist()
+  return updated
  }
  async configure(id,patch,control={}){
   const b=this.records.find(b=>b.id===id&&b.ownerAccountId===this.options.owner());if(!b)throw Error('组件数据绑定不存在')
@@ -604,9 +642,10 @@ export class ComponentDataRefresh {
    for(const r of selected.requests){requests.push(await this.options.validateRequest({key:r.key,toolId:r.toolId,args:r.args},b));if(this.options.owner()!==owner||!this.records.includes(b)||b.revision!==revision)throw Error('数据配置已变化，请重试')}
    const issue=refreshNewsScopeIssue(selected.mapping,requests,b.newsScope??b.mapping.title,new Date(this.now()));if(issue)throw Error(issue)
   }
+  if(!patch.deleted)checkCloseInterval(selected?.mapping??b.mapping,patch.intervalMinutes??b.intervalMinutes)
   check();this.active.get(id)?.controller.abort();this.active.delete(id)
   if(patch.deleted===true)this.records=this.records.filter(row=>row!==b)
-  else{Object.assign(b,patch);if(selected){b.sources=sources.map(s=>s.id===selected.id?{...s,requests}:s);b.requests=requests;b.mapping=selected.mapping;b.error=undefined;b.failures=0}b.revision++;if(b.intervalMinutes===0)b.enabled=false;b.status=b.enabled?'idle':'paused';b.nextRun=b.enabled?this.now()+b.intervalMinutes*60000:null}
+  else{Object.assign(b,patch);if(selected){b.sources=sources.map(s=>s.id===selected.id?{...s,requests}:s);b.requests=requests;b.mapping=selected.mapping;b.error=undefined;b.refreshIssue=undefined;b.failures=0}b.revision++;if(b.intervalMinutes===0)b.enabled=false;b.status=b.enabled?'idle':'paused';b.nextRun=b.enabled?nextComponentCheck(b.mapping,b.intervalMinutes,this.now()):null}
   await this.persist();return structuredClone(b)
  }
  async tick(){if(this.stopped)return;for(const [key,run]of this.active)if(run.automatic&&!this.isVisible(this.records.find(b=>b.id===key)?.sessionId))run.controller.abort();const due=this.records.filter(b=>b.ownerAccountId===this.options.owner()&&b.enabled&&this.isVisible(b.sessionId)&&b.nextRun<=this.now());await Promise.allSettled(due.slice(0,4).map(b=>this.refresh(b.id,true)))}
@@ -615,6 +654,10 @@ export class ComponentDataRefresh {
   try{control?.signal?.throwIfAborted();if(control?.expectedRevision!==undefined&&b.revision!==control.expectedRevision)throw Error('组件数据绑定版本已变化，请重新读取。')}catch(error){return Promise.reject(error)}
   if(this.active.has(id))return control?Promise.resolve({...structuredClone(b),status:'refreshing'}):this.active.get(id).promise
   if(automatic&&!this.isVisible(b.sessionId))return Promise.resolve()
+  if(automatic&&isFundClose(b.mapping)&&!afterFundClose(this.now())){
+   b.nextRun=b.enabled?nextFundClose(this.now()):null
+   return this.persist()
+  }
   const controller=new AbortController(),abort=()=>controller.abort(control?.signal?.reason)
   control?.signal?.addEventListener('abort',abort,{once:true})
   const target={...structuredClone(b),...(control?.guardId?{guardId:control.guardId}:{})}
@@ -655,19 +698,52 @@ export class ComponentDataRefresh {
    const before=await this.options.inspect(b,signal),model=readTemplateModel(before.spec)
    signal.throwIfAborted()
    if(!before.writable||!model||model.templateId!==b.templateId||model.version!==b.templateVersion)throw Error('组件模板已变化，请重新绑定数据')
+   // Older bindings predate the saved issuance field. Recover it from
+   // the displayed model, never from the wall clock or query time.
+   if(b.mapping.observedWorkbench?.settings?.profile==='met-hourly'&&typeof model.data.asOf==='string'&&current())
+    current().dataAsOf=model.data.asOf
    const scopeIssue=refreshNewsScopeIssue(b.mapping,b.requests,b.newsScope??model.data.title,new Date(startedAt))
    if(scopeIssue)throw Error(scopeIssue)
    const baseline=hash(before.spec)
    const crypto=b.mapping?.type==='market'&&['metrics','table'].includes(b.mapping.variant)&&b.requests.every(isCryptoTickerRequest)
-   const outcomes=await Promise.allSettled(b.requests.map(r=>this.request(b,r,signal)));signal.throwIfAborted()
-   if(b.mapping.observedWorkbench&&outcomes.some(outcome=>outcome.status==='rejected'))throw Error('来源查询失败，已保留上次数据')
+   const close=isFundClose(b.mapping)
+   let calendar
+   if(close){
+    const request=b.requests.find(r=>r.key==='calendar')
+    if(!request)throw Error('缺少收盘交易日历')
+    calendar=await this.request(b,request,signal)
+    signal.throwIfAborted()
+    const session=fundCalendar(calendar,new Date(startedAt))
+    if(!current()||automatic&&!this.isVisible(b.sessionId))return
+    if(automatic&&!session.open){
+     // A holiday check is not a successful data fetch. Do not request
+     // bars or advance the last-success marker on a closed exchange.
+     Object.assign(current(),{status:b.lastSuccess?'unchanged':'idle',nextRun:nextFundClose(this.now())})
+     return structuredClone(current())
+    }
+   }
+   const outcomes=await Promise.allSettled(b.requests.map(r=>close&&r.key==='calendar'?calendar:this.request(b,r,signal)));signal.throwIfAborted()
+   if(b.mapping.observedWorkbench){
+    const failed=outcomes.findIndex(result=>result.status==='rejected')
+    if(failed>=0){
+     // Only use known public-adapter codes. Raw provider errors may
+     // contain sensitive URLs, account identifiers or response bodies.
+     const code=b.requests[failed].toolId==='public_data_query'?outcomes[failed].reason?.code:null
+     const reason=code==='RATE_LIMITED'?'数据源暂时限流':code==='TIMEOUT'?'数据源响应超时':
+      code==='NETWORK_ERROR'?'暂时无法连接数据源':code==='SOURCE_UNAVAILABLE'?'数据源暂不可用':
+      code==='INVALID_RESPONSE'?'无法核验数据源返回的内容':'来源查询失败'
+     throw Error(reason+'，已保留上次数据')
+    }
+   }
    const results=outcomes.map((outcome,i)=>[b.requests[i].key,crypto?normalizeCryptoTickerResult(b.requests[i],outcome):outcome.status==='fulfilled'?outcome.value:(()=>{throw outcome.reason})()])
    const responses=Object.fromEntries(results)
    if(crypto&&!results.some(([,response])=>response.records?.length))throw Error('所有交易对本次均未取得行情；已保留上次内容')
    const observed=b.requests.map(request=>({tool:request.toolId,args:request.args,response:responses[request.key]}))
    const projected=materializeComponentMapping(b.mapping,responses,new Date(startedAt),observed)
    const data={...filterScopedNewsArtifact(projected,observed,b.newsScope??'',{general:generalNewsScope(b.newsScope??model.data.title)}),title:model.data.title}
+   if(close&&data.asOf<model.data.asOf)throw Error('本次收盘记录较早，保留上次数据')
    if(b.mapping.observedWorkbench?.kind==='ecb-cross-rate'&&data.asOf<model.data.asOf)throw Error('本次汇率早于上次公布日，已保留较新的数据')
+   if(b.mapping.observedWorkbench?.kind==='measurements')assertObservationProgress(model.data,data)
    // A source recipe updates data; it cannot silently discard the chosen layout.
    if(model.data.layoutProfile!==undefined)data.layoutProfile=model.data.layoutProfile
    if(templateFor(data)?.id!==b.templateId)throw Error('新数据与当前组件类型不匹配')
@@ -681,6 +757,7 @@ export class ComponentDataRefresh {
     output=acceptArtifactOutput(appendNewsCoverage(output,coverage,{refresh:coverage.entries.some(entry=>entry.status==='not_attempted')?'partial':undefined}))
     if(!output)throw Error('接口数据与覆盖说明超过展示容量，已保留上次内容')
    }
+   output=composeOutput(output,model.reading)
    const spec=JSON.parse(output),accepted=readTemplateModel(spec)
    if(!accepted||accepted.templateId!==b.templateId||accepted.version!==b.templateVersion)throw Error('接口数据不符合当前模板，已保留上次内容')
    const coverageFragment=value=>value?.html?.match(/<aside data-news-query-coverage[\s\S]*?<\/aside>/u)?.[0]
@@ -694,11 +771,12 @@ export class ComponentDataRefresh {
    })
    if(!current()||automatic&&!this.isVisible(b.sessionId))return
    const dataAsOf=data.asOf??(data.type==='view'?data.dataset?.asOf:undefined)
-   Object.assign(current(),{status:unchanged?'unchanged':'success',successSequence:(current().successSequence||0)+1,lastSuccess:this.now(),dataAsOf:typeof dataAsOf==='string'?dataAsOf:undefined,error:undefined,failures:0,nextRun:b.enabled?this.now()+b.intervalMinutes*60000:null})
+   Object.assign(current(),{status:unchanged?'unchanged':'success',successSequence:(current().successSequence||0)+1,lastSuccess:this.now(),dataAsOf:typeof dataAsOf==='string'?dataAsOf:undefined,error:undefined,refreshIssue:undefined,failures:0,nextRun:b.enabled?nextComponentCheck(b.mapping,b.intervalMinutes,this.now()):null})
   }catch(error){
    if(!current()||signal.aborted)return
    const failures=(current().failures??0)+1
-   Object.assign(current(),{status:'error',error:String(error?.message??'取数失败').slice(0,240),failures,nextRun:b.enabled?this.now()+Math.max(b.intervalMinutes*60000,Math.min(3600000,30000*2**Math.min(failures,7))):null})
+   const refreshIssue=error?.refreshIssue==='older-forecast'&&b.mapping.observedWorkbench?.settings?.profile==='met-hourly'?'older-forecast':undefined
+   Object.assign(current(),{status:'error',error:String(error?.message??'取数失败').slice(0,240),refreshIssue,failures,nextRun:!b.enabled?null:isFundClose(b.mapping)?nextFundClose(this.now(),true):this.now()+Math.max(b.intervalMinutes*60000,Math.min(3600000,30000*2**Math.min(failures,7)))})
   }finally{if(current()){if(signal.aborted||automatic&&!this.isVisible(b.sessionId))current().status=b.enabled?'idle':'paused';await this.persist()}}
   return structuredClone(current())
  }

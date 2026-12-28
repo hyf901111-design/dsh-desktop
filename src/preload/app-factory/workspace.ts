@@ -1,4 +1,12 @@
-import { troyAppId } from '../../shared/builtin-workspace-apps'
+import { preferredVenue } from '../../../packages/digital-efund/src/venue-switch'
+import { mountDigitalOffice, OfficeSessions, type OfficeControls } from './digital-office'
+import { enterOfficeSidebar } from './office-sidebar'
+import { clientTheaterCollection } from './theater-client'
+import { ipcRenderer } from 'electron'
+import { mountLibraryCatalog } from './library-catalog'
+import { openTheaterBook } from './theater-render'
+import type { OfficePages } from '../../shared/digital-office'
+import { digitalEfundAppId, troyAppId } from '../../shared/builtin-workspace-apps'
 import type { TroyService } from '../../shared/troy-night'
 import type {FactoryGoalScope} from './goal'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -42,6 +50,7 @@ import historyIcon from '../browser/assets/history.svg?inline'
 import { configureFactoryMenuButton, factoryMenuItem, showFactoryEditorMenu, type FactoryEditorMenuOptions } from './editor-menu'
 import editorMenuStyles from './editor-menu.css?raw'
 import workspaceSettingsIcon from '../browser/assets/settings.svg?inline'
+import townLogo from './efund-town.svg?raw'
 import styles from './workspace.css?raw'
 
 type EditorView = 'home' | 'directory' | 'board' | 'preview' | 'run'
@@ -57,7 +66,7 @@ const previousDocumentCompareTemplates = new Set([
   '49e7d646259bbcefa8ffd22734f5375522962dcb51f8ced33610794433a6c86c'
 ])
 
-export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string) {
+export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string, officeSettings?: OfficeControls) {
   mountWorkspaceWelcomeStyles(doc)
   const win = doc.defaultView!
   const nextInspiration = createFactoryInspirationPicker()
@@ -102,6 +111,28 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   let pendingPreview: Promise<void> = Promise.resolve()
   const iconRequests = new Set<AbortController>()
   let clearBoard: ReturnType<typeof mountFactoryBoard> | undefined
+  const officeSessions = new OfficeSessions(() => {
+    doc.dispatchEvent(new win.Event('sherlock:digital-office-sessions'))
+  }, (officeSession, version, draft) => {
+    const owner = profile
+    if (!owner || owner !== getFactoryProfile()) return
+    void projects.office(owner,{action:'save-draft',officeSession,version,draft}).then(reply => {
+      if (owner === profile && reply.status >= 500) report('草稿保存失败，请检查磁盘空间。')
+    }).catch(() => { if (owner === profile) report('草稿保存失败，请检查磁盘空间。') })
+  })
+  let listRequest = 0
+  const loadOfficeRows = () => {
+    const owner = profile, ticket = ++listRequest
+    if (!owner) return
+    const venue = preferredVenue(win)
+    void projects.office(owner, {action:'sidebar',venue,nativeSidebar:true}).then(({body}) => {
+      if (ticket === listRequest && owner === profile && owner === getFactoryProfile() && Array.isArray(body.rows))
+        officeSessions.list(body.rows,venue)
+    }).catch(() => { /* A verified attach also supplies this account's row metadata. */ })
+  }
+  loadOfficeRows()
+  let officePreview: ReturnType<typeof mountDigitalOffice> | undefined
+  let leaveOfficeSidebar: (() => void) | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let previewMarks:ReturnType<typeof mountFactoryPreviewMarks>|undefined
   let dismiss: (() => void) | undefined
@@ -126,6 +157,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     // The right pane briefly clears its binding while restoring the same session.
     if(!sessionId)return
     generationSession=sessionId
+    if (doc.body.dataset.appFactoryProject === digitalEfundAppId) officePreview?.switchSession(sessionId)
     syncGeneration()
     rememberConversationView()
   }
@@ -161,7 +193,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     return done
   }
   function closeDialog() { const hide = dismiss; dismiss = undefined; hide?.() }
-  function clearWorkspace() {
+  function clearWorkspace(keepTownOpening = false) {
     directory = undefined
     projectList = undefined
     win.clearTimeout(projectRefresh)
@@ -169,12 +201,15 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     closeDialog()
     clearBoard?.(); clearBoard = undefined
     previewMarks?.dispose(); previewMarks=undefined
+    officePreview?.dispose(); officePreview = undefined
     preview?.dispose(); preview = undefined
     pendingPreview=Promise.resolve()
     root.removeAttribute('aria-labelledby')
     root.setAttribute('aria-label',createAppLabel)
+    delete header.dataset.officeSessions
     header.replaceChildren(); header.classList.remove('workspace-app-topbar','af-editor-header','af-directory-topbar'); delete header.dataset.workspaceAppView
-    content.replaceChildren(); status.textContent = ''
+    if (!keepTownOpening) content.replaceChildren()
+    status.textContent = ''
   }
   const conversationScope=():FactoryConversationScope=>view==='run'?'published':'draft'
   function rememberConversationView() {
@@ -353,15 +388,59 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   // ID alone is insufficient. Only the exact HTML read from the installed
   // built-in can obtain this capability, never an edited draft or import.
+  const installedOffices = new WeakMap<ProjectDraft, OfficePages>()
   const builtInTroy=new WeakMap<ProjectDraft,string>()
+  function showOpening(host: HTMLElement, town: boolean) {
+    // Keep one running animation across the local snapshot read and the frame mount.
+    if (town) {
+      const existing = host.querySelector<HTMLElement>(':scope > [data-town-opening]:only-child')
+      if (existing) return existing
+      const opening = el('div', 'af-town-opening')
+      opening.dataset.townOpening = ''
+      opening.setAttribute('role', 'status')
+      opening.setAttribute('aria-label', '正在加载易方达小镇')
+      opening.innerHTML = townLogo
+      host.replaceChildren(opening)
+      return opening
+    }
+    const opening = appFactoryOpening(doc)
+    host.replaceChildren(opening)
+    return opening
+  }
   function mountPreview(p: ProjectDraft, pane: HTMLElement, scope: 'draft'|'published',markButton?:HTMLButtonElement) {
     const mark=epoch
     const stage=markButton?el('div','af-preview-stage'):undefined
     const frameHost=stage?el('div','af-preview-frame'):pane
-    const opening=appFactoryOpening(doc)
-    frameHost.replaceChildren(opening)
+    const office = scope === 'published' && p.id === digitalEfundAppId ? installedOffices.get(p) : undefined
+    const opening = showOpening(frameHost, !!office)
     if(stage){pane.classList.add('af-author-preview');stage.append(frameHost);pane.replaceChildren(stage)}
     pendingPreview=storageQueue.then(async()=>{
+      if (office && p.html === office.html) {
+        const valid = () => mark === epoch && current(p) && getFactoryProfile() === p.owner && p.html === office.html
+        if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data),
+          officeSessions, officeSettings ? { topbar: header, ...officeSettings } : undefined, {
+            collection: session => clientTheaterCollection(doc, p.owner, session),
+            connect(session) {
+              const {port1,port2} = new MessageChannel()
+              ipcRenderer.postMessage('digital-office:theater', {owner:p.owner, session}, [port2])
+              return port1
+            },
+            open: openTheaterBook
+          }, (host, active) => mountLibraryCatalog(host, active, {
+            received: refresh => ipcRenderer.invoke('knowledge:request', 'public-catalog', { refresh }),
+            receipts: () => ipcRenderer.invoke('knowledge:request', 'library-receipts'),
+            withdraw: async (id, shareId) => {
+              await ipcRenderer.invoke('knowledge:request', 'unshare', { id, shareId })
+            },
+            add: file => ipcRenderer.invoke('knowledge:request', 'import-file', {
+              transferId: crypto.randomUUID(), path: filePath(file),
+            }),
+            publish: async (id, category) => {
+              await ipcRenderer.invoke('knowledge:request', 'share', { id, category })
+            },
+          }))
+        return
+      }
       const initial=await projects.readData(p.owner,p.id,scope)
       if(mark!==epoch || !current(p))return
       let html = p.html
@@ -491,7 +570,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     if (documentCompareDemo && p !== documentCompareDemo.draft) stopDocumentCompareDemo()
     if(project!==p || view!==next)rememberConversationView()
     if(p && next!=='run')p=residentDraft(p.id)?.draft??p
-    epoch++; clearWorkspace(); project=p; view=next
+    epoch++; clearWorkspace(next === 'run' && !!p && installedOffices.has(p)); project=p; view=next
     if (next !== 'run') doc.body.dataset.appFactoryEntry =
       host.current()?.route === manageAppsRoute ? manageAppsRoute : 'app-factory'
     rememberPage()
@@ -528,10 +607,12 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       doc.body.dataset.appFactoryAppId=p.id
       header.classList.add('workspace-app-topbar')
       header.dataset.workspaceAppView=p.id
-      const heading=button('',()=>showProjectConversations(heading,p),'workspace-app-title af-run-conversations')
-      heading.setAttribute('aria-label','项目对话，'+p.name)
-      heading.title='项目对话'
-      configureFactoryMenuButton(heading)
+      const office = installedOffices.has(p)
+      const heading = button('', () => office ? officePreview?.show() : showProjectConversations(heading,p),
+        'workspace-app-title' + (office ? '' : ' af-run-conversations'))
+      heading.setAttribute('aria-label',(office ? '打开右侧对话，' : '项目对话，')+p.name)
+      heading.title = office ? '打开右侧对话' : '项目对话'
+      if (!office) configureFactoryMenuButton(heading)
       const icon=el('i','af-app-glyph')
       icon.setAttribute('aria-hidden','true')
       icon.style.maskImage='url("'+displayFactoryIcon(p.icon)+'")'
@@ -542,7 +623,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       heading.append(icon,title)
       if(p.hideBackButton!==true)mountRunBack()
       header.append(heading)
-      if (p.id !== troyAppId) header.append(managementButton(p))
+      if (office) header.dataset.officeSessions = p.id
+      else if (p.id !== troyAppId) header.append(managementButton(p))
       if(p.html)void mountPreview(p,content,'published').catch(e=>{if(current(p))report(e)})
     } else if(p && (next==='board' || next==='preview')) {
       draftHeader(p,next)
@@ -883,7 +965,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
   }
 
-  async function open(appId?: string, create = false) {
+  async function open(appId?: string, create = false, fromIcon = false) {
     stopDocumentCompareDemo()
     if (!appId && create && view === 'home' && project && current(project)) {
       setChatScope(false,true)
@@ -899,14 +981,16 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     const draft = !appId && create ? blank(untitled()) : undefined
     if (draft) doc.body.dataset.appFactoryNewProject = draft.id
     else delete doc.body.dataset.appFactoryNewProject
+    const enteringOffice = fromIcon && appId === digitalEfundAppId && host.current()?.route !== appId
     host.open('app-factory',appId,appId?'visit':'switch')
+    if (enteringOffice && profile && host.current()?.route === digitalEfundAppId)
+      leaveOfficeSidebar = enterOfficeSidebar(doc, profile)
     if(appId && chatScope?.projectId!==appId)setChatScope()
     if(draft){startNewApp(draft);return}
-    doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
+    if(appId !== digitalEfundAppId) doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat'))
     if(!appId){change('home');return}
     if(!profile || !isFactoryAppId(appId))throw Error('此应用无法打开。')
-    const opening=appFactoryOpening(doc)
-    content.replaceChildren(opening)
+    const opening = showOpening(content, appId === digitalEfundAppId)
     try {
       await queue
       const snapshot=await loadPublished(profile,appId,getFactoryApp(appId))
@@ -918,9 +1002,16 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       // while it loads, but keep a way out when the snapshot cannot open.
       if(mark===epoch && active())mountRunBack()
       throw error
-    } finally { opening.remove() }
+    } finally { if (mark === epoch) opening.remove() }
   }
   async function loadPublished(owner:string,id:string,listing?:ReturnType<typeof getFactoryApp>) {
+    if (id === digitalEfundAppId) {
+      const app = getFactoryApp(digitalEfundAppId)!
+      const pages = await projects.readOffice()
+      const office = { ...app, owner, html: pages.html, hideBackButton: true, board: emptyFactoryBoard(), revision: 0, updatedAt: 0 }
+      installedOffices.set(office, pages)
+      return office
+    }
     if (id === troyAppId) {
       const app = getFactoryApp(troyAppId)!
       const html = await projects.readTroy()
@@ -1238,10 +1329,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const activate=(event:Event)=>{
     const request=(event as CustomEvent<{appId?: string; create?: boolean; manage?: boolean}>).detail
     if(request?.manage){try{openManagedProjects()}catch(error){report(error)};return}
-    void open(request?.appId,request?.create).catch(report)
+    void open(request?.appId,request?.create,true).catch(report)
   }
   const deactivate=(event:Event)=>{
     const location=host.current()
+    if (location?.surface !== 'app-factory' || location.route !== digitalEfundAppId) {
+      leaveOfficeSidebar?.()
+      leaveOfficeSidebar = undefined
+    }
     if(location?.surface==='app-factory'){
       if((event as CustomEvent<{back?:boolean}>).detail?.back){
         const saved=returnPages.get(location)
@@ -1263,8 +1358,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const identity=()=>{
     if(profile===getFactoryProfile()) { projectsChanged(); return }
     cancelIconRequests()
+    officeSessions.clear()
     host.close('app-factory')
     profile=getFactoryProfile()
+    loadOfficeRows()
   }
   win.addEventListener('odyssey:open-app-factory',activate)
   win.addEventListener(factoryCatalogChanged,identity)
@@ -1273,6 +1370,14 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   for(const name of selectionEvents)doc.addEventListener(name,invalidateHistory)
   return {
     conversations, bindConversation, restoreConversation, sidebarProjects, openSidebarProject,
+    officeSessionRows: () => officeSessions.sidebarSnapshot,
+    async unusedOfficeSession(projectId:string, officeSession:string) {
+      const owner = profile
+      const stillEmpty = () => owner === profile && owner === getFactoryProfile() && !officeSessions.hasLocalContent(officeSession)
+      if (!owner || projectId !== digitalEfundAppId || !stillEmpty()) return false
+      const reply = await projects.office(owner,{action:'session-empty',officeSession})
+      return reply.status === 200 && reply.body.empty === true && stillEmpty()
+    },
     playDocumentCompareDemo: runDocumentCompareDemo,
     conversationLocation:(id:string)=>{
       const owner=getFactoryProfile()
@@ -1315,7 +1420,10 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     cancel:agent.cancel,
     dispose(){
       cancelIconRequests()
+      listRequest++
+      officeSessions.clear()
       stopDocumentCompareDemo()
+      leaveOfficeSidebar?.()
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)
       doc.removeEventListener('sherlock:app-factory-session-change',generationSessionChanged)

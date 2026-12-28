@@ -19,6 +19,9 @@ type Options = {
   memories?: AssistantMemories
   memoryPages?: true
   nativeSkills?: string[]
+  appearance?: true
+  outfitCount?: number
+  voice?: true
   cloud: MessagingCloud
   signal: AbortSignal
   current(): void
@@ -28,7 +31,7 @@ type Options = {
 }
 
 const emptyMemory: AssistantMemorySyncValue = { enabled: true, records: [] }
-const profileFields = ['character', 'name', 'persona', 'model', 'skillIds', 'instructionSkills', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const
+const profileFields = ['character', 'appearance', 'voice', 'name', 'persona', 'model', 'skillIds', 'instructionSkills', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const
 
 function hash(value: unknown) {
   const json = JSON.stringify(value, (_key, item) =>
@@ -38,7 +41,10 @@ function hash(value: unknown) {
 }
 
 function profileHashes(profile: PortableAthenaProfile | null) {
-  return profile ? Object.fromEntries(profileFields.map(key => [key, hash(profile[key])])) : {}
+  // No new hash for a missing preset. Old clients, children and profiles
+  // with no voice choice should not trigger an upload on upgrade.
+  return profile ? Object.fromEntries(profileFields.filter(key => key !== 'voice' || profile.voice !== undefined)
+    .map(key => [key, hash(profile[key])])) : {}
 }
 
 function memoryHashes(value: AssistantMemorySyncValue) {
@@ -143,12 +149,26 @@ async function writeMemory(options: Options, id: string, revision: number, value
 
 async function syncProfile(options: Options, id: string, item: AssistantSyncMetadata | undefined) {
   const { store, cloud, signal, nativeSkills } = options
-  const catalogHash = hash(nativeSkills && { nativeSkills, guides: assistantGuideIds })
+  const syncAppearance = options.appearance && id === MESSAGING_ATHENA
+  const syncVoice = options.voice && id === MESSAGING_ATHENA
+  const catalogHash = hash(syncAppearance || syncVoice
+    ? { ...(syncAppearance && { appearance: true }), ...(syncVoice && { voice: true }), nativeSkills, guides: assistantGuideIds }
+    : nativeSkills && { nativeSkills, guides: assistantGuideIds })
   // A directory with a skill catalog always supports instruction snapshots.
   // Keep one selection per skill locally, independent of the server version.
   const supported = nativeSkills && [...new Set([...nativeSkills, ...assistantGuideIds])]
   const portable = (profile: PortableAthenaProfile | undefined | null): PortableAthenaProfile | undefined | null => {
     if (!profile) return profile
+    // Older messaging services reject unknown profile fields. Keep the
+    // appearance on this device until the directory advertises support.
+    if (!syncAppearance && profile.appearance) {
+      profile = { ...profile }
+      delete profile.appearance
+    }
+    if (!syncVoice && profile.voice) {
+      profile = { ...profile }
+      delete profile.voice
+    }
     if (supported) return portableAthenaProfile({ ...profile, skillIds: profile.skillIds?.filter(id => supported.includes(id)) })
     const { skillIds, instructionSkills, ...legacy } = profile
     return legacy
@@ -185,18 +205,28 @@ async function syncProfile(options: Options, id: string, item: AssistantSyncMeta
     const remote = portable(restored?.profile ?? received)!
     if (hash(portable(store.assistantSyncProfile(id, supported ?? []))) !== hash(local)) return false
     desired = mergeProfile(id, local, remote, checkpoint?.hashes)
+    // Names from older clients are not profile edits for the primary.
+    // Keep the actual remote hashes below so the same sync repairs them.
+    const primary = id === MESSAGING_ATHENA && store.verifiedPrimaryName()
+    if (primary) desired = { ...desired, name: primary }
     // Rewrite an older text representation once when the native entry arrives.
     currentHashes = restored?.upgrade ? undefined : profileHashes(remote)
   }
   if (!desired) return true
   const desiredHashes = profileHashes(desired)
+  // A client may update before its service. Preserve the server's last known
+  // look and sync unrelated fields now. The next capable directory makes
+  // this field dirty again even if no other setting changed.
+  const localOutfit = desired.appearance && desired.appearance.outfit >= (options.outfitCount ?? 6)
+  if (localOutfit) desiredHashes.appearance = currentHashes?.appearance ?? hash(undefined)
   if (hash(local) !== hash(desired)) {
     store.restoreAthenaProfile(id, desired, supported)
     options.changed()
   }
   if (hash(currentHashes) !== hash(desiredHashes)) {
     // Absence means an older client. An explicit empty list revokes cloud skills.
-    const value = nativeSkills ? { ...desired, ...skillsForCatalog(desired, nativeSkills) } : desired
+    const value = nativeSkills ? { ...desired, ...skillsForCatalog(desired, nativeSkills) } : { ...desired }
+    if (localOutfit) delete value.appearance
     revision = await cloud.assistantSyncWrite('profile', id, revision, value, signal)
     options.current()
   }

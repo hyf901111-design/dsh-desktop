@@ -1,1 +1,1 @@
-export function wrapSandboxPreload(source: string): string
+export function wrapSandboxPreload(source: string, imports?: readonly string[]): string

@@ -42,7 +42,7 @@ export function SkillSyncNote({ catalog, selected, shared }: {
   </p>
 }
 
-export function PlanPreview({ plan, primary, skillCatalog }: { plan: AssistantPlan; primary: boolean; skillCatalog: SkillCatalog }) {
+export function PlanPreview({ plan, primary, accountId, skillCatalog }: { plan: AssistantPlan; primary: boolean; accountId: string; skillCatalog: SkillCatalog }) {
   const { settings, memory } = plan
   const access = assistantGroupPermissions(settings)
   const group = settings.groupMentionEnabled !== false
@@ -65,7 +65,8 @@ export function PlanPreview({ plan, primary, skillCatalog }: { plan: AssistantPl
   ]
   return <div className="im-plan-preview">
     <div className="im-plan-heading">
-      <Avatar name={settings.name} character={settings.character} athena />
+      <Avatar name={settings.name} character={settings.character} athena
+        assistantOwnerId={primary ? accountId : undefined} appearance={settings.appearance} />
       <div>
         <strong data-ui-preserve="">{settings.name}</strong>
         <p role="status">{plan.source === 'ai' ? '已按你的描述生成配置，保存后生效。' : 'AI 暂不可用，已在本机按描述匹配。'}</p>

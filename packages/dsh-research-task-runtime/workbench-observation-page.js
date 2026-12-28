@@ -113,6 +113,79 @@ function interactivePage(data) {
     if(text!==undefined) element.textContent=text
     return element
   }
+  const chart=document.querySelector('.chart svg'),cursor=chart.parentElement
+  const detail=document.querySelector('[data-observation-detail]')
+  let inspected=-1, layout
+  function inspect(i) {
+    if(!layout)return
+    const {baseline,observation,x,line}=layout
+    inspected=Math.max(0,Math.min(i,fields.length-1))
+    const j=inspected+1,change=bp(integer(observation[j])-integer(baseline[j]),true)+' bp'
+    const numbers=[fields[inspected],baseline[j]+'%',observation[j]+'%',change]
+    numbers.forEach((label,index)=>{detail.children[index].textContent=label})
+    cursor.setAttribute('aria-valuenow',String(j))
+    cursor.setAttribute('aria-valuetext',numbers[0]+'，基准日 '+numbers[1]+'，观察日 '+numbers[2]+'，变动 '+change)
+    line.setAttribute('x1',x(inspected))
+    line.setAttribute('x2',x(inspected))
+    for(const curve of chart.querySelectorAll('g[data-series]')){
+      curve.querySelectorAll('circle').forEach((dot,k)=>dot.setAttribute('r',k===inspected?'4.5':'2.75'))
+    }
+  }
+  function draw(){
+    const baseline=data.rows[base.selectedIndex],observation=data.rows[observed.selectedIndex]
+    const [left,right]=data.pairs[pair.selectedIndex]
+    const width=Math.max(210,cursor.clientWidth||560),height=width<380?175:199
+    chart.setAttribute('viewBox','0 0 '+width+' '+height)
+    chart.replaceChildren()
+    const points=[...baseline.slice(1),...observation.slice(1)].map(Number)
+    const min=Math.min(...points),max=Math.max(...points)
+    const rawStep=(max-min || Math.max(Math.abs(max)*.01,.01))/3
+    const magnitude=10**Math.floor(Math.log10(rawStep))
+    const step=([1,2,2.5,5,10].find(value=>value>=rawStep/magnitude) || 10)*magnitude
+    const low=Math.floor(min/step)*step
+    const high=Math.max(low+step,Math.ceil(max/step)*step)
+    const ticks=Array.from({length:1+Math.round((high-low)/step)},(_,i)=>low+i*step)
+    const tick=v=>Number(v.toFixed(Math.min(11,Math.max(0,1-Math.floor(Math.log10(step))))))+'%'
+    const axis=Math.max(42,...ticks.map(v=>tick(v).length*7+11))
+    const bottom=height-30
+    const y=v=>bottom-(Number(v)-low)/(high-low)*(bottom-14)
+    const x=i=>axis+(width-axis-19)*i/(fields.length-1)
+    for(const value of ticks){
+      const level=y(value)
+      chart.append(svg('line',{x1:axis-3,x2:width-8,y1:level,y2:level,class:'grid'}),
+        svg('text',{x:axis-8,y:level+4,'text-anchor':'end'},tick(value)))
+    }
+    // Label the requested spread first, then fit context without shrinking
+    // the axis font. The cursor still exposes every term and exact value.
+    const labels=fields.map((name,i)=>{
+      const label=svg('text',{x:x(i),y:height-9,'text-anchor':'middle'},name)
+      if(i===left||i===right)label.setAttribute('class','emphasis')
+      chart.append(label)
+      return label
+    })
+    const widths=labels.map((label,i)=>label.getComputedTextLength?.()||fields[i].length*7)
+    const used=[]
+    for(const i of new Set([left,right,0,fields.length-1,...fields.keys()])){
+      const label=labels[i],w=widths[i]
+      const mid=Math.max(w/2+1,Math.min(width-w/2-1,x(i)))
+      const start=mid-w/2,end=mid+w/2
+      if(end>width||used.some(([a,b])=>start<b+9&&end>a-9))label.remove()
+      else {label.setAttribute('x',mid);used.push([start,end])}
+    }
+    const line=svg('line',{y1:8,y2:bottom,class:'cursor'})
+    chart.append(line)
+    for(const [row,key] of [[baseline,'base'],[observation,'observed']]) {
+      const g=svg('g',{'data-series':key})
+      g.append(svg('polyline',{points:fields.map((_,i)=>x(i)+','+y(row[i+1])).join(' ')}))
+      fields.forEach((field,i)=>{
+        const dot=svg('circle',{cx:x(i),cy:y(row[i+1]),r:3,'data-value':row[i+1]})
+        dot.append(svg('title',{},row[0]+' · '+field+' · '+row[i+1]+'%'));g.append(dot)
+      })
+      chart.append(g)
+    }
+    layout={baseline,observation,x,width,line}
+    inspect(inspected<0?left:inspected)
+  }
   function render() {
     const baseline=data.rows[base.selectedIndex], observation=data.rows[observed.selectedIndex]
     const [left,right]=data.pairs[pair.selectedIndex]
@@ -126,37 +199,35 @@ function interactivePage(data) {
     body.replaceChildren()
     fields.forEach((name,i)=>{
       const tr=body.insertRow()
+      if(i===left||i===right)tr.setAttribute('data-leg',i===left?'left':'right')
       for(const text of [name,baseline[i+1]+'%',observation[i+1]+'%',bp(integer(observation[i+1])-integer(baseline[i+1]),true)]) tr.insertCell().textContent=text
     })
-    const chart=document.querySelector('svg'),width=Math.max(340,fields.length*63),height=195
-    chart.setAttribute('viewBox','0 0 '+width+' '+height)
-    chart.replaceChildren()
-    const points=[...baseline.slice(1),...observation.slice(1)].map(Number)
-    const min=Math.min(...points),max=Math.max(...points)
-    const rawStep=(max-min || Math.max(Math.abs(max)*.01,.01))/3
-    const magnitude=10**Math.floor(Math.log10(rawStep))
-    const step=([1,2,2.5,5,10].find(value=>value>=rawStep/magnitude) || 10)*magnitude
-    const low=Math.floor(min/step)*step
-    const high=Math.max(low+step,Math.ceil(max/step)*step)
-    const y=v=>155-(Number(v)-low)/(high-low)*132
-    const x=i=>48+(width-68)*i/(fields.length-1)
-    for(let i=0;i<=Math.round((high-low)/step);i++) {
-      const value=low+i*step,level=y(value)
-      chart.append(svg('line',{x1:44,x2:width-16,y1:level,y2:level,class:'grid'}),svg('text',{x:40,y:level+4,'text-anchor':'end'},Number(value.toFixed(Math.min(digits+1,10)))+'%'))
-    }
-    fields.forEach((field,i)=>chart.append(svg('text',{x:x(i),y:180,'text-anchor':'middle'},field)))
-    for(const [row,key] of [[baseline,'base'],[observation,'observed']]) {
-      const g=svg('g',{'data-series':key})
-      g.append(svg('polyline',{points:fields.map((_,i)=>x(i)+','+y(row[i+1])).join(' ')}))
-      fields.forEach((field,i)=>{
-        const dot=svg('circle',{cx:x(i),cy:y(row[i+1]),r:3,'data-value':row[i+1]})
-        dot.append(svg('title',{},row[0]+' · '+field+' '+row[i+1]+'%'));g.append(dot)
-      })
-      chart.append(g)
-    }
+    draw()
   }
-  for(const select of [base,observed,pair]) select.addEventListener('change',render)
+  cursor.setAttribute('aria-valuemax',String(fields.length))
+  cursor.addEventListener('keydown',event=>{
+    const next={ArrowRight:inspected+1,ArrowUp:inspected+1,ArrowLeft:inspected-1,ArrowDown:inspected-1,Home:0,End:fields.length-1}
+    if(!Object.hasOwn(next,event.key)||event.altKey||event.metaKey||event.ctrlKey)return
+    event.preventDefault()
+    inspect(next[event.key])
+  })
+  function point(event){
+    if(!layout)return
+    const {width,x}=layout,box=chart.getBoundingClientRect()
+    if(!box.width)return
+    const index=Math.round(((event.clientX-box.left)*width/box.width-x(0))/(x(1)-x(0)))
+    if(index!==inspected)inspect(index)
+  }
+  cursor.addEventListener('pointermove',point)
+  cursor.addEventListener('pointerdown',point)
+  for(const select of [base,observed,pair])select.addEventListener('change',()=>{
+    if(select===pair)inspected=-1
+    render()
+  })
   render()
+  const Observer=document.defaultView?.ResizeObserver
+  if(Observer)new Observer(()=>{if(cursor.clientWidth&&layout.width!==Math.max(210,cursor.clientWidth))draw()}).observe(cursor)
+  document.fonts?.ready?.then(()=>draw())
 }
 
 export function renderObservationComparison(data,title) {
@@ -167,10 +238,74 @@ export function renderObservationComparison(data,title) {
   const citation=href?'<a href="'+escapeHtml(href)+'" target="_blank" rel="noopener noreferrer">'+escapeHtml(data.publisher||new URL(href).host)+'</a>':escapeHtml([data.publisher,source].filter(Boolean).join(' · ')||'用户提供的历史数据表')
   const payload=JSON.stringify(data).replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style>
-  *{box-sizing:border-box}body{margin:0;padding:20px;font:14px/1.5 system-ui,sans-serif;color:var(--sherlock-text,#20252a);background:var(--sherlock-bg,#fff)}main{max-width:900px;margin:auto}h1{font-size:21px;margin:0 0 18px}h2{font-size:15px;margin:20px 0 8px}.filters,.metrics{display:flex;flex-wrap:wrap;gap:12px 16px}.filters label{display:grid;gap:4px;font-size:12px}select{color:inherit;background:inherit;font:inherit;padding:5px;border:1px solid #8a9198}.metrics{padding:14px 0;border-bottom:1px solid #8886}.metrics p{margin:0;min-width:84px}.metrics span{display:block;font-size:12px}.metrics output{font-weight:650;font-size:22px;font-variant-numeric:tabular-nums}.chart{overflow-x:auto}svg{display:block;width:100%;min-width:320px;height:auto}svg text{fill:currentColor;font:10px system-ui}svg .grid{stroke:currentColor;opacity:.16}svg polyline{fill:none;stroke:currentColor;stroke-width:2}svg circle{fill:currentColor}[data-series=base],.base{color:var(--sherlock-chart-1,#507cb2)}[data-series=observed],.observed{color:var(--sherlock-chart-2,#bd633b)}g[data-series=base] polyline{stroke-dasharray:5 3}.legend{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:12px;font-size:12px}.table-scroll{overflow:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:6px;text-align:right;white-space:nowrap;border-bottom:1px solid #8885}th:first-child,td:first-child{text-align:left}footer{margin-top:16px;font-size:12px;overflow-wrap:anywhere}footer a{color:inherit}@media(max-width:520px){body{padding:12px}.filters{gap:8px}h1{font-size:18px}}@media(prefers-color-scheme:dark){body{color:var(--sherlock-text,#eceef0);background:var(--sherlock-bg,#202124)}option{color-scheme:dark;background:#242628}.base,[data-series=base]{color:var(--sherlock-chart-1,#8ab4e7)}.observed,[data-series=observed]{color:var(--sherlock-chart-2,#ffab80)}}
-  </style></head><body><main><h1>${safeTitle}</h1><div class="filters"><label>基准日<select name="baseline"></select></label><label>观察日<select name="observation"></select></label><label>利差组合<select name="pair"></select></label></div>
+  *{box-sizing:border-box}
+  body{margin:0;padding:16px;font:14px/1.5 system-ui,sans-serif;color:var(--sherlock-text,#20252a);background:var(--sherlock-bg,#fff);font-variant-numeric:tabular-nums}
+  main{max-width:900px;margin:auto}
+  h1{font-size:19px;margin:0 0 12px}h2{font-size:14px;margin:0}
+  .filters{margin:0 0 12px;column-gap:12px}
+  .filters label{font-size:12px}
+  .filters select{color:inherit;background:inherit;font:inherit;line-height:1.4;padding:4px;border:1px solid var(--sherlock-control-border,#8a9198)}
+  .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 12px;padding:0 0 12px;border-bottom:1px solid var(--page-line,#8886)}
+  .metrics p{margin:0;overflow-wrap:anywhere;line-height:1.3}
+  .metrics span{display:block;margin-bottom:4px;color:var(--page-muted,#666);font-size:12px}
+  .metrics output{font-size:clamp(17px,4.1vw,24px);font-weight:600}
+  .metrics p:last-child output{font-weight:700}
+  .chart{margin-top:4px;cursor:crosshair;touch-action:pan-y}
+  svg{display:block;width:100%;height:auto}
+  svg text{fill:currentColor;font:11px system-ui}
+  svg .emphasis{font-weight:700}svg .grid{stroke:currentColor;opacity:.15}
+  svg .cursor{stroke:currentColor;stroke-width:1;stroke-dasharray:2 3;opacity:.6}
+  svg polyline{fill:none;stroke:currentColor;stroke-width:2}
+  svg circle{fill:currentColor;stroke:var(--sherlock-bg,#fff);stroke-width:1}
+  [data-series=base],.base{color:var(--sherlock-chart-1,#3168ab)}
+  [data-series=observed],.observed{color:var(--sherlock-chart-2,#b05c2b)}
+  g[data-series=base] polyline{stroke-dasharray:5 3}
+  .chart-heading,.legend{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 16px}
+  .chart-heading{margin-top:14px}
+  .legend{font-size:12px;margin-inline-start:auto;justify-content:flex-end}
+  .legend span{white-space:nowrap}
+  .legend i{display:inline-block;vertical-align:middle;width:16px;margin-right:5px;border-top:2px solid currentColor}
+  .legend i.base{border-top-style:dashed}
+  @media(prefers-color-scheme:light){
+    [data-series=observed],.observed{color:color-mix(in srgb,var(--sherlock-chart-2,#b05c2b) 75%,var(--sherlock-text,#20252a))}
+  }
+  :root:is([data-workbench-style=light],[data-workbench-style=enterprise]) :is([data-series=observed],.observed){
+    color:color-mix(in srgb,var(--sherlock-chart-2) 75%,var(--sherlock-text))
+  }
+  :root:is([data-workbench-style=dark],[data-workbench-style=openterminal]) :is([data-series=observed],.observed){color:var(--sherlock-chart-2)}
+  [data-observation-detail]{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding:6px 8px;font-size:13px;background:var(--page-tint,#8881);overflow-wrap:anywhere}
+  [data-observation-detail] b{margin-inline-end:auto}
+  [data-observation-detail] span+span::before{content:"→";color:var(--page-muted,#666);margin-inline-end:8px}
+  .table-heading{margin:14px 0 6px}
+  .table-scroll{overflow:auto}
+  table{border-collapse:collapse;width:100%}
+  th,td{padding:6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--page-line,#8885)}
+  th:first-child,td:first-child{text-align:left}
+  tr[data-leg]{background:var(--sherlock-row-selected,#708aa216)}
+  tr[data-leg] td:first-child{font-weight:650}
+  footer{margin-top:16px;font-size:12px;overflow-wrap:anywhere}footer a{color:inherit}
+  @media(max-width:520px){
+    body{padding:10px}h1{font-size:17px}.metrics{gap:6px}.metrics p{font-size:11px}.metrics span{font-size:11px}
+    .legend{gap:5px 8px;font-size:11px}.legend i{width:10px;margin-right:3px}
+    [data-observation-detail]{font-size:12px;gap:4px 6px}
+    table{font-size:12px}th,td{padding:5px 3px}th{white-space:normal}
+  }
+  @media(prefers-color-scheme:dark){
+    body{--page-muted:var(--sherlock-muted,#bdc5ce);--page-tint:var(--sherlock-surface-muted,#ffffff0c);--page-line:var(--sherlock-border,#ffffff30);color:var(--sherlock-text,#eceef0);background:var(--sherlock-bg,#202124)}
+    option{color-scheme:dark;background:#242628}
+    .base,[data-series=base]{color:var(--sherlock-chart-1,#8ab4e7)}
+    .observed,[data-series=observed]{color:var(--sherlock-chart-2,#f4ad78)}
+    svg circle{stroke:var(--sherlock-bg,#202124)}
+  }
+  </style></head><body><main><h1>${safeTitle}</h1>
+  <div class="filters" data-workbench-controls>
+    <div data-workbench-views><label>利差组合<select name="pair"></select></label></div>
+    <div data-workbench-time role="group" aria-label="比较日期"><label>基准日<select name="baseline"></select></label><label>观察日<select name="observation"></select></label></div>
+  </div>
   <section class="metrics"><p><span>基准日利差</span><output data-difference="base"></output> bp</p><p><span>观察日利差</span><output data-difference="observed"></output> bp</p><p><span>利差变动</span><output data-difference="change"></output> bp</p></section>
-  <h2>收益率曲线</h2><div class="legend"><span class="base">┄ 基准日 <b data-label="base"></b></span><span class="observed">━ 观察日 <b data-label="observed"></b></span></div><div class="chart"><svg role="img" aria-label="两日各期限收益率对比"></svg></div>
-  <h2>期限明细</h2><div class="table-scroll"><table><thead><tr><th>期限</th><th>基准日 (%)</th><th>观察日 (%)</th><th>变动 (bp)</th></tr></thead><tbody></tbody></table></div><footer>来源 · ${citation}</footer></main>
+  <div class="chart-heading"><h2>收益率曲线</h2><div class="legend"><span><i class="base"></i>基准日 <b data-label="base"></b></span><span><i class="observed"></i>观察日 <b data-label="observed"></b></span></div></div>
+  <div class="chart" role="slider" tabindex="0" aria-label="选择期限，方向键逐项核对收益率" aria-valuemin="1"><svg role="img" aria-label="两日各期限收益率对比"></svg></div>
+  <div data-observation-detail><b></b><span></span><span></span><strong></strong></div>
+  <h2 class="table-heading">期限明细</h2><div class="table-scroll"><table><thead><tr><th>期限</th><th>基准日 (%)</th><th>观察日 (%)</th><th>变动 (bp)</th></tr></thead><tbody></tbody></table></div><footer>来源 · ${citation}</footer></main>
   <script>(${interactivePage.toString()})(${payload})</script></body></html>`
 }

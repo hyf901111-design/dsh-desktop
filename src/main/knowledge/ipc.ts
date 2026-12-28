@@ -1,4 +1,7 @@
 import type { KnowledgeContent } from './content'
+import { theaterFile } from './theater-file'
+import { libraryReceipts, publicLibraryFiles } from '../../shared/public-library'
+import { renderPowerPointPdf } from '../presentation/archive-renderer'
 import type { KnowledgeFilePreview } from './file-preview'
 import { messagingPreviewAttachmentId, type MessagingNativePreview } from '../messaging/native-preview'
 import { knowledgeReferenceOptions, resolveKnowledgeReference } from './references'
@@ -145,6 +148,16 @@ export function installKnowledgeIpc({
         return store.rememberSearch(args.query)
       }
       case 'received': return sharing.received(args.refresh === true)
+      case 'library-receipts': {
+        const { documents } = await store.snapshot()
+        check()
+        return libraryReceipts(documents)
+      }
+      case 'public-catalog': {
+        const received = await sharing.received(args.refresh === true)
+        check()
+        return publicLibraryFiles(received)
+      }
       case 'markdown': return store.markdown(id(args.id))
       case 'save-markdown': {
         if (typeof args.revision !== 'string' || !/^[a-f0-9]{64}$/u.test(args.revision) || typeof args.text !== 'string') {
@@ -183,6 +196,9 @@ export function installKnowledgeIpc({
       }
       case 'unshare': {
         await store.setSharing(id(args.id), async document => {
+          check()
+          if (args.shareId !== undefined && document.share?.id !== args.shareId)
+            throw Error('这份共享已变更，请重新选择文件。')
           if (document.share) await sharing.revoke(document.share.id)
           return undefined
         })
@@ -289,6 +305,14 @@ export function installKnowledgeIpc({
           return await copySession(owner.owner, { mode: 'image-factory', title, image, width, height, epoch: owner.generation },
             document.sessionId, check)
         } finally { activeCopies.delete(key) }
+      }
+      case 'theater-file': {
+        const fileId = previewId(args.id)
+        const file = fileId.length === 32 ? await sharing.read(fileId, AbortSignal.timeout(30_000)) : await store.file(fileId)
+        check()
+        const result = await theaterFile(file.document, 'data' in file ? file.data : file.path, content, renderPowerPointPdf, check)
+        check()
+        return result
       }
       case 'document-compare-file': {
         const fileId = previewId(args.id)

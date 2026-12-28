@@ -141,7 +141,7 @@ function applySharedChartUnits(dataset,panels){
   if(!['records','compare'].includes(section?.kind)||!Array.isArray(section.fields))continue
   const measures=section.fields.filter(key=>key!=='id'&&key!==section.label&&key!==resolved.label&&!dataset.groupBy?.includes(key))
    .map(key=>dataset.fields.find(field=>field.key===key))
-   .filter(field=>field&&dataset.records.some(row=>Number.isFinite(row[field.key]))&&
+   .filter(field=>field&&!chartYear(field,dataset.records)&&dataset.records.some(row=>Number.isFinite(row[field.key]))&&
     dataset.records.every(row=>row[field.key]===null||Number.isFinite(row[field.key])))
   // A single-series chart can also declare extra fields solely for its detail table.
   if(measures.length>1&&!['groupedBar','dumbbell'].includes(resolved.variant))continue
@@ -189,8 +189,14 @@ export function validateWorkbenchDatasets(value,panels=[]){
  }
  const ids=new Set(),result=[]
  for(let d of value){
-  if(d?.identity==='id'){
-   // Direct records already use id as their canonical identity. All row validation still applies.
+  // The model sometimes repeats a source identity on fully materialized rows.
+  // Only accept an alias if every canonical id already equals the declared key.
+  // Never generate, coerce or replace ids, or drop the business field.
+  if(d?.identity==='id'||(
+   fieldKey(d?.identity)&&Array.isArray(d.fields)&&d.fields.some(f=>f?.key===d.identity)&&
+   Array.isArray(d.records)&&d.records.length>0&&d.records.length<=WORKBENCH_DATASET_LIMITS.records&&
+   d.records.every(row=>object(row)&&Object.hasOwn(row,d.identity)&&id(row.id)&&row.id===row[d.identity])
+  )){
    const {identity,...dataset}=d
    d=dataset
   }
@@ -312,6 +318,66 @@ export function compileDatasetHierarchy(declaration,datasets,title){
  return artifact
 }
 
+// The detailed note can include the provider, calculation and every
+// caveat on one line. Keep the note verbatim, including the source URL
+// if given. Only the chart caption has a 256-character limit.
+function chartSourceLabel(dataset) {
+ const line=dataset.note.split('\n',1)[0]
+ if(text(line,256))return line
+ const first=line.match(/^[^。；\r]{1,256}(?=[。；\r])/u)?.[0]?.trim()
+ return first&&first.length<=256?first:dataset.label
+}
+
+// A numeric category is meaningful only when the field itself names a
+// calendar or reporting year. An issuer code, row index or amount that
+// happens to have four digits must never become a time series.
+function chartYear(field,records){
+ const unit=chartFieldUnit(field)
+ if(unit&&unit!=='年')return false
+ const name=/^(?:(?:报告|报表|会计|财务|财政|日历|统计|自然)?年[度份]?|财年|(?:fiscal|report(?:ing)?|calendar)?[ _-]?year)$/iu
+ if(!name.test(field.label)&&!name.test(field.key))return false
+ return records.every(row=>{
+  const value=row[field.key]
+  return (typeof value==='string'||Number.isSafeInteger(value))&&/^[1-9]\d{3}$/u.test(String(value))
+ })
+}
+
+// A planner may express an initial choice as both a filter and a
+// singleton where clause. It is safe to show the other years only if
+// the request itself names that complete range and asks to switch years.
+// Keep real subsets, other predicates and non-final defaults untouched.
+export function selectableYearChart(config,datasets,request,prompt){
+ if(!object(config)||config.variant!=='bar'||!Array.isArray(config.filters)||config.filters.length!==1||
+    !Array.isArray(config.where)||config.where.length!==1||!Array.isArray(config.sections)||config.sections.length!==1||
+    typeof request!=='string'||typeof prompt!=='string'||
+    !/(?:选(?:择)?|切换|按)(?:不同)?(?:年份|年度)(?:对照|对比|比较|切换|查看|看|筛选)/u.test(request)||
+    /(?:不(?:允许|可|用|许|要|需要|必)?|无需|避免|不能|禁止|别|不想)[^，。,;；\n]{0,6}(?:选|换|按年|筛选)|仅限|排除|剔除|除了|只保留最近|仅保留最近/u.test(request+'\n'+prompt)||
+    /(?:只|仅)(?:查|用|显示|展示|保留|包含|看|限)\s*(?:19|20)\d{2}\s*年(?!\s*(?:至|到|[-–—~]))/u.test(request+'\n'+prompt))return
+ const [key]=config.filters,[rule]=config.where,[section]=config.sections
+ if(!id(key)||!object(rule)||rule.field!==key||rule.op!=='in'||!Array.isArray(rule.values)||rule.values.length!==1||
+    !object(section)||section.kind!=='records'||!Array.isArray(section.fields))return
+ const dataset=datasets?.find(d=>d.id===config.dataset)
+ if(!dataset||dataset.groupBy?.length)return
+ validateViewScope(config.where,dataset)
+ const field=dataset.fields.find(f=>f.key===key)
+ const label=section.label??config.label
+ if(!field||!chartYear(field,dataset.records)||!label||label===key||section.fields.includes(key)||
+    section.fields.filter(k=>k!==label).length!==1||new Set(section.fields).size!==section.fields.length)return
+ const years=[...new Set(dataset.records.map(r=>Number(r[key])))].sort((a,b)=>a-b)
+ const last=years.at(-1)
+ if(years.length<2||last-years[0]+1!==years.length||Number(rule.values[0])!==last||
+    !dataset.records.some(r=>r[key]===rule.values[0])||
+    !new RegExp('默认(?:展示|显示|选中|查看|看)?\\s*'+last+'\\s*年','u').test(prompt))return
+ const ranges=[...request.matchAll(/(?<!\d)((?:19|20)\d{2})\s*年?\s*(?:至|到|[-–—~])\s*((?:19|20)\d{2})\s*年/gu)]
+ if(ranges.length!==1||Number(ranges[0][1])!==years[0]||Number(ranges[0][2])!==last)return
+ // A second dated instruction can impose its own narrower scope.
+ if(/(?:19|20)\d{2}\s*年/u.test(request.replace(ranges[0][0],'')))return
+ // compileDatasetChart still checks unit, real numeric values and
+ // unique full coverage of every subject in every year of the pivot.
+ const {filters,where,...rest}=config
+ return {...rest,variant:'groupedBar',sections:[{...section,fields:[...section.fields,key]}]}
+}
+
 export function compileDatasetChart(config,datasets,title,variant,intent='',{legacyOrder=false}={}){
  if(object(config)&&Object.hasOwn(config,'label')&&config.sections?.length===1){
   const {label,...view}=config, [section]=view.sections;
@@ -335,7 +401,7 @@ export function compileDatasetChart(config,datasets,title,variant,intent='',{leg
  // Grouped bars can leave an individual source cell empty without drawing a zero.
  const numericSeries=field=>dataset.records.every(row=>Number.isFinite(row[field.key])||variant==='groupedBar'&&row[field.key]===null)&&
   (section.fields?.includes(field.key)||dataset.records.some(row=>Number.isFinite(row[field.key])));
- const numeric=section.fields===undefined?dataset.fields.filter(field=>field.key!=='id'&&numericSeries(field)):[];
+ const numeric=section.fields===undefined?dataset.fields.filter(field=>field.key!=='id'&&!chartYear(field,dataset.records)&&numericSeries(field)):[];
  const marked=numeric.filter(mentioned);
  const onlyMeasure=marked.length===1?marked:numeric.length===1?numeric:[];
  const selected=section.fields??onlyMeasure.map(field=>field.key);
@@ -357,16 +423,34 @@ export function compileDatasetChart(config,datasets,title,variant,intent='',{leg
  validateViewScope(config.where,dataset);
  const scoped=config.where?.length?dataset.records.filter(row=>matchesDatasetViewScope(row,config.where)):dataset.records;
  check(scoped.length,'图表范围内没有来源记录，请用明细如实显示空结果。');
+ // A long year-by-subject export and a wide export should draw the
+ // same observations. Only pivot a stated year and a single measure,
+ // with exactly one real cell for each subject/year. Never aggregate.
+ const yearly=axes.length===1&&['line','groupedBar'].includes(variant)
+ const pivot=yearly&&fields.length===2&&!dataset.groupBy?.length&&
+  new Set(scoped.map(row=>row[axes[0].key])).size<scoped.length&&
+  scoped.every(row=>typeof row[axes[0].key]==='string'&&row[axes[0].key].trim())&&
+  fields.filter(field=>chartYear(field,scoped)).length===1
+ if(pivot){
+  const [year]=fields.splice(fields.findIndex(field=>chartYear(field,scoped)),1)
+  check(scoped.every(row=>Number.isFinite(row[fields[0].key]))&&chartFieldUnit(fields[0]),
+   '按年度对照需要有明确单位的单个实测数值列。')
+  axes.unshift(year)
+ }
  const [axis]=axes;
+ // Keep existing ordered text categories unchanged on saved charts.
+ const yearAxis=pivot||axes.length===1&&(yearly||variant===undefined)&&
+  scoped.some(row=>Number.isSafeInteger(row[axis.key]))&&chartYear(axis,scoped)
  const dateAxis=axes.length===1&&/date|日期|时间/iu.test(axis.key+' '+axis.label);
- const records=dateAxis?orderDatedChartRows(scoped,row=>row[axis.key]):scoped;
- const keys=records.map(row=>dimensions.map(key=>row[key]))
+ const records=yearAxis?scoped.toSorted((a,b)=>a[axis.key]-b[axis.key]):
+  dateAxis?orderDatedChartRows(scoped,row=>row[axis.key]):scoped;
+ const keys=records.map(row=>axes.map(field=>yearAxis&&field===axis?String(row[field.key]):row[field.key]))
  const categories=keys.map(values=>values.join(' · '))
  check(keys.every(values=>values.every(value=>typeof value==='string'&&value.trim()))&&new Set(categories).size===categories.length,'每个绘图分类需要唯一且完整的原始名称；请先按图表分类汇总。')
  const longLabels=categories.some(label=>label.length>128)
  const labels=longLabels?categories.map(compactDatasetGroupLabel):categories
  const separateLabel=longLabels||axes.length>1
- const measures=fields.filter(numericSeries)
+ const measures=fields.filter(field=>numericSeries(field)&&!chartYear(field,scoped))
  check(measures.length,'共同数据图表没有完整的数值系列。')
  const preferred=config.unit===undefined?undefined:measures.find(field=>chartFieldUnit(field)===config.unit);
  const primaryUnit=chartFieldUnit(preferred??measures[0]);
@@ -390,7 +474,7 @@ export function compileDatasetChart(config,datasets,title,variant,intent='',{leg
  check(config.note===undefined||text(config.note,2000),'共同数据图表的说明过长或无效。')
  check(config.subject===undefined||text(config.subject,256),'共同数据图表的副标题无效。')
  const note=[...new Set([dataset.note,config.note].filter(Boolean))].join('\n');
- const base={version:1,type:'chart',title,variant,...(unit?{unit}:{}),...(config.subject?{subtitle:config.subject}:{}),asOf:dataset.asOf,note,sources:[{label:dataset.note.split('\n',1)[0],...(dataset.sourceUrl?{url:dataset.sourceUrl}:{})}]}
+ const base={version:1,type:'chart',title,variant,...(unit?{unit}:{}),...(config.subject?{subtitle:config.subject}:{}),asOf:dataset.asOf,note,sources:[{label:chartSourceLabel(dataset),...(dataset.sourceUrl?{url:dataset.sourceUrl}:{})}]}
  if(variant==='scatter'||variant==='bubble'){
   const needed=variant==='bubble'?3:2;
   const [x,y,size]=fields.slice(0,needed);
@@ -413,12 +497,17 @@ export function compileDatasetChart(config,datasets,title,variant,intent='',{leg
   check(!issue,`共同数据漏斗图无法完整显示：${issue}`)
   return artifact
  }
- if(variant==='groupedBar'&&axes.length===2&&fields.length===1){
+ if(pivot||variant==='groupedBar'&&axes.length===2&&fields.length===1){
   const labels=[...new Set(keys.map(([label])=>label))]
   const groups=[...new Set(keys.map(([,group])=>group))]
   const values=new Map(keys.map((key,index)=>[JSON.stringify(key),records[index][measures[0].key]]))
-  check(groups.length>1&&values.size===labels.length*groups.length,'分组柱图需要完整的两维交叉数据；缺少组合时请保留分项，不能补零。')
-  const artifact={...base,series:groups.map(name=>({name,values:labels.map(label=>values.get(JSON.stringify([label,name])))})),labels}
+  check(groups.length>1&&values.size===labels.length*groups.length,(pivot?'年度对照':'分组柱图')+'需要完整的两维交叉数据；缺少组合时请保留分项，不能补零。')
+  const series=groups.map(name=>({name,values:labels.map(label=>values.get(JSON.stringify([label,name])))}))
+  if(pivot)check(labels.length>=2,'年度比较至少需要两个不同年份。')
+  const artifact={...base,series,labels,...(pivot?{
+   detailColumns:[axis.label,...groups.map(name=>name+'（'+unit+'）')],
+   detailRows:labels.map((label,i)=>[label,...series.map(s=>s.values[i])])
+  }:{})}
   const issue=chartDataIssue(artifact)
   check(!issue,`共同数据图表无法完整显示：${issue}`)
   return artifact

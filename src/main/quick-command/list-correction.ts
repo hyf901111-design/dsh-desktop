@@ -1,6 +1,7 @@
 import { knowledgeFormats, knowledgeSources } from '../../shared/knowledge-library'
 import { safeInterfaceQuery, interfaceFields } from '../../shared/command-interface'
 import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { searchTail } from './interface-clauses'
 
 // A repair has to fill the *same* slot twice inside a single final turn.
 // In particular, never split on "不对" and run its unverified tail.
@@ -21,7 +22,7 @@ const pairs = new Map([
   ["'", "'"],
 ])
 function searchSlot(input: string) {
-  const rest = /^(?:请你?|帮我|给我|麻烦你?)?(?:搜(?:索)?|查找)(?:一下|下)?(.+)$/u.exec(input)?.[1]
+  const rest = searchTail(/^(?:请你?|帮我|给我|麻烦你?)?(?:搜(?:索)?|查找)(.*)$/u.exec(input)?.[1] ?? '')
   if (!rest || /[?？]/u.test(rest)) return
   const literal = /^(?:带有?|含有?|包含)(.+?)的(?:条目|结果)?$/u.exec(rest)?.[1] ?? rest
   const quote = quoted.exec(literal)

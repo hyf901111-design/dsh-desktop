@@ -2,7 +2,17 @@ import {NOTE_ENGLISH} from './notes-locale.js'
 import nativeFinancialCopy from './financial-widget-ui-copy.json' with {type:'json'}
 export const WORKBENCH_ENGLISH={
  ...nativeFinancialCopy,
+ '时间按原文显示，未换算时区':'Source times shown without time zone conversion',
+ '时间口径未齐全或无法比较，保留原记录顺序。':'Times are incomplete or not comparable. Source order is preserved.',
+ '展示时区：未提供，时间列保留原偏移':'Display time zone unspecified. Source offsets are preserved.',
+ '时间待定':'Time pending','显示最新动态':'Show latest event',
+ '还原':'Reset','标记条件':'Highlight rule','恢复原始标记条件':'Reset highlight rule',
+ '比较条件':' comparison operator','阈值（':' threshold (','标记':'Highlight','不符合':'No match','符合':'Match',
+ '圆环标记符合条件的点':'Rings mark matching observations','数字表示同一坐标的记录数':'Numbers count observations at identical coordinates',
+ '同一坐标':'At this position','点按切换':'Click to cycle','切换分组保留原坐标范围。':'Axis limits are fixed across group changes.',
+ '显示编号':'Show IDs','收起编号':'Hide IDs',
  '分析说明':'Analysis notes','所选行详情':'Selected row details',
+ '查看左侧列':'Show previous columns','查看右侧列':'Show next columns','选择要查看的列':'Choose columns to view',
  '展开数据表':'Expand data table','收起数据表':'Collapse data table',
  '演示中输入的原始需求':'Original prompt entered in the demo','依据演示规格编写':'Based on the demo specification',
  '本组件仅允许已校验的腾讯报价请求；其他来源或参数不能替代。':'This component only allows the validated Tencent quote request; other sources or parameters cannot replace it.',
@@ -10,6 +20,7 @@ export const WORKBENCH_ENGLISH={
  '当前来源执行边界不可用，尚未发起取数。':'The source execution boundary is unavailable; no data request has started.',
  '来源缺失项：':'Missing from the source: ',
  '来源查询':'Source search','全部查询':'All searches',
+ '图表日期':'Chart dates','上一日期':'Previous date','下一日期':'Next date','选中日期':'Selected date',
  '搜索完整数据':'Search all data','浏览全部':'Browse all','完整来源数据':'Complete source data','日期 / 期间':'Date / period',
  '指标':'Metric','原值':'Original value','指标说明':'Metric detail','缺失说明':'Missing data explanation',
  '来源未提供可用数值；已保留实际字段与来源。':'No usable values were provided; actual fields and sources are retained.',
@@ -46,6 +57,7 @@ export const WORKBENCH_ENGLISH={
  '接收组件作为创建基准':'Use a component as the creation source','输出组件内容':'Output component content','拖到组件输出节点连接基准，拖到空白处断开':'Drag to an output to connect sources; drag to the canvas to disconnect','拖到智能容器左侧节点，基于此组件创建':'Drag to a smart container input to create from this component','断开创建基准连接':'Disconnect creation sources','创建基准':'Creation sources',
  '计算口径与来源':'Methodology and sources',
  '同时调整组件宽高':'Resize component width and height','拖动右下角调整宽高':'Drag corner to resize width and height',
+ '与上一根收盘价相比':'Compared with the previous bar’s close','取消选中日期':'Clear selected date','单击选中日期，再次单击或按 Esc 取消':'Click to pin a date. Click again or press Esc to clear.','来源口径':'Source basis','现价 ':'Last ','行情周期':'Chart interval','图表指标':'Indicators','移动平均线':'Moving average','指数平滑异同移动平均线':'Moving average convergence divergence',
  '日K':'Daily','周K':'Weekly','月K':'Monthly','年K':'Yearly','显示交易日数量':'Visible bars','K线标的':'Chart instrument','数据来源':'Data source','条':'records','日期':'Date','开盘':'Open','最高':'High','最低':'Low','收盘':'Close','成交量':'Volume','开 ':'O ','高 ':'H ','低 ':'L ','收 ':'C ',
 '自动整理':'Auto arrange','已开启自动整理':'Auto arrange enabled','标准整理':'Standard arrange','三排整理':'Three columns','双排整理':'Two columns','单排整理':'One column','展开整理选项':'Choose arrangement','一键整理画布':'Arrange canvas','窄画布已适配':'Adapted to narrow canvas',
  '当前已开启自动整理，手动整理可能失效':'Auto arrange is on and may override manual adjustments',
@@ -220,7 +232,15 @@ export const WORKBENCH_ENGLISH={
  '调整组件宽度':'Resize component width','调整组件高度':'Resize component height','拖动调整宽度':'Drag to resize width','拖动调整高度':'Drag to resize height',
  '重命名组件':'Rename component',
  '基于：':'Based on: ','需求：':'Requirements: ','所选组件':'Selected component','希望基于这个组件生成什么？':'What would you like to create from this component?','创建需求':'Creation requirements','例如：整理为地域收入对比表，保留年份、单位和原始来源。':'For example: create a regional revenue comparison, keeping years, units and original sources.','正在读取基准…':'Reading source component…','生成组件':'Generate component','取消':'Cancel','停止':'Stop','已关联基准内容与来源；原组件保持可见。':'Source content and provenance are linked; the original component stays visible.','生成已停止，可修改需求后重新生成。':'Generation stopped. Edit the requirements to regenerate.','修改需求后生成组件':'Edit requirements and generate','描述希望基于基准组件创建的内容':'Describe what to create from the source component',
- '来源未标注':'Source not specified','静态快照':'Static snapshot','数据来源：':'Data sources: ','未绑定数据源':'No data source linked','静态组件':'Static component','每分钟':'Every minute','仅手动':'Manual only','每 ':'Every ',' 分钟':' minutes',' 小时':' hours',' 秒':' seconds','已暂停':'Paused','正在取数':'Fetching data','更新失败 · 保留上次数据':'Refresh failed · Previous data retained','离开看板已暂停':'Paused while the board is inactive','上次成功取数：':'Last successful fetch: ','\n数据时点：':'\nData as of: ','\n点击设置数据源与刷新频率':'\nClick to set data source and refresh interval','刷新 ':'Updated ',' · 更新中…':' · Refreshing…','，设置刷新频率':'; set refresh interval',
+ '来源未标注':'Source not specified','静态快照':'Static snapshot','刷新状态待确认':'Refresh status unknown','暂时无法读取更新设置，请重新打开客户端。':'Refresh settings are unavailable. Reopen the desktop app.','数据来源：':'Data sources: ','未绑定数据源':'No data source linked','静态组件':'Static component','每分钟':'Every minute','仅手动':'Manual only','每 ':'Every ',' 分钟':' minutes',' 小时':' hours',' 秒':' seconds','已暂停':'Paused','正在取数':'Fetching data','更新失败 · 保留上次数据':'Refresh failed · Previous data retained','离开看板已暂停':'Paused while the board is inactive','上次成功取数：':'Last successful fetch: ','\n数据时点：':'\nData as of: ','\n点击设置数据源与刷新频率':'\nClick to set data source and refresh interval','刷新 ':'Updated ',' · 更新中…':' · Refreshing…','，设置刷新频率':'; set refresh interval',
+ '交易日盘后':'After market close','交易日盘后 · 17:05':'After close · 17:05','下次检查':'Next check',
+ '离开笔记，已暂停自动更新':'Auto refresh paused while the note is inactive','离开对话，已暂停自动更新':'Auto refresh paused while the conversation is inactive',
+ '手动获取最近已收盘交易日的数据。':'Manually fetch the last completed trading day.',
+ '查看时，工作日 17:05（北京时间）核对交易日历。休市或日线未齐时保留上次数据。':'While visible, check the calendar at 17:05 Beijing time on weekdays. Keep previous data on holidays or until all prices arrive.',
+ '按需手动更新，保留当前布局和交互状态。':'Refresh manually without resetting the current layout or controls.',
+ '仅在查看时按设置更新。布局和交互状态保持不变，取数失败时保留上次数据。':'Refresh only while visible. Keep the layout and controls, and retain previous data if a request fails.',
+ '核对接口并更新':'Check and refresh','连接版本已变化。核对原接口和只读权限后，可继续使用当前设置。':'The connection has changed. Check the original API and read access to keep these settings.',
+ '预报较早 · 保留原版':'Older forecast · Kept current edition','来源返回较早的预报':'Source returned an older forecast','预报较早':'Older forecast',
  '组件数据与自动更新':'Component data and auto refresh','数据与自动更新':'Data and auto refresh','关闭数据设置':'Close data settings','离开看板，已暂停自动更新':'Auto refresh paused while the board is inactive','已就绪':'Ready','已更新':'Updated','数据无变化':'Data unchanged','更新失败，保留上次数据':'Refresh failed; previous data retained','更新频率':'Refresh interval','数据时点':'Data as of','见组件内来源说明':'See source details in the component','上次成功':'Last success','下次更新':'Next refresh','未启用':'Disabled','查看该看板时按设置取数，离开后自动暂停。更新保留组件样式、布局和交互状态；取数失败时继续显示上次数据。':'Refresh runs at the selected interval while this board is visible and pauses when you leave. Layout and interactions are retained; failed requests keep the previous data.','暂停更新':'Pause refresh','恢复更新':'Resume refresh','取数中…':'Fetching…','立即更新':'Refresh now','正在读取数据设置…':'Loading data settings…','数据设置暂未载入。':'Data settings could not be loaded.','尚未绑定数据源。请在对话中说明需要持续更新的数据，助手会保存成功取数的接口和更新规则。':'No data source linked yet. Describe the data to update in the conversation; the assistant will save the successful request and refresh rules.',
  '定时任务已完成':'Scheduled task completed','定时任务已暂停':'Scheduled task paused','已设定定时任务':'Task scheduled','当前画板':'Current board','更新此组件的内容':'Update this component',
  '正在载入网页…':'Loading page…','网页暂时无法加载':'The page could not be loaded','重新载入网页':'Reload page','重试':'Retry','网页来源已变化，请重新选择。':'The page source changed. Select it again.','输入链接':'Enter link','输入网页链接，例如 https://example.com':'Enter a page URL, e.g. https://example.com','请输入有效的网页链接':'Enter a valid page URL','创建':'Create',
@@ -234,7 +254,8 @@ export const WORKBENCH_ENGLISH={
  '编辑结果':'Edit result','复制完整结果':'Copy full result','修改音频网址':'Edit audio URL','重新加载音源':'Reload audio','打开原音频':'Open original audio','修改视频网址':'Edit video URL','重新载入视频':'Reload video','打开原视频':'Open original video','修改网址':'Edit URL','缩小10%':'Zoom out 10%','放大10%':'Zoom in 10%','重置页面大小':'Reset page zoom','配置指数':'Configure indices','刷新行情与资讯':'Refresh market data','新建事项':'New event',
  '当前新闻来源只有无主题条件的财经总流，不能用于本卡主题。请重新生成此组件，保留父需求的主题、实体及别名，定向检索并逐条核对相关新闻；本次未取得相关报道时明确缺失，不用全市场热门资讯替代。':'This news source provides an unfiltered financial feed and cannot serve this component’s topic. Regenerate this component using the original topic, entities and aliases to search and check related reports. If no relevant reports are found, show that they are unavailable instead of unrelated market headlines.',
  '该新闻组件需要按原主题定向检索，不能直接读取无主题的财经总流；请重试以恢复相关取数。':'This component needs a targeted news search for the original topic. Retry to restore relevant news instead of using an unfiltered financial feed.',
- '免费来源没有返回该组件所需的真实记录':'The public source returned no records required by this component'
+ '免费来源没有返回该组件所需的真实记录':'The public source returned no records required by this component',
+ '每天':'Daily','每小时':'Hourly','首次取数':'Initial data'
 }
 export function workbenchText(value,locale=typeof document==='undefined'?'zh':document.documentElement.dataset.odysseyLocale) {
  if(locale!=='en'||typeof value!=='string')return value

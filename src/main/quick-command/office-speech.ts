@@ -9,7 +9,39 @@ export function scalarGrouping(input: string) {
     (digits) => digits.replaceAll(',', ''),
   )
 }
+// Keep the introduction attached to the row until the two transcripts
+// can be checked against the actual records in the active sheet.
+const tableContext = /^((?:我(?:正|正在)?看着(?:这张)?表格?|在(?:当前|这张|现在这张)?表格?[里中上]|麻烦你?[一以]下|我想好了|啊对))[,。!]?((?:麻烦你?|帮我|请你?|给我)?[把将])/u
+const rowAssignment = /[这那](?:一|1)?[行列]的[\p{L}\d·_.-]{1,32}?(?:改[成到为]|设[成为]|设置为|调整为|调到)[负零一二三四五六七八九十两百千点\d.-]{1,17}/u
+export function addressedAssignment(input: string) {
+  const words = input.normalize('NFKC').replace(/\s+/gu, '')
+  // A bare arithmetic expression addressed to one cell can be a
+  // calculation, not an instruction to change it. If ordinary parsing
+  // fails, do not let a planner guess. Explicit questions stay readable.
+  return rowAssignment.test(words) ||
+    // A doubled or misplaced counter on a named delta must not be
+    // reinterpreted by the planner after the paired parser declines it.
+    /[这那](?:一|1)?[行列]的?\p{Script=Han}{2,24}?[加减]个[零一二三四五六七八九十两百千\d]{1,9}/u.test(words) ||
+    // Keep an unresolved spoken cell out of the write planner, even
+    // when 的 is missing or a count is disputed. This broader form can
+    // veto an edit only. It never authorizes a change.
+    /[这那](?:(?:一|1)?[行列]|[零一二两三四五六七八九十几多0-9]{0,3}(?:[项份]|条记录)),?[\p{L}\d·_.-]{1,32}?(?:改[成到为]|设[成为]|设置为|调整为|调到|换成)[负零一二三四五六七八九十两百千点\d.-]{1,17}/u.test(words) ||
+    /^\p{Script=Han}{2,24}的\p{Script=Han}{2,24}(?:[+−-]|加上?|减去?)[零一二三四五六七八九十两百千\d]{1,9}个?[。!]?$/u.test(words)
+}
+// Only a complete, singular assignment can qualify an introductory
+// “我想好了”. Keep its exact wording until matching both live dimensions.
+export function scalarIntroduction(words: string) {
+  const lead = tableContext.exec(words)?.[0]
+  if (!lead || !/^(?:我想好了|麻烦你?[一以]下|啊对)/u.test(lead)) return
+  const cell = rowAssignment.exec(words)
+  if (cell && cell.index + cell[0].length === words.length &&
+      /^[\p{L}\d·_.-]{2,28}$/u.test(words.slice(lead.length, cell.index))) return lead
+}
+export function contextualRecord(record: string) {
+  return record.replace(/^(?:帮忙|快点?|赶紧|马上|劳驾)[把将]/u, '').replace(tableContext, '')
+}
 export function numericSubject(input: string) {
+  input = input.replace(tableContext, '$1$2')
   const m =
     /^([\p{L}·_.，,。-]{2,57}的[\p{L}·_.，,。-]{1,35})(?=改[为成到]|设[为成]|调[整至到]|换成|增[加大]|减少|加上|减去|[加减](?=[零一二三四五六七八九十两百千\d])|补到|凑成|降到|提到)/u.exec(
       input,
@@ -28,10 +60,17 @@ export function gridSound(name: string, tonal = true) {
     ? pinyin(name, { toneType: tonal ? 'num' : 'none' })
     : undefined
 }
+// Both the orientation check and the two readings must see the same
+// complete field, including any qualifier after a second possessive.
+export function numericAddress(target: string): [string, string] | undefined {
+  const locative = /^([^的]{2,30}[那这](?:一|1)?条记录[里中])([^的]{2,30}(?:的(?:数值|数字|值))?)$/u.exec(target)
+  const cell = locative ?? /^([^的]+)的([^的]+(?:的(?:数值|数字|值))?)$/u.exec(target)
+  if (cell) return [cell[1]!, cell[2]!]
+}
 // Treat a spoken value qualifier as optional only while matching an
 // existing metric. The live resolver must reject two possible headers.
 export function numericLabel(s: string) {
-  return s.replace(/^(.{2,30}?)(?:的)?(?:数值|数字|这个数|那个数|这一项)$/u, '$1')
+  return s.replace(/^(.{2,30}?)(?:的值|的?(?:数值|数字|这个数|那个数|这一项))$/u, '$1')
 }
 export function measurementCue(requested: string, name: string) {
   if (!requested || requested.length > 200 || name.length < 2 || name.length > 24) return false

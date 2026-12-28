@@ -522,6 +522,22 @@ it.each(['intrinsicMetrics','intrinsicTable'])('内容实测标记 %s 跨沙盒�
  expect(outer.parentMessages).toHaveLength(before)
 })
 
+it('只有已测量表格可请求为工具栏留白，展开详情时保留原高度',()=>{
+ const outer=runtime(buildResearchHtmlPreview('<p>内容</p>','内容','light',{workbench:true}))
+ const report={type:'sherlock-workbench-content-size',width:740,height:640,intrinsicTable:true,scrollableRows:true}
+ const send=data=>outer.send(data,outer.frame.contentWindow)
+ send(report)
+ expect(outer.parentMessages.at(-1)?.data).toEqual(report)
+ const before=outer.parentMessages.length
+ const {intrinsicTable,...unspecified}=report
+ for(const invalid of [unspecified,{...unspecified,intrinsicMetrics:true},{...report,disclosureOpen:true},{...report,scrollableRows:false},{...report,extra:1}])send(invalid)
+ expect(outer.parentMessages).toHaveLength(before)
+ const {scrollableRows,...natural}=report
+ send(natural)
+ expect(outer.parentMessages.at(-1)?.data).toEqual(natural)
+ expect(outer.parentMessages).toHaveLength(before+1)
+})
+
 it('工作台整理不把折叠明细的表格布局高度算入内容',()=>{
  const outer=runtime(buildResearchHtmlPreview('<svg width="500" height="120"></svg><p>图表说明</p><details><summary>完整行情数据</summary><table><tr><td>隐藏的第60行</td></tr></table></details>','图表','dark',{workbench:true}))
  const inner=runtime(outer.childHtml(),{configure:win=>{

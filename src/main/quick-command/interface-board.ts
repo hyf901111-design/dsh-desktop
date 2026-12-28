@@ -1,15 +1,17 @@
-import { namedMeasures,readLastGroup,groupQuestion } from './scene-measure'
+import { namedMeasures,readLastGroup,groupQuestion,spokenSizeCandidate } from './scene-measure'
+import { samePixels } from './pixel-unit-review'
 import type { Interpret } from './interface-choice'
 import { clarifySelectedTitle, resolveCanvas } from './canvas-address'
-import { boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
+import { cornerTitlePhrase,boardRename,boardFieldCheck,boardRanking,projectRank,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { matchSize, sizeRelation } from './interface-board-relation'
 import { BoardHistory, pointedCard, compareCards, comparesCards } from './interface-board-history'
+import { latestBoardField, protectedBoardUndo, singleBoardUndo } from './recent-edit'
 import { boardRange, possibleCorner, readAddress } from './interface-board-range'
-import { boardRequest, cornerUndo, geometry, pairedGeometry, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
+import { boardRequest, cornerUndo, currentCard, geometry, namedAddress, literalSizeTarget, propertyLead, namedDimensions, orderedDimensions, pairedCurrentSize, pairedGeometry, pairedSizeNotation, sharedGeometry, selectionEcho, spatialReference, type GeometryChange } from './interface-spatial'
 import { isDeepStrictEqual } from 'node:util'
 import { spokenOrdinal } from '../../shared/command-navigation'
 import { sameBinding, type WorkBinding } from './workspace-intent'
-import { recentCardQuestion, recalledDimension, boardMeasurement, protectedInterfaceRead, undoBoard, undoTarget, sameLabel } from './interface-speech'
+import { recentCardQuestion, recalledDimension, boardMeasurement, spokenBoardMeasurement, protectedInterfaceRead, implicitBoardUndo, undoBoard, undoTarget, sameLabel } from './interface-speech'
 import type { InterfaceCommand } from './interface-native'
 import type { WorkLease } from './workspace'
 
@@ -32,6 +34,7 @@ const actual='画布已变化，请重新指定组件'
 // identify one current card in both readings before any write.
 function directProperty(text:string) {
   if(text.length>154||/表格|单元格|工作表|演示|幻灯片|文稿|笔记|文档|文件|窗口|PPT|网页|屏幕|侧边栏|草稿/iu.test(text))return false
+  if(spokenSizeCandidate(text))return true
   return /^(?:请你?|麻烦你?|帮我|先|给我|再){0,4}(?:把|将).{2,50}的(?:主?标题|名字|名称|(?:高度|宽度)(?:都|一起|统一|全部)?)(?:改|更改|调整?|换|设(?:置)?|修改)(?:成|到|为).+/u.test(text)||
     /^(?:结合|就|针对|对|以)?(?:当前|现在|刚才|我|已|被|手动){0,4}(?:选中|选|圈选)的(?:那个|这个|这张|那张)?(?:为准)?(?:把|将)?(?:主?标题|名称|名字|高度|宽度)/u.test(text)
 }
@@ -67,10 +70,10 @@ function recentProperty(text:string) {
 
 export function boardCandidate(raw:string) {
   const text=raw.replace(/[\s，,。]+/gu,'')
-  if(groupQuestion(raw)||boardRename(raw)||sizeRelation(raw)||boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
+  if(spokenBoardMeasurement(raw)||groupQuestion(raw)||boardRename(raw)||sizeRelation(raw)||boardRanking(text)||boardFieldCheck(text)||receiptQuestion(text)||recentCardQuestion(text)||namedMeasurement(text)||undoBoard(text)||implicitTitle(text)||comparesCards(text)||recentProperty(text)||selectedProperty(text))return true
   return (board.test(text)||directProperty(text)||spatialReference(text)||!!possibleCorner(text)||/^(?:请|帮我|给我|麻烦|把)*(?:选中|选的|被选中|当前选中)(?:的|这)[个张块]/u.test(text))&&
     !/侧[边栏屏]|侧面板|会话列表|定时任务|插件|知识库|浏览器|切换到|进入|新建|创建|打开看板|回到/u.test(text)&&
-    (asking.test(text)||action.test(text)||spatialReference(text)&&/没错|正确|对吗|确认|核实|宽高/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
+    (asking.test(text)||action.test(text)||!!frontedAssignment(raw)||spatialReference(text)&&/没错|正确|对吗|确认|核实|宽高/u.test(text)||!!boardMeasurement(text)||!!undoTarget(text))
 }
 
 async function inspect(lease:WorkLease):Promise<Board>{
@@ -100,11 +103,242 @@ function reference(s:string) {
   return s.replace(/^(?:(?:请你?|麻烦你?|帮我|给我|替我|一下|再|先|你|把|将|给|看下|看看|查一下|告诉我|读出|念下|念一遍|报一下|报出|在|当前|现在|这[个张]|的|从|[，,])|(?:研究)?(?:看板|画布|画板)(?:上|里|中|内)?)+/u,'')
     .replace(/(?:[的那这张个块]|[那这]一|组件|卡片|卡块|上面|(?<![左右最])上)+$/u,'')
 }
+// Accept a pause after the role only when both utterances contain
+// one complete absolute assignment. A bare “选中那张” could be a
+// request to change the selection, so it cannot authorize an edit.
+function pausedSelection(view:Board,a:string,b:string) {
+  const parse=(s:string)=>{
+    const m=/^((现在|当前)(已)?选中(的)?([这那](?:一|1)?[张块个])(卡片?|组件)的?)[，,]?([宽高])度?(给我|帮我)?(弄成|改[成为]|调(?:整)?[到成]|设(?:置)?[为成])([1-9]\d{1,3}|[一二两三四五六七八九十百千零]{2,8})(个?像素|px)?(?:吧|呗)?[。！!]?$/iu.exec(s)
+    if(!m)return
+    const [,head,when,already,possessive,pointer,role,axis,request,verb,number,unit]=m
+    if(!already&&!possessive&&!request)throw Error(unique)
+    const reference=[when,pointer!.replace('1','一'),role==='卡'?'卡片':role,axis,verb]
+    return {head:head!,reference,value:axis+'度改成'+number+(unit??'')}
+  }
+  const x=parse(a),y=parse(b)
+  if(!x&&!y)return
+  if(!x||!y||!isDeepStrictEqual(x.reference,y.reference))throw Error(unique)
+  const aliases=[x,y].flatMap(({head})=>[head,head+'的',head.replace('选中','选中的'),head.replace('卡片','卡')])
+  if(view.nodes.some(n=>{
+    const title=n.title&&normal(n.title)
+    return title&&(title==='卡'||aliases.some(label=>title.length>1&&label.includes(title)))
+  }))throw Error(unique)
+  const prefix='把当前卡片的'
+  if(!currentCard(view,prefix))throw Error(unique)
+  // Keep distinct numbers and units for the final comparison.
+  return [prefix+x.value,prefix+y.value] as const
+}
+
+// Short 卡 is also used for payment cards. Require a live canvas,
+// explicit 现在/当前 + 这 + possessive and the same edited property
+// on both readings. Keep both values for the normal edit comparison.
+function pairedCurrentAddress(view:Board,a:string,b:string){
+  if(Math.max(a.length,b.length)>128||/[\r\n？?]/u.test(a+b))return
+  const paused=pausedSelection(view,a,b)
+  if(paused)return paused
+  const short=/^((?:请你?|麻烦你?|给我|帮我|替我|快点?|赶紧|先){0,3}[把将](现在|当前)这(?:[一1]?([张个块]))?(卡片?)的)((?:主?标题|名称|名字|宽度?|高度?)(?:直接|给我|帮我)?(?:改|换|设置?|调[整]?)(?:成|为|到|至))/u
+  const x=short.exec(a),y=short.exec(b)
+  let heads:string[],phrases:string[]
+  if(x?.[4]==='卡'||y?.[4]==='卡'){
+    if(!x||!y||x[2]!==y[2]||x[3]&&y[3]&&x[3]!==y[3]||x[5]!==y[5])throw Error(unique)
+    heads=[x[1]!,y[1]!]
+    phrases=[x[0],y[0]]
+    // Resolve both spellings against the same live board before
+    // canonicalizing them. A title matching either form must win a veto.
+    for(const h of heads)if(!candidates(view,h,true).selection)throw Error(unique)
+  }else{
+    // 来把 and 来吧 can meet at the pause before the noun. Keep
+    // the explicit imperative on one reading and all quantities on both.
+    const lead=/^((来[，,]?把|来吧[，,])当前卡片的)(?=[宽高]度?(?:直接)?改[成为到])/u
+    const left=lead.exec(a),right=lead.exec(b)
+    if(!left||!right||left[2]!.includes('把')===right[2]!.includes('把'))return
+    heads=[left[1]!,right[1]!]
+    phrases=heads
+  }
+  const aliases=phrases.flatMap(h=>[h,h.replace(/[，,]/gu,'').replace('1','一')])
+  if(view.nodes.some(n=>{
+    const title=n.title?.normalize('NFKC').replace(/[\s,。]/gu,'')
+    return title&&title.length>=2&&aliases.some(v=>v.includes(title))
+  }))throw Error(unique)
+  const prefix='把当前卡片的'
+  if(!currentCard(view,prefix))throw Error(unique)
+  return [prefix+a.slice(heads[0]!.length),prefix+b.slice(heads[1]!.length)] as const
+}
+
+// In “我现在选的卡片” the possessive is part of the reference. A
+// generic title lookup would strip it and could rename a card called
+// “我现在选”. Resolve the full role before either name lookup, keeping
+// the property, proposed value and any question intact in each reading.
+function pairedSelectionProperty(view: Board, a: string, b: string) {
+  const role = /^(?:请你?|麻烦你?|帮我|替我|给我|就|先|你){0,3}(?:把|将)?((?:我(?:现在|当前|目前|正(?:在)?)?|(?:现在|当前|目前)我)选(中)?的(?:[这那][一1]?[张块个])?(?:卡片|组件|卡块))的?[，,]?(?=(?:主?标题|名称|名字|[宽高]度?)(?:给我|帮我|直接)?(?:改|更改|换|替换|调|设|变|修改))/u
+  const left = role.exec(a), right = role.exec(b)
+  if ((!left || left[2]) && (!right || right[2])) return
+  const key = (s:string) => s.replace('选中的','选的').replace('1','一')
+  if (!left || !right || key(left[1]!) !== key(right[1]!) || view.selectedIds.length !== 1) throw Error(unique)
+  const aliases = [left[0],right[0]].flatMap(s => [s,key(s)])
+  if (view.nodes.some(n => {
+    const title = n.title && normal(n.title).replace(/[，,。]/gu,'')
+    return title && title.length >= 2 && aliases.some(s => s.includes(title))
+  })) throw Error(unique)
+  const address = '把选中的这张卡片的'
+  return [address + a.slice(left[0].length), address + b.slice(right[0].length)] as const
+}
+
+// A short, fixed introduction can sound like a longer name (名叫 / 名教).
+// Reconcile only that prefix. The entire literal title, role, property,
+// value and unit must agree, including any punctuation inside them.
+const namedEdit = /^([把将]名[叫为])(\p{Script=Han}{2,24})的(?:卡片|组件)的?(?:[宽高]度?(?:改|调整?|设置?)(?:为|成|到)[1-9]\d{1,3}像素|(?:标题|名字|名称)(?:改成|改为|换成)\p{Script=Han}{2,24})$/u
+function pairedIntroduction(view:Board, a:string, b:string) {
+  if(a.length>80||b.length>80||a.slice(0,3)===b.slice(0,3))return
+  const x=a.replace(/[。！!]$/u,''), y=b.replace(/[。！!]$/u,'')
+  if(x.slice(3)!==y.slice(3))return
+  const hit=namedEdit.exec(x)??namedEdit.exec(y)
+  if(!hit||!sameLabel(x.slice(0,3),y.slice(0,3)))return
+  const name=hit[2]!
+  const exact=view.nodes.filter(n=>n.title===name)
+  if(exact.length!==1)throw Error(unique)
+  for(const node of view.nodes){
+    if(!node.title||node===exact[0])continue
+    const label=normal(node.title).replace(/[.。,]/gu,'')
+    if(label.includes(name)&&(x.includes(label)||y.includes(label)))throw Error(unique)
+  }
+  return [hit[0],hit[0]] as const
+}
+// A recognizer may segment a title into short sentences. Only reconcile
+// an explicit, single dimension request against a literal second address.
+// Keep each measurement intact for the ordinary two-plan comparison.
+function pairedSizeAddress(view: Board, a: string, b: string) {
+  // Both readers must supply the full address, all digits and units.
+  // A stop in the address can be checked below, a stop in a numeric
+  // token or an extra action can never be removed by this comparison.
+  if(a.length<=128&&b.length<=128&&!/[\r\n]|[0-9０-９][\s，,。]+[0-9０-９]/u.test(a+';'+b)){
+    const compact=(s:string)=>s.replace(/[\s，,。]/gu,'').replace(/[!！]$/u,'')
+    const x=compact(a),y=compact(b)
+    const particle=/(?:宽|高)度?(?:改|设置?|调整?)(?:为|成|到)[1-9]\d{1,3}像素呗$/u
+    if(particle.test(x)&&y===x.slice(0,-1)+'北')b=b.replace(/北(?=[。！!\s]*$)/u,'呗')
+    if(particle.test(y)&&x===y.slice(0,-1)+'北')a=a.replace(/北(?=[。！!\s]*$)/u,'呗')
+    // An initial 把 may be rendered as 法. Require a named card
+    // and a complete absolute assignment on each axis. Do not repair
+    // either name, and reject any competing interpretation of the title.
+    if(x.startsWith('法名')!==y.startsWith('法名')){
+      const [clear,noisy]=x.startsWith('法名')?[b,a]:[a,b]
+      const target=/^把名[为叫](\p{Script=Han}{2,24})的(?:卡片|组件)的?([宽高])度?(?:设置?|改)(?:为|成|到)[1-9]\d{1,3}(?:像素)?[，,]?([宽高])度?(?:设置?|改)(?:为|成|到)[1-9]\d{1,3}(?:像素)?[。！!]?$/u.exec(clear)
+      if(target&&target[2]!==target[3]&&/^法名/u.test(noisy)&&
+         noisy.replace(/[，,]/gu,'').replace(/[。！!]$/u,'').slice(1)===compact(clear).slice(1)){
+        const name=target[1]!
+        const exact=view.nodes.filter(n=>n.title===name)
+        const text=compact(noisy)
+        if(exact.length!==1||view.nodes.some(n=>n.title&&n.title!==name&&
+           [text,compact(clear)].some(s=>s.includes(normal(n.title!))&&normal(n.title!).includes(name))))throw Error(unique)
+        return [clear,clear] as const
+      }
+    }
+  }
+  const subject = (s: string) =>
+    /^(.{2,102}?(?:卡[。，,]?片|组[。，,]?件|卡[。，,]?块)(?:[。，,]?的)?[。，,]?)[宽高]度?(?:改|设置?|调整?)(?:为|成|到)[1-9一二两三四五六七八九十百][\d一二两三四五六七八九十百千零]{0,9}(?:像素|px)?(?:吧|呀|呗|就好|就行)?[。！!]?$/iu.exec(s)?.[1]
+  const left = subject(a), right = subject(b)
+  if (!left || !right) return
+  const fold = (s: string) => s.replace(/[。，,]/gu, '')
+  // An immediate follow-up may start with a sequence word. Remove
+  // only that word, on both paths, before resolving a complete object.
+  // A real card title at any of those boundaries makes this ambiguous.
+  const next = /^(接下来|接着|然后|下一步|麻烦一下|来吧|我想好了)[，,。]?((?:请你?|帮我|替我|给我|麻烦你?){0,3}[把将](?:当前(?:这一?[张个块])?|[左右][上下]角?(?:[那这]一?张)?)(?:卡片|组件)的?)$/u
+  const one = next.exec(left), two = next.exec(right)
+  if (one && two) {
+    const address = fold(left)
+    if (address !== fold(right) || one[2] !== two[2]) throw Error(unique)
+    for (const node of view.nodes) {
+      const title = node.title && normal(node.title).replace(/[.。,]/gu,'')
+      if (title && address.includes(title)) throw Error(unique)
+    }
+    return [one[2]! + a.slice(left.length), two[2]! + b.slice(right.length)] as const
+  }
+  // In "麻烦一下，把当前卡片…" a pause can fall between the role
+  // and its noun. Require an unbroken witness, including the courtesy
+  // phrase when present. The selection is checked again on apply.
+  const literal = [left,right].find(s => s === fold(s) && !s.startsWith('麻烦以下'))
+  if (literal && /当前|现在/u.test(literal) && (left !== right || literal.startsWith('麻烦一下'))) {
+    const same = (s: string) => fold(s).replace(/^麻烦以下/u, '麻烦一下') === literal
+    // A filler can be immediately adjacent to the object marker. Keep
+    // it during the address and title checks. Remove it only after the
+    // other reading agrees, without touching either numeric expression.
+    const role = same(left) && same(right) && spokenProperty(view,literal.replace(/^麻烦一下/u, ''))
+    if (role && currentCard(view, role)) {
+      for (const node of view.nodes) {
+        const title = node.title && normal(node.title)
+        if (title) {
+          const withoutStops = title.replace(/[。,.]/gu, '')
+          if (withoutStops.length >= 2 && literal.includes(withoutStops)) throw Error(unique)
+        }
+      }
+      return [role + a.slice(left.length), role + b.slice(right.length)] as const
+    }
+  }
+  if (!/[。，,]/u.test(left + right)) return
+  const [plain, noisy] = left === fold(left) ? [left, right] : [right, left]
+  if (fold(noisy) !== plain || !namedAddress.test(plain)) return
+  // The recognizer can also delimit the card noun as a short segment.
+  // Remove one stop at either grammatical boundary only after the peer
+  // supplied the entire address. No part of either number is joined.
+  const scoped = noisy.replace(/[。，,]$/u,'')
+    .replace(/([的张块个])[。，,](?=(?:卡片|组件)的?$)/u,'$1')
+  const parts = namedAddress.exec(scoped)
+  if (!parts) return
+  const title = parts[2]!
+  if (!/^[。，,]?\p{Script=Han}+(?:[。，,]\p{Script=Han}+){0,2}$/u.test(title)) throw Error(unique)
+  const name = fold(title)
+  const intro = parts[1]!, end = parts[3]! + parts[4]!
+  const alternatives = [name, intro + name, name + end, intro + name + end]
+  if(scoped!==noisy)alternatives.push(name+parts[3]!,intro+name+parts[3]!,plain)
+  for (const node of view.nodes) {
+    if (!node.title) continue
+    const literal = normal(node.title)
+    if (literal !== name && alternatives.includes(literal.replace(/[.。,]/gu, ''))) throw Error(unique)
+  }
+  return [plain + a.slice(left.length), plain + b.slice(right.length)] as const
+}
+
+function namedCard(view:Board, address:string) {
+  const named = namedAddress.exec(address)
+  if (!named) return
+  const intro = named[1]!, title = named[2]!, suffix = named[3]! + named[4]!
+  const quoted = /^(?:“(.+)”|「(.+)」|《(.+)》|"(.+)")$/u.exec(title)?.slice(1).find(Boolean)
+  const name = normal(quoted ?? title)
+  const aliases = [intro + title, title + suffix, intro + title + suffix].map(normal)
+  if (!quoted && view.nodes.some(n=>n.title && aliases.includes(normal(n.title)))) throw Error(unique)
+  const matches = view.nodes.filter(n=>n.title && normal(n.title)===name)
+  if (matches.length!==1) throw Error(unique)
+  return matches[0]!
+}
+function literalSizeCard(view: Board, address: string) {
+  const explicit = namedCard(view,address)
+  if (explicit) return explicit
+  const subject = literalSizeTarget(address)
+  if (!subject) return
+  const name = subject[2]!
+  const labels = [name, name + subject[3]!.slice(0,-2), name + subject[3]!, subject[1]! + name, address].map(normal)
+  const cards = view.nodes.filter(n => n.title && labels.includes(normal(n.title)))
+  if (cards.length !== 1 || normal(cards[0]!.title!) !== normal(name)) throw Error(unique)
+  return cards[0]
+}
 function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selection?:string[]}{
+  const named=write && namedCard(view,raw)
+  if(named)return {matches:[named]}
   // A bare role suffix is legal only inside an already-bound board.
   // When a literal title ends in 卡 and the shorter address is also
   // meaningful, require an explicit role instead of choosing between them.
   if(/卡的?$/u.test(raw)){
+    // Resolve the whole current-card role before stripping 现在 and
+    // 这张 as fillers. The abbreviated titles are still literal names.
+    const compact = write && /[把将]((?:当前|现在)的?(这(?:[一1]?[张个块])?卡))的?$/u.exec(raw)
+    if (compact) {
+      const labels = new Set([raw.replace(/的$/u,''),compact[0]!.replace(/的$/u,''),
+        compact[1]!,compact[2]!,compact[2]!.replace(/[一1]/u,''),'卡'])
+      if (view.nodes.some(n=>n.title&&labels.has(normal(n.title)))) throw Error(unique)
+      const current = currentCard(view,raw.replace(/卡(的?)$/u,'卡片$1'))
+      if (!current) throw Error(unique)
+      return current
+    }
     const subject=reference(raw)
     const short=subject.slice(0,-1)
     const exact=view.nodes.filter(n=>n.title&&normal(n.title)===normal(subject))
@@ -121,7 +355,10 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
     raw='选中的'
   }
   const selectedAddress=/^(?:结合|就|针对|对|以)?((?:当前|现在|我|已|被|刚才|手动){0,4}(?:选中|圈选|选)的)(?:这个|那个|这张|那张)?(?:为准)?(?:把|将)?$/u.exec(raw)
-  const target=reference(selectedAddress?.[1]??raw)
+  // "我选的" carries the demonstrative. Stripping its final 的 makes
+  // the fragment look like a name. Reject a live literal interpretation.
+  if(selectedAddress&&write&&view.nodes.some(n=>n.title&&[raw,selectedAddress[1]!,reference(raw)].some(s=>normal(s)===normal(n.title!))))throw Error(unique)
+  const target=selectedAddress?.[1]??reference(raw)
   const {nodes}=view
   const selected=chosen.test(target)
   const p=position.exec(raw)
@@ -137,7 +374,7 @@ function candidates(view:Board,raw:string,write:boolean):{matches:Card[];selecti
   }
   // "选中的那张" is a reference to the selection, not a fragment of
   // a title. Only look for a named card after consuming a bare reference.
-  const pointed=write&&pointedCard(view,raw)
+  const pointed=write&&(currentCard(view,raw)??pointedCard(view,raw))
   if(pointed)return pointed
   if(p&&target===reference(p[0])){
     const index=spokenOrdinal(p[2]!)
@@ -382,12 +619,106 @@ function dimension(value:string){
 
 // Remove speech particles only outside closed quotes. In a typed
 // command an unquoted final syllable is always part of the title.
-function literal(raw:string,voice:boolean){
+// A second imperative about timing follows the title, even when one
+// reader drops the comma. Keep quoted titles and typed text verbatim.
+// Reject a longer second action instead of writing it into the card.
+function spokenTitleRequest(raw:string) {
+  const cue=/(?:[呗吧][，,。]?|[，,。])(?:现在就|马上就?|立刻就?)(?:改|换|做)/u.exec(raw)
+  if(!cue||raw.length>180||/[”」"’》]/u.test(raw.slice(cue.index)))return raw
+  const head=raw.slice(0,cue.index)
+  if(!/(?:标题|名字|名称)(?:更改|修改|替换|改|换|设置?)(?:成|为)[：:,，]?[^，,。]+$|(?:改名|更名|重命名)(?:成|为|叫做?|到)[：:,，]?[^，,。]+$/u.test(head))return raw
+  if(!/^(?:吧|呗|一下)?[。!！]*$/u.test(raw.slice(cue.index+cue[0].length)))throw Error(cannot)
+  // Leave the particle for literal() to consume exactly once.
+  return /^[呗吧]/u.test(cue[0])?head+cue[0][0]:head
+}
+
+function literal(raw:string,voice:boolean,title:boolean){
   const value=raw.trim()
-  const quoted=/^(?:“(.+)”|"(.+)"|「(.+)」|《(.+)》|‘(.+)’)(?:[，,]?(?:呀|啊|哈|吧|呗|哦|谢谢|就好|就行))?$/u.exec(value)
+  const quoted=/^(?:“(.+)”|"(.+)"|「(.+)」|《(.+)》|‘(.+)’)(?:[，,]?(?:呀|啊|哈|吧|呗|嘛|哦|谢谢|就好|就行))?$/u.exec(value)
   if(quoted)return quoted.slice(1).find(item=>item!==undefined)!.trim()
   if(!voice)return value
+  // Remove only a terminal spoken particle, never part of a quoted
+  // title or a lexical ending such as 干嘛.
+  if(title&&value.length>2&&/(?<![干喇嘛])嘛$/u.test(value))return value.replace(/[，,]?嘛$/u,'').trim()
   return value.replace(/(?:[，,]?(?:就行了?|就好|谢谢|麻烦了|呗|吧|呀|哦|啊)|(?<!哈)[，,]?哈)$/u,'').trim()
+}
+
+// A greeting can run into 把 in both transcripts. It can also be part
+// of a real card name. Inspect only the address of a complete property
+// command and refuse the short reading when the longer label exists.
+function spokenProperty(view:Board,address:string) {
+  const cue=propertyLead.exec(address)
+  if(!cue)return address
+  // The greeting and the following imperative can each belong to a
+  // longer literal title. Keep the possible boundaries until lookup.
+  const labels=new Set([normal(reference(address))])
+  const subject=address.replace(/的$/u,'').replace(/[，,。]/gu,'')
+  const length=cue[0].replace(/[，,。]/gu,'').length
+  for(let start=0;start<length;start++){
+    const phrase=subject.slice(start)
+    labels.add(normal(phrase))
+    labels.add(normal(phrase.replace(/(?:卡片|组件|卡块)$/u,'')))
+    labels.add(normal(reference(phrase)))
+  }
+  if(view.nodes.some(n=>n.title&&labels.has(normal(n.title))))throw Error(unique)
+  return address.slice(cue[0].length)
+}
+
+function frontedAssignment(raw:string){
+  if (raw.length>124 || /[\r\n?？]|能不能|有没有|我说|比如|假如|如果|取消|不要|别动|不对|还是|多选|所有|先不|转述|删除|清空/u.test(raw)) return
+  return /^((?:请你?|麻烦你?|帮我|替我|给我|先|直接){0,4})((?:修改|更改|改|设置|设|调整|调|换)(?:一下)?)([左右][上下](?:角|方|边)?的?|当前的?(?:这(?:[一1]?[个张块])?)?|(?:当前|已)?(?:选中|圈选)的?(?:这(?:[一1]?[个张块])?)?)(卡片|组件|卡块)的?(主?标题|名称|名字|宽度|高度)(成|为|到)\s*[:：]?\s*(.+)$/u.exec(raw.trim())
+}
+
+// In “修改当前卡片标题为…” the verb precedes both object and field.
+// Only reorder a selection or a unique corner. The ordinary property
+// parser still validates the complete value, evidence and revision.
+function frontedProperty(view:Board,raw:string){
+  const hit=frontedAssignment(raw)
+  if(!hit)return
+  const [,lead,verb,role,kind,field,link,value]=hit
+  const title=/标题|名称|名字/u.test(field!)
+  if (title&&(/调/u.test(verb!)||link==='到') || !title&&/换/u.test(verb!)) return
+  const subject=role!+kind
+  const position=corner.exec(role!)
+  const names=new Set([role!,role!.replace(/^(?:当前|已)(?=选中|圈选)/u,''),role!.replace(/的$/u,'')])
+  if (position) names.add(position[1]!+position[2]!)
+  const labels=new Set<string>()
+  for (const name of names) {
+    const card=name+kind
+    for (const prefix of [lead!+verb,verb!,verb!.replace(/一下$/u,''),'']) {
+      for (const part of [name,name.replace(/的$/u,''),card,card+'的',card+field,card+'的'+field])
+        labels.add(normal(prefix+part))
+    }
+  }
+  const {matches,selection}=candidates(view,'把'+subject+'的',true)
+  if(matches.length!==1 || (!position&&(selection?.length!==1||selection[0]!==matches[0]!.id)) ||
+     view.nodes.some(n=>n.title&&labels.has(normal(n.title)))) throw Error(unique)
+  return '把'+subject+'的'+field+'改为'+value
+}
+
+// The first verb announces a rename. Resolve the complete corner
+// before shortening the address, but never touch the new title.
+function repeatedCornerTitle(view:Board,raw:string){
+  // Two verbs may surround the location or follow it. Only collapse
+  // the repeated verb after an explicit corner and card role. The
+  // unmodified title still passes the normal two-reading validator.
+  const follow=cornerTitlePhrase(raw)
+  if(follow){
+    const address=follow[2]!,verb=follow[4]!
+    const full=follow[1]!+address
+    const source=spokenProperty(view,full)
+    const lead=source.slice(0,-address.length)
+    if(!/^(?:请你?|麻烦你?|帮我|替我|给我)?[把将]$/u.test(lead))return
+    const names=new Set([full,source,address,follow[3]!].flatMap(v=>[v,v+verb,reference(v)]).map(normal))
+    if(view.nodes.some(n=>n.title&&names.has(normal(n.title))))throw Error(unique)
+    return address+'的'+follow[5]
+  }
+  const hit=/^((?:请你?|麻烦你?|帮我|替我|给我)?(?:修改|改|换)一下)(([左右][上下](?:角|方|边)?)(?:的)?(?:这|那)?(?:一?[张个块])?(?:卡片|组件|卡块))的?((?:标题|名称|名字)[，,]?(?:改成|改为|换成|设为).+)$/u.exec(raw)
+  if(!hit)return
+  const positions=[hit[2]!,hit[3]!]
+  const names = new Set(positions.flatMap(part=>[part,hit[1]+part,reference(hit[1]+part)]))
+  if(view.nodes.some(node=>node.title && names.has(normal(node.title)))) throw Error(unique)
+  return hit[2]+'的'+hit[4]
 }
 
 function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
@@ -409,6 +740,9 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   const text=(boardMeasurement(body)??body).trim().replace(/[。!！]+$/u,'')
     .replace(/^((?:请你?|帮我|再|先|给我|就|把|将){0,5}[左右][上下])位置(?=的?(?:标题|名称|名字|宽度?|高度?))/u,'$1角卡片')
     .replace(/^(把|将|给我|帮我|请)[,，。](?=[左右][上下])/u,'$1')
+    // 就 modifies the operation on the current selection. Do not
+    // strip it from a title, another target or a conditional sentence.
+    .replace(/^((?:当前|现在)(?:选中|圈选)的?[这那][个张][,，]?(?:主?标题|名字|名称))就(?=(?:改|换)[成为])/u,'$1')
   const compact=text.replace(/[\s，,]/gu,'')
   if(/想问|想知道|有没有|如何|什么|怎么|可不可以|能不能|能编辑|是啥|吗|呢|[？?]|看下|看看|检查|只读|核对一下|列出|告诉我|读出|念一下|已经|好像|建议|对不对|行不|好不|可否|可以不|会不会|是不是|怎么样|听说|曾经|昨天|之前把|刚才把|刚刚把|还是|应该|据说|说过|要不|想想/u.test(compact))return
   if(namedMeasurement(compact)||!action.test(compact))return
@@ -425,9 +759,17 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
     if(matches.length!==1)throw Error(unique)
     return matches[0]!
   }
-  const group=sharedGeometry(view,text,resolve,dimension)
+  const measurements = voice ? orderedDimensions(text) ?? text : text
+  const named = voice && namedDimensions(view,measurements,address=>literalSizeCard(view,spokenProperty(view,address)),dimension)
+  if (named) return {op:'update',...named}
+  const group=sharedGeometry(view,measurements,resolve,dimension)
   if(group)return {op:'dimensions',...group}
-  const changes=geometry(view,text,resolve,dimension)
+  // A spoken greeting can otherwise take one transcript through the
+  // spatial editor and the other through a single-card edit. Resolve the
+  // literal address first. Leave values, units and any second clause intact.
+  const corner=voice&&/^((?:hey|[嘿喂诶欸哎嗯啊哦](?:[，,。]?对[了啦]?)?|对[了啦])[，,。]?(?:请你?|麻烦你?|给我|帮我|快点?|赶紧|马上|立即|直接){0,2}[把将][左右][上下](?:角|方|边)?的?[这那]?(?:[一1]?[张个块])?(?:卡片|组件|卡块)的?)(?=[宽高])/iu.exec(measurements)
+  const spatial=corner?spokenProperty(view,corner[1]!)+measurements.slice(corner[1]!.length):measurements
+  const changes=geometry(view,spatial,resolve,dimension)
   if(changes?.length)return {op:'dimensions',changes}
   // An implicit rename needs both an exact old title and a specific
   // location, with an explicit request to check the resulting title.
@@ -439,17 +781,25 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
     if(matches.length!==1||!matches[0]!.title||normal(old)!==normal(matches[0]!.title))throw Error(unique)
     return plan(view,rename[1]!.slice(0,2)+'卡片标题改为'+rename[3],voice)
   }
-  const implicit=implicitTitle(text)
+  let implicit=implicitTitle(text)
+  // A single 宽 or 高 can finish a spoken measurement. Do not rename
+  // a card called “现在这张卡的宽” or silently prefer the selection.
+  if (implicit && /^(?:当前|现在)的?这[一1]?张卡的?[宽高](?:给我|帮我)?(?:直接|刚好|准确地?)?$/u.test(implicit.name)) {
+    const label = normal(implicit.name)
+    if (view.nodes.some(n=>n.title&&normal(n.title)===label)) throw Error(unique)
+    implicit=undefined
+  }
   const match=implicit?[text,implicit.name,'标题',implicit.value]:/^(.{2,102}?)(主?标题|名字|名称|宽度?|高度?)\s*[，,]?\s*(?:给我|帮我)?\s*(?:精[准确]地?|准确地?|直接|刚好)?\s*(?:改叫|(?:更改|修改|改|替换|换|调|调整|变|设置|设)(?:成|为|到))\s*[，,:：]?\s*(.+)$/u.exec(text)
   if(!match)throw Error(cannot)
-  const address=match[1]!.replace(/[\s，,]/gu,'')
+  const original=match[1]!.replace(/[\s，,]/gu,'')
+  const address=voice&&!implicit?spokenProperty(view,original):original
   const {matches,selection}=implicit?
     {matches:view.nodes.filter(n=>n.title&&normal(n.title)===normal(implicit.name)),selection:undefined}:
     candidates(view,address,true)
   if(matches.length!==1)throw Error(unique)
   // Without a role, ordinal or live selection the complete literal
   // subject must match the card title. Do not shorten a qualifier.
-  if(!implicit&&!selection&&!board.test(address)&&!spatialReference(address)&&directProperty(compact)){
+  if(!implicit&&!selection&&!board.test(address)&&!spatialReference(address)&&directProperty(compact.slice(original.length-address.length))){
     const subject = address.replace(/^(?:请你?|麻烦你?|帮我|先|给我|再){0,4}(?:把|将)/u, '').replace(/的$/u, '')
     const unquote = (name: string) => normal(name.replace(/^[“"「《]|[”"」》]$/gu, ''))
     const bare = subject.replace(/[这那]一?[张个块]$/u, '')
@@ -463,7 +813,7 @@ function plan(view:Board,raw:string,voice:boolean):BoardEdit|undefined {
   const field=match[2]!.startsWith('宽')?'width':match[2]!.startsWith('高')?'height':'title'
   if(field!=='title'&&text.includes('改叫'))throw Error(cannot)
   const schema=node.capabilities?.fields?.[field]
-  const value=literal(match[3]!,voice||field!=='title')
+  const value=literal(match[3]!,voice||field!=='title',field==='title')
   if(!schema||!value||/[\u0000-\u001F]|然后|顺便|再把|并且|接着|同时|另外|一起|再改|也要|再加|再发|改成|换成|改为|替换|不要|就行|我说|重排|新建|关闭|打[开印]|再(?:改|调|把|修|删)|帮我|顺手|撤销|[；;]|[，,].{0,8}(?:呢|吗|看|啊|吧|呀|呗)|第.{1,4}[张块个].{0,8}(?:标题|宽|高|也)/u.test(value))throw Error(cannot)
   if(field==='title'){
     if(schema.type!=='string'||value.length>Math.min(90,schema.maxLength??90)||/^[啊哈哦吧呀呢]$/u.test(value))throw Error(cannot)
@@ -527,8 +877,8 @@ export class BoardControls {
   forgetTarget(){this.lastEdit=undefined;this.focus=undefined}
   leave(){this.forgetTarget();this.history.clear();this.previous=undefined}
   async run(lease:WorkLease,request:InterfaceCommand,signal:AbortSignal) {
-    const {binding,text}=request
-    let {local}=request
+    const {binding}=request
+    let {text,local}=request
     if(!binding||binding.mode!=='research'||!lease.capabilities.has('canvas.inspect'))throw Error('当前画布不可用')
     const before=await inspect(lease)
     signal.throwIfAborted()
@@ -541,7 +891,61 @@ export class BoardControls {
       focus.revision === before.revision &&
       Date.now() - focus.at < 30_000 &&
       isDeepStrictEqual(focus.selection, before.selectedIds)
-    const projected =
+    if (request.pixelUnits) {
+      const corrected=!request.readOnly&&local&&samePixels(local,text)
+      if(!corrected)throw Error('未核对完整的尺寸、单位和卡片，未改动画布')
+      local=corrected
+    }
+    const reconciled = local && ((!request.readOnly ? pairedCurrentAddress(before,text,local) : undefined) ??
+      pairedSelectionProperty(before,text,local) ??
+      (!request.readOnly ? pairedIntroduction(before,text,local) : undefined) ??
+      pairedSizeNotation(text, local) ?? pairedCurrentSize(before, text, local) ?? pairedSizeAddress(before, text, local))
+    if (reconciled) [text, local] = reconciled
+    if (local) {
+      text=spokenTitleRequest(text)
+      local=spokenTitleRequest(local)
+      const direct=frontedProperty(before,text), counterpart=frontedProperty(before,local)
+      if (direct || counterpart) {
+        // A corner and the selection can temporarily coincide. Never
+        // use that coincidence as agreement between different addresses.
+        const address=(s:string)=>/^把([左右][上下])/u.exec(s)?.[1]
+        if (!direct || !counterpart || address(direct)!==address(counterpart)) throw Error(unique)
+        text=direct
+        local=counterpart
+      }
+      const title=repeatedCornerTitle(before,text), peer=repeatedCornerTitle(before,local)
+      if (title || peer) {
+        if(!title || !peer) throw Error(unique)
+        text=title
+        local=peer
+      }
+    }
+    const namedProperty = (value:string) => {
+      const subject = /^(.+?(?:卡片|卡块|组件)的?)(?=(?:主?标题|名字|名称|宽度?|高度?)(?:给我|帮我|直接|刚好|准确地?)?(?:改|更改|调|换|设|变|替换|修改))/u.exec(value.replace(/[\s，,]/gu,''))?.[1]
+      // Resolve the possessive before an unquoted, longer card title
+      // could absorb the object marker and outrank the live selection.
+      if (subject && /[把将]现在的?(?:卡片|卡块|组件)的$/u.test(subject)) {
+        const pointed = currentCard(before,subject)
+        if (pointed) return pointed.matches[0]
+      }
+      return subject ? namedCard(before,subject) : undefined
+    }
+    const pointedMeasurement=spokenBoardMeasurement(text)
+    const peerMeasurement=local&&spokenBoardMeasurement(local)
+    if (pointedMeasurement || peerMeasurement) {
+      // The same card can occupy a corner and be selected. Matching its
+      // ID is insufficient if the two readings used different addresses.
+      if (!pointedMeasurement || !peerMeasurement || !local ||
+          pointedMeasurement.split('卡片')[0]!==peerMeasurement.split('卡片')[0]) throw Error(cannot)
+      const addresses=[text,local,pointedMeasurement].map(s=>normal(s).replace(/[，,。]/gu,''))
+      if(before.nodes.some(n=>{
+        const title=n.title&&normal(n.title)
+        return title&&title.length>=2&&addresses.some(s=>s.includes(title))
+      })) throw Error(unique)
+    }
+    const named = namedProperty(text)
+    if (local && named?.id !== namedProperty(local)?.id) throw Error(unique)
+    const projected = named ? undefined :
       readLastGroup(before, text, local, sameView ? focus.ids : undefined) ??
       (await namedMeasures(before, text, local, dimension, this.interpret, signal, () => inspect(lease),sameView?focus.corroboration:undefined)) ??
       resolveCanvas(
@@ -599,6 +1003,7 @@ export class BoardControls {
     const matched=local&&pairedGeometry(text,local,sameLabel)
     const step=projected?.step??(restore?validatedDimension(before,restore.current,restore.field,restore.original):
       plan(before,matched||text,!!local))
+    if (named && (step?.op !== 'update' || step.id !== named.id)) throw Error(unique)
     if(answer && (step?.op!=='update'||step.id!==answer.id||!step.fields.title||!isDeepStrictEqual(step.selection,before.selectedIds)))
       throw Error('画布或选区已变化，请重新指定名称')
     const verifiedReport=boardRequest(text)?.report??(matched&&local?boardRequest(local)?.report:'')??''
@@ -656,6 +1061,7 @@ export class BoardControls {
           (wantsOverlap.test(verifiedReport)?'。'+overlapReport(before):'')
       }
     }
+    const receipt = this.lastEdit
     this.lastEdit=undefined
     const proof=local&&!projected&&!restore&&!request.readOnly?plan(before,matched||local,true):undefined
     if (local && proof && !answer && before.writable) clarifySelectedTitle(before,binding,step,proof,text,local)
@@ -669,12 +1075,31 @@ export class BoardControls {
       const words=readings.map(t=>t.replace(/[\s，,。！!]/gu,''))
       const directive=words.every(t=>!!boardMeasurement(t)&&/(?:就好|就行|即可)[哈啊吧呀]?$/u.test(t)&&t.includes('掉到'))
       if(!words.some(t=>/(?:像素|px)/iu.test(t))||
-          !directive&&!words.some(t=>/(?:调|调整|改|变|设|设置)(?:成|到|为)/u.test(t)))throw Error(cannot)
+          !directive&&!pointedMeasurement&&!words.some(t=>/(?:调|调整|改|变|设|设置)(?:成|到|为)/u.test(t)))throw Error(cannot)
     }
     if(!before.writable)throw Error('看板已锁定或没有编辑权限')
     const {revision}=before
     const previous=this.previous
     if(step.op==='undo'){
+      if (implicitBoardUndo(text) || local && implicitBoardUndo(local)) {
+        const protectedStep = protectedBoardUndo(text)
+        if (singleBoardUndo(text) !== (local ? singleBoardUndo(local) : undefined) ||
+            protectedStep !== (local ? protectedBoardUndo(local) : undefined) ||
+            protectedStep === 'point' && (previous?.originals.size !== 1 || previous.fields.length !== 1))
+          throw Error('未确认只撤回刚才的一处修改，已保留看板')
+        const property = latestBoardField(text) ?? (local && latestBoardField(local))
+        if (property) {
+          const collision = (n:Card)=>n.title?.replace(/\s/gu,'').startsWith(property)
+          if (projected || !local || property !== latestBoardField(text) || property !== latestBoardField(local) ||
+              before.nodes.some(collision) || (previous && [...previous.originals.values()].some(collision))) throw Error(unique)
+        }
+        if (!implicitBoardUndo(text) || local && !implicitBoardUndo(local) || !sameView || !receipt ||
+            !sameBinding(receipt.binding,binding) || receipt.revision !== revision ||
+            Date.now() < receipt.at || Date.now()-receipt.at >= 30_000 ||
+            !previous || previous.originals.size !== focus.ids.length ||
+            !focus.ids.every(id => previous.originals.has(id)))
+          throw Error('没有确认刚才编辑的卡片，请说明要撤销哪次看板修改')
+      }
       const field=projected?undefined:undoTarget(text)
       if(step.id&&field==='size'&&[text,...local?[local]:[]].every(w=>cornerUndo(w)?.uncertain))
         throw Error('请确认需要撤回的卡片位置和尺寸')

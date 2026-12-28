@@ -64,7 +64,7 @@ const mf = new Miniflare(convertV4MiniflareOptions({
     compatibilityDate: '2026-08-27', compatibilityFlags: ['nodejs_compat'],
     d1Databases: { ACCOUNTS_DB: 'native-acceptance' },
     durableObjects: { RESEARCH_ROOMS: { className: 'ResearchBoardRoom', useSQLite: true }, RESEARCH_NOTIFICATIONS: { className: 'ResearchNotifications', useSQLite: true } },
-    r2Buckets: ['RESEARCH_ASSETS', ...(messaging ? ['MESSAGING_ATTACHMENTS'] : [])],
+    r2Buckets: ['RESEARCH_ASSETS', ...(messaging ? ['MESSAGING_ATTACHMENTS','TOWN_MEDIA'] : [])],
     ...(messaging && hostedAi ? {
       queueProducers: { GROUP_KNOWLEDGE_QUEUE: 'native-group-knowledge' },
       queueConsumers: { 'native-group-knowledge': { maxBatchTimeout: 0 } }
@@ -121,7 +121,7 @@ const resumableAccountMigrations = [
   '0007_feedback_images.sql', '0008_feedback_session_logs.sql', '0009_account_client_versions.sql'
 ]
 const applyMigration = async name =>
-  db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replaceAll('\n', ' '))
+  db.exec((await readFile('services/accounts/migrations/' + name, 'utf8')).replace(/^--.*$/gm, '').replaceAll('\n', ' '))
 if (resume) {
   for (const name of resumableAccountMigrations) await applyMigration(name)
   if (messaging && !await db.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'display_name'").first())
@@ -170,6 +170,18 @@ if (resume) {
     await applyMigration('0036_group_assistant_departures.sql')
     if (!(await db.prepare("PRAGMA table_info(yigoutong_contact_assistant_rooms)").all()).results.some(column => column.name === 'shared'))
       await applyMigration('0037_contact_assistant_participation.sql')
+    if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE name='digital_office_settings'").first())
+      await applyMigration('0041_digital_office.sql')
+    if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE name='digital_office_presence'").first())
+      await applyMigration('0042_digital_office_presence.sql')
+    if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE name='digital_office_presence' AND instr(sql, 'library') > 0").first())
+      await applyMigration('0043_digital_office_library.sql')
+    if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE name='digital_office_notices'").first())
+      await applyMigration('0044_digital_office_notices.sql')
+    if (!await db.prepare("SELECT 1 FROM sqlite_master WHERE name='digital_office_talks'").first())
+      await applyMigration('0045_digital_office_talks.sql')
+    if (!(await db.prepare("PRAGMA table_info(digital_office_notices)").all()).results.some(column => column.name === 'media'))
+      await applyMigration('0046_town_notice_media.sql')
   }
 }
 if (!resume) {
@@ -182,7 +194,8 @@ if (!resume) {
     '0023_yigoutong_group_reminders.sql', '0024_yigoutong_room_join_notices.sql', '0025_yigoutong_account_history.sql',
     '0026_yigoutong_assistant_sync.sql', '0027_yigoutong_assistant_memory_pages.sql', '0028_yigoutong_room_history.sql',
     '0029_cloud_knowledge.sql', '0030_group_knowledge_tasks.sql', '0031_group_collaboration.sql', '0032_yigoutong_contact_assistants.sql',
-    '0034_group_correction_round.sql', '0035_remove_deleted_group_assistants.sql', '0036_group_assistant_departures.sql', '0037_contact_assistant_participation.sql')
+    '0034_group_correction_round.sql', '0035_remove_deleted_group_assistants.sql', '0036_group_assistant_departures.sql', '0037_contact_assistant_participation.sql', '0041_digital_office.sql', '0042_digital_office_presence.sql', '0043_digital_office_library.sql',
+    '0044_digital_office_notices.sql', '0045_digital_office_talks.sql', '0046_town_notice_media.sql')
   for (const name of migrations) await applyMigration(name)
   const invite = 'local-acceptance-20260911'
   // Four seeded identities plus enough UI registrations for the 11-member

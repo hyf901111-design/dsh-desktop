@@ -1,0 +1,385 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-01",
+  "branch": "codex/integration/20261227-01",
+  "baseMainCommit": "de6825d8d8534125c303eea64fa9abaf90b601f6",
+  "expectedMainCommit": "de6825d8d8534125c303eea64fa9abaf90b601f6",
+  "createdAt": "2026-12-26T16:16:43.114Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "数字易方达分身定位、登录语音、群聊输入和简洁大厅",
+        "branch": "codex/feat/twin-seed-speech-20261226",
+        "baseCommit": "c7dbf6ed1544aa70f0930efded781e9c38f9698f",
+        "tipCommit": "327e347a4365bc6cfddead63448bdb75d06e2dd6",
+        "commits": [
+          {
+            "commit": "358a3a9493f84d33690995f059ac5b3902de22b9",
+            "parents": [
+              "e20a289dee95f8d930741264050b00859f187494"
+            ],
+            "subject": "托管语音网关按六种分身预设调用火山引擎并保留演示稿音色"
+          },
+          {
+            "commit": "5ab54898e04483b58cfb3fc70fbf8214b9853e09",
+            "parents": [
+              "358a3a9493f84d33690995f059ac5b3902de22b9"
+            ],
+            "subject": "分身试听和办公区朗读统一走登录账号的火山语音，切换会话和退出时停止"
+          },
+          {
+            "commit": "eab02cebdd8c9ea1e21390740c1373b790570c43",
+            "parents": [
+              "5ab54898e04483b58cfb3fc70fbf8214b9853e09"
+            ],
+            "subject": "场景大厅直接点预览进入，移除底部按钮和下划线并固定选中项居中"
+          },
+          {
+            "commit": "b3bba6e4b9542214057647f645e63133c576bb8a",
+            "parents": [
+              "eab02cebdd8c9ea1e21390740c1373b790570c43"
+            ],
+            "subject": "数字易方达右侧复用群聊输入框，联动场景草稿、表情和提及并隔离单独对话"
+          },
+          {
+            "commit": "7cbf8aabb207f442553331feaa862bd928461829",
+            "parents": [
+              "b3bba6e4b9542214057647f645e63133c576bb8a",
+              "c7dbf6ed1544aa70f0930efded781e9c38f9698f"
+            ],
+            "subject": "合并本地主干的分场景会话，按当前场景隔离右侧草稿与朗读"
+          },
+          {
+            "commit": "8ee64a20dfde3cda45b29339857ca22f18942310",
+            "parents": [
+              "7cbf8aabb207f442553331feaa862bd928461829"
+            ],
+            "subject": "移除数字易方达大厅的旧版记录按钮与弹窗，保留原有数据隔离"
+          },
+          {
+            "commit": "7c0989714a066f744ddba1610abdaf36e81409ee",
+            "parents": [
+              "8ee64a20dfde3cda45b29339857ca22f18942310"
+            ],
+            "subject": "在右侧原位确认分身发言，复用群聊提及并校验分工和会话切换"
+          },
+          {
+            "commit": "5dacc0b12d6a98333ad9bad8b0ae8a9d628c1648",
+            "parents": [
+              "7c0989714a066f744ddba1610abdaf36e81409ee"
+            ],
+            "subject": "防止聊天记录抢占右侧表情首次点击，核对真实滚轮返回历史"
+          },
+          {
+            "commit": "327e347a4365bc6cfddead63448bdb75d06e2dd6",
+            "parents": [
+              "5dacc0b12d6a98333ad9bad8b0ae8a9d628c1648"
+            ],
+            "subject": "三个场景用跟随头部的绿色切面标记定位本人分身，避让对话并让出第一视角"
+          }
+        ],
+        "boundaryParents": [
+          "e20a289dee95f8d930741264050b00859f187494"
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/sherlock-hosted-ai.md"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/index.html"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/desktop.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/mentions.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/office.css"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/owner-mark.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/projection.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/quick-chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/room.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/speech-bubble.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-hosted-ai-worker.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/hosted-ai/speech.js"
+          },
+          {
+            "status": "M",
+            "path": "services/hosted-ai/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/account-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "D",
+            "path": "src/preload/app-factory/digital-office-archive.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office-voice.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/assistant-settings.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/components.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/composer.tsx"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/messaging/office-composer.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/office-twin.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/workspace.css"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/twin-speech.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/twin-voice-button.tsx"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/twin-voice.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/chat-behavior.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/digital-office-drafts.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/twin-voice.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/account-service.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-voice.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-twin-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/helpers/explore-menu-browser-fixture.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "客户端 TypeScript 类型检查通过",
+            "verifiedCommit": "327e347a4365bc6cfddead63448bdb75d06e2dd6",
+            "completedAt": "2026-12-26T16:16:37.702Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-chat-history.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office.test.ts",
+              "test/digital-office-storage.test.ts",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-voice.test.js",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-projection-sources.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "数字易方达会话记录与草稿、场景切换与隔离、任务路由、投影来源和语音队列共 83 项通过",
+            "verifiedCommit": "327e347a4365bc6cfddead63448bdb75d06e2dd6",
+            "completedAt": "2026-12-26T16:16:37.702Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "本机隔离浏览器渲染实际场景，核对滑动和点击进入、大厅与顶栏、原生群聊输入框和表情、中文提及、收起右栏、跨会话草稿、会议分工和结果回传。使用隔离账号及语音接口替身验证试听、顺序播放和静音。登录客户端云端音色验收跟随本地集成包执行。"
+        },
+        "acceptanceCriteria": [
+          "只有登录本人可以选择和试听六种分身音色。语音走现有账号网关，旧演示稿的默认参数保持兼容。",
+          "右侧对话复用群聊的文字、表情和提及。普通发言可在原处确认，会议分工保留详细核对。自己任务不朗读原指令。",
+          "中间和右侧共用当前场景和会话的公开草稿。单独角色草稿隔离，切换场景和会话不保留旧确认。",
+          "三处场景只标识当前楼层自己的主智能体，绿色切面标记跟随头部和席位，第一视角与阅读模式隐藏。",
+          "首页可滑动选择或直接点击场景进入，去除独立进入按钮、名称下划线、旧版记录入口和弹窗，不删除旧数据。"
+        ],
+        "risks": [
+          "分身消息通道只支持文字，不展示附件和截图。多人测试使用隔离服务，未向真实群成员发消息。云端语音使用现有账号额度。"
+        ],
+        "generatedAt": "2026-12-26T16:16:37.702Z"
+      },
+      "merged": {
+        "mergeCommit": "5087c76d8cd8d3272cc25edbadab7bc3fbf9fab2",
+        "verificationCommit": "5087c76d8cd8d3272cc25edbadab7bc3fbf9fab2",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "5087c76d8cd8d3272cc25edbadab7bc3fbf9fab2",
+            "completedAt": "2026-12-26T16:17:11.985Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "test/digital-office-chat-history.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office.test.ts",
+              "test/digital-office-storage.test.ts",
+              "test/digital-office-routing.test.js",
+              "test/digital-office-voice.test.js",
+              "test/digital-office-venue-history.test.ts",
+              "test/digital-office-projection-sources.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- test/digital-office-chat-history.test.ts test/digital-office-presence.test.js test/digital-office.test.ts test/digital-office-storage.test.ts test/digital-office-routing.test.js test/digital-office-voice.test.js test/digital-office-venue-history.test.ts test/digital-office-projection-sources.test.ts",
+            "verifiedCommit": "5087c76d8cd8d3272cc25edbadab7bc3fbf9fab2",
+            "completedAt": "2026-12-26T16:17:11.985Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "recordedAt": "2026-12-26T16:17:11.985Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "test/digital-office-chat-history.test.ts",
+        "test/digital-office-presence.test.js",
+        "test/digital-office.test.ts",
+        "test/digital-office-storage.test.ts",
+        "test/digital-office-routing.test.js",
+        "test/digital-office-voice.test.js",
+        "test/digital-office-venue-history.test.ts",
+        "test/digital-office-projection-sources.test.ts"
+      ],
+      "timeoutMs": 300000
+    }
+  ],
+  "mainSynchronizations": []
+}

@@ -3,8 +3,11 @@ import { resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { allowsAthenaDelegate, allowsAthenaSendMessage, athenaDelegationDraft } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { primaryReply } from '../../../packages/dsh-research-task-runtime/primary-identity.js'
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { isKnowledgeFileId } from '../../shared/knowledge-drag'
+import { unreadTalks, type TalkAnnouncement } from '../../shared/theater-talks'
+import { voicePreference, type TwinVoice } from '../../shared/twin-voice'
 import { assistantGroupPermissions, athenaKnowledgeFields, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
@@ -83,6 +86,7 @@ type Options = {
   root: string
   account: {
     readonly accountId?: string
+    readonly messagingDisplayName?: string
     readonly generation: number
     readonly authenticated: boolean
     subscribeSessionChanged(listener: () => void): () => void
@@ -91,10 +95,12 @@ type Options = {
   assistantMemories?: import('../memory/assistant-memories').AssistantMemories
   interpretBrief?: InterpretBrief
   twin?: TwinModel
+  legacyVoice?(accountId: string): TwinVoice | undefined
   cloud: MessagingCloud
   changed(): void
   unreadChanged?(count: number): void
   received?(notice: MessagingIncomingNotice): void
+  receivedAnnouncement?(accountId: string, talk: TalkAnnouncement): void
   aiDraftReady?(conversationId: string): void
   foreground(): boolean
   chooseFiles(): Promise<string[]>
@@ -247,6 +253,7 @@ function describeGroupCapabilities(profile: AthenaProfile, owner: boolean) {
 }
 
 export class MessagingService {
+  private readonly startedAt = Math.floor(Date.now() / 1000)
   private session?: Session
   private timer?: NodeJS.Timeout
   private stopped = false
@@ -295,6 +302,26 @@ export class MessagingService {
       const profile = session.store.athenaProfile(id)
       return profile ? [{ id, title: profile.name }] : []
     }) : []
+  }
+
+  primaryAppearance(accountId: string) {
+    const session = this.ensureSession()
+    return session?.accountId === accountId ? session.store.athenaProfile().appearance : undefined
+  }
+
+  primaryVoice(accountId: string, change?: TwinVoice): TwinVoice | undefined {
+    const session = this.ensureSession()
+    if (!session || session.accountId !== accountId || !this.options.athena) return
+    const profile = session.store.athenaProfile()
+    // A voice-only edit must not recreate an assistant, reset chat history
+    // or publish unrelated settings from an older dialog snapshot.
+    if (change !== undefined && change !== profile.voice) {
+      if (voicePreference(change) !== change) return
+      session.store.saveAthenaProfile({ ...profile, voice: change })
+      this.queueAssistantSync(session)
+      return change
+    }
+    return voicePreference(profile.voice)
   }
 
   capabilityScope(conversationId: string): MessagingCapabilityScope | undefined {
@@ -353,7 +380,7 @@ export class MessagingService {
 
   private publishUnread(session?: Session) {
     if (!this.options.unreadChanged) return
-    const count = session?.store.unreadCount() ?? 0
+    const count = session ? session.store.unreadCount() + unreadTalks(session.store.announcements()) : 0
     if (count === this.publishedUnread) return
     this.publishedUnread = count
     this.options.unreadChanged(count)
@@ -382,7 +409,7 @@ export class MessagingService {
     const session: Session = this.session = {
       accountId: account.accountId,
       generation: account.generation,
-      store: new MessagingStore(this.options.root, account.accountId),
+      store: new MessagingStore(this.options.root, account.accountId, account.messagingDisplayName),
       abort: new AbortController(),
       status: 'connecting',
       refreshedAt: null,
@@ -394,6 +421,13 @@ export class MessagingService {
       groupAssistantRuns: new Map(),
       localGroupTyping: new Map(),
       assistantTurns: new Map()
+    }
+    if (this.options.athena && this.options.legacyVoice) {
+      const primary = session.store.athenaProfile()
+      if (primary.voice === undefined) {
+        const previous = voicePreference(this.options.legacyVoice(session.accountId))
+        if (previous !== 'auto') session.store.saveAthenaProfile({ ...primary, voice: previous })
+      }
     }
     if (this.options.athena) session.store.openConversation({
       id: MESSAGING_ATHENA, kind: 'direct', title: session.store.athenaProfile().name, memberIds: [account.accountId, ATHENA_PERSON.id]
@@ -626,6 +660,7 @@ export class MessagingService {
       accountId: null, directory: null, addedContactIds: [], conversations: [], unread: 0, refreshedAt: null
     }
     const conversations = session.store.conversations()
+    const talks = session.store.announcements()
     const cached = session.store.directory()
     const directory = cached && { ...cached, rooms: cached.rooms.map(room => !room.assistants ? room : {
       ...room, assistants: room.assistants.map(assistant => {
@@ -633,16 +668,17 @@ export class MessagingService {
         return this.groupMentionAllowed(session, assistant) ? identity : { ...identity, groupMentionEnabled: false as const }
       })
     }) }
-    const { character, name } = session.store.athenaProfile()
+    const { character, name, appearance } = session.store.athenaProfile()
     return {
       status: session.status,
       accountId: session.accountId,
       directory,
       addedContactIds: session.store.addedContactIds(directory),
       conversations,
-      unread: conversations.reduce((total, conversation) => total + conversation.unread, 0),
+      ...(talks.length && { talks }),
+      unread: conversations.reduce((total, conversation) => total + conversation.unread, unreadTalks(talks)),
       refreshedAt: session.refreshedAt,
-      ...(this.options.athena ? { assistant: { character, name }, subAssistants: session.store.subAssistants() } : {}),
+      ...(this.options.athena ? { assistant: { character, name, ...(appearance && { appearance }) }, subAssistants: session.store.subAssistants() } : {}),
       ...(session.twinSummaryRevision && { twinSummaryRevision: session.twinSummaryRevision }),
       ...(directory?.assistantSync && this.options.athena ? {
         assistantAccountSync: { status: session.assistantSyncStatus ?? 'pending', revision: session.assistantSyncRevision ?? 0 }
@@ -686,14 +722,31 @@ export class MessagingService {
 
   private async refreshDirectory(session: Session) {
     const signal = session.abort.signal
-    let directory: MessagingDirectory
+    let response: MessagingDirectory & { talks?: TalkAnnouncement[] }
     let revision: number
     do {
       revision = session.directoryRevision
-      directory = await this.options.cloud.directory(signal)
+      response = await this.options.cloud.directory(signal)
       this.current(session)
     } while (revision !== session.directoryRevision)
+    const { talks, ...directory } = response
     if (directory.self.id !== session.accountId) throw Error('聊天账号与当前账号不一致。')
+    const known = talks && session.store.announcements()
+    const announcementsChanged = !!talks && !isDeepStrictEqual(talks, known)
+    if (announcementsChanged) {
+      session.store.saveAnnouncements(talks)
+      this.publishUnread(session)
+      // A batch received in the background needs at most one native banner.
+      // Don't replay old reservations on sign-in or on every directory poll.
+      if (this.options.receivedAnnouncement && !this.options.foreground()) {
+        const latest = talks.find(talk => talk.unread && talk.updatedAt >= this.startedAt &&
+          !known?.some(old => old.id === talk.id && old.revision >= talk.revision))
+        if (latest) {
+          try { this.options.receivedAnnouncement(session.accountId, latest) }
+          catch (error) { console.warn('[messaging] unable to show announcement', error) }
+        }
+      }
+    }
     const previous = session.store.storedDirectory()
     const changed = JSON.stringify(previous) !== JSON.stringify(directory)
     if (changed) {
@@ -706,7 +759,7 @@ export class MessagingService {
     session.status = status
     session.error = undefined
     session.directoryRefreshedAt = Date.now()
-    if (changed || statusChanged) this.options.changed()
+    if (changed || statusChanged || announcementsChanged) this.options.changed()
     return directory
   }
 
@@ -756,7 +809,9 @@ export class MessagingService {
     }
     session.assistantSyncPending = syncAccountAssistants({
       owner: session.accountId, store: session.store, memories: this.options.assistantMemories,
-      memoryPages: directory.assistantMemoryPages, nativeSkills: directory.assistantSkillCatalog?.native,
+      memoryPages: directory.assistantMemoryPages, appearance: directory.assistantAppearance, voice: directory.assistantVoice,
+      outfitCount: directory.assistantOutfitCount,
+      nativeSkills: directory.assistantSkillCatalog?.native,
       cloud: this.options.cloud, signal: session.abort.signal,
       current: () => this.current(session),
       memoryAvailable: id => this.assistantMemoryAvailable(session, id),
@@ -1259,6 +1314,7 @@ export class MessagingService {
             () => this.assistantMemoryAvailable(session, assistant.profileId), true)
           return athena.run({
             group: true, groupMemory: groupMemory || undefined, groupContext, sessionId, id: replyId, owner: accountId,
+            primary: assistant.profileId === MESSAGING_ATHENA,
             text: groupAction?.task ?? (addressed.size > 1 ? direct ?? instruction : instruction),
             source: canReadHistory ? source : undefined, files: [],
             groupTools: groupAction?.tools ?? (continuation && groupWork ? ['athena_work'] : undefined),
@@ -1350,6 +1406,8 @@ export class MessagingService {
               }
               const canDelegate = !groupAction && !result.groupWorkResult && !result.files.length && !groupResultIsPrivateOnly(messageBody)
               response = groupAssistantReply(result.text, participants, canDelegate ? eligibleIds() : new Set(), planning ? requested : undefined)
+              if (assistant.profileId === MESSAGING_ATHENA && !groupAction && !result.groupWorkResult && !response.mentions.length)
+                response.text = primaryReply(profile.name, direct ?? instruction, response.text)
               if (result.groupWorkResult) {
                 workExecuted = true
                 const { completed, needsPreview, privateText } = result.groupWorkResult
@@ -1440,6 +1498,11 @@ export class MessagingService {
     void (session.pending?.done ?? Promise.resolve()).then(() => {
       if (this.session === session) return this.synchronize(session, true)
     })
+  }
+
+  refreshAnnouncements() {
+    const session = this.ensureSession()
+    if (session) this.refreshAfterRoomChange(session)
   }
 
   private groupAssistantInputs(store: MessagingStore, profileIds: string[]) {
@@ -1797,6 +1860,7 @@ export class MessagingService {
             () => this.assistantMemoryAvailable(session, assistantId))
           return athena.run({
             sessionId: target, id: message.id, owner: session.accountId, text: instruction,
+            primary: assistantId === MESSAGING_ATHENA,
             source: privateWork ? workSource || undefined : needsOwnerScope ? undefined : quoted?.text,
             files: privateWork ? workFiles : files,
             history: needsOwnerScope || delegationDraft === 'fresh' ? undefined : history,
@@ -2125,12 +2189,15 @@ export class MessagingService {
       }
       case 'plan-assistant': {
         if (request.accountId !== session.accountId) throw Error('登录账号已切换，请重新打开助手设置。')
-        const { assistantId, brief, draft } = request
+        const { assistantId, brief } = request
         const creating = assistantId === undefined
         const existing = !creating && isMessagingAssistant(assistantId) ? store.athenaProfile(assistantId) : undefined
         if (!creating && !existing) throw Error('找不到该智能体。')
         const athena = this.options.athena
         if (!athena) throw Error('个人助手当前不可用。')
+        const draft = assistantId === MESSAGING_ATHENA && existing
+          ? { ...request.draft, name: existing.name }
+          : request.draft
         normalizeAthenaProfile({ ...assistantPlanDraft(draft), persona: assistantPersona(brief) })
         const signal = AbortSignal.any([session.abort.signal, AbortSignal.timeout(15_000)])
         const [intent, folders, memory] = await Promise.all([
@@ -2199,17 +2266,25 @@ export class MessagingService {
         const existing = isMessagingAssistant(assistantId) ? store.athenaProfile(assistantId) : undefined
         if (!creating && !existing) throw Error('找不到该智能体。')
         if (request.action === 'athena-profile') return existing!
-        let profile = normalizeAthenaProfile(request.profile)
+        const primary = !creating && assistantId === MESSAGING_ATHENA
+        let profile = normalizeAthenaProfile(primary ? { ...request.profile, name: existing!.name } : request.profile)
+        if (profile.appearance && (creating || assistantId !== MESSAGING_ATHENA)) throw Error('只有主智能体可以设置数字形象。')
+        if (profile.voice && !primary) throw Error('只有主智能体可以设置分身音色。')
         if (request.action === 'save-athena-profile' && existing && request.initialProfile) {
-          const before = normalizeAthenaProfile(request.initialProfile)
+          const before = normalizeAthenaProfile(primary ? { ...request.initialProfile, name: existing!.name } : request.initialProfile)
           const keepKnowledge = athenaKnowledgeFields.every(key => isDeepStrictEqual(profile[key], before[key]))
           profile = normalizeAthenaProfile(Object.fromEntries(
-            (['character', 'name', 'persona', 'model', 'skillIds', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
+            (['character', 'name', 'persona', 'appearance', 'voice', 'model', 'skillIds', 'groupPermissions', 'groupMentionEnabled', 'groupSharedMemory', ...athenaKnowledgeFields] as const)
               .map(key => [key, athenaKnowledgeFields.some(field => field === key)
                 ? (keepKnowledge ? existing[key] : profile[key])
                 : (isDeepStrictEqual(profile[key], before[key]) ? existing[key] : profile[key])])
           ))
         }
+        // Editors that only know about names or capabilities must not
+        // remove the user's saved avatar or change a sub-assistant's style.
+        if (assistantId === MESSAGING_ATHENA && !creating && existing?.appearance && !profile.appearance)
+          profile.appearance = existing.appearance
+        if (primary && existing?.voice && !profile.voice) profile.voice = existing.voice
         // A selection has the same meaning in both editors. Only the main process can
         // read a newly selected package, and only approved text can leave this device.
         const addedSkills = profile.skillIds?.filter(id => creating || !existing?.skillIds?.includes(id)) ?? []
@@ -2450,6 +2525,26 @@ export class MessagingService {
       case 'mark-read':
         if (store.markRead(this.requireConversation(session, conversationId))) this.unreadStateChanged(session)
         return this.snapshot(session)
+      case 'read-talks': {
+        if (request.accountId !== session.accountId) throw Error('登录账号已切换。')
+        if (!Array.isArray(request.items) || !request.items.length || request.items.length > 100 ||
+            !request.items.every(item => Number.isSafeInteger(item?.id) && Number.isSafeInteger(item?.revision)))
+          throw Error('无效的公告记录。')
+        const revisions = new Map(request.items.map(({ id, revision }) => [id, revision]))
+        const items = store.announcements().filter(talk => talk.unread && talk.revision === revisions.get(talk.id))
+          .map(({ id, revision }) => ({ id, revision }))
+        if (!items.length) return this.snapshot(session)
+        await this.options.cloud.markTalks(items, session.abort.signal)
+        this.current(session)
+        // Re-read after the network call. A cancellation or a newer time may
+        // have arrived while we were acknowledging the previous revision.
+        const sent = new Map(items.map(item => [item.id, item.revision]))
+        store.saveAnnouncements(store.announcements().map(talk => sent.get(talk.id) === talk.revision
+          ? { ...talk, unread: false } : talk))
+        session.directoryRevision++
+        this.unreadStateChanged(session)
+        return this.snapshot(session)
+      }
       case 'save-draft': {
         const draft = store.draft(conversationId)
         const mentions = request.mentions === undefined ? draft.mentions : ids(request.mentions, 30)

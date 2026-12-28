@@ -1,3 +1,5 @@
+import { choiceWithReadback } from './choice-sequence'
+import { latestBoardField, latestEditOnly, protectedBoardUndo } from './recent-edit'
 import { listCorrection } from './list-correction'
 import { pairedUsageInspection } from './interface-usage'
 import { positionQuestion,resultObservation } from './interface-rows'
@@ -7,15 +9,15 @@ import { canvasIntent, pendingCanvasGuard } from './canvas-intent'
 import { isolatedOrder,layoutReview,shellFacts, pendingShellRead, shellChanges } from './interface-shell'
 import { rowSlice, pendingRowSlice } from './interface-slice-language'
 import { sizeRelation } from './interface-board-relation'
-import { cornerUndo } from './interface-spatial'
-import { reviewPhrase, splitReadback } from './interface-clauses'
+import { cornerUndo, namedAddress, literalSizeTarget, propertyLead } from './interface-spatial'
+import { explicitSearch, reviewPhrase, splitReadback } from './interface-clauses'
 import { taskFacets } from './interface-facets'
 import { boardRename,boardFieldCheck,boardRanking,receiptQuestion,boundedTitle,groupUndo } from './interface-board-scope'
 import { adjacentLabel, sameLabel, syllables } from './interface-sounds'
 import {inventoryReading} from './interface-inventory'
 import {listEnvelope, pendingListGuard,finishesListGuard} from './list-envelope'
 import { layoutProgram,pendingLayoutGuard,appearanceRequest } from './scene-properties'
-import { constrainedFiles } from './interface-batch'
+import { clearFilteredInput, constrainedFiles } from './interface-batch'
 import { knowledgeFormPreview,previousFileCount,undoSortField,retainedSortUndo } from './interface-form'
 export { sameLabel } from './interface-sounds'
 import { interfaceFields, type InterfaceSnapshot } from '../../shared/command-interface'
@@ -197,6 +199,8 @@ export function protectedInterfaceRead(raw:string,partial=false):string|undefine
   // Normalizing "对不对" by itself is not a keep-unchanged clause.
   // With an explicit edit, both complete directives still have to agree.
   if (body === inspection && body !== text && checkedAction(raw)) return
+  if (body === inspection && body !== text && body === text.replace(/[念读]给我听$/u,'读出') &&
+      choiceWithReadback(raw)) return
   if (body !== text && surface.test(body) && question.test(body) && !danger.test(body) && !withdrawnRequest(body))
     return body
   // An explicit comparison can end with a prohibition to switch the
@@ -235,13 +239,13 @@ const guard='(?:请|也|先)?(?:'+deny+current+fields+'|'+current+fields+'(?:都
 const preserveClause=new RegExp('^(?:'+guard+')|(?:'+guard+')$','u')
 const target='(?:搜索(?:框|栏|条件|词)?(?:里|中)?(?:的)?(?:关键[词字]|内容|词|文字)?|关键[字词]|(?:任务)?(?:状态|类型)(?:的)?(?:选择|筛选|条件)?)'
 const clearVerb='(?:清[空除掉理了]|重置|去掉|拿掉|抹掉|删掉|删除)'
-const clearRequest=new RegExp('^(?:嗯|哎|唉|那个?|请|帮我|给我|替我|就|只|把|将|先|再|这个|当前|现在|之前|刚才|的)*(?:('+target+')(?:给我|帮我)?'+clearVerb+'|'+clearVerb+'(?:这个|现在的|当前的)?('+target+'))(?:哈|呀|吧|哦|呗|就行)?$','u')
+const clearRequest=new RegExp('^(?:嗯|哎|唉|劳驾|麻烦你?|顺手|顺便|那个?|请|帮我|给我|替我|就|只|把|将|先|再|这个|当前|现在|之前|刚才|的)*(?:('+target+')(?:给我|帮我)?'+clearVerb+'|'+clearVerb+'(?:这个|现在的|当前的)?('+target+'))(?:哈|呀|吧|哦|呗|就行)?$','u')
 function singleClear(body:string){
   if(withdrawnRequest(body))return
   const match=clearRequest.exec(body.replace(/[，,。!！.、]/gu,'').replace(/(?:搜(?:索)?|收)(?:过)?的(?:这|那)?个?(?=关键[字词])/u,''))
   if(!match)return
   const action=match[1]??match[2]!
-  if(/删/u.test(body)&&!/(?:关键[字词]|搜索(?:词|框|栏)(?:里的?(?:内容|关键[字词]))?)$/u.test(action))return
+  if(/删/u.test(body)&&!/(?:关键[字词]|搜索内容|搜索(?:词|框|栏)(?:里的?(?:内容|关键[字词]))?)$/u.test(action))return
   return action.includes('状态')?'状态':action.includes('类型')?'类型':'搜索词'
 }
 export function clearOnly(text:string){
@@ -251,6 +255,10 @@ export function clearOnly(text:string){
     .replace(/搜索框里(?:输入|填入)的(?=内容|文字)/gu,'搜索框里的')
     .replace(/(\p{Script=Han}{2})(?=别动|别改|不要换|不用动)/gu,word=>sameLabel(word,'页签')?'页签':word)
   if(raw.length>120)return
+  // Require a named search input and an unambiguous clearing action.
+  // Never let its object ("里面那些字") become the next query literal.
+  if(/^(?:(?:请你?|麻烦你?|劳驾|帮我|替我|给我|先|就|再|然后|接着|现在|当前|立刻|你|我|把|将){0,7})(?:搜索|检索|查找)(?:框|栏)(?:里面?|中|内)(?:的|(?:输入|填入|填|输)的|[这那]些)?(?:文字|关键[字词]|内容|字)(?:全都|都|给我|帮我)?(?:清干净|清掉|清了|清空|清除|抹掉)(?:一下|下)?(?:吧|呗|啊|就好|就行)?$/u.test(raw))
+    return '清空搜索词'
   const protectedPart=preserveClause.exec(raw)?.[0]
   if(!protectedPart)return singleClear(raw)==='搜索词'?'清空搜索词':undefined
   const field=singleClear(raw.replace(protectedPart,''))
@@ -264,6 +272,32 @@ export function clearOnly(text:string){
 // field or withdraw the request. Reverting to the affirmative alone
 // must never revive it. Require the complete boundary in the final.
 const compactBoundary=(s:string)=>s.replace(/[\s，,。!！]/gu,'')
+// A bare second axis can introduce either "宽度保留" or "宽度调到…".
+// Once any preservation word has arrived, an ASR rollback must not
+// unlock the latter. Keep the first such syllable through the final.
+export function extendViewGuard(prefix: string | undefined, raw: string) {
+  if (!prefix) return unfinishedViewGuard(raw)
+  if (!/[宽高]度也?$/u.test(prefix)) return prefix
+  const text = compactBoundary(raw)
+  if (!text.startsWith(prefix)) return prefix
+  const protect = /^(?:也|都|可|就|给我){0,2}(?:别|不|保|留|无)/u.exec(text.slice(prefix.length))
+  return protect ? prefix + protect[0] : prefix
+}
+
+function completeSecondAxis(prefix: string, raw: string) {
+  if (raw.length > 100 || !/[宽高]度也?$/u.test(prefix) ||
+      /[0-9零一二两三四五六七八九十百千][\s,，。]+[0-9零一二两三四五六七八九十百千]/u.test(raw)) return false
+  const pair = /^(.{2,72}?(?:卡片|组件)的?)([宽高])度?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?([宽高])度也?$/u.exec(prefix)
+  if (!pair || pair[2] === pair[3]) return false
+  const subject = pair[1]!.replace(propertyLead,'')
+  if (!/^(?:请你?|麻烦你?|帮我|给我|把|将|先){0,5}(?:当前|现在选中|选中|[左右][上下]角?)的?(?:这|那)?一?[张个块]?(?:卡片|组件)的?$/u.test(subject)) {
+    const title = namedAddress.exec(subject)?.[2] ?? literalSizeTarget(subject)?.[2]
+    if (!title || !/^[\p{L}\d]{2,32}$/u.test(title) ||
+        /不|别|改|停|撤|取消|保留|算了|如果|说|假设|其他|发送|删除|然后|密码|账号|支付|口令|查|输入|确认|之前|刚才|能否|怎么|不要|卡片|组件/u.test(title)) return false
+  }
+  return /^也?(?:设(?:置)?|改|调整?)(?:成|为|到)[0-9一二两三四五六七八九十百千零]{1,8}(?:像素)?(?:吧|哈|呗|呀|啊|就好|就行)?$/u.test(compactBoundary(raw).slice(prefix.length))
+}
+
 export function unfinishedViewGuard(raw:string) {
   if (raw.length > 128) return
   const text = compactBoundary(raw)
@@ -295,7 +329,11 @@ export function completedViewGuard(prefix:string,raw:string){
   if (text.length <= prefix.length) return false
   if(pendingLayoutGuard(prefix))return text.startsWith(prefix)&&!!layoutProgram(text)?.keep.length
   if (prefix.endsWith('说过')) return text.startsWith(prefix) && guideIntent(raw) === 'locate'
-  if (text.startsWith(prefix)) return !!(qualifiedInterface(raw) || canvasIntent(raw))
+  if (text.startsWith(prefix)) return !!(qualifiedInterface(raw) || canvasIntent(raw) || completeSecondAxis(prefix, raw))
+  if (/[宽高]度也?$/u.test(prefix)) {
+    const withCorner = prefix.replace(/([左右][上下])(?=卡片|组件)/u, '$1角')
+    if (text.startsWith(withCorner) && completeSecondAxis(withCorner, raw)) return true
+  }
   // A revision of the provisional *name* is not a change to a restriction.
   // Re-parse the two complete requests. Require identical context on both
   // sides of one homophonic literal, including every guard syllable. Neither
@@ -494,7 +532,40 @@ function lastChange(text:string,scope:'board'|'library'|'query'){
 }
 export const undoSearchChange=(text:string)=>lastChange(text,'query')
 export const undoFileFilter=(text:string)=>lastChange(text,'library')||undoTarget(text)==='sort'||undoSearchChange(text)
-export const undoBoard=(text:string)=>lastChange(text,'board')||!!undoTarget(text)&&undoTarget(text)!=='sort'
+// "Undo that edit" has no object of its own. Admission here is only
+// for the active board; the executor requires the live edit receipt.
+// A classifier can follow the edit instead of preceding it. 做 alone
+// supplies no target. Require a single step, never a task or document.
+const oneEdit = '[那这]一?(?:步|下|项|次|笔)(?:操作)?'
+const editWhen = '(?:刚才|刚刚|上一次|上一步)(?:' +
+  '(?:的?[那这]一?(?:次|步|笔|项))?(?:的?(?:编辑|修改|更改|改动)(?:操作)?|(?:改|修改|更改|编辑)(?:过|完)?的)' +
+  '|(?:做|改|修改|更改|编辑|调整)(?:过|完)?的' + oneEdit + ')'
+const editUndo = '(?:撤销掉?|撤回来?|撤掉|撤了|退回|回退)(?:一下)?'
+// A one-step request is meaningful only with a recent, specified edit.
+// Keep the entire temporal qualifier and reject a bare OS-level undo.
+const backOneEdit = /^(?:请你?|麻烦你?|帮我|给我|先|把|将){0,4}(?:刚才|刚刚|上一步|上一次)的?(?:[那这]一?[个次步项笔])?的?(?:编辑|改动|修改|更改)(?:操作)?(?:请你?|麻烦你?|帮我|给我|先|只){0,3}(?:往回撤|退回|回退|撤回|撤销)一[步次](?:就成|就好|就行|即可)?[吧啊呗]?$/u
+// A redundant restoration cannot introduce a second object, a different
+// document or another operation. Keep the short-lived receipt requirement.
+const editRestore = '(?:(?:(?:恢复|还原)(?:成|到)?|回到)(?:原状|原样|(?:之前|原来|原先)(?:的(?:样子|状态)|的?(?:看板|画布|画板)(?:的)?状态)))?'
+const recentEdit = new RegExp('^(?:[嗯哎诶嘿])?(?:请你?|麻烦你?|帮我|给我|先|把|将|赶紧|马上){0,4}(?:' +
+  editUndo + editWhen + '|' + editWhen + '(?:请你?|麻烦你?)?(?:赶紧|马上|给我|帮我|先){0,3}' + editUndo + ')' + editRestore + '(?:就好|就行)?[吧哈啊呗]?$', 'u')
+// A board qualifier can precede or follow the time. It does not name
+// an operation by itself. Resolve it only via the fresh edit receipt,
+// including when the user asks to leave every other change alone.
+const onBoard = '在?(?:当前|这个)?(?:研究)?(?:看板|画布|画板)(?:上|里|中)的?'
+const justNow = '(?:刚才|刚刚)'
+const boardEdit = '(?:' + onBoard + justNow + '|' + justNow + onBoard + ')' +
+  '(?:(?:做|改|修改|更改|编辑|调整)(?:过|完)?的' + oneEdit + '|的?' + oneEdit + '的?(?:调整|更改|改动|编辑|修改))'
+const scopedBoardEdit = new RegExp('^(?:请你?|麻烦你?|帮我|给我|先|只){0,3}(?:' +
+  editUndo + boardEdit + '|(?:把|将)?' + boardEdit + '(?:给我?|帮我)?' + editUndo +
+  ')(?:(?:其他|其它|别的|其余)(?:都)?(?:不动|别动|保持原样|保留))?(?:就好|就行)?[吧哈啊呗]?$', 'u')
+export function implicitBoardUndo(text: string) {
+  if (latestEditOnly(text,'board') || protectedBoardUndo(text)) return true
+  if (text.length > 48 || !/撤|退/u.test(text)) return false
+  const words = text.replace(/[ ，,]/gu,'').replace(/[。！!]$/u,'')
+  return backOneEdit.test(words) || recentEdit.test(words) || scopedBoardEdit.test(words) || !!latestBoardField(text)
+}
+export const undoBoard=(text:string)=>implicitBoardUndo(text)||lastChange(text,'board')||!!undoTarget(text)&&undoTarget(text)!=='sort'
 // A positive one-facet selection may explicitly leave the other facet
 // alone. Reject a conflicting qualifier, a second command and all generic
 // dismissals. Both final recognizers still have to select the same field.
@@ -583,7 +654,7 @@ function checkedAction(text:string){
   const turn=reviewPhrase(text)
   if(turn&&!withdrawnRequest(turn.checked))return turn.checked
 }
-export const qualifiedInterface=(text:string,partial=false)=>(listCorrection(text)?.kind==='term'?'核对当前列表搜索词':undefined)??(appearanceRequest(text)?.locked?'调整客户端界面主题':undefined)??(listEnvelope(text)?'调整当前列表条件':undefined)??(layoutProgram(text)?'调整当前面板布局':undefined)??boardRename(text)??sizeRelation(text)?.checked??protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??(isolatedOrder(text)?'切换左侧会话的排列方式':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??constrainedFiles(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
+export const qualifiedInterface=(text:string,partial=false)=>(listCorrection(text)?.kind==='term'?'核对当前列表搜索词':undefined)??(appearanceRequest(text)?.locked?'调整客户端界面主题':undefined)??(listEnvelope(text)||clearFilteredInput(text)?'调整当前列表条件':undefined)??(layoutProgram(text)?'调整当前面板布局':undefined)??boardRename(text)??sizeRelation(text)?.checked??protectedInterfaceRead(text,partial)??(rowSlice(text)?.scope.kind==='previous'?'核对上次读到的列表条目':undefined)??(isolatedOrder(text)?'切换左侧会话的排列方式':undefined)??sideTabOnly(text)??orderedFiles(text)??clearOnly(text)??scopedQuery(text)??preserveTaskFacet(text)??onlyFormats(text)??boundedTitle(text)??boardMeasurement(text)??knowledgeFormPreview(text)??constrainedFiles(text)??fileField(text)?.checked??checkedAction(text)??(undoBoard(text)?'恢复上一步的研究看板操作':undefined)??(undoFileFilter(text)?'恢复上一步的文件筛选':undefined)
 
 // A single view edit followed by an inspection. Only detach a trailing
 // report from a positive directive. Nothing resembling a second operation,
@@ -697,12 +768,27 @@ export function similarSearchTerms(a:string,b:string){
   return different<=2&&(sameLabel(a,b)||(different===1&&sounds(a)===sounds(b)))
 }
 
-export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot){
+export function corroborateQuery(a:string,b:string,view:InterfaceSnapshot,...sources:(string|undefined)[]){
   if(a===b)return a
-  if(!similarSearchTerms(a,b))return
+  if (sources.some(s => s && explicitSearch.test(s))) return
+  // Two readings may share the same written polyphone with different
+  // pronunciations in context. Compare the *changed* character only,
+  // with no nasal approximation and only on the current results.
+  const contextual = !similarSearchTerms(a,b)
+  if (contextual) {
+    if (!/^\p{Script=Han}{2,12}$/u.test(a) || !/^\p{Script=Han}+$/u.test(b) ||
+        !view.groups?.results || view.busy) return
+    const first = Array.from(a), second = Array.from(b)
+    if (first.length !== second.length) return
+    const differences = first.flatMap((c,i) => c === second[i] ? [] : [i])
+    if (differences.length !== 1) return
+    const at = differences[0]!
+    const x = syllables(a).split('.'), y = syllables(b).split('.')
+    if (x.length !== first.length || y.length !== first.length || !x[at] || x[at] !== y[at]) return
+  }
   const rows=Object.values(view.groups??{}).flatMap(group=>group.names)
   const matches=[a,b].filter(value=>rows.some(name=>name.includes(value)))
-  if(matches.length===1)return matches[0]
+  if(matches.length===1 && (!contextual || view.groups?.results?.names.some(name=>name.includes(matches[0]!))))return matches[0]
 }
 
 // A qualified undo names one field of the last edit, never a blanket
@@ -719,6 +805,8 @@ export function recalledDimension(raw:string){
 }
 
 export function undoTarget(raw:string) {
+  const property = latestBoardField(raw)
+  if (property) return property==='高度'?'height':property==='宽度'?'width':'title'
   const batch=groupUndo(raw)
   if(batch)return batch.field
   if(undoSortField(raw)||retainedSortUndo(raw))return 'sort'
@@ -745,10 +833,30 @@ export function undoTarget(raw:string) {
   return card[1]!.startsWith('宽')?'width':card[1]!.startsWith('高')?'height':'title'
 }
 
+// Resolve a demonstrative only inside the research board. Keep the entire
+// address, directive, axis, absolute number and unit in one bounded request;
+// the normal board controller still verifies both readings and the target.
+export function spokenBoardMeasurement(raw:string) {
+  raw=raw.normalize('NFKC')
+  if (raw.length>96 || !/(?:像素|px)/iu.test(raw) ||
+      /[\r\n？?]|\d[\s，,。]+\d/u.test(raw)) return
+  const text=raw.replace(/[ \t]/gu,'').replace(/[。!]+$/u,'')
+  const subject=/^(?:请你?|麻烦你?|帮我|给我|替我|先|直接|把|将){0,4}(?:现在|当前)?我?已?(?:(?:选择|选着|选中|选|圈选)的[这那][一1]?[张个块]|([左右][上下])(?:角|方|边)?的?[这那][一1]?[个张块])(?:卡片|组件)?[,。]?(?:请你?|麻烦你?|替我|帮我|给我|直接|先){0,3}(?:[把将]它的?)?/u.exec(text)
+  if (!subject) return
+  const tail=text.slice(subject[0].length).replace(/(?:就行|就好|可以了|吧|呗|哈|呀)$/u,'')
+  const axisFirst=/^(?:调整?|改|设置?)(?:一?下)?[,]?(宽|高)度?[,]?(?:(?:调整?|改|设置?)?[成到为])?([1-9]\d{1,3}|[一二两三四五六七八九十百千零]{2,8})(?:个)?(?:像素|px)$/iu.exec(tail)
+  const axisLast=/^(?:调整?|改|设置?|变)[到成为]([1-9]\d{1,3}|[一二两三四五六七八九十百千零]{2,8})(?:个)?(?:像素|px)([宽高])度?$/iu.exec(tail)
+  if (!axisFirst&&!axisLast) return
+  const axis=axisFirst?.[1]??axisLast![2], value=axisFirst?.[2]??axisLast![1]
+  return (subject[1]?subject[1]+'角':'选中')+'卡片的'+axis+'度改为'+value+'像素'
+}
+
 // Only a full, single-field, absolute measurement on the board can be
 // followed by a request to preserve everything else. No quoted text,
 // relative deltas or other commands are accepted as part of this slot.
 export function boardMeasurement(raw:string) {
+  const spoken=spokenBoardMeasurement(raw)
+  if(spoken)return spoken
   const text=raw.replace(/[\s，,。！!]/gu,'')
   if(text.length>96)return
   const match=/^((?:请你?|先|麻烦你?|帮我|把|给我|将|当前|现在|我|刚才){0,6}(?:选中的?|选的|圈选的?|[左右][上下]角?|第[一二两三四五六七八九十0-9]{1,3})(?:那|这)?(?:个|张|块)?(?:组件|卡片)的?(?:宽度?|高度?)(?:帮我|给我)?(?:调|调整|改|变|设|设置|掉(?=到))(?:成|到|为)(?:[1-9]\d{0,4}|[一二两三四五六七八九十百千零]{1,9})(?:个)?)(\p{Script=Han}{2}|px)(?:就好|就行|即可)?(?:(?:其它|其他|其余|别的)(?:的|部分|地方|内容)?(?:都)?(?:不变|照旧|不用改动?|别动|不要动|保持原样))?[哈啊吧呀]?$/iu.exec(text)
@@ -879,6 +987,30 @@ export function clearInCurrentGroup(primary:string,other:string,view:InterfaceSn
 export class DirectionEvidence {
   private first?: string
   private reordered?: string
+  private corner?: string
+
+  // A partial may lose 上/下 between the card address and its second
+  // dimension. Strengthen the guard to require the previously observed
+  // corner. Never fill in a missing direction in either actual reading.
+  localGuard(previous: string | undefined, raw: string) {
+    if (raw.length > 120 || !/[左右]/u.test(raw)) return extendViewGuard(previous, raw)
+    const text = compactBoundary(raw)
+    const match = /^((?:请你?|麻烦你?|帮我|给我|把|将|先){0,5}[左右])([上下])?角?((?:卡片|组件)的?[宽高])/u.exec(text)
+    if (!match) return extendViewGuard(previous, raw)
+    const [,side,vertical,axis] = match
+    const address = side! + (vertical ?? '') + axis!
+    if (vertical && !previous) {
+      if (this.corner === undefined) this.corner = address
+      else if (this.corner !== address) this.corner = ''
+    }
+    if (!this.corner || !this.corner.startsWith(side!) || this.corner.slice(side!.length + 1) !== axis ||
+        (vertical && address !== this.corner)) return extendViewGuard(previous, raw)
+    const required = this.corner + text.slice(match[0].length)
+    if (previous && previous.startsWith(this.corner)) return extendViewGuard(previous, required)
+    const guard = extendViewGuard(previous, raw)
+    if (!previous && !vertical && guard === text && /[宽高]度也?$/u.test(text)) return required
+    return guard
+  }
 
   observe(raw:string){
     const text=raw.replace(/\s+/gu,'')

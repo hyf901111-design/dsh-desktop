@@ -3,6 +3,18 @@ import { isKnowledgeDragSource, readKnowledgeDrag } from '../../shared/knowledge
 const rowSelector = '#odyssey-right-workspace-panel [data-knowledge-panel-host] [draggable=true][data-knowledge-file-id]'
 const dragDistance = 6
 
+export function knowledgePointerRow(target: Element) {
+  if (!target.closest('.knowledge-panel-action button')) return target.closest<HTMLElement>(rowSelector)
+}
+
+// Only the trusted press that created a live gesture can finish it across an
+// embedded frame. A later press with the same mouse pointerId is unrelated.
+type FrameRelease = (x: number, y: number, accepts: (target: Element) => boolean) => void
+const frameReleases = new WeakMap<PointerEvent, FrameRelease>()
+export function releaseKnowledgePointer(press: PointerEvent, ...point: Parameters<FrameRelease>) {
+  frameReleases.get(press)?.(...point)
+}
+
 type Gesture = {
   row: HTMLElement
   pointerId: number
@@ -45,15 +57,26 @@ export function mountKnowledgePointerDrag(doc: Document) {
     suppressClick = true
     emit(active.row.isConnected ? active.row : doc, 'dragend', active.transfer, point)
   }
-  const cancel = () => { if (gesture) finish(gesture) }
+  const cancel = () => {
+    if (!gesture) return
+    // Escape before the drag threshold must not open the file on release.
+    suppressClick = true
+    finish(gesture)
+  }
   const prepare = (event: PointerEvent) => {
     if (!event.isTrusted || !event.isPrimary || event.button !== 0 || gesture) return
     suppressClick = false
-    if (!(event.target instanceof win.Element) || event.target.closest('.knowledge-panel-action button')) return
-    const row = event.target.closest<HTMLElement>(rowSelector)
+    const row = event.target instanceof win.Element && knowledgePointerRow(event.target)
     if (!row) return
     const session = row.closest<HTMLElement>('[data-knowledge-panel-host]')?.dataset.knowledgePanelSession
-    gesture = { row, pointerId: event.pointerId, x: event.clientX, y: event.clientY, session }
+    const active = { row, pointerId: event.pointerId, x: event.clientX, y: event.clientY, session }
+    gesture = active
+    frameReleases.set(event, (clientX, clientY, accepts) => {
+      if (active !== gesture) return
+      // Use the normal hit-test and source checks, without dispatching a
+      // pointer event or accepting a file supplied by the embedded document.
+      releaseAt(active, new win.PointerEvent('pointerup', { pointerId: active.pointerId, clientX, clientY }), accepts)
+    })
   }
   const route = (active: Gesture, point: PointerEvent) => {
     if (!active.transfer) {
@@ -96,13 +119,14 @@ export function mountKnowledgePointerDrag(doc: Document) {
     route(gesture, event)
     if (gesture?.transfer) event.preventDefault()
   }
-  const release = (event: PointerEvent) => {
-    const active = gesture
-    if (!event.isTrusted || active?.pointerId !== event.pointerId) return
+  const releaseAt = (active: Gesture, event: PointerEvent, accepts?: (target: Element) => boolean) => {
     const target = route(active, event)
     if (gesture !== active) return
-    if (target && active.transfer) emit(target, 'drop', active.transfer, event)
+    if (target && active.transfer && (!accepts || accepts(target))) emit(target, 'drop', active.transfer, event)
     finish(active, event)
+  }
+  const release = (event: PointerEvent) => {
+    if (event.isTrusted && gesture?.pointerId === event.pointerId) releaseAt(gesture, event)
   }
   const nativeDrag = (event: DragEvent) => {
     if (!event.isTrusted || !gesture || !(event.target instanceof win.Node) || !gesture.row.contains(event.target)) return

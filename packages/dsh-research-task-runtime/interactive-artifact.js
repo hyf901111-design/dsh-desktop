@@ -22,10 +22,12 @@ export function renderInteractiveArtifact(spec) {
  const emptyNews=spec?.type==='news'&&Array.isArray(spec.items)&&!spec.items.length&&spec.note==='本次未取得与用户主题相关的新闻；未用全市场或其他主题内容补齐。';
  if (spec.version !== 1 || !text(spec.title,256) || !Array.isArray(spec.items) || !spec.items.length&&!emptyNews || spec.items.length > 40) return null;
  const dashboard = spec.type === 'dashboard';
+ // Journal titles must remain verbatim, including long study subtitles.
+ const byline=spec.type==='reports'&&/^(?:Crossref|ScienceDirect RSS) · \d{4}-\d{3}[\dX]$/u.test(spec.sources?.[0]?.label)
  if (dashboard && !text(spec.asOf,256)) return null;
  for(const key of ['asOf','note'])if(spec[key]!==undefined&&!text(spec[key]))return null;
  for (const i of spec.items) {
-  if (!i || !text(dashboard ? i.label : i.title,256) || (dashboard ? !text(i.value,256) : !text(i.summary) && !url(i.url))) return null;
+  if (!i || !text(dashboard ? i.label : i.title,byline?1200:256) || (dashboard ? !text(i.value,256) : !text(i.summary) && !url(i.url))) return null;
   for (const k of ['summary','detail','date','time','category','publisher']) if (i[k] !== undefined && !text(i[k])) return null;
   if (i.url !== undefined && !url(i.url)) return null;
  }

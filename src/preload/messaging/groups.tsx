@@ -141,7 +141,8 @@ export function GroupDetailsDialog({ room, self, selfImage, people, contacts, as
         {members.map(person => <div key={person.id} className="im-member">
           <Avatar name={person.name} personId={person.id} self={person.id === self.id}
             image={person.id === self.id ? selfImage : undefined}
-            athena={isMessagingGroupAssistant(person.id)} character={person.assistantCharacter} />
+            athena={isMessagingGroupAssistant(person.id)} character={person.assistantCharacter}
+              assistantOwnerId={person.assistantOwnerId} appearance={person.appearance} />
           <span className="im-member-name" title={person.name}>{person.name}</span>
           {person.id === self.id && <small>我</small>}
           {online && isMessagingGroupAssistant(person.id) && canRemove(person.id) &&
@@ -181,7 +182,8 @@ export function GroupDetailsDialog({ room, self, selfImage, people, contacts, as
       {view.type === 'invite' && eligible.some(isMessagingAssistant) && <p className="im-dialog-text">{assistantAccess}</p>}
       {removingAssistant ? <div className="im-remove-assistant">
         <div className="im-group-heading">
-          <Avatar name={removingAssistant.name} athena character={removingAssistant.assistantCharacter} />
+          <Avatar name={removingAssistant.name} athena character={removingAssistant.assistantCharacter}
+              assistantOwnerId={removingAssistant.assistantOwnerId} appearance={removingAssistant.appearance} />
           <div><strong title={removingAssistant.name}>{removingAssistant.name}</strong>
             <small title={room.name}>{room.name}</small></div>
         </div>

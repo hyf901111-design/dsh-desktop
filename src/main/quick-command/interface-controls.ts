@@ -168,7 +168,12 @@ function filterByName(raw:string){
 function queryBox(raw: string, spoken=false) {
   const text = compact(raw)
   if (text.length > 105 || /[?？]|[。!].+|不|想|如果|哪|说|考虑|什么|应该/u.test(text)) return
-  const target = boxTarget(text).replace(keywordField,'搜索框输入')
+  // A continuation can name the visible box again. Keep it out of the
+  // generic courtesy grammar so it cannot license a click or an edit.
+  const next = /^(?:接着|接下来|然后|劳驾),?(?=(?:请你?|帮我|给我|再){0,2}在?(?:检索|查找|搜索)[框栏](?:里面|里|中|内)?(?:输入|填入|填上|写入|写上|搜索|查找|搜一下|查一下))/u.exec(text)
+  const body = next ? text.slice(next[0].length) : text
+  if (next && /别|停下|等等|取消|算了|撤销|怎么|是否|吗|呢|再点|再选|还是|或者|接下来/u.test(body)) return
+  const target = boxTarget(body).replace(keywordField,'搜索框输入')
   for (const box of ['搜索栏', '搜索框', '查找栏', '查找框', '检索栏', '检索框']) {
     if (!sound(target.slice(0, box.length), box)) continue
     const rest = target.slice(box.length).replace(/^(?:里面|里|中|内|那儿)/u, '')

@@ -236,6 +236,44 @@ describe('final macOS release archive metadata', () => {
     expect((await readFile(before)).equals(original)).toBe(true)
   })
 
+  it.each([false, true])('defers multiple inserted files and sidecars as a group before a long stable range (ZIP64 %s)', async zip64 => {
+    const { root } = await fixture()
+    const before = path.join(root, 'old-multi.zip')
+    const after = path.join(root, 'new-multi.zip')
+    const script = 'Resources/app/out/preload/index.cjs'
+    const added = ['Resources/a.js', '__MACOSX/Resources/._a.js', 'Resources/b.js', '__MACOSX/Resources/._b.js']
+    const stable = Array.from({ length: 660 }, (_, i) => 'Resources/' + 's'.repeat(155) + i + '.txt')
+    await mkdir(path.join(root, path.dirname(script)), { recursive: true })
+    await mkdir(path.join(root, '__MACOSX/Resources'), { recursive: true })
+    for (const name of [script, 'start', ...added, ...stable]) {
+      await writeFile(path.join(root, name), name.endsWith('.txt') ? 'stable' : name)
+    }
+    const pack = async (file: string, inserted: string[]) => {
+      await execFile('/usr/bin/zip', ['-q', '-0', file, 'start', ...inserted, ...stable, script], { cwd: root })
+      if (zip64) await writeFile(file, zip64Envelope(await readFile(file)))
+    }
+    await pack(before, [])
+    await prepareUpdateZip(before)
+    const original = await readFile(before)
+    await pack(after, added)
+    await prepareUpdateZip(after, before)
+    const output = await readFile(after)
+    for (const name of [stable[0]!, stable[320]!, stable[659]!]) {
+      expect(output.indexOf(name)).toBe(original.indexOf(name))
+    }
+    let last = output.indexOf(stable[659]!)
+    for (const name of added) {
+      const at = output.indexOf(name)
+      expect(at).toBeGreaterThan(last)
+      last = at
+      expect((await execFile('/usr/bin/unzip', ['-p', after, name])).stdout).toBe(name)
+    }
+    await verifyZipTimestamps(after)
+    await prepareUpdateZip(after, before)
+    expect((await readFile(after)).equals(output)).toBe(true)
+    expect((await readFile(before)).equals(original)).toBe(true)
+  })
+
   it.each([false, true])('relocates large bundles without changing file bytes (ZIP64 %s)', async zip64 => {
     const { root } = await fixture()
     const archive = path.join(root, 'layout.zip')

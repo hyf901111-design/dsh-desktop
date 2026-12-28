@@ -85,6 +85,30 @@ describe('实时国内ETF预设与声明参数', () => {
       expect(text(narrower)).not.toContain('preset":"cn-hot-etf-live')
   })
 
+  it('loads the workbench declaration through the installed tool compiler and enforces integer release days at runtime', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'workbench-dates-'))
+    let dispose
+    try {
+      const tools = new Map()
+      const ctx = { tools: { register(tool) { tools.set(tool.name, tool); return () => tools.delete(tool.name) } },
+        webServer: { register: () => () => {} } }
+      dispose = await registerWorkbench(ctx, {}, { filePath: join(dir, 'plans.json') })
+      const spec = tools.get('research_workbench_create').parameters
+      const request = {source:'github-releases',parameters_json:JSON.stringify({repo:'ggml-org/whisper.cpp'})}
+      const call = thresholdDays => ({requestId:'versions',title:'稳定版',panels:[{
+        type:'market',title:'版本',prompt:'查看 whisper.cpp 最新稳定版本',
+        publicData:{profile:'github-releases',requests:[request],thresholdDays}}]})
+      for (const n of [1,30,3650]) {
+        expect(validateJsonSchemaValue(spec, call(n))).toEqual([])
+        expect(validateWorkbench(call(n)).panels[0].publicData.thresholdDays).toBe(n)
+      }
+      for (const n of [0,-1,30.5,3651]) expect(() => validateWorkbench(call(n))).toThrow(/天数/)
+    } finally {
+      await dispose?.()
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('accepts the preset and preserves the requested symbols in nested and flattened custom plans at the tool boundary', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'etf-preset-schema-'))
     let tool

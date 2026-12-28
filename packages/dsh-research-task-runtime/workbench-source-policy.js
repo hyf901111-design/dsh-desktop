@@ -1,3 +1,7 @@
+import {cleanViewTabs} from './workbench-tabs.js'
+import {cleanComposition,pushDateReading} from './workbench-composition.js'
+import {cleanRules} from './condition-data.js'
+import {depthReading} from './depth-layers.js'
 import {restoreExplicitScope} from './workbench-explicit-scope.js'
 import { componentPluginSourceRequired, componentPluginSourceProhibited, componentSourceAllowsAlternatives } from './component-source-tools.js'
 import {validatePublicDataPanel} from './workbench-public-data.js'
@@ -145,5 +149,10 @@ export function restoreWorkbenchHostContext(value) {
   const unavailableTushare=restoreUnavailableTushare(policy.unavailableTushare)
   if(unavailableTushare&&(policy.pluginProhibited||workbenchRequest?.dataMode!=='source'))ambiguous()
   if(sharedObservedRecords&&workbenchObservedSourcesForPolicy(sharedObservedRecords,policy)?.length!==sharedObservedRecords.length)ambiguous()
-  return Object.freeze({...(value.sourceMessageId === undefined ? {} : {sourceMessageId:value.sourceMessageId}),...(value.explicitScope === undefined ? {} : {explicitScope:restoreExplicitScope(value.explicitScope)}),...(workbenchRequest ? {workbenchRequest} : {}),...(sharedDatasets?{sharedDatasets}:{}),...(sharedObservedRecords?{sharedObservedRecords}:{}),...(sharedEvidence?{sharedEvidence}:{}),sourcePolicy:Object.freeze({pluginRequired:policy.pluginRequired,pluginProhibited:policy.pluginProhibited,preferenceRequest:policy.preferenceRequest,...unavailableTushare?{unavailableTushare}:{},...policy.publicSourceRequests===undefined?{}:{publicSourceRequests:strictPublicRequests(policy.publicSourceRequests)}}),sourceRequirement:value.sourceRequirement})
+  const rows=workbenchRequest?.dataMode==='source'&&cleanComposition(value.reading?.rows)
+  const metric=value.reading?.metric
+  const rules=rows&&cleanRules(value.reading.rules)
+  const tabs=rows&&cleanViewTabs(value.reading.tabs)
+  const reading=rows&&Object.freeze({rows:Object.freeze(rows),...pushDateReading(value.reading.pushClock),...(tabs?{tabs:Object.freeze(tabs)}:{}),...(value.reading.together===true?{together:true}:{}),...depthReading(value.reading),...(value.reading.noMap===true?{noMap:true}:{}),...(value.reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),...(Number.isInteger(metric)&&metric>0&&metric<10?{metric}:{}),first:value.reading.first==='original'?'original':'composed'})
+  return Object.freeze({...(reading?{reading}:{}),...(value.sourceMessageId === undefined ? {} : {sourceMessageId:value.sourceMessageId}),...(value.explicitScope === undefined ? {} : {explicitScope:restoreExplicitScope(value.explicitScope)}),...(workbenchRequest ? {workbenchRequest} : {}),...(sharedDatasets?{sharedDatasets}:{}),...(sharedObservedRecords?{sharedObservedRecords}:{}),...(sharedEvidence?{sharedEvidence}:{}),sourcePolicy:Object.freeze({pluginRequired:policy.pluginRequired,pluginProhibited:policy.pluginProhibited,preferenceRequest:policy.preferenceRequest,...unavailableTushare?{unavailableTushare}:{},...policy.publicSourceRequests===undefined?{}:{publicSourceRequests:strictPublicRequests(policy.publicSourceRequests)}}),sourceRequirement:value.sourceRequirement})
 }

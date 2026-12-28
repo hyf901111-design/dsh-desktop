@@ -36,11 +36,16 @@ export function workbenchLayoutFrames(input,left=0,top=0,gap=16){
  const wide=cards.some(n=>n.workbenchSpan===true);
  const leftWidth=Math.max(0,...cards.filter((n,i)=>!n.workbenchSpan&&i%2===0).map(n=>n.width));
  if(!wide){let y=top;return cards.map((n,i)=>{if(i&&i%2===0)y+=Math.max(cards[i-2].height,cards[i-1].height)+gap;return {...n,x:left+(i%2?leftWidth+gap:0),y}})}
- const lane=Math.max(320,...cards.filter(n=>!n.workbenchSpan).map(n=>n.width)),width=Math.max(980,lane*2+gap,...cards.filter(n=>n.workbenchSpan).map(n=>n.width));
+ // A single pair can use its intrinsic widths. Two equal lanes leave a
+ // chart-sized hole beside a compact list when there is a full-width row.
+ const lanes=cards.filter(n=>!n.workbenchSpan)
+ const paired=lanes.length===2&&cards.indexOf(lanes[1])===cards.indexOf(lanes[0])+1
+ const rowWidth=paired?lanes[0].width+lanes[1].width+gap:Math.max(320,...lanes.map(n=>n.width))*2+gap
+ const width=Math.max(980,rowWidth,...cards.filter(n=>n.workbenchSpan).map(n=>n.width));
  const tails=[top,top];
  return cards.map(n=>{
   if(n.workbenchSpan){const y=Math.max(...tails);tails.fill(y+n.height+gap);return {...n,width,x:left,y}}
   const laneIndex=tails[0]<=tails[1]?0:1,y=tails[laneIndex];tails[laneIndex]+=n.height+gap;
-  return {...n,x:left+laneIndex*(width+gap)/2,y};
+  return {...n,x:left+laneIndex*(paired?lanes[0].width+gap:(width+gap)/2),y};
  });
 }

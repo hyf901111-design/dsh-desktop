@@ -5,11 +5,10 @@ import {ResearchCanvasStorage} from '../src/main/state/research-canvas-storage'
 import {createRequire} from 'node:module'
 import {runInNewContext} from 'node:vm'
 import {Window} from 'happy-dom'
-import {afterEach,it,expect,vi} from 'vitest'
+import {beforeAll,afterEach,it,expect,vi} from 'vitest'
 import {patchResearchGridWorkbench,restoreResearchGridWorkbench} from '../scripts/lib/research-grid-workbench.mjs'
 import {patchCanvasCreationTools} from '../scripts/lib/canvas-creation-tools.mjs'
 import {patchAttachmentClient} from '../scripts/lib/attachment-client.mjs'
-import {patchDerivedPresetClient} from '../scripts/lib/derived-preset-client.mjs'
 import {workbenchRefreshTooltip,measureWorkbenchContents} from '../scripts/lib/research-grid-ui.mjs'
 import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
 import {researchOptimalDimensions,researchCandleTemplate} from '../packages/dsh-research-task-runtime/bento-layout.js'
@@ -71,7 +70,7 @@ it('附件父卡移除释放原网页视图，恢复后仍保留完整来源',as
  await act(async()=>f.workspace.setArtifacts([node]));await act(async()=>f.workspace.removeNodes([node.id]));expect(releaseNative).toHaveBeenCalledWith({sessionId:'grid-test',nodeId:'files-remove:attachment:csv'});await act(async()=>f.workspace.undo());expect(f.workspace.getSnapshot().artifacts[0].containerSpec).toEqual(spec)
 })
 it('附件补丁重复应用不积累类型、订阅或释放回调',async()=>{
- const source=restoreResearchGridWorkbench(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')),patched=patchAttachmentClient(source)
+ const patched=patchAttachmentClient(gridBase)
  expect(patchAttachmentClient(patched)).toBe(patched);expect(patched.match(/ODYSSEY_ATTACHMENT_PRESET_V1/g)).toHaveLength(1)
 })
 it('附件原文件弹窗先授权原网址，再允许在卡片之外交互',async()=>{
@@ -159,6 +158,23 @@ it('音频共享只读禁止更改音源但保留完整转写和浏览功能',as
  const preset=f.host.querySelector('[data-research-audio-preset]');expect(preset).not.toBeNull();expect(Array.from(preset.querySelectorAll('button')).find(b=>b.textContent==='添加音频').disabled).toBe(true)
  await act(async()=>preset.__eworkEditAudio());expect(preset.querySelector('form')).toBeNull();expect(f.workspace.getSnapshot().artifacts[0].containerSpec).toEqual(spec);expect(preset.querySelector('.ew-audio-transcript').textContent).toBe(spec.transcript)
 })
+// Share only the immutable installed and serialized source. Each test
+// still gets a new window, workspace, local storage and React instance.
+let gridBase,gridSource
+beforeAll(async()=>{
+ // Load the serializer through Node so Vitest does not rewrite the functions it embeds.
+ // Unwind the installed conversation and home layers before replacing
+ // the grid. Their panel signatures include additions outside its bundle.
+ const {stripConversationGridOverlays}=await import('./fixtures/strip-conversation-transient-ui.mjs')
+ const {stripHomeGuidePresentationNative}=require('../scripts/lib/home-guide-presentation-native.mjs')
+ const {stripHomeGuideNative}=require('../scripts/lib/home-guide-native.mjs')
+ const installed=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
+ const base=stripHomeGuideNative(stripHomeGuidePresentationNative(stripConversationGridOverlays(installed)))
+ const grid=require('../scripts/lib/research-grid-workbench.mjs')
+ const presets=require('../scripts/lib/derived-preset-client.mjs')
+ gridBase=grid.restoreResearchGridWorkbench(base)
+ gridSource=grid.patchResearchGridWorkbench(presets.patchDerivedPresetClient(gridBase))
+},60000)
 afterEach(async()=>{for(const dispose of disposals.splice(0).reverse())await dispose()})
 const text=(id,x=260,y=160)=>({id,kind:'pasted-text',messageId:id,title:id,excerpt:'# 真实组件\n保留正文',x,y,width:480,height:280,sizeMode:'manual'})
 async function fixture(mount=false,desktop={},creation=false){
@@ -167,8 +183,7 @@ async function fixture(mount=false,desktop={},creation=false){
  keys.forEach((k,i)=>Object.defineProperty(globalThis,k,{configurable:true,value:[win,document,win.navigator,true][i]}))
  let descriptor
  win.dshDesktop=desktop;win.__ModuleLoader__={load:d=>descriptor=d};win.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}})
- // Load the serializer through Node so Vitest does not rewrite the functions it embeds.
- let source=require('../scripts/lib/research-grid-workbench.mjs').patchResearchGridWorkbench(patchDerivedPresetClient(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')))
+ let source=gridSource
  if(creation)source=require('../scripts/lib/canvas-creation-tools.mjs').patchCanvasCreationTools(source)
  runInNewContext(source,{window:win,document,localStorage:win.localStorage,navigator:win.navigator,CSS:win.CSS,DOMParser:win.DOMParser,HTMLElement:win.HTMLElement,HTMLTextAreaElement:win.HTMLTextAreaElement,Text:win.Text,CustomEvent:win.CustomEvent,Event:win.Event,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),structuredClone,AbortController,TextDecoder,TextEncoder,setTimeout,clearTimeout,setInterval,clearInterval,console})
  // Desktop preload supplies this stylesheet from the current checkout; the
@@ -193,12 +208,12 @@ it('实际客户端模块能恢复旧代码卡并带齐视区修正依赖',async
  expect(frame).not.toBeNull();expect(frame.srcdoc).toContain('data-code-viewport');expect(frame.srcdoc).toContain('请选择保存位置');
 });
 it('重复补丁恢复原始代码且不积累事件或样式',async()=>{
- const source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),base=restoreResearchGridWorkbench(source),once=patchResearchGridWorkbench(base)
+ const base=gridBase,once=patchResearchGridWorkbench(base)
  expect(restoreResearchGridWorkbench(once).trim()).toBe(base.trim())
  expect(patchResearchGridWorkbench(once)).toBe(once)
 },15000)
 it('已有补丁客户端升级整理图标，不重复添加按钮或丢失回调',async()=>{
- const original=restoreResearchGridWorkbench(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
+ const original=gridBase
  const start=original.indexOf("'data-research-global-arrange':''"),end=original.indexOf("className:'odyssey-tool-icon'",start)
  const legacy=original.slice(0,start)+original.slice(start,end).replace(/src:"data:image\/svg\+xml;base64,[^"]+"/,'src:"data:image/svg+xml;base64,b2xkLWFkZC1zeW1ib2w="')+original.slice(end)
  const updated=patchCanvasCreationTools(legacy),button=updated.slice(start,updated.indexOf("className:'odyssey-tool-icon'",start))
@@ -576,7 +591,8 @@ it('未完成智能容器和链接草稿拖到空位后保留落点，生成期�
  }
 })
 it('点击添加链接后定位到末尾的新输入卡片，卡片完整显示在工具栏上方',async()=>{
- const f=await fixture(true);await act(async()=>{f.workspace.setArtifacts([text('a')]);f.workspace.applyWorkbenchCells([{id:'a',x:0,y:0,w:20,h:55}],true)})
+ // Fill the row so the row-first allocator cannot place the link next to it.
+ const f=await fixture(true);await act(async()=>{f.workspace.setArtifacts([text('a')]);f.workspace.applyWorkbenchCells([{id:'a',x:0,y:0,w:40,h:55}],true)})
  Object.defineProperty(f.canvas,'scrollHeight',{configurable:true,value:2200});f.win.matchMedia=()=>({matches:true})
  await f.event('click',f.document.querySelector('[data-research-global-link]'))
  const node=f.workspace.getSnapshot().artifacts.find(n=>n.id!=='a')

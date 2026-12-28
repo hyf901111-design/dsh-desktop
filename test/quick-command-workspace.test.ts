@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { readMeasure } from '../src/main/quick-command/table-question'
 import { CommandSelection } from '../src/preload/command-selection'
@@ -14,7 +15,7 @@ import { createWorkHost } from '../src/main/quick-command/workspace-host'
 import { parseScope, WorkspaceRunner, type EditorPosition, type WorkPort } from '../src/main/quick-command/workspace'
 import { orderedThemes, requestedSlideCount } from '../src/main/quick-command/workspace-presentation'
 import { confirmsSeries,metricContext,planSeries,summarizeMetric,verifyHeader } from '../src/main/quick-command/workspace-metrics'
-import { describeTable } from '../src/main/quick-command/workspace-tables'
+import { describeTable, sheetUndoKind } from '../src/main/quick-command/workspace-tables'
 import { inquiryOnly, workAdmission, type WorkRequest } from '../src/main/quick-command/workspace-intent'
 
 vi.mock('electron', () => ({ dialog: {}, nativeImage: {} }))
@@ -940,6 +941,460 @@ it('resolves coarticulated header sounds before checking numeric constants and r
   expect(summarizeMetric(ctx,{range:'B4:D4',op:'argmax'})).toBe('北、东的距离最高，为 40')
   expect(summarizeMetric(ctx,{range:'B4:D4',op:'argmin'})).toBe('南的距离最低，为 29')
   expect(confirmsSeries(cloud.replace('多少？','多少可以吗？'),local)).toBeUndefined()
+})
+
+it('limits a conversational table undo to the last confirmed write on this sheet',async()=>{
+  const f=spokenMatrix([['门店','销量'],['南方',23],['北城',42]])
+  const phrase='麻烦你帮我撤销一下刚对表格的那笔修改，好吗？'
+  const spoken=phrase.replace('笔','个').replace(/[，？]/gu,'')
+  for(const [text,local] of [
+    [phrase,spoken],
+    ['刚才那下改表格的动作帮我撤回去吧。','刚才那下改表格的动作帮我撤回去吧'],
+    ['把上一步对表格的修改给我撤销','把上一步对表格的修改给我撤销'],
+    ['麻烦你帮我在表格里撤销刚刚那一次修改吧','在表格里把刚刚那次修改撤销吧'],
+    ['请把表格里最近那次改动撤回','请在这个表格里撤回最后一次改动'],
+    ['表里刚改的那一步给我撤销吧。','把表格里刚才改的那一步撤销吧'],
+    ['撤销一下刚对表格的那处修改吧。','麻烦撤回刚对表格的那笔改动'],
+    ['在这张表里刚刚改的这一次，帮我撤销一下','刚对表格的这处修改帮我撤回去'],
+  ] as const){
+    await f.say('把北城的销量改成65')
+    await expect(f.say(text,local)).resolves.toContain('已撤销')
+    expect(await f.say('北城的销量是多少')).toContain('42')
+    await expect(f.say(text,local)).rejects.toThrow(/没有可撤销/)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const peer of [phrase,spoken+'稍等',spoken.replace('表格','演示文稿'),spoken.replace('刚对','昨天对'),
+    '撤销刚才的底色','不要'+spoken,'他说'+spoken,'撤销上一步',spoken+'再加一行',
+    '表里前面改的那一步给我撤销吧','表里刚改的那一格给我撤销吧','表里刚改的那一步给我撤销吗',
+    '在工资表里刚改的那一步撤销','表里刚改的那一步还有上一笔撤销','刚对表格的那两处修改帮我撤回去']){
+    const v=spokenMatrix([['门店','销量'],['南方',23],['北城',42]])
+    await v.say('把北城的销量改成35')
+    const before=v.snapshot()
+    await expect(v.say(phrase,peer),peer).rejects.toThrow()
+    expect(v.snapshot()).toEqual(before)
+    expect(v.model).not.toHaveBeenCalled()
+  }
+  await f.say('把北城的销量改成36')
+  f.spreadsheet.apply(key,'manual',{revision:f.snapshot().revision,operations:[{...mark,range:'A3'}]})
+  await expect(f.say(phrase,spoken)).rejects.toThrow(/没有可撤销/)
+  expect(f.cells('A3')[0]![0]!.format).toMatchObject(mark.format)
+})
+
+it('keeps earlier sheet edits when both readings ask to undo just the latest one',async()=>{
+  const words='只撤销最后一步，之前的操作都保留。'
+  const other='前面的修改保持原样，就撤销最近那一次'
+  for(const speech of [words,other])expect(workAdmission(speech,'spreadsheet'),speech).toBe(true)
+  const f=spokenMatrix([['门店','销量'],['南方',23],['北城',42]])
+  await f.say('把南方的销量改成37')
+  await f.say('把北城的销量改成66')
+  await expect(f.say(words,other)).resolves.toContain('已撤销')
+  expect(await f.say('南方的销量是多少')).toContain('37')
+  expect(await f.say('北城的销量是多少')).toContain('42')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const bad of ['在表格里撤销前一次修改','别在表格里撤销最后一次修改','在别的表格里撤销最近那次修改',
+    '只撤销最后两步，之前的操作保留','只撤销最后一步，之前的操作也撤销','之前的改动都保留，撤销刚才的付款',
+    '只撤销最后一步，之前的操作都保留吗？','只撤销最后一步，保留前一张图表','在表格里撤销最后一次修改再加两行']){
+    const v=spokenMatrix([['门店','销量'],['南方',23],['北城',42]])
+    await v.say('把北城的销量改成66')
+    const before=v.snapshot()
+    await expect(v.say(words,bad),bad).rejects.toThrow()
+    expect(v.snapshot()).toEqual(before)
+    expect(v.model).not.toHaveBeenCalled()
+  }
+})
+
+it.each([false,true])('reverts only the latest matching table content change, rotated %s',async rotated=>{
+  const make=()=>spokenMatrix([['仓库','入库量'],['新城',38],['临江',42]],rotated)
+  const change='把临江的入库量改成81'
+  const phrase='请把刚才改过的表格数据撤销一下，保持其他内容不变。'
+  const f=make()
+  await f.say('把新城的入库量改成73')
+  for (const text of [phrase,'快撤销一下刚才表格里那一处修改。','刚刚改表那下撤回来，麻烦了。',
+    '撤销刚刚那笔表格修改，谢谢！','麻烦把刚刚修改表格内容撤销一下',
+    '表里刚才那一步帮忙撤一下。','在这张表格上刚刚这一步修改给我撤回去吧。',
+    '帮我撤销刚才修改的表格内容吧','把刚才改的表格数值撤掉，其他的都照旧']){
+    expect(workAdmission(text,'spreadsheet'),text).toBe(true)
+    await f.say(change)
+    const local=text.replace(/[，。！]/gu,'')
+    await expect(f.say(text,local),text).resolves.toContain('已撤销')
+    expect(await f.say('临江的入库量是多少')).toContain('42')
+    expect(await f.say('新城的入库量是多少')).toContain('73')
+    await expect(f.say(text,local)).rejects.toThrow()
+  }
+  const point='快撤销一下刚才表格里那一处修改。'
+  for(const peer of ['表里刚才那一步帮忙撤一下。','表里刚才那一步别撤。','表里前两步帮忙撤掉。',
+    point.replace('一处','两处'),point.replace('刚才','上周'),point.replace('一处','一点'),
+    point.replace('里','第二行'),point.replace('修改','排版'),point.replace('。','？'),point+'别动了']){
+    const g=make()
+    await g.say(change)
+    const stillChanged=g.snapshot()
+    await expect(g.say(point,peer),peer).rejects.toThrow()
+    expect(g.snapshot()).toEqual(stillChanged)
+  }
+  await f.say(change)
+  await expect(f.say(point,'快撤销一下刚才表格的那一处修改')).resolves.toContain('已撤销')
+  expect(await f.say('临江的入库量是多少')).toContain('42')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const other of ['expired','batch','看着表格呢撤销刚才那一步','请撤销刚刚那笔表格修改',
+    '撤销刚才的修改',phrase.replace('数据','格式'),phrase.replace('刚才','之前'),
+    phrase.replace('表格','表格第二行'),phrase.replace('表格','另一张表格'),phrase.replace('表格','看板'),
+    phrase.replace('撤销','别撤销'),phrase.replace('，保持其他内容不变',''),phrase.replace('。','？'),
+    '他说'+phrase,'如果要'+phrase,phrase+'再上一步也撤销',phrase+'先别弄',phrase+'然后保存']){
+    const g=make()
+    await g.say(other==='batch'?'把新城和临江的入库量各加五':change)
+    const before=g.snapshot()
+    const clock=other==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try{await expect(g.say(phrase,clock||other==='batch'?phrase:other),other).rejects.toThrow()}
+    finally{clock?.mockRestore()}
+    expect(g.snapshot()).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+})
+
+it('checks the last numeric receipt for a spoken sheet undo with no named record', async () => {
+  const pick = (items:string[])=>items[Math.floor(Math.random()*items.length)]!
+  const q=pick(['刚','刚才','刚刚'])+pick(['改','修改','更改'])+'的'
+  const sheet=pick(['表里','表格里','这张表格中','这张表里'])
+  const term=pick(['撤回去','撤销掉','撤销一下','撤回来','撤掉'])
+  const make=()=>spokenMatrix([['站点','登记数'],['桥东',31],['河西',44]])
+  const value=60+Math.floor(Math.random()*27)
+  const change='把桥东的登记数改成'+value
+  const undone='把'+sheet+q+term
+  for(const words of [undone, '请'+term+sheet+q, '帮我把'+sheet+q+'那一格'+term+'吧']){
+    const f=make()
+    expect(workAdmission(words,'spreadsheet')).toBe(true)
+    await f.say(change)
+    await expect(f.say(words+'。',words)).resolves.toContain('已撤销')
+    expect(await f.say('桥东的登记数是多少')).toContain('31')
+    await expect(f.say(words)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const other of ['expired','batch','先别'+undone,undone+'吗？',undone+'再撤上一步',
+    undone.replace(sheet,'别的表格里'),undone.replace(q,'昨天改的'),undone.replace(q,q+'那两项')]){
+    const f=make()
+    await f.say(other==='batch'?'把桥东和河西的登记数各加五':change)
+    const saved=f.snapshot()
+    const clock=other==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try { await expect(f.say(undone,clock||other==='batch'?undone:other)).rejects.toThrow() }
+    finally { clock?.mockRestore() }
+    expect(f.snapshot()).toEqual(saved)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const text of ['刚才对表的更改撤销掉','请把刚刚对这张表格的修改撤回来']){
+    const f=make()
+    await f.say(change)
+    await expect(f.say(text)).resolves.toContain('已撤销')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
+it('requires a single recent write and both readings to roll back one changed record on this sheet', async () => {
+  const make = () => spokenMatrix([['站点','转入量'],['新城',17],['花都',91]])
+  const change = '把花都的转入量改成89'
+  const revert = '把表格里刚改的那条撤销掉'
+  for (const [spoken, peer] of [
+    [revert, revert + '。'],
+    ['请把这张表中刚才修改过的这一条记录给我撤回吧', '请把这张表中刚才修改过的这1条记录给我撤回吧。']
+  ] as const) {
+    const f = make()
+    expect(workAdmission(spoken,'spreadsheet')).toBe(true)
+    await f.say(change)
+    await expect(f.say(spoken,peer)).resolves.toContain('已撤销')
+    expect(await f.say('花都的转入量是多少')).toContain('91')
+    await expect(f.say(spoken,peer)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for (const peer of [revert.replace('条','两条'),revert.replace('刚','上次'),revert.replace('条','一项'),
+      revert.replace('那条','这条'),revert.replace('表格','别的表格'),revert.replace('撤销掉','删除'),
+      revert+'吗？', '先别'+revert, 'batch', 'expired']) {
+    const f = make()
+    await f.say(peer === 'batch' ? '把花都和新城的转入量各加五' : change)
+    const before = f.snapshot()
+    const clock = peer === 'expired' ? vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000) : undefined
+    try { await expect(f.say(revert,clock || peer==='batch' ? revert : peer),peer).rejects.toThrow() }
+    finally { clock?.mockRestore() }
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
+it.each([false,true])('requires a full address, agreement and matching orientation for conversational deltas, rotated %s',async rotated=>{
+  const initial=randomInt(52,80), amount=randomInt(3,9)
+  const table=[['车间','退料量','返工数'],['东湖',initial,42],['滨海',13,38]]
+  const f=spokenMatrix(table,rotated),axis=rotated?'列':'行'
+  const delta='哎，帮我把东湖那'+axis+'的退料量减个'+amount+'！'
+  const revise='哦对！把滨海这'+axis+'返工数直接改为93。'
+  const add='给东湖的退料量增'+amount+'。'
+  const undo='替我把这张表里刚才改的那一条撤销了。'
+  expect(await f.say(delta,delta.replace('，',''))).toContain(String(initial-amount))
+  expect(await f.say(add)).toContain(String(initial))
+  const before=f.snapshot().workbook
+  expect(await f.say(revise)).toContain('93')
+  await f.say(undo,undo.replace('。',''))
+  expect(f.snapshot().workbook).toEqual(before)
+  const saved=f.snapshot()
+  const other=rotated?'行':'列'
+  for(const [request,witness] of [[delta,delta.replace(axis,other)],[delta,delta.replace('减个','减')],
+    [delta,delta.replace('减个','加个')],[delta,delta.replace('东湖','滨海')],
+    [revise,revise.replace('93','92')],[revise,revise.replace('哦对','哦不对')],
+    [add,add.replace('增','减')],[add,add.replace('给','')],[add,add.replace(String(amount),String(amount+1))],
+    [undo,undo.replace('那一条','那两条')]] as const){
+    await f.say(request,witness).catch(()=>{})
+    expect(f.snapshot(),witness).toEqual(saved)
+  }
+  for(const veto of [delta.replace(axis,other),revise.replace(axis,other),'先别'+add,'如果'+revise,
+    add.replace('。','是多少？'),delta.replace('！','个！'),undo+'再撤一次']){
+    await f.say(veto).catch(()=>{})
+    expect(f.snapshot(),veto).toEqual(saved)
+  }
+  const conflict=spokenMatrix(table.map((row,i)=>[...row,i?6:'退料量增']),rotated)
+  const prior=conflict.snapshot()
+  await conflict.say(add).catch(()=>{})
+  expect(conflict.snapshot()).toEqual(prior)
+  expect(f.model).not.toHaveBeenCalled()
+  // A request to explain may consult the read-only resolver, with no tools to write.
+  await f.say('告诉我'+revise).catch(()=>{})
+  for(const [prompt] of f.model.mock.calls)expect(prompt).toContain('"readOnly":true,"available":[]')
+  expect(f.snapshot()).toEqual(saved)
+})
+
+it('keeps a single value undo bound to the table, change and two readings',async()=>{
+  const initial=randomInt(11,71)
+  const f=spokenMatrix([['区域','登记量'],['中山',initial],['临海',84]])
+  const full='麻烦你帮我去撤销一下刚对表格的那处修改吧。'
+  const peer='麻烦你帮我撤销一下刚对表格的修改吧'
+  const original=f.snapshot()
+  await f.say('把中山的登记量改成91')
+  const changed=f.snapshot()
+  expect(changed.workbook).not.toEqual(original.workbook)
+  await f.say(full,peer)
+  expect(f.snapshot()).toMatchObject({workbook:original.workbook,canRedoAI:true})
+  for(const invalid of [peer.replace('表格','表头'),peer.replace('刚对','之前对'),peer.replace('修改','两处修改'),peer+'吗']){
+    const x=spokenMatrix([['区域','登记量'],['中山',initial],['临海',84]])
+    await x.say('把中山的登记量改成91')
+    const before=x.snapshot()
+    await x.say(full,invalid).catch(()=>{})
+    expect(x.snapshot(),invalid).toEqual(before)
+  }
+})
+
+it('binds a recent spoken sheet action to one verified numeric edit regardless of word order',async()=>{
+  const start=()=>spokenMatrix([['门店','库存'],['北区',44],['西区',17]])
+  const edit='把西区的库存改成'+randomInt(115,430)
+  const actions=[
+    '赶紧撤销刚才在这张表格里改的那一下！','哎，刚刚在表里动的那一处，你帮我撤回去。',
+    '麻烦你把刚才对表格做的那次修改撤销掉','你把刚才填表那一下给我撤了吧。',
+    '刚刚动过的表格那一下，麻烦撤销一下。','嗯，撤销刚对这张表做的那下，快点。',
+    '撤掉刚才对表格的这一条修改，我看看原先的。','表格最后那一步赶快给我撤回去！',
+    '这张表刚改的那一下麻烦你撤销掉','哎呀刚才表里那一步帮我撤掉。'
+  ]
+  for(const text of actions){
+    const x=start()
+    await x.say(edit)
+    expect(workAdmission(text,'spreadsheet'),text).toBe(true)
+    expect(sheetUndoKind(text),text).toBe('singleCell')
+    expect(await x.say(text,text.replace(/[，。！]/gu,'').replace('一处','1处')),text).toContain('已撤销')
+    expect(await x.say('西区的库存是多少')).toContain('17')
+    await expect(x.say(text)).rejects.toThrow()
+    expect(x.model).not.toHaveBeenCalled()
+  }
+  for(const words of ['把刚刚对表格的那条给我撤掉','撤销对表格的最后一列','表格第一步撤回去',
+    '撤掉刚才对这张表做的那几次修改','别撤掉刚才对这张表做的那下','他刚才在这张表格里改的那一下撤销掉'])
+    expect(sheetUndoKind(words),words).toBeUndefined()
+  const q=actions[2]!
+  for(const peer of ['他说'+q,'先别'+q,q+'吗？',q+'再改一列',q.replace('那次','所有'),q.replace('表格','上张表格'),
+      q.replace('那次','那两次'),q.replace('刚才','上周'),q.replace('做的','已经撤销过的'),actions[0]!,
+      '刚才填表那一下撤了','刚才对表格做的修改撤销了','刚刚表里最后那步全部撤掉']){
+    const x=start()
+    await x.say(edit)
+    const before=x.snapshot()
+    await x.say(q,peer).catch(()=>{})
+    expect(x.snapshot(),peer).toEqual(before)
+  }
+})
+it('requires the live single-cell receipt even with a conversational table step',async()=>{
+  const start=()=>spokenMatrix([['中心','登记量'],['北城',56],['杨浦',48]])
+  const change='把杨浦的登记量改成73'
+  for(const words of ['先把刚才表里那条修改撤销一下。','撤掉刚刚在这张表上那一步编辑呗。',
+    '将刚才表格中的这一处改动给我撤回去','把刚刚改表那一步给我撤销掉哈。','刚才那次改表撤掉啊！','麻烦你把刚才对表格的修改撤销一下。','啊，赶紧把刚才改表那一步撤销了！',
+    '帮我撤回方才改表格的这一步吧','哦，方才表格那次修改给我撤了吧。','最后在表格中改的那一下替我撤掉。',
+    '我后悔了，刚刚在这张表上改的这一下给我撤了吧。','这张表格里刚刚那一下帮我撤回去。']){
+    const f=start()
+    expect(workAdmission(words,'spreadsheet')).toBe(true)
+    await f.say(change)
+    expect(await f.say(words,words.replace(/[，。]/gu,''))).toContain('已撤销')
+    expect(await f.say('杨浦的登记量是多少')).toContain('48')
+    await expect(f.say(words)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const report of ['先把刚才表里那两条修改撤销一下','先把刚才表里那条修改撤销一下吗？',
+    '刚才表里这条修改撤销了','请把上张表里那笔编辑撤掉','不要把刚才表格里那处修改撤销掉',
+    '撤销了刚才那次改表','刚才改表那一步撤销了','方才对表格的更改撤了','刚才那次改表撤掉了吗？',
+    '听说刚才改表那一步撤销了','刚才改表那一步撤掉再改标题','刚才那两次改表撤回','刚才那一步改表没撤回']){
+    const f=start()
+    await f.say(change)
+    const before=f.snapshot()
+    await f.say(report).catch(()=>{})
+    expect(f.snapshot()).toEqual(before)
+  }
+  const request='刚刚表格这次修改给我撤掉'
+  for(const peer of ['expired','batch',request+'好吗？','先别'+request,request+'再撤一步',request+'别管数字',
+    request.replace('这次','两次'),request.replace('刚刚','前天'),request.replace('表格','画布'),request.replace('修改','更改')]){
+    const f=start()
+    await f.say(peer==='batch'?'把北城和杨浦的登记量各加五':change)
+    const saved=f.snapshot()
+    const clock=peer==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try { await expect(f.say(request,clock||peer==='batch'?request:peer)).rejects.toThrow() }
+    finally { clock?.mockRestore() }
+    expect(f.snapshot()).toEqual(saved)
+  }
+})
+it('limits a single recent change named inside the grid to a single fresh cell receipt',async()=>{
+  const make=()=>spokenMatrix([['门店','销量'],['南岭',23],['北城',42]])
+  const change='把北城的销量改成66'
+  const undo='请把这张表里刚才改的那一下给我撤销掉'
+  for(const peer of ['请把这张表里刚才改的两下给我撤销掉','撤销刚才的那一次修改',
+    '请别把这张表里刚才改的那一下给我撤销掉','把上一张表格里刚刚改的那一项撤销掉',
+    undo+'吗？',undo+'再清空它',undo.replace('刚才','前天'),undo.replace('表里','表格里')]){
+    // A refused command can invalidate the previous receipt. Give every
+    // disagreement an independent, still-undoable change to protect.
+    const f=make()
+    await f.say(change)
+    const before=f.snapshot()
+    await expect(f.say(undo,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  expect(workAdmission(undo,'spreadsheet')).toBe(true)
+  const f=make()
+  await f.say(change)
+  await expect(f.say(undo,undo.replace('一下','一项'))).resolves.toContain('已撤销')
+  await expect(f.say(undo,undo)).rejects.toThrow()
+  expect(await f.say('北城的销量是多少')).toContain('42')
+  await f.say('把南岭和北城的销量各加五')
+  const both=f.snapshot()
+  await expect(f.say(undo,undo)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(both)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('binds singular spoken references in either word order to one live table write',async()=>{
+  const make=()=>spokenMatrix([['门店','登记量'],['海棠',78],['北城',16]])
+  const write='把海棠的登记量改成九十'
+  const same='刚才在这张表格里弄的那一下我想撤销'
+  const inputs=[
+    [same+'。',same],
+    ['这张表里刚动的那一处，帮我撤回吧','这张表里刚动的那1处帮我撤回吧'],
+    ['哦，把刚才表上改的那条撤销了吧！','嗯把刚才表上改的那条撤销了吧'],
+    ['刚刚在表中修改的那一笔，我想撤掉。','刚刚在表中修改的那一笔我想撤掉'],
+    ['请撤销刚刚在表里改的那一处。','请撤销刚刚在表里改的那一处'],
+    ['我在看着表格呢？赶紧撤销刚才那一下改动。','我在看着表格呢赶紧撤销刚才那一下改动'],
+    ['看着这张表呢，快帮我撤回刚刚这1笔修改','看着这张表呢快帮我撤回刚刚这一笔修改'],
+  ] as const
+  const f=make()
+  for(const [spoken,other] of inputs){
+    expect(workAdmission(spoken,'spreadsheet'),spoken).toBe(true)
+    await f.say(write)
+    await expect(f.say(spoken,other),spoken).resolves.toContain('已撤销')
+    expect(await f.say('海棠的登记量是多少')).toContain('78')
+    await expect(f.say(spoken,other)).rejects.toThrow()
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const peer of [same+'吗',same+'再改三行',same.replace('想','不想'),same.replace('弄','填'),
+      same.replace('这张','上一张'),same.replace('那一下','那一行'),same.replace('刚才','昨天'),
+      same.replace('那一下','两下'),same.replace('那一下','那一列'),'expired','batch']){
+    const g=make()
+    await g.say(peer==='batch'?'把海棠和北城的登记量各加五':write)
+    const before=g.snapshot()
+    const clock=peer==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try{await expect(g.say(same,clock||peer==='batch'?same:peer),peer).rejects.toThrow()}
+    finally{clock?.mockRestore()}
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
+it('resolves a spoken current-sheet lead only against a fresh single-cell edit',async()=>{
+  const words='看着表呢？撤销刚才那一下改的。'
+  const local='看着表呢撤销刚才那一下改的'
+  const make=()=>spokenMatrix([['门店','销量'],['南岭',23],['北城',42]])
+  const change='把北城的销量改成66'
+  const f=make()
+  for(const phrase of [words,local,'看着表格呢，帮我撤回刚才改的那一笔',
+      '我正看着表格呢，撤销刚才那一步。','我正在看着这张表呢，帮我撤回刚刚这1处改的']){
+    expect(workAdmission(phrase,'spreadsheet'),phrase).toBe(true)
+    await f.say(change)
+    await expect(f.say(phrase,local)).resolves.toContain('已撤销')
+    expect(await f.say('北城的销量是多少')).toContain('42')
+    await expect(f.say(phrase,local)).rejects.toThrow()
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const other of ['看看表呢撤销刚才那一下改的',local+'吗？',local+'和上次那笔',local.replace('刚才','昨天'),
+    '我想看着表格呢撤销刚才那一步','我正看着表格呢要撤销刚才那一步吗','看着表呢撤销刚才那一步然后保存',
+    '看着表呢撤销刚才那一列','我正看着表格呢撤销刚才那一步吗','我正看着表格呢撤销刚才那两步',
+    local.replace('表','明细表'),'先别'+local,'看着表呢撤销刚才改的那一行','撤销刚才的修改','expired','batch']){
+    const g=make()
+    await g.say(other==='batch'?'把南岭和北城的销量各加五':change)
+    const before=g.snapshot()
+    const clock=other==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try {await expect(g.say(words,clock||other==='batch'?local:other),other).rejects.toThrow()}
+    finally {clock?.mockRestore()}
+    expect(g.snapshot()).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+})
+
+it.each([false,true])('protects a separately saved earlier cell when undoing the latest write, rotated %s',async rotated=>{
+  const words='撤销刚才那次修改，前面改的那一处留着。'
+  const peer='之前改的那一格保留只撤销最后一步'
+  for (const speech of [words,peer]) expect(workAdmission(speech,'spreadsheet'),speech).toBe(true)
+  const make=()=>spokenMatrix([['门店','销量'],['南岭',23],['北城',42]],rotated)
+  const first='把南岭的销量改成37', second='把北城的销量改成66'
+  const f=make()
+  await f.say(first)
+  await f.say(second)
+  await expect(f.say(words,peer)).resolves.toContain('已撤销')
+  expect(await f.say('南岭的销量是多少')).toContain('37')
+  expect(await f.say('北城的销量是多少')).toContain('42')
+  await expect(f.say(words,peer)).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+  for(const scenario of ['single','same','failed','manual','changed','different scope','question','same batch','timeout']){
+    const g=make()
+    if(scenario!=='single') await g.say(first)
+    if(scenario==='manual')g.spreadsheet.apply(key,'manual',{revision:g.snapshot().revision,operations:[{...mark,range:'A1'}]})
+    const change = scenario==='same batch'?'把南岭和北城的销量各加五':scenario==='same'?second.replace('北城','南岭'):second
+    await g.say(change)
+    if(scenario==='failed')await expect(g.say('把站外的销量改成58')).rejects.toThrow()
+    const before=g.snapshot()
+    const other=scenario==='changed'?peer.replace('保留','也撤销'):scenario==='different scope'?'在表格里撤销刚刚那一次修改':
+      scenario==='question'?peer+'吗？':peer
+    const clock=scenario==='timeout'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+32_000):undefined
+    try{await expect(g.say(words,other),scenario).rejects.toThrow()}finally{clock?.mockRestore()}
+    expect(g.snapshot()).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+})
+it.each([
+  '请撤销刚刚那笔表格修改，上一笔照旧。','前一笔保持原样，只撤掉最后一步',
+  '刚刚那一步退回来，前头那笔留着。','把刚才改的表格数据撤销，前一笔保留！',
+])('requires two distinct recent cells to keep an earlier write unchanged (%s)',async text=>{
+  const make=()=>spokenMatrix([['片区','订单'],['春山',84],['石桥',33]],false)
+  const first='把春山的订单改成36',second='把石桥的订单设为17'
+  const peer=text.replace(/[，。！]/gu,'')
+  expect(workAdmission(text,'spreadsheet')).toBe(true)
+  const f=make()
+  await f.say(first)
+  await f.say(second)
+  await expect(f.say(text,peer)).resolves.toContain('已撤销')
+  expect(await f.say('春山的订单是多少')).toContain('36')
+  expect(await f.say('石桥的订单是多少')).toContain('33')
+  for (const bad of ['single','same','请撤销刚刚那笔表格修改',peer+'吗','刚才那一下撤掉前面两笔也撤掉',
+    '上一步保持原样只撤掉最后一步','把刚才表格里的改动全撤了上一笔照旧','上上笔保留撤掉最后一步','前面那笔改成60只撤销最后一步']) {
+    const g=make()
+    if(bad!=='single')await g.say(first)
+    await g.say(bad==='same'?second.replace('石桥','春山'):second)
+    const before=g.snapshot()
+    await expect(g.say(text,bad==='single'||bad==='same'?peer:bad),bad).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
 })
 
 it('only undoes a named table change when it describes the whole preceding saved batch',async()=>{
@@ -2084,6 +2539,22 @@ it('binds a pointed template field by ID and role and keeps other paragraphs, st
   expect(f.view(1)).toEqual(after)
   expect(f.model).not.toHaveBeenCalled()
 })
+it('uses the earliest acoustic boundary for a live cursor and the later observation for a spoken mark', async () => {
+  const f = fixture('spreadsheet'), binding=f.runner.current()
+  const spot = { unit: sheetId, key: 'B3', token: 'pointer-onset' }
+  f.editor.mockImplementation(async () => ({
+    revision:f.spreadsheet.load(key).revision, sheetId, range:'A1', spot,
+  }))
+  const at=Date.now(),pointedAt=at-770
+  const read=(text:string)=>f.runner.run({text,local:text,binding,observed:{binding,at,pointedAt}},f.abort.signal,vi.fn())
+  const probes=()=>f.editor.mock.calls.map(call=>(call as unknown as unknown[])[2]).filter(Boolean)
+  expect(await read('读一下鼠标指的这个单元格里的数值')).toContain('B3')
+  expect(probes()).toContainEqual(expect.objectContaining({source:'point',heardAt:pointedAt}))
+  f.editor.mockClear()
+  await read('把刚才圈出来的那一格改成59')
+  expect(probes()).toContainEqual(expect.objectContaining({source:'mark',heardAt:at}))
+})
+
 it('uses a pointed cell rather than the selection, checks both transcripts, refuses a changed target or formula', async () => {
   const f = fixture('spreadsheet')
   let n = 0
@@ -2171,6 +2642,390 @@ it.each([false, true])(
     expect(f.model).not.toHaveBeenCalled()
   },
 )
+
+it('does not send a misheard axis name or a disputed urgency cue to a planner',async()=>{
+  const f=shipmentTable()
+  const previous=f.snapshot()
+  const text='把列名计划量改成每周计划量现在做'
+  for (const [first,second=first] of [
+    ['把列明计划量改成每周计划量，现在做。'],
+    ['行铭华柳区换成白杨区'],
+    [text,text.replace('列名','列明')],[text,text.replace('每周','每舟')],
+    [text,text.replace('现在做','')],[text,text.replace('现在做','等下再做')],
+  ]){
+    await expect(f.say(first!,second),first).rejects.toThrow()
+    expect(f.snapshot()).toEqual(previous)
+  }
+  await f.say(text+'！',text.replace('现在做','，现在做。'))
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('requires a spoken destination and literal text before a general plan overwrites an existing axis',async()=>{
+  const f=shipmentTable()
+  const previous=f.snapshot()
+  const plan=(range:string,value:string)=>f.answers.push(
+    {intent:'edit',actions:['write'],ranges:[range]},
+    {operations:[{op:'write',sheetId,range,cells:[[value]]}]})
+  for(const [phrase,destination,value] of [
+    ['把这张表里面那个项目改叫每周计画量','B1','每周计画量'],
+    ['把第一项改为白杨区','A2','白杨区'],
+    ['在 B10 写入每周计划量','B1','每周计划量'],
+    ['在 B1 写入每周计划量','B1','每周计画量'],
+  ]){
+    plan(destination!,value!)
+    await expect(f.say(phrase!),phrase).rejects.toThrow(/表头|行列名/)
+    expect(f.snapshot()).toEqual(previous)
+  }
+  plan('B1','每周计划量')
+  await f.say('在 B1 写入每周计划量')
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+})
+
+it('renames the exact spoken table header when the role precedes its unquoted name',async()=>{
+  const f=shipmentTable()
+  const previous=f.snapshot(), text='请把表头计划量改成季度计划量'
+  for(const peer of [text.replace('季度','月度'), text.replace('计划量','返工量'),
+      text.replace('表头','行标签'),text+'先不要',text+'再把返工量改成损失量',text+'好吗', '计划量改成季度计划量']){
+    await expect(f.say(text,peer),peer).rejects.toThrow()
+  }
+  for(const phrase of ['把列名华柳区改成小河区','把表头返工量改成红色','把表头不存在改成新栏目',
+      '把表头计划量改成计划量然后删除','把表头计划量改成返工量']){
+    await expect(f.say(phrase),phrase).rejects.toThrow()
+  }
+  await expect(f.say(text,text,true)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(previous)
+  await f.say('请把表头计划量改成季度计划量。',text)
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('季度计划量')
+  expect(f.cells('B2')[0]?.[0]?.value).toBe(11)
+  expect(f.cells('D2')[0]?.[0]?.formula).toBe('=B2-C2')
+  await f.say('将列名返工量换成复工量')
+  expect(f.cells('C1')[0]?.[0]?.value).toBe('复工量')
+  await f.say('把行名华柳区改成紫荆区')
+  expect(f.cells('A3')[0]?.[0]?.value).toBe('紫荆区')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('retains an object marker between a spoken axis and a complete header replacement',async()=>{
+  const f=shipmentTable()
+  const before=f.snapshot()
+  const words='麻烦改一下列名，把计划量换成季度计划量。'
+  for(const peer of ['麻烦改一下列名计划量换成季度计划量','麻烦改一下列名将计划量换成季度计划量',
+    '麻烦看一下列名把计划量换成季度计划量','麻烦改一下行名把计划量换成季度计划量',
+    '麻烦改一下列名把返工量换成季度计划量','麻烦改一下列名把计划量换成全年计划量',
+    '麻烦改一下列名把计划量换成季度计划量先别改']){
+    await expect(f.say(words,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const name of ['把计划量','列名把计划量','改一下列名把计划量']){
+    const overlap=spokenMatrix([['车间','计划量',name],['北区',43,12],['南区',5,7]])
+    const snapshot=overlap.snapshot()
+    await expect(overlap.say(words,words)).rejects.toThrow()
+    expect(overlap.snapshot()).toEqual(snapshot)
+  }
+  await expect(f.run(words)).rejects.toThrow()
+  await expect(f.say(words,words,true)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  await f.say(words,'麻烦改一下列名把计划量换成季度计划量')
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('季度计划量')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('binds an introductory header edit to the following complete replacement on the same axis',async()=>{
+  const words='改一下表头，计划量改成累计计划量。'
+  const condensed=words.replace(/[，。]/gu,'')
+  const f=shipmentTable()
+  const before=f.snapshot()
+  for(const peer of [condensed.replace('计划','返工'),condensed.replace('累计','累积'),condensed.replace('表头','行名'),
+    condensed.replace('改一下','看一下'),condensed.slice(5),condensed+'吗',condensed+'先不用改',condensed+'然后清空表格',
+    condensed.replace('计划量','计划量和返工量'),condensed.replace('累计计划量','红色'),condensed.replace('改成','')]){
+    await expect(f.say(words,peer),peer).rejects.toThrow()
+    expect(f.snapshot(),peer).toEqual(before)
+  }
+  await expect(f.say(words,condensed,true)).rejects.toThrow()
+  await expect(f.run(words)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(workAdmission(words,'spreadsheet')).toBe(true)
+  await f.say(words,condensed)
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('累计计划量')
+  await f.say('请改一下行名，华柳区换成绿柳区','请改一下行名华柳区换成绿柳区')
+  expect(f.cells('A3')[0]?.[0]?.value).toBe('绿柳区')
+  expect(f.cells('D2')[0]?.[0]?.formula).toBe('=B2-C2')
+  expect(f.model).not.toHaveBeenCalled()
+  await expect(shipmentTable(true).say(words,condensed)).rejects.toThrow()
+  for(const name of ['表头计划量','改一下表头计划量']){
+    const same=spokenMatrix([['车间','计划量',name],['北区',43,12],['南区',5,7]])
+    const start=same.snapshot()
+    await expect(same.say(words,condensed)).rejects.toThrow()
+    expect(same.snapshot()).toEqual(start)
+  }
+})
+it('allows a pause after the complete old header but never joins fragments of either name',async()=>{
+  for (const transpose of [false,true]) {
+    const f=shipmentTable(transpose)
+    const before=f.snapshot()
+    const role=transpose?'行名':'列名'
+    const scope='请改一下'+role
+    const original=scope+'，计划量改成累计计划量。'
+    const paused=scope+'计划量，改成累计计划量。'
+    for (const wrong of ['计，划量改成累计计划量','计划量改成累，计计划量','计划量，改成累计返工量',
+      '计划量，换成累计计划量','计划量，，改成累计计划量','计划量，改成累计计划量等一等',
+      '计划量，改成累计计划量还是返工量','计划量，先查看','计划量，改成累计计划量再把额度加十']) {
+      await expect(f.say(original,scope+wrong),wrong).rejects.toThrow()
+      await expect(f.say(scope+wrong,original),wrong).rejects.toThrow()
+    }
+    await expect(f.run(paused)).rejects.toThrow()
+    await expect(f.say(paused,original,true)).rejects.toThrow()
+    for (const ending of ['等一等','先缓一缓','好了没有','了没','不急','先放着','先留着']) {
+      const deferred=paused.slice(0,-1)+ending
+      await expect(f.say(deferred,deferred),ending).rejects.toThrow()
+    }
+    expect(f.snapshot()).toEqual(before)
+    await f.say(transpose ? original : paused, transpose ? paused : original)
+    expect(f.cells(transpose?'A2':'B1')[0]?.[0]?.value).toBe('累计计划量')
+    expect(f.cells('B2')[0]?.[0]?.value).toBe(11)
+    expect(f.snapshot().revision).toBe(before.revision+1)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+it('keeps a first-person table preface bound to one directly addressed value',async()=>{
+  const f=shipmentTable()
+  const phrase='我看看表格，把华柳区那行计划量改成240。'
+  const before=f.snapshot()
+  for(const peer of ['帮我看看表格，把华柳区那行计划量改成240了吗？',phrase.replace('那行','那列'),
+    phrase.replace('计划量','返工量'),phrase.replace('240','241'),phrase+'不对先等等']){
+    await expect(f.say(phrase,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  await f.say(phrase,'我看看表格把华柳区那行计划量改成240')
+  expect(f.cells('B3')[0]?.[0]?.value).toBe(240)
+  expect(f.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('changes just the named label when a classifier is followed by an explicit naming verb',async()=>{
+  for (const phrase of [
+    '麻烦把表格里计划量这一列的名字改成每周计划量吧。',
+    '嘿，给个操作，把计划量这列名字改成每周计划量呗！',
+    '我看下表格，把计划量这列的名字改成每周计划量。',
+    '啊，快把计划量这列改名叫每周计划量嘛！',
+    '哎，赶紧把这张表里的计划量那列直接改名为每周计划量就行！',
+    '请将当前表格中计划量这一列的名称换成每周计划量。',
+    '啊对啦，把这表格里计划量那列直接改名叫每周计划量就行！',
+  ]) {
+    const f=shipmentTable()
+    const before=f.cells('A2:D3')
+    expect(workAdmission(phrase,'spreadsheet')).toBe(true)
+    await f.say(phrase,phrase.replace(/[，。！]/gu,''))
+    expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+    expect(f.cells('A2:D3')).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  const rows=shipmentTable()
+  await rows.say('帮我把华柳区那一行的名字改成柳溪区吧。')
+  expect(rows.cells('A3')[0]?.[0]?.value).toBe('柳溪区')
+  expect(rows.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
+  expect(rows.model).not.toHaveBeenCalled()
+})
+it('requires both literal titles and an explicit 把 to pair a split request for help',async()=>{
+  const lead='麻烦帮忙',suffix='表格里计划量这一列改名叫每周计划量吧'
+  const clean=lead+'把'+suffix,split=lead+'吧，'+suffix+'。'
+  for(const pair of [[clean,split],[split,clean]] as const){
+    const f=shipmentTable(),values=f.cells('A2:D3')
+    await f.say(pair[0],pair[1])
+    expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+    expect(f.cells('A2:D3')).toEqual(values)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  const f=shipmentTable(),before=f.snapshot()
+  for(const peer of [split.replace('计划','返工'),split.replace('周','月'),split.replace('吧，','，'),
+    split.replace('吧，','吧，不改'),split.replace('。','吗？'),split+'先别改',split.replace('列','行')]){
+    await f.say(clean,peer).catch(()=>undefined)
+    expect(f.snapshot(),peer).toEqual(before)
+  }
+  await f.say(split,split).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(before)
+})
+it('holds an axis rename on a disputed label, possible data rewrite, ambiguous name or second action',async()=>{
+  const f=shipmentTable(), before=f.snapshot()
+  const phrase='麻烦把表格里计划量这一列的名字改成每月计划量吧'
+  for (const peer of [phrase.replace('月','周'),phrase.replace('计划','返工'),phrase.replace('这一','那一'),
+    phrase.replace('列','行'),phrase.replace('表格里',''),phrase.replace('的名字',''),
+    phrase.replace('麻烦','不必'),phrase+'算了',phrase+'再改返工量',phrase+'吗']) {
+    await expect(f.say(phrase,peer),peer).rejects.toThrow()
+  }
+  for (const raw of [phrase.replace('每月计划量','返工量'),phrase.replace('每月计划量','加粗'),phrase.replace('列','行'),
+    phrase.replace('每月计划量','全部清零'),phrase.replace('每月计划量','百分之三十'),phrase.replace('每月计划量','本周酒'),
+    phrase.replace('麻烦','我只想确认'),phrase.replace('麻烦','请检查'),phrase+'然后发给我',
+    '我看下表格，把计划量这列行名改成每周计划量。','把华柳区这行列名改成柳溪区。',
+    '给我看下表格，把计划量这列名字改成每周计划量了吗？','我看下表格，把计划量这列改成每周计划量。',
+    '把计划量这一列的名字改成每月计划量还是每周计划量','把计划量这列改名叫销售额再加一列',
+    '请把计划量这一列改成累计计划量','请把计划量这一列改成三十', '听我说把计划量这列改名叫周计划量',
+    '嗯，帮我把计划量那列改名叫周计划量过会儿','把返工量那列的名字改成修复量对吧',
+    '把计划量这一列的名称改成月度计划量先缓一缓','改一下表头，返工量改成修复量还有成本']) {
+    await expect(f.say(raw),raw).rejects.toThrow()
+  }
+  await expect(f.run(phrase)).rejects.toThrow()
+  await expect(f.say(phrase,phrase,true)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  const ambiguous='把计划量这一列改成累计计划量'
+  const guard=shipmentTable()
+  await expect(guard.say(ambiguous)).rejects.toThrow(/只改名称/)
+  await expect(guard.say('把这张表里的计划量这列改名叫累计计划量增加三十')).rejects.toThrow(/表头|只改名称/)
+  expect(guard.model).not.toHaveBeenCalled()
+  await expect(shipmentTable(true).say(phrase)).rejects.toThrow()
+  for (const collision of ['表格里计划量','计划量这','计划量这一列','表格里计划量这一列','计划量这一列的名字']) {
+    const amb=spokenMatrix([['组别','计划量',collision],['南区',5,6],['北区',8,4]])
+    const start=amb.snapshot()
+    await expect(amb.say(phrase),collision).rejects.toThrow()
+    expect(amb.snapshot()).toEqual(start)
+  }
+})
+it.each([false,true])('binds a polite rename to the same addressed table, old label and literal name, transposed %s',async(transpose)=>{
+  const f=shipmentTable(transpose)
+  const before=f.snapshot()
+  const role=transpose?'行名':'列名'
+  const body='把表格里计划量这个'+role+'改成月度计划量'
+  const text='麻烦你'+body+'，可以吗？'
+  const heard='麻烦你'+body+'可以吗'
+  for (const other of [
+    body+'可以吗',heard.replace('改成','换成'),heard.replace('表格里',''),heard.replace('计划量','返工量'),
+    heard.replace('月度','阅读'),heard.replace('这个','那个'),heard.replace('可以吗',''),
+    heard.replace(role,transpose?'列名':'行名'),heard.replace('可以吗','是否合适'),heard+'不要改',
+  ]) {
+    await expect(f.say(text,other),other).rejects.toThrow()
+    await expect(f.say(other,text),other).rejects.toThrow()
+  }
+  await expect(f.run(text)).rejects.toThrow()
+  await expect(f.say(text,heard,true)).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(workAdmission(text,'spreadsheet')).toBe(true)
+  await f.say(text,heard)
+  expect(f.cells(transpose?'A2':'B1')[0]?.[0]?.value).toBe('月度计划量')
+  expect(f.cells('B2')[0]?.[0]?.value).toBe(11)
+  expect(f.cells(transpose?'B4':'D2')[0]?.[0]?.formula).toBe(transpose?'=B2-B3':'=B2-C2')
+  expect(f.snapshot().revision).toBe(before.revision+1)
+})
+it('preserves questions, inspections, second commands and overlapping labels at an addressed rename',async()=>{
+  const f=shipmentTable()
+  const start=f.snapshot()
+  const core='把表格里计划量这个列名改成月度计划量'
+  for (const text of [core+'可以吗','你觉得'+core+'可以吗','请问'+core+'可以吗','麻烦你看看'+core+'可以吗',
+    '我看下表，帮我'+core+'可以吗','帮我检查是否可以'+core,'他让我'+core+'可以吗',
+    ...['可以吗先等等','合适吗','可以吗？只读','好吗','这件事可以吗','会怎么样可以吗','先不动可以吗',
+      '再加一列可以吗','然后改格式可以吗','先放着可以吗','不急可以吗','等会儿可以吗','红色可以吗',
+      '行不行可以吗','还是季度计划量可以吗','应该可以吗','听起来可以吗','大概可以吗',
+      '这样称呼可以吗','我觉得可以吗','。可以吗'].map(ending=>'麻烦你'+core+ending)]) {
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(start)
+  }
+  for (const collision of ['表格里计划量','计划量这个','表格里计划量这个列名','月度计划量']) {
+    const amb=spokenMatrix([['车间','计划量',collision],['北区',43,12],['南区',5,7]])
+    const before=amb.snapshot()
+    await expect(amb.say('帮我'+core+'可以吗'),collision).rejects.toThrow()
+    expect(amb.snapshot()).toEqual(before)
+  }
+})
+it.each([false,true])('keeps a spoken sheet preface tied to a rename or to two confirmed row edits, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const field=rotated?'行':'列'
+  const records=[['门店','装箱量','库存'],['石岭',83,2],['江口',16,19],['山海',49,23]]
+  const f=spokenMatrix(records,rotated)
+  const edit='看表格呢，把江口那'+axis+'的装箱量改成六十二，石岭改成89。'
+  const words=edit.replace(/[，。]/gu,'').replace('六十二','62')
+  await f.say(edit,words)
+  expect(await f.say('江口的装箱量是多少')).toContain('62')
+  expect(await f.say('石岭的装箱量是多少')).toContain('89')
+  expect(await f.say('山海的装箱量是多少')).toContain('49')
+  const rename='我看看这张表，把装箱量那'+field+'的名字换成每日装箱量。'
+  const compact=rename.replace(/[，。]/gu,'')
+  await f.say(rename,compact)
+  expect(await f.say('石岭的每日装箱量是多少')).toContain('89')
+  expect(f.model).not.toHaveBeenCalled()
+  const g=spokenMatrix(records,rotated),before=g.snapshot()
+  for(const peer of [words.replace('呢',''),words.replace('江口','山海'),words.replace(axis,field),
+    words.replace('装箱量','库存'),words.replace('89','88'),words.replace('的',''),
+    words+'吗',words+'不要改',words+'也改其他',words+'然后打开页面','他在'+words]){
+    await g.say(edit,peer).catch(()=>{})
+    expect(g.snapshot(),peer).toEqual(before)
+  }
+  for(const blocked of [edit.replace('看表格呢','检查表格'),edit.replace(axis,field),edit.replace('。','吗？'),
+    '我想知道'+rename,'听说'+rename,rename.replace('我','帮我'),rename.replace('。','行不行？'),rename.replace(field,axis)]){
+    await g.say(blocked).catch(()=>{})
+    expect(g.snapshot(),blocked).toEqual(before)
+  }
+  for(const extra of ['江口那'+axis,'把江口','石岭那'+axis]){
+    const h=spokenMatrix([...records,[extra,16,31]],rotated),saved=h.snapshot()
+    await h.say(edit,words).catch(()=>{})
+    expect(h.snapshot(),extra).toEqual(saved)
+  }
+  const h=spokenMatrix([['门店','装箱量','把装箱量那'+field],['石岭',3,45],['江口',12,54]],rotated)
+  const saved=h.snapshot()
+  await h.say(rename,compact).catch(()=>{})
+  expect(h.snapshot()).toEqual(saved)
+})
+
+it.each([false,true])('requires every fully qualified numeric address to agree before resolving a spoken suffix, rotated %s',async rotate=>{
+  const rows=[['站点','到货量','发货量'],['马场',17,22],['码头',23,25]]
+  const f=spokenMatrix(rows,rotate)
+  const first='把马场对应的到货量改成176，码头对应的到货量改成38。'
+  const other=first.replace('马场','马厂').replace('，','').replace('38','三十八')
+  await f.say(first,other)
+  expect(await f.say('马场的到货量是多少')).toContain('176')
+  expect(await f.say('码头的到货量是多少')).toContain('38')
+  await f.say('把马场这项的发货量改成32，码头那项的发货量改成293。','把马场这项的发货量改成32码头那项的发货量改成293')
+  expect(await f.say('马场的发货量是多少')).toContain('32')
+  expect(await f.say('码头的发货量是多少')).toContain('293')
+  expect(f.model).not.toHaveBeenCalled()
+  const base=spokenMatrix(rows,rotate),saved=base.snapshot()
+  for(const peer of [other.replace('马厂','马长'),other.replace('马厂','松林'),other.replace('176','167'),
+    other.replace('三十八','八十三'),other.replace('到货量','发货量'),other.replace('对应',''),
+    other.replace('对应','这项'),other.replace('码头','马场'),other+'不对',other+'先别动',other+'吗']){
+    await base.say(first,peer).catch(()=>{})
+    expect(base.snapshot(),peer).toEqual(saved)
+  }
+  for(const extra of ['马厂','马场对应','马场对','马场对应的到货量','码头对应','马厂对','码头的到货量']){
+    const bad=spokenMatrix([...rows,[extra,421,405]],rotate),before=bad.snapshot()
+    await bad.say(first,other).catch(()=>{})
+    expect(bad.snapshot(),extra).toEqual(before)
+  }
+})
+
+it('distinguishes a first-person preface and an explicit header rename from a request to check the header',async()=>{
+  const phrase='我看看这张表，把计划量这个列名改成目标计划量。'
+  const heard=phrase.replace(/[，。]/gu,'')
+  const f=shipmentTable()
+  expect(workAdmission(phrase,'spreadsheet')).toBe(true)
+  await f.say(phrase,heard)
+  await f.say('我看下表，把返工量那个表头改成实际返工量。','我看下表把返工量那个表头改成实际返工量')
+  await f.say('帮我将华柳区这个行名换成绿柳区')
+  expect(f.cells('B1:C1')[0]?.map(c=>c.value)).toEqual(['目标计划量','实际返工量'])
+  expect(f.cells('A3')[0]![0]!.value).toBe('绿柳区')
+  expect(f.cells('D2')[0]![0]!.formula).toBe('=B2-C2')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const peer of [heard.replace('计划','返工'),heard.replace('目标','木标'),heard.replace('这个','那个'),
+    heard.replace('我看看','帮我看看'),heard.replace('我看看','只看'),heard.replace('列名','行名'),
+    heard.replace('把','先别把'),heard+'吗',heard+'是否合适',heard+'其他保留',heard+'再改第二列']){
+    const other=shipmentTable()
+    const before=other.snapshot()
+    await expect(other.say(phrase,peer),peer).rejects.toThrow()
+    expect(other.snapshot()).toEqual(before)
+  }
+  for(const table of [shipmentTable(true),shipmentTable()]){
+    const before=table.snapshot()
+    for(const check of ['请帮我看看这张表把计划量这个列名改成目标计划量','帮我查一下把计划量这个列名改成目标计划量',
+      '我看下表计划量这个列名能不能改成目标计划量','如果把计划量这个列名改成目标计划量','把计划量这个列名改成目标计划量会怎样',
+      '我看一下这张表把计划量这个列名改成红色','把计划量这个列名改成目标计划量先停一下']){
+      await table.say(check).catch(()=>{})
+      expect(table.snapshot(),check).toEqual(before)
+    }
+  }
+  await expect(shipmentTable(true).say(phrase,heard)).rejects.toThrow()
+  await expect(shipmentTable().say(phrase,heard,true)).rejects.toThrow()
+  const same=spokenMatrix([['车间','计划量','计划量这个'],['北区',43,12],['南区',5,7]])
+  const before=same.snapshot()
+  await expect(same.say(phrase,heard)).rejects.toThrow()
+  expect(same.snapshot()).toEqual(before)
+})
 
 it('fails a whole assignment on stale or inconsistent operands, protected cells or non-unique addresses', async () => {
   const f = shipmentTable()
@@ -3461,6 +4316,50 @@ function spokenMatrix(rows: (number | string)[][], transpose = false) {
     f.runner.run({ text, local, binding: f.runner.current() }, f.abort.signal, vi.fn())
   return { ...f, say, snapshot }
 }
+it.each([false,true])('checks the entire addressed assignment before accepting a single courtesy punctuation difference, rotated %s',async rotated=>{
+  const rows=[['仓库','配货量','出口量'],['湖东',12,14],['东湖',37,5]]
+  const axis=rotated?'列':'行'
+  const command='麻烦帮我把东湖这一'+axis+'的配货量改成241吧'
+  const hurry='快把湖东那'+axis+'的出口量改成15'
+  for(const [text,local,value] of [
+    [command+'？',command,'241'], [command,command+'?','241'],
+    [command+'？',command+'。','241'],
+    ['啊，'+hurry+'啊。',hurry,'15'], [hurry+'。','啊'+hurry+'啊','15'],
+  ] as const){
+    const f=spokenMatrix(rows,rotated),before=f.snapshot().revision
+    expect(await f.say(text,local),text).toContain(value)
+    expect(f.snapshot().revision,text).not.toBe(before)
+    expect(await f.say('东湖的配货量是多少')).toContain(value==='241'?'241':'37')
+    expect(await f.say('湖东的出口量是多少')).toContain(value==='15'?'15':'14')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  const one=command+'？'
+  for(const [x,y] of [
+    [one,one],[one,command+'?'],[one,command.replace('麻烦帮我','帮我')],[one,command.replace('东湖','冬湖')],
+    [one,command.slice(0,-1)],[one,command.replace('241','248')],
+    [one,command.replace('东湖','湖东')],[one,command.replace('配货','出口')],
+    [one,command.replace('改成','减少')],[one,command.replace('这一','那一')],
+    [one,command.replace(axis,rotated?'行':'列')],[one,command+'算了'],
+    [command.slice(0,-1)+'吗？',command],[command.slice(0,-1)+'？',command],
+    [command.replace('吧','吧，可以吗？'),command],[command+'？还有别的',command],['请问'+one,command],['刚才说'+one,command],[one,command.replace('241','24 1')],
+    [hurry+'？',hurry],['啊'+hurry+'吗？',hurry],['啊'+hurry+'啊',hurry+'0'],
+    ['啊'+hurry+'啊',hurry.replace('湖东','东湖')],['啊'+hurry+'啊',hurry.replace('快','请')],
+  ] as const){
+    const f=spokenMatrix(rows,rotated),before=f.snapshot()
+    await f.say(x,y).catch(()=>{})
+    expect(f.snapshot(),x+' vs '+y).toEqual(before)
+  }
+  for(const collision of ['啊快把湖东','快把湖东','湖东那'+axis]){
+    const f=spokenMatrix([...rows,[collision,57,86]],rotated),before=f.snapshot()
+    await f.say('啊，'+hurry+'啊。',hurry).catch(()=>{})
+    expect(f.snapshot(),collision).toEqual(before)
+  }
+  const f=spokenMatrix(rows,rotated),before=f.snapshot()
+  await f.runner.run({text:one,binding:f.runner.current()},f.abort.signal,vi.fn()).catch(()=>{})
+  await f.runner.run({text:one,local:command,binding:f.runner.current(),readOnly:true},f.abort.signal,vi.fn()).catch(()=>{})
+  expect(f.snapshot()).toEqual(before)
+})
+
 it.each([false, true])(
   'uses dimension words and shared record endings only from the active matrix, transpose %s',
   async (transpose) => {
@@ -3481,6 +4380,63 @@ it.each([false, true])(
     expect(f.model).not.toHaveBeenCalled()
   },
 )
+it.each([false,true])('keeps the shared measure for 对应 and explicit short references, transpose %s',async transpose=>{
+  const rows=[['门店','库存','访问量'],['东湖',32,120],['新港',63,205],['金桥',36,92]]
+  const first='请把东湖对应的访问量改成161，新港的那个改成96。'
+  const peer='请把东湖对应的访问量改成161新港的改成96'
+  const f=spokenMatrix(rows,transpose)
+  await f.say(first,peer)
+  expect(await f.say('东湖的访问量是多少')).toContain('161')
+  expect(await f.say('新港的访问量是多少')).toContain('96')
+  expect(await f.say('新港的库存是多少')).toContain('63')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const q of [peer.replace('新港','金桥'),peer.replace('新港的','新港的库存'),
+    peer.replace('96','69'),peer.replace('东湖','东海'),peer.replace('改成96','改成96吗')]){
+    const g=spokenMatrix(rows,transpose),before=g.snapshot()
+    await expect(g.say(first,q),q).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+  for(const label of ['东湖对应','新港的那个','新港的','那个','东湖对应的访问量']){
+    const g=spokenMatrix([...rows,[label,50,88]],transpose),before=g.snapshot()
+    await expect(g.say(first,peer),label).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
+it.each([false,true])('reuses a measure across explicitly abbreviated records only after checking both names, transpose %s',async transpose=>{
+  const rows=[
+    ['门店','库存','访问量'],['东湖',32,120],['新港',63,205],['金桥',36,92],
+  ]
+  const f=spokenMatrix(rows,transpose)
+  const first='把东湖这一项的访问量改成161，新港的改成96。'
+  const peer='把东湖这一项的访问量改成161新港改成96'
+  await f.say(first,peer)
+  expect(await f.say('东湖的访问量是多少')).toContain('161')
+  expect(await f.say('新港的访问量是多少')).toContain('96')
+  expect(await f.say('东湖的库存是多少')).toContain('32')
+  await f.say('把金桥的库存设为18东湖的设为8新港设为20','把金桥的库存设为18，东湖的设为8，新港的设为20。')
+  expect(await f.say('新港的库存是多少')).toContain('20')
+  expect(await f.say('金桥的库存是多少')).toContain('18')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const other of [peer+'吗',peer+'等一下',peer.replace('161','160'),peer.replace('96','69'),peer.replace('访问量','库存'),
+    peer.replace('新港','金桥'),peer.replace('新港','新港的库存'),peer.replace('新港改成','新港加上')]){
+    const g=spokenMatrix(rows,transpose)
+    const before=g.snapshot()
+    await expect(g.say(first,other),other).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+  for(const grid of [
+    [...rows,['东湖这一项',34,89]],[...rows,['新港的',52,10]],[...rows,['新港',52,10]],rows.slice(0,2),
+    rows.map((r,i)=>[...r,i?30:'新港']),rows.map((r,i)=>[...r,i?30:'新港的']),
+    rows.map((r,i)=>[...r,i?30:'新港的访问量']),rows.map((r,i)=>[...r,i?30:'新岗']),
+  ]){
+    const g=spokenMatrix(grid,transpose)
+    const before=g.snapshot()
+    await expect(g.say(first,peer)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
 it('stops on exact-name collisions, conflicting units, other operands and incomplete group references', async () => {
   const f = spokenMatrix(
     [
@@ -3505,6 +4461,1785 @@ it('stops on exact-name collisions, conflicting units, other operands and incomp
     await expect(f.say(q)).rejects.toThrow()
   expect(f.snapshot()).toEqual(before)
 })
+it.each([false,true])('resolves a spoken prefix and record qualifier only after reading live labels, rotated %s', async rotated => {
+  const f=spokenMatrix([['站点','件数','销量'],['中桥',39,40],['南门',50,60],['河口',11,22]],rotated)
+  await f.say('给中桥的件数改成328。','给中桥的件数改成三百二十八')
+  expect(await f.say('中桥的件数是多少')).toContain('328')
+  await f.say('把南门这一项的销量改为107')
+  expect(await f.say('南门的销量是多少')).toContain('107')
+  await f.say('请把河口那条记录里的件数改成109')
+  expect(await f.say('河口的件数是多少')).toContain('109')
+  // A complete “给…加…” can now change the named cell when both
+  // readings agree. One reading or an arithmetic question must not.
+  const delta='给中桥的件数加九'
+  const saved=f.snapshot()
+  await expect(f.runner.run({text:delta,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(saved)
+  await f.say(delta)
+  expect(await f.say('中桥的件数是多少')).toContain('337')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  for (const phrase of ['给中桥的件数改成450吗？','给中桥的件数加九是多少','中桥的件数加九','给中桥的件数改为66然后修改销量',
+    '把中桥那'+(rotated?'行':'列')+'的销量改为72','把中桥那两项的销量改成82']) {
+    await f.say(phrase).catch(()=>undefined)
+  }
+  await expect(f.say('给中桥的销量改为96','给南门的销量改为96')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
+it.each([false,true])('matches each record to its own spoken amount under one named measure, rotated %s',async rotated=>{
+  const rows=[['厂区','生产量','次品量'],['河东',61,4],['西港',82,3],['大田',93,7]]
+  const f=spokenMatrix(rows,rotated)
+  const row=rotated?'列':'行',column=rotated?'行':'列'
+  const first='看着表格呢，把生产量这一'+column+'，西港改成134，河东改成211。'
+  const peer='看着表格呢把生产量这1'+column+'西港改成一百三十四河东改成二百一十一'
+  await f.say(first,peer)
+  expect(await f.say('西港的生产量是多少')).toContain('134')
+  expect(await f.say('河东的生产量是多少')).toContain('211')
+  expect(await f.say('大田的生产量是多少')).toContain('93')
+  expect(await f.say('西港的次品量是多少')).toContain('3')
+  const second='把大田那'+row+'的次品量改为六，河东的改成七，西港的设为五。'
+  await f.say(second,'把大田那'+row+'的次品量改为6河东的改成7西港的设为5')
+  for(const [name,n] of [['大田',6],['河东',7],['西港',5]] as const)
+    expect(await f.say(name+'的次品量是多少')).toContain(String(n))
+  expect(f.model).not.toHaveBeenCalled()
+  const next='请把生产量这'+column+'河东改成137西港改成142'
+  const before=f.snapshot()
+  for(const bad of [next.replace('137','138'),next.replace('西港','大田'),next.replace('生产量','次品量'),
+    next.replace('河东','河冬'),next.replace('西港','河东'),next.replace('142',''),next.replace(column,row),
+    next+'，算了',next+'吗','他说'+next,'不要'+next,next+'然后保存','看看表格，'+next,'先看表，'+next,
+    next.replace('西港','西港次品量'),next.replace('改成142','增加142')]){
+    await f.say(next,bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  for(const bad of [next.replace('西港','河东'),next.replace('142',''),next.replace(column,row),
+    second.replace('六','二').replace(row,column),next.replace('西港','新区'),next+'别改了']){
+    await f.say(bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  const other=spokenMatrix([['厂区','生产量','生产量这'+column],...rows.slice(1)],rotated)
+  const initial=other.snapshot()
+  await expect(other.say(next)).rejects.toThrow()
+  expect(other.snapshot()).toEqual(initial)
+  const colliding=spokenMatrix([...rows,['一西港',31,1]],rotated)
+  const saved=colliding.snapshot()
+  await expect(colliding.say(next)).rejects.toThrow()
+  expect(colliding.snapshot()).toEqual(saved)
+  const incomplete='把河东那'+row+'的生产量改成九十改成八十'
+  await expect(f.say('把河东那'+row+'的生产量改成九十，西港的改成八十',incomplete)).rejects.toThrow()
+  await expect(f.runner.run({text:next,local:next,readOnly:true,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
+it.each([false,true])('retains every row qualifier across abbreviated assignments, transposed %s',async rotate=>{
+  const rows=[['网点','预订量','发货量'],['青山',44,16],['文昌',28,48],['城北',37,45]]
+  const x=Math.floor(100+Math.random()*90),y=Math.floor(200+Math.random()*80)
+  const a=rotate?'列':'行',other=rotate?'行':'列'
+  const pair='给表格里青山这一'+a+'的发货量改成'+x+'，城北那'+a+'的改成'+y
+  const peer=pair.replace('里','李').replace('，','')
+  const f=spokenMatrix(rows,rotate)
+  await f.say(pair,peer)
+  expect(await f.say('青山的发货量是多少')).toContain(String(x))
+  expect(await f.say('城北的发货量是多少')).toContain(String(y))
+  const batch='把青山这一项的预订量改成'+y+'，文昌那项改为'+x
+  const quick=batch.replace('订','定').replace('那项','').replace('，','')
+  await f.say(quick,batch)
+  expect(await f.say('青山的预订量是多少')).toContain(String(y))
+  expect(await f.say('文昌的预订量是多少')).toContain(String(x))
+  expect(await f.say('城北的预订量是多少')).toContain('37')
+  expect(f.model).not.toHaveBeenCalled()
+  const g=spokenMatrix(rows,rotate),before=g.snapshot()
+  for(const [one,two] of [[peer,peer],[pair,pair.replace('那'+a,'那'+other)],[batch,quick.replace(String(x),String(x+1))],
+    [batch,quick.replace('文昌','城北')],[batch,batch+'先别动'],[batch,quick.replace('预定','预计')]]){
+    await g.say(one!,two!).catch(()=>{})
+    expect(g.snapshot()).toEqual(before)
+  }
+  for(const key of ['文昌那项','李青山','城北那'+a]){
+    const h=spokenMatrix([...rows,[key,62,51]],rotate)
+    const saved=h.snapshot()
+    if(key.startsWith('文昌'))await h.say(batch,quick).catch(()=>{})
+    else await h.say(pair,peer).catch(()=>{})
+    expect(h.snapshot(),key).toEqual(saved)
+  }
+  const twin=spokenMatrix(rows.map(r=>[...r,...(r[0]==='网点'?['预定量']:[77])]),rotate)
+  const saved=twin.snapshot()
+  await twin.say(batch,quick).catch(()=>{})
+  expect(twin.snapshot()).toEqual(saved)
+})
+
+it.each([false,true])('keeps an opening interjection outside a fully addressed group of assignments, transposed %s',async rotate=>{
+  const rows=[['网点','到货量','下单量'],['白杨',42,26],['河西',58,61],['云湖',75,43]]
+  const f=spokenMatrix(rows,rotate)
+  const axis=rotate?'列':'行'
+  const request='诶，赶紧把云湖那'+axis+'的下单量调到82，河西改为45！'
+  const peer='赶紧把云湖那'+axis+'的下单量调到八十二河西改为四十五'
+  await f.say(request,peer)
+  expect(await f.say('云湖的下单量是多少')).toContain('82')
+  expect(await f.say('河西的下单量是多少')).toContain('45')
+  expect(await f.say('云湖的到货量是多少')).toContain('75')
+  expect(await f.say('白杨的下单量是多少')).toContain('26')
+  const byField='啊对了，快把到货量这一'+(rotate?'行':'列')+'白杨改成54，云湖设为33。'
+  await f.say(byField,byField.replace('啊对了，',''))
+  expect(await f.say('白杨的到货量是多少')).toContain('54')
+  expect(await f.say('云湖的到货量是多少')).toContain('33')
+  expect(f.model).not.toHaveBeenCalled()
+  const change=request.replace('82','19')
+  const before=f.snapshot()
+  for(const bad of [change+'先别改',change+'吗',change.replace('诶','有人说'),change.replace('诶','检查一下'),
+    change.replace('45',''),change.replace('河西','西河'),change.replace('河西','云湖'),change.replace(axis,rotate?'行':'列')]){
+    await f.say(bad).catch(()=>undefined)
+    await f.say(change,bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  await f.say(change,peer).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(before)
+  // An inspection may be routed to read-only intent recognition.
+  for(const call of f.model.mock.calls)expect(String(call[0])).toContain('"readOnly":true')
+})
+
+it.each([false,true])('accepts repeated and elided row locators only under the same spoken measure, transposed %s', async rotate=>{
+  const data=[['社区','到货量','预订量'],['西关',54,32],['枫林',56,43],['海港',45,11]]
+  const axis=rotate?'列':'行'
+  const f=spokenMatrix(data,rotate)
+  const first='看着表格呢，把西关那'+axis+'的到货量改成61，枫林那'+axis+'改成七十三，海港设为18。'
+  const peer='看着表格呢把西关那'+axis+'的到货量改成六十一枫林那'+axis+'改成73海港设为十八'
+  await f.say(first,peer)
+  for(const [region,value] of [['西关',61],['枫林',73],['海港',18]] as const)
+    expect(await f.say(region+'的到货量是多少')).toContain(String(value))
+  expect(await f.say('枫林的预订量是多少')).toContain('43')
+  expect(f.model).not.toHaveBeenCalled()
+  const old=f.snapshot()
+  const edit=first.replace('61','62')
+  const other=peer.replace('六十一','六十二')
+  for(const mismatch of [other.replace('枫林那'+axis,'枫林'),other.replace('枫林那','枫林这'),other.replace('海港','海港的'),
+    other.replace('枫林','海港'),other.replace('海港','预订量'),other.replace('73','74'),other.replace('枫林那'+axis,'枫林那'+(rotate?'行':'列')),
+    other.replace('海港设为十八',''),other+'先别动']) {
+    await expect(f.say(edit,mismatch),mismatch).rejects.toThrow()
+    expect(f.snapshot()).toEqual(old)
+  }
+  for(const competing of [[...data,['枫林那'+axis,23,61]],[...data,['三海港',21,45]],
+    [['社区','到货量','海港'],['西关',54,32],['枫林',56,43],['海港',45,11]]]) {
+    const g=spokenMatrix(competing,rotate)
+    const initial=g.snapshot()
+    await expect(g.say(first,peer)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(initial)
+  }
+})
+
+it.each([false,true])('requires a unique literal name before rejoining a repeated physical axis, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const data=[['园区','退货量','入库量'],['北桥',20,17],['临河',47,61],['枫林',66,52]]
+  const a=randomInt(115,158),b=randomInt(74,92)
+  const full='把北桥这一'+axis+'的入库量改成'+a+'，临河那'+axis+'的改成'+b+'。'
+  const peer=full.replace('那','').replace(/[，。]/gu,'')
+  for(const [x,y] of [[full,peer],[peer,full]] as const){
+    const f=spokenMatrix(data,rotated)
+    await f.say(x,y)
+    expect(await f.say('北桥的入库量是多少')).toContain(String(a))
+    expect(await f.say('临河的入库量是多少')).toContain(String(b))
+    expect(await f.say('临河的退货量是多少')).toContain('47')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const [word,extra] of [
+    [peer,'临河'+axis],[peer,'临河那'+axis],[peer,'林河'],
+    [peer.replace('临河'+axis,'临河'),null],[peer.replace('临河','枫林'),null],
+    [peer.replace('临河'+axis,'临河'+(rotated?'行':'列')),null],
+    [peer.replace(String(b),String(b+1)),null],[peer+'先别改',null],['',null]
+  ] as const){
+    const f=spokenMatrix(extra?[...data,[extra,81,99]]:data,rotated)
+    const before=f.snapshot()
+    await f.say(full,word).catch(()=>undefined)
+    expect(f.snapshot(),word).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
+it.each([false,true])('checks a measure joined to the first record against both axes, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列', separator=axis+'里'
+  const data=[['区域','入库量','周转量'],['东城',23,62],['新街',32,37],['南山',21,14]]
+  const a=randomInt(121,159),b=randomInt(62,83)
+  const rich='麻烦帮忙把入库量'+separator+'东城改成'+a+'，新街改成'+b+'。'
+  const short=rich.replace(separator,'').replace(/[，。]/gu,'')
+  for(const [text,other] of [[rich,short],[short,rich]] as const){
+    const f=spokenMatrix(data,rotated)
+    await f.say(text,other)
+    expect(await f.say('东城的入库量是多少')).toContain(String(a))
+    expect(await f.say('新街的入库量是多少')).toContain(String(b))
+    expect(await f.say('东城的周转量是多少')).toContain('62')
+    expect(await f.say('南山的入库量是多少')).toContain('21')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  const reject=async(first:string,peer:string,extra?:string)=>{
+    const g=spokenMatrix(extra?[...data,[extra,94,51]]:data,rotated)
+    const before=g.snapshot()
+    await g.say(first,peer).catch(()=>undefined)
+    expect(g.snapshot(),first+' / '+peer+' / '+extra).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+  for(const other of [short.replace('东城','东成'),short.replace('新街','南山'),short.replace(String(a),String(a+1)),
+     short.replace(String(b),String(b+1)),short.replace('改成','减去'),short.replace('量','量里'),
+     short.replace('量','量'+(rotated?'列':'行')),short+'别改','先别'+short,short+'吗？','']){
+    await reject(rich,other)
+  }
+  await reject(rich.replace(separator,(rotated?'列':'行')+'里'),short)
+  await reject(short,short)
+  for(const extra of ['东成','里东城','入库量东城','入库量','量东城','入库量'+separator+'东城'])
+    await reject(rich,short,extra)
+})
+
+it.each([false,true])('keeps the locative and verifies spoken digits on both sides of a batch, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列'
+  const rows=[['网点','收件量','工时'],['云桥',18,32],['南口',25,11],['新田',37,19]]
+  const f=spokenMatrix(rows,rotated)
+  const text='给收件量'+axis+'里南口改成228，云桥改成135。'
+  const other=text.replace('，','').replace('135','幺三五')
+  await f.say(text,other)
+  expect(await f.say('南口的收件量是多少')).toContain('228')
+  expect(await f.say('云桥的收件量是多少')).toContain('135')
+  expect(await f.say('新田的收件量是多少')).toContain('37')
+  expect(await f.say('南口的工时是多少')).toContain('11')
+  const next='麻烦给收件量'+axis+'中云桥设为81、南口调到201'
+  await f.say(next.replace('201','二零幺'),next)
+  expect(await f.say('南口的收件量是多少')).toContain('201')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  for (const peer of [other.replace('幺三五','幺三六'),other.replace('228','211'),other.replace('幺三五','幺 三五'),
+    other.replace('幺三五','零幺三五'),other.replace('幺三五','一三五'),other.replace('南口','新田'),
+    other.replace(axis,rotated?'列':'行'),other.replace('里',''),other.replace('里','中'),
+    other.replace('改成','减去'),other+'别改了',other.replace('。','吗？'),other.replace('幺三五','幺三五%')]){
+    await f.say(text,peer).catch(()=>{})
+    await f.say(peer,text).catch(()=>{})
+    expect(f.snapshot(),peer).toEqual(saved)
+  }
+  for (const raw of [other,text.replace(axis,rotated?'列':'行'),text.replace('云桥','南口'),
+    text.replace('云桥','未登记站点'),'先别'+text,'他说'+text,text+'等等，不用改',text+'再修改工时']){
+    await f.say(raw).catch(()=>{})
+    expect(f.snapshot(),raw).toEqual(saved)
+  }
+  await f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn()).catch(()=>{})
+  expect(f.snapshot()).toEqual(saved)
+  for (const key of ['里南口','给收件量','收件量'+axis+'里','给收件量'+axis,'给收件量'+axis+'里南口']){
+    const g=spokenMatrix([...rows,[key,55,23]],rotated),before=g.snapshot()
+    await expect(g.say(text,other),key).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
+it.each([
+  [false,'请改一下'],[true,'请改一下'],[false,'改'],[true,'改'],[false,'修改'],[true,'修改'],
+] as const)('checks a short named axis before applying every record update, rotated %s, lead %s',async (rotated,verb)=>{
+  const axis=rotated?'行':'列'
+  const rows=[['站点','周转量','损耗'],['西滨',17,3],['东林',43,12],['云港',71,29]]
+  const f=spokenMatrix(rows,rotated)
+  const lead=verb+'周转量'+axis
+  const value=lead+'，东林改成十九，云港改为七十二，西滨设为二十三。'
+  const compact=lead+'东林改成19云港改为72西滨设为23'
+  expect(workAdmission(compact,'spreadsheet')).toBe(true)
+  await f.say(value,compact)
+  expect(await f.say('东林的周转量是多少')).toContain('19')
+  expect(await f.say('西滨的周转量是多少')).toContain('23')
+  const second='麻烦你把损耗'+axis+'里西滨改成7，云港改成16就好。'
+  await f.say(second,second.replace('，','').replace('7','七').replace('16','十六'))
+  expect(await f.say('西滨的损耗是多少')).toContain('7')
+  expect(await f.say('云港的损耗是多少')).toContain('16')
+  expect(await f.say('东林的损耗是多少')).toContain('12')
+  expect(f.model).not.toHaveBeenCalled()
+  const q=compact.replace('19','31')
+  const saved=f.snapshot()
+  for(const peer of [q.replace(axis,rotated?'列':'行'),q.replace(axis,''),q.replace('东林','西滨'),q.replace('31','13'),
+    q.replace(verb,'把'),q.replace('周转量','损耗'),q+'吗',q+'，算了','只看看'+q,'有人说'+q,q+'再加三']){
+    await expect(f.say(q,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(saved)
+  }
+  for(const bad of [q.replace(axis,rotated?'列':'行'),q.replace('东林','南溪'),q.replace('云港','东林'),
+    q+'，先别操作',q.replace('23',''),q.replace('72','7 1'),q.replace('72','71%'),'不是要你'+q]){
+    await expect(f.say(bad),bad).rejects.toThrow()
+    expect(f.snapshot()).toEqual(saved)
+  }
+  await expect(f.runner.run({text:q,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  for(const label of ['周转量'+axis,verb.slice(-1)+'周转量',axis+'东林','东林','周转量'+axis+'东林']){
+    const g=spokenMatrix(rows.map((row,i)=>[...row,i?3:label]),rotated)
+    const original=g.snapshot()
+    await expect(g.say(q),label).rejects.toThrow()
+    expect(g.snapshot()).toEqual(original)
+  }
+})
+
+it.each([false,true])('resolves a marked field with 的 only when the remaining records determine the axis, rotated %s',async rotated=>{
+  const grid=[['场馆','配额','到场人数'],['和风馆',4,72],['春园',7,190],['西湖',9,61]]
+  const col=rotated?'行':'列'
+  const f=spokenMatrix(grid,rotated)
+  const a='把到场人数这一'+col+'的春园改成85，西湖改成127'
+  await f.say(a,a.replace('，',''))
+  expect(await f.say('春园的到场人数是多少')).toContain('85')
+  expect(await f.say('西湖的到场人数是多少')).toContain('127')
+  expect(await f.say('西湖的配额是多少')).toContain('9')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  for(const q of [a.replace('85','55'),a.replace('西湖','春园'),a.replace(col,rotated?'列':'行'),
+     a.replace('西湖','配额'),a.replace('的春园','的配额'),a.replace('春园','西湖'),a+'吗',a+'先别改']){
+    await expect(f.say(a,q),q).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const g of [[...grid,['春园',5,56]],[...grid,['到场人数',6,74]],
+    [...grid,['到场人数这一'+col+'的春园',12,126]],grid.map((r,i)=>[...r,i?51:'西湖']),
+    grid.map((r,i)=>[...r,i?58:'到场人数这一'+col]),grid.map((r,i)=>[...r,i?61:'春园'])]){
+    const clash=spokenMatrix(g,rotated),old=clash.snapshot()
+    await expect(clash.say(a)).rejects.toThrow()
+    expect(clash.snapshot()).toEqual(old)
+  }
+})
+
+it('supports a named 栏 and an interjection only before a complete batch assignment',async()=>{
+  const grid=[['景点','客流','预订数'],['青山',45,7],['朝阳',36,9]]
+  const f=spokenMatrix(grid)
+  await f.say('哎，赶紧把预订数这一栏里青山改成50，朝阳改成33','哎赶紧把预订数这一栏里青山改成50朝阳改成33')
+  expect(await f.say('青山的预订数是多少')).toContain('50')
+  const q='把客流里朝阳改成82，青山改成25'
+  await f.say('啊，对！赶紧'+q,'赶紧'+q)
+  expect(await f.say('朝阳的客流是多少')).toContain('82')
+  expect(await f.say('青山的客流是多少')).toContain('25')
+  const before=f.snapshot()
+  for(const v of ['不对！','先别！','等一下，','我说的是','刚才说的不是','我要不要']){
+    await f.say(v+'赶紧'+q.replace('82','22')).catch(()=>{})
+    expect(f.snapshot(),v).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('keeps the spoken locative before the first of several row assignments, rotated %s',async rotated=>{
+  const rows=[['地区','库存','损耗'],['东湖',80,3],['西湖',93,6],['南湖',78,5]]
+  const f=spokenMatrix(rows,rotated)
+  const axis=rotated?'行':'列',other=rotated?'列':'行'
+  for(const link of ['里的','中的','里面的']){
+    const a=randomInt(162,219),b=randomInt(250,292)
+    const first='把库存那一'+axis+link
+    const phrase=first+'东湖改为'+a+'，西湖改成'+b
+    expect(workAdmission(phrase,'spreadsheet')).toBe(true)
+    await f.say(phrase+'，就现在。',phrase.replace('，',''))
+    expect(await f.say('东湖的库存是多少')).toContain(String(a))
+    expect(await f.say('西湖的库存是多少')).toContain(String(b))
+    expect(await f.say('南湖的库存是多少')).toContain('78')
+    expect(await f.say('东湖的损耗是多少')).toContain('3')
+    const next=phrase.replace(String(a),'48').replace(String(b),'59')
+    const saved=f.snapshot()
+    for(const second of [next.replace('西湖','南湖'),next.replace(axis,other),next.replace('59','95'),
+        next.replace(link,'里'),next.replace('库存','损耗'),next+'，算了',next+'，就现在吗',next+'，就现在先不做',next+'吗']){
+      await f.say(next,second).catch(()=>{})
+      expect(f.snapshot(),second).toEqual(saved)
+    }
+    for(const bad of [next.replace(axis,other),next.replace('西湖','东湖'),'同事提到'+next,
+        next+'还是别改',next.replace('48','4 8'),next.replace('东湖','北海'),next+'，南湖改成']){
+      await f.say(bad).catch(()=>{})
+      expect(f.snapshot(),bad).toEqual(saved)
+    }
+    for(const title of [link+'东湖','库存那一'+axis+link,'库存那一'+axis,axis+link+'东湖','东湖']){
+      const conflict=spokenMatrix([...rows,[title,75,7]],rotated)
+      const before=conflict.snapshot()
+      await expect(conflict.say(next)).rejects.toThrow()
+      expect(conflict.snapshot()).toEqual(before)
+    }
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('resolves the first record after a spoken measure scope only on a unique axis, rotated %s',async rotated=>{
+  const column=rotated?'行':'列'
+  const rows=[['站点','周转箱','托盘'],['前湾',12,2],['东湖',17,3],['中港湾',21,5]]
+  const f=spokenMatrix(rows,rotated)
+  const start='帮我把周转箱那一'+column
+  const rest='前湾设为三十六，东湖改成四十八'
+  const change=start+'里'+rest
+  await f.say(start+'里，'+rest,change.replace('三十六','36').replace('四十八','48').replace('，',''))
+  expect(await f.say('前湾的周转箱是多少')).toContain('36')
+  expect(await f.say('东湖的周转箱是多少')).toContain('48')
+  expect(await f.say('东湖的托盘是多少')).toContain('3')
+  // 中 may also be the start of an actual name.
+  await f.say(start+'中港湾改成63，前湾改成28')
+  expect(await f.say('中港湾的周转箱是多少')).toContain('63')
+  const next=start+'里面东湖改成20，前湾改成15'
+  await f.say(next)
+  expect(await f.say('前湾的周转箱是多少')).toContain('15')
+  const saved=f.snapshot()
+  await f.say(start+'里面东湖改成79，东湖改成61').catch(()=>undefined)
+  expect(f.snapshot()).toEqual(saved)
+  for(const bad of [change.replace('里',''),change.replace('里','中'),change.replace('东湖','前湾'),
+    change.replace('东湖','湖东'),change.replace(column,rotated?'列':'行'),change+'别改了']){
+    await f.say(change,bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(saved)
+  }
+  for(const extra of ['里前湾','周转箱那一'+column+'里','前湾']){
+    const conflict=extra.includes('周转箱')
+      ? spokenMatrix([[...rows[0]!.slice(0,2),extra],...rows.slice(1)],rotated)
+      : spokenMatrix([...rows,[extra,32,2]],rotated)
+    const before=conflict.snapshot()
+    await expect(conflict.say(change)).rejects.toThrow()
+    expect(conflict.snapshot()).toEqual(before)
+  }
+  const both=spokenMatrix([...rows,['港湾',32,2]],rotated)
+  const before=both.snapshot()
+  await expect(both.say(start+'中港湾改成63，前湾改成28')).rejects.toThrow()
+  expect(both.snapshot()).toEqual(before)
+})
+
+it.each([false,true])('keeps a fronted measure and every record marker through dual recognition, rotated %s',async rotated=>{
+  const rows=[['网点','访问量','回访数'],['滨海',12,20],['新湾',14,16],['东港',9,2]]
+  const sheet=spokenMatrix(rows,rotated)
+  const heading=rotated?'行':'列',record=rotated?'列':'行'
+  const axis='访问量这一'+heading+'啊，赶紧把新湾那'+record+'改成271，滨海那'+record+'改成215啊！'
+  const other=axis.replaceAll('，','').replace('这一','这1')
+  await sheet.say(axis,other)
+  expect(await sheet.say('新湾的访问量是多少')).toContain('271')
+  expect(await sheet.say('滨海的访问量是多少')).toContain('215')
+  const item='访问量啊，把东港这一项的值改成76，滨海那项改成260。'
+  await sheet.say(item,item.replaceAll('，',''))
+  expect(await sheet.say('东港的访问量是多少')).toContain('76')
+  expect(await sheet.say('滨海的访问量是多少')).toContain('260')
+  expect(await sheet.say('东港的回访数是多少')).toContain('2')
+  expect(sheet.model).not.toHaveBeenCalled()
+  const before=sheet.snapshot()
+  for(const alt of [other.replace('新湾','东港'),other.replace('新湾','滨海'),other.replace('271','72'),
+    other.replace('这一'+heading,'这一'+record).replace('这1'+heading,'这1'+record),
+    other.replace('那'+record,'那'+heading),other.replace('赶紧','别'),other.replace('访问量','回访数')]){
+    await sheet.say(axis,alt).catch(()=>{})
+    expect(sheet.snapshot(),alt).toEqual(before)
+  }
+  for(const phrase of [axis.replace('那'+record,'那'+heading),axis.replace('这一'+heading,'这一'+record),
+    item.replace('东港','滨海'),item.replace('260',''),item.replace('啊','啊别'),item+'先不改']){
+    await sheet.say(phrase).catch(()=>{})
+    expect(sheet.snapshot(),phrase).toEqual(before)
+  }
+  for(const extra of ['东港这一项','滨海那项','访问量啊','啊把东港','东港这一项的值']){
+    const alt=spokenMatrix([...rows,[extra,29,42]],rotated)
+    const saved=alt.snapshot()
+    await alt.say(item).catch(()=>{})
+    expect(alt.snapshot(),extra).toEqual(saved)
+  }
+})
+
+it.each([false,true])('checks an initial digit sequence against a second explicit amount and literal field names, rotated %s',async rotated=>{
+  const rows=[['地点','发货量','订货量'],['北站',34,5],['新城',2,4],['云港',25,1]]
+  const f=spokenMatrix(rows,rotated)
+  const command='改一下发货量，北站改成118，新城改成176。'
+  const peer=command.replaceAll('，','').replace('118','幺幺八')
+  await f.say(command,peer)
+  expect(await f.say('北站的发货量是多少')).toContain('118')
+  expect(await f.say('新城的发货量是多少')).toContain('176')
+  await f.say(peer.replace('幺幺八','壹壹九'),command.replace('118','119'))
+  expect(await f.say('北站的发货量是多少')).toContain('119')
+  expect(await f.say('新城的订货量是多少')).toContain('4')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  for(const alt of [peer.replace('幺幺八','幺 幺八'),peer.replace('幺幺八','壹壹二'),peer.replace('176','77'),
+    peer.replace('北站','云港'),peer.replace('改一下','看一下'),peer.replace('发货量','订货量'),peer.replace('新城','北站')]){
+    await f.say(command,alt).catch(()=>{})
+    expect(f.snapshot(),alt).toEqual(saved)
+  }
+  await f.say(peer,peer).catch(()=>{})
+  expect(f.snapshot()).toEqual(saved)
+  for (const [connector, name] of [['把','北站'], ['然后把','新城'], ['再将','新城']] as const) {
+    const alt = spokenMatrix([...rows,[connector + name,44,3]], rotated)
+    const old = alt.snapshot()
+    const longer = command.replace(name,connector + name)
+    await alt.say(longer,longer.replaceAll('，','')).catch(()=>{})
+    expect(alt.snapshot(),longer).toEqual(old)
+  }
+  for(const extra of ['发货量北','一下发货量','量北站','北站']){
+    const alt=spokenMatrix([...rows,[extra,44,3]],rotated)
+    const old=alt.snapshot()
+    await alt.say(command,peer).catch(()=>{})
+    expect(alt.snapshot(),extra).toEqual(old)
+  }
+})
+
+it.each([false,true])('uses a spoken field before the imperatives and repeated row markers only with complete live grounding, rotated %s',async rotated=>{
+  const rows=[['站点','到货量','签收量'],['大桥',15,17],['花园',17,19],['中港',24,4]]
+  const f=spokenMatrix(rows,rotated)
+  const field='到货量，麻烦把大桥改成八十，花园设为16。'
+  const other='到货量麻烦把大桥改成80花园设为十六'
+  await f.say(field,other)
+  expect(await f.say('大桥的到货量是多少')).toContain('80')
+  expect(await f.say('花园的到货量是多少')).toContain('16')
+  const axis=rotated?'列':'行'
+  const move='看表格，把花园那'+axis+'签收量改成五十，把中港那'+axis+'改成43。'
+  const compact=move.replace(/[，。]/gu,'').replace('五十','50')
+  await f.say(move,compact)
+  expect(await f.say('花园的签收量是多少')).toContain('50')
+  expect(await f.say('中港的签收量是多少')).toContain('43')
+  expect(await f.say('花园的到货量是多少')).toContain('16')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  const next=move.replace('43','33')
+  const fresh=compact.replace('43','33')
+  for(const [left,right] of [[fresh,fresh],[next,fresh.replace('花园','大桥')],[next,fresh+'吗'],
+    [next,fresh.replace('中港那'+axis,'中港')],[next,fresh.replace('签收','到货')],
+    [next,'只'+fresh],[next,fresh+'算了'],[next,fresh.replace('看表格','看表')]] as const){
+    await f.say(left,right).catch(()=>{})
+    expect(f.snapshot(),right).toEqual(before)
+  }
+  for(const a of [other.replace('到货','签收'),other.replace('麻烦','先别'),other.replace('花园','中港'),other+'再看看']){
+    await f.say(field.replace('16','26'),a.replace('十六','26')).catch(()=>{})
+    expect(f.snapshot(),a).toEqual(before)
+  }
+  for(const label of ['到货量麻烦','麻烦把大桥','花园','一花园']){
+    const alternate=spokenMatrix([...rows,[label,8,3]],rotated)
+    const old=alternate.snapshot()
+    await alternate.say(field,other).catch(()=>{})
+    expect(alternate.snapshot(),label).toEqual(old)
+  }
+})
+
+it.each([false,true])('checks the entire table before accepting one same-tone reading in a named multi-cell change, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列'
+  const rows=[['站点','上车量','下车量'],['华园',27,18],['城南',34,43],['金桥',8,19]]
+  const one='麻烦把上车量这一'+axis+'里华园改成37，金桥改成29就行。'
+  const two=one.replace('华园','华源').replace('，','')
+  const other='把下车量'+axis+'里城南改为46，金桥改为27'
+  const alt=other.replace('里','李')
+  const f=spokenMatrix(rows,rotated)
+  await f.say(two,one)
+  await f.say(other,alt)
+  expect(await f.say('华园的上车量是多少')).toContain('37')
+  expect(await f.say('金桥的上车量是多少')).toContain('29')
+  expect(await f.say('城南的下车量是多少')).toContain('46')
+  expect(await f.say('金桥的下车量是多少')).toContain('27')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [a,b] of [[one,two.replace('29','19')],[one,two.replace('金桥','城南')],
+    [one,two.replace('量','数')],[one,two.replace('里','李')],[one,two.replace('华源','花源')],
+    [one,two.replace('金桥','金侨')],[one,two.replace('这一','那一')],
+    [one,two.replace('改成','减少')],[one,two+'先别动'],[one,'只读一下'+two],[other,alt.replace('27','17')],
+    [one.replace(axis,rotated?'列':'行'),two.replace(axis,rotated?'列':'行')]] as const){
+    const g=spokenMatrix(rows,rotated), before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),b).toEqual(before)
+  }
+  for(const [extra,a,b] of [['华源',one,two],['华圆',one,two],['里华园',one,two],['李华源',one,two],
+      ['上车量这一'+axis+'里',one,two],['金侨',one,two],['李城南',other,alt],['里城南',other,alt]] as const){
+    const g=spokenMatrix([...rows,[extra,20,30]],rotated),before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),extra).toEqual(before)
+  }
+})
+
+it.each([false,true])('ends a complete set of spoken assignments at a polite close, rotated %s',async rotated=>{
+  const f=spokenMatrix([['区间','上车量','下车量'],['科技园',41,67],['新城',42,68],['大学城',43,69]],rotated)
+  const field='上车量这一'+(rotated?'行':'列')+'里'
+  await f.say('麻烦把'+field+'科技园改成53，大学城改成71就行。','麻烦把'+field+'科技园改成五十三大学城改成71')
+  await f.say('把下车量里大学城设为20、新城改成21就好。','把下车量里大学城设为二十新城改成21即可')
+  for(const [where,amount] of [['科技园的上车量',53],['大学城的上车量',71],['大学城的下车量',20],['新城的下车量',21]] as const)
+    expect(await f.say(where+'是多少')).toContain(String(amount))
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot(), edits='把'+field+'科技园改成35、新城改成98'
+  for(const second of [edits+'就行吗',edits+'就好吧？',edits+'就行先别动',edits+'就行或者76',edits+'元就行',
+    edits.replace('98','')+'就行',edits.replace('新城','大学城')+'就行',edits.replace('35','15')+'就好']){
+    await f.say(edits+'就行',second).catch(()=>{})
+    expect(f.snapshot(),second).toEqual(before)
+  }
+})
+
+it.each([false,true])('requires a unique live measure scope even when no physical direction is spoken, rotated %s',async rotated=>{
+  const rows=[['站点','到货量','签收量'],['大桥',15,17],['花园',17,19],['中港',24,4]]
+  const f=spokenMatrix(rows,rotated)
+  const first='赶紧把到货量里，大桥改成九十、花园设为17吧。'
+  const peer='赶紧把到货量里大桥改成90花园设为十七'
+  await f.say(first,peer)
+  expect(await f.say('大桥的到货量是多少')).toContain('90')
+  expect(await f.say('花园的到货量是多少')).toContain('17')
+  expect(await f.say('大桥的签收量是多少')).toContain('17')
+  for (const [scope,n] of [['里面',83],['中',84]] as const) {
+    await f.say('请把签收量'+scope+'中港改为'+n+'，花园改为10')
+    expect(await f.say('中港的签收量是多少')).toContain(String(n))
+    expect(await f.say('花园的签收量是多少')).toContain('10')
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  const q=peer.replace('90','72')
+  for (const conflict of [q.replace('里',''),q.replace('里','中'),q.replace('里','这一列里'),q.replace('大桥','花园'),
+    q.replace('到货','签收'),q.replace('花园','中港'),q.replace('72','22'),q+'别改了','只看一下'+q]) {
+    await expect(f.say(q,conflict)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for (const bad of [q.replace('花园','大桥'),q.replace('大桥','大桥那行'),q+'吗',q+'先别动','他说'+q,
+    q.replace('十七',''),q.replace('设为','或许设为'),q.replace('到货量','站点'),q.replace('花园','签收量')]) {
+    await f.say(bad).catch(()=>undefined)
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  for (const extra of ['里大桥','到货量里大桥','到货量里','面大桥']) {
+    const g=extra==='到货量里'
+      ? spokenMatrix([['站点','到货量',extra],...rows.slice(1)],rotated)
+      : spokenMatrix([...rows,[extra,57,42]],rotated)
+    const base=g.snapshot()
+    await expect(g.say(extra==='面大桥'?q.replace('里','里面'):q)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(base)
+  }
+  await expect(f.runner.run({text:q,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
+it.each([false,true])('keeps a record-first spoken assignment distinct from a report or a question, rotated %s',async rotated=>{
+  const grid=[['区域','到货量','销量'],['江北',11,28],['南湖',7,19]]
+  const f=spokenMatrix(grid,rotated)
+  const direct='江北那个销量改成230吧，快点！'
+  const peer='江北那个销量改成二百三十吧快点'
+  await f.say(direct,peer)
+  expect(await f.say('江北的销量是多少')).toContain('230')
+  await f.say('南湖这'+(rotated?'列':'行')+'到货量调到18吧。')
+  expect(await f.say('南湖的到货量是多少')).toContain('18')
+  const before=f.snapshot()
+  const next='江北那个销量改成271吧'
+  for(const other of ['把'+next,next.slice(0,-1),next+'？',next+'先不用了',next.replace('271','270'),
+    next.replace('江北','南湖'),next.replace('销量','到货量'),next.replace('那个','这个'),'有人说'+next,
+    '帮我看看'+next,'如果'+next,'问一下'+next,'我想问'+next,'应该是'+next]){
+    await f.say(next,other).catch(()=>{})
+    expect(f.snapshot(),other).toEqual(before)
+  }
+  const conflict=spokenMatrix([...grid,['江北那个',9,3]],rotated)
+  const saved=conflict.snapshot()
+  await conflict.say(next).catch(()=>{})
+  expect(conflict.snapshot()).toEqual(saved)
+})
+
+it.each([false,true])('binds an explicit request after the row name to both spoken coordinates, rotated %s',async rotated=>{
+  const grid=[['网点','成交量','退单量'],['浦江',11,28],['东湖',7,19]]
+  const f=spokenMatrix(grid,rotated)
+  const axis=rotated?'列':'行'
+  const next='浦江那'+axis+'，成交量我想改成五十二。'
+  const peer='浦江那'+axis+'成交量我想改成52'
+  await f.say(next,peer)
+  expect(await f.say('浦江的成交量是多少')).toContain('52')
+  await f.say('浦江那'+axis+'的成交量帮我换成十九。')
+  expect(await f.say('浦江的成交量是多少')).toContain('19')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  await f.say(next,peer.replace('我想','帮我')).catch(()=>{})
+  expect(f.snapshot()).toEqual(before)
+  for (const alternate of [
+    peer.replace(axis,rotated?'行':'列'),peer.replace('浦江','东湖'),peer.replace('成交','退单'),peer.replace('52','51'),
+  ]){
+    await f.say(next,alternate).catch(()=>{})
+    expect(f.snapshot(),alternate).toEqual(before)
+  }
+  const negatives=[
+    peer.replace('我想',''),peer.replace('我想','他想'),peer.replace('我想','我不想'),
+    peer.replace('我想','我想问下能否'),peer.replace('我想','我本来想'),peer.replace('52','5 2'),
+    '如果'+peer, '你看'+peer,'我说'+peer,peer+'行不行',peer+'？',peer+'不过先别改',peer+'条就行',
+  ]
+  for(const other of negatives){
+    await f.say(next,other).catch(()=>{})
+    await f.say(other).catch(()=>{})
+    expect(f.snapshot(),other).toEqual(before)
+  }
+  for (const [prompt] of f.model.mock.calls) {
+    expect(prompt).toContain('"readOnly":true,"available":[]')
+  }
+  for(const ambiguous of [
+    [...grid,['浦江那'+axis,9,3]],
+    [['网点','成交量','成交量我想'],...grid.slice(1)]
+  ]){
+    const conflict=spokenMatrix(ambiguous,rotated)
+    const saved=conflict.snapshot()
+    await conflict.say(next,peer).catch(()=>{})
+    expect(conflict.snapshot()).toEqual(saved)
+  }
+})
+
+it.each([false,true])('resolves a spoken intersection without 的 only on the exact live axes, rotated %s',async rotated=>{
+  const grid=[['园区','到货量','在库量'],['龙港',11,28],['江北',7,19]]
+  const f=spokenMatrix(grid,rotated)
+  const axis=rotated?'列':'行'
+  await f.say('把龙港这个到货量改成一百三十九。','把龙港这个到货量改成139')
+  expect(await f.say('龙港的到货量是多少')).toContain('139')
+  await f.say('哎，赶紧把江北那'+axis+'在库量改成108啊！','唉赶紧把江北那'+axis+'在库量改成一百零八哈')
+  expect(await f.say('江北的在库量是多少')).toContain('108')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  const yes='把龙港这个到货量改成125'
+  const rejected=[
+    yes.replace('龙港','龙岗'),yes.replace('到货量','到获量'),
+    yes.replace('这个',rotated?'这行':'这列'),yes.replace('这个','那两行'),
+    '如果'+yes,'同事说'+yes,yes+'再改江北',yes+'吗',yes+'算了',yes+'别动',
+    yes.replace('125','一百二十五万'),yes.replace('改成','加上'),
+  ]
+  for(const text of rejected){
+    await f.say(text).catch(()=>undefined)
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const peer of [...rejected,yes.replace('125','123'),yes.replace('龙港','江北'),
+    yes.replace('到货量','在库量'),yes.replace('这个','那个'),yes.replace('这个','的')]){
+    await f.say(yes,peer).catch(()=>undefined)
+    expect(f.snapshot(),peer).toEqual(before)
+  }
+  for(const rows of [[...grid,['龙港这个',3,6]],[...grid,['龙港这个到货量',3,6]],
+    [['园区','到货量','这个到货量'],...grid.slice(1)],[...grid,['龙港',8,21]]]){
+    const other=spokenMatrix(rows,rotated)
+    const saved=other.snapshot()
+    await expect(other.say(yes)).rejects.toThrow()
+    expect(other.snapshot()).toEqual(saved)
+  }
+})
+
+it.each([false,true])('binds spoken table context only at a literal unique intersection, rotated %s',async rotated=>{
+  const f=spokenMatrix([['库区','待检量','调拨量'],['新城',15,42],['桥南',4,31]],rotated)
+  await f.say('我正看着表格，把桥南的调拨量改成三百六十二。','我正看着表格把桥南的调拨量改成362')
+  expect(await f.say('桥南的调拨量是多少')).toContain('362')
+  await f.say('请在当前表里把新城的待检量改成136吧，快点。','在当前表里把新城的待检量改成一百三十六吧快点')
+  expect(await f.say('新城的待检量是多少')).toContain('136')
+  await f.say('桥南的待检量改为一百一十五吧快点','桥南的待检量改为115吧，快点。')
+  expect(await f.say('桥南的待检量是多少')).toContain('115')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  const yes='我看着表把新城的调拨量改为237'
+  const vetoes=['我说过'+yes,'别'+yes,'等下再改','改成238',yes+'吧快点算了',yes+'吗快点']
+  for(const wrong of [...vetoes,'我看着表把新城的待检量改为237',
+    '我看着表把桥南的调拨量改为237','我看着表把新城的调拨量改为2378']){
+    await f.say(yes,wrong).catch(()=>undefined)
+    if(vetoes.includes(wrong))await f.say(wrong).catch(()=>undefined)
+    expect(f.snapshot(),wrong).toEqual(before)
+  }
+  const g=spokenMatrix([['库区','待检量','调拨量'],['新城',15,42],['我看着表把新城',4,31]],rotated)
+  const original=g.snapshot()
+  await expect(g.say(yes)).rejects.toThrow()
+  expect(g.snapshot()).toEqual(original)
+})
+
+it.each([false,true])('grounds an aside or a record-first request with its complete live row and column, rotated %s',async rotated=>{
+  const data=[['站点','访问量','预约量'],['云山',11,32],['松园',19,54]]
+  const f=spokenMatrix(data,rotated)
+  const heard='我看一下。云山的访问量改成167。'
+  const peer='我看一下云山的访问量改成一百六十七'
+  const pointed='嗯，松园这一项的预约量就改成48吧。'
+  const other='嗯松园这一项的预约量就改成四十八吧'
+  await f.say(heard,peer)
+  await f.say(pointed,other)
+  expect(await f.say('云山的访问量是多少')).toContain('167')
+  expect(await f.say('松园的预约量是多少')).toContain('48')
+  expect(await f.say('松园的访问量是多少')).toContain('19')
+  expect(await f.say('云山的预约量是多少')).toContain('32')
+  await f.say('快把云山那一项的预约量改成29！','快把云山那一项的预约量改成二十九')
+  expect(await f.say('云山的预约量是多少')).toContain('29')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [text,witness] of [[heard,peer],[pointed,other]] as const){
+    for(const bad of ['别'+witness,witness+'吗','如果'+witness,'刚才他说'+witness,witness+'等一下',
+      witness.replace(/预约量|访问量/u,'人数'),witness.replace(/云山|松园/u,'梅林'),
+      witness.replace(/一百六十七|四十八/u,'二十八'),witness.replace('改成','减掉')]){
+      const g=spokenMatrix(data,rotated),old=g.snapshot()
+      await g.say(text,bad).catch(()=>{})
+      expect(g.snapshot(),bad).toEqual(old)
+    }
+  }
+  for(const [text,witness] of [[peer,peer],[pointed,other.slice(1)],[pointed,other.slice(0,-1)],
+    [pointed,other.replace('这一项','那一项')],[heard,peer+'先查一下']] as const){
+    const g=spokenMatrix(data,rotated),old=g.snapshot()
+    await g.say(text,witness).catch(()=>{})
+    expect(g.snapshot(),witness).toEqual(old)
+  }
+  for(const [text,witness,alias] of [[heard,peer,'我看一下云山'],[heard,peer,'云杉'],[pointed,other,'松园这一项'],
+    [pointed,other,'嗯松园'],[pointed,other,'松原']] as const){
+    const g=spokenMatrix([...data,[alias,17,91]],rotated),old=g.snapshot()
+    await expect(g.say(text,witness),alias).rejects.toThrow()
+    expect(g.snapshot()).toEqual(old)
+  }
+  const g=spokenMatrix(data.map((r,i)=>[...r,i?42:'预约量就']),rotated),old=g.snapshot()
+  await expect(g.say(pointed,other)).rejects.toThrow()
+  expect(g.snapshot()).toEqual(old)
+})
+
+it.each([false,true])('keeps a first-person observation separate from a complete scalar command, rotated %s',async rotated=>{
+  const data=[['片区','库存','总量'],['桥北',23,101],['滨江',42,104]]
+  const f=spokenMatrix(data,rotated)
+  const text='我看一下桥北的库存，改成98。'
+  const local='我看一下桥北的库存改成九十八'
+  await f.say(text,local)
+  expect(await f.say('桥北的库存是多少')).toContain('98')
+  await f.say('我刚看到滨江的总量，马上改到63。','我刚看到滨江的总量马上改到六十三')
+  expect(await f.say('滨江的总量是多少')).toContain('63')
+  expect(f.model).not.toHaveBeenCalled()
+  for (const peer of ['桥北的库存改成98',local.replace('桥北','桥贝'),local.replace('库存','总量'), local+'了吗',
+    local.replace('九十八','八十九'),'如果'+local,'帮'+local,'他说'+local,local+'先别动',local+'再打开看板',
+    local.replace('改成','减去'),local.replace('一下','看')]){
+    const g=spokenMatrix(data,rotated)
+    const before=g.snapshot()
+    await expect(g.say(text,peer),peer).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+    expect(g.model).not.toHaveBeenCalled()
+  }
+  for(const phrase of [local,'我刚看到滨江的总量，改成63。','帮我看一下桥北的库存，改成98。',
+    '我看一下桥北的库存，改成98行不行？','我看一下桥北的库存是不是改成98','我现在看着桥北的库存，能改成98吗']){
+    const g=spokenMatrix(data,rotated), before=g.snapshot()
+    await g.say(phrase).catch(()=>undefined)
+    expect(g.snapshot(),phrase).toEqual(before)
+  }
+  const g=spokenMatrix([...data,['我看一下桥北',17,201]],rotated)
+  const before=g.snapshot()
+  await expect(g.say(text,local)).rejects.toThrow()
+  expect(g.snapshot()).toEqual(before)
+})
+
+it.each([false,true])('retains both the spoken courtesy and physical axis until the cell is resolved, rotated %s',async rotated=>{
+  const grid=[['库区','待检量','调拨量'],['新城',15,42],['桥南',4,31]]
+  const f=spokenMatrix(grid,rotated)
+  const axis=rotated?'列':'行'
+  const text='麻烦帮忙把桥南这一'+axis+'的调拨量改成76吧'
+  await f.say(text,text.replace('76','七十六'))
+  expect(await f.say('桥南的调拨量是多少')).toContain('76')
+  await f.say('快把新城的待检量改成55','快把新城的待检量改成五十五')
+  expect(await f.say('新城的待检量是多少')).toContain('55')
+  const before=f.snapshot()
+  const change=text.replace('76','118')
+  for(const bad of [change.replace(axis,rotated?'行':'列'),change.replace('桥南','新城'),
+    change.replace('调拨量','待检量'),change+'算了','如果'+change,'别'+change,change.replace('118','18')]){
+    await f.say(change,bad).catch(()=>{})
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  await f.say(change.replace(axis,rotated?'行':'列')).catch(()=>{})
+  expect(f.snapshot()).toEqual(before)
+  for(const label of ['帮忙把桥南','帮忙把桥南这一'+axis,'桥南这一'+axis,'桥南']){
+    const other=spokenMatrix([...grid,[label,8,21]],rotated)
+    const saved=other.snapshot()
+    await expect(other.say(change)).rejects.toThrow()
+    expect(other.snapshot()).toEqual(saved)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('keeps the edit preface and spoken record classifier through a live cell check, rotated %s',async rotated=>{
+  const table=[['网点','调拨量','销售额'],['金桥',56,73],['文苑',15,64]]
+  const sheet=spokenMatrix(table,rotated)
+  const axis=rotated?'列':'行'
+  const framed='我正在编辑表格，把文苑那'+axis+'的调拨量改成152。'
+  const marker='帮我把金桥这条记录的销售额直接设为86。'
+  const called='嘿，马上把文苑这个销售额调到98啊。'
+  await sheet.say(framed,framed.replace('，','').replace('152','一百五十二'))
+  expect(await sheet.say('文苑的调拨量是多少')).toContain('152')
+  await sheet.say(marker,marker.replace('86','八十六'))
+  expect(await sheet.say('金桥的销售额是多少')).toContain('86')
+  await sheet.say(called,called.replace('，','').replace('98','九十八'))
+  expect(await sheet.say('文苑的销售额是多少')).toContain('98')
+  expect(sheet.model).not.toHaveBeenCalled()
+  const before=sheet.snapshot()
+  for(const peer of [framed.replace('文苑','金桥'),framed.replace('那','这'),framed.replace('调拨量','销售额'),
+    framed.replace('152','153'),framed.replace('编辑','查看'),framed.replace('。','吗？'),framed+'算了别动']){
+    await expect(sheet.say(framed,peer),peer).rejects.toThrow()
+  }
+  for(const phrase of [framed.replace(axis,rotated?'行':'列'),framed.replace('编辑','检查'),
+    '对方说'+called,marker.replace('。','行不行？'),'先别改，'+marker.replace('86','88')]){
+    await sheet.say(phrase).catch(()=>{})
+    expect(sheet.snapshot()).toEqual(before)
+  }
+  for(const [label,text]of [['金桥这条记录',marker],['马上把文苑',called],['编辑表格把文苑',framed]] as const){
+    const other=spokenMatrix([...table,[label,32,78]],rotated),old=other.snapshot()
+    await expect(other.say(text),text).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  const double=spokenMatrix(table.map((row,i)=>[...row,i?34:'销售额直接']),rotated)
+  await expect(double.say(marker)).rejects.toThrow()
+})
+
+it.each([false,true])('binds a spoken item or copy to just one live scalar and keeps the whole phrase, rotated %s',async rotated=>{
+  const rows=[['仓库','领用量','余量'],['石门',66,19],['西园',21,14]]
+  const f=spokenMatrix(rows,rotated)
+  const item='麻烦帮我把石门那一项领用量改成51吧。'
+  const copy='请把西园这份余量调到37。'
+  await f.say(item,item.replace('51','五十一').replace('。',''))
+  await f.say(copy,copy.replace('37','三十七'))
+  await f.say('将石门那一份的余量设为45。')
+  expect(f.cells('B2')[0]?.[0]?.value).toBe(51)
+  expect(f.cells('C3')[0]?.[0]?.value).toBe(37)
+  expect(f.cells(rotated?'B3':'C2')[0]?.[0]?.value).toBe(45)
+  const before=f.snapshot()
+  for(const local of [item.replace('石门','西园'),item.replace('领用量','余量'),item.replace('51','151'),
+    item.replace('那一项','这一项'),item.replace('那一项','那一份'),item+'先别动',item.replace('吧。','吗？')]){
+    await f.say(item,local).catch(()=>{})
+    expect(f.snapshot(),local).toEqual(before)
+  }
+  for(const text of ['不要'+copy,'我听说'+copy,copy+'取消',copy.replace('这份','这两份'),copy.replace('西园','全部')]){
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const [alias,request] of [['石门那一项',item],['帮我把石门',item],['西园这份',copy],
+    ['西园',copy],['西元',copy],['把西园这份',copy]] as const){
+    const other=spokenMatrix([...rows,[alias,31,18]],rotated),old=other.snapshot()
+    await expect(other.say(request),alias).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  for(const alias of ['份余量','这份余量','西园这份余量','西园这份','西园','西元']){
+    const other=spokenMatrix(rows.map((r,i)=>[...r,i?32:alias]),rotated),old=other.snapshot()
+    await expect(other.say(copy),alias).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const text of ['看看'+copy,copy.replace('。','？'),copy.replace('调到','给我查一下')]){
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const [prompt] of f.model.mock.calls)expect(prompt).toContain('"readOnly":true,"available":[]')
+})
+
+it.each([false,true])('checks conversational record markers against complete live names before writing, rotated %s',async rotated=>{
+  const table=[['门店','销量','预订量'],['新街',16,9],['东城',22,18]]
+  const f=spokenMatrix(table,rotated)
+  const axis=rotated?'列':'行'
+  const head='啊对！把新街那'+axis+'的预订量直接改成152！'
+  const item='麻烦帮忙把东城这一项的销量改成362吧。'
+  const place='新街那儿的销量改成230吧，快点！'
+  await f.say(head,head.replaceAll('！','').replace('152','一百五十二'))
+  expect(await f.say('新街的预订量是多少')).toContain('152')
+  await f.say(item,item.replace('362','三百六十二'))
+  expect(await f.say('东城的销量是多少')).toContain('362')
+  await f.say(place,place.replace('230','二百三十').replace('，',''))
+  expect(await f.say('新街的销量是多少')).toContain('230')
+  const before=f.snapshot()
+  for(const peer of [item.replace('东城','新街'),item.replace('这一项','那一项'),
+    item.replace('销量','预订量'),item.replace('362','163'),item+'别动',item+'吗']){
+    await expect(f.say(item,peer)).rejects.toThrow()
+  }
+  for(const text of [head.replace(axis,rotated?'行':'列'),'看表，把新街那'+axis+'的销量改成7',
+    '只检查一下，别把东城这一项的销量改成78','如果'+place,'帮我看看'+item]){
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const [record,text] of [['东城这一项',item],['帮忙把东城',item],['新街那儿',place],['啊对把新街',head]] as const){
+    const other=spokenMatrix([...table,[record,18,9]],rotated), old=other.snapshot()
+    await expect(other.say(text)).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  const both=spokenMatrix(table.map((row,i)=>[...row,i?44:'预订量直接']),rotated)
+  await expect(both.say(head)).rejects.toThrow()
+  const full=spokenMatrix([table[0]!,['新街那儿',11,5],table[2]!],rotated)
+  await full.say(place)
+  expect(await full.say('新街那儿的销量是多少')).toContain('230')
+})
+
+it.each([false,true])('anchors a two-character place containing 和 to exactly one record, rotated %s',async rotated=>{
+  const rows=[['门店','成交量','库存'],['和田',11,24],['仁和',19,31],['西岭',15,12]]
+  const f=spokenMatrix(rows,rotated)
+  const axis=rotated?'列':'行'
+  const say=(place:string)=>'我正在看表呢，把'+place+'这'+axis+'库存改为43。'
+  for(const place of ['和田','仁和']){
+    await f.say(say(place),say(place).replace('，','').replace('43','四十三'))
+    expect(await f.say(place+'的库存是多少')).toContain('43')
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  const old=f.snapshot()
+  for(const name of ['和田和仁和','仁和或者西岭','西岭和','和西岭','和','和和','西和东']){
+    await f.say(say(name).replace('43','61')).catch(()=>{})
+    expect(f.snapshot(),name).toEqual(old)
+  }
+  await f.say(say('仁和').replace('43','61'),say('和田').replace('43','61')).catch(()=>{})
+  expect(f.snapshot()).toEqual(old)
+  for(const name of ['仁和这'+axis,'人和','我正在看表呢把仁和']){
+    const other=spokenMatrix([...rows,[name,8,21]],rotated)
+    const previous=other.snapshot()
+    await expect(other.say(say('仁和'))).rejects.toThrow()
+    expect(other.snapshot()).toEqual(previous)
+  }
+})
+
+it.each([false,true])('binds a spoken row topic to an explicit request only after both readings, rotated %s',async rotated=>{
+  const rows=[['仓库','到货量','库存'],['江湾',11,24],['西岭',19,31]]
+  const f=spokenMatrix(rows,rotated)
+  const axis=rotated?'列':'行'
+  const lead='看看西岭那'+axis
+  const request=lead+'，把到货量改成84'
+  await f.say(request+'。',request.replace('，','').replace('84','八十四'))
+  expect(await f.say('西岭的到货量是多少')).toContain('84')
+  const next='我看一下江湾这一'+axis+'，麻烦把库存调到16'
+  await f.say(next,next.replace('，',''))
+  expect(await f.say('江湾的库存是多少')).toContain('16')
+  const cell='看表格里江湾到货量那个格子，改成53'
+  await f.say(cell,cell.replace('，','').replace('53','五十三'))
+  expect(await f.say('江湾的到货量是多少')).toContain('53')
+  expect(f.model).not.toHaveBeenCalled()
+
+  const original=f.snapshot()
+  const edit=request.replace('84','102')
+  for(const phrase of [edit+'了吗',edit+'？','别动，'+edit,'他说'+edit,'只读，'+edit,
+    edit+'，再调整库存',edit+'不对，先别改',edit.replace(axis,rotated?'行':'列'),edit.replace('，',''),
+    edit.replace('把',''),edit.replace('看看','检查一下'),edit.replace('西岭','西领'),
+    '看看西岭那'+axis+'，是不是把到货量改成了102',cell.replace('53','61吗'),cell.replace('，','').replace('53','61')]){
+    await f.say(phrase).catch(()=>{})
+    expect(f.snapshot(),phrase).toEqual(original)
+  }
+  for(const other of [edit.replace('西岭','江湾'), edit.replace('102','105'),edit.replace('看看','我看下'),
+    edit.replace('那','这'),edit.replace('到货量','库存'),edit.replace('改成','调到'),edit+'，算了']){
+    await f.say(edit,other).catch(()=>{})
+    await f.say(other,edit).catch(()=>{})
+    expect(f.snapshot(),other).toEqual(original)
+  }
+  for(const name of ['西领','看看西岭','西岭那'+axis,'西岭那'+axis+'把','西岭那'+axis+'把到货量']){
+    const other=spokenMatrix([...rows,[name,13,14]],rotated)
+    const before=other.snapshot()
+    await expect(other.say(edit),name).rejects.toThrow()
+    expect(other.snapshot()).toEqual(before)
+  }
+  // A record with as many or more characters than the measure must
+  // not flip the matrix. Every intersection still requires a literal.
+  const wide=spokenMatrix([...rows,['西海岸',13,14]],rotated)
+  for(const name of ['江湾','西海岸']){
+    const utterance='看表格里'+name+'库存这个格子，改成78'
+    await wide.say(utterance,utterance.replace('，','').replace('78','七十八'))
+    expect(await wide.say(name+'的库存是多少')).toContain('78')
+  }
+  expect(wide.model).not.toHaveBeenCalled()
+  const traffic=spokenMatrix([['站点','访问量','库存'],['东区',8,9],['西岭',43,11]],rotated)
+  const directed=lead+'，把访问量改为95'
+  await traffic.say(directed,directed.replace('，',''))
+  expect(await traffic.say('西岭的访问量是多少')).toContain('95')
+  const current=traffic.snapshot()
+  await traffic.runner.run({text:directed.replace('95','26'),binding:traffic.runner.current()},
+    traffic.abort.signal,vi.fn()).catch(()=>{})
+  expect(traffic.snapshot()).toEqual(current)
+  const more=spokenMatrix([...rows,['江湾到',3,4]],rotated)
+  const before=more.snapshot()
+  await expect(more.say(cell)).rejects.toThrow()
+  expect(more.snapshot()).toEqual(before)
+})
+
+it.each([false,true])('checks the entire spoken table context before a single located assignment, rotated %s',async rotated=>{
+  const rows=[['仓库','到货量','库存'],['江湾',11,24],['西岭',19,31]]
+  const f=spokenMatrix(rows,rotated)
+  const axis=rotated?'列':'行'
+  const prefix='看着表格呢，'
+  const target='把江湾那'+axis+'的到货量改为93'
+  const words=prefix+target
+  await f.say(words+'。',words.replace('，','').replace('93','九十三'))
+  expect(await f.say('江湾的到货量是多少')).toContain('93')
+  await f.say('看着表呢，把西岭这'+axis+'库存设为46','看着表呢把西岭这'+axis+'库存设为四十六')
+  expect(await f.say('西岭的库存是多少')).toContain('46')
+  const here='我正在看表格呢，把西岭这'+axis+'库存设为59'
+  await f.say(here,here.replace('，','').replace('59','五十九'))
+  expect(await f.say('西岭的库存是多少')).toContain('59')
+  const watching='我正看表呢，把西岭那'+axis+'到货量改成128'
+  await f.say(watching,watching.replace('，','').replace('128','一百二十八'))
+  expect(await f.say('西岭的到货量是多少')).toContain('128')
+  const value='把江湾这个库存的数值改成29'
+  await f.say(value,value.replace('29','二十九'))
+  expect(await f.say('江湾的库存是多少')).toContain('29')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  const next=words.replace('93','68')
+  for(const bad of [next.replace('江湾','西岭'),next.replace('到货量','库存'),next.replace('68','86'),
+      next.replace('的',''),next.replace(prefix,''),next.replace('改为','设为'),next.replace('那','这'),
+      next+'？',next+'吗',next+'先别改',next+'等会儿',next+'然后保存','他说'+next,'看看表，'+target]){
+    await f.say(next,bad).catch(()=>{})
+    await f.say(bad,next).catch(()=>{})
+    expect(f.snapshot(),bad).toEqual(saved)
+  }
+  for(const bad of ['看表，'+target,'看表格，'+target,'看看表格，'+target,'先查一下，'+target,
+      '先看表呢，'+target,'我正在检查表格呢，'+target,'他正看表呢，'+target,'我正看表呢，请检查，'+target,
+      next.replace(axis,rotated?'行':'列'),next+'了吗',next+'是否正确',next+'别执行','刚才他说'+next]){
+    await f.say(bad.replace('93','16')).catch(()=>{})
+    expect(f.snapshot(),bad).toEqual(saved)
+  }
+  for(const name of ['把江湾','看着表格呢把江湾','江湾那'+axis,'江湾那'+axis+'的']){
+    const other=spokenMatrix([...rows,[name,13,14]],rotated)
+    const before=other.snapshot()
+    await expect(other.say(words),name).rejects.toThrow()
+    expect(other.snapshot()).toEqual(before)
+  }
+  const inspection=spokenMatrix([...rows,['检查江湾',12,37]],rotated)
+  const initial=inspection.snapshot()
+  await inspection.say(words.replace('江湾','检查江湾')).catch(()=>{})
+  expect(inspection.snapshot()).toEqual(initial)
+  for(const metric of ['库存的数值','库存数值','这个库存','数值']){
+    const other=spokenMatrix(rows.map((row,i)=>[...row,i?67:metric]),rotated)
+    const before=other.snapshot()
+    await expect(other.say(value),metric).rejects.toThrow()
+    expect(other.snapshot()).toEqual(before)
+  }
+})
+
+it.each([false,true])('binds a spoken preamble to exactly one live row and scalar, rotated %s',async rotated=>{
+  const grid=[['片区','送货量','收货量'],['桥头',12,19],['荔园',15,33]]
+  const f=spokenMatrix(grid,rotated)
+  const axis=rotated?'列':'行'
+  const text='麻烦一下，把荔园那一'+axis+'的收货量改为132。'
+  const echo=text.replace('一下，','以下').replace('132','一百三十二')
+  await f.say(echo,text)
+  expect(await f.say('荔园的收货量是多少')).toContain('132')
+  await f.say('我想好了，将桥头这'+axis+'的送货量设成46','我想好了将桥头这'+axis+'的送货量设成四十六')
+  expect(await f.say('桥头的送货量是多少')).toContain('46')
+  const before=f.snapshot()
+  const next=text.replace('132','92')
+  for(const bad of [next.replace('荔园','桥头'),next.replace('收货','送货'),next.replace('92','29'),
+    next.replace(axis,rotated?'行':'列'),next+'算了',next.replace('麻烦一下','我还没想好')]){
+    await f.say(next,bad).catch(()=>{})
+    expect(f.snapshot(),bad).toEqual(before)
+  }
+  await expect(f.say(next.replace('一下','以下'))).rejects.toThrow()
+  const ambiguous='我想好了，江桥头这'+axis+'的收货量改为92'
+  await expect(f.say(ambiguous,ambiguous.replace('江','姜'))).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+  for(const label of ['麻烦一下把荔园','麻烦以下把荔园','一下把荔园','把荔园','荔园那一'+axis,'荔园']){
+    const other=spokenMatrix([...grid,[label,8,21]],rotated)
+    const saved=other.snapshot()
+    await expect(other.say(echo,text)).rejects.toThrow()
+    expect(other.snapshot()).toEqual(saved)
+  }
+})
+
+it.each([false,true])('keeps the last character of a measurement until the live headers are checked, rotated %s',async rotated=>{
+  const f=spokenMatrix([['门店','库存','销售净值','门店市值'],['中桥',12,18,8],['泉水',5,14,17]],rotated)
+  await f.say('把中桥的库存的数值改为115。','把中桥的库存改为一百一十五')
+  expect(await f.say('中桥的库存是多少')).toContain('115')
+  await f.say('把泉水的库存数值设为168')
+  expect(await f.say('泉水的库存是多少')).toContain('168')
+  await f.say('把中桥的销售净值改成239')
+  expect(await f.say('中桥的销售净值是多少')).toContain('239')
+  await f.say('把泉水的门店市值的值改成214')
+  expect(await f.say('泉水的门店市值是多少')).toContain('214')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  await expect(f.say('把泉水的库存的数值改为88','把泉水的门店市值改为88')).rejects.toThrow()
+  await expect(f.say('把中桥的销售净值改为42','把中桥的销售净改为42')).rejects.toThrow()
+  await expect(f.say('把泉水的库存数值改成95','把泉水的库存数值改成59')).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+})
+
+it('never truncates 数值 to 数 or chooses between competing literal and qualified headings',async()=>{
+  const competing=spokenMatrix([['门店','销量','数值'],['东门',12,24],['东门的销量',15,21],['泉水',18,30]])
+  const initial=competing.snapshot()
+  await expect(competing.say('把东门的销量的数值改成94')).rejects.toThrow()
+  expect(competing.snapshot()).toEqual(initial)
+  for(const [a,b,spoken] of [
+    ['入库数','入库数值','入库数值'],
+    ['入库量','入库量数值','入库量数值'],
+    ['入库量','入库量的数值','入库量的数值'],
+    ['到货量','到货量的值','到货量的值'],
+  ] as const){
+    const f=spokenMatrix([['门店',a,b],['中桥',21,18],['泉水',9,12]])
+    const before=f.snapshot()
+    if (a==='入库数') {
+      expect(await f.say('把中桥的'+spoken+'改为94')).toContain('C2')
+      expect(await f.say('中桥的入库数是多少')).toContain('21')
+    } else {
+      await expect(f.say('把中桥的'+spoken+'改为94'),spoken).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
+it.each([false,true])('resolves a spoken 栏 only at one exact named intersection, rotated %s',async rotated=>{
+  const rows=[['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]]
+  const f=spokenMatrix(rows,rotated)
+  const phrase='麻烦帮忙把港湾这一栏的访问量改成一百二十吧。'
+  const heard='麻烦帮忙把港湾这一栏的访问量改成120吧'
+  await f.say(phrase,heard)
+  expect(await f.say('看看港湾这一栏的访问量是多少')).toContain('120')
+  await f.say('把南岭的客流量那一栏改成116')
+  expect(await f.say('南岭的客流量是多少')).toContain('116')
+  const literal=spokenMatrix([['站点','销量这一栏'],['南岭',22],['港湾',18]],rotated)
+  await expect(literal.say('把南岭的销量这一栏改成29')).resolves.toContain('29')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const peer of [heard.replace('120','121'),heard.replace('港湾','南岭'),heard.replace('这一栏','另一栏'),
+    heard.replace('栏','行'),heard.replace('访问','客流'),heard.replace('湾','弯'),heard+'不要改了']){
+    const fresh=spokenMatrix(rows,rotated)
+    const before=fresh.snapshot()
+    await expect(fresh.say(phrase,peer),peer).rejects.toThrow()
+    expect(fresh.snapshot()).toEqual(before)
+  }
+  for(const row of ['港湾这一栏','帮忙把港湾','帮忙把港湾这一栏','港湾','访问量','港弯']){
+    const collision=spokenMatrix([...rows,[row,65,11]],rotated)
+    const before=collision.snapshot()
+    await expect(collision.say(phrase,heard),row).rejects.toThrow()
+    expect(collision.snapshot()).toEqual(before)
+  }
+  for(const header of ['港湾','这一栏的访问量','客流量那一栏']){
+    const collision=spokenMatrix(rows.map((line,i)=>[...line,i?'东':header]),rotated)
+    const before=collision.snapshot()
+    await expect(collision.say(header==='客流量那一栏'?'把南岭的客流量那一栏改成116':heard),header).rejects.toThrow()
+    expect(collision.snapshot()).toEqual(before)
+  }
+})
+it.each([false,true])('binds a place suffix and urgency to just one confirmed cell, rotated %s',async rotated=>{
+  const rows=[['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]]
+  const f=spokenMatrix(rows,rotated)
+  const text='帮我把港湾那边的访问量赶紧改成一百一十七吧。'
+  const local='帮我把港湾那边的访问量赶紧改成117吧'
+  await f.say(text,local)
+  expect(await f.say('港湾的访问量是多少')).toContain('117')
+  await f.say('把南岭这边的客流量改为236')
+  expect(await f.say('南岭的客流量是多少')).toContain('236')
+  await f.say('请把港湾的客流量马上设为84')
+  expect(await f.say('港湾的客流量是多少')).toContain('84')
+  await f.say('把南岭那边的访问量直接改成155')
+  expect(await f.say('南岭的访问量是多少')).toContain('155')
+  expect(f.model).not.toHaveBeenCalled()
+  const before=f.snapshot()
+  for(const other of [local.replace('那边',''),local.replace('那边','这边'),local.replace('赶紧',''),
+    local.replace('赶紧','等下'),local.replace('访问量','客流量'),local.replace('117','17'),
+    local.replace('港湾','港弯'),local+'先别动',local.replace('把','问把'),local.replace('改成','加')]){
+    await expect(f.say(text,other),other).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const name of ['港湾那边','港湾','港弯','访问量']){
+    const g=spokenMatrix([...rows,[name,27,18]],rotated)
+    const original=g.snapshot()
+    await expect(g.say(text,local),name).rejects.toThrow()
+    expect(g.snapshot()).toEqual(original)
+  }
+  for(const header of ['访问量赶紧','那边的访问量','港湾','访问量','港湾那边']){
+    const g=spokenMatrix(rows.map((line,i)=>[...line,i?'旧':header]),rotated)
+    const original=g.snapshot()
+    await expect(g.say(text,local),header).rejects.toThrow()
+    expect(g.snapshot()).toEqual(original)
+  }
+  const long=spokenMatrix([['站点','访问量'],['新城那边',32],['港湾',18]],rotated)
+  expect(await long.say('把新城那边的访问量改成193')).toContain('193')
+})
+it.each([false,true])('verifies a single spoken syllable against an explicit row and a unique current measure, transposed %s',async rotated=>{
+  const base=[['仓库','预订量','退货量'],['河湾',11,8],['秋山',10,4]]
+  const f=spokenMatrix(base,rotated)
+  const say='快把秋山的预订量改成218。'
+  const other=say.replace('预订','预定')
+  await f.say(other,say)
+  expect(await f.say('秋山的预订量是多少')).toContain('218')
+  const byItem='麻烦帮忙把河湾这条的预订量改成76吧'
+  await f.say(byItem,byItem.replace('预订','预定'))
+  expect(await f.say('河湾的预订量是多少')).toContain('76')
+  const before=f.snapshot()
+  for(const peer of [other.replace('218','217'),other.replace('秋山','河湾'),other.replace('定','顶'),
+    other.replace('的',''),other.replace('改成','减'),other.replace('快把','如果把'),other+'先别改',
+    other.replace('预定','御定'),other.replace('秋山','秋衫'),other.replace('量','辆')]){
+    await expect(f.say(say,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const name of ['预定量','预订量','秋山的预定量','预定量改','秋衫']){
+    const conflict=spokenMatrix(base.map((row,i)=>[...row,i?3:name]),rotated)
+    const saved=conflict.snapshot()
+    await expect(conflict.say(say,other),name).rejects.toThrow()
+    expect(conflict.snapshot()).toEqual(saved)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('agrees on the complete address and modifier before a signed adjustment, rotated %s',async rotated=>{
+  const grid=[['区域','订单量','进货量'],['新河',210,38],['城北',99,142]]
+  const f=spokenMatrix(grid,rotated)
+  const text='给我把新河的进货量直接加十九。', sign='给我把新河的进货量直接+19'
+  const save=f.snapshot()
+  for(const [a,b] of [[sign,sign],[text,sign.replace('新河','城北')],[text,sign.replace('进货量','订单量')],
+    [text,sign.replace('19','9')],[text,sign.replace('+','-')],[text,sign.replace('直接','再')],
+    [text,sign.replace('直接','')],[text,sign.replace('给我把','给')],[text,sign+'吗？'],
+    [text,sign.replace('19','1 9')],['别'+text,sign],[text+'等等',sign],[text+'再改库存',sign]]){
+    await f.say(a!,b!).catch(()=>undefined)
+    expect(f.snapshot(),b).toEqual(save)
+  }
+  await f.say(text,sign)
+  expect(await f.say('新河的进货量是多少')).toContain('57')
+  await f.say('帮我把城北的订单量直接减12','帮我把城北的订单量直接-12')
+  expect(await f.say('城北的订单量是多少')).toContain('87')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const g of [
+    [['区域','进货量','进货量直接'],['新河',88,32],['城北',25,46]],
+    [['区域','订单量','进货量'],['新河',88,32],['把新河',25,46]]
+  ]){
+    const c=spokenMatrix(g,rotated),before=c.snapshot()
+    await c.say(text,sign).catch(()=>undefined)
+    expect(c.snapshot()).toEqual(before)
+  }
+})
+
+it.each([false,true])('checks both labels and the physical axis after an urgent request, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行',other=rotated?'行':'列'
+  const f=spokenMatrix([['站点','签收量','补货量'],['白云',137,182],['荔湾',52,39]],rotated)
+  const text='嘿，快把白云那'+axis+'的签收量直接加十三嘛！'
+  const peer='嘿快把白云那'+axis+'的签收量直接加13嘛'
+  const before=f.snapshot()
+  for(const alt of [peer.replace('13','3'),peer.replace('13','1 3'),peer.replace('嘛','吗？'),
+    peer.replace('签收量','补货量'),peer.replace('白云','荔湾'),peer.replace('加','减'),peer.replace(axis,other),
+    peer.replace('那'+axis,''),'如果'+peer,peer+'不对',peer+'，再把荔湾的也加十三']){
+    await f.say(text,alt).catch(()=>undefined)
+    expect(f.snapshot(),alt).toEqual(before)
+  }
+  await f.say(text,peer)
+  expect(await f.say('白云的签收量是多少')).toContain('150')
+  await f.say('哎，赶紧把荔湾的补货量直接减八嘛！','哎赶紧把荔湾的补货量直接减8嘛')
+  expect(await f.say('荔湾的补货量是多少')).toContain('31')
+})
+it.each([false,true])('pairs a table introduction with one scoped adjustment and the live coordinates, transposed %s',async rotated=>{
+  const axis=rotated?'列':'行',other=rotated?'行':'列'
+  const base=[['站点','签收量','补货量'],['白云',137,182],['荔湾',52,39]]
+  const f=spokenMatrix(base,rotated)
+  const text='看这张表，把白云那'+axis+'的签收量直接加十二。'
+  const peer='看这张表把白云那'+axis+'的签收量直接+12'
+  await f.say(text,peer)
+  expect(await f.say('白云的签收量是多少')).toContain('149')
+  await f.say('看表格将荔湾的补货量减四','看表格，将荔湾的补货量减4。')
+  expect(await f.say('荔湾的补货量是多少')).toContain('35')
+  await f.say('这张表里白云的签收量再减掉十一就行','这张表里白云的签收量再减掉11就行。')
+  expect(await f.say('白云的签收量是多少')).toContain('138')
+  await f.say('那就把荔湾那块的签收量直接减18吧','那就把荔湾那块的签收量直接-18吧。')
+  expect(await f.say('荔湾的签收量是多少')).toContain('34')
+  const saved=f.snapshot()
+  for (const alt of [peer,peer.replace('+','−'),peer.replace('+','减'),peer.replace('12','21'),peer.replace('12','1 2'),
+    peer.replace('白云','荔湾'),peer.replace('签收量','补货量'),peer.replace('直接',''),peer.replace('把',''),
+    peer.replace(axis,other),peer.replace('那'+axis,''),peer.replace('这张',''),text+'是多少',text+'先别动',
+    '先看一下'+text,'他说'+text,'如果'+text,text.replace('。','了没有？'),text+'，还有补货量也加十二']){
+    await f.say(peer,alt).catch(()=>undefined)
+    expect(f.snapshot(),alt).toEqual(saved)
+  }
+  for (const phrase of [text.replace(axis,other),text.replace('。','吗？'),text.replace('把',''),
+    '看表，把白云那'+axis+'的签收量改成7','看看白云的签收量加12是多少','我正看表呢，白云的签收量减掉10',
+    '这张表里白云的签收量再减掉十一就行吗？','看表里白云的签收量加12','看表，把白云的签收量+12']){
+    await f.say(phrase).catch(()=>undefined)
+    expect(f.snapshot(),phrase).toEqual(saved)
+  }
+  await f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn()).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(saved)
+  for (const rows of [[...base,['白云那'+axis,70,80]],[...base,['把白云',56,80]],
+    [['站点','签收量','签收量直接'],...base.slice(1)],[['站点','签收量','的签收量'],...base.slice(1)]]){
+    const g=spokenMatrix(rows,rotated),before=g.snapshot()
+    await g.say(text,peer).catch(()=>undefined)
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
+it.each([false,true])('agrees only on equivalent table prefaces and checks the complete address in both readings, transposed %s', async rotated=>{
+  const base=[['站点','签收量','入库量'],['南湖',92,31],['云山',37,64]]
+  const f=spokenMatrix(base,rotated)
+  const axis=rotated?'列':'行'
+  const set='我看下表格，把南湖的签收量改成六十八。'
+  const long='我看一下表格把南湖的签收量改成68'
+  const edit='哎，赶紧把云山那'+axis+'的入库量减九吧。'
+  const other='唉赶紧把云山那'+axis+'的入库量-9吧'
+  const before=f.snapshot()
+  for(const [a,b] of [
+    [set,long.replace('68','86')],[set,long.replace('南湖','云山')],[set,long.replace('签收','入库')],
+    [set,long.replace('改成','加上')],[set,long.replace('把','')],[set,long+'了吗'],[set,'别动'+long],
+    [edit,other.replace('-','+')],[edit,other.replace('9','7')],[edit,other.replace('云山','南湖')],
+    [edit,other.replace('入库量','签收量')],[edit,other.replace(axis,rotated?'行':'列')],
+    [edit,other.replace('唉','')],[edit,other.replace('赶紧','快点')],[edit,other+'别改'],
+    [other,other.replace('唉','哎')]
+  ] as const){
+    await f.say(a,b).catch(()=>undefined)
+    expect(f.snapshot(),b).toEqual(before)
+  }
+  for(const name of ['我看一下表格把南湖','我看下表格把南湖','哎赶紧把云山','唉赶紧把云山']){
+    const g=spokenMatrix([...base,[name,25,19]],rotated)
+    const saved=g.snapshot()
+    await (name.endsWith('南湖')?g.say(set,long):g.say(edit,other)).catch(()=>undefined)
+    expect(g.snapshot(),name).toEqual(saved)
+  }
+  await f.say(set,long)
+  expect(await f.say('南湖的签收量是多少')).toContain('68')
+  await f.say(edit,other)
+  expect(await f.say('云山的入库量是多少')).toContain('55')
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('pairs a table preface with one explicit delta without promoting signs or narration, transposed %s',async rotated=>{
+  const base=[['站点','到货量','发货量'],['湖东',56,32],['新南',51,13]]
+  const f=spokenMatrix(base,rotated)
+  const text='我看一下表格，把湖东的到货量减17。'
+  const signed='我看一下表格把湖东的到货量-17'
+  await f.say(text,signed)
+  expect(await f.say('湖东的到货量是多少')).toContain('39')
+  const set='麻烦帮忙。把新南那条的发货量改成28就行。'
+  await f.say(set,set.replace('。',''))
+  expect(await f.say('新南的发货量是多少')).toContain('28')
+  const saved=f.snapshot()
+  for(const peer of [signed,signed.replace('-','+'),text.replace('减','加'),text.replace('17','7'),
+      text.replace('湖东','新南'),text.replace('到货','发货'),text.replace('把',''),text.replace('17','1 7'),
+      '他说'+text,'假如'+text,text+'算了',text+'是多少',text.replace('。','？')]){
+    await expect(f.say(signed,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(saved)
+  }
+  await expect(f.say(set,set.replace('帮忙','帮忙取消'))).rejects.toThrow()
+  expect(f.snapshot()).toEqual(saved)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('keeps a spoken pause and both exact labels for a joined first-person cell edit, rotated %s',async rotated=>{
+  const rows=[['网点','进货量','库存'],['松岭',63,110],['滨江',78,102]]
+  const request='我看一下松岭进货量，改成323。'
+  const local='我看一下松岭进货量改成 323'
+  const f=spokenMatrix(rows,rotated)
+  await f.say(request,local)
+  expect(await f.say('松岭的进货量是多少')).toContain('323')
+  await f.say('我看一下滨江库存改成九十','我看一下滨江库存，改成90。')
+  expect(await f.say('滨江的库存是多少')).toContain('90')
+  expect(f.model).not.toHaveBeenCalled()
+  const old=f.snapshot()
+  for(const [a,b] of [[local,local],[request,local.replace('松岭','松林')],[request,local.replace('323','322')],
+    [request,local.replace('改成','改为')],[request,local.replace('进货量','库存')],[request,local+'先别改'],
+    [request,'他说'+local],[request,local.replace('我看一下','')],[request,local.replace('我看一下','帮我看一下')]]) {
+    await f.say(a!,b).catch(()=>{})
+    expect(f.snapshot(),a+' / '+b).toEqual(old)
+  }
+  for(const p of [request+'怎么改？',request.replace('我看一下','帮我看看'),request.replace('改成','是不是改成'),
+    request.replace('，改','？改'),request.replace('323','3 23'),request.replace('松岭','如果松岭'),request.replace('我看一下','只看')]){
+    await f.say(p).catch(()=>{})
+    expect(f.snapshot(),p).toEqual(old)
+  }
+  await expect(f.runner.run({text:request,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(old)
+  for(const extra of ['松岭进货量','进货量改成','货量','松领']){
+    const g=spokenMatrix(rows.map((r,i)=>[...r,i?6:extra]),rotated),before=g.snapshot()
+    await g.say(request,local).catch(()=>{})
+    expect(g.snapshot(),extra).toEqual(before)
+  }
+})
+
+it.each([false,true])('checks the named row pause before a short spoken delta with a signed peer, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const rows=[['区域','销量','进货量'],['西城',126,64],['西港',101,76]]
+  const f=spokenMatrix(rows,rotated)
+  const lead='看西城那'+axis,request=lead+'，销量减十八。',symbol=lead+'销量-18'
+  await f.say(request,symbol)
+  expect(await f.say('西城的销量是多少')).toContain('108')
+  await f.say(lead+'进货量+16',lead+'，进货量加十六')
+  expect(await f.say('西城的进货量是多少')).toContain('80')
+  expect(f.model).not.toHaveBeenCalled()
+  const old=f.snapshot()
+  for(const [a,b] of [[symbol,symbol],[lead+'，销量-18',symbol],[request,symbol.replace('18','19')],
+    [request,symbol.replace('-18','+18')],[request,symbol.replace('西城','西港')],
+    [request,symbol.replace(axis,rotated?'行':'列')],[request,symbol.replace('销量','销量直接')],
+    [request,lead+'销量-1 8'],[request,symbol+'行吗'],[request,symbol+'是多少'],[request,'只'+symbol],
+    [request.replace('，',''),symbol],[request,request+'先不要改'],[request+'？',symbol]]){
+    await f.say(a!,b).catch(()=>{})
+    expect(f.snapshot(),a+' / '+b).toEqual(old)
+  }
+  for(const raw of ['西城销量-18','西城销量减十八',request.replace('看','查看'),request.replace('看','我想看'),request+'是否正确']){
+    await f.say(raw).catch(()=>{})
+    expect(f.snapshot(),raw).toEqual(old)
+  }
+  for(const other of [[...rows,['西城那'+axis,5,8]],rows.map((r,i)=>[...r,i?7:'销量减']),rows.map((r,i)=>[...r,i?6:'西城那'+axis+'销量'])]){
+    const g=spokenMatrix(other,rotated),before=g.snapshot()
+    await g.say(request,symbol).catch(()=>{})
+    expect(g.snapshot(),JSON.stringify(other)).toEqual(before)
+  }
+  // A compound heading without 那行/那列 does not match the explicit row.
+  // With the marker dropped from either reading, decline the edit.
+  const c=spokenMatrix(rows.map((r,i)=>[...r,i?6:'西城销量']),rotated)
+  const saved=c.snapshot()
+  await c.say(request,'看西城销量-18').catch(()=>{})
+  expect(c.snapshot()).toEqual(saved)
+  await c.say(request,symbol)
+  expect(await c.say('西城的销量是多少')).toContain('108')
+})
+
+it.each([false,true])('requires a spoken delta and an unambiguous named axis before an arithmetic sign, rotated %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const rows=[['区域','进货量','签收量'],['东港',310,420],['北苑',148,165]]
+  const f=spokenMatrix(rows,rotated)
+  const lead='看东港那'+axis
+  const request=lead+'，签收量直接加八。'
+  const symbol=lead+'签收量直接+8'
+  await f.say(request,symbol)
+  expect(await f.say('东港的签收量是多少')).toContain('428')
+  const second='北苑这'+axis+'的进货量直接'
+  await f.say(second+'−13个吧','啊，'+second+'减十三个吧。')
+  expect(await f.say('北苑的进货量是多少')).toContain('135')
+  const before=f.snapshot()
+  await f.say('诶，给东港的签收量直接加八啊！','诶给东岗的签收量直接+8啊').catch(()=>{})
+  expect(f.snapshot()).toEqual(before)
+  for(const [a,b]of [
+    [symbol,symbol],[request,symbol.replace('+8','-8')],[request,symbol.replace('东港','北苑')],
+    [request,symbol.replace('签收','进货')],[request,symbol.replace('8','9')],
+    [request,symbol.replace('那','这')],[request,symbol.replace(axis,rotated?'行':'列')],
+    ['看'+lead.slice(1)+'，签收量直接+8',symbol],[request,symbol+'是多少'],[request,symbol+'，别改了'],[request,symbol.replace('直接','')],
+    [request,lead+'签收量直接+8+1'],[lead+'签收量直接加8',symbol],[request+'？',symbol],
+    [second+'减13',second+'-13'],[second+'减13个吧',second+'－１ ３个吧'],[second+'减13个吧',second+'-1 3个吧'],
+    [second+'减13个吧',second+'改成负十三个吧'],[second+'减13个吧',second+'-13吧'],
+  ]as const){
+    await f.say(a,b).catch(()=>{})
+    expect(f.snapshot(),a+' / '+b).toEqual(before)
+  }
+  for(const variant of [[...rows,['东港那'+axis,17,30]],
+    rows.map((r,i)=>[...r,i?5:'签收量直接']),rows.map((r,i)=>[...r,i?8:'签收量'])]){
+    const g=spokenMatrix(variant,rotated)
+    const original=g.snapshot()
+    await g.say(request,symbol).catch(()=>{})
+    expect(g.snapshot()).toEqual(original)
+  }
+})
+
+it.each([false,true])('matches a signed quantity to a spoken order, never a bare calculation, rotated %s',async rotated=>{
+  const rows=[['片区','咨询量','预约量'],['南站',31,120],['锦园',81,212]]
+  const f=spokenMatrix(rows,rotated)
+  const sign='请把南站的预约量−15个'
+  const words='请把南站的预约量减去十五个。'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(words,sign)
+  expect(await f.say('南站的预约量是多少')).toContain('105')
+  await f.say('帮我把锦园的咨询量+7','帮我把锦园的咨询量加七吧。')
+  expect(await f.say('锦园的咨询量是多少')).toContain('88')
+  await f.say('把南站的预约量加十二','把南站的预约量＋12。')
+  expect(await f.say('南站的预约量是多少')).toContain('117')
+  const before=f.snapshot()
+  for(const alt of [
+    sign,words.replace('十五','五十'),words.replace('南站','锦园'),words.replace('预约','咨询'),
+    words.replace('减去','加上'),words.replace('减去','改成负'),words.replace('个',''),
+    words.replace('请把',''),words.replace('请把','给'),words+'先别改',words+'是多少',
+    '请把南站的预约量减去十五个，库存也一样','如果'+words,'他说'+words,words+'？',
+  ]){
+    await f.say(sign,alt).catch(()=>{})
+    expect(f.snapshot(),alt).toEqual(before)
+  }
+  for(const [a,b] of [
+    ['南站的预约量-15','南站的预约量减十五'],['南站的预约量-15','把南站的预约量减十五'],
+    ['把南站的预约量减十五','把南站的预约量-15%'],[words,sign.replace('15','1 5')],
+    [words,sign.replace('15','１ ５')],[sign,'请把南站的预约量减去十五个吗'],
+    ['请把南站的预约量-15','请把南站的预约量−15'],['把南站的预约量-15','把南站的预约量减15是多少'],
+  ] as const){
+    await f.say(a,b).catch(()=>{})
+    expect(f.snapshot(),a+' / '+b).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const collision of [[...rows,['把南站',10,13]],[...rows,['南站',15,20]],
+    rows.map((r,i)=>[...r,i?6:'预约量']),rows.map((r,i)=>[...r,i?6:'南站的预约量'])]){
+    const g=spokenMatrix(collision,rotated)
+    const original=g.snapshot()
+    await g.say(words,sign).catch(()=>{})
+    expect(g.snapshot()).toEqual(original)
+  }
+})
+
+it.each([false,true])('checks a spoken record locator and a direct delta against both rows and headings, rotated %s',async rotated=>{
+  const f=spokenMatrix([['站点','访问量','客流量'],['南岭',52,14],['港湾',17,9]],rotated)
+  await f.say('把南岭那条记录里客流量的数值改成425。','把南岭那条记录里的客流量改成四百二十五')
+  expect(await f.say('南岭的客流量是多少')).toContain('425')
+  await f.say('请把港湾这条记录中访问量改成117。')
+  expect(await f.say('港湾的访问量是多少')).toContain('117')
+  const axis=rotated?'列':'行'
+  const plus='啊，把港湾那'+axis+'的访问量直接加16吧。'
+  const other='嗯把港湾那'+axis+'的访问量直接+16吧'
+  await f.say(plus,other)
+  expect(await f.say('港湾的访问量是多少')).toContain('133')
+  await f.say('嗯，把南岭的客流量直接减二十。')
+  expect(await f.say('南岭的客流量是多少')).toContain('405')
+  const before=f.snapshot()
+  for(const peer of [other.replace('+16','-16'),other.replace('+16','+17'),other.replace('港湾','南岭'),
+    other.replace('直接',''),other.replace('+16','+1 6'),other+'取消',other+'是多少',other+'不对',
+    other.replace('嗯把','我说把'),other.replace('嗯把','如果把')]){
+    await expect(f.say(plus,peer),peer).rejects.toThrow()
+  }
+  for(const raw of [other,'啊，港湾的访问量直接加16吧','把南岭的客流量直接减二十是多少','请把港湾这条记录中访问量改成117，等等'])
+    await f.say(raw).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(before)
+})
+
+it.each([false,true])('distinguishes a budget heading from a request to calculate, rotated %s',async rotated=>{
+  const rows=[['门店','预算','结算量','项目预算'],['东江',76,49,59],['荷塘',39,18,62]]
+  const f=spokenMatrix(rows,rotated)
+  await f.say('快把东江的预算加上十二就行。','快把东江的预算+12就行')
+  await f.say('给荷塘的结算量-7','给荷塘的结算量减掉七')
+  await f.say('麻烦帮忙把荷塘的项目预算减去九','麻烦帮忙把荷塘的项目预算-9')
+  expect(await f.say('东江的预算是多少')).toContain('88')
+  expect(await f.say('荷塘的结算量是多少')).toContain('11')
+  expect(await f.say('荷塘的项目预算是多少')).toContain('53')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  const exact='快把东江的预算加上十二'
+  const peer='快把东江的预算+12'
+  for(const words of [peer,peer.replace('预算','项目预算'),peer.replace('+','-'),peer+'吗？',peer+'等会儿',
+    '刚才他说'+peer,peer.replace('东江','荷塘'),peer.replace('预算','预算计算一下'),peer.replace('快把','请算算')]) {
+    await f.say(words,words).catch(()=>{})
+    expect(f.snapshot(),words).toEqual(saved)
+    if(words!==peer) {
+      await f.say(exact,words).catch(()=>{})
+      expect(f.snapshot(),words).toEqual(saved)
+    }
+  }
+  for(const q of ['给我算算东江的预算加十二是多少','快把东江的预算加上十二会是多少？','算一下东江的预算加十二','不要改，东江的预算加十二是多少']){
+    await f.say(q).catch(()=>{})
+    expect(f.snapshot(),q).toEqual(saved)
+  }
+})
+
+it.each([false,true])('keeps a locative that might start a different measure ambiguous, transposed %s',async rotated=>{
+  const f=spokenMatrix([['站点','中转量','转量'],['荷塘',62,37],['荷西',8,19]],rotated)
+  const before=f.snapshot()
+  const message='把荷塘这条记录中转量的数值改成九。'
+  for (const peer of [message,'把荷塘这条记录中的转量改成9']) {
+    await f.say(message,peer).catch(()=>undefined)
+    expect(f.snapshot(),peer).toEqual(before)
+  }
+  await f.say('把荷塘这条记录中的转量改成9')
+  expect(await f.say('荷塘的转量是多少')).toContain('9')
+  expect(await f.say('荷塘的中转量是多少')).toContain('62')
+})
+
+it.each([false,true])('uses the spoken arithmetic verb to check a sign on an explicit physical axis, rotated %s',async rotated=>{
+  const data=[['区域','调拨量','签收量'],['石桥',202,86],['仙林',57,39]]
+  const axis=rotated?'列':'行',other=rotated?'行':'列'
+  const f=spokenMatrix(data,rotated)
+  const words='麻烦帮忙把石桥这一'+axis+'的签收量加上十四就行。'
+  const sign='麻烦帮忙把石桥这一'+axis+'的签收量+14就行'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(words,sign)
+  expect(await f.say('石桥的签收量是多少')).toContain('100')
+  const second='请将仙林那'+axis+'的调拨量'
+  await f.say(second+'−12',second+'减去十二。')
+  expect(await f.say('仙林的调拨量是多少')).toContain('45')
+  const saved=f.snapshot()
+  for (const alt of [sign,words.replace('加上','减去'),words.replace('石桥','仙林'),
+    words.replace('签收量','调拨量'),words.replace('十四','四十'),words.replace('十四','1 4'),
+    words.replace('这一','那一'),words.replace(axis,other),words.replace('这一'+axis,''),
+    words.replace('麻烦帮忙',''),words+'先别改',words.replace('。','吗？'),'看看'+words,'如果'+words]) {
+    await f.say(alt,sign).catch(()=>undefined)
+    expect(f.snapshot(),alt).toEqual(saved)
+  }
+  await f.say(words.replace(axis,other),sign.replace(axis,other)).catch(()=>undefined)
+  await f.runner.run({text:sign,binding:f.runner.current()},f.abort.signal,vi.fn()).catch(()=>undefined)
+  expect(f.snapshot()).toEqual(saved)
+  for (const grid of [[...data,['石桥这一'+axis,6,7]],[...data,['帮忙把石桥',4,5]],
+      [['区域','签收量加','签收量'],...data.slice(1)],[...data,['石桥',26,72]]]) {
+    const g=spokenMatrix(grid,rotated),before=g.snapshot()
+    await g.say(words,sign).catch(()=>undefined)
+    expect(g.snapshot()).toEqual(before)
+  }
+})
+
+it.each([false,true])('checks short spoken adjustments against the complete named item and the signed peer, rotated %s',async rotated=>{
+  const data=[['站点','库存','销量'],['春江',57,24],['东岭',31,53]]
+  const f=spokenMatrix(data,rotated)
+  const action='麻烦帮忙把春江这一项的销量减十一就好。'
+  const sign='麻烦帮忙把春江这一项的销量-11就好'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(action,sign)
+  expect(await f.say('春江的销量是多少')).toContain('13')
+  await f.say('请赶紧把东岭的库存+5','请赶紧把东岭的库存加五')
+  expect(await f.say('东岭的库存是多少')).toContain('36')
+  const plus='麻烦帮忙把春江的库存加上十三就行。'
+  const peer='麻烦帮忙把春江的库存+13就行'
+  await f.say(plus,peer)
+  expect(await f.say('春江的库存是多少')).toContain('70')
+  await f.say('快把东岭的销量-9','快把东岭的销量减去九')
+  await f.say('给东岭的销量减掉十一。','给东岭的销量-11')
+  expect(await f.say('东岭的销量是多少')).toContain('33')
+  const before=f.snapshot()
+  for (const alt of [peer,plus.replace('加上','减掉'),plus.replace('十三','三十'),plus.replace('春江','东岭'),
+      plus.replace('库存','销量'),plus.replace('麻烦',''),plus+'先不动了',plus.replace('。','吗？')]) {
+    await expect(f.say(peer,alt),alt).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for (const other of [sign,action.replace('减','加'),action.replace('春江','东岭'),action.replace('销量','库存'),
+    action.replace('这一项','那一项'),action.replace('十一','十'),action+'算了',action+'再减十',
+    action.replace('。','？'),'他说'+action,'看看'+action,'如果'+action,action.replace('帮忙把','把')]){
+    await expect(f.say(sign,other),other).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for (const symbol of ['+11','- 1 1','-11+2','-11%','-11，等等']){
+    await expect(f.say(action,sign.replace('-11',symbol)),symbol).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const label of ['春江','帮忙把春江','春江这一项']){
+    const g=spokenMatrix([...data,[label,22,90]],rotated), saved=g.snapshot()
+    await expect(g.say(action,sign),label).rejects.toThrow()
+    if (label !== '春江这一项') await expect(g.say(plus,peer),label).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
+
+it.each([false,true])('requires a spoken delta after 给 and two literal live coordinates, rotated %s',async rotated=>{
+  const data=[['区域','发货量','签收量'],['南坡',10,19],['北山',27,13]]
+  const f=spokenMatrix(data,rotated)
+  const action='给北山的签收量加七。'
+  const sign='给北山的签收量+7'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(action,sign)
+  expect(await f.say('北山的签收量是多少')).toContain('20')
+  await f.say('请给南坡的发货量减三','请给南坡的发货量减3。')
+  expect(await f.say('南坡的发货量是多少')).toContain('7')
+  await f.say('给北山的签收量 − 4','给北山的签收量减4')
+  expect(await f.say('北山的签收量是多少')).toContain('16')
+  const before=f.snapshot()
+  for(const peer of [sign,action.replace('加','减'),action.replace('七','十七'),action.replace('北山','南坡'),
+    action.replace('签收','发货'),action.replace('给','把'),action+'等一等','他说'+action,'如果'+action,
+    action.replace('七。','七是多少'),action+'然后减二',action.replace('。','？')]){
+    await expect(f.say(sign,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const symbol of ['+7+2','- 7','+ 7 0','+7%','+7，算了','+7是几']){
+    await expect(f.say(action,sign.replace('+7',symbol)),symbol).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+  for(const collision of ['给北山','北山']){
+    const g=spokenMatrix([...data,[collision,10,29]],rotated), saved=g.snapshot()
+    await expect(g.say(action,sign)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
+
+it.each([false,true])('requires the spoken verb to confirm a direct signed quantity, rotated %s',async rotated=>{
+  const f=spokenMatrix([['区域','发货量','签收量'],['城东',65,8],['南岸',21,14]],rotated)
+  const minus='嗯，把城东的发货量直接减十二吧。'
+  const sign='把城东的发货量直接 - 12'
+  expect(workAdmission(sign,'spreadsheet')).toBe(true)
+  await f.say(minus,sign)
+  expect(await f.say('城东的发货量是多少')).toContain('53')
+  await f.say('把城东的发货量直接−12',minus)
+  expect(await f.say('城东的发货量是多少')).toContain('41')
+  await f.say('把城东的发货量直接＋12','把城东的发货量直接加十二')
+  expect(await f.say('城东的发货量是多少')).toContain('53')
+  const before=f.snapshot()
+  for(const peer of [sign,minus.replace('减','加'),minus.replace('减','改为负'),minus.replace('十二','二十'),
+    minus.replace('城东','南岸'),minus.replace('发货量','签收量'),minus.replace('直接',''),minus+'不要改']){
+    await expect(f.say(sign,peer),peer).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const symbol of ['- 1 2','--12','+12','-12+2','−12%','=-12','-12，等等','-12是多少']){
+    await expect(f.say(minus,sign.replace('- 12',symbol)),symbol).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('checks ambiguous increases against literal longer headers before writing, rotated %s',async rotated=>{
+  const rows=[['网点','库存','退货量'],['东城',32,11],['西桥',28,12]]
+  const f=spokenMatrix(rows,rotated)
+  await f.say('把东城的库存增加12','把东城的库存加上十二')
+  expect(await f.say('东城的库存是多少')).toContain('44')
+  await f.say('将西桥的退货量改成4再库存增加8','把西桥的退货量改成四，库存加上八')
+  expect(await f.say('西桥的库存是多少')).toContain('36')
+  expect(await f.say('西桥的退货量是多少')).toContain('4')
+  expect(f.model).not.toHaveBeenCalled()
+  const g=spokenMatrix(rows.map((r,i)=>[...r,i===0?'库存增':7]),rotated)
+  const before=g.snapshot()
+  for(const phrase of ['把东城的库存增加十二','把东城的库存增减十二','把东城的退货量改成四库存增加十二']){
+    await expect(g.say(phrase),phrase).rejects.toThrow()
+    expect(g.snapshot()).toEqual(before)
+  }
+  await expect(g.say('把东城的库存加上12','把东城的库存增加十二')).rejects.toThrow()
+  expect(g.snapshot()).toEqual(before)
+  await g.say('把东城的库存加上12')
+  expect(await g.say('东城的库存是多少')).toContain('44')
+})
+
+it('retains ambiguous literal names when speech omits a possessive or uses a direct adverb',async()=>{
+  const actual=spokenMatrix([['门店','客流量','客流量数值'],['东门',12,24],['泉水',18,30]])
+  expect(await actual.say('把东门的客流量数值直接加16')).toContain('C2')
+  expect(await actual.say('东门的客流量是多少')).toContain('12')
+  for(const [other,spoken] of [
+    ['客流量直接','把东门的客流量直接加16'],
+    ['数值','把东门那条记录里客流量的数值改成81'],
+  ] as const) {
+    const f=spokenMatrix([['门店','客流量',other],['东门',18,5],['东门那条记录里客流量',19,6],['西口',21,8]])
+    const before=f.snapshot()
+    await expect(f.say(spoken),spoken).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
+
+it('rejects competing literal records before interpreting colloquial edit prefixes', async () => {
+  for(const [row,phrase] of [
+    ['给北城','给北城的库存改成55'],['北城这一项','把北城这一项的库存改成55'],
+    ['北城那条记录里','把北城那条记录里的库存改成55'],
+  ] as const){
+    const f=spokenMatrix([['商铺','库存'],['北城',21],[row,31],['西区',8]])
+    const before=f.snapshot()
+    await expect(f.say(phrase),phrase).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
 it('distinguishes modifying a cell from asking about arithmetic and qualified changes', async () => {
   const f = spokenMatrix([
     ['班次', '实到数', '剩余数'],
@@ -4919,6 +7654,425 @@ it.each([false, true])('checks a spoken change against its stated final value, r
   expect(await f.say('东区的人数现在是多少')).toContain('90')
 })
 
+it.each([false,true])('verifies both sides of a cell replacement after a spoken acknowledgement, transpose %s', async rotated=>{
+  const table=[['分站','入库量','出库量'],['江东',85,22],['山前',11,42]]
+  const f=spokenMatrix(table,rotated)
+  const a='好，把江东的入库量设为一百五十二。', b='好把江东的入库量设为152'
+  await f.say(a,b)
+  await f.say('好的，帮我将山前的出库量改成73。','好的帮我将山前的出库量改成七十三')
+  expect(await f.say('江东的入库量是多少')).toContain('152')
+  expect(await f.say('山前的出库量是多少')).toContain('73')
+  expect(await f.say('江东的出库量是多少')).toContain('22')
+  expect(await f.say('山前的入库量是多少')).toContain('11')
+  const before=f.snapshot()
+  for(const other of ['如果'+b,'刚才说'+b,b+'先别动',b+'对吗',b+'再加三',b.replace('152','153'),
+    b.replace('江东','山前'),b.replace('设为','加上'),b.replace('入库','出库'),b.replace('的','')])
+    await expect(f.say(a,other),other).rejects.toThrow()
+  await expect(f.runner.run({text:a,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  for(const competitor of ['好把江东','把江东','江东的入库量','江冬']){
+    const other=spokenMatrix([...table,[competitor,4,7]],rotated),old=other.snapshot()
+    await expect(other.say(a,b),competitor).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+})
+
+it.each([false,true])('keeps polite leads, split verbs and direct adverbs outside a located scalar, transpose %s',async rotated=>{
+  const axis=rotated?'列':'行'
+  const grid=[['营业部','取件数','暂存量'],['湖东',39,7],['清溪',28,45]]
+  const f=spokenMatrix(grid,rotated)
+  const speak='请帮忙把湖东这一'+axis+'暂存量改成72吧。'
+  const split='麻烦你改一下清溪那'+axis+'取件数为35。'
+  const direct='将湖东那个取件数直接改成103。'
+  for(const [text,heard,check,expected] of [
+    [speak,speak.replace('72','七十二'),'湖东的暂存量是多少','72'],
+    [split,split.replace('35','三十五'),'清溪的取件数是多少','35'],
+    [direct,direct.replace('103','一百零三'),'湖东的取件数是多少','103']
+  ] as const){
+    expect(workAdmission(text,'spreadsheet')).toBe(true)
+    await f.say(text,heard)
+    expect(await f.say(check)).toContain(expected)
+  }
+  const before=f.snapshot()
+  for(const text of [speak,split,direct]){
+    for(const other of [text.replace(/\d+/u,'89'),text.replace(/请帮忙|直接|改一下/u,''),
+      '只检查'+text,'他说'+text,'如果'+text,text.replace('。','吗？'),text+'先别动']){
+      await expect(f.say(text,other),other).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    await expect(f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  }
+  expect(await f.say('清溪的暂存量是多少')).toContain('45')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [text,header,record] of [[speak,'其他量','帮忙把湖东'],[split,'取件数为','河湾'],[direct,'取件数直接','河湾']] as const){
+    const g=spokenMatrix([['营业部','取件数','暂存量',header],['湖东',39,7,53],['清溪',28,45,16],[record,48,22,33]],rotated)
+    const saved=g.snapshot()
+    await expect(g.say(text)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
+it('keeps both names, the axis and the surrounding speech for colloquial header changes',async()=>{
+  const table=[['仓库','入库数','库存'],['南河',16,88],['云岚',26,75]]
+  for (const text of [
+    '请你，列名这个入库数改叫当日入库数。',
+    '帮我把当前表格里列名入库数改成当日入库数。',
+    '我看一下这个表格，把入库数那个列头改为当日入库数。',
+    '表头，入库数这一格换个名字叫当日入库数。',
+    '我看着这张表，把入库数的列名称换成当日入库数。',
+    '改下表格里入库数那一列的名字，改成当日入库数。',
+    '赶紧把当前表里入库数这个表头改成当日入库数吧。',
+  ]){
+    const f=spokenMatrix(table)
+    const before=f.snapshot()
+    for(const peer of [text.replace('入库数','库存'),text.replace('当日','上周'),text+'不要改了', '听说'+text]){
+      await expect(f.say(text,peer),peer).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    await expect(f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    await f.say(text,text.replaceAll('，','').replace('。',''))
+    expect(await f.say('云岚的当日入库数是多少')).toContain('26')
+    expect(await f.say('南河的库存是多少')).toContain('88')
+  }
+  for (const [title,text] of [
+    ['那个入库数','表头那个入库数改叫本月入库数'],
+    ['列名入库数','把当前表里列名入库数改成本月入库数'],
+    ['入库数这个列头','我看下这张表，把入库数这个列头改成本月入库数'],
+    ['出库数','把当前表格里的列明入库数改成本月入库数'],
+    ['访问数','我看下这表格，把入库数那个猎头改成本月入库数'],
+    ['入库数这一格','表头入库数这一格换个名字叫本月入库数'],
+    ['入库数这列','改下表里入库数这列的名称改成本月入库数'],
+    ['门店数','请把库存的行名改叫本月库存'],
+  ] as const){
+    const f=spokenMatrix([['仓库','入库数',title,'库存'],['金水',4,6,8],['新北',5,7,9]])
+    const before=f.snapshot()
+    await expect(f.say(text)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
+it('checks explicit axis titles and late listener requests against literal and homophonic headings',async()=>{
+  const grid=[['营业部','清点量','暂存量'],['湖东',39,7],['清溪',28,45]]
+  const f=spokenMatrix(grid)
+  const early='请把这张表格里清点量这一列的表头改成当日清点量。'
+  const late='暂存量那栏的名字，现在帮我换成昨日暂存量。'
+  const before=f.snapshot()
+  for(const text of [early,late]){
+    expect(workAdmission(text,'spreadsheet')).toBe(true)
+    for(const peer of [text.replace(/表头|名字/u,'行名'),text.replace(/当日|昨日/u,'本周'),
+      text.replace(/这张表格里|现在帮我/u,''),'他说'+text,text.replace('。','可以吗？'),text+'算了']){
+      await expect(f.say(text,peer),peer).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    await expect(f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  }
+  for(const words of ['请把清点量这列改成累计清点量','请把清点量这一行的表头改成累计清点量',
+    '请把清点量这列的行名改成累计清点量','清点量那栏的名字现在帮我换成暂存量','查一下清点量那栏的名字再改成累计清点量']){
+    await f.say(words).catch(()=>{})
+    expect(f.snapshot()).toEqual(before)
+  }
+  await f.say(early)
+  await f.say(late,late.replace('，',''))
+  expect(await f.say('湖东的当日清点量是多少')).toContain('39')
+  expect(await f.say('清溪的昨日暂存量是多少')).toContain('45')
+  for(const label of ['清点亮','里清点量','清点量这一列','表格里清点量这一列的表头']){
+    const g=spokenMatrix([['营业部','清点量',label],['湖东',9,28],['清溪',20,13]])
+    const saved=g.snapshot()
+    await expect(g.say(early),label).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
+it.each([false,true])('binds a verb-first scalar to exactly one live record and measure, transpose %s',async rotated=>{
+  const rows=[['库房','盘点量','周转量'],['西塘',81,32],['北江',43,22]]
+  const f=spokenMatrix(rows,rotated)
+  for (const words of ['请改一下西塘的周转量为66','调整北江盘点量的数值到29','改北江的周转量成29',
+    '麻烦你修改一下西塘的盘点量的值为66吧','给我调整一下西塘周转量的数字到66']){
+    expect(workAdmission(words,'spreadsheet'),words).toBe(true)
+    await f.say(words,words.replace('66','六十六').replace('29','二十九')+'。')
+  }
+  for (const [record,value] of [['北江','29'],['西塘','66']])
+    for (const name of ['盘点量','周转量'])expect(await f.say(record+'的'+name+'是多少')).toContain(value)
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('rejects uncertain or competing verb-first scalar addresses without guessing',async()=>{
+  const data=[['站点','登记量'],['南湖',29],['长河',117]]
+  const text='改一下南湖的登记量的数值为51'
+  const f=spokenMatrix(data)
+  const before=f.snapshot()
+  for(const other of [text.replace('南湖','南胡'),text.replace('南湖','长河'),text.replace('的数值',''),
+    text.replace('改一下','调整'),text.replace('51','五十'),text.replace('51','5 1'),text+'吨',
+    text+'怎么改',text+'吗？','不要'+text,text+'再发给他',text+'先别动','假如'+text,'别人说'+text,
+    text.replace('的登记量','登记量'),text.replace('51','51.6'),text.replace('的数值','的值')]){
+    await expect(f.say(text,other),other).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  await expect(f.runner.run({text,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+  for (const rows of [
+    ...['下南湖','南胡','南湖','南湖的登记量','南湖的'].map(n=>[...data,[n,21]]),
+    ...['登记量的数值','登记量的数值为','登记量','登记亮','南湖','南湖的登记量'].map(n=>[['站点','登记量',n],['南湖',29,381],['长河',117,22]])
+  ]){
+    const g=spokenMatrix(rows),saved=g.snapshot()
+    await expect(g.say(text),String(rows)).rejects.toThrow()
+    expect(g.snapshot()).toEqual(saved)
+  }
+})
+
+it.each([false,true])('resolves a named entry and its literal measure with both readings, transpose %s',async rotated=>{
+  const f=spokenMatrix([['库区','备货量','到货量'],['海湾',30,41],['北岸',15,22]],rotated)
+  await f.say('把海湾这个条目里的备货量改成九十六。','把海湾这个条目里的备货量改成96')
+  await f.say('把北岸那个条目的到货量直接改成55')
+  await f.say('把北岸的那个备货量直接改成67')
+  await f.say('修改一下，海湾的到货量为32。','修改一下海湾的到货量为32')
+  for(const [text,value]of [['海湾的备货量','96'],['北岸的到货量','55'],['北岸的备货量','67'],['海湾的到货量','32']] as const)
+    expect(await f.say(text+'是多少')).toContain(value)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('preserves a competing record or header and refuses uncertain entry qualifiers',async()=>{
+  const first='把东湖那个条目里客流量改成85'
+  const second='把东湖的那个客流量直接改成85'
+  for(const [text,row,header]of [
+    [first,'东湖那个条目','人数'],[first,'东湖那个条目里','人数'],[first,'西湖','条目里客流量'],
+    [second,'西湖','那个客流量'],[second,'西湖','客流量直接'],[second,'东湖的那个','人数'],
+  ] as const){
+    const f=spokenMatrix([['门店','客流量',header],['东湖',18,5],[row,19,6]])
+    const start=f.snapshot()
+    await expect(f.say(text)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(start)
+  }
+  const f=spokenMatrix([['门店','客流量','成交量'],['东湖',18,5],['西湖',19,6]])
+  const start=f.snapshot()
+  for(const other of ['不'+first,first+'先别改',first+'改成88',first.replace('85','18'),
+    first.replace('东湖','西湖'),first.replace('客流','成交'),first.replace('条目里','')])
+    await expect(f.say(first,other),other).rejects.toThrow()
+  expect(f.snapshot()).toEqual(start)
+})
+
+it.each([false,true])('binds a joined cell name only at a unique literal row and field boundary, transpose %s', async rotated=>{
+  const rows=[['库区','发货量','进货量'],['海岛',25,85],['云谷',27,95]]
+  const f=spokenMatrix(rows,rotated)
+  await f.say('改一下海岛发货量为两百八十四。','改一下海岛发货量为284')
+  await f.say('麻烦把云谷进货量改成98吧','麻烦把云谷进货量改成九十八吧')
+  expect(await f.say('海岛的发货量是多少')).toContain('284')
+  expect(await f.say('云谷的进货量是多少')).toContain('98')
+  expect(await f.say('海岛的进货量是多少')).toContain('85')
+  expect(await f.say('云谷的发货量是多少')).toContain('27')
+  expect(f.model).not.toHaveBeenCalled()
+})
+it('rejects competing splits, homophones, qualifiers, and a missing or inconsistent second reading of a joined cell',async()=>{
+  const base=[['库区','发货量'],['海岛',25],['云谷',27]]
+  const words='改一下海岛发货量为284'
+  for(const rows of [
+    ...['海岛','海岛发货量','海岛发','海导','改一下海岛','岛发货量'].map(n=>[...base,[n,22]]),
+    ...['海岛','海岛发货量','岛发货量','发货量','发货亮'].map(n=>[['库区','发货量',n],['海岛',25,11],['云谷',27,15]]),
+    [['库区','发货量','货量'],['海岛',25,41],['海岛发',27,42]],
+    [['库区','发货量','货亮'],['海岛',25,41],['海导发',27,42]],
+  ]){
+    const f=spokenMatrix(rows)
+    const before=f.snapshot()
+    await expect(f.say(words)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  const f=spokenMatrix(base),before=f.snapshot()
+  for (const peer of ['改一下海导发货量为284','改一下云谷发货量为284','改一下海岛发货量为287',
+      '改一下海岛发货量为2 84','改一下海岛发货量为2，84','改一下海岛发货量为284吨',
+      words+'可以吗',words+'等等',words+'先不要改',words+'再加2','我只是说'+words,'帮我看看'+words]){
+    await expect(f.say(words,peer),peer).rejects.toThrow()
+  }
+  await expect(f.runner.run({text:words,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.snapshot()).toEqual(before)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('checks a directed scalar against both readings, the full lead and literal axes, transpose %s', async rotate=>{
+  const f=spokenMatrix([['区域','领用量','调入量'],['石塘',31,7],['北园',13,15]],rotate)
+  const axis=rotate?'列':'行'
+  const value=40+Math.floor(Math.random()*80)
+  const amount=2+Math.floor(Math.random()*13)
+  const directive='哎呀，麻烦你赶紧把北园那一'+axis+'的领用量调整为'+value+'呗。'
+  await f.say(directive,directive.replace('，','').replace('。',''))
+  await f.say('立刻帮忙把石塘那条记录的调入量减掉'+amount+'吧')
+  expect(await f.say('北园的领用量是多少')).toContain(String(value))
+  expect(await f.say('石塘的调入量是多少')).toContain(String(7-amount))
+  expect(await f.say('石塘的领用量是多少')).toContain('31')
+  expect(await f.say('北园的调入量是多少')).toContain('15')
+  expect(f.model).not.toHaveBeenCalled()
+  const saved=f.snapshot()
+  const next=directive.replace(String(value),String(value+1))
+  for(const veto of [next.replace('北园','石塘'),next.replace('领用','调入'),next.replace('那一','这一'),
+    next.replace(String(value+1),String(value+2)),next.replace('调整为','增加'),next+'先别动','举例说'+next]){
+    await f.say(next,veto).catch(()=>{})
+    await f.say(veto,next).catch(()=>{})
+    expect(f.snapshot(),veto).toEqual(saved)
+  }
+  for(const blocked of [next.replace(axis,rotate?'行':'列'),next.replace('呗。','吗？'),'看表，把石塘那'+axis+'的领用量改成62']){
+    await f.say(blocked).catch(()=>{})
+    expect(f.snapshot(),blocked).toEqual(saved)
+  }
+  for(const label of ['北园那一'+axis,'赶紧把北园','赶紧把北园那一'+axis,'北园那一'+axis+'的']){
+    const conflict=spokenMatrix([['区域','领用量'],['北园',21],[label,16]],rotate)
+    const before=conflict.snapshot()
+    await conflict.say(directive).catch(()=>{})
+    expect(conflict.snapshot(),label).toEqual(before)
+  }
+})
+
+it.each([false,true])('checks one named quantity through interjections, urgency and request particles, transpose %s', async rotate=>{
+  const f=spokenMatrix([['区域','库存','到货量'],['银湖',74,39],['高新',25,56]],rotate)
+  await f.say('嘿，赶紧把银湖那条的到货量改成八十一呗！','嘿赶紧把银湖那条的到货量改成81呗')
+  await f.say('啊，快把高新那个库存改成135嘛！','啊快把高新那个库存改成一百三十五嘛')
+  await f.say('哎，快把高新的库存减十二嘛！','哎快把高新的库存减12嘛')
+  await f.say('麻烦帮忙把银湖的库存加上8就行。','麻烦帮忙把银湖的库存加上八就行')
+  await f.say('嘿，给高新的到货量直接加六啊！','嘿给高新的到货量直接+6啊')
+  expect(await f.say('高新的库存是多少')).toContain('123')
+  expect(await f.say('高新的到货量是多少')).toContain('62')
+  expect(await f.say('银湖的到货量是多少')).toContain('81')
+  expect(await f.say('银湖的库存是多少')).toContain('82')
+  expect(f.model).not.toHaveBeenCalled()
+  // A separate formatting request may still reach the planner. It
+  // cannot be interpreted as a write to an identically named value.
+  const before=f.snapshot()
+  for(const text of ['将高新那个列宽设置为120','把高新的高度调到25','给高新的库存加6，先别动']) {
+    await f.say(text).catch(()=>undefined)
+    expect(f.snapshot(),text).toEqual(before)
+  }
+})
+
+it('preserves a spoken quantity question even when the general planner proposes a write',async()=>{
+  for(const words of ['把高新的库存改成140吗？','把银湖的库存改成八十一了吗','给高新的库存加6？',
+    '把高新的库存减五是不是','把银湖那行库存设成12对吗？']){
+    const f=spokenMatrix([['区域','库存'],['银湖',74],['高新',25]])
+    const initial=f.snapshot(), binding=f.runner.current()
+    expect(inquiryOnly({text:words,binding}),words).toBe(true)
+    expect(inquiryOnly({text:'把高新的库存改成140',local:words,binding}),words).toBe(true)
+    f.answers.push({intent:'edit',actions:['write']},{operations:[{op:'write',range:'B3',sheetId,cells:[[140]]}]})
+    await f.say(words).catch(()=>undefined)
+    expect(f.snapshot(),words).toEqual(initial)
+  }
+})
+
+it('does not turn quantity questions, corrections or a disputed address into spoken edits', async ()=>{
+  const words='嘿，赶紧把银湖的到货量改成81呗'
+  const f=spokenMatrix([['区域','库存','到货量'],['银湖',74,39],['高新',25,56]])
+  const initial=f.snapshot()
+  const different=[words.replace('银湖','高新'),words.replace('81','82'),
+    words.replace('到货量','库存'),words.replace('改成','减去')]
+  for(const other of [...different,words.replace('81','8 1'),words.replace('呗','吗'),words+'？',
+    words+'先不要改',words+'然后撤销','如果'+words,'帮我看看'+words,'听他说'+words,words+'不对',
+    '先别'+words,'问一下'+words,words+'好不好','银湖到货量加五','嘿，银湖的到货量减7嘛',
+  ]) {
+    await expect(f.say(words,other),other).rejects.toThrow()
+    if(!different.includes(other))await f.say(other).catch(()=>undefined)
+    expect(f.snapshot(),other).toEqual(initial)
+  }
+  const collision=spokenMatrix([['区域','库存','库存直接'],['银湖',74,39],['高新',25,56]])
+  const before=collision.snapshot()
+  await expect(collision.say('嘿，给高新的库存直接减6呗')).rejects.toThrow()
+  expect(collision.snapshot()).toEqual(before)
+})
+
+it.each([false,true])('keeps a pointed record and an observation tied to unambiguous live labels, transpose %s', async rotate=>{
+  const rows=[['站点','访问量','浏览量'],['石门',15,96],['银湖',52,43]]
+  const f=spokenMatrix(rows,rotate)
+  await f.say('赶紧把银湖那条的浏览量改成八十九。','赶紧把银湖那条的浏览量改成89')
+  await f.say('我刚看到石门的访问量，马上改到一百。','我刚看到石门的访问量马上改到100')
+  expect(await f.say('银湖的浏览量是多少')).toContain('89')
+  expect(await f.say('石门的访问量是多少')).toContain('100')
+  expect(await f.say('石门的浏览量是多少')).toContain('96')
+  expect(await f.say('银湖的访问量是多少')).toContain('52')
+  const before=f.snapshot()
+  const q='把石门这条的访问量改成23'
+  for (const other of [q.replace('这条','那条'),q.replace('这条',''),q.replace('石门','银湖'),
+    q.replace('访问量','浏览量'),q.replace('23','32'),'如果'+q,q+'先别改']) {
+    await expect(f.say(q,other),other).rejects.toThrow()
+  }
+  expect(f.snapshot()).toEqual(before)
+  for (const competing of ['石门这条','石门','石门这一条的访问量','石门这条的访问量']) {
+    const other=spokenMatrix([...rows,[competing,33,91]],rotate)
+    const old=other.snapshot()
+    await expect(other.say(q.replace('这条',competing.startsWith('石门这一条')?'这一条':'这条'))).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  for (const competing of [
+    [...rows,['时门',33,44]],
+    [['站点','访问量','访问亮'],['石门',15,96],['银湖',52,43]],
+  ]) {
+    const other=spokenMatrix(competing,rotate)
+    const old=other.snapshot()
+    await expect(other.say('我刚看到石门的访问量，马上改到一百。','我刚看到石门的访问量马上改到100')).rejects.toThrow()
+    await expect(other.say('把石门的访问量改成108')).rejects.toThrow()
+    expect(other.snapshot()).toEqual(old)
+  }
+  const multi=spokenMatrix([...rows,['时门',6,17]],rotate)
+  const original=multi.snapshot()
+  await expect(multi.say('把银湖的访问量改成90，再把石门的访问量改成32')).rejects.toThrow()
+  expect(multi.snapshot()).toEqual(original)
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('requires an audio review and a named intersection after the table preface, rotated %s',async rotated=>{
+ const base=[['站点','调拨量','发货量'],['兰溪',23,6],['长桥',48,31]]
+ const axis=rotated?'列':'行'
+ const device='看表格把长桥那'+axis+'的调拨量改成207'
+ const hosted=device.replace('表格','表格，').replace('207','二百零七')+'。'
+ const run=(f:ReturnType<typeof spokenMatrix>,local=device,text=hosted,extra:Partial<WorkRequest>={})=>
+   f.runner.run({text,local,reviewedRow:true,binding:f.runner.current(),...extra},f.abort.signal,vi.fn())
+ const f=spokenMatrix(base,rotated),before=f.snapshot()
+ for(const extra of [{reviewedRow:undefined},{readOnly:true},{local:undefined}]){
+   await expect(run(f,device,hosted,extra)).rejects.toThrow()
+ }
+ for(const other of [device.replace('长桥','兰溪'),device.replace('调拨量','发货量'),device.replace('207','270'),
+      device.replace('改成','改为'),device.replace('那','这'),device.replace(axis,rotated?'行':'列'),'帮我'+device,
+      '同事说'+device,device+'等一下',device+'吗',device+'再改另一个',device.replace('格','')]){
+   await expect(run(f,other),other).rejects.toThrow()
+ }
+ for(const no of ['检查表格','看看表格','先看表格','我在看表格','只看表格','看表','读一下表格','转述他说看表格']){
+   await run(f,device.replace('看表格',no),hosted.replace('看表格',no)).catch(()=>{})
+ }
+ await run(f,device,device).catch(()=>{})
+ expect(f.snapshot()).toEqual(before)
+ await run(f)
+ expect(await f.say('长桥的调拨量是多少')).toContain('207')
+ expect(await f.say('兰溪的调拨量是多少')).toContain('23')
+ expect(await f.say('长桥的发货量是多少')).toContain('31')
+ expect(f.model).not.toHaveBeenCalled()
+ for(const name of ['把长桥','长桥那'+axis,'长桥那'+axis+'的','长桥','看表格把长桥','常桥']){
+   const other=spokenMatrix([...base,[name,37,41]],rotated),saved=other.snapshot()
+   await expect(run(other),name).rejects.toThrow()
+   expect(other.snapshot()).toEqual(saved)
+ }
+})
+
+it('requires an independently corroborated row marker and rejects longer live labels before a scalar edit',async()=>{
+ const base=[['地点','耗用量','结余量'],['河西',54,5],['安亭',33,7]]
+ const text='请把河西这一行的耗用量改成62。'
+ type Sheet=ReturnType<typeof spokenMatrix>
+ const say=(f:Sheet,local:string,extra:Partial<WorkRequest>={})=>f.runner.run({
+  text,local,binding:f.runner.current(),reviewedRow:true,...extra
+ },f.abort.signal,vi.fn())
+ for(const marker of ['镇一行','镇银行']){
+  const other=text.replace('这一行',marker)
+  const good=spokenMatrix(base)
+  await say(good,other)
+  expect(good.cells('B2:C3').map(row=>row.map(c=>c.value))).toEqual([[62,5],[33,7]])
+  expect(good.model).not.toHaveBeenCalled()
+  for(const name of ['转置','河西镇','河西这一行','河西'+marker,'河西镇一','河西镇银','河西','和西']){
+   const bad=name==='转置'?spokenMatrix(base,true):spokenMatrix([...base,[name,79,2]])
+   const before=bad.snapshot()
+   await expect(say(bad,other),marker+' / '+name).rejects.toThrow()
+   expect(bad.snapshot()).toEqual(before)
+  }
+  const hold=spokenMatrix(base),before=hold.snapshot()
+  for(const v of [other.replace('62','26'),other.replace('耗用','结余'),other.replace('河西','安亭'),other.replace('改成','加上'),
+   other.replace(marker,'这一列'),'之前'+other,other+'先等等',other+'吗',other+'别改了',other+'只看不动']){
+   await expect(say(hold,v),v).rejects.toThrow()
+  }
+  await expect(say(hold,other,{reviewedRow:undefined})).rejects.toThrow()
+  await expect(say(hold,other,{readOnly:true})).rejects.toThrow()
+  expect(hold.snapshot()).toEqual(before)
+ }
+})
+
 it('binds a heard row locator only with a literal axis and no conflicting live record', async () => {
   const run = (f: ReturnType<typeof spokenMatrix>) => f.say('把布料那行的余量改成八', '把布料纳型的余量改成八')
   const rows = [
@@ -5002,4 +8156,336 @@ it('keeps a trailing preserve-field qualifier out of the destination, even witho
     await expect(f.say(first!, second!)).rejects.toThrow()
   expect(f.after()).toEqual(saved)
   expect(f.model).not.toHaveBeenCalled()
+})
+
+it.each([false,true])('binds one framed place and one paused record to exact visible cells, rotated %s',async rotated=>{
+  const rows=[['区域','余量','发货量'],['青山',12,52],['南桥',32,78]]
+  const f=spokenMatrix(rows,rotated)
+  const amount=randomInt(131,348)
+  const frame='我看着表呢，把青山那边的余量改成'+amount
+  await f.say(frame,frame.replace('，',''))
+  expect(await f.say('青山的余量是多少')).toContain(String(amount))
+  const next=randomInt(362,584)
+  const full='啊赶紧把南桥那条的发货量改成'+next+'啊'
+  const split=full.replace('啊赶紧','啊，赶紧').replace('条的','条。的')+'。'
+  const pair=(a:string,b:string)=>rotated?f.say(a,b):f.say(b,a)
+  await pair(full,split)
+  expect(await f.say('南桥的发货量是多少')).toContain(String(next))
+  expect(await f.say('南桥的余量是多少')).toContain('32')
+  expect(await f.say('青山的发货量是多少')).toContain('52')
+  expect(f.model).not.toHaveBeenCalled()
+  for(const [a,b] of [[split,split],[frame,frame.replace('我看着表呢，','')],[frame,frame.replace('那边','这边')],
+    [full,split.replace(String(next),String(next+1))],[full,split.replace('发货量','余量')],
+    [full,split.replace('南桥','青山')],[full,split.replace('条。的','条的。')],[full,split+'先别动'],
+    [full,split.replace(String(next),String(next).slice(0,1)+'。'+String(next).slice(1))]] as const){
+    const g=spokenMatrix(rows,rotated)
+    const before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),b).toEqual(before)
+  }
+  for(const [long,a,b] of [['青山那边',frame,frame],['把青山',frame,frame],
+    ['南桥那条',full,split],['赶紧把南桥',full,split]] as const){
+    const g=spokenMatrix([...rows,[long,24,53]],rotated)
+    const before=g.snapshot()
+    await g.say(a,b).catch(()=>{})
+    expect(g.snapshot(),long).toEqual(before)
+  }
+})
+
+it.each([false,true])('resolves a spoken place cue at exactly one record and measure, rotated %s',async rotated=>{
+  const rows=[['城市','销量','到货量'],['滨江',41,8],['朝阳',70,11]]
+  const f=spokenMatrix(rows,rotated)
+  const command='把滨江那边销量的数字改成'
+  await f.say(command+'六十七。',command+'67')
+  expect(await f.say('滨江的销量是多少')).toContain('67')
+  const amount=randomInt(121,360)
+  await f.say('改一下朝阳这边到货量为'+amount)
+  expect(await f.say('朝阳的到货量是多少')).toContain(String(amount))
+  expect(await f.say('朝阳的销量是多少')).toContain('70')
+  const before=f.snapshot()
+  for(const other of [command.replace('那边','这边'),command.replace('滨江','朝阳'),command.replace('销量','到货量'),
+    '别'+command,'我看一下滨江那边销量，先别改成','如果'+command,'滨江那边销量应该是']){
+    await f.say(command+'25',other+'25').catch(()=>undefined)
+    expect(f.snapshot(),other).toEqual(before)
+  }
+  for(const alternative of ['滨江那边','滨江那','那边销量','销量的数字','数字']){
+    const conflict=alternative.startsWith('滨江')?[...rows,[alternative,22,98]]:
+      rows.map((row,i)=>[...row,i?23:alternative])
+    const g=spokenMatrix(conflict,rotated),initial=g.snapshot()
+    await g.say(command+'92').catch(()=>undefined)
+    expect(g.snapshot(),alternative).toEqual(initial)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+it.each([false,true])('keeps the full column command after an urgent preface, rotated %s',async rotated=>{
+  const f=spokenMatrix([['地点','销量','订单'],['秋水',21,8],['松山',32,7]],rotated)
+  const axis=rotated?'行':'列'
+  const cue='赶紧把销量'+axis+'里秋水改成'
+  const end='松山改成172'
+  await f.say('哎，'+cue+'125，'+end+'！','哎'+cue+'125'+end)
+  expect(await f.say('秋水的销量是多少')).toContain('125')
+  expect(await f.say('松山的销量是多少')).toContain('172')
+  expect(await f.say('松山的订单是多少')).toContain('7')
+  const next='哎'+cue+randomInt(55,99)+end,before=f.snapshot()
+  for(const mismatch of [next.replace('秋水','秋'),next.replace('松山','秋水'),next.replace('172','176'),
+    next.replace(axis,rotated?'列':'行'),'不要'+next,'我说的是'+next,next+'先别改了']){
+    await f.say(next,mismatch).catch(()=>undefined)
+    expect(f.snapshot(),mismatch).toEqual(before)
+  }
+  expect(f.model).not.toHaveBeenCalled()
+})
+
+it('accepts an elided recent table change or an explicit last cell only for a single live write',async()=>{
+  const {sheetUndoKind}=await import('../src/main/quick-command/workspace-tables')
+  const make=()=>spokenMatrix([['网点','销量'],['北辰',17],['金山',24]])
+  const set='把金山的销量改成'+randomInt(64,92)
+  const table='哎，表格上刚才改那一下帮我撤了吧'
+  const cell='哎，我刚调的那格帮我撤回去吧'
+  for(const sentence of [table,cell,'表里刚刚改这一处给我撤掉','我刚才改的那一格麻烦你撤销一下']){
+    const f=make()
+    expect(workAdmission(sentence,'spreadsheet'),sentence).toBe(true)
+    expect(sheetUndoKind(sentence)).toBe('singleCell')
+    await f.say(set)
+    expect(await f.say(sentence+'。',sentence.replace('哎，','').replace('一','1'))).toContain('已撤销')
+    expect(await f.say('金山的销量是多少')).toContain('24')
+    await expect(f.say(sentence)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const [request,peer] of [[cell,table],[cell,cell.replace('调','改')],[cell,cell.replace('调的那格','掉的那个')],
+      [cell,cell+'吗？'],[table,table.replace('哎，','2')],[table,table.replace('一下','两下')],
+      [table,'别'+table],[cell,'我只是说'+cell],[cell,cell+'再清空它'],[table,'上一张'+table.slice(2)],
+      [cell,''],[cell,'batch']] as const){
+    const f=make()
+    await f.say(peer==='batch'?'把金山的销量改成81，北辰的销量改成78':set)
+    const before=f.snapshot()
+    await f.say(request,peer==='batch'?request:peer).catch(()=>undefined)
+    expect(f.snapshot(),peer).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
+it.each([false,true])('binds a two-clause spoken rename to its literal name and the live axis, rotated %s',async rotated=>{
+  const axis=rotated?'行':'列'
+  const cells=[['站点','到站量','发车量'],['松园',27,53],['白桥',32,74]]
+  for(const words of [
+    '请把这张表里到站量这'+axis+'改个名字，就叫夜间到站量。',
+    '帮我将到站量那一'+axis+'换个'+axis+'名，叫夜间到站量吧。',
+    '关于这张表，到站量这一'+axis+'我想改个名，就叫夜间到站量。',
+    '我看着表，把到站量那'+axis+'的名称直接换成夜间到站量。',
+  ]){
+    const local=words.replace(/[，。]/gu,'')
+    const f=spokenMatrix(cells,rotated)
+    const before=f.snapshot()
+    for(const peer of [local.replace('夜间','早间'),local.replace('到站','发车'),local.replace(axis,rotated?'列':'行'),
+       local+'吗',local+'算了别改','你刚才说'+local]){
+      await expect(f.say(words,peer),peer).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+    await expect(f.runner.run({text:words,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(workAdmission(words,'spreadsheet')).toBe(true)
+    await f.say(words,local)
+    expect(await f.say('松园的夜间到站量是多少')).toContain('27')
+    expect(await f.say('白桥的发车量是多少')).toContain('74')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+})
+
+it('keeps proposals, conflicting labels and unqualified column changes out of the two-clause rename',async()=>{
+  const plain='把本月这列改个名称，就叫本月实收'
+  const cells=[['负责人','本月','上月'],['北港',19,23],['青云',46,71]]
+  for(const text of [
+    '我想把本月这列改个名字', '本月这列我想改个名字就叫本月实收','把本月这列改成本月实收',
+    '你觉得'+plain+'怎么样','上周有人说'+plain,plain+'是不是好些',plain+'吗？',plain+'以后再说',
+    '关于表格，本月这栏改个名字就叫本月实收','把本月这一列改个行名叫本月实收',
+    '帮我看看这表，'+plain,'只读一下，'+plain,plain+'再把上月改成上月实收',
+  ]){
+    const f=spokenMatrix(cells)
+    const before=f.snapshot()
+    await f.say(text).catch(()=>{})
+    expect(f.snapshot(),text).toEqual(before)
+  }
+  for(const extra of ['本月这列','本月这列改个名称','本月实收','本越']){
+    const f=spokenMatrix([['负责人','本月',extra],...cells.slice(1)])
+    const before=f.snapshot()
+    await expect(f.say(plain),extra).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
+
+it('keeps an explicit table scope and both literal names when the spoken column role disagrees',async()=>{
+  const matrix=[['站点','出库量','订单数'],['南区',34,89],['西区',21,48]]
+  for(const [plain,other] of [
+    ['看着这表把列名出库量改成总出库量吧','看着这表，把列明出库量改成总出库量吧。'],
+    ['看着这张表格，将列名订单数换成当天订单数','看着这张表格将列明订单数换成当天订单数'],
+    ['我看着这个表，把列名出库量改为总出库量','我看着这个表把列明出库量改为总出库量']
+  ] as const){
+    for(const [a,b] of [[plain,other],[other,plain],[plain.replace(/^看着这表把/u,'看着这表，把'),plain]] as const){
+      const f=spokenMatrix(matrix),before=f.snapshot()
+      await f.say(a,b)
+      const names=plain.includes('出库量')?['站点','总出库量','订单数']:['站点','出库量','当天订单数']
+      expect(f.cells('A1:C3')).toEqual([names,...matrix.slice(1)].map(row=>row.map(value=>expect.objectContaining({value}))))
+      expect(f.snapshot().revision).toBe(before.revision+1)
+      expect(f.model).not.toHaveBeenCalled()
+    }
+  }
+  const a='看着这表，把列名出库量改成总出库量吧',b=a.replace('列名','列明')
+  const noPause=a.replace('，','')
+  for(const [x,y] of [
+    [b,b],[noPause,noPause],[noPause,b.replace('，','')],[a,b.slice(1)],[a,b.slice(0,-1)],[a,b+'吗'],[a,b+'等会先别动'],
+    [a,b.replace('把','别把')],[a,b.replace('列明','行名')],[a,b.replace('列明','列民')],
+    [a,b.replace('出库量','订单数')],[a,b.replace('总出','总，出')],[a,b.replace('总出','当日出')],
+    [a,b.replace('改成','换成')],[a,b.replace('这表','这张表')],['帮我'+a,'帮我'+a],
+    [a.replace('看着','看下'),b.replace('看着','看下')],
+    [a.replace('列名出库量','出库量这一列'),a.replace('列名出库量','出库量这一列')]
+  ] as const){
+    const f=spokenMatrix(matrix),before=f.snapshot()
+    await expect(f.say(x,y),x+' / '+y).rejects.toThrow()
+    expect(f.snapshot(),x+' / '+y).toEqual(before)
+  }
+  for(const name of ['明出库量','列名出库量','把列明出库量','总出库量','列铭出库量']){
+    const f=spokenMatrix([['站点','出库量',name],...matrix.slice(1)]),before=f.snapshot()
+    await expect(f.say(a,b),name).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
+
+it('confirms only a spoken column marker between the table and two exact literal names',async()=>{
+  const matrix=[['门店','库存','出库量'],['南河',37,19],['金水',18,11]]
+  const request='把表格里列名库存改成目标库存'
+  const witnessed=request.replace('列名','列明')+'。'
+  for(const [a,b] of [[request,witnessed],[witnessed,request],[request,request]] as const){
+    const f=spokenMatrix(matrix)
+    const before=f.snapshot()
+    await f.say(a,b)
+    expect(f.snapshot().revision).toBe(before.revision+1)
+    expect(f.cells('A1:C3')).toEqual([
+      ['门店','目标库存','出库量'],...matrix.slice(1)
+    ].map(row=>row.map(value=>expect.objectContaining({value}))))
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const [a,b] of [
+    [witnessed,witnessed],[request,witnessed.replace('库存','出库量')],
+    [request,witnessed.replace('改成','换成')],[request,witnessed.replace('目标','木标')],
+    [request,witnessed.replace('表格里','')],[request,witnessed.replace('列明','行名')],
+    [request,request+'吗'],[request+'现在做',witnessed.slice(0,-1)+'现在做'],
+    [request,witnessed.replace('列明','列民')],[request,witnessed+'先别执行'],
+    [request,witnessed.replace('把','如果把')],[request,witnessed.replace('列明','列名，别动')],
+  ] as const){
+    const f=spokenMatrix(matrix),before=f.snapshot()
+    await expect(f.say(a,b),a+' / '+b).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const other of ['明库存','列名库存','列明库存','里列明库存','列铭库存','目标库存']){
+    for(const n of [[['仓库','库存',other],['南河',3,8],['金水',7,2]],[['站点','库存','余额'],[other,3,8],['金水',7,2]]]){
+      const f=spokenMatrix(n),before=f.snapshot()
+      await expect(f.say(witnessed,request),other).rejects.toThrow()
+      expect(f.snapshot()).toEqual(before)
+    }
+  }
+  const lone=spokenMatrix(matrix),before=lone.snapshot()
+  await expect(lone.runner.run({text:witnessed,binding:lone.runner.current()},lone.abort.signal,vi.fn())).rejects.toThrow()
+  expect(lone.snapshot()).toEqual(before)
+  expect(lone.model).not.toHaveBeenCalled()
+})
+
+it('keeps a table aside attached to the subsequent explicit header operation',async()=>{
+  const matrix=[['网点','进货量','订单量'],['北辰',24,41],['松岭',28,19]]
+  const request='看这表格，把进货量那列表头换成当日进货量。'
+  for(const lead of ['看这表格','看一下这张表','看看这个表格']){
+    const a=request.replace('看这表格',lead)
+    const f=spokenMatrix(matrix)
+    const before=f.snapshot()
+    await expect(f.runner.run({text:a,binding:f.runner.current()},f.abort.signal,vi.fn())).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+    await f.say(a,a.replace('，',''))
+    expect(f.cells('B1')[0]![0]!.value).toBe('当日进货量')
+    expect(await f.say('北辰的当日进货量是多少')).toContain('24')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const b of [request.replace('看这表格，',''),request.replace('这表格','这张表格'),
+    request.replace('当日','上月'),request.replace('，把','，别把'),request+'可以吗？']){
+    const f=spokenMatrix(matrix),before=f.snapshot()
+    await expect(f.say(request,b),b).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+  for(const raw of [request.replace('，',''),'帮我'+request,'请你'+request,
+    request.replace('表头',''),request.replace('把','是否把'),
+    request.replace('看','帮我检查'),request.replace('看','请问'),request.replace('把','先别把')]){
+    const f=spokenMatrix(matrix),before=f.snapshot()
+    await f.say(raw).catch(()=>{})
+    expect(f.snapshot(),raw).toEqual(before)
+  }
+})
+
+it('allows the contracted self preface only on the same literal axis rename, preserving both title boundaries',async()=>{
+  const grid=[['场所','到访量','退款量'],['西门',28,47],['新港',35,62]]
+  const a='我看下表格，把列名到访量改成周到访量。'
+  const b='我看一下表格把列名到访量改成周到访量'
+  for(const [cloud,device] of [[a,b],[b,a],[a.replace('下表格','下这张表'),b.replace('下表格','下这张表')]] as const){
+    const f=spokenMatrix(grid)
+    await f.say(cloud,device)
+    expect(f.cells('B1')[0]![0]!.value).toBe('周到访量')
+    expect(f.cells('B2')[0]![0]!.value).toBe(28)
+    expect(f.cells('C1')[0]![0]!.value).toBe('退款量')
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const other of ['请帮'+b,b.replace('表格','这个表格'),b.replace('我看一下','看一下'),
+    b.replace('列名','行名'),b.replace('周','月'),b.replace('改成','换成'),b.replace('把','别把'),
+    b.replace('到访量','退款量'),b+'好不好',b+'再把退款量删掉',b.replace('我看一下表格','')]){
+    const f=spokenMatrix(grid),before=f.snapshot()
+    await f.say(a,other).catch(()=>{})
+    expect(f.snapshot(),other).toEqual(before)
+  }
+  for(const longer of ['我看一下表格把列名到访量','我看下表格把列名到访量','名到访量','到访量']){
+    const f=spokenMatrix(grid.map((row,i)=>[...row,i?40:longer])),before=f.snapshot()
+    await f.say(a,b).catch(()=>{})
+    expect(f.snapshot(),longer).toEqual(before)
+  }
+})
+
+it('keeps the self preface or explicit new name instruction through both readings and sheet resolution',async()=>{
+  const rows=[['网点','进货量','订单量'],['北辰',24,41],['松岭',28,19]]
+  for (const phrase of [
+    '我看看这表，把列名进货量改成当日进货量。',
+    '我看看这张表格，进货量这个表头换成当日进货量。',
+    '麻烦你把表格里进货量这一列改个名字，改成当日进货量吧。',
+    '请你将进货量那一栏改一下名称，换成当日进货量。',
+    '赶紧把列名进货量改成当日进货量',
+  ]) {
+    const heard=phrase.replace(/[，。]/gu,'')
+    const f=spokenMatrix(rows)
+    expect(workAdmission(phrase,'spreadsheet'),phrase).toBe(true)
+    await f.say(phrase,heard)
+    expect(await f.say('北辰的当日进货量是多少'),phrase).toContain('24')
+    expect(await f.say('松岭的订单量是多少'),phrase).toContain('19')
+    expect(f.model).not.toHaveBeenCalled()
+    for (const peer of [heard.replace('当日','累计'),heard.replace('进货量','订单量'),heard+'吗',heard.replace('改个名字','').replace('我看看','帮我看看')]) {
+      if (peer === heard) continue
+      const other=spokenMatrix(rows)
+      const before=other.snapshot()
+      await expect(other.say(phrase,peer),peer).rejects.toThrow()
+      expect(other.snapshot()).toEqual(before)
+    }
+  }
+  for (const phrase of [
+    '帮我看看这表，把列名进货量改成当日进货量',
+    '我看看这表，进货量这一列改成当日进货量',
+    '我看看这表，把列名进货量改成当日进货量是不是合适',
+    '我看看这表，先别把列名进货量改成当日进货量',
+    '我看看这表，把进货量这行改个名字，改成当日进货量',
+    '把表格里进货量这一列改成当日进货量就好',
+  ]) {
+    const f=spokenMatrix(rows)
+    const before=f.snapshot()
+    await f.say(phrase).catch(()=>{})
+    expect(f.snapshot(),phrase).toEqual(before)
+  }
+  for (const title of ['进货量这一列','进货量这一列改个名字','表格里进货量']){
+    const f=spokenMatrix([['网点','进货量',title],...rows.slice(1)])
+    const before=f.snapshot()
+    await expect(f.say('把表格里进货量这一列改个名字，改成当日进货量')).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
 })

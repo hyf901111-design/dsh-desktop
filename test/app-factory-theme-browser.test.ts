@@ -44,7 +44,7 @@ it('follows the client theme in draft previews and published releases without re
       window.openFactory=appId=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{appId}}))
     ` }, bundle: true, write: false, format:'iife', loader:{'.css':'text','.svg':'dataurl'},
     plugins: [{name:'inline-client-glyphs',setup(context){
-      context.onLoad({filter:/\.svg$/},async args=>({loader:'text',
+      context.onLoad({filter:/\.svg$/},async args=>args.suffix==='?raw' ? {loader:'text',contents:await readFile(args.path,'utf8')} : ({loader:'text',
         contents:'data:image/svg+xml;base64,'+(await readFile(args.path)).toString('base64')}))
     }},{name:'project-ipc',setup(context){
       context.onResolve({filter:/^electron$/},()=>({path:'electron',namespace:'ipc'}))

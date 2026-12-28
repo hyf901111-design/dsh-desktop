@@ -118,17 +118,21 @@ it('keeps the stable login while caching the managed display name for offline us
       : { user: { ...login, displayName } })
   }
   const { service, dir } = await setup({ fetch })
+  expect(service.messagingDisplayName).toBeUndefined()
   expect(await service.invoke('login', {})).toEqual({ user: { ...login, displayName } })
+  expect(service.messagingDisplayName).toBe('林知夏')
   online = false
   const restarted = new AccountService(dir, { fetch })
   services.push(restarted)
   await restarted.start()
   expect(await restarted.invoke('me', undefined)).toMatchObject({ user: { ...login, displayName } })
+  expect(restarted.messagingDisplayName).toBe('林知夏')
   displayName = null
   online = true
   expect(await restarted.invoke('me', undefined)).toEqual({ user: { ...login, displayName: null } })
   online = false
   expect(await restarted.invoke('me', undefined)).toMatchObject({ user: login })
+  expect(restarted.messagingDisplayName).toBe(login.username)
   expect(JSON.parse(await readFile(join(dir, 'account-identity'), 'utf8')).displayName).toBeUndefined()
 })
 it('rejects unauthenticated local bridge calls and requires a logged-in account', async () => {
@@ -215,7 +219,9 @@ it('restores the cached public account after an offline restart until revocation
   await restarted.start()
   expect(await restarted.invoke('me', {})).toEqual({ user, error: { code: 'ACCOUNT_SERVICE_UNAVAILABLE' } })
   expect(await restarted.invoke('me', {})).toEqual({ user, error: { code: 'ACCOUNT_SERVICE_UNAVAILABLE' } })
+  expect(restarted.messagingDisplayName).toBe('tester')
   expect(await restarted.invoke('me', {})).toEqual({ error: { code: 'LOGIN_REQUIRED' } })
+  expect(restarted.messagingDisplayName).toBeUndefined()
   expect(await restarted.invoke('me', {})).toEqual({ user: null })
   await expect(readFile(join(dir, 'account-session'))).rejects.toMatchObject({ code: 'ENOENT' })
   await expect(readFile(join(dir, 'account-identity'))).rejects.toMatchObject({ code: 'ENOENT' })
@@ -998,6 +1004,57 @@ it('does not sign out an account until the account service confirms a quota-gate
   expect(remote.mock.calls.map(([url])=>new URL(String(url)).pathname)).toEqual([
     '/v1/account/login','/v1/hosted-ai/quota','/v1/account/me','/v1/hosted-ai/quota','/v1/account/me'
   ])
+})
+
+it('limits twin speech to the authenticated owner and caches only previews until logout', async () => {
+  const refresh = vi.fn()
+  const { service } = await setup({ onHostedQuotaChanged: refresh })
+  const remote = vi.fn()
+  vi.stubGlobal('fetch', remote)
+  const login = () => Response.json({ user: { id: 'a' }, token: 'b'.repeat(64) })
+  const audio = (voice = 'female-gentle') => new Response(new Uint8Array([1, 2, 3]), {
+    headers: { 'content-type': 'audio/mpeg', 'x-ework-twin-voice': voice }
+  })
+  const sample = { owner: 'a', voice: 'female-gentle', preview: true, text: '你好。' } as const
+  const signal = new AbortController().signal
+  expect(await service.speakTwin(sample, signal)).toEqual({ error: 'login' })
+  expect(remote).not.toHaveBeenCalled()
+  remote.mockResolvedValueOnce(login())
+  await service.invoke('login', {})
+  expect(await service.speakTwin({ ...sample, owner: 'b' }, signal)).toEqual({ error: 'login' })
+  expect(await service.speakTwin({ ...sample, voice: 'constructor' as never }, signal)).toHaveProperty('error')
+  expect(await service.speakTwin({ ...sample, text: '字'.repeat(601) }, signal)).toHaveProperty('error')
+  expect(remote).toHaveBeenCalledTimes(1)
+  remote.mockResolvedValueOnce(audio())
+  const played = await service.speakTwin(sample, signal)
+  expect(played).toEqual({ audio: new Uint8Array([1, 2, 3]) })
+  const [url, init] = remote.mock.calls[1]!
+  expect(url).toBe('https://updates.evanarts.com/v1/hosted-ai/speech')
+  expect(init.headers.authorization).toBe('Bearer ' + 'b'.repeat(64))
+  expect(init.headers['x-ework-request-id']).toBeTruthy()
+  expect(JSON.parse(init.body.toString())).toEqual({ text: sample.text, voice: sample.voice })
+  expect(await service.speakTwin(sample, signal)).toEqual(played)
+  expect(remote).toHaveBeenCalledTimes(2)
+  expect(refresh).toHaveBeenCalledOnce()
+  remote.mockResolvedValueOnce(audio('male-calm')).mockResolvedValueOnce(audio())
+  expect(await service.speakTwin({ ...sample, preview: false }, signal)).toHaveProperty('error')
+  expect(await service.speakTwin({ ...sample, preview: false }, signal)).toEqual(played)
+  expect(remote).toHaveBeenCalledTimes(4)
+  const pending = deferred<Response>()
+  remote.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(Response.json({ ok: true }))
+  const late = service.speakTwin({ ...sample, text: '迟到的回复' }, signal)
+  await service.invoke('logout', {})
+  expect(remote.mock.calls[4]![1].signal.aborted).toBe(true)
+  pending.resolve(audio())
+  expect(await late).toEqual({ error: 'cancelled' })
+  expect(await service.speakTwin(sample, signal)).toEqual({ error: 'login' })
+  remote.mockResolvedValueOnce(login()).mockResolvedValueOnce(new Response('', { status: 429 }))
+  await service.invoke('login', {})
+  expect(await service.speakTwin(sample, signal)).toEqual({ error: 'limit' })
+  const expired = () => Response.json({ error: { code: 'LOGIN_REQUIRED' } }, { status: 401 })
+  remote.mockResolvedValueOnce(expired()).mockResolvedValueOnce(expired())
+  expect(await service.speakTwin(sample, signal)).toEqual({ error: 'login' })
+  expect(service.authenticated).toBe(false)
 })
 
 it('deduplicates concurrent speech, retains paid segments across restarts and isolates accounts', async () => {

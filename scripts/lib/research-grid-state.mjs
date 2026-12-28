@@ -17,6 +17,7 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
   // Responsive content floors belong to this viewport, not the shared document.
   // An explicit resize overrides them until the viewport changes again.
   const contentHeights=new Map(),contentOverrides=new Set()
+  let toolbarLimit=0
   const durableCells=()=>cells.filter(c=>!planning.has(c.id))
   try{const saved=JSON.parse(storage?.getItem(key)||'null');if([1,2].includes(saved?.version)&&Array.isArray(saved.cells)&&saved.cells.every(n=>typeof n.id==='string'&&['x','y','w','h'].every(k=>Number.isFinite(n[k])))){cells=saved.cells.map(grid.bounded);cells.forEach(c=>researchGridNodeIds.add(c.id));initialized=true;legacyRows=saved.version===1
     if(shared && Array.isArray(saved.contentOverrides))
@@ -57,7 +58,23 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
       const node=nodesById.get(c.id),value=contentHeights.get(c.id)
       if(value&&(value.disclosureOpen||!contentOverrides.has(c.id))&&(value.fileAuthorizationId?value.fileAuthorizationId===node?.authorizationId:value.native?value.contentKey===JSON.stringify(node?.containerSpec):value.html===node?.containerSpec?.html)&&Math.abs(value.width-(w*m.step-m.gap))<=2)return value
     }
-    const fitHeight=(c,min,value)=>value&&Math.min(300,value.native&&!value.layoutFit&&Number.isFinite(value.extraHeight)?Math.max(c.h,min)+Math.ceil(value.extraHeight/m.rowStep):Math.ceil((value.height+m.gap)/m.rowStep))
+    const fitHeight=(c,min,value)=>{
+      const rows=value&&Math.min(300,value.native&&!value.layoutFit&&Number.isFinite(value.extraHeight)?Math.max(c.h,min)+Math.ceil(value.extraHeight/m.rowStep):Math.ceil((value.height+m.gap)/m.rowStep))
+      // Only adjust the on-screen projection of a single auto-sized, scrollable
+      // table. Arrange, cross-device layout, larger pages and the natural
+      // height survive the temporary limit. Leave room for a useful body.
+      if(!value?.scrollableRows||!value.layoutFit||value.disclosureOpen||contentOverrides.has(c.id)||
+         projectWidth!==width||viewCells.length!==1||c.y!==0||c.freePosition)return rows
+      const node=nodesById.get(c.id)
+      // grid.project marks even automatic projections as sizeMode=manual.
+      // contentOverrides above tracks actual user resizes.
+      if(!node?.workbenchId||node.preserveGenerationSize||
+         node.creationMode==='selection'||!/<body\b[^>]*data-sherlock-market="table"/.test(node.containerSpec?.html||''))return rows
+      const available=toolbarLimit-m.inset
+      const limit=Math.floor((available+m.gap)/m.rowStep)
+      if(limit*m.rowStep-m.gap<420||value.height>available+Math.min(280,available*.45))return rows
+      return Math.min(rows,limit)
+    }
     // Keep row/column structure through asynchronous intrinsic measurements.
     // Padding used to close a band is only projected on this client.
     const arranged=grid.projectArranged(viewCells,c=>baseLimits(c).w,c=>{
@@ -239,6 +256,13 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
     projectPreview:(nodes,projectWidth)=>grid.project(nodes,visibleCells(projectWidth),projectWidth),
     document(snapshot,canonicalWidth=1000){if(!width)return {files:snapshot.files,artifacts:snapshot.artifacts};const nodes=grid.project([...snapshot.files,...snapshot.artifacts],cells,canonicalWidth),byId=new Map(nodes.map(n=>[n.id,n]));return {files:snapshot.files.map(n=>byId.get(n.id)),artifacts:snapshot.artifacts.map(n=>byId.get(n.id))}},
     enable(nextWidth){if(width===nextWidth)return false;width=nextWidth;contentHeights.clear();if(!shared)contentOverrides.clear();forced=true;return true},
+    toolbarLimit(height){
+      if(!Number.isFinite(height)||height<0||height===toolbarLimit)return false
+      toolbarLimit=height
+      if(![...contentHeights.values()].some(v=>v.scrollableRows))return false
+      forced=true
+      return true
+    },
     contentHeight(id,value){
       const node=nodesById.get(id),kind=node?.containerSpec?.html?.match(/<body\b[^>]*data-sherlock-market="([a-z-]+)"/)?.[1],trustedTemplate=/<body\b[^>]*data-sherlock-template="(?:calendar|kpi|timeline)"|<body data-research-kind="chart" data-chart-template="(?:line|bar|horizontal|step|dumbbell|lollipop|stackedArea|stackedBar|percentBar|area)"/.test(node?.containerSpec?.html||'')
       if(value.fileAuthorizationId?(node?.authorizationId!==value.fileAuthorizationId||!node?.name?.toLowerCase().endsWith('.workbench.html')):value.native?(!node?.containerSpec||node.containerSpec.type==='html'||value.contentKey!==JSON.stringify(node.containerSpec)):(node?.containerSpec?.type!=='html'||value.html!==node.containerSpec.html))return false
@@ -256,7 +280,7 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
         if(!old?.disclosureOpen&&!old?.layoutFit)return false
         contentHeights.delete(id);forced=true;return true
       }
-      if(old?.html===value.html&&old?.contentKey===value.contentKey&&old?.fileAuthorizationId===value.fileAuthorizationId&&old.width===value.width&&old.height===value.height&&Boolean(old.disclosureOpen)===Boolean(value.disclosureOpen)&&Boolean(old.layoutFit)===Boolean(value.layoutFit))return false
+      if(old?.html===value.html&&old?.contentKey===value.contentKey&&old?.fileAuthorizationId===value.fileAuthorizationId&&old.width===value.width&&old.height===value.height&&Boolean(old.disclosureOpen)===Boolean(value.disclosureOpen)&&Boolean(old.layoutFit)===Boolean(value.layoutFit)&&Boolean(old.scrollableRows)===Boolean(value.scrollableRows))return false
       contentHeights.set(id,value);forced=true;return true
     },
     clearContentOverrides(){contentOverrides.clear()},

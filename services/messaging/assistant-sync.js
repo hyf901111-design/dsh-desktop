@@ -28,9 +28,10 @@ export function assistantSyncRoute(path) {
 export function readAssistantSyncValue(kind, assistantId, value) {
   if (kind === 'memory') return parseAssistantSyncMemory(value)
   if (value === null && assistantId !== primaryAssistant) return null
-  if (!objectWithKeys(value, ['name', 'character', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled',
+  if (!objectWithKeys(value, ['name', 'character', 'appearance', 'voice', 'persona', 'model', 'knowledgeFolderId', 'groupMentionEnabled',
     'cloudKnowledge', 'shareGroupKnowledge', 'shareContactCloudKnowledge', 'groupSharedMemory', 'skillIds', 'instructionSkills']) ||
       (value.skillIds !== undefined && (!Array.isArray(value.skillIds) || !value.skillIds.every(id => nativeSkills.includes(id)))) ||
+      ((value.appearance !== undefined || value.voice !== undefined) && assistantId !== primaryAssistant) ||
       (value.shareContactCloudKnowledge === true && assistantId !== primaryAssistant) ||
       (value.model !== undefined && !objectWithKeys(value.model, ['provider', 'model']))) return
   try {
@@ -79,6 +80,8 @@ export function writeAssistantSync(db, userId, { kind, assistantId }, revision, 
   return db.prepare(`
     UPDATE yigoutong_assistant_sync SET payload = CASE
       WHEN ?2 = 'profile' AND ?4 IS NOT NULL THEN json_patch(json_patch('{}', json_object(
+        'appearance', json(payload -> '$.appearance'),
+        'voice', json(payload -> '$.voice'),
         'instructionSkills', json(payload -> '$.instructionSkills'),
         'skillIds', json(payload -> '$.skillIds'),
         'groupMentionEnabled', json(payload -> '$.groupMentionEnabled'),

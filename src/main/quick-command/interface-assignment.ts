@@ -122,7 +122,7 @@ export function assignedFields(raw: string, local: string | undefined, view: Int
   const first = a?.changes[0],
     second = b?.changes[0]
   if (first?.field === 'search' && second?.field === 'search' && first.value !== second.value) {
-    const query = corroborateQuery(first.value, second.value, view)
+    const query = corroborateQuery(first.value, second.value, view, raw, local)
     if (query !== undefined) first.value = second.value = query
   }
   if (

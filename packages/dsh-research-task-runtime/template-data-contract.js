@@ -19,20 +19,54 @@ export const TEMPLATE_RULES=Object.freeze({
  'fund-industry':`1–${TEMPLATE_LIMITS.fundIndustries} 项；weight 是0–100百分数；benchmark 可省略或null，缺失时只展示实际权重，不编造基准和偏离`
 })
 export const TABLE_GUIDANCE=`table 仅支持 version/type/title/columns/rows/asOf/note/sources；sources 可选，使用 [{label,url?}] 保存真实来源，链接仅限安全http/https。不使用 variant 或 notes，完整说明合并为 note 单个非空字符串，asOf/note 可省略，提供时为1–2000字。带 asOf、note 或 sources 的可信交互表格支持${TEMPLATE_RULES.table}；无来源原生表格仍限1–12列、1–100行。title 为1–256字，列名为1–128字，单元格为1–512字非空文字或绝对值不超过1e15的有限数值。证券代码、名称、单位和报价时间必须引用各行真实字段，不把一个证券代码或交易所固定拼到所有行；缺失字段明确说明。`
-// Only dimensions are relaxed for trusted tables. Sourced generic tables keep
-// the native scalar/text capacities; existing market tables keep theirs.
+// Typed NAV tables retain null (absent) values and publication dates. A
+// generic table still requires a string or a number in every cell.
+export function unitNavColumns(data){
+ if(data?.type!=='market'||data.variant!=='table'||!Array.isArray(data.columns)||
+    data.columns[0]!=='净值日期'||![5,7,9].includes(data.columns.length))return
+ const size=(data.columns.length-1)/2,names=new Map()
+ for(let i=1;i<=size;i++){
+  if(typeof data.columns[i]!=='string')return
+  const match=/^(\d{6}\.OF)(?: (.{1,80}))?（元\/份）$/u.exec(data.columns[i])
+  if(!match||names.has(match[1])||data.columns[i+size]!==match[1]+' 公告日期')return
+  names.set(match[1],match[2]||null)
+ }
+ return [...names]
+}
+
+// Older workbenches put the generic “明细” fallback on the typed
+// historical NAV comparison. Never replace a configured view, a metric,
+// a list of tabs or a table without both of the actual provider sources.
+export function defaultNavRanking(data,reading){
+ return reading?.first==='original'&&Object.keys(reading).length===2&&
+  Array.isArray(reading.rows)&&reading.rows.length===2&&reading.rows[0]==='lead'&&
+  reading.rows[1]==='rank: name bar value'&&!!unitNavColumns(data)&&
+  typeof data.note==='string'&&data.note.includes('按净值日期对齐，单位为元/份。')&&
+  Array.isArray(data.sources)&&['fund_nav','fund_basic'].every(api=>
+    data.sources.some(s=>typeof s?.label==='string'&&s.label.startsWith('Tushare · '+api+' ')))
+}
+
+// Only dimensions are relaxed for sourced generic tables. Other market
+// tables and native tables keep their scalar and text capacities.
 export function tableShapeIssue(data,{generic=false,maxColumns=TEMPLATE_LIMITS.tableColumns}={}){
  const text=(value,limit)=>typeof value==='string'&&value.trim().length>0&&value.length<=limit
  if(!Array.isArray(data.columns)||data.columns.length<1||data.columns.length>maxColumns)return `columns 必须包含 1–${maxColumns} 列`
  const column=data.columns.findIndex(value=>!text(value,generic?128:2000))
  if(column>=0)return `columns[${column}] 必须为1–${generic?128:2000}字的非空文字`
+ const nav=!generic&&unitNavColumns(data)
  const emptyNews=data.note==='本次未取得与用户主题相关的新闻；未用全市场或其他主题内容补齐。'
- if(!Array.isArray(data.rows)||data.rows.length<1&&!emptyNews||data.rows.length>TEMPLATE_LIMITS.tableRows)return `rows 必须包含 1–${TEMPLATE_LIMITS.tableRows} 行`
+ // A confirmed empty search interval must replace yesterday's events.
+ // A network, parsing or metadata failure cannot produce this state.
+ const emptyWindow=!generic&&data.type==='market'&&data.variant==='table'&&data.exploration?.version===1&&
+   data.exploration.eventTime===3&&Number.isFinite(Date.parse(data.exploration.windowEnd))&&
+   data.exploration.emptyResult==='USGS 该时间范围内没有符合条件的事件'&&
+   Array.isArray(data.rowLinks)&&data.rowLinks.length===0&&typeof data.note==='string'&&data.note.startsWith('USGS · ')
+ if(!Array.isArray(data.rows)||data.rows.length<1&&!emptyNews&&!emptyWindow||data.rows.length>TEMPLATE_LIMITS.tableRows)return `rows 必须包含 1–${TEMPLATE_LIMITS.tableRows} 行`
  for(const [i,row]of data.rows.entries()){
   if(!Array.isArray(row)||row.length!==data.columns.length)return `rows[${i}] 必须是 ${data.columns.length} 个单元格的数组`
-  const cell=row.findIndex(value=>generic
+  const cell=row.findIndex((value,index)=>generic
    ? !(text(value,512)||typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=1e15)
-   : !(typeof value==='string'||typeof value==='number'&&Number.isFinite(value)))
+   : !(typeof value==='string'||typeof value==='number'&&Number.isFinite(value)||nav&&index>0&&value===null))
   if(cell>=0)return `rows[${i}][${cell}] 必须为${generic?'1–512字的非空文字或绝对值不超过1e15的有限数值':'文字或有限数值'}`
  }
  return null

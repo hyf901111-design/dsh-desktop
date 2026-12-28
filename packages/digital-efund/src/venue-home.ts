@@ -1,0 +1,524 @@
+import type { WebGLRenderer, PerspectiveCamera } from 'three'
+import { streetCamera, type StreetFrame } from './town-camera'
+import { createTownFountain } from './town-fountain'
+import type { Surfaces } from './surfaces'
+import type { Identity } from './identity'
+import { streetLife } from './community-walkers'
+import { createTownBoard } from './town-board'
+import { arrivalTiming, bounded, building, plan, place, viewLimits } from './community'
+import fieldDay from '../assets/venues/park-base-light.webp'
+import fieldNight from '../assets/venues/park-base-dark.webp'
+import nearDay from '../assets/venues/park-near-light.webp'
+import nearNight from '../assets/venues/park-near-dark.webp'
+import css from './venue-home.css?raw'
+import framing from '../assets/venues/framing.json'
+import { desktop, focusControl } from './desktop'
+import officeDay from '../assets/venues/office-light.webp'
+import officeNight from '../assets/venues/office-dark.webp'
+import dinerDay from '../assets/venues/mcdonalds-light.webp'
+import dinerNight from '../assets/venues/mcdonalds-dark.webp'
+import hallDay from '../assets/venues/theater-light.webp'
+import hallNight from '../assets/venues/theater-dark.webp'
+import libraryDay from '../assets/venues/library-light.webp'
+import libraryNight from '../assets/venues/library-dark.webp'
+import officeRoofDay from '../assets/venues/office-roof-light.webp'
+import officeRoofNight from '../assets/venues/office-roof-dark.webp'
+import dinerRoofDay from '../assets/venues/mcdonalds-roof-light.webp'
+import dinerRoofNight from '../assets/venues/mcdonalds-roof-dark.webp'
+import hallRoofDay from '../assets/venues/theater-roof-light.webp'
+import hallRoofNight from '../assets/venues/theater-roof-dark.webp'
+import libraryRoofDay from '../assets/venues/library-roof-light.webp'
+import libraryRoofNight from '../assets/venues/library-roof-dark.webp'
+import { venues, venueNames, type Venue } from './venue-switch'
+
+export type VenueArrival = { crop: (typeof framing)[Venue]['entry']; rect: DOMRect; progress: number; returning?: boolean }
+const buildings = {
+  office: [officeDay, officeNight],
+  mcdonalds: [dinerDay, dinerNight],
+  theater: [hallDay, hallNight],
+  library: [libraryDay, libraryNight],
+}
+const roofs = {
+  office: [officeRoofDay, officeRoofNight],
+  mcdonalds: [dinerRoofDay, dinerRoofNight],
+  theater: [hallRoofDay, hallRoofNight],
+  library: [libraryRoofDay, libraryRoofNight],
+}
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
+
+// Keep the transparent corners available for dragging, including the
+// space around the theater's curved facade and the office roof terrace.
+function silhouette(img: HTMLImageElement, button: HTMLButtonElement) {
+  const mask = document.createElement('canvas')
+  mask.width = 120
+  mask.height = 100
+  const brush = mask.getContext('2d')!
+  brush.drawImage(img, 0, 0, 120, 100)
+  const data = brush.getImageData(0, 0, 120, 100).data
+  const left = [],
+    right = []
+  for (let y = 0; y < 100; y++) {
+    let a = 120,
+      b = 0
+    for (let x = 0; x < 120; x++)
+      if (data[4 * (120 * y + x) + 3] > 48) {
+        a = Math.min(a, x)
+        b = x + 1
+      }
+    if (b > a) {
+      left.push(Math.floor(a / 1.2) + '% ' + y + '%')
+      right.push(Math.ceil(b / 1.2) + '% ' + y + '%')
+    }
+  }
+  if (left.length) button.style.setProperty('--building', 'polygon(' + left.concat(right.reverse()).join(',') + ')')
+}
+
+// The map can open a visitor's chat in the client. It never sees that
+// conversation's messages and never posts anything to a room.
+export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
+  const style = document.createElement('style')
+  style.textContent = css
+  document.head.append(style)
+  const scene = document.querySelector('main')!
+  const view = document.getElementById('view')!
+  const dialog = document.createElement('dialog')
+  dialog.id = 'venue-home'
+  dialog.setAttribute('aria-label', '选择场景')
+  dialog.innerHTML = `
+    <div id="community-map">
+      <img alt="" draggable="false">
+      <img alt="" draggable="false">
+    </div>
+    <div id="venue-pin" aria-hidden="true" hidden></div>
+    <p id="venue-error" role="alert" hidden></p>`
+  document.body.append(dialog)
+  const map = dialog.querySelector<HTMLElement>('#community-map')!
+  const ground = map.firstElementChild as HTMLImageElement
+  const near = map.lastElementChild as HTMLImageElement
+  near.style.width = (plan.foreground.width / plan.width) * 100 + '%'
+  near.style.height = (plan.foreground.height / plan.height) * 100 + '%'
+  const error = dialog.querySelector<HTMLElement>('#venue-error')!
+  const pin = dialog.querySelector<HTMLElement>('#venue-pin')!
+  const cards = new Map(
+    venues.map((key) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.dataset.venue = key
+      button.setAttribute('aria-label', '进入' + venueNames[key])
+      const box = building(key)
+      button.style.zIndex = String(box.order)
+      place(button, box.x, box.y)
+      button.style.width = (box.width * 100) / plan.width + '%'
+      const image = new Image()
+      image.alt = ''
+      image.draggable = false
+      image.dataset.preview = key
+      const roof = new Image()
+      roof.alt = ''
+      roof.draggable = false
+      roof.className = 'venue-roof'
+      // The permanent facade defines the hit area, including when the roof is transparent.
+      image.onload = () => {
+        if (!button.style.getPropertyValue('--building')) silhouette(image, button)
+      }
+      button.append(image, roof)
+      map.insertBefore(button, near)
+      button.onclick = (e) => {
+        if (!e.detail) void accept(key)
+      }
+      button.onfocus = () => {
+        if (!busy && !drag) {
+          select(key)
+          const rect = button.getBoundingClientRect()
+          if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h) draw(-box.x * unit, -box.y * unit)
+          highlight(button)
+        }
+      }
+      button.onblur = () => {
+        if (lit === button) highlight()
+      }
+      return [key, { button, image, roof, box }] as const
+    }),
+  )
+  let active: Venue = 'office',
+    selected: Venue = 'office'
+  let back = false,
+    busy = false
+  let commit: ((venue: Venue, resume: boolean) => Promise<boolean>) | undefined
+  let pending: { key: Venue; resuming: boolean } | undefined
+  let journey: { key: Venue; duration: number; returning: boolean; began?: number } | undefined
+  let drag: { press: PointerEvent; sx: number; sy: number; moved: boolean } | undefined
+  let lit: HTMLElement | undefined
+  let unit = 0,
+    w = 0,
+    h = 0,
+    dx = 0,
+    dy = 0
+  let limits = viewLimits(0, 0)
+  let lastTheme: boolean | undefined
+  let life: ReturnType<typeof streetLife> | undefined
+  let street: ((eye: PerspectiveCamera, night: boolean, waterTime?: number) => void) | undefined
+  const mapView = () => ({ dx, dy, w, h, unit })
+  function showStreet(frame?: StreetFrame, waterTime?: number) {
+    if (!frame) {
+      map.style.transform = `translate3d(${dx}px,${dy}px,0)`
+      dialog.style.removeProperty('opacity')
+      return
+    }
+    const { mapX, mapY, zoom, street: mix } = frame
+    map.style.transform = `translate3d(${mapX}px,${mapY}px,0) scale(${zoom})`
+    if (street && mix && view.hasAttribute('data-ready')) {
+      street(streetCamera(frame, w, h), !!lastTheme, waterTime)
+      dialog.style.opacity = String(1 - mix)
+    } else dialog.style.removeProperty('opacity')
+  }
+  const board = createTownBoard(map, near, reduced, signal, mapView, showStreet)
+  const fountain = createTownFountain(map, near, reduced, signal, mapView, showStreet)
+  const fixtures = [board, fountain]
+  const fixtureAt = (node?: HTMLElement) => fixtures.find(prop => prop.button === node)
+  const visiting = () => board.active || fountain.active
+  function refreshStreet() {
+    if (board.active) board.pose()
+    if (fountain.active) fountain.pose()
+  }
+  function visit(prop: typeof fixtures[number]) {
+    if (busy || drag || !dialog.open || visiting()) return
+    highlight()
+    error.hidden = true
+    prop.open()
+  }
+  for (const prop of fixtures) prop.button.onclick = e => { if (!e.detail) visit(prop) }
+
+  function updateTheme() {
+    if (!dialog.open) return
+    const root = document.documentElement
+    const dark = root.dataset.odysseyTheme ? root.dataset.odysseyTheme === 'dark' : root.hasAttribute('data-night')
+    if (lastTheme === dark) return
+    lastTheme = dark
+    life?.theme(dark)
+    refreshStreet()
+    ground.src = dark ? fieldNight : fieldDay
+    near.src = dark ? nearNight : nearDay
+    for (const [key, { image, roof }] of cards) {
+      image.src = buildings[key][dark ? 1 : 0]
+      roof.src = roofs[key][dark ? 1 : 0]
+    }
+  }
+  const theme = new MutationObserver(updateTheme)
+  theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-night', 'data-odyssey-theme'] })
+
+  function select(key: Venue) {
+    selected = key
+    dialog.dataset.selected = key
+  }
+  function highlight(target?: HTMLElement) {
+    if (lit === target) return
+    lit?.removeAttribute('data-lit')
+    lit = target
+    if (!target) {
+      pin.hidden = true
+      return
+    }
+    target.setAttribute('data-lit', '')
+    const person = target.dataset.walker
+    pin.toggleAttribute('data-person', !!person)
+    pin.textContent = fixtureAt(target)?.button.getAttribute('aria-label') || person || venueNames[target.dataset.venue as Venue]
+    pin.hidden = false
+    const rect = target.getBoundingClientRect()
+    const pad = 10 + pin.offsetWidth / 2
+    pin.style.left = clamp(rect.left + rect.width / 2, pad, w - pad) + 'px'
+    pin.style.top = clamp(rect.top - (person ? 1 : 6), 10 + pin.offsetHeight, h - 9) + 'px'
+  }
+  function draw(x: number, y: number, scale = unit) {
+    highlight()
+    if (unit !== scale) {
+      unit = scale
+      map.style.width = plan.width * unit + 'px'
+      map.style.height = plan.height * unit + 'px'
+    }
+    const offset = bounded(x, y, unit, w, h)
+    dx = offset.x
+    dy = offset.y
+    map.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)'
+  }
+  function measure() {
+    if (!dialog.open || !dialog.clientWidth || !dialog.clientHeight) return
+    const zoom = unit && limits.fit ? unit / limits.fit : 1
+    w = dialog.clientWidth
+    h = dialog.clientHeight
+    limits = viewLimits(w, h)
+    const scale = clamp(limits.fit * zoom, limits.min, limits.max)
+    const ratio = unit ? scale / unit : 1
+    draw(dx * ratio, unit ? dy * ratio : 3.52 * scale, scale)
+    refreshStreet()
+  }
+  const bounds = new ResizeObserver(measure)
+  bounds.observe(dialog)
+  function finishJourney() {
+    cards.get(selected)?.button.removeAttribute('data-opening')
+    highlight()
+    drag = pending = journey = undefined
+    busy = false
+    dialog.removeAttribute('data-dragging')
+    dialog.removeAttribute('aria-busy')
+    dialog.style.removeProperty('opacity')
+    dialog.removeAttribute('data-entering')
+    dialog.removeAttribute('data-returning')
+  }
+  function close() {
+    board.hide()
+    fountain.hide()
+    life?.hide()
+    finishJourney()
+    dialog.close()
+    scene.inert = false
+    document.documentElement.removeAttribute('data-arriving')
+    document.documentElement.removeAttribute('data-venue-home')
+  }
+  function finishEntry() {
+    close()
+    focusControl(document.getElementById('view'))
+  }
+  // Match the rendered room to its exact on-map silhouette. Wait for its
+  // first real frame before fading the surrounding landscape.
+  function arrival(now: number): VenueArrival | undefined {
+    if (!journey) return
+    const { key, began, duration, returning } = journey
+    const elapsed = began === undefined ? 0 : Math.max(0, (now - began) / duration)
+    if (elapsed >= 1 || reduced.matches || document.hidden) {
+      if (returning) {
+        finishJourney()
+        draw(dx, dy)
+      } else finishEntry()
+      return
+    }
+    // Use the same registered crop in both directions. The original pan and
+    // zoom are retained even when the user has orbited the room a full turn.
+    const t = returning ? 1 - elapsed : elapsed
+    const card = cards.get(key)!
+    const { travel, opacity, progress } = arrivalTiming(key, t)
+    const scale = 1 + travel * 0.61
+    // Keep the opening aligned with the live room as the map moves.
+    const crop = framing[key].entry
+    const ratio = card.box.width / crop.width
+    const x = dx - travel * (dx + unit * (card.box.x - ratio * crop.x) * scale)
+    const y = dy - travel * (dy + unit * (card.box.y + ratio * crop.y) * scale)
+    map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
+    dialog.style.opacity = String(opacity)
+    if (!returning && t > 0.76) document.documentElement.toggleAttribute('data-arriving', true)
+    if (returning && opacity === 1) card.button.removeAttribute('data-opening')
+    return {
+      crop,
+      rect: card.image.getBoundingClientRect(),
+      progress,
+      returning,
+    }
+  }
+  async function accept(key: Venue, resuming = false) {
+    if (busy || drag || visiting() || !dialog.open || signal.aborted) return
+    busy = true
+    error.hidden = true
+    select(key)
+    cards.get(key)!.button.setAttribute('data-opening', '')
+    highlight()
+    dialog.setAttribute('aria-busy', 'true')
+    if (!commit) {
+      pending = { key, resuming }
+      return
+    }
+    try {
+      if (await commit(key, resuming)) {
+        if (signal.aborted || !dialog.open) return
+        if (reduced.matches || document.hidden) return finishEntry()
+        journey = { key, duration: resuming ? 1050 : 1290, returning: false }
+        dialog.setAttribute('data-entering', '')
+        return
+      }
+    } catch (err) {
+      if (!signal.aborted) console.error(err)
+    }
+    busy = false
+    cards.get(key)!.button.removeAttribute('data-opening')
+    dialog.removeAttribute('aria-busy')
+    error.textContent = '暂时无法进入，请重试'
+    error.hidden = false
+  }
+  function resume() {
+    void accept(active, true)
+  }
+  dialog.oncancel = (e) => e.preventDefault()
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (!dialog.open || visiting() || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
+      e.stopImmediatePropagation()
+      if (busy || drag) return
+      const direction: Record<string, Venue> = {
+        ArrowLeft: 'library',
+        ArrowRight: 'theater',
+        ArrowUp: 'office',
+        ArrowDown: 'mcdonalds',
+        Home: venues[0],
+        End: venues.at(-1)!,
+      }
+      if (Object.hasOwn(direction, e.key)) {
+        e.preventDefault()
+        const key = direction[e.key]
+        select(key)
+        focusControl(cards.get(key)!.button)
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault()
+        if (e.repeat) return
+        const prop = fixtureAt(targetAt(e.target))
+        if (prop) visit(prop)
+        else if (targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
+        else void accept(selected)
+      } else if (e.key === 'Escape' && back) {
+        e.preventDefault()
+        resume()
+      }
+    },
+    { signal, capture: true },
+  )
+  function targetAt(target: EventTarget | null) {
+    return target instanceof Element
+      ? (target.closest<HTMLElement>('[data-venue], [data-walker], #town-board, #town-fountain') ?? undefined)
+      : undefined
+  }
+  map.addEventListener('focusin', (e) => {
+    const node = targetAt(e.target)
+    if (busy || drag || !node || (!node.dataset.peer && !fixtureAt(node))) return
+    const rect = node.getBoundingClientRect()
+    if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h)
+      draw(dx + (w - rect.left - rect.right) / 2, dy + (h - rect.top - rect.bottom) / 2)
+    highlight(node)
+  }, { signal })
+  map.addEventListener('focusout', e => { if ((lit?.dataset.peer || fixtureAt(lit)) && lit === e.target) highlight() }, { signal })
+  map.onclick = e => {
+    if (!busy && !drag && !e.detail && targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
+  }
+  dialog.onpointerdown = (e) => {
+    if (!e.isPrimary || e.button !== 0 || busy || drag) return
+    e.preventDefault()
+    // Only an explicit pointer press can transfer focus from the other pane.
+    dialog.focus({ preventScroll: true })
+    dialog.setPointerCapture(e.pointerId)
+    drag = { press: e, sx: dx, sy: dy, moved: false }
+    highlight(targetAt(e.target))
+  }
+  dialog.onpointermove = (e) => {
+    if (busy) return
+    if (!drag) return highlight(targetAt(e.target))
+    if (drag.press.pointerId !== e.pointerId) return
+    const x = e.clientX - drag.press.clientX,
+      y = e.clientY - drag.press.clientY
+    if (!drag.moved && Math.hypot(x, y) < 5) return
+    drag.moved = true
+    dialog.setAttribute('data-dragging', '')
+    draw(drag.sx + x, drag.sy + y)
+  }
+  dialog.onpointerleave = () => highlight()
+  dialog.onpointerover = (e) => {
+    if (!busy && !drag && e.pointerType !== 'touch') highlight(targetAt(e.target))
+  }
+  function finish(e: PointerEvent) {
+    if (!drag || drag.press.pointerId !== e.pointerId) return
+    const { press, moved } = drag
+    drag = undefined
+    dialog.removeAttribute('data-dragging')
+    if (dialog.hasPointerCapture(e.pointerId)) dialog.releasePointerCapture(e.pointerId)
+    if (e.type !== 'pointerup' || moved || Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) >= 5) return
+    const target = targetAt(press.target)
+    if (!target?.isConnected) return
+    const prop = fixtureAt(target)
+    if (prop) visit(prop)
+    else if (target.dataset.peer) desktop?.openPeer?.(press)
+    else if (target.dataset.venue) void accept(target.dataset.venue as Venue)
+  }
+  dialog.onpointerup = dialog.onpointercancel = dialog.onlostpointercapture = finish
+  dialog.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault()
+      if (busy || drag || !unit) return
+      const delta = e.deltaY * (e.deltaMode === 1 ? 17 : e.deltaMode === 2 ? h : 1)
+      const scale = clamp(
+        unit * Math.exp(-clamp(delta, -240, 240) * (e.ctrlKey ? 0.009 : 0.0016)),
+        limits.min,
+        limits.max,
+      )
+      const ratio = 1 - scale / unit
+      draw(dx + (e.clientX - w / 2 - dx) * ratio, dy + (e.clientY - h / 2 - dy) * ratio, scale)
+    },
+    { passive: false },
+  )
+  signal.addEventListener(
+    'abort',
+    () => {
+      close()
+      bounds.disconnect()
+      theme.disconnect()
+      dialog.remove()
+      style.remove()
+    },
+    { once: true },
+  )
+
+  return {
+    get visible() {
+      return dialog.open
+    },
+    refreshStreet,
+    async decodeMap() {
+      const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
+      await Promise.allSettled(layers.map(image => image.decode()))
+    },
+    attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderStreet: NonNullable<typeof street>) {
+      street = renderStreet
+      life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
+      life.theme(!!lastTheme)
+      if (dialog.open) life.show(active)
+    },
+    members(people?: Identity[]) {
+      life?.members(people)
+    },
+    show(current: Venue, returning = false) {
+      if (dialog.open) return
+      active = current
+      back = returning
+      error.hidden = true
+      document.documentElement.setAttribute('data-venue-home', '')
+      scene.inert = true
+      dialog.open = true
+      focusControl(dialog)
+      updateTheme()
+      select(current)
+      measure()
+      if (returning && !reduced.matches && !document.hidden && document.querySelector('#view[data-ready]')) {
+        busy = true
+        dialog.style.opacity = '0'
+        dialog.setAttribute('aria-busy', 'true')
+        dialog.setAttribute('data-returning', '')
+        cards.get(current)!.button.setAttribute('data-opening', '')
+        journey = { key: current, duration: 1190, returning: true }
+      }
+      life?.show(current)
+      board.show()
+    },
+    connect(onEnter: NonNullable<typeof commit>) {
+      commit = onEnter
+      if (pending) {
+        const { key, resuming } = pending
+        busy = false
+        pending = undefined
+        void accept(key, resuming)
+      }
+    },
+    arrival,
+    presented() {
+      if (journey && journey.began === undefined) journey.began = performance.now()
+    },
+    resume,
+    close,
+  }
+}

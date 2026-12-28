@@ -1010,7 +1010,19 @@ export class IntegrationService {
     private async recordCall(call: ToolCall, connectionId: string, status: 'succeeded' | 'failed' | 'unknown', errorCode?: import('../../shared/integrations').IntegrationErrorCode) { await this.store.change(state => { state.calls.push({ id: call.callId, toolId: call.toolId, connectionId, sessionId: call.context.sessionId, taskId: call.context.taskId, time: Date.now(), status, errorCode }); state.calls = state.calls.slice(-1000); }); }
     private abortCalls(connectionId: string) { for (const controller of this.calls.get(connectionId) ?? [])
         controller.abort(); }
-    rotateIdentity() { this.runtimeEpoch = randomUUID(); this.computerUseStatus = {}; this.options.onComputerUseRevoked?.(); this.operations.abortAll(); for (const key of this.calls.keys())
-        this.abortCalls(key); void this.mcp.disposeAll(); void this.syncBundledMcp(true).catch(()=>{}); }
-    async dispose() { this.disposed=true; this.rotateIdentity(); await this.operations.dispose(); await this.mcp.disposeAll(); }
+    // A new harness must invalidate in-flight work, but unchanged connection
+    // revisions are still referenced by the user's saved data bindings.
+    rotateRuntime() {
+        this.runtimeEpoch = randomUUID();
+        this.computerUseStatus = {};
+        this.options.onComputerUseRevoked?.();
+        this.operations.abortAll();
+        for (const key of this.calls.keys()) this.abortCalls(key);
+        void this.mcp.disposeAll();
+    }
+    rotateIdentity() {
+        this.rotateRuntime();
+        void this.syncBundledMcp(true).catch(() => {});
+    }
+    async dispose() { this.disposed=true; this.rotateRuntime(); await this.operations.dispose(); await this.mcp.disposeAll(); }
 }

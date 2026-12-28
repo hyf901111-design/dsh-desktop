@@ -4,7 +4,7 @@ import {nativeProvenance} from './component-provenance.js'
 import {tableShapeIssue} from './template-data-contract.js'
 import {kpiDataIssue} from './kpi-template-contract.js'
 import {parseDerivedSpec} from './derived-template-contract.js'
-import {contentChartSelection} from './component-metric-view.js'
+import {contentChartSelection,contentColumnLabel} from './component-metric-view.js'
 
 // One content model, independent of the renderer. Choosing a chart is a hint;
 // it must never remove rows or force the model to reacquire the same material.
@@ -67,19 +67,19 @@ export function compileComponentContent(content, scope) {
  const fields=[...new Set(content.rows.flatMap(Object.keys))]
  if(!fields.length)throw Error('记录尚无实际字段。')
  let columns=content.columns??fields.map(key=>({key,label:key}))
- if(!Array.isArray(columns)||!columns.every(column=>plain(column)&&typeof column.key==='string'&&typeof column.label==='string'&&column.label.trim()&&Object.keys(column).every(key=>['key','label'].includes(key)))||new Set(columns.map(c=>c.key)).size!==columns.length)throw Error('columns 使用唯一的 {key,label} 声明。')
+ if(!Array.isArray(columns)||!columns.every(column=>plain(column)&&typeof column.key==='string'&&typeof column.label==='string'&&column.label.trim()&&Object.keys(column).every(key=>['key','label','unit'].includes(key)))||new Set(columns.map(c=>c.key)).size!==columns.length)throw Error('columns 使用唯一的 {key,label} 声明，单位可填 unit。')
  // Explicit labels/order are optional. Fields not listed by the model still
  // belong to the acquired record and remain available in the delivered table.
  if(columns.some(column=>!fields.includes(column.key)))throw Error('columns 引用了记录中不存在的字段，请使用实际字段名。')
  columns=[...columns,...fields.filter(key=>!columns.some(column=>column.key===key)).map(key=>({key,label:key}))]
- const data={...base,type:'table',columns:columns.map(c=>c.label),rows:content.rows.map(row=>columns.map(column=>cell(row[column.key])))}
+ const data={...base,type:'table',columns:columns.map(contentColumnLabel),rows:content.rows.map(row=>columns.map(column=>cell(row[column.key])))}
  const selection=contentChartSelection(content,columns,scope)
  const view=selection?.view,kind=chartKind(view),unit=view?.unit??content.unit
- if(plain(view)&&contentChartKinds.includes(kind)&&fields.includes(view.label)&&Array.isArray(view.values)&&view.values.length&&new Set(view.values).size===view.values.length&&view.values.every(key=>fields.includes(key)&&content.rows.every(row=>typeof row[key]==='number'&&Number.isFinite(row[key])))&&content.rows.every(row=>typeof row[view.label]==='string'&&row[view.label].trim())){
+ if(plain(view)&&contentChartKinds.includes(kind)&&fields.includes(view.label)&&Array.isArray(view.values)&&view.values.length&&new Set(view.values).size===view.values.length&&view.values.every(key=>fields.includes(key)&&content.rows.every(row=>typeof row[key]==='number'&&Number.isFinite(row[key])))&&selection.rows.every(row=>typeof row[view.label]==='string'&&row[view.label].trim())){
   const ordered=[columns.find(c=>c.key===view.label),...columns.filter(c=>c.key!==view.label)]
   const rows=kind==='groupedBar'&&content.rows.every(row=>/^\d{4}Q[1-4]$/u.test(row[view.label]))
    ?content.rows.toSorted((a,b)=>a[view.label].localeCompare(b[view.label])):selection.rows
-  const chart={...base,type:'chart',variant:kind,labels:rows.map(row=>row[view.label]),series:view.values.map(key=>({name:columns.find(c=>c.key===key).label,values:rows.map(row=>row[key])})),...(typeof unit==='string'?{unit}:{}),detailColumns:ordered.map(c=>c.label),detailRows:rows.map(row=>ordered.map(c=>detailCell(row[c.key])))}
+  const chart={...base,type:'chart',variant:kind,labels:rows.map(row=>row[view.label]),series:view.values.map(key=>({name:columns.find(c=>c.key===key).label,values:rows.map(row=>row[key])})),...(typeof unit==='string'?{unit}:{}),detailColumns:ordered.map(contentColumnLabel),detailRows:rows.map(row=>ordered.map(c=>detailCell(row[c.key])))}
   if(!chartDataIssue(nativeProvenance(chart).data))return{data:{...chart,...(content.body?{body:content.body}:{})}}
  }
  const complete={...data,...(content.body?{body:content.body}:{}),...(content.unit?{note:[content.note,`单位：${content.unit}`].filter(Boolean).join('\n')}:{} )}

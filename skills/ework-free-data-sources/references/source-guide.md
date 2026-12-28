@@ -1,20 +1,31 @@
 # 来源选择
-目录最近核查：2026-10-10。`queryable` 只表示本版有适配器，不代表当前网络一定可达；现场测试另记录。用户指定源优先。目录含27项来源，15项可直接查询；其余为有条件的接入指引。
+按条目核对审阅日期，优先使用用户指定的来源。目录含 32 项来源，其中 20 项支持直接查询。`queryable` 标明内置适配器的覆盖范围，实时可用性以查询结果为准。
 |类别|默认免密钥候选|要点|
 |---|---|---|
 |中国行情|tencent-quotes、tencent-history|网页接口，尽力而为，注明实际交易时点和未复权|
 |宏观|world-bank|按指标的年/月/日频率，年度指标不伪称实时|
+|美债|treasury-curve|美国财政部最近两个公布日，名义平价收益率|
 |汇率|ecb-fx|1 EUR对应货币量，日参考汇率|
 |加密|kraken-ticker、kraken-candles；coinbase-ticker、coinbase-candles|单交易所，基础资产成交量|
 |天气|met-weather|CC BY 4.0署名，区分发布与预报有效时间|
 |地理灾害|usgs-earthquakes|事件发生时间、震级、深度km；不是地震预测|
 |论文|crossref|仅元数据，不等于全文许可|
-|软件生态|github-repo、npm-downloads|stars/downloads不是独立用户数|
+|软件生态|github-repo、github-releases、npm-downloads|区分发布、最后推送和下载统计|
 |新闻|eastmoney-news、gdelt-news、sina-news|标题与链接，首次发现时间不等于发布时间|
 
 ## 世界银行 Indicators（world-bank）
+比较多国同一指标时，可按[官方批量格式](https://datahelpdesk.worldbank.org/knowledgebase/articles/898581-api-basic-call-structures)把大写三字代码用英文分号连接，一次查询最多 12 国、合计 100 个国家年度组合。按国家代码和年份对齐，检查 `coverage.missing`。缺值保留为空，不用零填补。展示数据版本日期和观察年份，明确固定历史区间与滚动更新的区别。
+
+可再生能源发电占比用 [EG.ELC.RNEW.ZS](https://api.worldbank.org/v2/indicator/EG.ELC.RNEW.ZS?source=2&format=json)。分母是总发电量，原数为百分比，首末之差用百分点。装机容量、终端能源消费和发电量属于不同口径。指定年份缺测时保留缺口，允许读者自行选择共同有值的年份。
+
 [官方来源/文档](https://datahelpdesk.worldbank.org/knowledgebase/articles/889392-about-the-indicators-api-documentation)；全球国家宏观年度指标。访问类型：official-open，认证：none。年度数据可能缺失或修订；不是实时指标。世界银行数据通常CC BY 4.0，按具体数据集例外核实：https://www.worldbank.org/en/about/legal/terms-of-use-for-datasets。
+## 美国财政部国债收益率曲线（treasury-curve）
+
+[美国财政部每日平价收益率曲线](https://home.treasury.gov/resource-center/data-chart-center/interest-rates/TextView?type=daily_treasury_yield_curve) 使用空参数对象。按 NEW_DATE 取最近两个已公布日期的 14 个期限，单位为 %。月初查上月衔接，休市日留空。10 年减 2 年的利差以基点表示，先分别换算为基点再做减法。盘中报价和通胀保值债券另选来源。
+
 ## 欧洲央行日参考汇率（ecb-fx）
+近期多币种共用[欧洲央行近 90 天的公布文件](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html)。记录不足时查同一机构的统计接口。用实际公布日对齐两种货币，跨汇率只在同日两值均有效时计算。显示最新公布日，取回时间不能充当报价时间。
+
 [官方来源/文档](https://data.ecb.europa.eu/help/api/data-examples)；相对1 EUR的日参考汇率。访问类型：official-open，认证：none。工作日发布的参考汇率，不是可交易的实时外汇报价。ECB统计数据使用及署名：https://www.ecb.europa.eu/services/disclaimer/html/index.en.html。
 ## Coinbase Exchange 报价（coinbase-ticker）
 [官方来源/文档](https://docs.cdp.coinbase.com/api-reference/exchange-api/rest-api/products/get-product-ticker)；指定交易对的交易所快照。访问类型：official-open，认证：none。仅该交易所报价；网络/地区可用性和交易所条款适用。按官方条款署名；第三方资料另核许可。
@@ -26,8 +37,18 @@
 [官方来源/文档](https://earthquake.usgs.gov/fdsnws/event/1/)；全球最近24小时地震。访问类型：official-open，认证：none。初步事件会修订；深度km，震级非能量。统计只覆盖本次查询返回项。美国政府公开数据；第三方例外遵守USGS说明。
 ## Crossref 论文元数据（crossref）
 [官方来源/文档](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/)；DOI论文/出版物元数据。访问类型：official-open，认证：none。无密钥公共池5请求/秒且并发1；本客户端串行。元数据不是全文，缺失作者/摘要不补造。元数据及摘要许可不同；不下载全文，不声称摘要开放许可。
+按线上发表日期检索时设置 `dateField="online"` 和确认过的 ISSN，只取 `published-online` 字段。未登记上线日期时，不能以 DOI 注册时间、抓取时间或卷期代替。
+
+## ScienceDirect 期刊上线订阅（sciencedirect-online）
+
+[出版方公开订阅示例](https://rss.sciencedirect.com/publication/science/08852308)按期刊纸刊 ISSN 获取当前批次的题名、署名和原文链接。仅列出明确标有 Available online 的条目，最多 40 篇。分配到卷期后，部分文章可能移出本批。展示实际可核实的篇数和覆盖限制。用户要求追踪时使用 journal-latest 每日检查，仅看一次设 intervalMinutes 为 0。保留出版方署名及原文入口，不下载全文或摘要。出版方保留权利，其他用途须另核许可。
+
 ## GitHub 公开仓库（github-repo）
 [官方来源/文档](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)；公开仓库元数据和计数。访问类型：official-open，认证：none。匿名60次/小时；星标不是用户数，fork不是活跃开发者。按官方条款署名；第三方资料另核许可。
+## GitHub 版本发布（github-releases）
+
+[公开 Release 列表](https://docs.github.com/en/rest/releases/releases#list-releases) 需要完整的 owner/repository。核对仓库编号和版本原始链接，在接口前 5 条内按 published_at 取最新的三至四段数字版本，允许前缀 v。排除草稿、预发布和滚动构建。需要列出所有发布、自定义标签或版本历史时使用其他合适来源。版本与仓库接口共享匿名额度。
+
 ## npm 下载统计（npm-downloads）
 [官方来源/文档](https://github.com/npm/registry/blob/main/docs/download-counts.md)；公开软件包下载次数。访问类型：official-open，认证：none。下载次数不是独立用户；统计覆盖区间见start/end。按官方条款署名；第三方资料另核许可。
 ## GDELT 新闻发现（gdelt-news）

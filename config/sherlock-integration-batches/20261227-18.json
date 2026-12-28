@@ -1,0 +1,348 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261227-18",
+  "branch": "codex/integration/20261227-18",
+  "baseMainCommit": "3939179083391107c4aaef1b1d052c368a4b3022",
+  "expectedMainCommit": "3b43e837ad8688e2a90381aec036d39aad2a34a8",
+  "createdAt": "2026-12-27T10:42:44.943Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "易方达小镇场景过渡、跟随分身、公告栏、分身服装和剧院预约提醒",
+        "branch": "codex/feat/park-depth-20261227",
+        "baseCommit": "c9f6cff078bb701abcf741e80990bb40812a12a8",
+        "tipCommit": "1d2d328027e645375d9a132191e25f71f53c30ef",
+        "commits": [
+          {
+            "commit": "1d2d328027e645375d9a132191e25f71f53c30ef",
+            "parents": [
+              "c9f6cff078bb701abcf741e80990bb40812a12a8"
+            ],
+            "subject": "补齐本地管理台和双客户端验收的公告与预约表，兼容恢复既有验收数据"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/start-admin-console.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/start-native-acceptance-services.mjs"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "node",
+              "--check",
+              "scripts/start-native-acceptance-services.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "验收服务脚本语法正常",
+            "verifiedCommit": "1d2d328027e645375d9a132191e25f71f53c30ef",
+            "completedAt": "2026-12-27T10:46:54.699Z",
+            "timeoutMs": 30000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/start-admin-console.mjs",
+              "--local",
+              "--migrate-only",
+              "--migrate"
+            ],
+            "outcome": "passed",
+            "summary": "本地管理台新建数据库加载公告、排期和收件表通过",
+            "verifiedCommit": "1d2d328027e645375d9a132191e25f71f53c30ef",
+            "completedAt": "2026-12-27T10:46:54.699Z",
+            "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-admin.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "预约对象、并发、权限、公告和历史读取在隔离数据库通过",
+            "verifiedCommit": "1d2d328027e645375d9a132191e25f71f53c30ef",
+            "completedAt": "2026-12-27T10:46:54.699Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "本次后继修改仅限本地验收服务。旧库恢复和新库启动验证通过，隔离账号的预约及重试仅产生两份收件提醒并可回执。原应用画面、交互和线上服务文件未变。"
+        },
+        "acceptanceCriteria": [
+          "输入框头像可切换本人镜头跟随，保留草稿和互动。入座或转至专用视角时退出，四场景可平滑回到社区。",
+          "应用显示易方达小镇，保留会话与草稿。近处背景随视角避让，公告栏可拉近并翻阅历史，剧院提供入座入口。",
+          "主智能体可选十种服装，颜色悬停去掉矩形外框，新旧版本服装数据兼容。",
+          "剧院排期可管理，用户能在前台屏预约时间、主题和接收人。通知和公告号仅提醒本人及点选成员，已读状态一致。",
+          "本地管理台与隔离客户端测试服务可以读取公告和剧院排期，老的临时数据库支持恢复。"
+        ],
+        "risks": [
+          "公告和排期服务使用既有成员权限。线上只读验收，未向真实用户发布测试数据。",
+          "旧客户端使用相近款式展示新增服装。"
+        ],
+        "generatedAt": "2026-12-27T10:46:54.699Z"
+      },
+      "merged": {
+        "mergeCommit": "34c25ab4068c13613bea352811725c401dff9337",
+        "verificationCommit": "34c25ab4068c13613bea352811725c401dff9337",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "34c25ab4068c13613bea352811725c401dff9337",
+            "completedAt": "2026-12-27T10:47:16.378Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-foyer.test.js",
+              "test/digital-office-theater.test.ts",
+              "test/digital-office-lectern.test.js",
+              "test/workspace-sidebars.test.ts",
+              "test/digital-office-admin-scope.test.js",
+              "test/digital-office-admin-theater.test.ts",
+              "test/digital-office-talks.test.ts",
+              "test/research-board-notifications-center.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-community.test.ts test/digital-office-camera.test.js test/digital-office-venue-seating.test.ts test/digital-office-foyer.test.js test/digital-office-theater.test.ts test/digital-office-lectern.test.js test/workspace-sidebars.test.ts test/digital-office-admin-scope.test.js test/digital-office-admin-theater.test.ts test/digital-office-talks.test.ts test/research-board-notifications-center.test.ts",
+            "verifiedCommit": "34c25ab4068c13613bea352811725c401dff9337",
+            "completedAt": "2026-12-27T10:47:16.378Z",
+            "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/assistant-sync-worker.test.js",
+              "-t",
+              "syncs a primary digital look"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/assistant-sync-worker.test.js -t syncs a primary digital look",
+            "verifiedCommit": "34c25ab4068c13613bea352811725c401dff9337",
+            "completedAt": "2026-12-27T10:47:16.378Z",
+            "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-digital-office-admin.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
+            "verifiedCommit": "34c25ab4068c13613bea352811725c401dff9337",
+            "completedAt": "2026-12-27T10:47:16.378Z",
+            "timeoutMs": 90000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/messaging-desktop.test.ts",
+              "-t",
+              "theater announcements|community visitor"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/messaging-desktop.test.ts -t theater announcements|community visitor",
+            "verifiedCommit": "34c25ab4068c13613bea352811725c401dff9337",
+            "completedAt": "2026-12-27T10:47:16.378Z",
+            "timeoutMs": 90000
+          }
+        ],
+        "recordedAt": "2026-12-27T10:47:16.378Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/digital-office-community.test.ts",
+        "test/digital-office-camera.test.js",
+        "test/digital-office-venue-seating.test.ts",
+        "test/digital-office-foyer.test.js",
+        "test/digital-office-theater.test.ts",
+        "test/digital-office-lectern.test.js",
+        "test/workspace-sidebars.test.ts",
+        "test/digital-office-admin-scope.test.js",
+        "test/digital-office-admin-theater.test.ts",
+        "test/digital-office-talks.test.ts",
+        "test/research-board-notifications-center.test.ts"
+      ],
+      "timeoutMs": 90000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/assistant-sync-worker.test.js",
+        "-t",
+        "syncs a primary digital look"
+      ],
+      "timeoutMs": 90000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-digital-office-admin.mjs"
+      ],
+      "timeoutMs": 90000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/messaging-desktop.test.ts",
+        "-t",
+        "theater announcements|community visitor"
+      ],
+      "timeoutMs": 90000
+    }
+  ],
+  "mainSynchronizations": [
+    {
+      "previousMainCommit": "3939179083391107c4aaef1b1d052c368a4b3022",
+      "mainCommit": "3b43e837ad8688e2a90381aec036d39aad2a34a8",
+      "mergeCommit": "b494c575a358605e6a9739f0d92d015e49e0e584",
+      "verificationCommit": "b494c575a358605e6a9739f0d92d015e49e0e584",
+      "checks": [
+        {
+          "argv": [
+            "npm",
+            "run",
+            "typecheck"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm run typecheck",
+          "verifiedCommit": "b494c575a358605e6a9739f0d92d015e49e0e584",
+          "completedAt": "2026-12-27T10:48:00.939Z",
+          "timeoutMs": 240000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "--dir",
+            "test",
+            "--no-file-parallelism",
+            "test/digital-office-community.test.ts",
+            "test/digital-office-camera.test.js",
+            "test/digital-office-venue-seating.test.ts",
+            "test/digital-office-foyer.test.js",
+            "test/digital-office-theater.test.ts",
+            "test/digital-office-lectern.test.js",
+            "test/workspace-sidebars.test.ts",
+            "test/digital-office-admin-scope.test.js",
+            "test/digital-office-admin-theater.test.ts",
+            "test/digital-office-talks.test.ts",
+            "test/research-board-notifications-center.test.ts"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/digital-office-community.test.ts test/digital-office-camera.test.js test/digital-office-venue-seating.test.ts test/digital-office-foyer.test.js test/digital-office-theater.test.ts test/digital-office-lectern.test.js test/workspace-sidebars.test.ts test/digital-office-admin-scope.test.js test/digital-office-admin-theater.test.ts test/digital-office-talks.test.ts test/research-board-notifications-center.test.ts",
+          "verifiedCommit": "b494c575a358605e6a9739f0d92d015e49e0e584",
+          "completedAt": "2026-12-27T10:48:00.939Z",
+          "timeoutMs": 90000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "--dir",
+            "test",
+            "--no-file-parallelism",
+            "test/assistant-sync-worker.test.js",
+            "-t",
+            "syncs a primary digital look"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/assistant-sync-worker.test.js -t syncs a primary digital look",
+          "verifiedCommit": "b494c575a358605e6a9739f0d92d015e49e0e584",
+          "completedAt": "2026-12-27T10:48:00.939Z",
+          "timeoutMs": 90000
+        },
+        {
+          "argv": [
+            "node",
+            "scripts/test-digital-office-admin.mjs"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：node scripts/test-digital-office-admin.mjs",
+          "verifiedCommit": "b494c575a358605e6a9739f0d92d015e49e0e584",
+          "completedAt": "2026-12-27T10:48:00.939Z",
+          "timeoutMs": 90000
+        },
+        {
+          "argv": [
+            "npm",
+            "test",
+            "--",
+            "--dir",
+            "test",
+            "--no-file-parallelism",
+            "test/messaging-desktop.test.ts",
+            "-t",
+            "theater announcements|community visitor"
+          ],
+          "outcome": "passed",
+          "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/messaging-desktop.test.ts -t theater announcements|community visitor",
+          "verifiedCommit": "b494c575a358605e6a9739f0d92d015e49e0e584",
+          "completedAt": "2026-12-27T10:48:00.939Z",
+          "timeoutMs": 90000
+        }
+      ],
+      "recordedAt": "2026-12-27T10:48:00.939Z"
+    }
+  ]
+}
