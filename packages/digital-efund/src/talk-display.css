@@ -46,7 +46,7 @@
 #talk-display button {
   box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;
   gap:8px;flex:none;min-width:32px;height:34px;padding:0 12px;border:0;
-  border-radius:7px;font:600 14px/1.3 var(--ui-font);cursor:pointer;
+  border-radius:var(--town-pill);font:600 14px/1.3 var(--ui-font);cursor:pointer;
   color:inherit;background:transparent;transition:background-color .15s,color .15s;
 }
 #talk-display button.icon {padding:0;width:34px;color:#f5f9ff}

@@ -93,7 +93,7 @@
   font-size: 14px;
   font-weight: 620;
   min-height: 39px;
-  border-radius: 11px;
+  border-radius: var(--town-pill);
   color: inherit;
   background: var(--hm-tint);
   padding: 0 15px;
@@ -396,7 +396,7 @@
   align-items: center;
   gap: 5px;
   padding: 6px 13px;
-  border-radius: 28px;
+  border-radius: var(--town-pill);
   font-size: clamp(13px, 1.2vw, 16px);
   color: #fff;
   white-space: nowrap;
@@ -426,7 +426,7 @@
 }
 #hills-market[data-zone='hall'] :is(.hm-back, .hm-balance, .hm-close, #hills-go-home) {
   min-height: 40px;
-  border-radius: 13px;
+  border-radius: var(--town-pill);
   padding: 0 13px;
   width: auto;
   box-shadow:
@@ -534,7 +534,7 @@
   min-height: clamp(45px, 7.5vh, 60px);
   align-items: center;
   background: transparent;
-  border-radius: 13px;
+  border-radius: var(--town-pill);
   text-align: left;
 }
 #hills-market .hm-options button i {
