@@ -103,7 +103,7 @@ export function createHills(
     // the skyline or covering a nearer house when the map is zoomed out.
     const sorted = [...markers].sort(([a], [b]) => Number(b === hovering) - Number(a === hovering))
     for (const [p, node] of sorted) {
-      const q = stage.project(p.center, [3, 6].includes(p.design.style) ? 3.66 : 5.65)
+      const q = stage.project(p.center, p.design.height + .22)
       const lit = hovering === p
       const label = stage.span < 85 && q.y > 97 && q.x > 60 && q.x < w - 60 && q.y < h + 5
       const obscured = !label || placed.some((z) => Math.abs(z.y - q.y) < 40 && Math.abs(z.x - q.x) < 126)

@@ -15,17 +15,43 @@ const palettes = [
   [0xf9eee8, 0x79584e, 0x583f32, 0xb28662, 0x907284, 0x9cbbab],
 ] as const
 
-export function homeDesign(id: string) {
+// Mix low and tall silhouettes as plots fill around the lake. The last
+// column selects the two interior finishes suited to the architecture.
+export const blueprints = [
+  ['patio', 'garden', 0, 4.28, 0, 5],
+  ['cantilever', 'terrace', 1, 5.69, 1, 6],
+  ['turret', 'classic', 2, 6.62, 2, 5],
+  ['alpine', 'pavilion', 6, 5.55, 4, 1],
+  ['streamline', 'bay', 1, 5.73, 6, 7],
+  ['teaHouse', 'gallery', 3, 3.97, 3, 4],
+  ['mansard', 'salon', 4, 6.05, 4, 7],
+  ['winter', 'loft', 3, 4.62, 3, 1],
+  ['villa', 'classic', 0, 6.01, 0, 2],
+  ['butterfly', 'terrace', 3, 4.21, 1, 5],
+  ['coast', 'bay', 0, 5.54, 6, 1],
+  ['prairie', 'garden', 6, 4.12, 5, 0],
+  ['tudor', 'pavilion', 4, 6.03, 7, 0],
+  ['roofGarden', 'salon', 1, 6.18, 4, 6],
+  ['craftsman', 'gallery', 4, 6.37, 3, 5],
+  ['sawtooth', 'loft', 3, 4.38, 2, 5],
+] as const
+type Blueprint = (typeof blueprints)[number]
+
+export function homeDesign(id: string, blueprint?: number) {
   const fingerprint = seedOf('home/' + id)
   const seed = Math.imul(fingerprint ^ (fingerprint >>> 15), 0x85ebca6b) >>> 0
   const roll = random(seed)
-  const style = Math.floor(roll() * 7)
-  const palette = Math.floor(roll() * palettes.length)
+  const ordinal = (blueprint ?? seed + 1) - 1
+  const n = blueprints.length
+  const index = ((ordinal % n) + (Math.floor(ordinal / n) % n) * 5) % n
+  const [form, layout, style, height, first, second]: Blueprint = blueprints[index]!
+  const palette = roll() > 0.48 ? first : second
+  const finish = roll()
   const [wall, roof, trim, wood, cloth, accent] = palettes[palette]!
   // The house front faces local +Z. The study can either open onto
   // the rear gallery or sit perpendicular to it, along a garden wing.
-  const width = 12.1 + roll() * 1.5
-  const depth = 8.95 + roll() * 1.1
+  const width = 12.45 + roll() * 1.12
+  const depth = 9.25 + roll() * 0.82
   const library = Math.floor(roll() * 3)
   const reverse = roll() > 0.5
   const plans = ['study', 'bed', 'kitchen'] as const
@@ -42,18 +68,42 @@ export function homeDesign(id: string) {
   })
   const study = rooms[library]!
   const living = roll() > 0.5 ? 1 : -1
-  const sideStudy = seed % 9 < 3
+  const sideStudy = layout === 'garden' || layout === 'bay' || (layout === 'classic' && seed % 3 === 0)
+  const backX =
+    layout === 'pavilion' || layout === 'gallery' || layout === 'terrace'
+      ? -living * (width / 2 - 2.35)
+      : layout === 'loft'
+        ? -living * (width / 2 - 3.18)
+        : layout === 'salon'
+          ? 0
+          : study.x
   const libraryWall = sideStudy
     ? { x: (-living * width) / 2, z: depth / 2 - 2.3, yaw: (living * Math.PI) / 2 }
-    : { x: study.x, z: -depth / 2, yaw: 0 }
+    : { x: backX, z: -depth / 2, yaw: 0 }
+  const garden = (index + Math.floor(ordinal / n) * 3) % 5
+  const tile = Math.floor(finish * 4)
+  const roofTint =
+    form === 'alpine' || form === 'teaHouse' || form === 'mansard'
+      ? [0x3d454e, 0x375152, 0x495565, 0x473e3a][tile]!
+      : form === 'patio'
+        ? [0x9d4b34, 0xaf5d3c, 0xad5336, 0xce8051][tile]!
+        : form === 'coast'
+          ? 0x386d9c
+          : form === 'tudor'
+            ? 0x563f36
+            : roof
   return {
+    form,
+    layout,
+    height,
+    garden,
     sideStudy,
     libraryWall,
     seed,
     style,
     palette,
-    wall,
-    roof,
+    wall: form === 'coast' || form === 'streamline' ? 0xfff6e4 : wall,
+    roof: roofTint,
     trim,
     wood,
     cloth,
@@ -63,9 +113,9 @@ export function homeDesign(id: string) {
     rooms,
     study,
     living,
-    pool: roll() < 0.54,
+    pool: layout === 'terrace' || (layout !== 'bay' && layout !== 'pavilion' && roll() < 0.41),
     gazebo: roll() > 0.5,
-    porch: roll() > 0.5 ? 1 : -1,
+    porch: layout === 'terrace' ? -living : roll() > 0.5 ? 1 : -1,
     gallery: Math.floor(roll() * 4),
   }
 }

@@ -6,7 +6,7 @@ import { groundHeight } from './hills-plan'
 import { interior } from './hills-interior'
 import { shell } from './hills-villas'
 import { houseScale } from './home-design'
-import { shelfLayout, wallShelf } from './library-shelf'
+import { shelfLayout, wallShelf, shelfDistance } from './library-shelf'
 import type { Surfaces } from './surfaces'
 
 const { sin, cos, min, max } = Math
@@ -119,6 +119,7 @@ function mapShot(homes: Parcel[], ratio: number): Shot {
 export class HillsStage {
   private renderer: T.WebGLRenderer
   private scene = new T.Scene()
+  private readingLens = new T.PerspectiveCamera()
   private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 1600)
   private park: ReturnType<typeof district>
   private lights: ReturnType<typeof districtLights>
@@ -259,22 +260,32 @@ export class HillsStage {
   private draw() {
     const { camera, renderer, current: p } = this
     const wide = (p.span * this.w) / this.h
-    camera.position.copy(direction(p.yaw, p.pitch)).multiplyScalar(eyeDistance).add(p.center)
-    camera.lookAt(p.center)
-    camera.top = p.span / 2
-    camera.bottom = -p.span / 2
-    camera.right = wide / 2
-    camera.left = -wide / 2
+    // Shift continuously from the map lens to a reader's perspective.
+    // The sheet of interactive covers never changes its projected width.
+    const t = smoothstep(p.reading, 0.08, 0.991)
+    const distance = 1 / lerp(1 / eyeDistance, 1 / (shelfDistance * houseScale), t)
+    const lens = t > 0 ? this.readingLens : camera
+    if (lens instanceof T.PerspectiveCamera) {
+      lens.aspect = this.w / this.h
+      lens.fov = (Math.atan(p.span / (2 * distance)) * 360) / Math.PI
+    } else {
+      lens.top = p.span / 2
+      lens.bottom = -p.span / 2
+      lens.right = wide / 2
+      lens.left = -wide / 2
+    }
+    lens.position.copy(direction(p.yaw, p.pitch)).multiplyScalar(distance).add(p.center)
+    lens.lookAt(p.center)
     const far = min(eyeDistance - 0.1, max(wide, p.span) * 2 + 24)
     // Once inside the study the lens is in front of its shelves. The rest
     // of the valley must never cut through the cover of a book.
     const close = smoothstep(p.reading, 0.15, 0.93)
     const nearRoom = lerp(far, max(p.span * 1.1, 9), smoothstep(p.indoors, 0.41, 1))
-    camera.near = eyeDistance - lerp(nearRoom, 0.52, close)
-    camera.far = eyeDistance + lerp(far, 2.4, close)
-    camera.updateProjectionMatrix()
+    lens.near = max(0.045, distance - lerp(nearRoom, 0.412, close))
+    lens.far = distance + lerp(far, 2.4, close)
+    lens.updateProjectionMatrix()
     this.shadows()
-    renderer.render(this.scene, camera)
+    renderer.render(this.scene, lens)
   }
   private shadows() {
     const {
@@ -352,7 +363,7 @@ export class HillsStage {
       local.origin.sub(p.center).applyAxisAngle(normal, -p.plot.yaw)
       local.direction.applyAxisAngle(normal, -p.plot.yaw)
       for (const [width, h, back, front] of [
-        [4.24, [3, 6].includes(p.design.style) ? 3.25 : 5.56, -3.36, 3.19],
+        [4.28, p.design.height, -3.36, 3.34],
         [6, 0.97, -4.76, 7.2],
       ] as const) {
         const box = new T.Box3(new T.Vector3(-width, -0.234, back), new T.Vector3(width, h, front))

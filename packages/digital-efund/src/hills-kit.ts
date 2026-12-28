@@ -1,7 +1,22 @@
 import * as T from 'three'
 
 type Finish = 'stone' | 'light' | 'glow' | 'shade'
-type Form = 'block' | 'post' | 'ball' | 'pine' | 'hip' | 'gable' | 'leaf' | 'pool' | 'disc' | 'arch' | 'plane'
+type Form =
+  | 'block'
+  | 'post'
+  | 'ball'
+  | 'pine'
+  | 'hip'
+  | 'gable'
+  | 'leaf'
+  | 'pool'
+  | 'disc'
+  | 'arch'
+  | 'plane'
+  | 'dome'
+  | 'vault'
+  | 'mansard'
+  | 'shed'
 type Pieces = { form: Form; finish: Finish; matrices: T.Matrix4[]; tints: T.Color[]; lots: number[] }
 const pi = Math.PI
 
@@ -51,6 +66,49 @@ function shape(form: Form): T.BufferGeometry {
       return new T.CylinderGeometry(1, 1, 1, 36)
     case 'pool':
       return new T.CylinderGeometry(1, 1, 1, 12)
+    case 'dome':
+      return new T.SphereGeometry(1, 20, 8, 0, pi * 2, 0, pi / 2)
+    case 'vault':
+      return new T.CylinderGeometry(1, 1, 1, 18, 1, false, -pi / 2, pi).rotateX(-pi / 2)
+    case 'mansard':
+      return sculpture(
+        [
+          [-0.5, 0, 0.5],
+          [0.5, 0, 0.5],
+          [0.5, 0, -0.5],
+          [-0.5, 0, -0.5],
+          [-0.381, 1, 0.362],
+          [0.381, 1, 0.362],
+          [0.381, 1, -0.362],
+          [-0.381, 1, -0.362],
+        ],
+        [
+          [0, 1, 5, 4],
+          [1, 2, 6, 5],
+          [2, 3, 7, 6],
+          [3, 0, 4, 7],
+          [4, 5, 6, 7],
+          [3, 2, 1, 0],
+        ],
+      )
+    case 'shed':
+      return sculpture(
+        [
+          [-0.5, 0, 0.5],
+          [0.5, 0, 0.5],
+          [0.5, 0, -0.5],
+          [-0.5, 0, -0.5],
+          [-0.5, 1, -0.5],
+          [0.5, 1, -0.5],
+        ],
+        [
+          [0, 1, 5, 4],
+          [1, 2, 5],
+          [2, 3, 4, 5],
+          [3, 0, 4],
+          [0, 3, 2, 1],
+        ],
+      )
     case 'hip':
       return roof(0.245)
     case 'gable':

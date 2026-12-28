@@ -1,3 +1,4 @@
+import { customShell } from './hills-architecture'
 import type { Builder } from './hills-kit'
 import { houseScale, houseZ, type HomeDesign } from './home-design'
 import { random, sides, PI, TAU } from './kit'
@@ -57,7 +58,7 @@ export function lantern(k: Builder, h: number, wide = 1) {
 
 function cornice(k: Builder, d: HomeDesign, w: number, depth: number, style: number) {
   const tiled = [0, 2, 4, 6].includes(style)
-  const trim = style === 5 ? 0xd0b082 : d.trim
+  const trim = d.trim
   k.box(0, 0.09, 0, w + 0.32, 0.17, depth + 0.34, trim)
   k.box(0, 0.195, 0, w + 0.48, 0.085, depth + 0.51, tiled ? 0xebe1c9 : d.wall)
   if (tiled) {
@@ -161,13 +162,14 @@ function wing(k: Builder, d: HomeDesign, w: number, depth: number, upper: boolea
 
 export function shell(k: Builder, d: HomeDesign) {
   canopy(k.at(0, -0.14, -houseZ), d)
+  if (customShell(k, d)) return
   const w = d.width * houseScale,
     depth = d.depth * houseScale
   const seed = d.seed % 331
   const sw = d.porch
   const high = d.style !== 3 && d.style !== 6
   const behind = high ? (d.style === 0 ? 0.88 : 0.643) : 0.45
-  const glass = d.style === 1 || d.style === 5
+  const glass = d.style === 1
   // The lower level projects on both sides. The upper storey is set back;
   // its parapet, balcony and lanterns are visible from the winding drive.
   if (high) {
@@ -195,7 +197,7 @@ export function shell(k: Builder, d: HomeDesign) {
       }
   } else wing(k, d, w, depth, false, seed)
   const portico = k.at(0, 0, depth * 0.5)
-  if (d.style === 2 || d.style === 5) {
+  if (d.style === 2) {
     const rotunda = portico.at(-sw * w * 0.34, 0, -0.36)
     rotunda.shape('pool', 0, 2.63, 0, 1.165, 5.25, 1.16, d.wall)
     rotunda.shape('pool', 0, 5.23, 0, 1.25, 0.21, 1.25, d.trim)
@@ -229,7 +231,9 @@ export function canopy(k: Builder, d: HomeDesign) {
   const r = random(d.seed + 456)
   for (const side of sides)
     if (side === d.porch || !d.pool) {
-      if (r() > 0.37) palm(k.at(side * 4.82, 0, 3.51), 3.86 + r() * 2.06, r() * TAU)
+      if (d.garden === 3 || (d.garden === 4 && side === d.porch))
+        jacaranda(k.at(side * 4.689, 0, 3.612), 3.287 + r() * 0.917, d.garden === 3)
+      else if (r() > 0.37) palm(k.at(side * 4.82, 0, 3.51), 3.86 + r() * 2.06, r() * TAU)
       else for (let i = 0; i < 2; i++) cypress(k.at(side * (3.45 + i * 1.16), 0, 3.8 - i * 0.36), 2.9 + r())
     }
   if (!d.pool && d.gazebo) {
@@ -244,19 +248,42 @@ export function garden(k: Builder, d: HomeDesign) {
   const left = d.porch
   k.box(0, -1.095, 0, 12.02, 2.09, 11.81, 0x9f9280)
   k.box(0, -0.054, 0, 12.1, 0.114, 11.9, 0x80aa5f)
-  k.box(0, 0.012, 0, 1.67, 0.035, 11.94, 0xccc7b8)
+  // Five approaches: gravel and stepping stones, flush flagstones, a
+  // rose-lined path, low timber fences, or an open limestone forecourt.
+  const path = [0xcfc4a5, 0xccc7b8, 0xd3aa8a, 0xc1b7a6, 0xe8d8b9][d.garden]!
+  k.box(0, 0.012, 1.484, d.garden === 4 ? 2.576 : 1.672, 0.035, 8.947, path)
   k.box(0, 0.018, houseZ, 9.38, 0.06, 7.11, 0xe4d4bb)
   k.shade(0, 0.055, houseZ, 12.22, 10.5)
   k.box(0, 0.041, houseZ, d.width * houseScale + 0.185, 0.16, d.depth * houseScale + 0.15, 0xcfc1ac)
   k.box(0, 0.059, 2.256, 2.42, 0.125, 1.11, 0xe7dbc7)
-  for (let i = 0; i < 5; i++) k.box(0, 0.046, 3.024 + i * 0.635, 1.42, 0.045, 0.5, 0xe0dbc8)
+  for (let i = 0; i < 5; i++) {
+    if (d.garden === 0) k.shape('pool', i % 2 ? 0.14 : -0.09, 0.053, 3.066 + i * 0.629, 0.53, 0.047, 0.279, 0xf4e8d0)
+    else k.box(0, 0.046, 3.024 + i * 0.635, d.garden === 4 ? 2.367 : 1.42, 0.045, 0.5, 0xe0dbc8)
+  }
   for (const side of sides) {
-    k.box(3.64 * side, 0.228, 5.765, 4.65, 0.439, 0.297, d.wall)
-    k.box(3.77 * side, 0.55, 5.633, 4.35, 0.456, 0.48, 0x4d7c43)
+    if (d.garden === 3) {
+      for (let j = 0; j < 3; j++) k.box(side * 3.673, 0.209 + j * 0.223, 5.765, 4.4, 0.118, 0.132, d.wood)
+      for (let j = 0; j < 6; j++) k.box(side * (1.576 + 0.845 * j), 0.407, 5.765, 0.156, 0.813, 0.176, d.trim)
+    } else if (d.garden === 2) {
+      k.box(side * 3.68, 0.16, 5.542, 4.383, 0.315, 0.746, 0xc39164)
+      for (let j = 0; j < 14; j++) {
+        const x = side * (1.742 + j * 0.303)
+        k.orb(x, 0.461, 5.561, 0.254, 0.248, 0.251, 0x477542)
+        k.orb(x, 0.681, 5.551, 0.152, 0.159, 0.166, j % 3 === 1 ? 0xfa9d94 : 0xb54557)
+      }
+    } else if (d.garden === 1) {
+      k.box(3.618 * side, 0.239, 5.729, 4.672, 0.491, 0.331, 0xeae1ca)
+      k.box(4.634 * side, 0.611, 5.723, 2.638, 0.711, 0.368, d.trim)
+    } else if (d.garden === 0) {
+      k.box(3.64 * side, 0.228, 5.765, 4.65, 0.439, 0.297, d.wall)
+      k.box(3.77 * side, 0.55, 5.633, 4.35, 0.456, 0.48, 0x4d7c43)
+    } else for (const x of [2, 4.905]) k.orb(x * side, 0.468, 5.277, 0.582, 0.662, 0.61, 0x447950)
     k.box(5.824 * side, 0.277, 0, 0.387, 0.534, 11.53, 0x54784c)
-    k.box(side * 1.39, 0.5, 5.765, 0.46, 1, 0.47, d.wall)
-    k.box(side * 1.39, 1.05, 5.765, 0.386, 0.13, 0.396, k.night ? 0xffdb93 : d.trim, 'light')
-    k.light(side * 1.39, 0.058, 5.618, 2.51, 2.46)
+    if (d.garden !== 4) {
+      k.box(side * 1.39, 0.5, 5.765, 0.46, 1, 0.47, d.wall)
+      k.box(side * 1.39, 1.05, 5.765, 0.386, 0.13, 0.396, k.night ? 0xffdb93 : d.trim, 'light')
+      k.light(side * 1.39, 0.058, 5.618, 2.51, 2.46)
+    }
     for (let i = 0; i < 5; i++) {
       const flower = k.at(side * 5.29, 0, -4 + i * 1.83)
       flower.orb(0, 0.49, 0, 0.57, 0.58, 0.61, 0x46764d)
@@ -277,9 +304,22 @@ export function garden(k: Builder, d: HomeDesign) {
     }
   }
   k.box(0, 0.44, -5.704, 11.56, 0.86, 0.51, 0x3d7046)
-  for (const x of [-4.8, -2.44, 1.8, 4.34]) cypress(k.at(x, 0, -5.25), 2.72 + r() * 1.1)
+  if (d.garden === 2 || d.garden === 4) {
+    jacaranda(k.at(d.living * 4.863, 0, -4.993), 3.66, d.garden === 4)
+    for (let i = 0; i < 6; i++)
+      k.orb(-d.living * (4.799 - i * 0.846), 0.681, -5.193, 0.569, 0.666, 0.515, i % 2 ? 0x567746 : 0x699151)
+  } else if (d.garden === 1) {
+    for (const s of sides) palm(k.at(s * 4.539, 0, -5.08), 3.399 + r() * 1.23, r() * PI)
+  } else for (const x of [-4.8, -2.44, 1.8, 4.34]) cypress(k.at(x, 0, -5.25), 2.72 + r() * 1.1)
   if (d.pool) {
     const pool = k.at(-left * 3.36, 0, 3.98)
+    if (d.garden === 2 || d.garden === 4) {
+      pool.shape('disc', 0, 0.051, 0, 2.095, 0.09, 1.119, 0xeee4d1)
+      pool.shape('disc', 0, 0.102, 0, 1.857, 0.041, 0.958, 0x387e82)
+      pool.shape('disc', 0, 0.121, 0, 1.782, 0.022, 0.882, k.night ? 0x358ba2 : 0x52bfc4, 'light')
+      pool.light(0, 0.176, 0, 5.255, 2.945, 0x4da7d3)
+      return
+    }
     pool.box(0, 0.051, 0, 4.13, 0.09, 2.1, 0xe3dbc5)
     pool.box(0, 0.1, 0, 3.81, 0.031, 1.82, 0x347487)
     pool.box(0, 0.12, 0, 3.69, 0.021, 1.707, k.night ? 0x358ba2 : 0x52bfc4, 'light')

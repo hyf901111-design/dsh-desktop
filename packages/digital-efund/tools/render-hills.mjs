@@ -35,7 +35,7 @@ const { outputFiles } = await build({
           {style:4,roof:0x516064,wall:0xffe6cd}]
         for(const [i,[x,y,z,a]] of [[-8,.59,2,.57],[-.7,2.38,-5.7,.31],[7.01,.43,3.14,-.475]].entries()) {
           const k=place.at(x,y,z,a)
-          const d={...homeDesign('hill-'+i),...choices[i],pool:i===2,porch:i===2?1:-1}
+          const d={...homeDesign('hill-'+i,[9,3,15][i]),...choices[i],pool:i===2,porch:i===2?1:-1}
           k.shape('disc',0,-.577,0,8.77,1,7.25,0x709153)
           garden(k,d)
           shell(k.at(0,.14,houseZ),d)

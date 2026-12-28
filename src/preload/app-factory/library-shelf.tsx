@@ -125,7 +125,7 @@ export function LibraryShelf(props: ShelfProps) {
       if (chosen) item?.scrollIntoView({block:'nearest'})
     }
   }
-  return <div className="library-case" role="dialog" aria-label={props.study ? props.study+'的书房' : '共享书架'} tabIndex={-1} onKeyDown={keys} ref={shelf}>
+  return <div className="library-case" data-study={study ? true : undefined} role="dialog" aria-label={props.study ? props.study+'的书房' : '共享书架'} tabIndex={-1} onKeyDown={keys} ref={shelf}>
     {chosen ? <Dossier {...props} category={chosen[0]} files={chosen[1]} back={back}/> : <>
       <div className="shelf-tools">
         <button type="button" aria-label={study ? '刷新书房' : '刷新他人共享'} title="刷新" onClick={refresh} disabled={!files && !error}>
