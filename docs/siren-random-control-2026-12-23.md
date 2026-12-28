@@ -198,6 +198,24 @@ e3f064dbd 的四轮共 242 项、308 段录音。两侧都尚未使用 X-ASR。1
 
 ## 近几天开源实现带来的取舍
 
+### 12 月 28 日第二次复查
+
+**语音活动检测。** [Sona 在 ORT 上增加 FireRedVAD](https://github.com/AirSodaz/sona/commit/6342e23c8ffdfdf1a0506c6d3a47cd22141dd8d9)，[CrispASR 修改了 CPU 路径](https://github.com/CrispStrobe/CrispASR/commit/17f7c08c71a40b6547833c9fadca280c42e6280a)。单独测了 [FireRedTeam 的流式归一化参数](https://huggingface.co/FireRedTeam/FireRedVAD/tree/7990aaccc6b7aec1e527743bd30201f2c4a03b8c/Stream-VAD)和[第三方 ONNX 转换](https://huggingface.co/ifreeking/fireredvad_stream_vad_with_cache/tree/b8b4fdb550a2533655238731a39538a4fbb4e90f)。模型卡均标示 Apache 2.0。没有把转换权重、第三方代码或新的运行依赖打入客户端。
+
+复查 14 轮已封存的 1,521 段随机合成普通话。只使用音频和独立的有声结束标记，逐段校验 SHA-256。16 kHz 单声道，80 维梅尔滤组，25 毫秒窗长，10 毫秒步长，5 帧因果平滑，语音概率阈值 0.4。抽查 29 段连续推理，8,467 次 20 毫秒分块与整段逐帧最大概率差为 0。CPU 单线程每块推理中位数 0.46 毫秒，P90 为 0.51 毫秒，不含特征计算。
+
+| 收尾条件 | 提前超过 100 毫秒的片段 | 对其余片段等待中位数 | P90 |
+| --- | ---: | ---: | ---: |
+| 现有 CommandAudio 安静 480 毫秒 | 371 | 440 毫秒 | 460 毫秒 |
+| 现有 CommandAudio 安静 540 毫秒 | 247 | 500 毫秒 | 520 毫秒 |
+| 安静 480 毫秒且模型判断非语音 440 毫秒 | 263 | 500 毫秒 | 520 毫秒 |
+
+对比最后两行，模型补回 12 段，同时新增 28 段提前截断。另有 96 段非语音中，4 段摩擦、2 段低频声、2 段单音被连续判为语音至少 80 毫秒。数据只反映音频层候选停顿，未运行语义等待、转写、执行或界面确认，不能据此推断客户端误操作率。保留现有策略。原始计算见本地复核目录 `tools/vad891` 的 `hf-files.log`、`meter.cpp`、`veto.py` 和 `evaluated.txt`。
+
+**近音和动作核对。** [doubao-say 的读音候选](https://github.com/quanru/doubao-say/commit/1c2111e69047ea4b321129694ba5384e9b377835)把词表和纠错偏好分开。[FreeDive 分级匹配](https://github.com/wawo-123/freedive/commit/8869bfd6ee7c94379ca7b97b4b8151fa936d3609)采用 AGPL，[StarDive 常驻会话](https://github.com/starixs/StarDive/commit/e565b9ad299f8df6849f641ab6213569ab02360e)采用 PolyForm Noncommercial。仅比较行为。Siren 的单格撤销自行实现了双路核对。至少一路要明确给出“格”，另一侧只容许相同位置的“一格”和“一个”近音，或一侧礼貌尾音后的问号。两边对动作、对象和新近程度的限定必须一致。直接重放 free863 第 3 项两次实际命令的识别结果，修复前 B4 停留在 460，修复后恢复原值。未重新计入正式语音成绩。
+
+[murm 的 49 段个人听写实测](https://github.com/sunstick/murm/commit/df2f98b5450978658476a42de1ae700664d5ebc5)区分了词错误、关键术语、语言和延迟。其语料与控制任务不同，不能据它的听写速度替代操作回执耗时。
+
 ### 12 月 28 日复查
 
 - **断句与复用。** [fusion-speech 的动态收尾](https://github.com/dahai80/fusion-speech/commit/89bdcc0095ce4891ac0c6d3586b3b6be6a314fd7)和[中间识别结果门控](https://github.com/dahai80/fusion-speech/commit/2171f9be028fb9e78a00e174d6b5788ef9eaa02f)针对句尾调整等待。Siren 在原生录音端单独识别两种未说完的编辑请求。卡片标题、列名后面还缺新名字时，或者第一条表格赋值的数字突然带上多组三位零时，等本段静音满 900 毫秒再判断。等待时间取上限，不累加到原计时中。没有修改识别出的数字，也不在中间结果上提交操作。
