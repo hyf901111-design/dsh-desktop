@@ -6674,6 +6674,77 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_PORT_INTENT)('ranks physical changes by magnitude while retaining their signs and exact WDI amounts',async()=>{
+    const path=process.env.EWORK_VERIFY_PORT_INTENT
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const observed=JSON.parse(readFileSync(path+'/observed.json','utf8')).sequence
+    const {initialAnnualContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {views}=planningBindings(request)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const magnitude='endpoints: magnitude'
+    const reading=panelComposition(views[0],request)
+    expect(reading.rows).toEqual([magnitude])
+    const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+    expect(offer(request)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    expect(offer(request)?.system).toContain('绝对值')
+    for(const term of ['变化量的绝对值','绝对变动','净增减的绝对值']){
+      const q=request.replace('绝对变化',term)
+      expect(panelComposition(views[0],q)?.rows,term).toEqual([magnitude])
+      expect(offer(q)?.tools,term).toHaveLength(2)
+    }
+    for(const term of ['净变化','变化量','净增减'])
+      expect(panelComposition(views[0],request.replace('绝对变化',term))?.rows).toEqual(['endpoints'])
+    for(const term of ['相对变化','绝对变化率','绝对变化和同比','绝对变化占比','绝对变化的年均值','绝对变化和年增长率','变化排名','绝对变化再画地图']){
+      const q=request.replace('绝对变化',term)
+      expect(offer(q),term).toBeUndefined()
+    }
+    for(const q of [request.replace('想对比','不想对比'),request.replace('不要自动','每月自动'),
+      request+'再跟踪 2024 年。',request+'另做一个摘要。',request+'也要一个分组控件。'])
+      expect(offer(q),q).toBeUndefined()
+    const [{publicData,type}]=views
+    const result=await preparePublicDataPanel({type,title:'港口集装箱吞吐量',publicData,reading},client)
+    expect(result.fixedHistory).toBe(true)
+    expect(result.recipe).toBeUndefined()
+    const {data}=result
+    expect(data.unit).toBe('TEU')
+    const receipts=observed.filter(item=>item.arguments?.source==='world-bank'&&!item.error).flatMap(item=>item.result.records)
+    for(const [i,id] of ['NLD','BEL','DEU'].entries()){
+      const records=receipts.filter(r=>r.countryCode===id&&r.indicatorCode==='IS.SHP.GOOD.TU')
+      expect(records).toHaveLength(13)
+      for(const row of records){
+        const j=data.labels.indexOf(row.time)
+        expect(data.series[i].values[j]).toBe(row.value)
+        expect(data.detailRows[j][i+1]).toBe(row.value)
+      }
+    }
+    await verify(result,async(f,_,width)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=name=>host.locator('[data-key="'+name+'"]')
+      const order=()=>host.locator('.end-row .end-name').allTextContents()
+      for(const [a,b]of [[0,12],[3,10]]){
+        await key('end-from').selectOption({label:data.labels[a]})
+        await key('end-to').selectOption({label:data.labels[b]})
+        const ranked=data.series.map((s,i)=>({name:s.name,i,delta:s.values[b]-s.values[a]}))
+          .sort((l,r)=>Math.abs(r.delta)-Math.abs(l.delta))
+        expect(await order()).toEqual(ranked.map(r=>r.name))
+        expect(await host.locator('.end-result').innerText()).toContain(ranked[0].name+'变动最大')
+        expect(await key('end-sort-magnitude').getAttribute('aria-label')).toContain('绝对值')
+        for(const {name,i,delta} of ranked){
+          expect(Number(await key('end-row-'+i).locator('b').textContent())).toBeCloseTo(delta/10000,2)
+          await key('end-row-'+i).click()
+          expect(await host.locator('.end-title strong').textContent()).toBe(name)
+          expect(await host.locator('.end-net').textContent()).toContain((delta>0?'净增 ':'净减 ')+Math.abs(delta).toLocaleString('zh-CN')+' TEU')
+        }
+        await key('end-sort-magnitude').click()
+        expect(await order()).toEqual(ranked.map(r=>r.name).reverse())
+        await key('end-sort-level').click()
+        await key('end-sort-magnitude').click()
+        expect(await order()).toEqual(ranked.map(r=>r.name))
+        expect(await host.evaluate(e=>e.scrollWidth<=e.clientWidth+1),String(width)).toBe(true)
+      }
+    },[[312,'dark']])
+  },65000)
+
   it.runIf(process.env.EWORK_VERIFY_HOUSEHOLD_WDI)('checks the disclosed household and NPISH consumption basis and compares the repeated endpoint years',async()=>{
     const path=process.env.EWORK_VERIFY_HOUSEHOLD_WDI
     const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))

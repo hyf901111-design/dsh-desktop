@@ -1,7 +1,7 @@
 // A missing year blocks the difference but not a comparison of the
 // other year. The detail cursor is independent of both endpoints.
 export function drawAnnualChange(parent,ui,sorting,change){
- const {field,ascending,order,sort}=sorting
+ const {field,ascending,order,sort,magnitude}=sorting
  const decline=field==='change'&&ascending
  const {d,s,el,btn,named,vec,choose,navigate,person,current,pick,fmt,withUnit,plotTone}=ui
  const finite=Number.isFinite,{ticks,unit}=d,last=ticks.length-1
@@ -38,10 +38,12 @@ export function drawAnnualChange(parent,ui,sorting,change){
  }
  const level=v=>large&&finite(v)?num(v)+' 万'+unit:withUnit(v,unit)
  const difference=v=>large&&finite(v)?num(v,true)+' 万'+unit:withUnit(v,unitText==='百分点'?'个百分点':unitText==='千分点'?'个千分点':unitText,true)
- // WDI population is plotted in 万人. Keep the selected net count
- // exact using the source columns, including after a range change.
+ // The detail stays in source units. Population alone uses a scaled
+ // series, so recover its exact counts from the selected source rows.
  const counts=r=>{
-  if(unit!=='万人'||!finite(r.delta))return
+  if(!finite(r.delta))return
+  if(magnitude&&unit)return !r.delta?'首末持平':(r.delta>0?'净增 ':'净减 ')+Math.abs(r.delta).toLocaleString('zh-CN',{maximumSignificantDigits:12})+' '+unit
+  if(unit!=='万人')return
   const col=ui.data.detailColumns?.indexOf(r.name+'（人）')
   if(!(col>0)||!Array.isArray(ui.data.detailRows))return
   const read=j=>ui.data.detailRows.find(row=>row[0]===ticks[j])?.[col]
@@ -56,7 +58,7 @@ export function drawAnnualChange(parent,ui,sorting,change){
  if(!all){
   const incomplete=[0,last].filter(j=>rest.some(r=>!finite(r.values[j]))).map(j=>ticks[j]).join('、')
   const missing=coverage?'无法计算变化':known.length>1?'仅 '+known.length+' 项可计算变化':'可比项不足，暂不排名'
-  status.textContent=incomplete+' 年缺测，'+(field!=='change'&&finite(winner)?
+  status.textContent=incomplete+' 年缺测，'+(field!=='change'&&field!=='magnitude'&&finite(winner)?
    '按 '+ticks[field==='base'?0:last]+' 年有值项'+(ascending?'升序':'降序'):missing)
   // Offer the widest fully comparable pair within the reader's range.
   // Never clip it silently, substitute another end year or fill a missing cell.
@@ -66,6 +68,9 @@ export function drawAnnualChange(parent,ui,sorting,change){
    const alternative=btn(headline,'link','改用 '+ticks[before]+'–'+ticks[after],()=>change(before,after),'end-common')
    named(alternative,'改用全部对象都有数值的年份 '+ticks[before]+' 至 '+ticks[after])
   }
+ }else if(field==='magnitude'){
+  status.textContent=leader+(ascending?'变动最小':'变动最大')
+  el(headline,'b','end-total',level(winner))
  }else if(field!=='change'){
   status.textContent=ticks[field==='base'?0:last]+' 年 · '+leader+(ascending?'最低':'最高')
   el(headline,'b','end-total',level(winner))
@@ -86,7 +91,7 @@ export function drawAnnualChange(parent,ui,sorting,change){
    cell.setAttribute('aria-pressed',String(active))
    const direction=active?(ascending?'升序':'降序'):''
    label.dataset.arrow=active?(ascending?'↑':'↓'):'↕'
-   named(cell,'按'+title+(key==='change'?'':'年数值')+'排序，'+(active?'当前'+direction+'，':'')+'切换为'+(active&&!ascending?'升序':'降序'))
+   named(cell,'按'+title+(key==='magnitude'?'的绝对值':key==='change'?'':'年数值')+'排序，'+(active?'当前'+direction+'，':'')+'切换为'+(active&&!ascending?'升序':'降序'))
   }
   if(!common&&suffix)el(cell,'small','end-unit',suffix)
  }
@@ -106,6 +111,7 @@ export function drawAnnualChange(parent,ui,sorting,change){
   for(const sign of signs)el(axis,'span','',sign)
  }
  if(coverage)column(shared?'参考 '+ticks[refs[0]]:reference,unit)
+ else if(magnitude)column('净变化',unitText,'magnitude')
  else column('变化',unitText,'change')
  const bound=Math.max(0,...known.map(r=>Math.abs(r.delta)))
  if(common)grid.setAttribute('aria-label','单位 '+(large?'万':'')+unit)
