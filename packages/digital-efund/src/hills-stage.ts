@@ -4,7 +4,7 @@ import { district, districtLights, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
 import { areaFraming, streetYaw, pitch, valley, valleyFlight, featherVerge, overviewFrame } from './hills-overview'
 import type { MapView } from './town-camera'
-import { residentialAreas, firstCrossing, groundHeight, plotFor, workshopSite } from './hills-plan'
+import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-plan'
 import { interior } from './hills-interior'
 import { shell } from './hills-villas'
 import { houseScale } from './home-design'
@@ -517,15 +517,19 @@ export class HillsStage {
     const down = (cy * (span - size) - dy * span) / this.h / sin(pitch)
     const x = clamp(
       center.x + cos(streetYaw) * along + sin(streetYaw) * down,
-      this.page < 0 ? -70 : -187,
-      this.page < 0 ? 70 : 196,
+      this.page < 0 ? -124 : -187,
+      this.page < 0 ? 124 : 196,
     )
     const z = clamp(
       center.z - sin(streetYaw) * along + cos(streetYaw) * down,
-      this.page < 0 ? -64 : -136,
-      this.page < 0 ? 64 : 106,
+      this.page < 0 ? -124 : -136,
+      this.page < 0 ? 124 : 106,
     )
-    this.current = this.street = { ...this.street, center: new T.Vector3(x, groundHeight(x, z) + 0.98, z), span: size }
+    this.current = this.street = {
+      ...this.street,
+      center: new T.Vector3(x, this.park.level(x, z) + 0.98, z),
+      span: size,
+    }
     this.invalidate()
   }
   // Centre the chosen parcel in the clear space above the confirmation sheet.
@@ -535,7 +539,11 @@ export class HillsStage {
     const { x, z } = plotFor(lot)
     const span = max(34, (25 * this.h) / this.w)
     const down = (min(0.22, 98 / this.h) * span) / sin(this.street.pitch)
-    const center = new T.Vector3(x + sin(this.street.yaw) * down, groundHeight(x, z), z + cos(this.street.yaw) * down)
+    const center = new T.Vector3(
+      x + sin(this.street.yaw) * down,
+      this.park.level(x, z),
+      z + cos(this.street.yaw) * down,
+    )
     this.fly({ ...this.street, center, span }, 610)
   }
   holdLot() {

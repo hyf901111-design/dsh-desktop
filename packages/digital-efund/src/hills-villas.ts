@@ -1,3 +1,4 @@
+import { yardWidth, yardDepth } from './hills-plan'
 import { cottage } from './hills-cottages'
 import { customShell } from './hills-architecture'
 import type { Builder } from './hills-kit'
@@ -261,11 +262,13 @@ export function gardenFromAbove(k: Builder, d: HomeDesign) {
   const lawn = d.garden % 2 ? 0x78a75c : 0x81ab5a
   const side = d.porch
   k.shade(0, 0.047, 0, 18.9, 16.15)
-  k.box(0, -0.92, -0.27, 10.36, 1.75, 10.26, 0x778758)
-  k.box(0, -0.063, -0.27, 10.87, 0.153, 10.81, lawn)
+  // Keep the same boundary as the street garden. The atlas is transparent
+  // below it, so a full-depth foundation would hang below the terrain.
+  k.box(0, -0.132, 0, yardWidth, 0.288, yardDepth, lawn)
   k.shade(0, 0.037, houseZ, w + 4.55, depth + 3.72)
   k.box(0, 0.077, houseZ, w + 0.94, 0.129, depth + 0.89, 0xe9d9ba)
-  k.box(0, 0.051, landing + (5.2 - landing) / 2, 1.94, 0.065, 5.25 - landing, 0xe5d9bc)
+  const apron = yardDepth / 2 + 2.21
+  k.box(0, 0.051, (apron + landing) / 2, d.garden === 4 ? 2.576 : 1.672, 0.065, apron - landing, 0xe5d9bc)
   // A few low hedges read as a common garden rather than a grid of
   // individual fence posts. Vary their lengths along each side.
   const hedge = d.garden % 2 ? 0x527744 : 0x41784b
@@ -285,14 +288,19 @@ export function gardenFromAbove(k: Builder, d: HomeDesign) {
     shrub.orb(-0.34, 0.422, 1, 0.736, 0.763, 0.77, 0x608854)
   }
   k.light(0, 0.216, landing + 1.37, 7.14, 6.75, 0xffcf8f)
-  k.light(0, 0.113, 5.1, 7.56, 6.32, 0xffcf90)
+  k.light(0, 0.113, 5.1, 9.62, 8.76, 0xffcf90)
+  if (k.night) {
+    // Warm pools on the front steps are visible even with no map marker.
+    k.light(0, 0.159, 8.13, 11.2, 10.4, 0xffd993)
+    for (const s of sides) k.box(s * 1.43, 0.63, 5.55, 0.47, 0.49, 0.47, 0xffecb9, 'light')
+  }
 }
 
 export function garden(k: Builder, d: HomeDesign, miniature = false) {
   const r = random(d.seed + 33)
   const left = d.porch
-  k.box(0, miniature ? -0.356 : -1.095, 0, 12.02, miniature ? 0.612 : 2.09, 11.81, miniature ? 0xb4956e : 0x9f9280)
-  k.box(0, -0.054, 0, 12.1, 0.114, 11.9, 0x80aa5f)
+  k.box(0, miniature ? -0.356 : -1.095, 0, yardWidth - 0.08, miniature ? 0.612 : 2.09, yardDepth - 0.09, miniature ? 0xb4956e : 0x9f9280)
+  k.box(0, -0.054, 0, yardWidth, 0.114, yardDepth, 0x80aa5f)
   // Five approaches: gravel and stepping stones, flush flagstones, a
   // rose-lined path, low timber fences, or an open limestone forecourt.
   const path = [0xcfc4a5, 0xccc7b8, 0xd3aa8a, 0xc1b7a6, 0xe8d8b9][d.garden]!

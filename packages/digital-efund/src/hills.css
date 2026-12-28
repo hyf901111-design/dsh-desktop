@@ -675,12 +675,6 @@
 #community-map .park-addresses button {
   filter: drop-shadow(0 1px 1px #634a2929);
 }
-/* The roof group is framed on screen axes. Its eaves can project
-   above the tilted ground survey, especially on the far side. */
-#community-map .park-addresses [data-occupied]::before {
-  inset: -30% -12% -12%;
-  clip-path: inset(0 round 12%);
-}
 #community-map .park-addresses button > svg {
   display: block;
   position: absolute;

@@ -1,4 +1,7 @@
-import { southRiver } from './hills-river'
+import { plan } from './community'
+import { streetYaw } from './hills-survey'
+import { parkSurroundings } from './hills-trails'
+import { areaRiver, southRiver } from './hills-river'
 import { workshop } from './hills-workshop'
 import * as T from 'three'
 import {
@@ -19,11 +22,9 @@ import {
   promenade,
   greenways,
   canopyLimit,
-  areaLens,
   valley,
   throughWoods,
   townPoint,
-  overviewLens,
   inOrchard,
   type Lens,
 } from './hills-overview'
@@ -38,6 +39,7 @@ const grass = 0x96b66b,
   stone = 0xd7cbb3,
   walk = 0xc7b99c
 const pavement = 0x929188
+const streetCrown = 0.103
 
 type River = ReturnType<typeof southRiver>
 const gardenWalks = greenways.map(throughWoods)
@@ -73,14 +75,16 @@ function terrainBuffer(night: boolean, level: typeof groundHeight) {
 
 // A sealed, continuous surface, including out past the last row of plots.
 // Sample the exact slope changes so the drives and the verges don't flicker.
-type LocalStreets = (typeof residentialAreas)[number]
+type LocalStreets = (typeof residentialAreas)[number] &
+  ReturnType<typeof parkSurroundings> &
+  ReturnType<typeof areaRiver>
 function countryside(night: boolean, river: River | undefined, residents: Plot[], local?: LocalStreets) {
   const roads = local ?? hillside
   const mains = local?.avenues ?? avenueCount
   const lots: Point[] = local ? residents : [...residents, workshopSite, firstCrossing]
   const frontages = residents.map((p) => p.gate)
   if (!local) frontages.push(firstCrossing)
-  const { positions, faces, push, quad, finish } = terrainBuffer(night, groundHeight)
+  const { positions, faces, push, quad, finish } = terrainBuffer(night, local?.level ?? groundHeight)
   const xs = [-1200, -510, -310, ...Array.from({ length: 153 }, (_, i) => -228 + 3 * i), 310, 510, 1200, -35, 35]
   const zs = [-1200, -500, -280, ...Array.from({ length: 133 }, (_, i) => -198 + 3 * i), 280, 500, 1200, -19]
   xs.sort((a, b) => a - b)
@@ -129,39 +133,82 @@ function countryside(night: boolean, river: River | undefined, residents: Plot[]
       }
     }
   }
+  function roundedEnd(end: Point, prev: Point, steps: [number, number, number][]) {
+    const angle = Math.atan2(end.z - prev.z, end.x - prev.x)
+    for (let i = 1; i < steps.length; i++) {
+      const [a, inner, color] = steps[i - 1]!,
+        [b, outer] = steps[i]!
+      for (let n = 0; n <= 16; n++) {
+        const theta = angle + PI * (n / 16 - 0.5)
+        if (n) quad(positions.length / 3 - 2, 2)
+        push(end.x + a * cos(theta), end.z + a * sin(theta), inner, color)
+        push(end.x + b * cos(theta), end.z + b * sin(theta), outer, color)
+      }
+    }
+  }
   const streetsStart = faces.length
-  for (const [i, points] of roads.paths.entries()) {
-    const lift = i < mains ? 0 : 0.042
+  if (local) {
+    for (const { points, radius: r } of local.walks) {
+      // Subdivide the broad park trails to follow the same bank slope as
+      // the ground. Their warm sandstone ties back to the park rendering.
+      const path: [number, number, number][] = []
+      const n = 2 * Math.ceil(r / 2)
+      const rim = night ? 0x434a55 : 0xb7ab89
+      const sand = night ? 0x505966 : 0xdbcaac
+      const shoulder = night ? 0x46505b : 0xc2b699
+      for (let i = 0; i <= n; i++) {
+        const x = r * ((2 * i) / n - 1)
+        if (i === 0) path.push([x - 0.28, 0.037, rim])
+        const paint = i === 0 || i === n - 1 ? shoulder : sand
+        path.push([x, 0.045, i === n ? rim : paint])
+        if (i === n) path.push([x + 0.28, 0.037, rim])
+      }
+      const cap: [number, number, number][] = []
+      for (let i = 0; i <= n / 2; i++) cap.push([(r * 2 * i) / n, 0.043, sand])
+      roundedEnd(points[0]!, points[1]!, cap)
+      roundedEnd(points.at(-1)!, points.at(-2)!, cap)
+      strip(points, path)
+    }
+  }
+  for (const [i, route] of roads.paths.entries()) {
+    // Stop the asphalt at the edge of the public promenade. At crossings
+    // both driving surfaces pass over the sidewalk, not through its curb.
+    const start = local && i === 0 ? route.findIndex((p) => !local.reserved(p, 0)) : 0
+    let stop = route.length - 1
+    if (local && i === 0) while (stop > start && local.reserved(route[stop]!, 0)) stop--
+    const points = route.slice(Math.max(0, start - 1), stop + 2)
+    const lift = local ? i * 0.002 : i < mains ? 0 : 0.042
+    const center = local ? streetCrown : 0.064
+    const edge = local ? 0.097 : 0.052
     const width = i < mains ? 2.18 : 1.63
     // Wrap each end in the same curb and sidewalk, even before the last
     // resident moves in. The pavement follows the slope of its own street.
     if (i < mains) {
       for (const sign of [-1, 1]) {
         const end = sign < 0 ? points[0]! : points.at(-1)!
+        if (
+          local &&
+          ((sign < 0 ? start > 0 : stop < route.length - 1) ||
+            local.paths.some((p, j) => j !== i && p.some((q) => distance(q, end) < 2.5)))
+        )
+          continue
         const prev = sign < 0 ? points[1]! : points.at(-2)!
-        const angle = Math.atan2(end.z - prev.z, end.x - prev.x)
-        for (const [a, b, color, inner, outer] of [
-          [0, width, pavement, 0.064, 0.052],
-          [width, width + 0.05, pavement, 0.052, 0.088],
-          [width + 0.05, width + 0.177, stone, 0.088, 0.087],
-          [width + 0.177, width + 1.13, walk, 0.087, 0.086],
-        ] as const) {
-          for (let n = 0; n <= 16; n++) {
-            const theta = angle + PI * (n / 16 - 0.5)
-            if (n) quad(positions.length / 3 - 2, 2)
-            push(end.x + a * cos(theta), end.z + a * sin(theta), inner, color)
-            push(end.x + b * cos(theta), end.z + b * sin(theta), outer, color)
-          }
-        }
+        roundedEnd(end, prev, [
+          [0, center + lift, pavement],
+          [width, edge + lift, pavement],
+          [width + 0.05, 0.088 + lift, stone],
+          [width + 0.177, 0.087 + lift, walk],
+          [width + 1.13, 0.086 + lift, walk],
+        ])
       }
     }
     strip(i < mains ? points : points.slice(4, -4), [
       [-(width + 1.13), 0.086 + lift, walk],
       [-(width + 0.177), 0.087 + lift, stone],
       [-(width + 0.05), 0.088 + lift, pavement],
-      [-width, 0.052 + lift, pavement],
-      [0, 0.064 + lift, pavement],
-      [width, 0.052 + lift, pavement],
+      [-width, edge + lift, pavement],
+      [0, center + lift, pavement],
+      [width, edge + lift, pavement],
       [width + 0.05, 0.088 + lift, stone],
       [width + 0.177, 0.087 + lift, walk],
       [width + 1.13, 0.086 + lift, walk],
@@ -181,6 +228,9 @@ function countryside(night: boolean, river: River | undefined, residents: Plot[]
         ],
         1.57,
       )
+  }
+  const water = local ?? river
+  if (water) {
     const border: [number, number][] = [
       [-1.11, night ? 0x293c2e : 0x89ae66],
       [-1.025, night ? 0x625836 : 0xd8bd82],
@@ -193,13 +243,15 @@ function countryside(night: boolean, river: River | undefined, residents: Plot[]
       [1.025, night ? 0x625836 : 0xd8bd82],
       [1.11, night ? 0x293c2e : 0x89ae66],
     ]
-    for (const [i, { left, right }] of river.rows.entries()) {
+    for (const [i, { left, right }] of water.rows.entries()) {
       for (const [j, [v, col]] of border.entries()) {
         if (i && j) quad(positions.length / 3 - 1 - border.length, border.length)
         const t = (1 + v) / 2
         push(left.x + (right.x - left.x) * t, left.z + (right.z - left.z) * t, 0.129, col)
       }
     }
+  }
+  if (river) {
     const crossing: [number, number, number][] = [
       [-2.59, 0.088, stone],
       [0, 0.092, walk],
@@ -313,12 +365,13 @@ function gardenTree(k: Builder, h: number, kind: number, r: () => number) {
 // Leave space not only for the roots, but for the silhouette seen from
 // the oblique street camera. The same viewpoint is used at every zoom.
 function siteClearance(plots: Plot[]) {
+  const level = plots[0]?.level ?? groundHeight
   const siteEdges = plots.map((p) => {
     const points = siteBoundary(p).map((v) => townPoint(v))
     return points.map((a, i) => [a, points[(i + 1) % points.length]!] as const)
   })
   return function clearOfSites(x: number, z: number, height: number, radius: number) {
-    const base = townPoint({ x, z, y: groundHeight(x, z) })
+    const base = townPoint({ x, z, y: level(x, z) })
     const r = radius * valley.scale
     const top = base.y - height * valley.scale
     for (const edges of siteEdges) {
@@ -355,6 +408,60 @@ function awayFromRoad(p: Point, river: River) {
   return true
 }
 
+// The broad public walks are quiet, planted boulevards at street level.
+// Keep the centre clear where another trail, a bridge or a driveway joins.
+function avenueGardens(k: Builder, local: LocalStreets, clear: ReturnType<typeof siteClearance>) {
+  const { level, walks, paths } = local
+  for (const walk of walks) {
+    const { points, radius } = walk
+    let length = 0,
+      section = 0
+    for (let i = 1; i < points.length - 1; i++) {
+      const p = points[i]!,
+        a = points[i - 1]!
+      length += distance(a, p)
+      if (length < 18) continue
+      length = 0
+      if (
+        Math.abs(p.x) > 212 ||
+        Math.abs(p.z) > 212 ||
+        distance(p, points.at(-1)!) < 12 ||
+        walks.some((w) => w !== walk && w.points.some((q) => distance(p, q) < w.radius + 5)) ||
+        paths.some((path) => path.some((q) => distance(p, q) < 10)) ||
+        local.rows.some(
+          (row) => Math.abs(p.z - row.point.z) < row.half + 19 && distance(p, row.point) < row.half + 19,
+        ) ||
+        !clear(p.x, p.z, 4.9, 1.8)
+      )
+        continue
+      const direction = Math.atan2(p.x - a.x, p.z - a.z)
+      const at = k.at(
+        p.x,
+        level(p.x, p.z) + 0.059,
+        p.z,
+        direction,
+        1,
+        Math.atan2(level(a.x, a.z) - level(p.x, p.z), distance(a, p)),
+      )
+      const bed = min(2.51, radius * 0.3)
+      at.box(0, 0, 0, bed + 0.35, 0.32, 7.7, stone)
+      at.box(0, 0.17, 0, bed, 0.066, 7.39, 0x697e45)
+      for (const s of sides) {
+        for (let i = 0; i < 4; i++)
+          at.orb(0.16 * s, 0.49, s * (1 + i * 0.705), bed * 0.44, 0.57 - i * 0.027, 0.8, i % 2 ? 0x59834a : 0x719254)
+        at.box(0, 0.207, 3.7 * s, bed, 0.09, 0.155, 0xbba280)
+      }
+      if (section++ % 2) {
+        cypress(at, 4.14)
+        at.light(0.48, 0.22, 1.13, 4, 6, 0xffda9f)
+      } else {
+        lantern(at, 4.05)
+        at.light(0, 0.245, 0, 14, 11, 0xffd699)
+      }
+    }
+  }
+}
+
 function landscape(
   b: Builder,
   beyond: Builder,
@@ -365,6 +472,7 @@ function landscape(
   limit: ReturnType<typeof canopyLimit>,
   local?: LocalStreets,
 ) {
+  const level = local?.level ?? groundHeight
   const layout = local ?? hillside
   const clear = local ? siteClearance(local.plots) : clearOfSites
   const r = random(local ? -local.area.page * 353 : 527)
@@ -380,12 +488,12 @@ function landscape(
       if (next < 5.64 || abs(p.x) > 245) continue
       next = 0
       if (layout.paths.some((path, k) => k !== index && path.some((t) => distance(p, t) < 6.32))) continue
-      if (distance(p, firstCrossing) < 5.5) continue
-      const y = groundHeight(p.x, p.z)
+      if (local ? local.reserved(p, 2) : distance(p, firstCrossing) < 5.5) continue
+      const y = level(p.x, p.z)
       const angle = Math.atan2(p.x - a.x, p.z - a.z)
-      const slope = Math.atan2(groundHeight(a.x, a.z) - y, distance(a, p))
+      const slope = Math.atan2(level(a.x, a.z) - y, distance(a, p))
       beyond
-        .at(p.x, y + (index < (local?.avenues ?? avenueCount) ? 0.076 : 0.122), p.z, angle, 1, slope)
+        .at(p.x, y + (local ? streetCrown + 0.012 : index < avenueCount ? 0.076 : 0.122), p.z, angle, 1, slope)
         .box(0, 0, 0, 0.081, 0.012, 1.26, 0xcac8ac)
     }
     let spent = 0
@@ -401,10 +509,10 @@ function landscape(
         z = p.z - ((j * (p.x - a.x)) / delta) * 3.97
       if (!local && (promenade.some((t) => distance({ x, z }, t) < 4) || distance({ x, z }, workshopSite) < 8.7))
         continue
-      if (local && !clear(x, z, 3.7, 0.51)) continue
+      if (local && (local.reserved({ x, z }, 1) || !clear(x, z, 3.7, 0.51))) continue
       if (layout.plots.some((lot) => distance({ x, z }, lot.gate) < 3.35 || distance({ x, z }, lot) < 8.15)) continue
       if (layout.paths.some((path, k) => k !== index && path.some((t) => distance({ x, z }, t) < 4.1))) continue
-      const side = beyond.at(x, groundHeight(x, z) + 0.009, z)
+      const side = beyond.at(x, level(x, z) + 0.009, z)
       lamps.push({ x, z })
       lantern(side, 3.7)
       side.light(0, 0.4, 0, 6.68, 6.45)
@@ -413,11 +521,13 @@ function landscape(
   }
 
   if (local) {
+    avenueGardens(beyond, local, clear)
     // A loose woodland edge frames each street. Test projected crowns,
     // not just trunk positions, against every future front garden.
     const plant = (x: number, z: number, h: number, kind: number) => {
       const spot = { x, z }
       if (
+        local.reserved(spot, h * 0.4) ||
         layout.plots.some((p) => distance(p, spot) < 9.6) ||
         lamps.some((p) => distance(p, spot) < 3.9) ||
         trees.some((p) => distance(p, spot) < 4.75) ||
@@ -426,7 +536,7 @@ function landscape(
         return
       const height = limit(x, z, h)
       if (height < 1.65 || !clear(x, z, height * 1.13, height * 0.37)) return
-      const bed = b.at(x, groundHeight(x, z), z)
+      const bed = b.at(x, level(x, z), z)
       trees.push(spot)
       if (kind < 0.12) jacaranda(bed, height, true)
       else if (kind < 0.21) cypress(bed, height)
@@ -439,12 +549,13 @@ function landscape(
     for (const p of local.plots) {
       const spot = { x: p.x + cos(p.yaw) * 7.95 + sin(p.yaw) * 6.82, z: p.z - sin(p.yaw) * 7.95 + cos(p.yaw) * 6.82 }
       if (
+        local.reserved(spot, 1.25) ||
         !clear(spot.x, spot.z, 1.3, 0.71) ||
         lamps.some((a) => distance(a, spot) < 2.9) ||
         layout.paths.some((path) => path.some((a, i) => i % 3 === 0 && distance(a, spot) < 4.31))
       )
         continue
-      const patch = b.at(spot.x, groundHeight(spot.x, spot.z), spot.z, p.yaw)
+      const patch = b.at(spot.x, level(spot.x, spot.z), spot.z, p.yaw)
       patch.orb(0, 0.38, 0, 1.018, 0.84, 1.02, 0x507447)
       patch.orb(-0.17, 0.74, 0.28, 0.38, 0.25, 0.29, r() < 0.5 ? 0xfbceb2 : 0xf6d775)
     }
@@ -662,14 +773,15 @@ function landscape(
 }
 
 export const terrace = (p: Plot) => {
-  const y = groundHeight(p.x, p.z)
+  const level = p.level ?? groundHeight
+  const y = level(p.x, p.z)
   // The highest of the four corners determines the grade of this specific plot.
   let top = y
   for (const a of sides)
     for (const b of sides) {
       top = max(
         top,
-        groundHeight(p.x + 6.1 * (a * cos(p.yaw) + b * sin(p.yaw)), p.z + 6.1 * (b * cos(p.yaw) - a * sin(p.yaw))),
+        level(p.x + 6.1 * (a * cos(p.yaw) + b * sin(p.yaw)), p.z + 6.1 * (b * cos(p.yaw) - a * sin(p.yaw))),
       )
     }
   return top + 0.125
@@ -677,7 +789,7 @@ export const terrace = (p: Plot) => {
 
 function pathsToDoors(k: Builder, p: Plot) {
   const run = distance(p, p.gate) - 6 - 3
-  const rise = groundHeight(p.gate.x, p.gate.z) + 0.079 - terrace(p)
+  const rise = (p.level ?? groundHeight)(p.gate.x, p.gate.z) + 0.079 - terrace(p)
   k.light(0, rise + 0.128, 6 + run, 5.1, 4.36, 0xffce91)
   const count = max(3, Math.ceil(abs(rise) / 0.19), Math.ceil(run / 0.66))
   for (let i = 0; i < count; i++) {
@@ -689,7 +801,8 @@ function pathsToDoors(k: Builder, p: Plot) {
 }
 
 export function district(homes: Resident[], night: boolean, page = 0) {
-  const local = residentialAreas[-page - 1]
+  const area = residentialAreas[-page - 1]
+  const local = area && { ...area, ...parkSurroundings(area), ...areaRiver(area) }
   const finishes = streetFinishes()
   const avenue = new Avenue(night, finishes)
 
@@ -723,11 +836,12 @@ export function district(homes: Resident[], night: boolean, page = 0) {
   })
   const groves: Point[] = []
   const occupied = new Set(parcels.map(({ plot }) => plot))
-  const lens = local ? areaLens(local.area, [...occupied]) : overviewLens([...occupied])
+  const lens = local?.lens ?? valley
   const limit = canopyLimit((local ?? hillside).plots)
   const river = local ? undefined : southRiver(lens)
   const { land, showStreets } = countryside(night, river, [...occupied], local)
-  river?.decorate(meadows.at())
+  const stream = local ?? river
+  stream?.decorate(meadows.at())
   landscape(avenue.at(), meadows.at(), groves, lens, occupied, river, limit, local)
   const beyond = meadows.finish()
   const overhead = gardens.finish()
@@ -739,6 +853,7 @@ export function district(homes: Resident[], night: boolean, page = 0) {
     land,
     groves,
     lens,
+    level: local?.level ?? groundHeight,
     setOverview(far: boolean) {
       showStreets(!far)
       beyond.visible = !far
@@ -758,14 +873,16 @@ export function district(homes: Resident[], night: boolean, page = 0) {
 }
 export type Parcel = ReturnType<typeof district>['parcels'][number]
 
-export function districtLights(night: boolean, span: number, focus: T.Vector3, outer = false) {
+export function districtLights(night: boolean, span: number, focus: T.Vector3) {
   const sky = new T.HemisphereLight(night ? 0x98b8ed : 0xfff8f0, night ? 0x737087 : 0xd9cba9, night ? 1.36 : 1.87)
   const sun = new T.DirectionalLight(night ? 0x9fbeff : 0xffe6bc, night ? 0.974 : 2.17)
   const fill = new T.DirectionalLight(night ? 0x93bfff : 0xf2faff, night ? 0.486 : 0.726)
   fill.position.set(10, 14, -5)
-  // Same apparent sun as the park's (81, 153, -54) after rotating its
-  // 0.733 radian plan into the valley's camera axes.
-  const lightDirection = outer ? new T.Vector3(81 / 153, 1, -54 / 153) : new T.Vector3(-0.5965, 1, 0.2206)
+  // Express the park sun in the same basis as the surveyed streets.
+  const lightDirection = new T.Vector3(81 / 153, 1, -54 / 153).applyAxisAngle(
+    new T.Vector3(0, 1, 0),
+    streetYaw - plan.yaw,
+  )
   const spot = lightDirection.clone().multiplyScalar(span)
   sun.target.position.copy(focus)
   sun.position.copy(focus).add(spot)

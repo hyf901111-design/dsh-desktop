@@ -4,10 +4,10 @@ import {api, useResource} from './api'
 import {Button, Feedback, Modal} from './components'
 import {address, areaName, districtCount, districtOf, districtSize, outerLots, outerAddresses} from '../../../packages/digital-efund/tools/home-lots.mjs'
 import {avenueCount,hillside, residentialAreas, workshopSite} from '../../../packages/digital-efund/src/hills-plan'
-import {promenade} from '../../../packages/digital-efund/src/hills-overview'
+import {promenade,streetYaw} from '../../../packages/digital-efund/src/hills-overview'
 import {plan as layout, project} from '../../../packages/digital-efund/src/community'
-import {townWalks} from '../../../packages/digital-efund/src/town-sites'
-import {creek} from '../../../packages/digital-efund/src/town-stream'
+import {parkTrails} from '../../../packages/digital-efund/src/hills-trails'
+import {riverStations} from '../../../packages/digital-efund/src/town-stream'
 import './homes.css'
 
 // Preserve the orientation of the town camera so addresses can be matched
@@ -17,17 +17,34 @@ function outerPosition({x,z}) {
   const p=project(x,z)
   return {left:100*(p.x-bounds.left)/bounds.width+'%',top:100*(p.y-bounds.top)/bounds.height+'%'}
 }
-function Perimeter() {
-  const line=points=>points.map(([x,z])=>{
-    const p=project(x,z)
-    return p.x+','+p.y
+const parkPaths=parkTrails().map(([path,width])=>[path.getSpacedPoints(Math.ceil(path.getLength())),width])
+const bank=side=>riverStations.map(({x,z,dx,dz,r})=>({x:x+side*dx*r,z:z+side*dz*r}))
+const water=bank(1).concat(bank(-1).reverse())
+function ParkLandmarks({area}) {
+  const point=area ? ({x,z})=>area.local(x,z) : ({x,z})=>{
+    const q=project(x,z,.155)
+    return {x:q.x,z:q.y}
+  }
+  const line=path=>path.map(p=>{
+    const q=point(p)
+    return q.x.toFixed(2)+','+q.z.toFixed(2)
   }).join(' ')
+  return <>
+    {parkPaths.map(([path,w],i)=><polyline key={i} points={line(path)} fill="none" opacity={area ? .64 : 1}
+      stroke="var(--road)" strokeWidth={area?w/area.scale:w*.72} strokeLinejoin="round" strokeLinecap="round"/>)}
+    <polygon fill="#489fbf88" points={line(water)}/>
+  </>
+}
+function Perimeter() {
   return <svg viewBox={Object.values(bounds).join(' ')} aria-hidden="true">
-    <polyline fill="none" stroke="#489fbf88" strokeWidth="4.8" strokeLinejoin="round" points={line(creek)}/>
-    {townWalks().map(([path,w],i)=><polyline key={i} points={line(i>=22&&i<=24?path.slice(0,i===22?6:4):path)} fill="none"
-      stroke="var(--road)" strokeWidth={w*.72} strokeLinejoin="round" strokeLinecap="round"/>)}
-    {outerLots.map(p=><line key={p.lot} x1={project(p.x,p.z).x} y1={project(p.x,p.z).y}
-      x2={project(p.gateX,p.gateZ).x} y2={project(p.gateX,p.gateZ).y} stroke="var(--road)" strokeWidth="1.1"/>)}
+    <ParkLandmarks/>
+    {residentialAreas.map(({area,paths,town})=>paths.map((street,i)=>
+      <polyline key={area.lot+'-'+i} fill="none" stroke="var(--road)" strokeWidth=".78"
+        points={street.map(p=>{
+          const v=town(p)
+          const q=project(v.x,v.z,.155)
+          return q.x.toFixed(1)+','+q.y.toFixed(1)
+        }).join(' ')}/>))}
     {Object.entries({office:'数字富凯',library:'图书馆',theater:'方达剧院',mcdonalds:'麦当劳'}).map(([id,label])=>{
       const {x,z}=layout.sites[id]
       const p=project(x,z)
@@ -41,6 +58,23 @@ function Perimeter() {
 }
 
 const roadLines = paths => paths.map(path=>path.map(p=>p.x.toFixed(1)+','+p.z.toFixed(1)).join(' '))
+
+// A top-down plan with the same bearing as the town camera. Fit each
+// individual set of terraces, including the access road and the last bend.
+function localPlan({paths,plots}) {
+  const c=Math.cos(streetYaw),s=Math.sin(streetYaw)
+  const project=({x,z})=>({x:x*c-z*s,y:x*s+z*c})
+  const points=[...paths.flat(),...plots].map(project)
+  const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
+  const x=Math.min(...xs)-13,y=Math.min(...ys)-11
+  const w=Math.max(...xs)-x+13,h=Math.max(...ys)-y+11
+  const style={aspectRatio:w+'/'+h,'--plan-width':100*w/h+'cqh','--address-width':1200/w+'%','--plan-min':Math.ceil(w*3.35)+'px'}
+  function place(p) {
+    const q=project(p)
+    return {left:(q.x-x)*100/w+'%',top:(q.y-y)*100/h+'%'}
+  }
+  return {viewBox:[x,y,w,h].join(' '),style,place}
+}
 
 export function TownHomes({organization,onClose,onToast}) {
   const path='/api/digital-office/homes?organizationId='+encodeURIComponent(organization.id)
@@ -67,7 +101,8 @@ export function TownHomes({organization,onClose,onToast}) {
   const page=overview ? 0 : Math.min(district,count-1)
   const local=page<0 ? residentialAreas[-page-1] : undefined
   const streets=local ?? hillside
-  const roads=roadLines(streets.paths)
+  const roads=React.useMemo(()=>roadLines(streets.paths),[streets])
+  const frame=React.useMemo(()=>local && localPlan(local),[local])
   function moveTo(n){go(n);aim(undefined)}
   const current=homes.find(h=>h.key===choice)
   const occupants=new Map(homes.map(h=>[h.lot,h]))
@@ -126,14 +161,15 @@ export function TownHomes({organization,onClose,onToast}) {
       <Feedback {...result}/>
       {data && <div className="homes-grid">
         <div className="homes-window">
-          <div ref={plan} className="homes-plan" data-zoom={zoom} data-outer={overview} data-local={!!local}>
+          <div ref={plan} className="homes-plan" style={frame?.style} data-zoom={zoom} data-outer={overview} data-local={!!local}>
             {overview ? <>
               <Perimeter/>
               {outerLots.map(p=><button type="button" key={p.lot} title={p.landmark} aria-label={areaName(p.page)}
                 style={outerPosition(p)} disabled={busy} onClick={()=>moveTo(p.page)}>{String(-p.page).padStart(2,'0')} 号</button>)}
               <button type="button" style={{left:'37%',top:'86%'}} disabled={busy} onClick={()=>moveTo(0)}>南桥</button>
-            </> : <svg viewBox={local?"-88 -69 176 138":"-193 -93 386 224"} aria-hidden="true">
-              <g transform="rotate(180)">
+            </> : <svg viewBox={frame?.viewBox??"-193 -93 386 224"} aria-hidden="true">
+              <g transform={local ? "rotate("+streetYaw*180/Math.PI+")" : "rotate(180)"}>
+              {local&&<ParkLandmarks area={local}/>}
               {!local&&<><polyline points={promenade.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="var(--road)" strokeWidth="3.6"/>
               <g transform={`translate(${workshopSite.x} ${workshopSite.z}) rotate(${-workshopSite.yaw*180/Math.PI})`}>
                 <title>建材市场</title>
@@ -153,7 +189,7 @@ export function TownHomes({organization,onClose,onToast}) {
               return <button type="button" key={lot} title={name} aria-label={name}
                 disabled={loading||(!current&&!home)}
                 data-state={target===lot?'target':current?.lot===lot?'selected':home?'occupied':'free'}
-                style={local?{left:(88-plot.x)/1.76+'%',top:(69-plot.z)/1.38+'%'}:{left:(193-plot.x)/3.86+'%',top:(93-plot.z)/2.24+'%'}}
+                style={frame?frame.place(plot):{left:(193-plot.x)/3.86+'%',top:(93-plot.z)/2.24+'%'}}
                 onClick={()=>{if(!current||current.lot===lot)focus(current?undefined:home);else aim(lot)}}>
                 {address(lot)}
               </button>

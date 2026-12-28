@@ -1,11 +1,12 @@
 import { furnishGarden, gardenTrails } from './community-gardens.mjs'
-import { creek, riverWidth, southBridge } from '../src/town-stream'
+import { riverStations, watercourse as water, riverWidth, footbridges } from '../src/town-stream'
 import { townWalks, inExpansion } from '../src/town-sites'
 import { plazaFountain } from '../src/fountain'
 import { pavilion } from '../src/theater-plan'
-import { townPoint, greenways, promenade, valley } from '../src/hills-overview'
-import { outerLots } from './home-lots.mjs'
-import { outerScale, hillside, groundHeight, workshopSite } from '../src/hills-plan'
+import { townPoint, valley } from '../src/hills-overview'
+import { pathCurve as curve } from './park-curve.mjs'
+import { parkGround as ground, parkTrails } from '../src/hills-trails'
+import { residentialAreas, hillside, groundHeight, workshopSite } from '../src/hills-plan'
 // Bake the park around the four room cutaways. Separate foreground foliage
 // keeps the promenade in front of the buildings. Coordinates are in metres.
 import * as T from 'three'
@@ -158,62 +159,9 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     const mesh = piece(new T.RingGeometry(start, end, 96).rotateX(-turn), x, y, z, 1, 1, 1, color, 0, lit)
     mesh.castShadow = false
   }
-  const walks = townWalks()
-  const curve = (points) => new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, 0, z)))
-  const centerlines = walks.map(([spine, w]) => [curve(spine), w])
-  // Invert the park's projection once so the bridge, garden walks and
-  // houses share exact coordinates in the baked and interactive views.
+  const centerlines = townWalks().map(([spine, w]) => [curve(spine), w])
+  const parkWalks = parkTrails()
   const survey = (p) => townPoint({ ...p, y: groundHeight(p.x, p.z) })
-  const ground = (u, v) => {
-    const d = (v + 0.155 * Math.cos(pitch)) / Math.sin(pitch)
-    return [u * Math.cos(yaw) + d * Math.sin(yaw), d * Math.cos(yaw) - u * Math.sin(yaw)]
-  }
-  const onPark = (p) => {
-    const q = survey(p)
-    return ground(q.x, q.y)
-  }
-  const [westLane, eastLane] = greenways
-  const [bridgeWalk, eastWalk, westWalk] = walks.slice(22, 25).map(([spine]) => spine)
-  const parkWalks = centerlines.slice()
-  // The original three park trails crossed the private gardens. Reconnect
-  // their outer ends to the gate and the two orchard paths instead.
-  parkWalks.splice(
-    22,
-    3,
-    [curve([...bridgeWalk.slice(0, 5), ...[31, 28, 22, 16, 12].map((i) => onPark(promenade[i]))]), 1.87],
-    [
-      curve([
-        ...[0, 10, 20, 30, 40].map((i) => onPark(eastLane[i])),
-        ground(23, 44.5),
-        ground(25.59, 36.44),
-        ...eastWalk.slice(4),
-      ]),
-      1.51,
-    ],
-    [
-      curve([
-        ...westWalk.slice(0, 4),
-        ground(-59.42, 8.4),
-        ground(-66.65, 17.62),
-        ground(-69.46, 26.2),
-        onPark(westLane[27]),
-      ]),
-      1.65,
-    ],
-    [curve([...[0, 10, 19, 27, 36, 51, 68].map((i) => onPark(westLane[i])), ground(-94, 40), ground(-104, 47)]), 1.45],
-    [
-      curve([
-        onPark(westLane[27]),
-        ground(-71.54, 40.32),
-        ground(-61.23, 56.7),
-        ground(-46.31, 62.74),
-        ground(-37.64, 69.7),
-        ground(-44.42, 81.47),
-      ]),
-      1.86,
-    ],
-  )
-  const water = curve(creek)
   const trails = gardenTrails(plan.expansion, curve)
   const parks = []
   function landscape() {
@@ -250,16 +198,10 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     function river(width, color) {
       ctx.fillStyle = color
       const sides = [[], []]
-      for (let i = 0; i <= 940; i++) {
-        const t = i / 940,
-          p = water.getPointAt(t),
-          n = water.getTangentAt(t)
-        const r = riverWidth(t) + width
-        for (const [k, s] of [
-          [0, 1],
-          [1, -1],
-        ])
-          sides[k].push([p.x + n.z * s * r, p.z - n.x * s * r])
+      for (const p of riverStations) {
+        const r = p.r + width
+        sides[0].push([p.x + p.dx * r, p.z + p.dz * r])
+        sides[1].push([p.x - p.dx * r, p.z - p.dz * r])
       }
       ctx.beginPath()
       for (const p of sides[0].concat(sides[1].reverse())) ctx.lineTo(...p)
@@ -336,7 +278,11 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     // Cover the full diagonal of the camera footprint, including the far
     // corners beyond the pan limit, even if the viewing angle changes.
     const extent = Math.hypot(plan.width, plan.height / Math.sin(pitch)) + 4
-    box(0, 0.06, 0, extent, 0.11, extent, 0x93b876)
+    const verge = new T.MeshStandardMaterial({
+      color: new T.Color(0x93b876).multiply(earth.color),
+      roughness: earth.roughness,
+    })
+    surface(0, 0, extent, extent, verge, 0.115)
   }
 
   const lots = {}
@@ -582,9 +528,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       ground(-64.81,17.63),
     ])
       lampPost(x, z, 2.98)
-    footbridge(-32, 4, 1.745, 11)
-    footbridge(southBridge.x, southBridge.z, southBridge.turn, southBridge.length)
-    footbridge(41.4, -5, 1.73, 12)
+    for (const { x, z, turn, length } of footbridges) footbridge(x, z, turn, length)
   }
 
   const fountain = plazaFountain(night)
@@ -653,7 +597,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [16.01, -0.99],
       [22.34, -5.86],
       [24.97, -1.42],
-      [28.82, -12.43],
+      [28.3, -14.58],
       [24.2, -18.51],
       [26.33, -25.76],
       [31.51, 6.75],
@@ -724,15 +668,15 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     // Dynamic lots are painted over the shared ground only for the
     // current organisation. Reserve the garden and walk to the public path
     // even where one of the foreground trees would obscure them.
-    const sites = outerLots.map(({ x, z, turn, gateX, gateZ }) => {
-      const s = Math.sin(turn), c = Math.cos(turn)
-      const far = Math.hypot(gateX - x, gateZ - z)
-      return (u, v, radius) => {
-        const local = (u - x) * c - (v - z) * s
-        const run = (u - x) * s + (v - z) * c
-        if (Math.abs(local) <= 1.1 + radius && run >= 0 && run < far) return true
-        return Math.abs(local) < 6.15 * outerScale + radius &&
-          Math.abs(run - .345 * outerScale) < 5.94 * outerScale + radius
+    // Clear real future yards, including the stepped gardens behind the
+    // old pin. Keep the native park's undergrowth beyond the last house.
+    const sites = residentialAreas.map(({area, plots, paths, scale, town}) => {
+      const yards = plots.map(p=>town(p))
+      const curbs = paths.flatMap(path=>path.filter((_,i)=>i%6===0).map(town))
+      return (x,z,r) => {
+        if (Math.abs(x-area.x)>22+r || Math.abs(z-area.z)>22+r) return false
+        return yards.some(p=>(p.x-x)**2+(p.z-z)**2 < (9*scale+r)**2) ||
+          curbs.some(p=>(p.x-x)**2+(p.z-z)**2 < (3.6*scale+r)**2)
       }
     })
     const used = [...parkFixtures]

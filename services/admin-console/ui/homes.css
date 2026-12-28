@@ -23,12 +23,12 @@
 .homes-roster button[aria-pressed=true]{color:var(--office-selected);font-weight:600;background:var(--office-auto)}
 .homes-editor [role=alert]{color:var(--danger)}
 @media(max-width:760px){.homes-grid{display:flex;flex-direction:column-reverse;height:auto}.homes-window{height:45vh}.homes-roster{max-height:150px}}
-.homes-window:has([data-outer=true]){container-type:size}
+.homes-window:has([data-outer=true],[data-local=true]){container-type:size}
 .homes-plan[data-outer=true]{aspect-ratio:118/86;min-width:485px;width:min(100%,137cqh)}
 .homes-plan[data-outer=true] button{width:8.1%;font-size:clamp(10px,1.9cqh,12px);aspect-ratio:1.78;white-space:nowrap}
 .homes-plan[data-outer=true] [data-state=free]{background:#e9d1a3;border:1px dashed #9d6f39;color:#654315}
 .homes-plan[data-outer=true][data-zoom=true]{min-width:1120px}
-.homes-plan[data-local=true]{aspect-ratio:176/138;min-width:565px;width:min(100%,80vh)}
-.homes-plan[data-local=true] button{width:7.9%;font-size:12px;aspect-ratio:1.9;white-space:nowrap}
+.homes-plan[data-local=true]{min-width:var(--plan-min);width:min(100%,var(--plan-width))}
+.homes-plan[data-local=true] button{width:var(--address-width);font-size:12px;aspect-ratio:1.9;white-space:nowrap}
 .homes-plan[data-local=true][data-zoom=true]{min-width:1050px}
 .homes-plan[data-outer=true] button{background:#346659;color:#fff;border:none;cursor:pointer}

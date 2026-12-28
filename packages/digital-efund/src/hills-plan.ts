@@ -1,7 +1,9 @@
-import { districtSize, outerLots, type OuterLot } from '../tools/home-lots.mjs'
+import { residentialAreas } from './hills-survey'
+export { residentialAreas }
+import { districtSize } from '../tools/home-lots.mjs'
 
 export type Point = { x: number; z: number }
-export type Plot = Point & { lot: number; band: number; yaw: number; gate: Point }
+export type Plot = Point & { lot: number; band: number; yaw: number; gate: Point; level?: typeof groundHeight }
 const { sin, cos, PI, atan2, hypot } = Math
 export function distance(a: Point, b: Point) {
   return hypot(a.x - b.x, a.z - b.z)
@@ -9,33 +11,19 @@ export function distance(a: Point, b: Point) {
 export const groundHeight = (x: number, z: number) =>
   Math.max(0, -z - 19) * 0.075 + Math.max(0, Math.abs(x) - 35) * 0.032
 
-// Reserve a park clearing next to the actual trail for each neighbourhood.
-// These small-scale footprints are not buildable addresses themselves.
-export const outerScale = 0.5
-const footprints = new Map<number, Plot>(
-  outerLots.map(({ lot, x, z, gateX, gateZ, turn }) => [
-    lot,
-    {
-      lot,
-      band: -1,
-      yaw: turn,
-      x: x / outerScale,
-      z: z / outerScale,
-      gate: { x: gateX / outerScale, z: gateZ / outerScale },
-    },
-  ]),
-)
-
 // Sample the street surface so both the lawn and the hover survey track
 // its slope, including turns and the shallow hillside terraces.
 export const siteGrid = [0, 0.028, 0.23, 0.5, 0.77, 0.972, 1]
 export const siteRise = 0.057
+// One survey rectangle from the initial hover through all three upgrades.
+export const yardWidth = 12.1
+export const yardDepth = 11.9
 export function sitePoint(plot: Plot, u: number, v: number) {
-  const across = (u - 0.5) * 11.96
-  const along = v * 11.39 - 5.35
+  const across = (u - 0.5) * yardWidth
+  const along = (v - 0.5) * yardDepth
   const x = plot.x + across * cos(plot.yaw) + along * sin(plot.yaw)
   const z = plot.z - across * sin(plot.yaw) + along * cos(plot.yaw)
-  return { x, z, y: (plot.band < 0 ? 0 : groundHeight(x, z)) + siteRise }
+  return { x, z, y: (plot.level ?? groundHeight)(x, z) + siteRise }
 }
 
 export function siteBoundary(plot: Plot) {
@@ -152,59 +140,6 @@ plots.forEach((p, i) => {
   p.lot = i + 1
 })
 export const hillside = { paths, plots }
-// A town-scale footprint is a whole residential area. Only the local
-// survey below supplies selectable frontages, never the town footprint.
-export const townFootprint = (area: OuterLot) => footprints.get(area.lot)!
-
-function surveyArea(area: OuterLot) {
-  const seed = -area.page
-  const avenues = seed % 3 === 0 ? 3 : 2
-  const each = area.lots.length / (2 * avenues)
-  const phase = seed * 2.396
-  const length = each * 8.85 + 12
-  const paths: Point[][] = []
-  const homes: Plot[] = []
-  const offset = (row: number) => 3.4 * sin(phase + row * 1.3)
-  function lane(row: number, x: number) {
-    const shift = 3.1 * sin(x / 26 + phase) + 1.36 * cos(x / 18 - row * 0.61 + seed)
-    return { x, z: (row - (avenues - 1) / 2) * 42 + shift }
-  }
-  for (let i = 0; i < avenues; i++) {
-    const start = -length + offset(i)
-    paths.push(Array.from({ length: 281 }, (_, j) => lane(i, start + (2 * length * j) / 280)))
-    for (const side of [-1, 1]) {
-      for (let j = 0; j < each; j++) {
-        const rank = j - each / 2 + 0.5
-        const x = offset(i) + rank * 17.42 + Math.sign(rank) * 6.3 + 0.67 * sin(2 * j + phase + side)
-        const gate = lane(i, x)
-        const yaw = atan2(lane(i, x - 1).z - lane(i, x + 1).z, 2) + (side > 0 ? PI : 0) + 0.028 * cos(x + phase)
-        const setback = 11.39 + 0.23 * cos(x * 1.5 + side)
-        homes.push({ x: x - sin(yaw) * setback, z: gate.z - cos(yaw) * setback, yaw, gate, lot: 0, band: 0 })
-      }
-    }
-  }
-  // A gently offset cross street connects both halves. The same samples
-  // drive the road mesh, clearance checks and the administrator's plan.
-  const junctions = Array.from({ length: avenues }, (_, i) => lane(i, offset(i)))
-  for (let i = 1; i < avenues; i++) {
-    const a = junctions[i - 1]!,
-      b = junctions[i]!
-    paths.push(
-      Array.from({ length: 91 }, (_, j) => {
-        const t = j / 90
-        return { x: a.x + (b.x - a.x) * t + sin(PI * t) * cos(phase) * 0.8, z: a.z + (b.z - a.z) * t }
-      }),
-    )
-  }
-  // Addresses grow from the centre out. They are stable under moves,
-  // upgrades and changes to the organisation's visible member list.
-  homes.sort((a, b) => hypot(a.x, a.z) - hypot(b.x, b.z))
-  homes.forEach((plot, i) => {
-    plot.lot = area.lots[i]!
-  })
-  return { paths, plots: homes, avenues, area }
-}
-export const residentialAreas = outerLots.map(surveyArea)
 const streetLots = new Map(residentialAreas.flatMap((plan) => plan.plots.map((p) => [p.lot, p] as const)))
 export function plotFor(lot: number) {
   return streetLots.get(lot) ?? plots[(lot - 1) % districtSize]!

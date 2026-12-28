@@ -1,8 +1,8 @@
 import * as T from 'three'
 import { areaName, districtOf, outerLots } from '../tools/home-lots.mjs'
 import { place, plan } from './community'
-import { areaLens, outerLens, pitch, pointAt, streetYaw, townPoint } from './hills-overview'
-import { plotFor, siteBoundary, townFootprint } from './hills-plan'
+import { outline, pitch, pointAt, streetYaw, townPoint } from './hills-overview'
+import { plotFor, siteBoundary, residentialAreas } from './hills-plan'
 import { Avenue, streetFinishes } from './hills-kit'
 import { districtLights, terrace } from './hills-park'
 import { gardenFromAbove, shell } from './hills-villas'
@@ -21,19 +21,43 @@ export function residentialMarker() {
   return pin
 }
 
+type Vertex = { x: number; y: number }
 function survey(node: HTMLButtonElement, area: (typeof outerLots)[number]) {
-  const corners = siteBoundary(townFootprint(area)).map((p) => townPoint(p, outerLens))
-  const x = corners.map((p) => p.x),
-    y = corners.map((p) => p.y)
+  const { plots, lens } = residentialAreas[-area.page - 1]!
+  // The same surveyed terraces define the map target and the actual
+  // neighbourhood. A tall gable is selectable above the last garden.
+  const ground = plots.flatMap((p) => siteBoundary(p).map((q) => townPoint(q, lens)))
+  const corners = outline(ground)
+  // A CSS clip path cannot add hits beyond its own box. Size the button
+  // from the roofline too, leaving the drawn survey on the actual ground.
+  const target = outline(
+    corners.flatMap((p) => [
+      { x: p.x - lens.scale * 0.25, y: p.y - lens.scale * 6.8 },
+      { x: p.x + lens.scale * 0.25, y: p.y - lens.scale * 6.8 },
+      { x: p.x - lens.scale * 0.25, y: p.y + lens.scale * 0.15 },
+      { x: p.x + lens.scale * 0.25, y: p.y + lens.scale * 0.15 },
+    ]),
+  )
+  const x = target.map((p) => p.x),
+    y = target.map((p) => p.y)
   const x0 = Math.min(...x),
     y0 = Math.min(...y)
   const width = Math.max(...x) - x0,
     height = Math.max(...y) - y0
-  const points = corners.map((p) => [((p.x - x0) * 100) / width, ((p.y - y0) * 100) / height])
+  const percent = (p: Vertex) => [((p.x - x0) * 100) / width, ((p.y - y0) * 100) / height]
+  const points = corners.map(percent)
   place(node, x0 + width / 2, y0 + height / 2)
   node.style.width = (width * 100) / plan.width + '%'
   node.style.aspectRatio = String(width / height)
-  node.style.setProperty('--building', 'polygon(' + points.map(([a, b]) => a + '% ' + b + '%').join(',') + ')')
+  node.style.setProperty(
+    '--building',
+    'polygon(' +
+      target
+        .map(percent)
+        .map(([a, b]) => a + '% ' + b + '%')
+        .join(',') +
+      ')',
+  )
   const svg = document.createElementNS(ns, 'svg')
   svg.setAttribute('aria-hidden', 'true')
   svg.setAttribute('viewBox', '0 0 100 100')
@@ -65,14 +89,10 @@ function roofs(homes: Resident[], night: boolean) {
     for (const area of outerLots) {
       const residents = homes.filter((h) => districtOf(h.lot) === area.page)
       if (!residents.length) continue
-      const lens = areaLens(
-        area,
-        residents.map((h) => plotFor(h.lot)),
-      )
+      const { lens } = residentialAreas[-area.page - 1]!
       const center = pointAt({ x: 0, y: 0, scale: 1 }, lens.x, lens.y, 0)
       const street = models.at().at(center.x, 0, center.z, 0, lens.scale)
       for (const resident of residents) {
-        if (!lens.roofs.has(resident.lot)) continue
         const p = plotFor(resident.lot)
         const design = homeDesign(resident.id, resident.blueprint ?? p.lot, resident.level)
         const lot = street.at(p.x, terrace(p), p.z, p.yaw)
@@ -125,7 +145,7 @@ export function parkAddresses(map: HTMLElement, near: HTMLElement) {
     clear()
     layer.toggleAttribute('data-night', night)
     const fragment = document.createDocumentFragment()
-    for (const area of outerLots) {
+    for (const { area } of residentialAreas) {
       const node = document.createElement('button')
       node.type = 'button'
       node.dataset.outerLot = String(area.lot)

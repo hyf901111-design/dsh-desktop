@@ -1,3 +1,5 @@
+import { pathCurve } from '../tools/park-curve.mjs'
+
 // Keep the baked park and the close view of the south entrance on the same survey.
 export const creek = [
   [-151, -48],
@@ -31,3 +33,18 @@ export const creek = [
 export const riverWidth = (t: number) =>
   3.21 + 0.5 * Math.sin(47 * t) + 0.37 * Math.sin(92 * t) + 0.68 * Math.cos(28 * t)
 export const southBridge = { x: 2.93, z: 35.17, turn: 0.161, length: 11 }
+export const footbridges = [
+  { x: -32, z: 4, turn: 1.745, length: 11 },
+  southBridge,
+  { x: 41.4, z: -5, turn: 1.73, length: 12 },
+]
+
+// One set of cross sections for both street cameras and the baked park.
+// The smooth banks follow the spline normal, including through the bends.
+export const watercourse = pathCurve(creek)
+export const riverStations = Array.from({ length: 941 }, (_, i) => {
+  const t = i / 940
+  const p = watercourse.getPointAt(t)
+  const n = watercourse.getTangentAt(t)
+  return { x: p.x, z: p.z, dx: n.z, dz: -n.x, r: riverWidth(t) }
+})

@@ -1,83 +1,66 @@
-import type { OuterLot } from '../tools/home-lots.mjs'
-import { groundHeight, siteBoundary, outerScale, firstCrossing, hillside, workshopSite, type Plot } from './hills-plan'
-import { plan, type MapView } from './community'
+import { groundHeight, siteBoundary, firstCrossing, hillside, workshopSite, type Plot } from './hills-plan'
+import type { MapView } from './community'
+import { streetYaw, pitch } from './hills-survey'
+export { streetYaw, pitch }
 
-// The entrance promenade points back towards the south bridge of the plaza.
-// Use the very same axis for the live camera and the small-scale model.
-export const streetYaw = 0.5 - Math.PI,
-  pitch = 0.505
-export const valley = { x: -20.7, y: 41.4, width: 104, height: 64, scale: 0.298 }
-// Interactive outline follows the neighbourhood, including the sweep of
-// its westernmost roof gables. The rest of the transparent atlas remains
-// available for park gestures and the buildings on the other bank.
-export const communityOutline = [
-  [7, 18],
-  [12, 9],
-  [47, 22],
-  [71, 33],
-  [82, 43],
-  [85, 56],
-  [85, 76],
-  [84, 89],
-  [77, 91],
-  [39, 79],
-  [11, 64],
-  [7, 51],
-] as const
+// This frame is permanent. New residents must not move existing homes,
+// the market or the south-bank streets relative to the park.
+export const valley = { x: -21.75, y: 41.17, width: 104, height: 64, scale: 0.255 }
 const { sin, cos } = Math
 type Point = { x: number; y: number; z: number }
 
 // The town looks down the same axis as the street camera. This is the
 // transform of the actual scene in town metres, including hillside relief.
-export type Lens = Pick<typeof valley, 'x' | 'y' | 'scale'> & { yaw?: number; pitch?: number }
-export const outerLens = { x: 0, y: -0.155 * cos(plan.pitch), scale: outerScale, yaw: plan.yaw, pitch: plan.pitch }
+export type Lens = Pick<typeof valley, 'x' | 'y' | 'scale'>
 export function townPoint(p: Point, lens: Lens = valley) {
-  const { yaw: angle = streetYaw, pitch: elevation = pitch } = lens
+  const angle = streetYaw,
+    elevation = pitch
   return {
     x: lens.x + lens.scale * (p.x * cos(angle) - p.z * sin(angle)),
     y: lens.y + lens.scale * ((p.x * sin(angle) + p.z * cos(angle)) * sin(elevation) - p.y * cos(elevation)),
   }
 }
 
-// The footprint and the camera share a single anchor. A second tap in
-// the destination view is always necessary to select a specific lot.
-export function areaLens(area: OuterLot, occupied: readonly Plot[] = []): Lens & { roofs: Set<number> } {
-  const at = townPoint({ x: area.x / outerScale, z: area.z / outerScale, y: 0 }, outerLens)
-  const roofs = new Set<number>()
-  if (!occupied.length) return { ...at, scale: 0.077, roofs }
-  // At town scale, framing an entire street would turn each home into a pixel.
-  // Pick a compact group of real neighbours. Retain their relative positions
-  // and use the same projection for the flight, even if the roster is reordered.
-  const points = occupied
-    .map((p) => ({
-      ...townPoint({ ...p, y: groundHeight(p.x, p.z) }, { x: 0, y: 0, scale: 1 }),
-      lot: p.lot,
-    }))
-    .sort((a, b) => a.lot - b.lot)
-  let group = points.slice(0, 1)
-  for (const left of points) {
-    for (const top of points) {
-      const block = points.filter((p) => p.x >= left.x && p.x - left.x <= 23 && p.y >= top.y && p.y - top.y <= 15)
-      if (block.length > group.length || (block.length === group.length && block[0]!.lot < group[0]!.lot)) group = block
+type Vertex = { x: number; y: number }
+export function outline(vertices: Vertex[]) {
+  const ordered = vertices.slice().sort((a, b) => a.x - b.x || a.y - b.y)
+  function edge(list: Vertex[]) {
+    const line: Vertex[] = []
+    for (const p of list) {
+      while (line.length > 1) {
+        const a = line.at(-2)!,
+          b = line.at(-1)!
+        if ((b.x - a.x) * (p.y - a.y) > (b.y - a.y) * (p.x - a.x)) break
+        line.pop()
+      }
+      line.push(p)
     }
+    return line.slice(0, -1)
   }
-  for (const p of group) roofs.add(p.lot)
-  const x = group.map((p) => p.x),
-    y = group.map((p) => p.y)
-  const l = Math.min(...x),
-    r = Math.max(...x),
-    t = Math.min(...y),
-    b = Math.max(...y)
-  const scale = Math.min(0.394, 7.48 / (r - l + 15), 5.43 / (b - t + 11))
-  return { x: at.x - ((l + r) * scale) / 2, y: at.y - ((t + b) * scale) / 2, scale, roofs }
+  return edge(ordered).concat(edge(ordered.reverse()))
 }
+
+// Include the eaves, not just the ground-level hit area. The same
+// silhouette is used as a clipping path on the south atlas.
+export const communityOutline = outline(
+  hillside.plots.flatMap((p) => {
+    const corners = []
+    for (const dx of [-7.55, 7.55])
+      for (const dz of [-7.55, 7.55])
+        for (const h of [-0.35, 7.15]) {
+          const q = townPoint({ x: p.x + dx, z: p.z + dz, y: groundHeight(p.x, p.z) + h })
+          corners.push({
+            x: 50 + (100 * (q.x - valley.x)) / valley.width,
+            y: 50 + (100 * (q.y - valley.y)) / valley.height,
+          })
+        }
+    return corners
+  }),
+).map((p) => [p.x, p.y] as const)
 
 export const marketPin = (lens: Lens = valley) => townPoint({ ...workshopSite, y: 2.42 }, lens)
 
-// Frame the occupied streets as one neighbourhood around the south bridge.
-// Each limit is a line in park metres (ax + by + c >= 0), inset from the
-// banks and paths by the space needed for a roof. No per-house scaling,
-// reordering, or removal of distant addresses to fit the frame.
+// Blend the south grove into the original meadow between the park paths.
 const banks = [
   [1, 0, 59],
   [-1, 0, 10],
@@ -86,25 +69,9 @@ const banks = [
   [0.242, -1, 56],
   [-0.04, -1, 59],
 ] as const
-export function overviewLens(plots: readonly Plot[]): Lens {
-  const bridge = { x: -19, y: 22.3 }
-  let extra = 0.52
-  for (const p of plots) {
-    const { x, y } = townPoint({ ...p, y: groundHeight(p.x, p.z) })
-    for (const [a, b, c] of banks) {
-      const slope = a * (bridge.x - x) + b * (bridge.y - y)
-      if (slope > 0) extra = Math.min(extra, (a * x + b * y + c) / slope)
-    }
-    if (extra <= 0) return valley
-  }
-  return {
-    x: valley.x + extra * (valley.x - bridge.x),
-    y: valley.y + extra * (valley.y - bridge.y),
-    scale: valley.scale * (1 + extra),
-  }
-}
 export function pointAt(lens: Lens, x: number, y: number, height: number) {
-  const { yaw: angle = streetYaw, pitch: elevation = pitch } = lens
+  const angle = streetYaw,
+    elevation = pitch
   const u = (x - lens.x) / lens.scale
   const v = ((y - lens.y) / lens.scale + height * cos(elevation)) / sin(elevation)
   return { x: u * cos(angle) + v * sin(angle), y: height, z: v * cos(angle) - u * sin(angle) }
@@ -147,14 +114,16 @@ export function inOrchard(x: number, z: number, lens: Lens) {
 // moves into a glade. Work in street metres so the same rule applies at
 // every zoom. A conifer tip reaches 1.103 h above the ground.
 export function canopyLimit(occupied: Iterable<Plot>) {
-  const frontages = Array.from(occupied, (p) => townPoint({ ...p, y: groundHeight(p.x, p.z) }))
+  const plots = Array.from(occupied)
+  const level = plots[0]?.level ?? groundHeight
+  const frontages = plots.map((p) => townPoint({ ...p, y: level(p.x, p.z) }))
   return (x: number, z: number, height: number) => {
-    const pt = townPoint({ x, z, y: groundHeight(x, z) })
+    const pt = townPoint({ x, z, y: level(x, z) })
     let limit = height
     for (const house of frontages) {
       const clearance = (pt.y - house.y) / valley.scale
       if (clearance <= 0 || Math.abs(pt.x - house.x) > (5.25 + 0.34 * height) * valley.scale) continue
-      limit = Math.min(limit, Math.max(0, (clearance - 0.91) / 1.12))
+      limit = Math.min(limit, Math.max(0, (clearance - 1.05) / 1.12))
     }
     return limit
   }

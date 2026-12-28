@@ -65,8 +65,8 @@ export function place(el: HTMLElement, x: number, y: number) {
 // Preserve a little overscan at every edge, including on very tall panes.
 // Keep at least part of the central neighbourhood in reach at high zoom.
 export function viewLimits(w: number, h: number) {
-  const minimum = max(w / (plan.width - 12), h / (plan.height - 12))
-  const fit = max(minimum, min(w / 110, h / 103))
+  const minimum = max(w / (plan.width - 4), h / (plan.height - 12))
+  const fit = max(minimum, min(w / 124, h / 113))
   return { fit, min: max(minimum, fit * 0.76), max: fit * 2.85 }
 }
 export function bounded(x: number, y: number, unit: number, w: number, h: number) {
@@ -76,8 +76,8 @@ export function bounded(x: number, y: number, unit: number, w: number, h: number
   return { x: limit(x, edge(plan.width, w, 31)), y: max(-edge(plan.height, h, 53), min(y, edge(plan.height, h, 27))) }
 }
 
-// Balance the four larger venues with the smaller residential quarter
-// beyond the south bridge. Give the office priority on a short viewport.
+// Leave room above the northernmost gables and below the last southern
+// terraces. On a short or narrow viewport, centre on the public buildings.
 export function townFraming(h: number, unit: number) {
-  return { x: 10.85 * unit, y: -min(16.2 * unit, max(0, h / 2 - 34.57 * unit)) }
+  return { x: 4 * unit, y: -min(13.7 * unit, max(0, h / 2 - 40.65 * unit)) }
 }

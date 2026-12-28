@@ -3,6 +3,8 @@ import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { outerLots, outerAddresses } from '../packages/digital-efund/tools/home-lots.mjs'
+import { plan, project } from '../packages/digital-efund/src/community'
+import { residentialAreas } from '../packages/digital-efund/src/hills-plan'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { boot, shell } from './digital-office-library-fixture'
 import { officeFixture } from './digital-office-fixture'
@@ -230,7 +232,31 @@ async function exercise(park: boolean) {
     expect(await scene.locator('#community-map [data-vacant]').count()).toBe(0)
     if (park) {
       const mine = parcel(4)
-      await scene.locator('canvas.park-roofs').waitFor()
+      // Locate the newly built house from the park's world coordinates.
+      // A visible but blank or offset atlas must not pass this check.
+      const district = residentialAreas[3]!
+      const site = district.plots[23]!
+      const pt = district.town(site)
+      const roof = project(pt.x, pt.z, 0.155 + (district.level(site.x, site.z) + 1.85) * district.scale)
+      const atlas = scene.locator('canvas.park-roofs')
+      await atlas.waitFor()
+      const pixel = await atlas.evaluate(
+        (canvas: HTMLCanvasElement, p: { u: number; v: number }) => {
+          const box = canvas.getBoundingClientRect()
+          const map = canvas.closest('#community-map')!.getBoundingClientRect()
+          const x = map.left + p.u * map.width
+          const y = map.top + p.v * map.height
+          const u = Math.floor(((x - box.left) * canvas.width) / box.width)
+          const v = Math.floor(((y - box.top) * canvas.height) / box.height)
+          return {
+            alpha: canvas.getContext('2d')!.getImageData(u, v, 1, 1).data[3],
+            area: document.elementFromPoint(x, y)?.closest('button')?.dataset.outerLot,
+          }
+        },
+        { u: 0.5 + roof.x / plan.width, v: 0.5 + roof.y / plan.height },
+      )
+      expect(pixel.alpha).toBeGreaterThan(175)
+      expect(pixel.area).toBe(String(district.area.lot))
       await mine.hover()
       await scene
         .locator('#venue-pin')

@@ -1,11 +1,9 @@
-import { bounded, viewLimits, townFraming } from '../packages/digital-efund/src/community'
+import { bounded, viewLimits, townFraming, project } from '../packages/digital-efund/src/community'
 import { askGuard } from '../packages/digital-efund/src/hills-directions'
 import {
   areaFraming,
-  areaLens,
   communityOutline,
   canopyLimit,
-  overviewLens,
   overviewFrame,
   pitch,
   streetYaw,
@@ -74,21 +72,20 @@ it('12 片住宅用地各有 24 个可独立选择的门牌，避开道路、邻
   expect(residentialAreas).toHaveLength(12)
   expect(lots.slice().sort((a, b) => a - b)).toEqual(outerAddresses)
   expect(new Set(lots.map(address)).size).toBe(288)
-  for (const { area, plots, paths, avenues } of residentialAreas) {
+  for (const { area, plots, paths, avenues, lens, level, town } of residentialAreas) {
     expect(plots).toHaveLength(24)
     expect(plots[0]!.lot).toBe(area.lot)
-    const lens = areaLens(area, plots)
-    expect(lens.roofs.size).toBeGreaterThan(1)
-    expect(lens.scale).toBeGreaterThan(0.19)
-    expect(lens).toEqual(areaLens(area, [...plots].reverse()))
-    expect(areaLens(area, []).roofs.size).toBe(0)
-    expect([...areaLens(area, plots.slice(-1)).roofs]).toEqual([plots.at(-1)!.lot])
     for (const plot of plots) {
       expect(plotFor(plot.lot)).toBe(plot)
       expect(districtOf(plot.lot)).toBe(area.page)
       const corners = siteBoundary(plot)
       for (const p of corners) {
-        expect(p.y).toBeCloseTo(groundHeight(p.x, p.z) + siteRise)
+        expect(p.y).toBeCloseTo(level(p.x, p.z) + siteRise)
+        const site = town(p)
+        const park = project(site.x, site.z, 0.155 + p.y * lens.scale)
+        const street = townPoint(p, lens)
+        expect(street.x).toBeCloseTo(park.x, 7)
+        expect(street.y).toBeCloseTo(park.y, 7)
       }
       const c = Math.cos(plot.yaw),
         s = Math.sin(plot.yaw)
@@ -207,25 +204,22 @@ it('每批住宅先用不同外形，搬家保持设计，书房朝向与外墙�
 })
 
 it('住宅区从地图边缘或平移后的视口拉近时，街区中心始终向屏幕中心移动', () => {
-  for (const { area, plots } of residentialAreas) {
+  for (const { plots, lens } of residentialAreas) {
     for (const view of [
       { dx: -72, dy: 96, w: 1072, h: 826, unit: 9.52 },
       { dx: 125, dy: -54, w: 390, h: 728, unit: 5.03 },
     ]) {
       const target = areaFraming(plots, view.w, view.h)
-      for (const residents of [[], plots.slice(0, 1), plots]) {
-        const lens = areaLens(area, residents)
-        const focus = townPoint(target.center, lens)
-        const startX = view.dx + focus.x * view.unit
-        const startY = view.dy + focus.y * view.unit
-        // Neither zooming in nor retracing the shot may swing a visible
-        // neighbourhood away from the destination, even after a map pan.
-        for (let i = 0; i <= 20; i++) {
-          const t = i / 20
-          const shot = valleyFlight(t, view, target, lens)
-          expect(shot.x + focus.x * view.unit * shot.zoom).toBeCloseTo(startX * (1 - t), 5)
-          expect(shot.y + focus.y * view.unit * shot.zoom).toBeCloseTo(startY * (1 - t), 5)
-        }
+      const focus = townPoint(target.center, lens)
+      const startX = view.dx + focus.x * view.unit
+      const startY = view.dy + focus.y * view.unit
+      // Neither zooming in nor retracing the shot may swing a visible
+      // neighbourhood away from the destination, even after a map pan.
+      for (let i = 0; i <= 20; i++) {
+        const t = i / 20
+        const shot = valleyFlight(t, view, target, lens)
+        expect(shot.x + focus.x * view.unit * shot.zoom).toBeCloseTo(startX * (1 - t), 5)
+        expect(shot.y + focus.y * view.unit * shot.zoom).toBeCloseTo(startY * (1 - t), 5)
       }
     }
   }
@@ -236,16 +230,15 @@ it('在远景切入住宅用地的每一帧中，真实住宅在小镇投影与�
   const target = { center: { x: 13, y: 1.3, z: 21 }, span: 56 }
   const { cos, sin } = Math
   let worst = 0
-  for (const n of [1, 8, 32, 48, 120]) {
-    const lens = overviewLens(hillside.plots.slice(0, n))
+  for (const { lens, plots } of [{ lens: valley, plots: hillside.plots }, ...residentialAreas]) {
     const frame = overviewFrame(lens)
     expect(townPoint(frame.center, lens).x).toBeCloseTo(valley.x)
     expect(townPoint(frame.center, lens).y).toBeCloseTo(valley.y)
     expect(frame.span * lens.scale).toBeCloseTo(valley.height)
     for (const t of [0, 0.21, 0.48, 0.77, 1]) {
       const shot = valleyFlight(t, view, target, lens)
-      for (const plot of hillside.plots) {
-        const point = { ...plot, y: 1.67 }
+      for (const plot of plots) {
+        const point = { ...plot, y: (plot.level ?? groundHeight)(plot.x, plot.z) + 1.67 }
         const placed = townPoint(point, lens)
         const dx = point.x - shot.center.x,
           dy = point.y - shot.center.y,
@@ -334,16 +327,15 @@ it('整片南岸共用同一投影，所有街道、院落和屋顶始终留在�
   }
   for (const lot of hillside.plots) {
     expect(distance(lot, workshopSite)).toBeGreaterThan(14)
-    // A single admin relocation to an edge plot may change the framing.
-    for (const lens of [valley, overviewLens([lot])])
-      for (const x of [-7, 7])
-        for (const z of [-7, 7])
-          for (const h of [0, 6.7]) {
-            const pos = townPoint({ x: lot.x + x, z: lot.z + z, y: groundHeight(lot.x, lot.z) + h }, lens)
-            expect(selectable(pos), '可悬停的院落和屋顶 ' + lot.lot).toBe(true)
-            expect(Math.abs(pos.x - valley.x)).toBeLessThan(valley.width / 2)
-            expect(Math.abs(pos.y - valley.y)).toBeLessThan(valley.height / 2)
-          }
+    const lens = valley
+    for (const x of [-7, 7])
+      for (const z of [-7, 7])
+        for (const h of [0, 6.7]) {
+          const pos = townPoint({ x: lot.x + x, z: lot.z + z, y: groundHeight(lot.x, lot.z) + h }, lens)
+          expect(selectable(pos), '可悬停的院落和屋顶 ' + lot.lot).toBe(true)
+          expect(Math.abs(pos.x - valley.x)).toBeLessThan(valley.width / 2)
+          expect(Math.abs(pos.y - valley.y)).toBeLessThan(valley.height / 2)
+        }
   }
 })
 
@@ -357,11 +349,12 @@ it('标准视口展开侧栏或恢复宽度后，所有实际地块仍可直接�
     const { fit } = viewLimits(w, h)
     const start = townFraming(h, fit)
     const { x, y } = bounded(start.x, start.y, fit, w, h)
-    for (const p of hillside.plots) {
-      const q = townPoint({ ...p, y: groundHeight(p.x, p.z) + 2.1 })
-      expect(Math.abs(x + q.x * fit)).toBeLessThan(w / 2 - 8)
-      expect(Math.abs(y + q.y * fit)).toBeLessThan(h / 2 - 8)
-    }
+    for (const { plots, lens } of [{ plots: hillside.plots, lens: valley }, ...residentialAreas])
+      for (const p of plots) {
+        const q = townPoint({ ...p, y: (p.level ?? groundHeight)(p.x, p.z) + 2.1 }, lens)
+        expect(Math.abs(x + q.x * fit)).toBeLessThan(w / 2 - 8)
+        expect(Math.abs(y + q.y * fit)).toBeLessThan(h / 2 - 8)
+      }
   }
 })
 

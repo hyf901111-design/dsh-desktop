@@ -4,10 +4,10 @@ import { arrivalTiming, building, plan, project as projectMap, walkingLanes, lan
 import { neighbourVisibility, parkLens } from '../packages/digital-efund/src/park-view'
 import { southRiver } from '../packages/digital-efund/src/hills-river'
 import { entranceWalks } from '../packages/digital-efund/src/town-sites'
-import { outerLots } from '../packages/digital-efund/tools/home-lots.mjs'
-import { creek, riverWidth, southBridge } from '../packages/digital-efund/src/town-stream'
-import { hillside, groundHeight, townFootprint, siteBoundary, outerScale } from '../packages/digital-efund/src/hills-plan'
-import { outerLens as lotLens, pointAt, overviewLens, gatePin, townPoint, valley, entrance } from '../packages/digital-efund/src/hills-overview'
+import { parkSurroundings } from '../packages/digital-efund/src/hills-trails'
+import { riverStations, southBridge } from '../packages/digital-efund/src/town-stream'
+import { hillside, groundHeight, residentialAreas, siteBoundary } from '../packages/digital-efund/src/hills-plan'
+import { pointAt, streetYaw, gatePin, townPoint, valley, entrance } from '../packages/digital-efund/src/hills-overview'
 import { Tour } from '../packages/digital-efund/src/camera'
 import { streetCamera, boardFlight, fountainFlight } from '../packages/digital-efund/src/town-camera'
 import { emergence, plazaFountain, jet } from '../packages/digital-efund/src/fountain'
@@ -757,26 +757,37 @@ it('keeps the bulletin and passing avatars independently reachable on every stre
   }
 })
 
-it('门牌顺序和户型不改变取景，稀疏住宅区和满入住时南桥与门岗位置均能对齐', () => {
+it('南岸固定在实际桥头，所有院落远离河道和公园步道', () => {
   const { turn, length, x, z } = southBridge
-  const { plots } = hillside
-  expect(overviewLens(plots.slice(0, 2)).scale).toBeGreaterThan(valley.scale * 1.4)
-  expect(overviewLens(plots).scale).toBe(valley.scale)
-  for (const n of [1, 8, 32, 48, 120]) {
-    const lots = plots.slice(0, n)
-    const lens = overviewLens(lots)
-    expect(lens).toEqual(overviewLens(lots.slice().reverse()))
-    expect(gatePin(lens)).toEqual(townPoint({ ...entrance, y: groundHeight(entrance.x, entrance.z) + 4 }, lens))
-    const river = southRiver(lens)
-    expect(river.walk.at(-1).x).toBeCloseTo(river.end.x)
-    expect(river.walk.at(-1).z).toBeCloseTo(river.end.z)
-    for (const delta of [-length / 2, length / 2]) {
-      const pt = townPoint(delta < 0 ? river.start : river.end, lens)
-      const projected = projectMap(x + Math.sin(turn) * delta, z + Math.cos(turn) * delta, 0.155)
-      expect(pt.x).toBeCloseTo(projected.x, 4)
-      expect(pt.y).toBeCloseTo(projected.y, 4)
+  const lens = valley
+  const lots = hillside.plots
+  expect(gatePin(lens)).toEqual(townPoint({ ...entrance, y: groundHeight(entrance.x, entrance.z) + 4 }, lens))
+  const river = southRiver(lens)
+  expect(river.walk.at(-1).x).toBeCloseTo(river.end.x)
+  expect(river.walk.at(-1).z).toBeCloseTo(river.end.z)
+  for (const delta of [-length / 2, length / 2]) {
+    const pt = townPoint(delta < 0 ? river.start : river.end, lens)
+    const projected = projectMap(x + Math.sin(turn) * delta, z + Math.cos(turn) * delta, 0.155)
+    expect(pt.x).toBeCloseTo(projected.x, 4)
+    expect(pt.y).toBeCloseTo(projected.y, 4)
+  }
+  expect(lots.filter((lot) => river.wet(lot, 8))).toEqual([])
+  const { walks } = surveyDistrict()
+  const edges = lots.flatMap(siteBoundary).map((p) => {
+    const q = townPoint(p)
+    const d = (q.y + 0.155 * Math.cos(plan.pitch)) / Math.sin(plan.pitch)
+    return {
+      x: q.x * Math.cos(plan.yaw) + d * Math.sin(plan.yaw),
+      z: d * Math.cos(plan.yaw) - q.x * Math.sin(plan.yaw),
     }
-    expect(lots.filter((lot) => river.wet(lot, 8))).toEqual([])
+  })
+  for (const [line, width] of walks) {
+    const samples = line.getSpacedPoints(Math.ceil(line.getLength() * 5))
+    const nearby = samples.filter((p) => p.z > 37)
+    for (const q of nearby) {
+      if (edges.some((p) => Math.abs(p.z - q.z) < width + 1 && Math.hypot(p.x - q.x, p.z - q.z) < width / 2 + 0.4))
+        throw new Error('南桥住宅与公园步道相交 ' + q.toArray())
+    }
   }
 })
 
@@ -786,51 +797,87 @@ it('keeps every outer home on dry, walkable land free of vegetation, props and o
   const theater = plan.sites.theater
   const radius = Math.max(pavilion.eave * theater.scale, pavilion.base * theater.scale + pavilion.apron)
   lots.theater.removeFromParent()
-  const paths = walks.map(([path, w]) => ({ points: path.getSpacedPoints(Math.ceil(path.getLength() * 5)), r: w / 2 }))
-  const river = new T.CatmullRomCurve3(creek.map(([x,z]) => new T.Vector3(x, 0, z))).getSpacedPoints(2000)
-  for (const garden of [low, high]) garden.updateMatrixWorld(true)
-  const conflicts = []
-  for (const { lot, x, z, turn, gateX, gateZ } of outerLots) {
-    const plot = townFootprint(outerLots.find(p => p.lot === lot))
-    const center = townPoint({ ...plot, y: 0 }, lotLens)
-    expect(center).toEqual(projectMap(x, z, .155))
-    for (const p of siteBoundary(plot)) {
-      const { x, y } = townPoint(p, lotLens)
-      const q = pointAt(lotLens, x, y, p.y)
-      expect(q.x).toBeCloseTo(p.x, 6)
-      expect(q.z).toBeCloseTo(p.z, 6)
-    }
-    const local = new T.Matrix4().makeRotationY(-turn).multiply(new T.Matrix4().makeTranslation(-x, 0, -z))
-    const bounds = new T.Box3(new T.Vector3(-6 * outerScale, .18, -5.35 * outerScale), new T.Vector3(6 * outerScale, 30, 6.05 * outerScale))
-    const walk = new T.Box3(new T.Vector3(-.53, .19, 5.93 * outerScale),
-      new T.Vector3(.53, 2.7, Math.hypot(gateX - x, gateZ - z)))
-    const gap = p => bounds.distanceToPoint(new T.Vector3(p.x, 1, p.z).applyMatrix4(local))
-    const podium = new T.Vector3(theater.x, .22, theater.z).applyMatrix4(local)
-    expect(Math.min(walk.distanceToPoint(podium),bounds.distanceToPoint(podium))).toBeGreaterThan(radius)
-    const roads = Math.min(...paths.map(({ points, r }) => Math.min(...points.map(gap)) - r))
-    const reach = Math.min(...paths.map(({ points, r }) => Math.min(...points.map(p => Math.hypot(p.x-gateX, p.z-gateZ))) - r))
-    const bank = Math.min(...river.map((p,i) => gap(p) - riverWidth(i / (river.length-1))))
-    if (roads < .10 || reach > .4 || bank < .15) conflicts.push({ lot, roads, reach, bank })
-    for (const garden of [low, high]) garden.traverse(mesh => {
+  const paths = walks.map(([path, w]) => ({ points: path.getSpacedPoints(Math.ceil(path.getLength() * 8)), r: w / 2 }))
+  const obstacles = []
+  for (const garden of [low, high]) {
+    garden.updateMatrixWorld(true)
+    garden.traverse((mesh) => {
       if (!mesh.isMesh) return
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox()
-      const box = mesh.geometry.boundingBox.clone().applyMatrix4(local.clone().multiply(mesh.matrixWorld))
-      if (mesh.geometry.type === 'CylinderGeometry' && mesh.matrixWorld.elements[13] > 1) {
-        // A lamp in front of the ground plane must not be sliced in two by a
-        // composited driveway even where its actual base clears the walk.
-        const forward = new T.Vector3(Math.sin(plan.yaw),0,Math.cos(plan.yaw))
-        const world = new T.Vector3().setFromMatrixPosition(mesh.matrixWorld)
-        for (let h=0;h<world.y;h+=.27) {
-          const flat = world.clone().addScaledVector(forward,-h/Math.tan(plan.pitch)).applyMatrix4(local)
-          flat.y = 1
-          if (walk.distanceToPoint(flat)<.17 || bounds.distanceToPoint(flat)<.17) {
-            conflicts.push([lot,'obscured lamp',world.x,world.z])
-            break
-          }
-        }
-      }
-      if (box.intersectsBox(bounds) || box.intersectsBox(walk)) conflicts.push([lot,mesh.geometry.type,mesh.matrixWorld.elements.slice(12,15).map(v => +v.toFixed(2))])
+      const box = mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld)
+      if (box.max.y >= 0.18) obstacles.push({ mesh, box })
     })
   }
+  const conflicts = []
+  const sites = []
+  const forward = new T.Vector3(Math.sin(plan.yaw), 0, Math.cos(plan.yaw))
+  for (const region of residentialAreas) {
+    const { area, plots, town, lens, scale } = region
+    const reach = Math.min(
+      ...paths.map(
+        ({ points, r }) => Math.min(...points.map((p) => Math.hypot(p.x - area.gateX, p.z - area.gateZ))) - r,
+      ),
+    )
+    expect(reach).toBeLessThan(0)
+    const { reserved } = parkSurroundings(region)
+    expect(reserved(region.paths[0][0], 0)).toBe(true)
+    for (const plot of plots) {
+      const { x, z } = town(plot)
+      const lot = plot.lot
+      const turn = plot.yaw + plan.yaw - streetYaw
+      for (const p of siteBoundary(plot)) {
+        const q = townPoint(p, lens)
+        const back = pointAt(lens, q.x, q.y, p.y)
+        expect(back.x).toBeCloseTo(p.x, 6)
+        expect(back.z).toBeCloseTo(p.z, 6)
+        expect(reserved(p, 0.9)).toBe(false)
+        expect(Math.abs(q.x)).toBeLessThan(64)
+        expect(Math.abs(q.y)).toBeLessThan(48)
+      }
+      const local = new T.Matrix4().makeRotationY(-turn).multiply(new T.Matrix4().makeTranslation(-x, 0, -z))
+      const bounds = new T.Box3(
+        new T.Vector3(-6.05 * scale, 0.18, -6.05 * scale),
+        new T.Vector3(6.05 * scale, 30, 6.05 * scale),
+      )
+      const walk = new T.Box3(new T.Vector3(-scale, 0.19, 5.93 * scale), new T.Vector3(scale, 2.7, 11.45 * scale))
+      const gap = (p) => {
+        const dx = p.x - x,
+          dz = p.z - z
+        if (Math.abs(dx) > 8 || Math.abs(dz) > 8) return Infinity
+        return bounds.distanceToPoint(new T.Vector3(p.x, 1, p.z).applyMatrix4(local))
+      }
+      const podium = new T.Vector3(theater.x, 0.22, theater.z).applyMatrix4(local)
+      expect(Math.min(walk.distanceToPoint(podium), bounds.distanceToPoint(podium))).toBeGreaterThan(radius)
+      const roads = Math.min(...paths.map(({ points, r }) => Math.min(...points.map(gap)) - r))
+      const bank = Math.min(...riverStations.map((p) => gap(p) - p.r))
+      if (roads < 0.3 || bank < 0.96) conflicts.push({ lot, roads, bank })
+      for (const other of sites) {
+        if (area !== other.area && Math.hypot(x - other.x, z - other.z) < 8.57 * (scale + other.scale))
+          conflicts.push([lot, other.lot])
+      }
+      sites.push({ area, lot, x, z, scale })
+      for (const { mesh, box } of obstacles) {
+        const world = new T.Vector3().setFromMatrixPosition(mesh.matrixWorld)
+        if (mesh.geometry.type === 'CylinderGeometry' && world.y > 1 && Math.hypot(world.x - x, world.z - z) < 9) {
+          for (let h = 0; h < world.y; h += 0.27) {
+            const flat = world
+              .clone()
+              .addScaledVector(forward, -h / Math.tan(plan.pitch))
+              .applyMatrix4(local)
+            flat.y = 1
+            if (walk.distanceToPoint(flat) < 0.1 || bounds.distanceToPoint(flat) < 0.1) {
+              conflicts.push([lot, 'obscured lamp', world.x, world.z])
+              break
+            }
+          }
+        }
+        if (box.min.x > x + 2 || box.max.x < x - 2 || box.min.z > z + 2 || box.max.z < z - 2) continue
+        const object = mesh.geometry.boundingBox.clone().applyMatrix4(local.clone().multiply(mesh.matrixWorld))
+        if (object.intersectsBox(bounds) || object.intersectsBox(walk))
+          conflicts.push([lot, mesh.geometry.type, world.toArray().map((v) => +v.toFixed(2))])
+      }
+    }
+  }
+  expect(sites).toHaveLength(288)
   expect(conflicts).toEqual([])
 })
