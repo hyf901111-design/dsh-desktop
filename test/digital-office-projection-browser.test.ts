@@ -87,6 +87,7 @@ it('selects sessions, turns pages, and targets the projected screen from the kno
   )
   const client = await build({
     stdin: { contents: boot, resolveDir: process.cwd() },
+    loader: { '.css': 'text' },
     bundle: true,
     write: false,
     format: 'iife',

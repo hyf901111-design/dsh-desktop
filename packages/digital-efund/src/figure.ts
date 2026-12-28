@@ -12,7 +12,7 @@ type Person = Pick<Identity, 'id' | 'character' | 'appearance'>
 type View = 'loop' | 'hair' | 'outfit'
 const edge = 112
 
-function model(person: Person, crop: 'head' | 'outfit' | 'full' = 'full') {
+export function model(person: Person, crop: 'head' | 'outfit' | 'full' = 'full') {
   const paint = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.91 })
   const style = look(person)
   const rig = sculpt(style, { paint } as Surfaces, paint, crop)

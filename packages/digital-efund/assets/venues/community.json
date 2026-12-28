@@ -9,34 +9,40 @@
   "pitch": 0.693,
   "fountain": { "x": 0.12, "z": 0.83, "turn": 1.245 },
   "bulletin": { "x": 2.64, "z": -5.68, "turn": 0.31, "width": 4.845, "height": 3.401 },
+  "expansion": [
+    { "x": -13.5, "z": -24.5, "width": 11.6, "depth": 6.1, "turn": 0.155, "garden": "orchard" },
+    { "x": 2.3, "z": -24.05, "width": 7.4, "depth": 9.35, "turn": 0, "garden": "reading" },
+    { "x": 24.1, "z": 11.28, "width": 10, "depth": 11.25, "turn": -0.075, "garden": "pergola" },
+    { "x": 12.15, "z": 13.65, "width": 11.24, "depth": 10.2, "turn": -0.264, "garden": "meadow" }
+  ],
   "sites": {
     "office": {
-      "x": -17.8,
-      "z": -13.4,
-      "scale": 0.873,
+      "x": -18.55,
+      "z": -11.65,
+      "scale": 0.623,
       "rise": 7.56,
       "center": 3.65,
       "turn": 0.155
     },
     "library": {
-      "x": -12.4,
-      "z": 16.75,
-      "scale": 0.785,
+      "x": -13.62,
+      "z": 16.33,
+      "scale": 0.56,
       "center": 3.09,
       "turn": -0.146
     },
     "theater": {
-      "x": 12.25,
-      "z": -17.25,
-      "scale": 0.687,
+      "x": 15.2,
+      "z": -15.75,
+      "scale": 0.488,
       "centerX": -2.34,
       "center": 1.6,
       "turn": 0.509
     },
     "mcdonalds": {
-      "x": 17.45,
-      "z": 12.7,
-      "scale": 0.766,
+      "x": -2.95,
+      "z": 44.9,
+      "scale": 0.38,
       "center": 2.28,
       "turn": -0.264
     }

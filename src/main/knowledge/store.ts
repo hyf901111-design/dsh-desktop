@@ -7,6 +7,8 @@ import { atomicWrite } from '../integrations/store'
 import { isHomeGuideSessionTitle } from '../../../packages/dsh-research-task-runtime/home-guide-session-titles.js'
 import type { KnowledgeSessionShare } from '../../shared/knowledge-sessions'
 import { maximumCanvasImageBytes, type CanvasRead, type StoredCanvas } from '../../shared/image-factory-canvas'
+import { townUpload } from '../../shared/town-upload'
+import type { ReportImports, ImportOwner } from './town-uploads'
 import { copyResearchFile } from '../state/research-owned-files'
 
 interface StoredDocument extends KnowledgeDocument {
@@ -23,6 +25,7 @@ interface LibraryState {
   excludedOrigins: string[]
   historicalScanRevisions?: Record<string, string>
   recentSearches?: string[]
+  pendingTownUploads?: string[]
   sessionShares?: Record<string, KnowledgeSessionShare>
 }
 
@@ -100,8 +103,51 @@ export class KnowledgeStore {
   constructor(
     private readonly root: string,
     private readonly identity: () => { owner: string; generation: number },
-    private readonly changed: () => void
+    private readonly changed: () => void,
+    private readonly reportImports?: ReportImports
   ) {}
+
+  private reporting?: { identity: ImportOwner; task: Promise<void> }
+  private importTimer?: ReturnType<typeof setTimeout>
+
+  // Acknowledgements are durable, account-scoped and idempotent. Never hold
+  // the file queue over a network request, and never roll back a successful
+  // import on a failed sync. Re-entering the town also retries after restart.
+  syncTownUploads(): Promise<void> {
+    const identity = this.identity()
+    if (!this.reportImports || identity.owner === 'local') return Promise.resolve()
+    const current = () => {
+      const now = this.identity()
+      return now.owner === identity.owner && now.generation === identity.generation
+    }
+    const active = this.reporting
+    if (active?.identity.owner === identity.owner && active.identity.generation === identity.generation) return active.task
+    const post = this.reportImports
+    const drain = async () => {
+      while (current()) {
+        const batch = await this.run(async state => (state.pendingTownUploads ?? []).slice(0,64))
+        if (!current() || !batch.length) return
+        await post(identity,batch)
+        if (!current()) return
+        const done = new Set(batch)
+        await this.run(async (state,dir,check) => {
+          const remaining = state.pendingTownUploads?.filter(proof => !done.has(proof))
+          await this.persist(state,{...state,pendingTownUploads:remaining?.length ? remaining : undefined},dir,check,false)
+        })
+      }
+    }
+    const task = drain().catch(() => {}).finally(() => {
+      if (this.reporting?.task === task) this.reporting = undefined
+    })
+    this.reporting = { identity,task }
+    return task
+  }
+
+  private scheduleTownUploads() {
+    clearTimeout(this.importTimer)
+    this.importTimer = setTimeout(() => void this.syncTownUploads(), 380)
+    this.importTimer.unref?.()
+  }
 
   private directory(owner: string) {
     return join(this.root, digest(owner))
@@ -119,7 +165,9 @@ export class KnowledgeStore {
             row.storageName === '.' || row.storageName === '..' || !row.storageName)) {
         throw Error('invalid knowledge catalog')
       }
-      state = { ...value, recentSearches: Array.isArray(value.recentSearches)
+      state = { ...value, pendingTownUploads:Array.isArray(value.pendingTownUploads)
+        ? value.pendingTownUploads.filter(proof=>typeof proof === 'string' && /^[a-f0-9]{64}$/.test(proof)) : undefined,
+        recentSearches: Array.isArray(value.recentSearches)
         ? value.recentSearches.filter(term => typeof term === 'string' && term.length <= 400).slice(0, 6) : [] }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw Error('知识库目录读取失败，原文件已保留。')
@@ -593,7 +641,10 @@ export class KnowledgeStore {
       current()
       let copied: string | undefined
       try {
-        copied = await copyResearchFile(source, target, options.transfer)
+        const receipt = this.reportImports && !origin ? townUpload(this.identity().owner,name) : undefined
+        copied = await copyResearchFile(source, target, receipt
+          ? {...options.transfer, onChunk: chunk => { receipt.update(chunk) }}
+          : options.transfer)
         const info = await stat(copied)
         if (sourceVersion !== undefined && await generatedVersion(source) !== sourceVersion) {
           throw Error('文件在收录期间发生变化，请重试。')
@@ -604,10 +655,14 @@ export class KnowledgeStore {
           ...existing, saved, sessionTitle, sourceVersion, storageName: basename(copied), size: info.size,
           updatedAt: Math.max(options.updatedAt ?? Date.now(), (existing?.updatedAt ?? 0) + 1)
         }
+        const proof = info.size > 0 && receipt?.digest('hex')
+        const pending = state.pendingTownUploads ?? []
         await this.persist(state, {
           ...state, documents: existing ? state.documents.map(item => item === existing ? row : item) : [...state.documents, row],
+          ...(proof && !pending.includes(proof) && {pendingTownUploads:[...pending,proof]}),
           excludedOrigins: state.excludedOrigins.filter(value => value !== origin)
         }, directory, current)
+        if (proof) this.scheduleTownUploads()
         return publicDocument(row)
       } catch (error) {
         if (!existing) await rm(target, { recursive: true, force: true }).catch(() => {})

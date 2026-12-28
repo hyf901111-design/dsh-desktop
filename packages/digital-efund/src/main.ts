@@ -13,7 +13,7 @@ import { Surfaces } from './surfaces'
 import { townShell } from './town-shell'
 import { createParkView } from './park-view'
 import { officePlan } from './layout'
-import { mountVenueHome, preferredVenue, toVenue, type Venue } from './venue-switch'
+import { preferredVenue, rememberVenue, toVenue, type Venue } from './venue-switch'
 import type { StageLayout } from './actors'
 import { areas, focus, Tour, type Area } from './camera'
 import { createRenderer } from './render'
@@ -411,8 +411,10 @@ async function start() {
     else if (!paused) loop()
   }
   const officeLabel = canvas.getAttribute('aria-label')!
+  const back = document.querySelector<HTMLButtonElement>('#town-back')!
   function publishVenue() {
-    menu?.reflect(venue)
+    back.hidden = false
+    if (!desktop) rememberVenue(window, venue)
     window.dispatchEvent(new CustomEvent('odyssey:venue-ready', { detail: venue }))
   }
   function labelVenue() {
@@ -450,7 +452,7 @@ async function start() {
       if (signal.aborted) return false
       // Confirm even a preloaded scene. Opening the app, previewing a building
       // and returning to the lobby must have no presence side effects.
-      await chat.enterVenue(next)
+      if ((await chat.enterVenue(next)) === false) return undefined
       if (signal.aborted) return false
       if (next === venue) return true
       readAtDesk(false)
@@ -485,14 +487,13 @@ async function start() {
     chat.close()
     tour.visit.stop()
     chat.hover(undefined, -1, -1)
-    menu?.hide()
+    back.hidden = true
     // Release the room before the map can request its read-only figures.
     window.dispatchEvent(new Event('odyssey:venue-home-opened'))
     home.show(venue, true)
     request()
   }
-  const menu = desktop ? undefined : mountVenueHome(document, document.body, openHome, true)
-  window.addEventListener('odyssey:venue-home', openHome, { signal })
+  back.addEventListener('click', openHome, { signal })
   resize()
   if (world.layout) tour.useFloor(world.layout.plan)
   setupTheater()
@@ -508,7 +509,8 @@ async function start() {
   }
   locate()
   home.connect(async (next, resuming) => {
-    if (!(await change(next))) return false
+    const result = await change(next)
+    if (!result) return result
     if (!resuming) {
       chat.showOwner()
       // A visitor without a seated twin uses the same aisle, never another person's seat.
@@ -537,7 +539,7 @@ async function start() {
       cancelAnimationFrame(frame)
       const materials = new Set<T.Material>()
       const geometries = new Set<T.BufferGeometry>()
-      menu?.dispose()
+      back.hidden = true
       for (const level of cache.values()) level.cinema?.release()
       for (const { scene } of cache.values())
         scene.traverse((item) => {

@@ -13,7 +13,7 @@
   --plan-ink:#aab7ba; --plan-leaf:#658b72; --plan-plant:#506952;
 }
 .office-page .page-heading {margin-bottom:20px}
-.office-tools,.office-map-bar,.office-bar,.office-line,.office-legend,.office-legend span,.office-scope,.office-scope label {
+.office-tools,.office-map-bar,.office-bar,.office-line,.office-legend,.office-legend span {
   display:flex;align-items:center;gap:10px;
 }
 .office-bar,.office-map-bar,.office-line {justify-content:space-between}
@@ -71,8 +71,6 @@
 .office-results {padding:0 3px}
 .office-link {background:none;border:0;padding:0;color:var(--office-ink);font-size:12px;white-space:nowrap}
 .office-link:hover:not(:disabled) {text-decoration:underline}
-.office-scope {justify-content:space-between;font-size:12px;flex-wrap:wrap;margin-top:2px}
-.office-scope label {gap:6px;cursor:pointer}
 .office-inspector input[type=checkbox],.office-inspector input[type=radio] {margin:0;accent-color:var(--office-fixed);width:15px;height:15px}
 .office-inspector .office-people {overflow:auto;flex:1 0 0;min-height:172px;margin:-6px -5px 0;overscroll-behavior:contain}
 .office-row {display:flex;align-items:center;justify-content:space-between;gap:11px;cursor:pointer;padding:9px 9px;background:none;border:0;text-align:left;width:100%;border-radius:8px}

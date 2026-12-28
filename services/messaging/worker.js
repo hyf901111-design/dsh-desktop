@@ -1,3 +1,7 @@
+import { furnishHome, decorateHome, inventory } from './town-decor.js'
+import { townGuard } from './town-guard.js'
+import { townTransaction, wallet } from './town-points.js'
+import { townHomes, studyShares, buildHome } from './town-homes.js'
 import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices, townPoster } from './digital-office.js'
 import { officeReply } from './office-reply.js'
 import { markTalks, schedule, talkInbox } from './theater-talks.js'
@@ -574,7 +578,8 @@ export async function handleMessaging(request, env, ctx) {
   const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
     '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
-    '/digital-office/notices': 'GET',
+    '/digital-office/notices': 'GET', '/digital-office/homes': 'GET', '/digital-office/build': 'POST', '/digital-office/guard': 'POST',
+    '/digital-office/credits': 'POST', '/digital-office/upgrade': 'POST', '/digital-office/decor': 'POST', '/digital-office/floor': 'POST',
     '/digital-office/talks': method === 'GET' ? 'GET' : 'POST', '/digital-office/talks/read': 'POST',
     '/digital-office/talks/members': 'GET',
     '/directory': 'GET', '/contacts/lookup': 'POST', '/contacts/add': 'POST', '/contacts/assistant-chat': 'POST',
@@ -597,6 +602,7 @@ export async function handleMessaging(request, env, ctx) {
   if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
+      (path === '/digital-office/homes' && (url.search === '?mine=1' || /^\?org=[a-zA-Z0-9_-]{1,128}(?:&resident=[a-zA-Z0-9_-]{1,128})?$/.test(url.search))) ||
       (path === '/digital-office/notices' && /^\?(?:before=[1-9]\d{0,15}|screen=1|media=[1-9]\d{0,15}-[1-9]\d{0,15}-\d)$/.test(url.search)) ||
       (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
@@ -623,6 +629,48 @@ export async function handleMessaging(request, env, ctx) {
       return await schedule(db, request, user, method === 'GET' ? null : await readJson(request),
         { requireRequest, json, authError, isId, members: path.endsWith('/members') })
     }
+    if (path === '/digital-office/build') {
+      if (env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: 'town-build:' + user.id })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      return await buildHome(db, user.id, await readJson(request, 1024), { requireRequest, json, authError })
+    }
+    if (path === '/digital-office/guard') {
+      if (env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: 'town-guard:' + user.id })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      return await townGuard(env, user, await readJson(request, 6144), { json, authError, requireRequest, isId, isAccountId })
+    }
+    if (path === '/digital-office/credits' || path === '/digital-office/upgrade' || path === '/digital-office/decor' || path === '/digital-office/floor') {
+      if (env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key:'town-points:'+user.id })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY',429)
+      }
+      if (path === '/digital-office/floor') return await furnishHome(db,user.id,await readJson(request,12288),{ requireRequest,json,authError })
+      if (path === '/digital-office/decor') return await decorateHome(db,user.id,await readJson(request,1024),{ requireRequest,json,authError })
+      return await townTransaction(db,user.id,path.endsWith('/credits'),await readJson(request,6144),
+        { requireRequest, json, authError })
+    }
+    if (path === '/digital-office/homes') {
+      const org = url.searchParams.get('org')
+      const resident = url.search === '?mine=1' ? user.id : url.searchParams.get('resident')
+      const homes = resident ? await studyShares(db,user.id,org,resident) : await townHomes(db,user.id,org)
+      if (!homes) return authError('FORBIDDEN',403)
+      if (resident) return json(homes)
+      const [points,owned] = await Promise.all([wallet(db,user.id), homes.closet ? inventory(db,user.id) : []])
+      if (homes.closet) homes.closet.owned = owned
+      const own = homes.homes.find(h => h.mine)
+      if (own) own.level = points.level
+      // Compute the tag only after rechecking the caller's memberships,
+      // visibility rules and private wallet. Only unchanged data can be reused.
+      const payload = JSON.stringify({...homes, wallet:points})
+      const etag = '"' + hash(payload) + '"'
+      const headers = {...privateHeaders, etag}
+      if (request.headers.get('if-none-match') === etag) return new Response(null,{status:304,headers})
+      return new Response(payload,{headers:{...headers,'content-type':'application/json'}})
+    }
     if (path === '/digital-office/notices') {
       if (url.searchParams.has('screen')) return json(await townPoster(db, user.id))
       if (url.searchParams.has('media')) {
@@ -644,7 +692,7 @@ export async function handleMessaging(request, env, ctx) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `office-presence:${user.id}` })
         if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
       }
-      const status = await setOfficePresence(db, user.id, venue, revision, env.DIGITAL_FUKAI_ORGANIZATION_ID)
+      const status = await setOfficePresence(db, user.id, venue, revision)
       if (status === 'denied') return authError('OFFICE_VENUE_UNAVAILABLE', 403)
       if (status === 'stale') return authError('OFFICE_PRESENCE_CHANGED', 409)
       return json({ venue, revision: revision + 1 })
@@ -654,7 +702,7 @@ export async function handleMessaging(request, env, ctx) {
       if (request.headers.get('x-ework-digital-office') === '1') {
         const venue = request.headers.get('x-ework-digital-venue') ?? 'office'
         requireRequest(isVenue(venue))
-        await applyOfficeDirectory(db, directory, venue, env.DIGITAL_FUKAI_ORGANIZATION_ID)
+        await applyOfficeDirectory(db, directory, venue)
         if (venue !== 'library' && request.headers.get('x-ework-digital-library') !== '1') {
           // Three-venue clients reject the whole roster on unknown enum values.
           // Their presence check only distinguishes "here" from "elsewhere".

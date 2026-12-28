@@ -1,46 +1,16 @@
 import { expect, it } from 'vitest'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { officeFixture } from './digital-office-fixture'
 
-const shell = `<!doctype html><html data-odyssey-theme="dark"><head><style>
-html {color-scheme:dark;font:14px -apple-system,sans-serif}
-html[data-odyssey-theme="light"] {color-scheme:light}
-body {margin:0;background:light-dark(#eee,#262626)}
-main {width:calc(100vw - 340px);height:750px;display:flex;position:relative}
-header {height:48px;display:flex;align-items:center}
-aside {width:340px;position:fixed;right:0;top:0}
-aside section {display:flex;height:798px}
-</style></head><body data-app-factory-chat-session="session-00000000-0000-0000-0000-000000000001">
-<header></header><main></main>
-<aside id="odyssey-right-workspace-panel"><section data-research-conversation-panel data-research-active="true"></section></aside>
-</body></html>`
-const boot = `
-import { mountDigitalOffice } from './src/preload/app-factory/digital-office'
-import { mountLibraryCatalog } from './src/preload/app-factory/library-catalog'
-import { installKnowledgeSidebar } from './scripts/lib/knowledge-client.mjs'
-window.dshDesktop = { knowledgeFilePreview(){} }
-const service = {
-  registerTab(){return ()=>{}}, getSnapshot(){return {sessionId:document.body.dataset.appFactoryChatSession}},
-  openTab(tab,scope){window.opened = {tab,scope}}, activateTab(id){window.selected=id},
-  setPanelState(state){window.revealed=state.open}
-}
-installKnowledgeSidebar({service})
-window.addEventListener('sherlock:knowledge-open', event => window.management=event.detail.section)
-window.attach=pages=>{window.office=mountDigitalOffice(document.querySelector('main'),pages,()=>true,window.officeRequest,undefined,{
- topbar:document.querySelector('header'),mount:()=>({theme(){},dispose(){}})
-},undefined,(node,active)=>mountLibraryCatalog(node, active, {
-    received: window.loadCatalog,
-    receipts: window.loadReceipts,
-    withdraw: window.withdrawShare,
-    add: file => window.addShare(file.name, file.size),
-    publish: window.publishShare,
-  }))}
-`
+import { boot, shell } from './digital-office-library-fixture'
 
 it('opens public shelves by a real pointer tap and reads only explicit choices in the session’s native right tab', async () => {
+  let batch: string | undefined
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const client = await build({
     stdin:{contents:boot,resolveDir:process.cwd()},loader:{'.css':'text'},define:{'process.env.NODE_ENV':'"production"'},
@@ -346,7 +316,13 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await dialog.getByRole('button',{name:'上传共享'}).click()
     // Reading or typing in the right pane during an upload must not
     // silently abandon the rest of a batch.
-    await picker.setInputFiles([file, file, {...file, name:'第二份.txt'}])
+    // Buffer uploads create a new File with a fresh modification time for
+    // each entry. Real repeated selections share a path and modification time.
+    batch = await mkdtemp(resolve(tmpdir(), 'town-shared-docs-'))
+    const firstFile = resolve(batch, file.name)
+    const secondFile = resolve(batch, '第二份.txt')
+    await Promise.all([writeFile(firstFile, file.buffer), writeFile(secondFile, file.buffer)])
+    await picker.setInputFiles([firstFile, firstFile, secondFile])
     await upload.getByText('已跳过重复选择的文件。').waitFor()
     await upload.getByRole('button',{name:'行业研究'}).click()
     delayImport=true
@@ -354,12 +330,26 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await expect.poll(()=>!!finishImport).toBe(true)
     await tab.locator('#odyssey-right-workspace-panel').click()
     expect(await upload.isVisible()).toBe(true)
+    // A background tap in the isolated scene can reach the host *after*
+    // both files finish. Hold just that message to exercise this ordering.
+    await view.evaluate(() => {
+      const proto = MessagePort.prototype as any
+      const post = proto.postMessage
+      proto.postMessage = function(message:any,...rest:any[]) {
+        if (!message?.libraryHide) return post.call(this,message,...rest)
+        proto.postMessage = post
+        ;(window as any).releaseTap = () => post.call(this,message,...rest)
+      }
+    })
     await view.click({position:{x:5,y:5}})
     expect(await upload.getAttribute('aria-busy')).toBe('true')
     delayImport=false
     finishImport!()
     finishImport=undefined
     await upload.getByText(/2 份文件已同步/).waitFor()
+    await view.evaluate(() => (window as any).releaseTap())
+    await tab.waitForTimeout(120)
+    expect(await upload.isVisible()).toBe(true)
     expect(publications.slice(-2)).toEqual(['2 行业研究','3 行业研究'])
     await upload.getByRole('button',{name:'完成'}).click()
     await trigger.waitFor()
@@ -379,7 +369,7 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     await tab.evaluate(()=>document.dispatchEvent(new Event('sherlock:knowledge-identity-changed')))
     await trigger.waitFor()
     resume!()
-    await tab.getByRole('button',{name:'返回大厅'}).click()
+    await scene.getByRole('button',{name:'返回小镇'}).click()
     await home.waitFor()
     expect(await tab.locator('.af-library').count()).toBe(0)
     expect(publications).toHaveLength(4)
@@ -390,6 +380,7 @@ it('opens public shelves by a real pointer tap and reads only explicit choices i
     if(errors.length) console.error(errors)
     throw error
   } finally {
+    if (batch) await rm(batch, { recursive: true, force: true })
     await browser.close()
     f.service.dispose()
   }

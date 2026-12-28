@@ -1,0 +1,726 @@
+#hills-market {
+  --hm-line: #ffffff1a;
+  --hm-soft: #b4bec6;
+  --hm-active: #a2ceff;
+  --hm-accent: #ffdb8f;
+  --hm-tint: #9abbdf11;
+  --hm-studio: #202c30;
+  --hm-pane: #192025dc;
+  --hm-floor: #1023266e;
+  --inset: clamp(12px, 3vw, 26px);
+  -webkit-app-region: no-drag;
+  font: 500 14px/1.52 var(--ui-font, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+  color: #f6f7fb;
+  background: var(--hm-sheet, #202428f5);
+  box-shadow:
+    0 24px 74px -10px #0007,
+    inset 0 0 0 1px var(--hm-line);
+  padding: 0;
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 22px;
+  width: min(918px, 94vw);
+  max-width: 96vw;
+  max-height: 94vh;
+  outline: none;
+  text-align: left;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-odyssey-theme='light'] #hills-market,
+:root:not([data-odyssey-theme]):not([data-night]) #hills-market {
+  --hm-line: #10122b16;
+  --hm-soft: #616970;
+  --hm-active: #195aaf;
+  --hm-accent: #9e580b;
+  --hm-tint: #3b644712;
+  --hm-studio: #e7ece5;
+  --hm-pane: #fffffff2;
+  --hm-floor: #d6dfd04f;
+  --hm-sheet: #fafbf9fa;
+  color: #1b2229;
+}
+#hills-market::backdrop {
+  background: #0c101a66;
+  backdrop-filter: blur(13px) saturate(0.82);
+}
+#hills-market [hidden] {
+  display: none !important;
+}
+#hills-market * {
+  box-sizing: border-box;
+}
+#hills-market header,
+#hills-market footer,
+#hills-market .hm-actions,
+#hills-market .hm-balance,
+#hills-market .hm-rotate {
+  display: flex;
+  align-items: center;
+}
+#hills-market header {
+  gap: 18px;
+  padding: 17px var(--inset) 16px;
+}
+#hills-market h2 {
+  font: inherit;
+  font-size: 19px;
+  font-weight: 680;
+  margin: 0;
+  flex: 1;
+}
+#hills-market .hm-balance {
+  gap: 5px;
+  color: var(--hm-accent);
+  font-size: 13px;
+}
+#hills-market .hm-balance strong {
+  font-size: 17px;
+  font-weight: 650;
+}
+#hills-market .hm-balance svg {
+  width: 19px;
+  height: 19px;
+}
+#hills-market button {
+  appearance: none;
+  cursor: pointer;
+  border: 0;
+  font: inherit;
+  line-height: 1.23;
+  font-size: 14px;
+  font-weight: 620;
+  min-height: 39px;
+  border-radius: 11px;
+  color: inherit;
+  background: var(--hm-tint);
+  padding: 0 15px;
+}
+#hills-market canvas:focus-visible {
+  outline: none;
+}
+#hills-market .hm-models:has(canvas:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--hm-active);
+}
+#hills-market button:focus-visible {
+  outline: 2px solid var(--hm-active);
+  outline-offset: 2px;
+}
+#hills-market button:enabled:hover {
+  filter: brightness(1.09);
+  box-shadow: inset 0 0 0 1px var(--hm-line);
+}
+#hills-market button:enabled:active {
+  transform: scale(0.985);
+}
+#hills-market .hm-close {
+  display: grid;
+  place-items: center;
+  background: var(--hm-tint);
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 50%;
+}
+#hills-market .hm-close svg {
+  width: 17px;
+  height: 17px;
+}
+#hills-market .hm-models {
+  position: relative;
+  margin: 0 12px;
+  padding: 19px 0;
+  border-radius: 16px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at center, var(--hm-tint), transparent 84%), var(--hm-studio);
+  box-shadow: inset 0 0 0 1px var(--hm-line);
+}
+#hills-market .hm-labels,
+#hills-market .hm-spec {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  text-align: center;
+}
+#hills-market .hm-labels [data-rank] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: var(--hm-soft);
+  font-weight: 570;
+  font-size: 13px;
+}
+#hills-market .hm-labels small {
+  font-size: 11px;
+  border-radius: 6px;
+  padding: 1px 6px;
+  color: var(--hm-active);
+  background: color-mix(in srgb, var(--hm-active) 14%, transparent);
+  display: none;
+}
+#hills-market .hm-labels [data-current] small {
+  display: inline-block;
+}
+#hills-market .hm-labels [data-current] span {
+  color: var(--hm-active);
+}
+#hills-market .hm-turntable {
+  margin: -4px auto;
+  position: relative;
+  aspect-ratio: 54/16.76;
+}
+#hills-market .hm-turntable::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 55%;
+  bottom: 8%;
+  background: radial-gradient(ellipse at center, #03131e56 10%, transparent 68%) repeat-x 0 0/33.333333% 100%;
+}
+#hills-market canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#hills-market canvas:active {
+  cursor: grabbing;
+}
+#hills-market .hm-rotate {
+  position: absolute;
+  top: 11px;
+  right: 13px;
+  gap: 4px;
+  color: var(--hm-soft);
+  font-size: 11px;
+}
+#hills-market .hm-rotate svg {
+  width: 16px;
+  height: 16px;
+}
+#hills-market[data-static] :is(.hm-turntable, .hm-rotate) {
+  display: none;
+}
+#hills-market[data-static] .hm-spec {
+  margin-top: 1rem;
+}
+#hills-market .hm-spec [data-rank] {
+  display: flex;
+  flex-flow: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px 9px;
+}
+#hills-market .hm-spec strong {
+  font-size: 16px;
+  font-weight: 650;
+}
+#hills-market .hm-area {
+  font-size: 14px;
+  color: var(--hm-soft);
+}
+#hills-market .hm-spec small {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--hm-soft);
+}
+#hills-market .hm-spec [data-current] strong {
+  color: var(--hm-active);
+}
+#hills-market footer {
+  padding: 22px var(--inset);
+  gap: 14px;
+  justify-content: space-between;
+}
+#hills-market .hm-info {
+  flex: 1;
+}
+#hills-market .hm-result {
+  font-size: 15px;
+  font-weight: 620;
+}
+#hills-market .hm-rule {
+  color: var(--hm-soft);
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.58;
+}
+#hills-market .hm-actions {
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#hills-market #hills-upgrade,
+#hills-market #hills-decorate,
+#hills-market:not([data-zone='hall']) .hm-actions:has(#hills-upgrade[hidden] + #hills-decorate[hidden]) #hills-go-home {
+  color: #101f35;
+  background: #a4d0ff;
+}
+#hills-market #hills-upgrade:disabled,
+#hills-market #hills-decorate:disabled {
+  background: var(--hm-tint);
+  color: var(--hm-soft);
+  cursor: default;
+}
+@media (max-width: 760px) {
+  #hills-market .hm-rotate {
+    display: none;
+  }
+  #hills-market footer {
+    flex-direction: column;
+    align-items: stretch;
+    padding-block: 16px;
+  }
+  #hills-market .hm-actions button {
+    flex: auto;
+  }
+}
+@media (max-width: 540px) {
+  #hills-market {
+    border-radius: 16px;
+  }
+  #hills-market .hm-models {
+    margin: 0 6px;
+    padding: 14px 0;
+  }
+  #hills-market .hm-spec [data-rank] {
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+  }
+  #hills-market .hm-spec strong {
+    font-size: 14px;
+  }
+  #hills-market .hm-area,
+  #hills-market .hm-spec small,
+  #hills-market .hm-labels [data-rank] {
+    font-size: 12px;
+  }
+  #hills-market .hm-turntable {
+    margin: 7px auto;
+  }
+  #hills-market header {
+    padding-block: 13px;
+    gap: 12px;
+  }
+  #hills-market h2 {
+    font-size: 17px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #hills-market[open]:not([data-zone='hall']) {
+    animation: hm-show 0.26s cubic-bezier(0.2, 0.68, 0.3, 1) both;
+  }
+  #hills-market[open] [data-rank] {
+    transition: color 0.23s;
+  }
+  @keyframes hm-show {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.973);
+    }
+  }
+}
+
+/* The hall occupies the same viewport as a venue. Its displays and labels
+   are projected from the 3D floor plan in hills-showroom. */
+#hills-market[data-zone='hall'] {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background:
+    radial-gradient(ellipse 68% 66% at 50% 45%, color-mix(in srgb, var(--hm-studio) 72%, transparent), transparent),
+    var(--hm-floor);
+  overflow: auto;
+}
+#hills-market[data-zone='hall'][open] {
+  display: grid;
+  grid-template-rows: auto minmax(222px, 1fr) auto;
+}
+#hills-market[data-zone='hall']::backdrop {
+  background: #14202040;
+  backdrop-filter: blur(22px) saturate(0.62);
+}
+#hills-market :is(.hm-back, #hills-go-home) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+#hills-market :is(.hm-back, #hills-go-home) svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+#hills-market .hm-back {
+  padding: 0 11px;
+  font-size: 13px;
+  min-height: 35px;
+}
+#hills-market .hm-hall {
+  position: relative;
+  width: min(100%, calc((100vh - 134px) * 1.6));
+  min-width: min(100%, 510px);
+  justify-self: center;
+  min-height: 0;
+}
+#hills-market .hm-hall canvas {
+  cursor: default;
+  filter: drop-shadow(0 18px 17px #001a202d);
+}
+#hills-market button[data-counter] {
+  position: absolute;
+  padding: 0;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  background: none;
+  box-shadow: none;
+  border-radius: 13px;
+  outline: none;
+}
+#hills-market button[data-counter] span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 13px;
+  border-radius: 28px;
+  font-size: clamp(13px, 1.2vw, 16px);
+  color: #fff;
+  white-space: nowrap;
+  background: #132723e8;
+  box-shadow:
+    inset 0 0 0 1px #ffffff4a,
+    0 4px 10px #10201e44;
+  transition:
+    transform 0.16s,
+    background 0.16s;
+  backdrop-filter: blur(12px);
+}
+#hills-market button[data-counter]:is(:hover, :focus-visible) span {
+  background: #fff6dc;
+  color: #173b36;
+  transform: translateY(-3px);
+}
+#hills-market button[data-counter]:focus-visible span {
+  outline: 3px solid #5390e7;
+}
+#hills-market[data-zone='hall'] header {
+  padding: 12px 15px 6px;
+  gap: 10px;
+}
+#hills-market[data-zone='hall'] h2 {
+  font-size: 0;
+}
+#hills-market[data-zone='hall'] :is(.hm-back, .hm-balance, .hm-close, #hills-go-home) {
+  min-height: 40px;
+  border-radius: 13px;
+  padding: 0 13px;
+  width: auto;
+  box-shadow:
+    inset 0 0 0 1px var(--hm-line),
+    0 3px 12px #0416221a;
+  backdrop-filter: blur(16px);
+  background: var(--hm-pane);
+}
+#hills-market[data-zone='hall'] #hills-go-home {
+  color: inherit;
+}
+#hills-market[data-zone='hall'] .hm-close {
+  width: 40px;
+  padding: 0;
+}
+#hills-market[data-zone='hall'] footer {
+  background: var(--hm-pane);
+  justify-self: center;
+  border-radius: 16px;
+  padding: 11px 12px 11px 19px;
+  margin: 5px 12px 14px;
+  gap: 21px;
+  box-shadow:
+    0 4px 18px #0b24172b,
+    inset 0 0 0 1px var(--hm-line);
+}
+#hills-market[data-zone='hall'] .hm-rule {
+  margin-top: 1px;
+}
+#hills-market[data-zone='hall'] .hm-result {
+  font-size: 13px;
+}
+#hills-market[data-zone='hall'] .hm-info {
+  flex: auto;
+}
+#hills-market .hm-hall[data-basic] {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  max-width: 690px;
+  align-self: center;
+}
+#hills-market .hm-hall[data-basic] button {
+  position: static;
+  margin: 8px 0;
+}
+#hills-market .hm-display {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(216px, 28%);
+  gap: 14px;
+  padding: 0 18px 0 12px;
+}
+#hills-market .hm-desk {
+  position: relative;
+  min-height: min(408px, 48vh);
+  border-radius: 17px;
+  background: radial-gradient(ellipse at 46% 28%, var(--hm-tint), transparent 79%), var(--hm-studio);
+  box-shadow: inset 0 0 0 1px var(--hm-line);
+  overflow: hidden;
+}
+#hills-market .hm-desk:has(canvas:focus-visible) {
+  box-shadow: inset 0 0 0 2px var(--hm-active);
+}
+#hills-market .hm-desk canvas {
+  inset: 26px 3% auto;
+  height: calc(100% - 90px);
+  width: 94%;
+  filter: drop-shadow(0 14px 8px #0a242222);
+}
+#hills-market .hm-rotate {
+  pointer-events: none;
+}
+#hills-market .hm-caption {
+  display: grid;
+  gap: 2px;
+  position: absolute;
+  bottom: 14px;
+  padding: 0 12px;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+}
+#hills-market .hm-desk[data-basic] canvas,
+#hills-market .hm-desk[data-basic] .hm-rotate {
+  display: none;
+}
+#hills-market .hm-desk[data-basic] .hm-caption {
+  bottom: 45%;
+}
+#hills-market .hm-caption strong {
+  font-size: 16px;
+}
+#hills-market .hm-caption span {
+  font-size: 13px;
+  color: var(--hm-soft);
+}
+#hills-market .hm-options {
+  display: grid;
+  gap: 7px;
+  align-content: center;
+}
+#hills-market .hm-options button {
+  display: flex;
+  gap: 10px;
+  padding: 0 12px;
+  min-height: clamp(45px, 7.5vh, 60px);
+  align-items: center;
+  background: transparent;
+  border-radius: 13px;
+  text-align: left;
+}
+#hills-market .hm-options button i {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #0001;
+}
+#hills-market .hm-options button small {
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--hm-soft);
+  font-weight: 500;
+}
+#hills-market .hm-options button b {
+  font-weight: 600;
+}
+#hills-market .hm-options button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--hm-active) 11%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--hm-active);
+  color: var(--hm-active);
+}
+#hills-market .hm-options button span {
+  width: 14px;
+  display: flex;
+}
+#hills-market .hm-options button[aria-pressed='false'] svg {
+  visibility: hidden;
+}
+#hills-market .hm-options button:hover {
+  background: var(--hm-tint);
+}
+#hills-market .hm-options button:disabled {
+  cursor: default;
+}
+#hills-market .hm-actions button {
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  #hills-market[data-zone='hall'] footer {
+    flex-direction: row;
+    align-items: center;
+    gap: 12px;
+    padding: 10px;
+  }
+  #hills-market .hm-hall {
+    width: 100%;
+  }
+  #hills-market .hm-actions button {
+    justify-content: center;
+  }
+  #hills-market .hm-display {
+    grid-template-columns: minmax(0, 1fr) 203px;
+    gap: 9px;
+    padding: 0 10px;
+  }
+  #hills-market .hm-options button {
+    gap: 7px;
+    font-size: 13px;
+    min-height: 43px;
+    padding: 0 10px;
+  }
+  #hills-market .hm-options button i {
+    width: 21px;
+    height: 21px;
+  }
+}
+@media (max-width: 585px) {
+  #hills-market .hm-display {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 11px;
+  }
+  #hills-market .hm-desk {
+    min-height: clamp(205px, 39vh, 285px);
+  }
+  #hills-market .hm-desk canvas {
+    inset: 5px 3% auto;
+    height: calc(100% - 59px);
+  }
+  #hills-market .hm-caption {
+    bottom: 8px;
+  }
+  #hills-market .hm-caption strong {
+    font-size: 14px;
+  }
+  #hills-market .hm-caption span {
+    font-size: 12px;
+  }
+  #hills-market .hm-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #hills-market .hm-options button {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 7px 3px;
+    min-height: 50px;
+    text-align: center;
+    gap: 3px;
+    font-size: 12px;
+    background: var(--hm-tint);
+  }
+  #hills-market .hm-options button i {
+    width: 27px;
+    height: 7px;
+    border-radius: 3px;
+  }
+  #hills-market .hm-options button span {
+    position: absolute;
+    right: 6px;
+    top: 4px;
+    width: 11px;
+  }
+  #hills-market .hm-options button small {
+    margin: 0;
+    font-size: 11px;
+  }
+  #hills-market .hm-actions button {
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  #hills-market .hm-balance {
+    font-size: 12px;
+    gap: 3px;
+  }
+  #hills-market .hm-balance strong {
+    font-size: 15px;
+  }
+  #hills-market h2 {
+    font-size: 15px;
+  }
+  #hills-market .hm-back {
+    font-size: 12px;
+    gap: 4px;
+    padding: 0 8px;
+  }
+  #hills-market header {
+    gap: 7px;
+    padding: 11px;
+  }
+  #hills-market button[data-counter] span {
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  #hills-market[data-zone='hall'] footer {
+    margin-inline: 9px;
+    padding: 10px 8px 10px 12px;
+  }
+  #hills-market[data-zone='hall'] #hills-go-home {
+    font-size: 12px;
+    gap: 4px;
+    padding: 0 8px;
+  }
+  #hills-market[data-zone='hall'] .hm-rule {
+    font-size: 11px;
+  }
+}
+@media (max-height: 530px) {
+  #hills-market[data-zone='hall'] :is(.hm-rule, .hm-result) {
+    font-size: 11px;
+  }
+  #hills-market[data-zone='hall'] footer {
+    margin-bottom: 6px;
+    padding: 6px 8px;
+  }
+  #hills-market[data-zone='hall'] header {
+    padding-top: 6px;
+  }
+  #hills-market button[data-counter] span {
+    font-size: 11px;
+    padding: 4px 9px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #hills-market[data-zone='hall'][open] .hm-hall,
+  #hills-market[open] .hm-display:not([hidden]),
+  #hills-market[open] .hm-models:not([hidden]) {
+    animation: hm-arrive 0.44s cubic-bezier(0.18, 0.76, 0.29, 1) both;
+  }
+  @keyframes hm-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.9);
+    }
+  }
+}

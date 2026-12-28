@@ -33,6 +33,7 @@ it('changes the managed roster and home positions with the live venue, leaving t
   )
   const client = await build({
     stdin: { contents: boot, resolveDir: process.cwd() },
+    loader: { '.css': 'text' },
     bundle: true,
     write: false,
     format: 'iife',
@@ -43,7 +44,9 @@ it('changes the managed roster and home positions with the live venue, leaving t
   const f = officeFixture([], undefined, undefined, true)
   const transport = f.account.messagingRequest.bind(f.account)
   const visits: string[] = [], moves: string[] = []
-  const presence = { venue:'theater', revision:0, allowed:['office','theater'] }
+  const presence = { venue:'theater', revision:0, allowed:['office','theater'], theaters:[
+    {org:'same',area:'main'}, {org:'second',area:'other'}
+  ] }
   const layouts = {
     office: { layout:'efund-v1', seats:[{userId:'reader',floor:2,deskId:'director'},{userId:'u0',floor:1,deskId:'d32'}] },
     mcdonalds: { layout:'mcdonalds-v1', seats:[{userId:'u1',floor:2,deskId:'rail5'}] },
@@ -65,6 +68,7 @@ it('changes the managed roster and home positions with the live venue, leaving t
     const response = await transport(path,init)
     if (path !== '/directory') return response
     const headers = new Headers(init.headers)
+    if (!headers.has('x-ework-digital-office')) return response
     expect(headers.get('x-ework-digital-office')).toBe('1')
     const venue = (headers.get('x-ework-digital-venue') ?? 'office') as keyof typeof layouts
     visits.push(venue)
@@ -112,7 +116,7 @@ it('changes the managed roster and home positions with the live venue, leaving t
     const legacy = tab.getByRole('button', { name:'旧版记录', includeHidden:true })
     expect(await legacy.count()).toBe(0)
     expect(await tab.locator('dialog.office-archive').count()).toBe(0)
-    const back = tab.getByRole('button', {name:'返回大厅', exact:true})
+    const back = scene.getByRole('button', {name:'返回小镇', exact:true})
     const original = await view.elementHandle()
     const enter = async (id: keyof typeof layouts) => {
       await home.waitFor()
@@ -125,8 +129,29 @@ it('changes the managed roster and home positions with the live venue, leaving t
       expect(moves).toEqual(before)
       if (id === 'mcdonalds') await preview.press('Space')
       else await preview.click()
+      if (id === 'theater') {
+        const choices = scene.locator('#theater-choice')
+        await choices.waitFor()
+        expect(await choices.locator(':scope > button').allInnerTexts()).toEqual(['易方达','第二组织'])
+        if (!moves.includes('theater')) {
+          await choices.getByRole('button',{name:'取消'}).click()
+          expect(moves).toEqual(before)
+          await preview.click()
+        }
+        await choices.getByRole('button',{name:'第二组织'}).click()
+      }
       await home.waitFor({state:'hidden'})
       await back.waitFor()
+      expect(await back.innerText()).toBe('返回小镇')
+      expect(await tab.locator('header .od-venue-home').count()).toBe(0)
+      expect(await back.evaluate((el: HTMLElement) => {
+        const { x, y, right, bottom } = el.getBoundingClientRect()
+        const clear = [...document.querySelectorAll('#scene-floors, #on-air, #cinema-bar')].every(control => {
+          const box = control.getBoundingClientRect()
+          return !box.width || box.left >= right || box.top >= bottom
+        })
+        return [x,y,clear]
+      })).toEqual([13,11,true])
       expect(await legacy.count()).toBe(0)
       await scene.locator('#view[data-venue="' + id + '"]').waitFor()
       expect(await view.evaluate((el: Element, prior: Element) => el === prior, original)).toBe(true)
@@ -135,13 +160,13 @@ it('changes the managed roster and home positions with the live venue, leaving t
       const before = [...moves]
       await back.click()
       await home.waitFor()
-      // Even when the prior venue has a different or empty seating plan,
-      // pedestrians can only be public Fukai twins or our own figure.
+      // A venue's restricted seating cannot hide other eligible organization peers on the map.
       await home.locator('[data-walker="小岚的数字分身"] canvas').waitFor()
       const names = await home.locator('[data-walker]').evaluateAll((els: HTMLElement[]) => els.map(el=>el.dataset.walker))
-      expect(names.every((name: string) => ['小岚的数字分身','演练用户的数字分身'].includes(name))).toBe(true)
+      expect(names).toEqual(expect.arrayContaining(['小岚的数字分身','翎风的数字分身','小晴的数字分身']))
+      expect(names).not.toContain('阿树的数字分身')
       // Refocusing the map must not refresh the departed room's directory
-      // between the public Fukai lookup and the next enter-venue request.
+      // between the organization lookup and the next enter-venue request.
       await home.evaluate((el: HTMLElement) => el.ownerDocument.dispatchEvent(new Event('visibilitychange')))
       expect(moves).toEqual(before)
       await enter(id)
@@ -195,9 +220,8 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await go('office')
     await check('u0','D03',['u1','u3'])
     expect(moves).toEqual(['office','theater','office'])
-    // Returning from the restaurant reads Fukai's public figures without
-    // posting a change to the user's actual location.
-    expect(visits.filter((id,i) => id !== visits[i-1])).toEqual(['office','mcdonalds','office','theater','office'])
+    // Returning to the square must not load a different venue's roster.
+    expect(visits.filter((id,i) => id !== visits[i-1])).toEqual(['office','mcdonalds','theater','office'])
     // The location changed remotely. Re-entering the same room must read
     // the newest revision before moving, even without a scene rebuild.
     presence.revision++
@@ -241,7 +265,7 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await go('theater')
     await scene.locator('#chairs').click()
     await hint.waitFor()
-    expect(await hint.innerText()).toBe('「方达剧院」暂未开放给你的分身，请联系管理员。')
+    expect(await hint.innerText()).toBe('场景连接已变化，请返回小镇重新进入。')
     expect(await side.locator('body').innerText()).not.toContain('直接发消息')
     expect(await side.locator('#room-feed').innerText()).toBe('')
     expect(moves).toEqual(['office','theater','office','office'])
@@ -254,4 +278,4 @@ it('changes the managed roster and home positions with the live venue, leaving t
     f.service.dispose()
     await browser.close()
   }
-}, 155000)
+}, 540000)

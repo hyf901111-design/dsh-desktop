@@ -15,8 +15,8 @@ const venues: VenueId[] = ['office','mcdonalds','theater','library']
 const newSession = () => 'session-' + randomUUID()
 const names = {office:'富凯白板', mcdonalds:'餐厅菜单', theater:'剧院排片', library:'馆藏索引'}
 
-function setup(follow = false, members = ['reader','u0','u1'], allowed = venues) {
-  const presence = {venue:'office' as VenueId, revision:0, allowed}
+function setup(follow = false, members = ['reader','u0','u1'], allowed = venues, theaters?: {org:string; area:string}[]) {
+  const presence = {venue:'office' as VenueId, revision:0, allowed, theaters}
   const root = mkdtempSync(join(tmpdir(), 'venue-history-'))
   const officeSession = newSession()
   let db = new FactoryProjectStore(root)
@@ -93,6 +93,25 @@ it('opens a shared theater only for the active profile and mounted theater sessi
     expect(scope()).toMatchObject({org:'same', area:'main'})
     l.restart()
     expect(scope()).toBeUndefined()
+  } finally { l.close() }
+})
+
+it('binds the stage to one chosen membership, even without a visible twin or assigned seat', async () => {
+  const rooms = [{org:'same',area:'main'}, {org:'second',area:'annex'}]
+  const l = setup(true, [], venues, rooms)
+  try {
+    const attached = await l.attach('office')
+    expect(attached.presence).toMatchObject({theaters:[{name:'易方达'}, {name:'第二组织'}]})
+    for (const theaterOrg of [undefined, 'unrelated', 'second/annex']) {
+      expect((await l.call({action:'enter-venue', venue:'theater', theaterOrg})).status).toBe(403)
+    }
+    for (const {org,area} of rooms) {
+      await l.ok({action:'enter-venue', venue:'theater', theaterOrg:org})
+      expect(l.f.service.theaterScope('fixture', l.officeSession)).toMatchObject({org,area})
+    }
+    rooms[1] = {org:'foreign',area:'annex'}
+    expect((await l.call({action:'refresh', venue:'theater'})).status).toBe(401)
+    expect(l.f.service.theaterScope('fixture', l.officeSession)).toBeUndefined()
   } finally { l.close() }
 })
 

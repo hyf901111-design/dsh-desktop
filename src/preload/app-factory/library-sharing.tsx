@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 import {
   knowledgeFormat, knowledgeRequestError, knowledgeSharedCategories, knowledgeShareLimit, type KnowledgeDocument,
 } from '../../shared/knowledge-library'
-import { LibraryRegister, type Circulation } from './library-register'
+import { LibraryRegister, type Circulation, type LibraryOperation } from './library-register'
 import { KnowledgeIcon, KnowledgeItemIcon } from '../knowledge/icons'
 
 export type LibrarySharing = Circulation & {
@@ -12,8 +12,9 @@ export type LibrarySharing = Circulation & {
 type Upload = { file: File; id?: string; error?: string; phase?: 'adding' | 'publishing' }
 type Props = {
   service: LibrarySharing
+  studyPanel?: 'upload' | 'register'
   active: () => boolean
-  running: { current: boolean }
+  running: LibraryOperation
   back: () => void
   close: () => void
   manage: () => void
@@ -26,12 +27,13 @@ function uploadError(error: unknown) {
 
 // File objects stay in the main client. The scene can open this panel but
 // cannot supply a path, choose a file or initiate publication.
-export function LibrarySharingPanel({ service, active, running, back, close, manage }: Props) {
+export function LibrarySharingPanel({ service, active, running, back, close, manage, studyPanel }: Props) {
   const [items, setItems] = useState<Upload[]>([])
   const [category, select] = useState('')
   const [notice, report] = useState('')
   const [shared, finish] = useState(0)
-  const [register, openRegister] = useState(false)
+  const [register, openRegister] = useState(studyPanel === 'register')
+  const backLabel = studyPanel ? '返回书房' : '返回他人共享'
   const [busy, setBusy] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const choose = useRef<HTMLButtonElement>(null)
@@ -94,12 +96,14 @@ export function LibrarySharingPanel({ service, active, running, back, close, man
       }
     } finally {
       if (current()) setBusy(false)
+      running.finishedAt = performance.timeOrigin + performance.now()
       running.current = false
     }
   }
 
   if (register) return <LibraryRegister service={service} active={active} running={running}
-    back={() => openRegister(false)} close={close} manage={manage}/>
+    back={studyPanel === 'register' ? back : () => openRegister(false)}
+    backLabel={studyPanel === 'register' ? backLabel : undefined} close={close} manage={manage}/>
   return <section role="dialog" aria-label="上传共享" aria-busy={busy} onKeyDown={event => {
     if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
       event.preventDefault()
@@ -110,7 +114,7 @@ export function LibrarySharingPanel({ service, active, running, back, close, man
     <div className="library-leaf library-index">
       <div className="library-heading">
         <strong>上传共享</strong>
-        <button type="button" className="library-ribbon" onClick={back} aria-label="返回他人共享" title="返回他人共享" disabled={busy}>
+        <button type="button" className="library-ribbon" onClick={back} aria-label={backLabel} title={backLabel} disabled={busy}>
           <KnowledgeIcon name="back"/>
         </button>
       </div>
@@ -149,7 +153,7 @@ export function LibrarySharingPanel({ service, active, running, back, close, man
           aria-pressed={value === category} onClick={() => select(value)}>{value}</button>)}
       </div>
       <div className="library-footer">
-        <p>所有登录用户及其智能体可查找和引用。</p>
+        <p>{studyPanel ? '共享后，所有登录用户及其智能体都可查找和引用，包括其他组织。' : '所有登录用户及其智能体可查找和引用。'}</p>
         {!busy && shared > 0 && !items.length
           ? <button type="button" className="library-publish" onClick={close}>完成</button>
           : <button type="button" className="library-publish" disabled={!category || !items.length || busy}

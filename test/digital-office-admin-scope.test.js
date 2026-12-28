@@ -47,7 +47,7 @@ it.each([
   ['餐厅', ['m2']],
   ['方达剧院', []],
   ['图书馆', ['m2']],
-])('从跟随数字富凯改为指定成员时，%s沿用当前名单，只有点击全选才加入全部可用成员', (venue, selected) => {
+])('%s旧名单不再限制排座，所有可用分身自动入座', (venue, selected) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const data = {
     organization: { id:'efund', name:'易方达' }, revision:1, currentId:'main',
@@ -62,19 +62,15 @@ it.each([
   const root = createRoot(container)
   const click = text => React.act(() =>
     [...container.querySelectorAll('button,label')].find(el => el.textContent.trim() === text).click())
-  const checked = () => [...container.querySelectorAll('input[type=checkbox]:checked')].map(el => el.getAttribute('aria-label'))
   try {
     React.act(() => root.render(React.createElement(DigitalOffice, { dirtyRef:{ current:false } })))
     click(venue)
-    click('显示范围 · ' + selected.length)
-    const before = checked()
-    expect(before).toEqual(selected.length ? ['显示 成员2'] : [])
-    click('指定成员')
-    expect(checked()).toEqual(before)
-    click('全选')
-    expect(checked()).toEqual(['显示 成员1', '显示 成员2'])
-    click('跟随数字富凯')
-    expect(checked()).toEqual(before)
+    expect(container.textContent).not.toContain('显示范围')
+    expect(container.textContent).toContain('排座不限制入场')
+    expect(container.querySelectorAll('.office-people button')).toHaveLength(2)
+    expect(container.querySelector('.office-people').textContent).not.toContain('成员3')
+    click('固定本层')
+    expect(container.querySelectorAll('.office-people button small:last-child')[0].textContent).toContain('固定')
   } finally {
     React.act(() => root.unmount())
     container.remove()
@@ -105,9 +101,8 @@ it('切换组织先确认放弃未保存的修改，独立读取同名办公区�
   try {
     React.act(()=> root.render(React.createElement(DigitalOffice,{dirtyRef})))
     expect(container.textContent).toContain('已选数字富凯')
-    expect(container.textContent).toContain('数字富凯仅显示易方达成员')
-    React.act(()=> [...container.querySelectorAll('button')].find(el=>el.textContent==='显示范围 · 1').click())
-    React.act(()=> container.querySelector('[aria-label="显示 成员甲"]').click())
+    expect(container.textContent).toContain('数字富凯按组织独立排座')
+    React.act(()=> [...container.querySelectorAll('button')].find(el=>el.textContent==='固定本层').click())
     expect(dirtyRef.current).toBe(true)
     change()
     expect(select().value).toBe('ef')

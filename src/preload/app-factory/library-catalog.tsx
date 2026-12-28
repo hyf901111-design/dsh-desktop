@@ -6,17 +6,21 @@ import { findLibraryFiles, libraryCategories, type LibraryFile } from '../../sha
 import { knowledgeFormat, knowledgeSharedCatalogError } from '../../shared/knowledge-library'
 import { KnowledgeIcon, KnowledgeItemIcon } from '../knowledge/icons'
 import { LibrarySharingPanel, type LibrarySharing } from './library-sharing'
+import type { LibraryOperation } from './library-register'
 import { LibraryShelf } from './library-shelf'
 import styles from './library-catalog.css?raw'
 import shelfStyles from './library-shelf.css?raw'
 
 type Service = LibrarySharing & { received: (refresh: boolean) => Promise<LibraryFile[]> }
 type Hover = { slot: number; x: number; y: number }
+type StudyPanel = 'upload' | 'register'
 type Props = {
   doc: Document
   active: () => boolean
   load: Service['received']
   slot: number
+  study?: string
+  manageStudy?: (panel: StudyPanel) => void
   close: () => void
   upload: () => void
 }
@@ -24,7 +28,7 @@ const pageSize = 5
 const catalogEvents = ['sherlock:knowledge-changed', 'sherlock:knowledge-shared-access-changed', 'sherlock:knowledge-shared-catalog']
 const validSlot = (slot: number) => Number.isInteger(slot) && slot >= information.slot && slot < stacks.length
 
-function Library({ doc, active, load, slot, close, upload }: Props) {
+function Library({ doc, active, load, slot, close, upload, study, manageStudy }: Props) {
   const [files, list] = useState<LibraryFile[]>()
   const [error, report] = useState('')
   const [category, select] = useState<string>()
@@ -83,8 +87,20 @@ function Library({ doc, active, load, slot, close, upload }: Props) {
     }
   }, [slot, active, load, revision, doc])
 
-  function preview(row: LibraryFile) {
+  const previewTurn = useRef(0)
+  async function preview(row: LibraryFile) {
     if (!active() || !files?.includes(row)) return
+    if (study) {
+      // Recheck after the files were drawn. A withdrawal or an organization
+      // change between opening the shelf and choosing a file takes precedence.
+      const turn = ++previewTurn.current
+      const fresh = await load(true).catch(() => undefined)
+      if (!active() || turn !== previewTurn.current) return
+      if (!fresh?.some(file => file.id === row.id && file.name === row.name)) {
+        refresh(n => n+1)
+        return
+      }
+    }
     const {id, name} = row
     const event = new doc.defaultView!.CustomEvent('sherlock:knowledge-preview-file', {
       detail: { id, name }, cancelable: true,
@@ -116,7 +132,7 @@ function Library({ doc, active, load, slot, close, upload }: Props) {
       else search.current?.focus()
     }
   }
-  if (slot >= 0) return <LibraryShelf files={files} selected={selected} error={error} close={close}
+  if (slot >= 0) return <LibraryShelf study={study} manageStudy={files && !error ? manageStudy : undefined} files={files} selected={selected} error={error} close={close}
     refresh={() => refresh(n=>n+1)} preview={preview}/>
   return <section role="dialog" aria-label="他人共享" onKeyDown={keys}>
     <div className="library-leaf library-index">
@@ -186,8 +202,9 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   const root = createRoot(portal)
   let setDesk: (open: boolean, slot?: number) => void = () => {}
   let shelfSlot: number | undefined
+  let studyPanel: StudyPanel | undefined
   const layout = () => {
-    if (shelfSlot !== undefined) {
+    if (shelfSlot !== undefined && !studyPanel) {
       const { row, columns, perspective } = shelfLayout(shelfSlot,container.clientWidth,container.clientHeight)
       host.removeAttribute('data-single')
       portal.style.width = portal.style.height = '100%'
@@ -207,7 +224,10 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   let disposed = false
   let generation = 0
   let visible = false
-  let uploadRun: { current: boolean } | undefined
+  let uploadRun: LibraryOperation | undefined
+  // The scene and the host can run on separate threads. Never let a tap
+  // made while publishing or withdrawing dismiss the resulting receipt.
+  const lateTap = (at?: number) => at !== undefined && at <= (uploadRun?.finishedAt ?? 0)
   function unhover() {
     tip.hidden = true
     tip.textContent = ''
@@ -224,14 +244,21 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
     tip.style.left = Math.max(margin, Math.min(width - margin, point.x * width)) + 'px'
     tip.style.top = (point.y * height + (point.y * height > 56 ? -42 : 18)) + 'px'
   }
-  function open(slot?: number) {
+  type Study = { owner: string; mine: boolean; access(): Promise<{ mine: boolean; shares: string[] }> }
+  function open(slot?: number, study?: Study, panel?: StudyPanel) {
     if (disposed || (slot !== undefined && (!validSlot(slot) || !active()))) return
     // A click in the right pane or another tap on a shelf must not
     // unmount an in-flight batch. Account and session changes still reset it.
     if (uploadRun?.current) return
-    uploadRun = slot === information.slot ? {current: false} : undefined
+    if (panel && !study?.mine) return
+    uploadRun = slot === information.slot || panel ? {current: false} : undefined
     unhover()
     const nextShelf = slot !== undefined && slot >= 0 ? slot : undefined
+    // Keep the camera in the study. The owner's register is rendered in
+    // the trusted host and never sends file details to the 3D frame.
+    const switchPanel = studyPanel !== panel
+    studyPanel = panel
+    host.toggleAttribute('data-study-panel', !!panel)
     if (visible !== (slot !== undefined) || shelfSlot !== nextShelf) {
       shelfSlot = nextShelf
       layout()
@@ -241,7 +268,7 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
       // reading size. Start fetching immediately, even on a slow renderer.
       portal.inert = visible
       setDesk(visible, shelfSlot)
-    }
+    } else if (switchPanel) layout()
     const stamp = ++generation
     const current = () => !disposed && stamp === generation && active()
     const browse = () => open(displayStand.slot)
@@ -255,6 +282,35 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
       open()
       win.dispatchEvent(new win.CustomEvent('sherlock:knowledge-open', { detail: { section: 'shared' } }))
     }
+    const manageStudy = (mode: StudyPanel) => {
+      if (current() && study?.mine) open(slot, study, mode)
+    }
+    const returnToStudy = () => {
+      if (current() && study?.mine) open(slot, study)
+    }
+    async function asOwner<T>(action: () => Promise<T>) {
+      if (!current() || !study?.mine || !(await study.access()).mine || !current()) throw Error('书房访问已结束。')
+      return action()
+    }
+    const sharing: LibrarySharing = panel ? {
+      receipts: () => asOwner(() => service.receipts()),
+      withdraw: (id, shareId) => asOwner(() => service.withdraw(id, shareId)),
+      add: file => asOwner(() => service.add(file)),
+      publish: (id, category) => asOwner(() => service.publish(id, category)),
+    } : service
+    async function studyFiles() {
+      const access = await study!.access()
+      if (!current()) return []
+      if (access.mine !== study!.mine) throw Error('书房访问已结束。')
+      const shares = new Set(access.shares)
+      if (!shares.size) return []
+      if (access.mine) {
+        const published = await service.receipts()
+        return published.filter(file => shares.has(file.shareId)).map(({id, name, category}) =>
+          ({id, name, owner:study!.owner, category, updatedAt:0, size:0}))
+      }
+      return (await service.received(true)).filter(file => shares.has(file.id))
+    }
     if (slot === undefined) root.render(<div className="library-tools">
       <button className="library-trigger" type="button" onClick={browse} aria-haspopup="dialog">
         <KnowledgeIcon name="search"/>查找共享文件
@@ -263,12 +319,14 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
         <KnowledgeIcon name="upload"/>
       </button>
     </div>)
-    else if (uploadRun) root.render(<LibrarySharingPanel key={stamp} service={service}
-      running={uploadRun} active={current} back={browse} close={close} manage={manage}/>)
-    else root.render(<Library key={stamp} doc={doc} active={current} load={service.received} slot={slot}
-      close={close} upload={upload}/>)
+    else if (uploadRun) root.render(<LibrarySharingPanel key={stamp} service={sharing} studyPanel={panel}
+      running={uploadRun} active={current} back={panel ? returnToStudy : browse}
+      close={panel ? returnToStudy : close} manage={manage}/>)
+    else root.render(<Library key={stamp} doc={doc} active={current} load={study ? studyFiles : service.received} study={study?.owner} slot={slot}
+      manageStudy={study?.mine ? manageStudy : undefined} close={close} upload={upload}/>)
   }
-  function hide() {
+  function hide(at?: number) {
+    if (lateTap(at)) return
     unhover()
     if (visible) open()
   }
@@ -286,7 +344,9 @@ export function mountLibraryCatalog(container: HTMLElement, active: () => boolea
   for (const name of catalogEvents) doc.addEventListener(name, unhover)
   open()
   return {
-    lookup: open, hover, hide, reset,
+    lookup(slot: number, at?: number) { if (!lateTap(at)) open(slot) },
+    hover, hide, reset,
+    study: (request: Study) => open(4, request),
     reveal() {
       if (!visible || disposed || !portal.inert || !active()) return
       portal.inert = false

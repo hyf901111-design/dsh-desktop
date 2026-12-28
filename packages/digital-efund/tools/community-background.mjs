@@ -68,6 +68,26 @@ function fadeLot(lot) {
   return coverage
 }
 
+// Use the same closed facade, lobby elevation and wall alignment for the
+// live neighbourhood and the offline map's per-pixel occlusion passes.
+export function mountShell(lot, name, site, surfaces, night) {
+  const model =
+    name === 'theater'
+      ? Kit.build('剧院外景', surfaces, (k) => {
+          plaza(k)
+          envelope(k, theaterArt(), glazing(), tintEave(surfaces.metal.clone(), Number(night)))
+          theaterCanopy(k, night)
+        })
+      : facade(name, surfaces, night).model
+  const plot = new T.Group()
+  plot.position.y = 0.214
+  plot.scale.setScalar(site.scale)
+  model.position.set(-(site.centerX ?? 0), 0.51 + (site.rise ?? 0), -site.center)
+  plot.add(model)
+  lot.add(plot)
+  return model
+}
+
 export function neighbourhood(surfaces, night) {
   const cover = new T.TextureLoader().load(poster)
   cover.colorSpace = T.SRGBColorSpace
@@ -86,21 +106,8 @@ export function neighbourhood(surfaces, night) {
   horizon(scene, night)
   const buildings = {}
   for (const [name, site] of Object.entries(plan.sites)) {
-    const model =
-      name === 'theater'
-        ? Kit.build('剧院外景', surfaces, (k) => {
-            plaza(k)
-            envelope(k, theaterArt(), glazing(), tintEave(surfaces.metal.clone(), Number(night)))
-            theaterCanopy(k, night)
-          })
-        : facade(name, surfaces, night).model
     const lot = lots[name]
-    const plot = new T.Group()
-    plot.position.y = 0.214
-    plot.scale.setScalar(site.scale)
-    model.position.set(-(site.centerX ?? 0), 0.51 + (site.rise ?? 0), -site.center)
-    plot.add(model)
-    lot.add(plot)
+    const model = mountShell(lot, name, site, surfaces, night)
     scene.add(lot)
     lot.updateMatrixWorld(true)
     const height = new T.Box3().setFromObject(model).max.y - 0.214

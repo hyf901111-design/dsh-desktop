@@ -102,14 +102,6 @@ body[data-workspace-surface="app-factory"]:has([data-dsh-panel-host][data-odysse
 .od-app-factory .af-header .af-run-conversations { border:0; padding:3px 5px; border-radius:6px; background:transparent; color:inherit; font:inherit; cursor:pointer; }
 .od-app-factory .af-run-conversations:is(:hover,:focus-visible,[aria-expanded=true]) { background:var(--af-hover); }
 .od-app-factory .af-header[data-office-sessions] > button.workspace-session-add { margin-inline-start:auto; order:1; }
-.od-app-factory .af-header > button.od-venue-home:not([hidden]) {
-  display:grid;place-items:center;order:2;flex:0 0 30px;width:30px;height:30px;
-  color:var(--af-muted);padding:0;border:0;border-radius:7px;background:transparent;
-  cursor:pointer;-webkit-app-region:no-drag;
-}
-.od-app-factory .af-header > button.od-venue-home[hidden] { display:none; }
-.od-app-factory .af-header > button.od-venue-home:is(:hover,:focus-visible) { background:var(--af-control);color:var(--af-text); }
-.od-app-factory .af-header > button.od-venue-home:focus-visible { outline:2px solid var(--af-focus); }
 .od-app-factory .af-header button.af-manage-button {
   display:inline-grid;place-items:center;flex:0 0 30px;width:30px;height:30px;margin-inline-start:auto;padding:0;
   border:0;border-radius:7px;background:var(--odyssey-header-icon-bg,light-dark(#fafafa,#292929));
