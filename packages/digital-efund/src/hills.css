@@ -897,3 +897,7 @@
   padding-left: 12px;
   margin-left: 6px;
 }
+
+#hills-view[data-shopping] :is(.hill-pins, .hill-nav, .hill-zoom, .hill-note, .hill-sites, #hills-market-pin) {
+  visibility: hidden;
+}

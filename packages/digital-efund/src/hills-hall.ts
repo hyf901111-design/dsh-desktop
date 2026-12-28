@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { hallFocus } from './market-flight'
 import { decorCatalog, type HomeItem } from '../../../src/shared/town-decor'
 import { furniture } from './hills-placement'
 import { Kit, PI, sides } from './kit'
@@ -338,7 +339,7 @@ export function marketHall(s: Surfaces, night: boolean, standalone = true): impo
     root,
     width: 19.32,
     height: 13.7,
-    focus: [0, 1.378, 0],
+    focus: [0, hallFocus, 0],
     yaw: 0.211,
     pitch: 0.746,
     dispose() {

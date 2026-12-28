@@ -4,6 +4,8 @@ import { homeEditor } from './hills-editor'
 import { parkAddresses, residentialMarker } from './hills-outer'
 import { porch } from './hills-porch'
 import { createMarket } from './hills-market'
+import { hallBase, hallFocus, type MarketTrip } from './market-flight'
+import { workshopSite } from './hills-plan'
 import { homeLevels, type HomeLevel } from '../../../src/shared/town-points'
 import { place, plan } from './community'
 import { desktop } from './desktop'
@@ -15,7 +17,7 @@ import { offeredLots, townPages, type Resident, type TownHomes } from './residen
 import type { Surfaces } from './surfaces'
 import type { MapView } from './town-camera'
 import { address, districtOf, areaName } from '../tools/home-lots.mjs'
-import { valley, gatePin, marketPin, communityOutline } from './hills-overview'
+import { valley, gatePin, marketPin, townPoint, communityOutline } from './hills-overview'
 import css from './hills.css?raw'
 
 const interval = 5000
@@ -246,12 +248,53 @@ export function createHills(
       ? !!homes?.closet?.owned.includes(item.sku)
       : selectedItem(fresh.look, item.slot) === item.sku
   }
+  // Both the aerial map and street view are centred in their viewport.
+  // Project the real building, before any CSS zoom, on every resize.
+  const trip: MarketTrip = {
+    reduced,
+    origin() {
+      const { w, h, dx, dy, unit } = view()
+      const y = hallBase + hallFocus
+      if (directMarket && visible && parked) {
+        const pin = townPoint({ ...workshopSite, y }, parked.lens)
+        return { x: dx + pin.x * unit, y: dy + pin.y * unit, pixels: unit * parked.lens.scale }
+      }
+      if (stage && stage.page >= 0 && !stage.currentParcel && !stage.moving) {
+        const pin = stage.workshopPoint(y)
+        if (pin.x >= 0 && pin.y >= 0 && pin.x <= w && pin.y <= h)
+          return { x: pin.x - w / 2, y: pin.y - h / 2, pixels: h / stage.span }
+      }
+    },
+    track(shot) {
+      if (!shot) {
+        controls.wrapper.style.removeProperty('transform')
+        modal.removeAttribute('data-shopping')
+        if (directMarket && visible) {
+          const { dx, dy } = view()
+          map.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)'
+          map.style.removeProperty('--park-markers')
+        }
+        return
+      }
+      modal.setAttribute('data-shopping', '')
+      if (shot.park >= 1) return
+      const { dx, dy, zoom } = shot
+      if (directMarket && visible && parked) {
+        const size = view()
+        map.style.transform = 'translate3d(' + (dx + size.dx * zoom) + 'px,' +
+          (dy + size.dy * zoom) + 'px,0) scale(' + zoom + ')'
+        map.style.setProperty('--park-markers', String(1 - shot.hall))
+      } else if (!directMarket && stage && trip.origin())
+        controls.wrapper.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0) scale(' + zoom + ')'
+    },
+  }
   const market = createMarket(signal, {
+    trip,
     upgrade,
     decorate,
     surfaces: () => surfaces,
     night: () => night,
-    direct: () => directMarket,
+    returnLabel: () => directMarket ? '返回小镇' : '返回数字社区',
     visit: (person, arrange = false) => {
       if (!directMarket) {
         if (person) visit(person, arrange)
@@ -645,7 +688,8 @@ export function createHills(
     window.clearTimeout(timer)
     if (!poll) {
       clear()
-      controls.message(directMarket ? '正在打开市场…' : '正在进入住宅用地…')
+      if (directMarket && surfaces) market.open()
+      else controls.message(directMarket ? '正在打开市场…' : '正在进入住宅用地…')
     }
     let next: TownHomes | undefined
     let error = '暂时无法读取住宅信息'
@@ -666,7 +710,7 @@ export function createHills(
       const changed = !homes || JSON.stringify(homes) !== JSON.stringify(next)
       const visiting = stage?.currentParcel?.home.id
       if (!same) {
-        market.close()
+        if (homes || !directMarket) market.close()
         editor.exit()
       } else if (changed) editor.reconcile(next)
       homes = next
@@ -724,7 +768,7 @@ export function createHills(
     menu()
   }
   function pose() {
-    if (!modal.open) return
+    if (!modal.open || (directMarket && market.active)) return
     const mapSize = view()
     if (phase === 1) {
       highlight()

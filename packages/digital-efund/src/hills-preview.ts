@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type { MarketFrame } from './market-flight'
 import { Avenue, streetFinishes, disposeScene } from './hills-kit'
 import { districtLights } from './hills-park'
 import { garden, shell } from './hills-villas'
@@ -54,10 +55,13 @@ export class Studio {
     elevation = view.pitch ?? 0.517,
     scale = 1,
     offset?: T.Vector3,
+    shot?: MarketFrame,
   ) {
     const width = Math.max(1, Math.round(canvas.clientWidth || canvas.width)),
       height = Math.max(1, Math.round(canvas.clientHeight || canvas.height))
-    const ratio = Math.min(2.25, Math.max(1.75, window.devicePixelRatio || 1), 1600 / width, 1400 / height)
+    const ratio = shot && shot.controls < 1
+      ? Math.min(1.25, 1190 / width, 970 / height)
+      : Math.min(2.25, Math.max(1.75, window.devicePixelRatio || 1), 1600 / width, 1400 / height)
     const w = Math.max(1, Math.round(width * ratio)),
       h = Math.max(1, Math.round(height * ratio))
     const id = w + 'x' + h
@@ -72,7 +76,14 @@ export class Studio {
     const aspect = w / h
     const span = (Math.max(view.height, view.width / aspect) * 0.5) / scale
     const lens = this.camera
-    Object.assign(lens, { left: -span * aspect, right: span * aspect, top: span, bottom: -span })
+    if (shot) {
+      // Off-axis framing keeps the projected foundation under the moving
+      // map anchor without a second pan or an intermediate canvas crop.
+      lens.left = (-width / 2 - shot.x) / shot.pixels
+      lens.right = (width / 2 - shot.x) / shot.pixels
+      lens.top = (height / 2 + shot.y) / shot.pixels
+      lens.bottom = (-height / 2 + shot.y) / shot.pixels
+    } else Object.assign(lens, { left: -span * aspect, right: span * aspect, top: span, bottom: -span })
     lens.updateProjectionMatrix()
     const center = new T.Vector3(...(view.focus ?? [0, 0, 0]))
     if (offset) center.add(offset)

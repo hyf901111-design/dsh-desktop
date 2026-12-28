@@ -2,7 +2,7 @@ import { plan } from './community'
 import { streetYaw } from './hills-survey'
 import { parkSurroundings } from './hills-trails'
 import { areaRiver, southRiver } from './hills-river'
-import { workshop } from './hills-workshop'
+import { marketForecourt } from './hills-market-garden'
 import * as T from 'three'
 import {
   type Point,
@@ -813,11 +813,7 @@ function landscape(
     for (let i = 0; i < 4; i++) row.orb(0.061, 0.318, i * 0.88 - 0.95, 0.67, 0.492, 0.63, 0x689151)
   }
   const yard = b.at(workshopSite.x, 0, workshopSite.z, workshopSite.yaw)
-  workshop(yard)
-  lantern(yard.at(5.918, 0, 6.71), 2.897)
-  yard.light(5.918, 0.175, 6.71, 6.25, 6.3)
-  cypress(yard.at(-9.47, 0, -1.12), 4.1)
-  cypress(yard.at(-9.47, 0, 0.41), 3.2)
+  marketForecourt(yard)
 }
 
 export const terrace = (p: Plot) => {

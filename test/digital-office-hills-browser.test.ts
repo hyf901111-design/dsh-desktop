@@ -148,6 +148,9 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await directMarket.click()
     const shopWindow = scene.locator('#hills-market[open]')
     await shopWindow.locator('.hm-hall canvas').waitFor()
+    await shopWindow.locator('.hm-hall:not([inert])').waitFor()
+    expect(await shopWindow.locator('.hm-park').evaluate((c: HTMLCanvasElement) =>
+      c.width > 600 && getComputedStyle(c).opacity === '1')).toBe(true)
     expect(await shopWindow.locator('[data-counter]').count()).toBe(6)
     expect(await hills.locator('.hill-canvas canvas').count()).toBe(0)
     await capture('market-on-map')

@@ -4,6 +4,7 @@ import type { Resident, TownHomes } from './resident'
 import type { Surfaces } from './surfaces'
 import { homeDesign, floorArea } from './home-design'
 import { displayModels } from './hills-models'
+import type { MarketTrip } from './market-flight'
 import { counters, type Counter } from './hills-hall'
 import { showHall, showroom } from './hills-showroom'
 import { coin, close, rotate, back, check, home } from './town-glyphs'
@@ -11,12 +12,13 @@ import styles from './hills-market.css?raw'
 
 const names = ['一', '二', '三']
 type Callbacks = {
+  trip: MarketTrip
+  returnLabel: () => string
   upgrade: (level: HomeLevel) => Promise<boolean>
   decorate: (item: HomeItem, price: number, version: number, lot: number) => Promise<boolean>
   visit: (resident?: Resident, arrange?: boolean) => void
   surfaces: () => Surfaces | undefined
   night: () => boolean
-  direct: () => boolean
   dismiss: () => void
 }
 
@@ -87,7 +89,7 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
   const choices = get('.hm-options'),
     turntable = get('.hm-turntable')
   let owner: Resident | undefined, homes: TownHomes | undefined
-  let clearHall: (() => void) | undefined,
+  let gallery: ReturnType<typeof showHall> | undefined,
     clearModels: (() => void) | undefined,
     booth: ReturnType<typeof showroom> | undefined
   let zone: Counter | undefined, selected: HomeItem | undefined
@@ -100,8 +102,8 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
 
   function release(closing = false) {
     if (closing || dark !== actions.night()) {
-      clearHall?.()
-      clearHall = undefined
+      gallery?.dispose()
+      gallery = undefined
     }
     clearModels?.()
     clearModels = undefined
@@ -121,11 +123,11 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     upgrade.disabled = buy.disabled = true
     upgrade.hidden = buy.hidden = true
   }
-  function closeMarket() {
+  function closeMarket(dismiss = true) {
     change++
     if (modal.open) {
       modal.close()
-      queueMicrotask(actions.dismiss)
+      if (dismiss) queueMicrotask(actions.dismiss)
     }
     release(true)
     homes = owner = zone = undefined
@@ -134,8 +136,13 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     text('.hm-result', '')
     text('.hm-rule', '')
   }
-  function openZone(id?: Counter) {
-    if (busy || !modal.open) return
+  function retreat() {
+    if (!modal.open || busy) return
+    if (zone || !gallery) closeMarket()
+    else gallery.retreat(closeMarket)
+  }
+  function openZone(id?: Counter, arriving = false) {
+    if (busy || !modal.open || (id && (!homes || hall.inert))) return
     const previous = zone
     const surfaces = actions.surfaces()
     if (!surfaces) return closeMarket()
@@ -147,11 +154,11 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     display.hidden = !id || id === 'expand'
     leave.disabled = false
     modal.scrollTop = 0
-    text('.hm-back span', id ? '返回市场' : actions.direct() ? '返回小镇' : '返回数字社区')
+    text('.hm-back span', id ? '返回市场' : actions.returnLabel())
     text('h2', counters.find((c) => c.id === id)?.name ?? '市场')
     if (!id) {
       dark = actions.night()
-      clearHall ??= showHall(hall, surfaces, dark, openZone)
+      gallery ??= showHall(hall, surfaces, dark, openZone, actions.trip, arriving)
     } else if (id !== 'expand') {
       booth ??= showroom(get('.hm-desk'), surfaces)
       for (const item of decorCatalog) {
@@ -359,17 +366,17 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     update(homes)
     if (!visit.hidden) visit.focus({ preventScroll: true })
   }
-  leave.onclick = () => (zone ? openZone() : closeMarket())
-  get('.hm-close').onclick = closeMarket
+  leave.onclick = () => (zone ? openZone() : retreat())
+  get('.hm-close').onclick = retreat
   modal.oncancel = (e) => {
     e.preventDefault()
-    closeMarket()
+    retreat()
   }
   modal.onkeydown = (e) => {
     if (e.key !== 'Escape') return
     e.stopPropagation()
     e.preventDefault()
-    if (!e.repeat) closeMarket()
+    if (!e.repeat) retreat()
   }
   signal.addEventListener(
     'abort',
@@ -381,18 +388,25 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     { once: true },
   )
   return {
-    open(data: TownHomes) {
+    open(data?: TownHomes) {
       if (modal.open || signal.aborted) return
       homes = data
-      owner = data.homes.find((h) => h.mine)
+      owner = data?.homes.find((h) => h.mine)
+      if (!data) {
+        leave.disabled = false
+        visit.hidden = true
+        upgrade.hidden = buy.hidden = true
+        text('.hm-balance strong', '—')
+        text('.hm-result', '正在读取积分…')
+      }
       modal.showModal()
-      openZone()
+      openZone(undefined, true)
     },
     theme() {
       if (modal.open && !zone && dark !== actions.night()) openZone()
     },
     update,
-    close: closeMarket,
+    close: () => closeMarket(false),
     get active() {
       return modal.open
     },
