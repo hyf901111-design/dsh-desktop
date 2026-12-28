@@ -131,6 +131,10 @@ function spokenKeyword(word: string, names: string[], readings: string[]) {
     new Intl.Segmenter('zh',{granularity:'word'}).segment(stem).containing(0)?.segment==='下'
   const value = (classifier||short) && !names.some(name => name.includes(stem)) ? stem.slice(1) : stem
   if (value.length < 2 || value === word) return
+  return supportedKeyword(value,names)
+}
+
+function supportedKeyword(value:string, names:string[]) {
   const titles = names.filter(title => title.includes(value))
   if (!titles.length) return
   const words = new Intl.Segmenter('zh', { granularity: 'word' })
@@ -151,6 +155,14 @@ function spokenObject(word: string, raw: string, names: string[], scoped: boolea
   if (!text.endsWith(word)) return
   const head = text.slice(0,-word.length).replace(/[，,]$/u,'')
   if (!/(?:搜(?:索)?|检索|查找)(?:一下)?$/u.test(head)) return
+  // Single online finals sometimes append 啦 or 了. The whole term
+  // already won if present in the destination. Require the shorter
+  // text in that same complete list. Do not shorten a lexical ending,
+  // or turn an unverified spelling into a different homophone.
+  if (/^\p{Script=Han}{2,10}[啦了]$/u.test(word) && !/(?:[不知明完算罢]了|啦啦)$/u.test(word)){
+    const stem=supportedKeyword(word.slice(0,-1),names)
+    if(stem)return {term:stem}
+  }
   const noun = /^(\p{Script=Han}{2,10}?)(?:相关的(?:内容|信息|条目)|的相关内容|[吧啊呀哈哦])$/u.exec(word)?.[1]
   if (noun && !/(?:酒|网|贴|茶|唱|泡|微)吧$/u.test(word)) {
     if (names.some(name=>name.includes(noun))) return {term:noun}
