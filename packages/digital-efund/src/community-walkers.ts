@@ -264,7 +264,7 @@ export function streetLife(
   }
   function populate() {
     if (!venue || !current) return
-    const roster = venue === 'office' || !desktop ? current : [...(peers ?? []), ...current.filter((a) => a.mine)]
+    const roster = !desktop ? current : [...(peers ?? []), ...current.filter((a) => a.mine)]
     const unique = new Map(roster.filter((p) => p.id && p.owner && p.name && p.character).map((p) => [p.id, p]))
     // Keep positions stable across polling and message updates. Never fill
     // empty slots with the anonymous offline rehearsal cast.
@@ -284,11 +284,16 @@ export function streetLife(
     })
     schedule()
   }
-  function hide() {
+  let refreshTimer: number | undefined
+  function forgetPeers() {
     generation++
-    venue = undefined
+    window.clearTimeout(refreshTimer)
     peers = undefined
     clearFigures()
+  }
+  function hide() {
+    venue = undefined
+    forgetPeers()
   }
   function show(next: Venue) {
     hide()
@@ -297,20 +302,29 @@ export function streetLife(
     populate()
     loadPeers()
   }
-  function loadPeers() {
-    if (!venue || venue === 'office' || peers || !current || !desktop) return
+  async function loadPeers(refresh = false) {
+    if (!venue || !current || !desktop || document.hidden || signal.aborted || (peers && !refresh)) return
     const revision = generation
-    peers = []
-    void desktop
-      .request({ action: 'community', fromVenue: venue })
-      .then(({ status, body }) => {
-        if (revision !== generation || status !== 200 || !Array.isArray(body.visitors)) return
-        peers = body.visitors
-        populate()
-      })
-      .catch(() => {})
+    peers ??= []
+    let visitors: Identity[] = []
+    try {
+      const { status, body } = await desktop.request({ action: 'community', fromVenue: venue })
+      if (status === 200 && Array.isArray(body.visitors)) visitors = body.visitors
+    } catch {
+      // Never keep a previous permission snapshot if membership cannot be verified.
+    }
+    if (revision !== generation || signal.aborted) return
+    peers = visitors
+    populate()
+    refreshTimer = window.setTimeout(() => void loadPeers(true), 30_000)
   }
-  document.addEventListener('visibilitychange', schedule, { signal })
+  document.addEventListener('visibilitychange', () => {
+    if (desktop && document.hidden) forgetPeers()
+    else {
+      void loadPeers()
+      schedule()
+    }
+  }, { signal })
   reduced.addEventListener(
     'change',
     () => {
@@ -338,9 +352,7 @@ export function streetLife(
     members(people?: Identity[]) {
       current = people
       if (!current) {
-        generation++
-        peers = undefined
-        clearFigures()
+        forgetPeers()
       } else {
         populate()
         loadPeers()

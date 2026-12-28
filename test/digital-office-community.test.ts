@@ -51,40 +51,76 @@ it('keeps grass under all four corners after zoom and extreme dragging in either
   }
 })
 
-it('reads only the visible Fukai figures without moving anyone, fetching a private profile or creating a thread', async () => {
+it('shows only enabled twins with a directly shared organization, even with empty Fukai seats', async () => {
   const f = officeFixture()
   const native = f.account.messagingRequest.bind(f.account)
+  let assigned = true
   f.account.messagingRequest = async (path, init) => {
     const response = await native(path, init)
-    if (path !== '/directory' || new Headers(init.headers).get('x-ework-digital-venue')) return response
+    if (path !== '/directory') return response
+    const headers = new Headers(init.headers)
+    const room = headers.get('x-ework-digital-office')
+    const raw = await response.json()
+    const org = { id: 'local', name: '本地组织' }
+    const other = { id: 'second', name: '其他组织' }
+    const directory = {
+      ...raw, organization: assigned ? org : other, organizations: assigned ? [org, other] : [other],
+      contacts: [
+        { id: 'u0', name: '小岚', organizationIds: ['local'] },
+        { id: 'u1', name: '翎风', organizationIds: ['outside'] },
+        { id: 'closed', name: '关闭', organizationIds: ['local'] },
+      ],
+      externalContacts: [raw.contacts[2]], personalContacts: [raw.contacts[2]],
+      rooms: [{ memberIds: ['reader','u2'] }],
+      contactAssistants: [...raw.contactAssistants,
+        { ownerId: 'closed', name: '关闭', character: 'helen', unavailable: true }],
+    }
+    if (room) return Response.json({ ...directory, digitalOffice: {
+      id:'main', name:'数字富凯', organizationId:'local', layout:'efund-v1', seats:[],
+      presence:{ venue:'theater', revision:1, allowed:['theater'] },
+    } })
     expect(init.method).toBe('GET')
-    return Response.json({
-      ...(await response.json()),
-      digitalOffice: {
-        id: 'main',
-        name: '数字富凯',
-        organizationId: 'same',
-        layout: 'efund-v1',
-        seats: [
-          { userId: 'u0', floor: 1, deskId: 'd32' },
-          { userId: 'u2', floor: 1, deskId: 'director' },
-        ],
-      },
-    })
+    expect(headers.has('x-ework-digital-venue')).toBe(false)
+    return Response.json(directory)
   }
   try {
-    expect((await f.request({ action: 'attach', venue: 'theater' })).status).toBe(200)
+    const attached = await f.request({ action:'attach', venue:'office' })
+    expect(attached.status).toBe(200)
+    expect(attached.body.agents).toEqual([])
     const start = f.routes.length
-    expect((await f.request({ action: 'community', fromVenue: 'library' })).status).toBe(409)
-    const reply = await f.request({ action: 'community', fromVenue: 'theater' })
-    expect(reply).toEqual({
-      status: 200,
-      body: { visitors: [{ id: 'u0', name: '小岚的数字分身', owner: '小岚', character: 'helen', mine: false }] },
-    })
-    expect(f.routes.slice(start)).toEqual(['/directory'])
+    expect((await f.request({ action:'community', fromVenue:'library' })).status).toBe(409)
+    const get = () => f.request({ action:'community', fromVenue:'office', organizationId:'second' })
+    expect(await get()).toEqual({ status:200, body:{ visitors:[
+      { id:'u0', name:'小岚的数字分身', owner:'小岚', character:'helen', mine:false },
+    ] } })
+    assigned = false
+    expect(await get()).toEqual({ status:200, body:{ visitors:[] } })
+    expect(f.routes.slice(start)).toEqual(['/directory','/directory'])
     expect(f.history).toHaveLength(0)
     expect(f.hosted).toEqual([])
     expect(f.delivered).toEqual([])
+  } finally {
+    f.service.dispose()
+  }
+})
+
+it('uses the single organization wire format and drops peers after leaving the organization', async () => {
+  const f = officeFixture()
+  const native = f.account.messagingRequest.bind(f.account)
+  let joined = true
+  f.account.messagingRequest = async (path, init) => {
+    const response = await native(path,init)
+    if (path !== '/directory') return response
+    const {self, contactAssistants} = await response.json()
+    return Response.json({self, organization:joined ? { id:'town', name:'本地组织' } : null,
+      contacts:[{ id:'u0', name:'小岚' }], contactAssistants})
+  }
+  try {
+    expect((await f.request({action:'attach',venue:'theater'})).status).toBe(200)
+    const get = () => f.request({action:'community',fromVenue:'theater'})
+    expect((await get()).body.visitors).toMatchObject([{id:'u0'}])
+    joined = false
+    expect((await get()).body.visitors).toEqual([])
   } finally {
     f.service.dispose()
   }

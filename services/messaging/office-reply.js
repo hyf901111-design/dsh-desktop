@@ -1,12 +1,12 @@
 import { primaryIdentityPrompt, primaryReply } from '../../packages/dsh-research-task-runtime/primary-identity.js'
 import { selectInstructionSkill } from './cloud-skills.js'
-import { officeSpeaker } from './digital-office.js'
+import { officeOrganizations, officeSpeaker } from './digital-office.js'
 
 // One text turn for a selected scene speaker. There is deliberately no
 // room, inbox, conversation lookup, task queue, tool dispatch or delivery.
 // Quota and request idempotency belong to the signed-in speaker's caller.
 export async function officeReply(env, user, {id,ownerId,venue,mode,text}) {
-  const resolve = () => officeSpeaker(env.ACCOUNTS_DB,user.id,ownerId,venue,env.DIGITAL_FUKAI_ORGANIZATION_ID)
+  const resolve = () => officeSpeaker(env.ACCOUNTS_DB,user.id,ownerId,venue,officeOrganizations(env))
   const speaker = await resolve()
   if (!speaker) return
   const {name,profile} = speaker

@@ -21,7 +21,7 @@ const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
 `},bundle:true,write:false,format:'esm',platform:'neutral',external:['node:*']})
 const mf = new Miniflare(convertV4MiniflareOptions({workers:[{
   modules:true, script:bundle.outputFiles[0].text, compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],
-  bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64),DIGITAL_FUKAI_ORGANIZATION_ID:'ef'},
+  bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64),DIGITAL_FUKAI_ORGANIZATION_ID:'ef',DIGITAL_PRIVATE_OFFICE_ORGANIZATION_ID:'private'},
   d1Databases:{ACCOUNTS_DB:'office-test'},r2Buckets:['MESSAGING_ATTACHMENTS','TOWN_MEDIA'],
   outboundService(){throw Error('Unexpected external request')}
 }]}))
@@ -252,7 +252,7 @@ try {
   await move('u20','office',0,403)
   await move('u21','theater',0,403)
   assert.equal((await db.prepare('SELECT count(*) n FROM digital_office_presence').first()).n,0)
-  // Only E Fund assignments populate Fukai. An automatic desk from a second
+  // An automatic desk from an unconfigured second
   // organization must not occupy an empty desk or displace an existing user.
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',2)")
   const both=await read('u0')
@@ -293,6 +293,39 @@ try {
   assert.deepEqual(isolated.contacts,[])
   assert.deepEqual(isolated.rooms,[])
   assert.equal(isolated.personalContacts,undefined)
+  // Two isolated groups share one person. Sharing that peer does not
+  // confer membership, even with an existing personal contact.
+  await run("INSERT INTO yigoutong_organizations VALUES('private','独立小镇',1,1)")
+  await run("DELETE FROM yigoutong_org_assignments WHERE user_id='u23'")
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('private','u23',1),('private','u0',2)")
+  const resident = new EWork(transport('u23'))
+  const dual = new EWork(transport('u0'))
+  const outsideTown = new EWork(transport('u1'))
+  const ids = agents => agents.map(a=>a.id).sort()
+  assert.equal((await resident.attach('u23')).orgId,'private')
+  await dual.attach('u0')
+  await outsideTown.attach('u1')
+  assert.deepEqual(ids(await resident.community('private')),['u0'])
+  assert.ok(ids(await dual.community('ef')).includes('u23'))
+  assert.ok(!ids(await outsideTown.community('ef')).includes('u23'))
+  let locationRevision = 0
+  for (const venue of ['office','mcdonalds','theater','library']) {
+    await move('u23',venue,locationRevision)
+    if (locationRevision) assert.deepEqual(ids((await resident.roster(venue)).agents),['u23'])
+    for (const id of ['u0','u1']) await move(id,venue,locationRevision)
+    locationRevision++
+    assert.deepEqual(ids((await resident.roster(venue)).agents),['u0','u23'])
+    assert.ok(ids((await dual.roster(venue)).agents).includes('u23'))
+    assert.ok(!ids((await outsideTown.roster(venue)).agents).includes('u23'))
+  }
+  await move('u23','office',locationRevision)
+  assert.deepEqual(ids((await resident.roster('office')).agents),['u23'])
+  assert.ok(!ids((await dual.roster('library')).agents).includes('u23'))
+  await run("DELETE FROM yigoutong_org_assignments WHERE organization_id='private'")
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u23',1)")
+  await run("DELETE FROM yigoutong_organizations WHERE id='private'")
+  await run("DELETE FROM digital_office_presence")
+  assert.deepEqual(await resident.community('private'),[])
   const member = i=>initial.members.find(m=>m.id==='u'+i).membershipId
   const pin = (i,deskId,floor=1) => ({memberId:member(i),deskId,floor})
   const main = initial.areas[0]

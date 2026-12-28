@@ -144,7 +144,7 @@ export class EWork {
   constructor(transport = fetch) {
     this.transport = transport
   }
-  async #request(path, body, requestId, stream = false, venue = 'office') {
+  async #request(path, body, requestId, stream = false, venue) {
     const live = this.#abort.signal
     const headers = {
       'content-type': 'application/json',
@@ -154,7 +154,7 @@ export class EWork {
     if (path.startsWith(im + '/')) headers['x-ework-im-contact-participation'] = '1'
     if (path === im + '/directory' || path.startsWith(im + '/assistant-sync/profile/') || path === im + '/contacts/assistant-chat')
       headers['x-ework-outfits'] = String(outfitCount)
-    if (path === im + '/directory') {
+    if (path === im + '/directory' && venue !== undefined) {
       headers['x-ework-digital-office'] = '1'
       headers['x-ework-digital-library'] = '1'
       if (venue !== 'office') headers['x-ework-digital-venue'] = venue
@@ -228,12 +228,13 @@ export class EWork {
       signal: AbortSignal.timeout(4500),
     }).catch(() => {})
   }
-  // Read only Fukai's already visible twins for the public paths. Unlike
-  // roster(), this must not rebind the current room's profiles or aliases.
+  // The square is not a venue. Read the signed-in IM directory without
+  // requesting a seat plan. Only shared organization contacts can qualify:
+  // assistant cards alone may belong to an external contact or a group peer.
   async community(orgId) {
     const directory = await this.#request(im + '/directory')
-    const view = scope(directory, null, this.#account, 'office')
-    if (view.orgId !== orgId) return []
+    const view = scope(directory, null, this.#account)
+    if (view.orgId !== orgId || !view.organizationIds.includes(orgId)) return []
     return view.agents.map(({id, name, owner, mine, character, appearance}) =>
       ({id, name, owner, mine, character, ...(appearance && {appearance})}))
   }

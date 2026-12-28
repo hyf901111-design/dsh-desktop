@@ -105,7 +105,7 @@ it('切换组织先确认放弃未保存的修改，独立读取同名办公区�
   try {
     React.act(()=> root.render(React.createElement(DigitalOffice,{dirtyRef})))
     expect(container.textContent).toContain('已选数字富凯')
-    expect(container.textContent).toContain('数字富凯仅显示易方达成员')
+    expect(container.textContent).toContain('数字富凯按组织独立排座')
     React.act(()=> [...container.querySelectorAll('button')].find(el=>el.textContent==='显示范围 · 1').click())
     React.act(()=> container.querySelector('[aria-label="显示 成员甲"]').click())
     expect(dirtyRef.current).toBe(true)

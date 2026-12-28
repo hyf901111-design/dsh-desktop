@@ -248,7 +248,7 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
   const close = () => setDialog('')
   return <div className="office-page">
     <Header title="易方达小镇" description={data.organization.name + ' · ' + (office
-      ? '数字富凯仅显示易方达成员。分身前往其他场景时保留原工位。'
+      ? '数字富凯按组织独立排座。分身前往其他场景时保留原工位。'
       : '按名单预留座位，分身只在成员本人选择的场景出现。')}>
       <Button onClick={() => setDialog('notices')}>公告栏</Button>
       {venue === 'theater' && <Button onClick={() => setDialog('talks')}>剧院排期</Button>}

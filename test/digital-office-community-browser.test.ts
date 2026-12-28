@@ -30,9 +30,11 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
         character:['athena','zeus','poseidon','demeter','hermes','persephone'][i%6]
       }))
       window.requests=[]
+      window.visitors=agents.slice(1)
       window.digitalOffice={
         request:async ({action,before})=>{
           requests.push(action)
+          if (action==='community') return {status:200,body:{visitors:window.visitors}}
           if (action==='notices'){
             const notice={id:9,title:'小镇晚会',body:'<img src=x> 欢迎参加',organization:'演练',publishedAt:1800000000,updatedAt:1800000000}
             return {status:200,body:before===9
@@ -44,7 +46,7 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
         showPane(){}
       }
     `
-    await tab.setContent(html.replace('<head>', () => '<head><script>' + hook + '</script>'))
+    await tab.setContent(html.replace('<head>', () => '<head><script>' + hook + '</script>'), { timeout: 45000 })
     const home = tab.locator('#venue-home[open]')
     const map = home.locator('#community-map')
     const roof = map.locator('[data-venue=office] .venue-roof')
@@ -238,6 +240,8 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     await tab.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
     await home.locator('#venue-pin[data-person]').waitFor()
     expect(await home.locator('#venue-pin').innerText()).toBe(names[0])
+    // A WebGL readback submitted before hover can still land on the next frame.
+    await tab.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
     const stopped = await position()
     await tab.waitForTimeout(320)
     expect(await position()).toEqual(stopped)
@@ -272,6 +276,17 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
         expect(field.y + field.height).toBeGreaterThan(height)
       }
     }
+    // The directory can shrink independently of the preloaded room.
+    // Simulate a change while the app is in the background.
+    await tab.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value:true, configurable:true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      ;(window as any).visitors = (window as any).visitors.slice(0, 1)
+      Reflect.deleteProperty(document, 'hidden')
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await expect.poll(() => map.locator('[data-walker]').evaluateAll((els: HTMLElement[]) =>
+      els.map(el => el.dataset.walker).sort())).toEqual(['成员0的数字分身','成员1的数字分身'])
     expect(await home.isVisible()).toBe(true)
     expect(await tab.evaluate(() => (window as any).requests)).not.toContain('enter-venue')
     expect(errors).toEqual([])

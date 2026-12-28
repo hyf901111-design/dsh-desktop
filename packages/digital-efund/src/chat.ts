@@ -1198,9 +1198,8 @@ export function mountChat(
     const life = generation
     refreshing = true
     try {
-      // The map uses Fukai's public figures. Keep polling tasks without
-      // reloading the room we left. enterVenue checks its roster on entry.
-      const onMap = state && venue !== 'office' && document.documentElement.hasAttribute('data-venue-home')
+      // The square refreshes its own organization directory. Entry reloads the venue.
+      const onMap = state && document.documentElement.hasAttribute('data-venue-home')
       const result = await call(refresh && !onMap ? { action: 'refresh', venue } : { action: 'status', changed: state?.changed })
       if (!result.unchanged) {
         const version = state?.version
