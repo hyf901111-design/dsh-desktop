@@ -415,6 +415,52 @@ it.runIf(pending)('keeps one range per verified issuer across a split request an
 // The creation schema stays visible, but the binding cannot be used
 // until the original quote result has passed source checks.
 const quotedBatch=process.env.EWORK_VERIFY_QUOTE_CLOCK
+it.runIf(quotedBatch)('preserves a simultaneous quote ranking and an optional switch as different requests from actual quotes',async()=>{
+ const {pricePlanningOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {panelComposition,composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+ const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+ const {acceptArtifactOutput}=await import('../packages/dsh-research-task-runtime/artifact-output.js')
+ const {events,schemas}=JSON.parse(readFileSync(quotedBatch,'utf8'))
+ const reads=events.filter(e=>e.type==='tool/call')
+ const messageId=events.find(e=>e.type==='user/message').data.id
+ const source=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+ expect(source).toHaveLength(1)
+ const records=source[0].response.records
+ expect(records.length).toBeGreaterThan(1)
+ const intro='做个沪深股票研究看板，跟踪'+records.map(r=>r.name).join('、')+'的最新行情。'
+ const ask=q=>pricePlanningOffer(intro+q,reads,source)
+ for(const [text,mode,column] of [
+  ['并排显示最新价相对昨收和今开的涨跌幅排名。','parallel',4],
+  ['把现价相对今开与昨日收盘价的变化率放在一起比较。','parallel',3],
+  ['同屏对比最新价分别相对昨日收盘价和今日开盘价的涨跌幅。','parallel',4],
+  ['按最新价相对昨收的涨跌幅排序，也能切到相对开盘价看强弱。','alternate',4],
+  ['按最新价相对昨收的涨跌幅排序。点开能核对开盘和报价时间。',undefined,4]
+ ]){
+  const offer=ask(text)
+  expect(offer?.suggestion?.complete,text).toBe(true)
+  expect(offer.views).toHaveLength(1)
+  const [view]=offer.views
+  expect(view.publicData.intervalMinutes).toBe(1)
+  expect(view.publicData.requests).toHaveLength(1)
+  const plan=panelComposition(view,intro+text)
+  expect(plan?.priceRanks,text).toBe(mode)
+  expect(plan.rows).toEqual(['ratio: 2/'+column+' change'])
+  const {data}=measurementProjection({...view,title:offer.suggestion.card},view.publicData,[source[0].response])
+  const out=JSON.parse(composeOutput(acceptArtifactOutput(JSON.stringify(data)),plan))
+  const model=JSON.parse(out.html.match(/<script[^>]*id="sherlock-template-data"[^>]*>([^<]+)/u)[1])
+  expect(model.reading.priceRanks).toBe(mode)
+  expect(model.data.rows.map(row=>[row[1],row[2],row[3],row[4],row[7]])).toEqual(
+   records.map(r=>[r.code,r.price,r.open,r.previousClose,r.time]))
+ }
+ for(const text of ['最新价相对今开和昨收的涨跌幅','最新价相对今开和昨收的差额放在一起比较。',
+  '同时对比最新价相对今开和昨收的变化率。只按今开。','禁止同时展示最新价相对今开和昨收的涨跌幅排名。',
+  '不要并排显示最新价相对昨收和今开的涨跌幅。','并排显示最新价相对昨收和昨日收盘价的涨跌幅。',
+  '并排显示最新价相对昨收和今开的涨跌幅。还要换手率。','同屏显示最新价相对今开和日高的变化率。',
+  '同屏比较最新价相对今开和昨收的变化率。还要它们的分时走势。']){
+  expect(ask(text)?.suggestion?.complete,text).not.toBe(true)
+ }
+})
+
 it.runIf(quotedBatch)('separates quoted and traded time on a real source batch without dropping the basis switch',async()=>{
  const {priceDiscoveryContext,pricePlanningOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
  const {panelComposition}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')

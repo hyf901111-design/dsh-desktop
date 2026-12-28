@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 import { CommandController, type PlanNavigation } from '../src/main/quick-command/controller'
@@ -822,6 +823,84 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('waits for the second whole reading before pulling a named sidebar or visiting a page',async()=>{
+    const side=randomInt(2)?'左':'右'
+    const other=side==='左'?'右':'左'
+    const lead=randomInt(2)?'给我把':'帮我把'
+    const pane='来来'+lead+side+'边那一栏拉开'
+    const page=randomInt(2)?'插件中心':'知识库'
+    const target=page==='插件中心'?'plugin':'knowledge'
+    const ask='麻烦到'+page+'乔一眼'
+    const hosted=ask.replace('乔','瞧')
+    for(const [device,remote,expected,moved]of [
+      [pane,pane.replace('来来','来，来，')+'。',{kind:'panel',panel:side==='左'?'left':'right',open:true}],
+      [ask,hosted+'。',target],[hosted,ask+'。',target],
+      [pane,pane+'。',undefined,true],
+      [pane,pane.replace('拉开','合起来'),undefined],
+      [pane,pane.replace(side,other),undefined],[ask,ask+'。',undefined],
+      [ask,hosted.replace(page,'定时任务'),undefined],[ask,hosted+'，先别动。',undefined],
+    ]as const){
+      const {f,run,editor,say,control,binding}=pairedCapture(async()=>undefined)
+      try{
+        const first=say(device,[remote.slice(0,5)])
+        await vi.waitFor(()=>expect(first.finished,device).toBe(true))
+        expect(control).not.toHaveBeenCalled()
+        if(moved)binding.generation='reopened'
+        first.receive({type:'final',text:remote})
+        if(expected){
+          await vi.waitFor(()=>expect(control,device).toHaveBeenCalledOnce(),{timeout:900})
+          expect(control.mock.calls[0]![0]).toEqual(expected)
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,60))
+          expect(control).not.toHaveBeenCalled()
+        }
+        expect(f.run).not.toHaveBeenCalled()
+        expect(editor).not.toHaveBeenCalled()
+        expect(run).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+  it('keeps the side and the noun 边栏 distinct across late partials without repairing either final',async()=>{
+    for(const side of ['左','右']){
+      const opposite=side==='左'?'右':'左'
+      const verb=randomInt(2)?'展开':'收起'
+      const first='把'+side+'边边'
+      const full=first+'栏'+verb
+      for(const scenario of ['ok','switched side','disagree','truncated','other direction','blocked']){
+        const other=scenario==='disagree'?full.replace('边边','边'):scenario==='other direction'?full.replace(side,opposite):full
+        const {f,reader,run,editor,control}=pairedCapture(async()=>other)
+        try{
+          startPhrase(f,'把'+side+'边')
+          const stream=f.turns[0]!
+          f.emit({type:'partial',text:first})
+          if(scenario==='switched side')f.emit({type:'partial',text:full.replace(side,opposite)})
+          if(scenario==='blocked')f.emit({type:'partial',text:first+'栏先别动'})
+          f.emit({type:'partial',text:full})
+          stream.receive({type:'partial',text:scenario==='truncated'?full.replace('边边','边'):full})
+          f.emit({type:'command-frame',commandPcm:Buffer.alloc(6400),quietAfterSample:7200})
+          if(scenario==='ok')await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce(),{timeout:600})
+          expect(control).not.toHaveBeenCalled()
+          f.emit({type:'command-end',commandPcm:Buffer.alloc(3200),quietAfterSample:7200})
+          f.emit({type:'state',state:'transcribing'})
+          if(scenario==='blocked')await vi.waitFor(()=>expect(stream.signal.aborted,scenario).toBe(true))
+          else await vi.waitFor(()=>expect(stream.finished,scenario).toBe(true))
+          expect(control).not.toHaveBeenCalled()
+          f.emit({type:'utterance',text:full})
+          if(scenario==='ok'){
+            await vi.waitFor(()=>expect(control).toHaveBeenCalledOnce(),{timeout:700})
+            expect(reader.decode).toHaveBeenCalledOnce()
+            expect(control.mock.calls[0]![0]).toMatchObject({kind:'panel',panel:side==='左'?'left':'right',open:verb==='展开'})
+          }else{
+            await new Promise(resolve=>setTimeout(resolve,35))
+            expect(control,scenario).not.toHaveBeenCalled()
+          }
+          expect(run).not.toHaveBeenCalled()
+          expect(editor).not.toHaveBeenCalled()
+        }finally{f.panel.dispose()}
+      }
+    }
+  })
+
   it('can read a complete public choice during sampled silence but waits for the local final and the same pause', async()=>{
     const text='点击已完成标签'
     const {f,reader,run,editor}=pairedCapture(async()=>text)
@@ -1492,6 +1571,40 @@ describe('Siren choice corroboration', () => {
     for (const otherAction of [control, editor, f.run]) expect(otherAction).not.toHaveBeenCalled()
     f.panel.dispose()
   })
+
+  it.each([
+    ['然后在列表里搜合同清单杯', '然后在列表里搜合同清单呗。', true, 1],
+    ['在当前列表里搜海边课程倍', '在当前列表里搜海边课程呗', true, 1],
+    ['在列表里搜博览会杯', '在列表里搜博览会杯。', false, 1],
+    ['在列表里搜世界杯', '在列表里搜世界杯。', false, 1],
+    ['帮我搜保温杯', '帮我搜保温杯', false, 1],
+    ['在列表里搜博览会杯', '在列表里搜展览会呗', false, 1],
+    ['在列表里搜博览会杯', '搜博览会呗', false, 1],
+    ['在列表里搜博览会杯', '在列表里搜博览会呗然后点第一个', false, 1],
+    ['在列表里搜博览会杯', '', false, 1],
+    ['在列表里搜博览会', '在列表里搜博览会呗', false, 0],
+    ['在列表里搜清单', '在列表里搜清单', false, 0],
+  ] as const)('checks a disputed final particle without supplying a shorter query %s / %s',
+    async (text, other, veto, calls) => {
+      const {f,say,reader,run,editor,control}=pairedCapture(async()=>other)
+      try {
+        const first=say(text,[text.slice(0,-1),text])
+        await vi.waitFor(()=>expect(first.finished).toBe(true))
+        expect(reader.decode).not.toHaveBeenCalled()
+        first.receive({type:'final',text:text+'。'})
+        if (veto) {
+          await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]?.speechHint).toContain('关键词'))
+          expect(run).not.toHaveBeenCalled()
+        } else {
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+          const command=run.mock.lastCall![0]
+          expect(command.text).toContain(text)
+          expect(command.searchWitness).toBeUndefined()
+        }
+        expect(reader.decode).toHaveBeenCalledTimes(calls)
+        for (const action of [editor,control,f.run]) expect(action).not.toHaveBeenCalled()
+      } finally { f.panel.dispose() }
+    })
 
   it.each([
     ['帮我搜何', '帮我搜何验', true, 1],
@@ -3326,17 +3439,19 @@ describe('Siren choice corroboration', () => {
     expect(reader.dispose).toHaveBeenCalled()
   })
 
-  it.each(['different','remote withdrawal','remote rewrite','empty','too long','decoder failed','not ready'])('waits for the hosted reading on %s', async reason => {
+  it.each(['different','remote withdrawal','remote rewrite','empty','too long','decoder failed','not ready','still decoding'])('waits for the hosted reading on %s', async reason => {
     const text = '点击已完成标签'
     const {f, reader, run, editor, say} = pairedCapture(async () => {
       if (reason === 'decoder failed') throw Error('unavailable')
       return reason === 'different' ? '点击已暂停标签' : text
     })
     if (reason === 'not ready') reader.ready = false
+    if (reason === 'still decoding') Object.assign(reader,{ready:false,model:'x-asr'})
     const partials = reason === 'empty' ? [] : reason === 'remote withdrawal' ? [text+'算了'] :
       reason === 'remote rewrite' ? ['点击已暂停', text] : [text]
     const first = say(text,partials,reason === 'too long' ? 256000 : 3200)
     await vi.waitFor(()=>expect(first.finished).toBe(true))
+    if (reason === 'still decoding') expect(reader.decode).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
     expect(first.signal.aborted).toBe(false)
     first.receive({type:'final',text})
@@ -3364,13 +3479,15 @@ describe('Siren choice corroboration', () => {
     expect(f.run).not.toHaveBeenCalled()
   })
 
-  it('uses the full recording if the model warms up during speech', async()=>{
+  it.each(['warming','x-asr','sensevoice'])('uses only the new full recording when the reader becomes free during speech (%s)', async state=>{
     const text='点击已完成标签'
     const {f,reader,run}=pairedCapture(async()=>text)
-    Object.assign(reader,{ready:false,loadingModel:true})
+    Object.assign(reader,state==='warming'?{ready:false,loadingModel:true}:{ready:false,model:state})
     startPhrase(f,text)
+    expect(reader.decode).not.toHaveBeenCalled()
     const first=f.turns[0]!
     first.receive({type:'partial',text})
+    expect(reader.decode).not.toHaveBeenCalled()
     Object.assign(reader,{ready:true,loadingModel:false})
     f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
     f.emit({type:'state',state:'transcribing'})
@@ -4908,7 +5025,8 @@ it('holds an explicit recent edit reversal until both final readings match the n
   const text='刚才那次修改帮我撤回来'
   const keep='请把刚刚的看板操作撤掉，其他都不动'
   const precise='把方才那一次调整撤掉吧，别的都留着'
-  for(const [phrase,peer] of [[text,''],[keep,keep],[precise,precise]] as const){
+  const correction='哎不对，这一下帮我给撤了'
+  for(const [phrase,peer] of [[text,''],[keep,keep],[precise,precise],[correction,correction]] as const){
     const binding={mode:'research',sessionId:'board',ownerAccountId:'qa',generation:'live'}
     const run=vi.fn(async (_:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'核对回执')
     const editor=vi.fn()

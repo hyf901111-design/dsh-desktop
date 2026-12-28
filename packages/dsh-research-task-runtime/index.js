@@ -209,7 +209,7 @@ const TOOL_LABELS = new Map([
   ['research_workbench_create', '规划工作台组件']
 ])
 const PUBLIC_DATA_PROGRESS = new Map([
-  ['tencent-quotes','腾讯财经行情'], ['tencent-history','腾讯财经历史行情'],
+  ['tencent-quotes','腾讯财经行情'], ['tencent-history','腾讯财经历史行情'], ['sina-index-months','新浪财经指数月末点位'],
   ['kraken-ticker','Kraken 行情'], ['kraken-candles','Kraken 历史行情'],
   ['coinbase-ticker','Coinbase 行情'], ['coinbase-candles','Coinbase 历史行情'],
   ['sina-news','新浪财经资讯'], ['eastmoney-news','东方财富资讯'],

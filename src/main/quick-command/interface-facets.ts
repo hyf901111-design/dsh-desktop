@@ -29,6 +29,12 @@ function matches<K extends string>(patterns: Record<K,RegExp>, text: string) {
   return (Object.keys(patterns) as K[]).filter(key=>patterns[key].test(text))
 }
 
+// A failed assignment can still contain a non-default option. Test the
+// same vocabulary before a broader fallback can erase both filters.
+export function mentionsTaskOption(text:string){
+  return matches(states,text).length>0||matches(types,text).length>0
+}
+
 export function taskFacets(text:string) {
   if(unsupported.test(text))throw Error('当前列表仅支持任务状态和类型，无法确认其他条件')
   if(excludesFacet(text))throw Error('当前列表不支持反选，请指定要查看的状态或类型')

@@ -264,6 +264,59 @@ live('ranks comparable Kraken USD turnover from the same batch as the quote tabl
   }
 }, 60_000)
 
+it.runIf(process.env.EWORK_VERIFY_INDEX_RECEIPT)('reconciles every index month and prior close from a recorded public data receipt',async()=>{
+  const {readFileSync}=await import('node:fs')
+  const {indexMonthHistory}=await import('../packages/dsh-research-task-runtime/workbench-index-history.js')
+  const {monthEndRows}=await import('../packages/dsh-research-task-runtime/month-end-view.js')
+  const {cartesianChartPresentation}=await import('../packages/dsh-research-task-runtime/cartesian-chart-artifact.js')
+  const receipt=Object.values(JSON.parse(readFileSync(process.env.EWORK_VERIFY_INDEX_RECEIPT,'utf8')))
+  const requests=receipt.map(r=>r.args)
+  const results=receipt.map(r=>r.result)
+  const n=results.length
+  for(const range of [undefined,[1,5],[7,9],[11,12]]){
+    const data=indexMonthHistory('指数月度复盘','returns',requests,results,range)
+    const dates=monthEndRows(data)
+    const [a,b]=range??[1,12]
+    expect(dates.size).toBe(b-a+1)
+    expect(cartesianChartPresentation(data).duplicateDetails).toHaveLength(n)
+    for(const [j,tick] of data.labels.entries()){
+      const {prior,entries}=dates.get(tick)
+      for(const [i,r] of results.entries()){
+        expect(prior).toBe(r.records[a+j-1].time)
+        expect(entries[i].before).toBe(r.records[a+j-1].close)
+        expect(entries[i].close).toBe(r.records[a+j].close)
+        expect(entries[i].pct).toBe(data.series[i].values[j])
+      }
+    }
+    // No substitute or inferred baseline when the detail is incomplete.
+    expect(monthEndRows({...data,detailRows:data.detailRows.slice(1)})).toBeUndefined()
+  }
+})
+
+live('slices verified index months without losing the prior close or a move smaller than a hundredth',async()=>{
+  const originalRequest='看2025年后三个月沪深300、上证指数的月度涨跌和原始点位'
+  const {panels}=validateWorkbench(expandWorkbenchBindings({originalRequest,title:'月度收盘',requestId:'index-history-months',
+    panels:[{type:'chart',binding:'index-monthly-returns',title:'逐月涨跌'}]},originalRequest))
+  expect(panels[0].publicData.monthRange).toEqual([10,12])
+  const result=await preparePublicDataPanel(panels[0],client)
+  expect(result.fixedHistory).toBe(true)
+  expect(result.recipe).toBeUndefined()
+  const {data}=result
+  expect(data.labels).toHaveLength(3)
+  for(const [i,request] of panels[0].publicData.requests.entries()){
+    const {records}=await client.query({operation:'query',...request})
+    expect(data.note).toContain(records[9].time)
+    expect(data.note).toContain(records[9].close+' 点')
+    for(const [j,row] of records.slice(10).entries()){
+      const pct=(row.close/records[j+9].close-1)*100
+      expect(data.labels[j]).toEqual(row.time)
+      expect(data.detailRows[j][1+2*i]).toEqual(row.close)
+      expect(data.series[i].values[j]).toBeCloseTo(pct,2)
+      expect(Math.sign(data.series[i].values[j])).toBe(Math.sign(pct))
+    }
+  }
+},60_000)
+
 live('uses the previous December as the base for January and keeps historical panels out of rolling updates', async () => {
   const requests = ['sh000300', 'sh000905'].map(symbol => ({
     source: 'tencent-history', parameters_json: JSON.stringify({ symbol, monthlyYear: 2024 })

@@ -26,7 +26,7 @@ const archived=/(?:手动|我自己)(?:点|按|去|操作)?(?:一下|才|再|来
 const declined=/(?:不用|不要|不需(?:要)?|禁止|请勿|别|不许|不必|不能|无须|无需|不希望|不想|不打算|没打算|不会|不再).{0,12}(?:长期|自己|自行|刷新|更新|复查|再看|再查|回来|经常|随时|最新|新数)/u
 function recurring(request,clauses){
  const eligible=clauses.filter(s=>!closed(s)&&!declined.test(s)&&!archived.test(s))
- if(eligible.some(s=>automatic.test(s)))return true
+ if(eligible.some(s=>automatic.test(s)||/(?:按|每个?)(?:工作日|公布日|发布日)(?:收盘后)?(?:自动)?(?:更新|刷新)/u.test(s)))return true
  if(closed(request)||archived.test(request)||declined.test(request))return false
  return eligible.some(s=>freshVisit.test(s))||(eligible.some(s=>rolling.test(s))||/\bGitHub\b/iu.test(request)&&eligible.some(s=>/(?:上次|最近|最后|最新).{0,8}(?:推送|push|更新)|距今天|距今/iu.test(s)))&&
   eligible.some(s=>revisit.test(s)||repeatUse.test(s))

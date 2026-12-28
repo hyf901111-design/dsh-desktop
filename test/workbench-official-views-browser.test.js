@@ -41,6 +41,68 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     return {observed,reader,quote,companies}
   }
 
+  it.runIf(process.env.EWORK_VERIFY_QUOTE_CLOCK)('keeps the stock when switching the order of two quote bases on an observed session',async()=>{
+    const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
+    const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {events,schemas}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_QUOTE_CLOCK,'utf8'))
+    const messageId=events.find(e=>e.type==='user/message').data.id
+    const source=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+    const {records}=source[0].response
+    const intro='做个沪深股票研究看板，跟踪'+records.map(r=>r.name).join('、')+'的最新行情。'
+    const valid=records.filter(r=>r.price>0&&r.open>0&&r.previousClose>0)
+    expect(valid.length).toBeGreaterThan(1)
+    const order=key=>valid.slice().sort((a,b)=>b.price/b[key]-a.price/a[key])
+    for(const [request,pairFirst] of [
+      ['并排显示最新价相对昨收和今开的涨跌幅排名。',true],
+      ['按最新价相对昨收的涨跌幅排序，也能切到相对开盘价看强弱。',false]
+    ]){
+      const offer=pricePlanningOffer(intro+request,events.filter(e=>e.type==='tool/call'),source)
+      const [view]=offer.views
+      const {data}=measurementProjection({...view,title:offer.suggestion.card},view.publicData,[source[0].response])
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),panelComposition(view,intro+request))
+      await verify({data,output},async(f,_,width)=>{
+        const host=f.locator('[data-reading-composition]')
+        const button=key=>host.locator('[data-key="'+key+'"]')
+        const pair=button('angle-bases')
+        expect(await pair.getAttribute('aria-pressed')).toBe(String(pairFirst))
+        if(!pairFirst)await pair.click()
+        const compact=host.locator('.qr-compact')
+        const side=i=>host.locator('.qr-side').nth(i)
+        const small=width<500
+        expect(await compact.isVisible()).toBe(small)
+        const labels=async i=>(small?compact:side(i)).locator('.qr-stock').allTextContents()
+        const names=key=>order(key).map(row=>row.name)
+        expect(await labels(0)).toEqual(names('previousClose'))
+        if(!small)expect(await labels(1)).toEqual(names('open'))
+        const row=(small?compact:side(0)).locator('.qr-option').nth(1)
+        const item=order('previousClose')[1]
+        const label=await row.getAttribute('aria-label')
+        expect(label).toContain(item.name)
+        if(!small){
+          await row.press('ArrowRight')
+          expect(await side(1).locator(':focus').getAttribute('aria-label')).toEqual(label)
+        }
+        await row.press('Enter')
+        const details=host.locator('.qr-details')
+        expect(await details.textContent()).toContain(item.code)
+        expect(await details.textContent()).toContain(item.time.slice(-8))
+        await button('qr-swap').click()
+        expect(await labels(0)).toEqual(names('open'))
+        expect(await details.textContent()).toContain(item.code)
+        const state=JSON.parse(await host.getAttribute('data-workbench-chart-view'))
+        expect(state).toMatchObject({angle:'angle-bases',priceFirst:1})
+        await button('qr-swap').click()
+        await button('analysis').click()
+        expect(await host.locator('.price-moves').isVisible()).toBe(true)
+        await host.evaluate((el,detail)=>el.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),state)
+        expect(await labels(0)).toEqual(names('open'))
+        expect(await details.textContent()).toContain(item.code)
+        expect(await host.locator('.qr-option:visible').evaluateAll(rows=>rows.every(el=>el.scrollWidth<=el.clientWidth+1))).toBe(true)
+      })
+    }
+  },60000)
+
   it.runIf(process.env.EWORK_VERIFY_FUND_CLOSE)('keeps a real closing comparison aligned and its disclosure inside the card',async()=>{
     const {request,rows:events}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_FUND_CLOSE,'utf8'))
     const {captureWorkbenchObservedSources}=await import('../packages/dsh-research-task-runtime/workbench-observed-sources.js')
@@ -2858,7 +2920,7 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       const check=async()=>{
         expect(await f.locator('.market-table-wrap').isVisible()).toBe(false)
         expect(await f.locator('.terminal-table-pagination:visible').count()).toBe(0)
-        const period=data.columns?.[0]==='包名'?'.controls .source-period':'.instrument-time'
+        const period=data.columns?.[0]==='包名'||await host.locator('.earth-catalogue').count()?'.controls .source-period':'.instrument-time'
         expect(await host.locator(period).textContent()).toBe(data.asOf)
         expect(await host.locator('.analysis').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
       }
@@ -4860,6 +4922,98 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it('positions every USGS event on the full rolling week without confusing it with a half-hour refresh',async()=>{
+    const request='用美国地质调查局（USGS）做个工作台，查看过去 7 天全球 4.5 级及以上的地震，按深度筛选，点地图上的震中核对事件时间和深度。半小时更新一次。'
+    const [binding]=planningBindings(request).views
+    expect(binding?.publicData?.intervalMinutes).toBe(30)
+    expect(JSON.parse(binding.publicData.requests[0].parameters_json)).toEqual({days:7,limit:100,minMagnitude:4.5})
+    await observation(request,'地震 · 近七天',async({data,host,control,view})=>{
+      const {windowStart,windowEnd}=data.exploration
+      const start=Date.parse(windowStart),end=Date.parse(windowEnd)
+      expect(end-start).toBe(7*86400000)
+      expect(data.asOf).toContain('近 7 天')
+      const source=new URL(data.sources[0].url)
+      expect(source.searchParams.get('starttime')).toBe(windowStart)
+      expect(source.searchParams.get('endtime')).toBe(windowEnd)
+      expect(source.searchParams.get('minmagnitude')).toBe('4.5')
+      expect(await host.locator('.earth-limits time').evaluateAll(els=>els.map(e=>e.dateTime))).toEqual([windowStart,windowEnd])
+      const marks=await host.locator('.earth-time i').evaluateAll(els=>els.map(e=>parseFloat(e.style.left)))
+      expect(marks.length).toBe(data.rows.length)
+      for(const [i,r] of data.rows.entries()){
+        expect(r[1]).toBeGreaterThanOrEqual(4.5)
+        const at=Date.parse(r[7])
+        expect(at).toBeGreaterThanOrEqual(start)
+        expect(at).toBeLessThanOrEqual(end)
+        expect(marks[i]).toBeCloseTo(100*(at-start)/(end-start),3)
+        expect(data.rowLinks[i]).toContain(r[data.exploration.identity])
+      }
+      const last=data.rows.length-1
+      if(last>=0){
+        await control('earth-pin-'+last).evaluate(e=>e.click())
+        expect((await view()).s).toBe(data.rows[last][data.exploration.identity])
+      }
+    })
+  },65000)
+
+  it('cross-filters a rolling USGS week by magnitude and depth, preserving true event IDs and links',async()=>{
+    await observation('想看近期美国地震局记录的全球 4.5 级及以上地震，把过去 7 天按震级和深度分组，重点标出浅源强震，地图与列表联动，半小时更新一次。','全球地震分布与浅源强震',async({host,data,view,control})=>{
+      const {windowStart,windowEnd,identity}=data.exploration
+      const times=await host.locator('.earth-limits time').evaluateAll(nodes=>nodes.map(t=>Date.parse(t.dateTime)))
+      expect(times).toEqual([Date.parse(windowStart),Date.parse(windowEnd)])
+      expect(times[1]-times[0]).toBe(7*86400000)
+      const events=data.rows.map((r,i)=>({i,group:!Number.isFinite(r[2])||r[2]<0?'other':
+        r[2]<70?'shallow':r[2]<300?'middle':'deep',bin:r[1]<5?0:r[1]<6?1:2}))
+      const check=async(list)=>{
+        const ids=list.map(e=>e.i)
+        expect(await host.locator('.earth-signal').evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.row)))).toEqual(ids)
+        expect(await host.locator('.earth-time i').count()).toBe(ids.length)
+        const row=Number(await host.locator('.earth-signal[aria-pressed=true]').getAttribute('data-row'))
+        expect(ids).toContain(row)
+        expect(await host.locator('.event-item[aria-pressed=true]').getAttribute('data-key')).toBe('event-'+row)
+        expect((await view()).s).toBe(data.rows[row][identity])
+        const link=host.locator('a[slot="source-link-mobile-event"]')
+        expect(await link.getAttribute('href')).toBe(data.rowLinks[row])
+        expect(await link.isVisible()).toBe(true)
+        return row
+      }
+      await check(events)
+      const focus=events.filter(e=>e.group==='shallow'&&e.bin===2)
+      expect(await host.locator('.event-grid-focus b').textContent()).toBe('浅源强震 '+focus.length+' 起')
+      for(const group of ['shallow','middle','deep','other']){
+        const rows=events.filter(e=>e.group===group)
+        if(!rows.length&&group==='other')continue
+        for(const bin of [0,1,2]){
+          const subset=rows.filter(e=>e.bin===bin)
+          const key=group+'-m'+bin
+          const cell=control('grid-'+key)
+          expect(await cell.textContent()).toBe(String(subset.length))
+          expect(await cell.isDisabled()).toBe(!subset.length)
+          if(!subset.length)continue
+          await cell.click()
+          expect((await view()).depthBand).toBe(key)
+          await check(subset)
+          await control('earth-map').press('Home')
+          expect(await check(subset)).toBe(subset.at(-1).i)
+          await cell.click()
+          await check(events)
+        }
+      }
+      await control('earth-map').press('End')
+      if(await control('grid-next').isEnabled()){
+        await control('grid-next').click()
+        expect(await check(events)).toBeGreaterThan(0)
+        await control('grid-prev').click()
+        expect(await check(events)).toBe(0)
+      }
+      const target=events[Math.min(events.length-1,1)]
+      await control('event-'+target.i).click()
+      await control('earth-center').click()
+      expect(await check(events)).toBe(target.i)
+      await control('grid-'+target.group+'-m'+target.bin).click()
+      expect(await check(events.filter(e=>e.group===target.group&&e.bin===target.bin))).toBe(target.i)
+    })
+  },65000)
+
   it('groups verified USGS events by depth and keeps the selected magnitude linked across map projections',async()=>{
     await observation('用 USGS 做个地震工作台，最近 24 小时全球 4.5 级及以上，最多 50 条。按深度分成小于70公里、70至不足300公里、300公里及以上三组，组内看震级分布，点选后在地图定位，能查原始事件页。每半小时更新。','分层震级',
       async({data,host,control,view})=>{
@@ -4927,6 +5081,24 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
             const reported=await host.locator('.inspect-slot .measures b').allTextContents()
             expect(reported.map(v=>Number(v.replaceAll(',','')))).toEqual(data.rows[chosen].slice(1,3))
             expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[chosen])
+            if(bin.items.length>1){
+              const peers=host.locator('.bin-peer')
+              const ids=await peers.evaluateAll(nodes=>nodes.map(n=>Number(n.dataset.key.slice('bin-peer-'.length))))
+              expect(ids).toContain(chosen)
+              expect(ids.every(i=>bin.items.includes(i))).toBe(true)
+              expect(await control('bin-peer-'+chosen).getAttribute('aria-pressed')).toBe('true')
+              const visible=host.locator('.bin-peer:visible')
+              if(await visible.count()){
+                expect(await visible.count()).toBeGreaterThanOrEqual(2)
+                const item=host.locator('.bin-peer[aria-pressed=false]:visible').first()
+                const row=Number((await item.getAttribute('data-key')).slice('bin-peer-'.length))
+                expect(await item.getAttribute('aria-label')).toContain(data.rows[row][0])
+                expect(await item.getAttribute('aria-label')).toContain(data.rows[row][3])
+                await item.click()
+                expect((await view()).s).toBe(data.rows[row][identity])
+                expect(await host.locator('a[slot]').getAttribute('href')).toBe(data.rowLinks[row])
+              }
+            }
           }
         }
       })
@@ -6007,6 +6179,55 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it('sorts published population endpoints independently from the inspected country and restores both choices',async()=>{
+    const raw='做个研究工作台，用世界银行数据对比中国、美国、日本、印度 2019–2024 年人口总数。按末年排名，再看比 2019 年增长多少人。固定历史区间。'
+    const {views}=planningBindings(raw)
+    expect(views.map(v=>v.id)).toEqual(['world-bank-trend'])
+    const panel={...views[0],title:'总人口'}
+    const reading=panelComposition(panel,raw,[panel])
+    expect(reading?.rows).toEqual(['endpoints: last'])
+    const result=await preparePublicDataPanel({...panel,reading},client,AbortSignal.timeout(45000))
+    expect(result.fixedHistory).toBeTruthy()
+    const {data}=result
+    expect(data.sources[0].url).toContain('SP.POP.TOTL')
+    expect(data.labels).toHaveLength(6)
+    expect(data.series).toHaveLength(4)
+    const people=(name,j)=>data.detailRows.at(j)[data.detailColumns.indexOf(name+'（人）')]
+    const names=data.series.map(s=>s.name)
+    const ranked=fn=>[...names].sort((a,b)=>fn(b)-fn(a))
+    await verify(result,async(f,_,width,page)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=id=>host.locator('[data-key="end-'+id+'"]')
+      const order=()=>host.locator('.end-name').allTextContents()
+      const active=()=>host.locator('.end-row[aria-pressed=true] .end-name').textContent()
+      expect(await order()).toEqual(ranked(n=>people(n,-1)))
+      await key('sort-base').press('Enter')
+      expect(await order()).toEqual(ranked(n=>people(n,0)))
+      expect(await active()).toBe((await order())[0])
+      await host.locator('.end-row').nth(1).click()
+      const pinned=await active()
+      await key('sort-change').click()
+      await key('from').selectOption({index:1})
+      const net=n=>people(n,-1)-people(n,1)
+      expect(await order()).toEqual(ranked(net))
+      expect(await active()).toBe(pinned)
+      expect(await host.locator('.end-net').innerText()).toContain(Math.abs(net(pinned)).toLocaleString('zh-CN')+' 人')
+      await key('sort-change').press('Space')
+      const state=await host.evaluate(node=>JSON.parse(node.dataset.workbenchChartView))
+      await key('sort-level').click()
+      await host.evaluate((node,detail)=>node.dispatchEvent(new CustomEvent('sherlock-chart-restore',{detail})),state)
+      expect(await order()).toEqual(ranked(net).reverse())
+      expect(await active()).toBe(pinned)
+      expect(await key('from').locator('option:checked').textContent()).toBe(data.labels[1])
+      for(const w of [width,265,319,460,461,530]){
+        await page.setViewportSize({width:w,height:570})
+        await host.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+        expect(await host.locator('.end-num,.end-sort,.end-grid,.end-result').evaluateAll(nodes=>
+          nodes.filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.className)),String(w)).toEqual([])
+      }
+    })
+  },70000)
+
   it.runIf(process.env.EWORK_VERIFY_ANNUAL_RATES)('orders reported annual rates by the requested point decrease and selected years',async()=>{
     const board=JSON.parse(readFileSync(process.env.EWORK_VERIFY_ANNUAL_RATES,'utf8'))
     const {data}=readTemplateModel(board.cards[0].output)
@@ -6660,6 +6881,66 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
       expect(await f.locator('#sherlock-template-data').textContent()).toBe(original)
     })
+  },90000)
+
+  it.runIf(process.env.EWORK_VERIFY_QUOTE_OPENING)('distinguishes pending session prices from flat moves on observed quotes',async()=>{
+    const {composeOutput,panelComposition}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    let missing=0,flat=0
+    for(const path of JSON.parse(process.env.EWORK_VERIFY_QUOTE_OPENING)){
+      const archive=JSON.parse(readFileSync(path,'utf8'))
+      const spec=archive.spec??archive.cards.find(c=>c.type==='market').output
+      const {data,reading}=readTemplateModel(typeof spec==='string'?JSON.parse(spec):spec)
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+      const values=data.rows
+      if(archive.plan&&values.every(r=>r[3]===0)){
+        const {panels}=archive.plan
+        const prompt='做个研究看板，跟踪'+values.map(r=>r[0]).join('、')+'的最新行情，把现价相对今开与昨日收盘价的变化率放在一起比较。'
+        const pending=panelComposition(panels[0],prompt,panels)
+        expect(pending.rows).toEqual(['ratio: 2/3 change'])
+        const waiting=composeOutput(acceptArtifactOutput(JSON.stringify(data)),pending)
+        await verify({data,output:waiting},async f=>{
+          const host=f.locator('[data-reading-composition]')
+          expect(await host.locator('.move-waiting .move-item').count()).toBe(values.length)
+          expect(await host.locator('.move-track,.move-ruler').count()).toBe(0)
+          expect(await host.locator('.move-waiting').textContent()).toContain(values[0][7].slice(-8))
+          await host.locator('[data-key="move-base-4"]').click()
+          expect(await host.locator('.move-track').count()).toBe(values.length)
+        })
+      }
+      missing+=values.filter(r=>r[3]===0).length
+      flat+=values.filter(r=>r[2]>0&&r[2]===r[4]).length
+      await verify({data,output},async f=>{
+        const host=f.locator('[data-reading-composition]')
+        const control=key=>host.locator('[data-key="'+key+'"]')
+        if(await control('angle-bases').count())await control('analysis').click()
+        for(const j of [3,4,5,6]){
+          const available=values.some(r=>r[2]>0&&r[j]>0)
+          const target=control('move-base-'+j)
+          expect(await target.isDisabled()).toBe(!available)
+          if(!available)expect(await target.getAttribute('title')).toContain('暂无')
+        }
+        await control('move-base-4').click()
+        const same=values.findIndex(r=>r[2]>0&&r[2]===r[4])
+        if(same>=0)expect(await control('move-'+same).locator('.move-pct').textContent()).toBe('0.00%')
+        const gap=values.findIndex(r=>r[3]===0)
+        if(gap>=0){
+          await control('move-'+gap).click()
+          expect(await host.locator('.move-facts b').first().textContent()).toBe('—')
+          expect(await host.locator('.price-meta').textContent()).toContain('暂无')
+        }
+        await control('angle-matrix').click()
+        const items=host.locator('.column-view.session-prices')
+        const fields=await items.locator('.field-head button').evaluateAll(bs=>bs.map(b=>Number(b.dataset.key.slice(5))))
+        const shown=await items.locator('.field-row').evaluateAll(rs=>rs.map(r=>[Number(r.dataset.key.slice(5)),
+          ...Array.from(r.querySelectorAll('.field-raw'),n=>n.textContent)]))
+        expect(shown).toHaveLength(values.length)
+        for(const [i,...prices]of shown)expect(prices).toEqual(fields.map(j=>values[i][j]>0?values[i][j].toFixed(2):'—'))
+        const source=JSON.parse(await f.locator('#sherlock-template-data').textContent())
+        expect(source.data.rows).toEqual(values)
+      })
+    }
+    expect(missing).toBeGreaterThan(0)
+    expect(flat).toBeGreaterThan(0)
   },90000)
 
   it.runIf(process.env.EWORK_VERIFY_QUOTE_AXES)('uses the full shared axis for a one-sided batch without moving zero between open and prior close',async()=>{
@@ -9360,6 +9641,81 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
       }
     })
   },60000)
+
+  it('reconciles a combined trip budget and separate FX amounts against every official fixing',async()=>{
+    const {materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
+    const cases=[
+      ['按欧洲央行最近 30 天的参考价，2500 英镑、12 万日元和 3500 美元分别折合成人民币，预算合计多少？显示每笔比期初的增减。按公布日更新。',true],
+      ['安排行程用的工作台，1000 美元、1500 欧元、100000 日元近 30 天折合人民币的金额变动，按欧洲央行参考汇率，每个工作日收盘后更新一次。',false]
+    ]
+    for(const [raw,total] of cases){
+      const {views}=planningBindings(raw)
+      expect(views.map(x=>x.id)).toEqual(['ecb-cny-comparison'])
+      const panel={...views[0],title:total?'预算合计':'各笔换算'}
+      const reading=panelComposition(panel,raw)
+      expect(reading.rows).toEqual([total?'outlay: total':'outlay'])
+      const rates={}
+      const result=await preparePublicDataPanel({...panel,reading},{
+        ...client,query:async(args,signal)=>{
+          const data=await client.query(args,signal)
+          rates[JSON.parse(args.parameters_json).currency]=data
+          return data
+        }
+      })
+      const {data,recipe}=result
+      expect(recipe.intervalMinutes).toBe(1440)
+      const responses=Object.fromEntries(recipe.requests.map(({key,args})=>[key,rates[JSON.parse(args.parameters_json).currency]]))
+      expect(materializeComponentMapping(recipe.mapping,responses)).toEqual(data)
+      const {amounts}=recipe.mapping.observedWorkbench
+      const rate=(day,c)=>c==='EUR'?1:rates[c].records.find(r=>r.time===day).value
+      const quoted=(i,date)=>amounts[i].amount*rate(date,'CNY')/rate(date,amounts[i].currency)
+      const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:2,minimumFractionDigits:2})
+      const delta=n=>Math.abs(n)<.005?'0.00':(n<0?'−':'+')+fmt(Math.abs(n))
+      const first=data.labels[0],last=data.labels.at(-1)
+      await verify(result,async(f,_data,width)=>{
+        const host=f.locator('[data-reading-composition]')
+        const key=k=>host.locator('[data-key="'+k+'"]')
+        const check=async(index,person)=>{
+          const date=data.labels[index]
+          const rows=amounts.map((_,i)=>quoted(i,date))
+          const sum=d=>amounts.reduce((a,_,i)=>a+quoted(i,d),0)
+          const price=d=>total?sum(d):quoted(person,d)
+          expect(await host.locator('.bill-totals b').textContent()).toBe(fmt(price(date))+'元')
+          expect(await host.locator('.bill-compared strong').textContent()).toBe(delta(price(date)-price(first)))
+          expect(await key('bill-trace').getAttribute('aria-valuetext')).toContain(date)
+          for(const [i,item] of amounts.entries()){
+            const row=key('bill-line-'+i)
+            expect(await row.locator('strong').textContent()).toBe(fmt(rows[i]))
+            expect(await row.locator('.bill-delta').textContent()).toBe(delta(rows[i]-quoted(i,first)))
+            expect(await row.getAttribute('aria-pressed')).toBe(String(person===i))
+            expect(await row.textContent()).toContain(item.currency)
+          }
+        }
+        await check(data.labels.length-1,0)
+        await key('bill-line-1').click()
+        await check(data.labels.length-1,1)
+        await key('bill-line-1').press('ArrowDown')
+        await check(data.labels.length-1,2)
+        await key('bill-trace').press('Home')
+        await check(0,2)
+        await key('bill-trace').press('ArrowRight')
+        await check(1,2)
+        for(const [i,date] of data.labels.entries()){
+          await key('date').selectOption(String(i))
+          const values=await host.locator('.bill-table strong').allTextContents()
+          expect(values).toEqual(amounts.map((_,j)=>fmt(quoted(j,date))))
+          expect(await key('bill-trace').getAttribute('aria-valuetext')).toContain(date)
+        }
+        await key('angle-fixings').click()
+        expect(await host.locator('.fixing-report tbody tr').count()).toBe(data.labels.length)
+        expect(await host.locator('.fixing-report table').getAttribute('aria-label')).toContain(amounts[2].currency)
+        await key('angle-trace').click()
+        await key('analysis').click()
+        await check(data.labels.indexOf(last),2)
+        expect(await host.locator('.bill-plot').evaluate(node=>node.getBoundingClientRect().width)).toBeGreaterThan(width*.35)
+      })
+    }
+  },95000)
 
   it('uses the last requested ECB fixings across the plot, selected conversion, source and refresh',async()=>{
     const text="建一个跟踪汇率的研究工作台，欧洲央行最近 30 个有报价的日子，按人民币算 100 美元、100 英镑、100 日元分别值多少，哪种相对第一天升得最多？把三条相对涨跌放在一起，能点选任一天核对当日交叉汇率和原始欧元报价，每个工作日跟着新数据更新。"

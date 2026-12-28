@@ -20,7 +20,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
-import { boxDictation, disputedBoxSearch, disputedSearchVerb, listSearchReading, pairedListTerms, repeatedLookup } from './interface-search'
+import { boxDictation, disputedBoxSearch, disputedSearchVerb, listSearchReading, pairedListTerms, repeatedLookup, reviewListEnding } from './interface-search'
 import { disputedTabSearch, namedTabSearch, namesDestinationQuery, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { fixedSearchReset, listedSpelling, pairedFilterRequest, visibleListSwitch } from './interface-form'
@@ -84,8 +84,12 @@ function interruptAtStart(raw: string, final: boolean) {
 const listLead=/^(?:(?:麻烦你?|请你?|你|帮我|给我|替我|先|赶紧|现在|马上|快点?|再|然后|接着|嗯|哎|嘿)[，,。]?){0,5}/u
 function spokenDestination(text:string) {
   if(text.length>160)return
-  const s=text.replace(/\s/gu,'').replace(listLead,'')
-  const route=/^(?:去|切换?到|打开|前往|回到|进(?:入|到)|转到|点开)(?:一下|下)?(?:左(?:侧|边)(?:栏)?的?)?(知识库|插件中心|定时任务|计划任务|任务中心)/u.exec(s)
+  const s=text.replace(/\s/gu,'').replace(listLead,'').replace(/^(?:直接|立刻|带我)/u,'')
+  // “到…里去” and “去把…打开” can precede an unintelligible
+  // filter. Keep only the requested list, never the filter or a verb.
+  const route=/^(?:去|切换?到|打开|前往|回到|进(?:入|到)|转到|点开)(?:一下|下)?(?:左(?:侧|边)(?:栏)?的?)?(知识库|插件中心|定时任务|计划任务|任务中心)/u.exec(s) ??
+    /^到(知识库|插件中心|定时任务|计划任务|任务中心)(?:里(?:头|面)?|那边|那儿|那)?(?:去|来|看|选|筛|[，,。]|$)/u.exec(s) ??
+    /^(?:去)?把(知识库|插件中心|定时任务|计划任务|任务中心)(?:给我|先)?(?:打开|点开)/u.exec(s)
   if(!route||/[?？]|(?:吗|么|不对|算了|不要|别|取消|先等|说错)/u.test(s))return
   return route[1]==='知识库'?'knowledge':route[1]==='插件中心'?'integrations':'scheduled'
 }
@@ -667,7 +671,7 @@ export class CommandController {
           const verb = verbScene!==undefined && disputedSearchVerb(local,hosted)
           const terms = namedTab ? disputedTabSearch(local,hosted) :
             box ? disputedBoxSearch(local,hosted) : pairedListTerms(local,hosted)
-          if ((terms || verb) && !interfaceVeto(local) && !interfaceVeto(hosted) &&
+          if ((terms || verb || reviewListEnding(local,hosted)) && !interfaceVeto(local) && !interfaceVeto(hosted) &&
               !protectedInterfaceRead(local) && !protectedInterfaceRead(hosted)) {
             const matched = await Promise.race([transcribe.matchSearch(local,hosted,reading).catch(() => undefined), stopped])
             if (matched === 'conflict') disputedQuery = true
@@ -948,6 +952,11 @@ export class CommandController {
               ...(witness && !readOnly && !paired && !pointing ? {searchWitness: witness, searchScene} : {}),
               preview,
               ...(guiding||pointing?{heardAt}:{}),
+              // A lookup can start before the previous filter returns, yet
+              // its transcript arrives after the failure. Keep the onset
+              // for a veto only, separate from any pointing reference.
+              ...(!guiding&&!pointing&&heardAt!==undefined&&
+                (detachedSearch(local)||detachedSearch(spoken))?{unscopedSearchAt:heardAt}:{}),
               readOnly,
               binding,
             })
@@ -993,6 +1002,32 @@ export class CommandController {
         return
       }
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
+      // A complete local and hosted reading can still disagree about
+      // the side or direction after the fast acoustic check abstains.
+      // Neither reading may redirect the other to a different panel.
+      if(preferClient&&route&&typeof route.target==='object'&&spoken){
+        const peer=fixedNavigation(spoken)?.target
+        if(peer){
+          if(typeof peer!=='object'||route.target.panel!==peer.panel||route.target.open!==peer.open){
+            this.failureRevision++
+            if(revision===this.previewRevision)this.displaySpeech('','面板或展开方向不一致，已保留原状',1800)
+            return
+          }
+          if(mayConfirm&&text){
+            if(!binding||!observed||following||!stableRevision()||!this.execution.clientFocused?.()||
+                this.game.active||this.task||this.pending.length||!sameBinding(observed.binding,binding)||
+                !sameBinding(binding,workspace?.current())||this.failureRevision!==failureRevision||
+                this.view.turn!==turn||revision!==this.previewRevision){
+              this.failureRevision++
+              if(revision===this.previewRevision)this.displaySpeech('','当前界面已变化，请重新指定面板',1800)
+              return
+            }
+            this.displaySpeech(text,undefined,240)
+            this.dispatch(text,true,true,undefined,undefined,{...route,origin:binding})
+            return
+          }
+        }
+      }
       const resolved = text && (stopCommand(text) || endListening(text) || clientCommands(text,preferClient))
       if (cloud && preferClient && !resolved && this.execution.clientFocused?.()) {
         // A broad verb can also look like an external desktop task. If both

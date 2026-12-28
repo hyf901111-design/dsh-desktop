@@ -1510,6 +1510,77 @@ test('uses sampled silence for closed list controls without authorizing actions 
   }
 })
 
+test('keeps a pending field name or a regrouped first amount with its spoken continuation',async()=>{
+  const speech=ms=>native.__testCommandAudio(16000,
+    Buffer.from(Float32Array.from({length:ms*16},(_,n)=>.16*Math.sin(.27*n)).buffer))
+  const silence=ms=>native.__testCommandAudio(16000,Buffer.alloc(16*ms*4))
+  const place=['东区','西城','河畔','新港'][randomInt(4)]
+  const field=['销量','预算','访问量','库存'][randomInt(4)]
+  const value=randomInt(14,68)
+  const group=value+',000,000,000'
+  const first='把'+place+'这一行的'+field+'改成'
+  const col='麻烦把'+field+'这一列里'+place+'改成'
+  const title='改一下当前卡片的标题'
+  const heading='修改一下表格里'+field+'这一列的名字'
+  for(const [i,[partial,complete]] of [
+    [first+group,first+value+'1，滨江那行改成'+randomInt(104,240)],
+    [col+group,col+value+'1，然后浦西改成'+randomInt(236,380)],
+    [title,title+'，改成年度报告'+randomInt(30,200)],
+    [heading,heading+'，换成上月'+field],
+    [first+group,first+value+'1，先别改了'],
+    [title,title+'，算了'],
+    [heading,''],[first+group,'']
+  ].entries()){
+    const id='command-cloud-spoken-continuation-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      const span=partial.includes('000')?3980:2660
+      speech(span)
+      native.__testResult(id,partial,false,false)
+      silence(820)
+      native.__testTick(id,span/1000+.82,.82,true,0)
+      await flush()
+      const ends=()=>events.filter(e=>e.requestId===id&&['command-end','command-reset','utterance'].includes(e.type))
+      assert.deepEqual(ends(),[],partial)
+      if(complete){
+        speech(1100)
+        native.__testResult(id,complete,false,false)
+        silence(920)
+        native.__testTick(id,span/1000+2.84,.92,true,0)
+      }else{
+        silence(120)
+        native.__testTick(id,span/1000+.94,.94,true,0)
+      }
+      await flush()
+      assert.deepEqual(ends().map(e=>e.type),[/(?:别改|算了)/u.test(complete)?'command-reset':'command-end'],complete||partial)
+    }finally{native.cancel(id)}
+  }
+})
+
+test('does not add field-name grace to complete renames, large amounts with a second target or ordinary dictation',async()=>{
+  const amount=randomInt(20,95)+',000,000,000'
+  for(const [i,phrase] of [
+    '改一下当前卡片的标题，改成客户分析','把这张卡片的标题改成年度名称',
+    '换一下表头，库存改成发货量','把东门这一行的访问量改成'+amount+'，北岸改成217',
+    '把南区这一行的销量改成'+amount+'就好','他说今年收入有'+amount+'元',
+    '搜索这个数'+amount,'打开文件名为项目标题'
+  ].entries()){
+    const id='command-cloud-spoken-finish-'+i
+    native.start(id,'zh-CN')
+    native.__testAuthorize(id)
+    try{
+      native.__testCommandAudio(16000,Buffer.from(Float32Array.from({length:16*3560},(_,n)=>.16*Math.sin(.27*n)).buffer))
+      native.__testResult(id,phrase,false,false)
+      native.__testCommandAudio(16000,Buffer.alloc(16*720*4))
+      native.__testTick(id,4.28,.72,true,0)
+      await flush()
+      const ends=events.filter(e=>e.requestId===id&&['command-end','command-reset'].includes(e.type))
+      assert.equal(ends.length,1,phrase)
+    }finally{native.cancel(id)}
+  }
+})
+
 test('uses spoken pace to hold a reversible first clause for a correction or withdrawal',async()=>{
   const speech=ms=>native.__testCommandAudio(16000,
     Buffer.from(Float32Array.from({length:16*ms},(_,i)=>.19*Math.sin(i*.22)).buffer))

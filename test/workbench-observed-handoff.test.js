@@ -46,6 +46,29 @@ it.runIf(annual)('keeps the complete reported annual commentary with three bound
  expect(()=>compile({text:'  '})).toThrow()
 })
 
+it.runIf(annual)('offers one closed-year index calendar with a source escape for unsupported requests',()=>{
+ const {schemas,reader,submitted}=readReceipt(annual)
+ const initial=raw=>initialAnnualContext({},schemas,raw,planningBindings(raw).views)
+ const raw='做一个研究看板，比较中证500、沪深300和上证指数在2024年后六个月的月度涨跌幅，点月份核对上个月和当月的收盘点数。只看2024年。'
+ const context=initial(raw)
+ expect(context?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+ const proposal=JSON.parse(context.system.split('\n').at(-1))
+ const args=expandWorkbenchBindings({...proposal,requestId:submitted.requestId},raw,[],reader)
+ const {panels}=validateWorkbench({...args,originalRequest:raw})
+ expect(panels).toHaveLength(1)
+ const [p]=panels
+ expect(p.publicData).toMatchObject({profile:'index-monthly-returns',monthRange:[7,12],intervalMinutes:0})
+ expect(p.publicData.requests.map(r=>JSON.parse(r.parameters_json).symbol)).toEqual(['sh000905','sh000300','sh000001'])
+ expect(panelComposition(p,raw,panels)).toMatchObject({rows:['heat'],first:'composed'})
+ expect(panelComposition({...p,compose:['pair']},raw)?.rows).toEqual(['pair'])
+ for(const part of ['另放一张原始数据表','还要恒生科技','每分钟刷新实时行情','附上季度复盘','解释上涨原因','用折线图','对比超额收益','加一张估值分布','点位用人民币','查换手率']){
+   expect(initial(raw+part),part).toBeUndefined()
+ }
+ for(const part of ['2024年1月至4月','2024年上半年','2024年前九个月','2024年12个月']){
+   expect(initial(raw.replace('2024年后六个月',part))?.tools).toHaveLength(2)
+ }
+})
+
 it.runIf(annual)('offers a bounded annual comparison without requiring a catalogue or copied numbers',()=>{
  const {request,schemas,observed,reader,submitted}=readReceipt(annual)
  const initial=raw=>initialAnnualContext({},schemas,raw,planningBindings(raw).views)
@@ -74,6 +97,92 @@ it.runIf(annual)('offers a bounded annual comparison without requiring a catalog
  expect(panelComposition(panels[0],request,panels).rows.join(' ')).toContain('rank:')
  for(const clause of ['要求每周更新','只要青年失业率','另列出两两差值','要一个散点图','顺便做预测','单独分析原因','请导出原始文件','还要一个国家分组','请分两个页签']){
   expect(initial(request+clause),clause).toBeUndefined()
+ }
+})
+
+it.runIf(annual)('binds only explicitly requested ECB budget totals and retains the three original denominations',async()=>{
+ const {schemas,submitted,reader}=readReceipt(annual)
+ const {initialReferenceContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {namedEcbAmounts}=await import('../packages/dsh-research-task-runtime/workbench-ecb-currencies.js')
+ const total='给我做个预算看板。用欧洲央行最近30天公布的数据，2500 英镑、12 万日元和 3500 美元分别折合成人民币。每笔比期初多付多少，算算合计多少。按公布日自动更新。'
+ const each='做个安排行程用的工作台，比较 1000 美元、1500 欧元、100000 日元近 30 天折合人民币的金额变动，按欧洲央行参考汇率，每个工作日收盘后更新一次。'
+ const offer=q=>initialReferenceContext({},schemas,q,planningBindings(q).views)
+ for(const [text,expected,reading] of [
+   [total,[['GBP',2500],['JPY',120000],['USD',3500]],'outlay: total'],
+   [each,[['USD',1000],['EUR',1500],['JPY',100000]],'outlay']
+ ]){
+  const ctx=offer(text)
+  expect(ctx?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+  const plan=JSON.parse(ctx.system.split('\n').at(-1))
+  const args=expandWorkbenchBindings({...plan,requestId:submitted.requestId},text,[],reader)
+  const {panels}=validateWorkbench({...args,originalRequest:text})
+  expect(panels).toHaveLength(1)
+  expect(panels[0].publicData).toMatchObject({profile:'ecb-cny-comparison',window:'30d',intervalMinutes:1440,
+    amounts:expected.map(([currency,amount])=>({currency,amount}))})
+  expect(panelComposition(panels[0],text,panels)).toEqual({rows:[reading],first:'composed',tabs:['outlay','trace','fixings']})
+ }
+ for(const extra of ['12.5 万','-12 万','一万二千','5万3千','110万','1,200','0万','20%']){
+  const q=total.replace('12 万',extra)
+  expect(namedEcbAmounts(q),q).toBeUndefined()
+  expect(offer(q)).toBeUndefined()
+ }
+ for(const q of [total.replace('30天','30天和最近7天'),each.replace('参考汇率','收盘价'),
+    total.replace('英镑','英镑或者5000英镑'),total.replace('3500 美元','3500 美元、3500 美元'),
+    total.replace('合计','不要合计'),total.replace('合计','额外还有320加币，合计'),
+    total+'银行现钞手续费另列',total+'再做一页汇率风险分析',total+'换算金额可改',
+    each+'并排两张卡',each+'按收盘价计',each+'另给汇率分组排行',
+    total.replace('按公布日自动更新','只用这一次不刷新'),total.replace('按公布日自动更新','每小时更新')]){
+  expect(offer(q),q).toBeUndefined()
+ }
+})
+
+it.runIf(annual)('offers one fixed change view only when it covers the countries, period and exact rate',()=>{
+ const {schemas,submitted,reader}=readReceipt(annual)
+ const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+ for(const [raw,indicator,country] of [
+   ['用世界银行的实际统计做个研究看板，比较中国、日本、韩国 2014 至 2024 年 65 岁及以上人口占总人口的比例。显示各国期末水平和十年变动的百分点，保留逐年数据和原始来源。只做这一段历史，不自动刷新。','SP.POP.65UP.TO.ZS','CHN;JPN;KOR'],
+   ['建一个美国、日本、中国、德国、韩国 2000 到 2024 年城市化率的对比工作台，使用世界银行城镇人口占比，每个国家都要能看期末值和累计变化的百分点，按增幅排序。','SP.URB.TOTL.IN.ZS','USA;JPN;CHN;DEU;KOR'],
+ ]){
+  const first=offer(raw)
+  expect(first?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+  const proposal=JSON.parse(first.system.split('\n').at(-1))
+  const args=expandWorkbenchBindings({...proposal,requestId:submitted.requestId},raw,[],reader)
+  const {panels}=validateWorkbench({...args,originalRequest:raw})
+  expect(panels).toHaveLength(1)
+  const [{publicData}]=panels
+  expect(publicData).toMatchObject({profile:'world-bank-trend',intervalMinutes:0})
+  expect(JSON.parse(publicData.requests[0].parameters_json)).toMatchObject({indicator,country})
+  expect(panelComposition(panels[0],raw,panels)?.rows).toEqual(['endpoints'])
+  for(const extra of ['按月自动更新','分成两个组件','请列出六个国家','另列首年最高值','同步展示总人口','按平均值排序',
+   '另加世界平均值。','按期末值排序','只保留增幅前三名','和上一年环比','按性别细分','分析原因','并做预测',
+   '另列按年两两差值','附上可下载的数据文件','给一张饼图','加上2018年为对照','以韩国为基准','降幅排序','按劳动力占比计算']){
+   expect(offer(raw+extra),extra).toBeUndefined()
+  }
+ }
+})
+
+it.runIf(annual)('keeps the end level separate from a signed change, another reference year and an extra view',()=>{
+ const {schemas,submitted,reader}=readReceipt(annual)
+ const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+ const start='做个研究工作台，用世界银行数据对比中国、美国、日本、印度 2019–2024 年人口总数。'
+ const order='按末年排名，再看比 2019 年增长多少人。'
+ for(const clause of [order,'按期末值降序排序，比较首尾增减人数。','按最后一年人口总数从高到低排名，再看相比期初减少多少人。']){
+  const text=start+clause
+  const ctx=offer(text)
+  expect(ctx?.tools.map(t=>t.name),clause).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+  const plan=JSON.parse(ctx.system.split('\n').at(-1))
+  const args=expandWorkbenchBindings({...plan,requestId:submitted.requestId},text,[],reader)
+  const {panels}=validateWorkbench({...args,originalRequest:text})
+  expect(panels).toHaveLength(1)
+  expect(panels[0].publicData.intervalMinutes).toBe(0)
+  expect(JSON.parse(panels[0].publicData.requests[0].parameters_json)).toEqual({
+   country:'CHN;USA;JPN;IND',start:2019,end:2024,indicator:'SP.POP.TOTL'})
+  expect(panelComposition(panels[0],text,panels)?.rows).toEqual(['endpoints: last'])
+ }
+ for(const clause of [order.replace('2019','2022'),order.replace('2019','2024'),order.replace('增长多少人','增长率'),
+   order.replace('按末年','不要按末年'),order.replace('排名','升序排名'),order+'平均每年增加多少人？',
+   order+'按减少人数再排名。',order+'按月自动刷新。',order+'再分成两个组件。',order+'加上世界平均值。',order+'补一张两两差距表。']){
+  expect(offer(start+clause),clause).toBeUndefined()
  }
 })
 

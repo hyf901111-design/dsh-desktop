@@ -665,13 +665,55 @@ function confirmedTaskSelector(device:string,hosted:string) {
     if(command)return command
   }
   if(device!==hosted)return
-  const all=/^(?:现在|先)?(?:帮我看|给我看|我想看|我要看|让我看)(?:所有|全部)的?(?=任务(?:状态|类型))/u
+  const all=/^(?:现在|先)?(?:(?:帮我看|给我看|我想看|我要看|让我看)(?:所有|全部)的?|我(?:想要?|要)(?:全看看|全看一看|看全))(?:[把将])?(?=任务(?:状态|类型))/u
+  // A spoken menu can be followed by a restatement of the one value.
+  // Require two literal readings and a field-specific option. Never
+  // infer a second selector or clear the user's query.
+  const display=/^((?:任务)?(?:状态|类型))(?:给我?|帮我)?筛选?一?下(?:吧|呗|嘛)?我(?:现在|这次)?只(?:想|要)看(\p{Script=Han}{2,4})$/u.exec(device)
+  const imperative=/^我(?:想要?|要)在((?:任务)?(?:状态|类型))筛选(?:里|中)(?:选|选择|选中)(\p{Script=Han}{2,4})你(?:直接|现在就|马上)?(?:帮我|给我)(?:做|切过去|换过去)吧?$/u.exec(device)
+  const stated=display??imperative
+  if(stated){
+    const command=stated[1]+'选'+stated[2]
+    if(literalTaskAssignments(command)?.length===1)return command
+    return
+  }
   const target=device.replace(all,'')
   const body=target.replace(/[啦呀]$/u,'')
-  if(device===body)return
   const command=body.replace(selectorLead,'')
+  if(device===command)return
   const cells=literalTaskAssignments(command)
   if(cells?.length===1&&(target===device||cells[0]!.id==='all'))return command
+}
+
+// Read conversational choices as complete assignments to the selector
+// actually named in this turn. No inferred field, row, search, toggle
+// or action survives a missing value. A second clause must consume a
+// different task selector on the same screen.
+function spokenMenuChoice(words:string, mode:string) {
+  const prefix=/^(?:嗯|哦|啊|好|嘿|喂|哎|嗨|对了|助手|搭档|请[你您]?|麻烦[你您]?|[你您]?(?:帮我|给我|替我)|快点儿?[啊呀]?|快|赶紧|现在|直接|立刻|先|顺手){0,5}/u
+  const tag=/(?:吧|呗|嘛|呀|啊|哈)?(?:好[了啦]|就[好行][了啦嘞]?|即可|麻烦一起选好)?$/u
+  const role=/^(?:在|从|把|将)?((?:任务)?(?:类型|状态)|分类|类别)(?:筛选[栏框]?|[这那](?:一?[栏项]|[边儿里]|个)|下拉(?:框|菜单)?|里(?:面)?|中|内)?/u
+  const choose=/^(?:先|就|只|还|也|直接|麻烦[你您]?|[你您]?(?:给我|帮我|替我)){0,3}(?:选[择上中]?|点|挑|筛选?|改[成为到]|切换?[为成到]|换[成到]|设(?:置)?[为成]|调整?[为成到])(?:一下|下|一?个|成|为|到)?/u
+  let rest=words.replace(prefix,'').replace(tag,'')
+  const result:string[]=[]
+  const seen=new Set<string>()
+  while(rest && seen.size<2){
+    if(seen.size)rest=rest.replace(/^(?:啊|嘛|呀)?(?:再|然后再?|同时|并且|接着)?/u,'')
+    const field=role.exec(rest)
+    if(!field)return
+    const key=selectorField(field[1]!)
+    if(seen.has(key)||(mode==='integrations')!==(key==='category'))return
+    const verb=choose.exec(rest.slice(field[0].length))
+    if(!verb)return
+    rest=rest.slice(field[0].length+verb[0].length)
+    const matches=filterLabels.filter(o=>o.field===key&&rest.startsWith(o.name))
+    if(matches.length!==1)return
+    const label=matches[0]!.name
+    rest=rest.slice(label.length).replace(/^[这那]一?[项个]/u,'')
+    result.push((key==='category'?'分类':key==='status'?'状态':'类型')+'选'+label)
+    seen.add(key)
+  }
+  if(!rest&&result.length)return result.join('，')
 }
 
 // A single public selector has a closed set of values. Keep this grammar
@@ -689,6 +731,10 @@ export function pairedFilterRequest(local: string, hosted: string, mode?: string
   // must literally request clearing this search input, including the suffix.
   const form = (s: string) => s.normalize('NFKC').replace(/[ ,]/gu,'').replace(/[。!]$/u,'')
   const aForm=form(local), bForm=form(hosted)
+  if(aForm===bForm&&![local,hosted].some(s=>/[,，]\s*$/u.test(s))){
+    const menu=spokenMenuChoice(aForm,mode)
+    if(menu)return menu
+  }
   const clear = /^(?:请你?|麻烦你?|帮我|给我|替我|先|再|现在){0,3}[把将](?:搜索|检索|查找)(?:框|栏)(?:里面?|中|内)的字清(?:空|了|掉|除)(?:一下)?(?:吧|呗)?$/u
   for(const [exact,heard] of [[aForm,bForm],[bForm,aForm]] as const){
     if(exact===heard||exact.length!==heard.length||!clear.test(exact))continue
@@ -732,6 +778,16 @@ export function pairedFilterRequest(local: string, hosted: string, mode?: string
   return a.change
 }
 
+// Only for a closed selector with a fully consumed label. Never strip
+// greetings or trailing speech from a row name, a query or a button.
+export function selectorSpeech(words: string) {
+  return words
+    .replace(/^(?:(?:嘿|嗨|喂),?)?(?:助手|搭档|搭子),?/u,'')
+    .replace(/^快点儿?[啊呀]?,?(?=(?:在)?(?:分类|类别|(?:任务)?状态|(?:任务)?类型)[这那])/u,'')
+    .replace(/^(?:啊对了|行|好[的了]),?(?=现在|快|你|请|帮|把|将|在|换|选|任务|分类)/u,'')
+    .replace(/(?:吧|呗|嘛|呀|啊|哈)?,?(?:就[这那](?:一(?:步|个(?:操作)?))?(?:,?快点儿?)?|就行|就好|马上执行)$/u,'')
+}
+
 export function literalFilter(raw: string): Cell | null | undefined {
   if (raw.length > 64 || /[\r\n?？]/u.test(raw) || !/分类|类别|状态|类型/u.test(raw)) return
   const menu = typeMenuWords(raw)
@@ -739,16 +795,26 @@ export function literalFilter(raw: string): Cell | null | undefined {
     const id = Object.entries(interfaceFields.type).find(([,name])=>name===menu.value)?.[0]
     return id ? {field:'type',id} : null
   }
-  const words = raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,'')
-    .replace(/^(?:(?:哎|诶|嘿|嗯|来|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|然后|接着|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
+  const words = selectorSpeech(raw.normalize('NFKC').replace(/ /gu,'').replace(/[。.!]$/u,''))
+    .replace(/^(?:(?:哎|诶|嘿|嗯|来|你(?=快|赶紧|帮我|请)|请你?|劳驾|麻烦你?|帮我|给我|替我|快点?|赶紧|先|再|然后|接着|现在(?:就)?),?){0,5}(?:把|将)?/u,'')
     .replace(/(?:吧|呗|呀|啊)?,?(?:快点儿?|(?:现在就|立刻|马上)(?:做|办|弄|改|切换?|切过去|换过去))[啊呀]?$/u,'')
     .replace(/[吧呗呀啊]$/u,'')
+  const located = /^([a-zA-Z\p{Script=Han}]{2,5}?)[这那]一?栏,?(?:帮我|给我|替我)(?:点|选)(?:一下|下|中),?在(分类|类别|任务状态|任务类型)(?:里面?|中|内)$/u.exec(words)
+  if (located) {
+    const field = selectorField(located[2]!)
+    const option = filterLabels.find(v=>v.field===field && v.name.toLowerCase()===located[1]!.toLowerCase())
+    return option ? {field,id:option.id} : null
+  }
   const topic = frontedFilter(words)
   if (topic !== undefined) return topic
   // A speaker can announce a change of field before giving its value.
   // Require both verbs in this turn. Never infer the field from a
   // previous “换一下” or treat a bare “我想选…” as an assignment.
   const hit = /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:就|先|直接)?(?:改[成为]|调整?[到成为]|换[为成到]|切换?[到成为]|设(?:置)?[为成]|选[中为成择]?|筛选?[成为到])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    // 'Current' qualifies the category control only with an explicit
+    // assignment. Current task status can mean the task itself.
+    ?? /^当前(?:的)?(分类|类别)(?:改[成为]|替换成|换[为成到]|调整?[到成为]|设(?:置)?[为成]|切换?[到成为])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    ?? /^((?:任务)?状态|分类|类别)筛选(?:栏|框|条件)?(?:改[成为]|换成|调整?[到成为]|切换?[为成到]|设(?:置)?[为成])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     // A checkbox-like verb must name the status selector and one
     // complete option. Apply only a list filter, never toggle a task.
     ?? /^(?:在|从)?((?:任务)?状态)(?:里面?|中|内)(?:把|将)?(?:[那这]个)?(\p{Script=Han}{2,5}?)(?:[那这]个)?,?(?:给我|帮我|替我|给)(?:选上|选中|勾上|勾选)$/u.exec(words)
@@ -756,8 +822,13 @@ export function literalFilter(raw: string): Cell | null | undefined {
     // A row or a report about the current selection is not a field setter.
     ?? /^(?:在)?((?:任务)?类型|(?:任务)?状态)(?:[这那]一?栏|筛选[栏框]|[这那]边),?(?:(?:给我|帮我|替我)?(?:只看|只显示|筛出)|给我看)(\p{Script=Han}{2,5}?)的?$/u.exec(words)
     ?? /^(?:[这那]个)?(分类|类别),?(?:咱们?|我们|我)?(?:先|现在|直接|就)(?:用|选[中择]?|切换?到)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
-    ?? /^(分类|类别)(?:里[面头]?|中|内)的([a-zA-Z\p{Script=Han}]{2,5}?)(?:给我|帮我|替我)?(?:点开|选中|选上)$/u.exec(words)
-    ?? /^(?:换(?:一?下|一?个)|调(?:整)?一?下|改一?下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?(?:我想|我要|就|直接)?选[中择]?([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    ?? /^(分类|类别)(?:里[面头]?|中|内)(?:的|的?[那这]个)([a-zA-Z\p{Script=Han}]{2,5}?)(?:给我|帮我|替我)?(?:点开|选中|选上)(?:嘛)?$/u.exec(words)
+    // A spoken location can precede the selection verb, or follow a
+    // specific column name. Bind both parts to this one field.
+    ?? /^(?:在)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:[这那](?:一?栏|儿|边)|里面?|中|内|筛选[栏框]),?(?:请你?|帮我|给我|替我|就|直接)?(?:选[中择]?|点[击选]?|挑选?)(?:一?下)?([a-zA-Z\p{Script=Han}]{2,5}?)(?:[这那](?:个|一?项))?$/u.exec(words)
+    ?? /^(?:选|切换?)(分类|类别|任务类型|任务状态)(?:这儿|这里|这边),?我(?:就)?(?:想要?|要)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    ?? /^(分类|类别|(?:任务)?状态)筛选(?:改[成为]|设[为成]|切换?到)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    ?? /^(?:换(?:一?下|一?个)|调(?:整)?一?下|改一?下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?(?:我想|我要|就|直接)?选[中择]?([a-zA-Z\p{Script=Han}]{2,5}?)(?:[这那]个)?$/u.exec(words)
     ?? /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:[这那](?:一?项|个))?,?(?:麻烦你?|帮我|给我|请你?)?(?:改|换|调|切换?)(?:一下|下)(?:呀|啊|吧)?,?(?:我(?:这次|这回)?(?:要|用)|就?选[择中]?)([\p{Script=Han}a-zA-Z]{2,5})$/u.exec(words)
     ?? /^(?:改|换|切换?)(?:一?个|一下)(分类|类别|(?:任务)?类型|(?:任务)?状态),?我(?:这次|这回)?(?:用|要|选)([\p{Script=Han}a-zA-Z]{2,5})$/u.exec(words)
     ?? /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:就)?(?:点|选|切换?)成([\p{Script=Han}a-zA-Z]{2,5}?)(?:,?我(?:想|要)看[这那](?:一?块儿?|边|里))?$/u.exec(words)
@@ -905,8 +976,8 @@ function assignmentEcho(raw:string,local:string,surface:string,authoritative?:Re
 // 筛选 is part of the control in “类型筛选改成…”, but is itself
 // the verb in “类型筛选成…”. Keep the role even on failed parses so
 // that a status label cannot silently redirect a type assignment.
-const taskRole = /(状态|类型)(?:[这那](?:[里儿]|一?[栏项])|筛选[栏框]|筛选(?=(?:就|先|直接|帮我|给我|替我)?[切改换调设选]))?/u
-const taskVerb = /(?:就|先|直接|帮我|给我|替我)?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择]?)/u
+const taskRole = /(状态|类型)(?:[这那](?:[里儿边]|一?[栏项])|筛选[栏框]|筛选(?=(?:就|先|直接|[你您]?(?:帮我|给我|替我))?[切改换调设选]))?/u
+const taskVerb = /(?:就|先|直接|[你您]?(?:帮我|给我|替我))?(筛选?(?:[成为到]|出来)|切换?[成到为回]|改[成为到]|换[成到]|调整?[到为成]|设(?:置)?[为成]|选[成到择中]?)/u
 const taskSelector = new RegExp(taskRole.source + taskVerb.source, 'u')
 // Use the same verb and menu as the completed assignment. Before a
 // value exists, require an explicit preposition and a complete verb.
@@ -934,6 +1005,7 @@ function spokenTaskAssignment(raw:string, strict = false) {
     .replace(/^(?:哎|诶|嘿|嗯|哦)?(?:[你您]?帮我看(?:一下|下|看)|我看看)?(?=把|将|任务|类型|状态)/u,'')
     .replace(/(?:就行|就好|即可|(?:行不|行吗|好吗|好不好|可以吗)[?？]?)$/u,'')
   text = text.replace(/^来?(?:在?(?:定时)?任务列表(?:里面|里|中|上))?/u,'').replace(/[吧呗]$/u,'')
+  if(strict)text=text.replace(/^(?:(?:快点?|立刻|马上|赶紧|直接)[你您]?|[你您])(?=[把将])/u,'')
   const cells:Cell[]=[]
   let complete=true
   while(text && cells.length<2){
@@ -1127,9 +1199,13 @@ function addressedSelection(raw:string) {
     const id=Object.entries(interfaceFields[field]).find(([,label])=>label.toLowerCase()===name)?.[0]
     if(!id)return
     const key=text.replace(/,/gu,'').replace(/他$/u,'它').replace(/这儿(?=选[下项])/u,'这')
-      .replace('选项','选下').replace('塞到','筛到')
+      .replace('选项','选下').replace('塞到','筛到').replace('构成','勾成')
     return {field,id,key,literal,filter}
   }
+  // 勾成 can only refer to the named status column, never a task
+  // switch. A homophone needs an exact verb on the other channel.
+  const column=/^(?:你|请你?|帮我|麻烦你?)?(?:把|将)((?:任务)?状态)[这那]一?栏,?(?:给我?|帮我)?(勾成|构成)(已开启|已暂停|已完成|全部)(?:吧|呗|就好|就行)?$/u.exec(text)
+  if(column)return match(column[1]!,column[3]!,column[2]==='勾成')
   // In a topic-first request, require a selector location and a
   // directed action. The preference alone does not authorize a tap.
   const pointed=/^((?:任务)?状态|(?:任务)?类型|分类|类别)[这那]一?[排栏],?我(?:想要?|要)选[择中]?([\p{Script=Han}a-z]{2,5}?),?[你您]?(?:帮我|替我|给我)(?:按|点|选)(?:一下|下)(?:吧|呗)?$/u.exec(text)

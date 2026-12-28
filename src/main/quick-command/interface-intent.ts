@@ -16,7 +16,7 @@ import { listAction,opensListForCount } from './interface-list-action'
 import { explicitListQuery, extractQuery, spokenQuery } from './interface-query'
 import { asksCapabilities } from './interface-catalog'
 import { asksPosition, rowQuestion } from './interface-rows'
-import { taskFacets } from './interface-facets'
+import { mentionsTaskOption, taskFacets } from './interface-facets'
 import { optionPhrase } from './interface-choice'
 import { nativeCandidate } from './interface-native'
 import { protectedInterfaceRead, qualifiedInterface, interfaceLabels, sameLabel, viewDirective } from './interface-speech'
@@ -269,6 +269,15 @@ function clearScope(body:string){
   if(!named.length&&!all&&!/筛选|条件|过滤|全部|恢复|重置|不限/u.test(target))throw Error('请说明想清除哪项条件')
   const result=new Set((all||!named.length?keys:named).filter(f=>!preserve.has(f)))
   if(!result.size||!all&&named.some(f=>preserve.has(f)))throw Error('要清除和要保留的条件有冲突')
+  // A local “看全部类型” is not permission to clear status too.
+  // A recognizer may lose 选 or split 已暂停 across sentence breaks.
+  // The form and batch readers resolve complete assignments earlier.
+  if(result.has('status')&&result.has('type')){
+    const compact=action.replace(/[\s，,。.、；;！!]/gu,'')
+    const qualified=/(?:看|显示)(?:所有|全部)的?(?:任务)?(?:类型|状态)/u.test(compact)
+    if(qualified||mentionsTaskOption(compact))
+      throw Error('没有分别确认任务状态和类型，已保留当前筛选')
+  }
   return result
 }
 function unique<T extends string>(options:[RegExp,T][],text:string):T|undefined{

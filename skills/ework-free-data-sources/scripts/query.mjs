@@ -86,6 +86,8 @@ function ecbSeries(days, currency, limit) {
 // Transport measures follow WDI indicator metadata (source 2).
 // TEU counts 20-foot equivalents; air freight measures distance × mass.
 const WB_UNITS = {
+  'SP.POP.65UP.TO.ZS': '% of total population',
+  'SP.URB.TOTL.IN.ZS': '% of total population',
   'EG.ELC.RNEW.ZS': '% of total electricity output',
   'IS.SHP.GOOD.TU': 'TEU',
   'IS.AIR.PSGR': 'passengers',
@@ -342,7 +344,8 @@ export function prepareRequest(sourceId, p = {}, at = Date.now()) {
     };
   } else if (sourceId === 'usgs-earthquakes') {
     const magnitude = p.minMagnitude ?? 2.5; if (typeof magnitude !== 'number' || !Number.isFinite(magnitude) || magnitude < -2 || magnitude > 10) fail('minMagnitude无效');
-    const end = new Date(), start = new Date(end.getTime() - 86400000);
+    const days = integer(p, 'days', 1, 7, 1);
+    const end = new Date(), start = new Date(end.getTime() - days * 86400000);
     endpoint = url('https://earthquake.usgs.gov/fdsnws/event/1/query', { format: 'geojson', starttime: start.toISOString(), endtime: end.toISOString(), minmagnitude: magnitude, limit, orderby: 'time' });
     normalize = data => { const records = data.features.map(f => ({ id: f.id, time: new Date(f.properties.time).toISOString(), magnitude: num(f.properties.mag), place: clean(f.properties.place), longitude: num(f.geometry?.coordinates?.[0]), latitude: num(f.geometry?.coordinates?.[1]), depth: num(f.geometry?.coordinates?.[2]), url: f.properties.url })); return { records, units: { magnitude: '源震级类型见USGS事件', depth: 'km', latitude: 'degree', longitude: 'degree' }, dataTime: latest(records), coverage: { start: start.toISOString(), end: end.toISOString() } }; };
   } else if (sourceId === 'sciencedirect-online') {
@@ -457,6 +460,34 @@ export function prepareRequest(sourceId, p = {}, at = Date.now()) {
     normalize = body => {
       const records = [...body.matchAll(/v_([A-Za-z0-9.]+)="([^"\r\n]*)"/g)].map(m => { const f = m[2].split('~'); const t = f[30]; return { symbol: m[1], name: clean(f[1]), code: f[2], price: num(f[3]), previousClose: num(f[4]), open: num(f[5]), change: num(f[31]), changePercent: num(f[32]), high: num(f[33]), low: num(f[34]), time: /^\d{14}$/.test(t ?? '') ? `${t.slice(0,4)}-${t.slice(4,6)}-${t.slice(6,8)} ${t.slice(8,10)}:${t.slice(10,12)}:${t.slice(12,14)}` : null, timezone: m[1].startsWith('us') ? '来源未确认时区' : 'Asia/Shanghai', priceUnit: quoteUnit(m[1]), currency: chineseIndex(m[1]) ? null : quoteUnit(m[1]) }; }).filter(r => symbols.includes(r.symbol) && r.price !== null && r.price > 0);
       if (!records.length) throw Error('no valid quotes'); return { records, units: { price: '各记录priceUnit；指数为points，证券为报价币种', changePercent: '%' }, dataTime: latest(records), missingSymbols: symbols.filter(s => !records.some(r => r.symbol === s)), timeMeaning: '各证券最后报价时间；不把获取时间当交易时间，不同市场不能共用时区' };
+    };
+  } else if (sourceId === 'sina-index-months') {
+    const symbol = token(p,'symbol',/^(?:sh000(?:001|010|016|300|688|698|852|905)|sz399(?:001|006|330|673))$/);
+    const nowYear = new Date(at).getUTCFullYear();
+    const year = integer(p,'monthlyYear',nowYear-3,nowYear-1);
+    // A rolling feed, so keep a margin before the previous December.
+    // Never take a partial current month as an historical close.
+    const days = [0,600,840,1023][nowYear-year];
+    endpoint = url('https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20_=/CN_MarketDataService.getKLineData',
+      {symbol,scale:'240',ma:'no',datalen:days});
+    normalize = content => {
+      // Accept just this callback's JSON array. No evaluation or script loading.
+      const body = /^(?:\/\*[^*]{0,256}\*\/\s*)?var\s+_=\((\[[\s\S]*\])\);?$/u.exec(content.trim());
+      const rows = JSON.parse(body?.[1] ?? '');
+      if(!Array.isArray(rows)||rows.length>days||rows.some((r,i)=>typeof r?.day!=='string'||!validDay(r.day)||
+          i&&r.day<=rows[i-1].day))throw Error('invalid index calendar');
+      const records=[];
+      for(let i=0;i<=12;i++){
+        const month=i?year+'-'+String(i).padStart(2,'0'):(year-1)+'-12';
+        const list=rows.filter(r=>r.day.startsWith(month+'-'));
+        const last=list.at(-1);
+        if(list.length<10||+list[0].day.slice(-2)>14||+last.day.slice(-2)<20||
+           list.some(r=>!['number','string'].includes(typeof r.close)||!(num(r.close)>0))||
+           !rows.some(r=>r.day>last.day)&&last.day!==year+'-12-31')throw Error('incomplete index calendar');
+        records.push({symbol,time:last.day,close:num(last.close)});
+      }
+      return {records,units:{close:'points'},dataTime:latest(records),granularity:'month',adjustment:'不复权',
+        timeMeaning:'按新浪财经指数日线汇总，每月最后一条交易日的收盘点位，含上年 12 月基准。'};
     };
   } else if (sourceId === 'tencent-history' && Object.hasOwn(p,'monthlyYear')) {
     const symbol = token(p,'symbol',/^(?:sh000\d{3}|sz399\d{3})$/);
@@ -724,7 +755,7 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         const body = Buffer.concat(chunks), content = source.id === 'tencent-quotes' ? new TextDecoder('gb18030').decode(body) : body.toString('utf8');
         let normalized, forecastData;
         try {
-          const data = ['sciencedirect-online','ecb-fx','treasury-curve','tencent-quotes','eastmoney-news'].includes(source.id) ? content : JSON.parse(content);
+          const data = ['sciencedirect-online','ecb-fx','treasury-curve','tencent-quotes','eastmoney-news','sina-index-months'].includes(source.id) ? content : JSON.parse(content);
           if (github && (!Number.isSafeInteger(data?.id) || data.id < 1 || data.private !== false ||
               !/^[\w.-]+\/[\w.-]+$/u.test(data.full_name) || data.html_url !== 'https://github.com/' + data.full_name ||
               (moved ? String(data.id) !== moved : data.full_name.toLowerCase() !== parameters.repo.toLowerCase()))) throw Error('repository identity');

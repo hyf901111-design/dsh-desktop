@@ -462,6 +462,53 @@ it('expands one official series and keeps country order across projections',()=>
   }
 })
 
+it('only offers a uniform secondary calendar for unpinned recent completed index years',()=>{
+  const year=new Date().getUTCFullYear()-1
+  const raw='帮我做个研究看板，按月比较沪深300和创业板指在'+year+'年的涨跌幅，点月份核对上月和本月的收盘点位。'
+  const choices=[['index-monthly-returns','按月涨跌']]
+  const [panel]=plan(raw,choices).panels
+  expect(panel.publicData.alternateIndex).toBe('sina-index-months')
+  for(const request of ['用腾讯财经'+raw,raw.replace(String(year),String(year-3))]){
+    expect(plan(request,choices).panels[0].publicData.alternateIndex).toBeUndefined()
+  }
+  for(const alternateIndex of ['sina-news','tencent-history','custom','https://finance.sina.com.cn/']){
+    expect(()=>validatePublicDataPanel({...panel.publicData,alternateIndex},'chart')).toThrow()
+  }
+  const args={originalRequest:'用腾讯财经'+raw,title:'点位',requestId:'pinned-month',panels:[{
+    title:'月度变动',type:'chart',publicData:panel.publicData,prompt:'比较月度变动'
+  }]}
+  expect(validateWorkbench(args).panels[0].publicData.alternateIndex).toBeUndefined()
+  expect(panel.publicData.alternateIndex).toBe('sina-index-months')
+})
+
+it('keeps a repeated index year and applies one unambiguous month range after reading the source',()=>{
+  const charts=[['index-monthly-returns','月度涨跌'],['index-monthly-table','原值']]
+  const full='沪深300和中证500在 2024 年12个月的月度涨跌幅和收盘点位，只看2024年'
+  for(const request of [full,'上证指数2024年全年按月比较涨跌','看2024年沪深300月涨跌']){
+    const {panels}=plan(request,charts)
+    expect(panels[0].publicData.monthRange).toBeUndefined()
+    expect(JSON.parse(panels[0].publicData.requests[0].parameters_json).monthlyYear).toBe(2024)
+  }
+  const ranged=['前6个月','后三个月','下半年','上半年','3到8月','三月至七月','2月到2024年5月']
+  for(const [i,window] of ranged.entries()){
+    const {panels}=plan('按月比较上证50和创业板指在2024年'+window+'的收益和点位',charts)
+    for(const {publicData} of panels){
+      expect(publicData.monthRange,window).toEqual([[1,6],[10,12],[7,12],[1,6],[3,8],[3,7],[2,5]][i])
+      expect(publicData.intervalMinutes).toBe(0)
+      for(const r of publicData.requests)expect(Object.keys(JSON.parse(r.parameters_json)).sort()).toEqual(['monthlyYear','symbol'])
+    }
+  }
+  for(const when of ['2023到2024年','2024年7月','2024年1月、4月','2024年上半年和下半年','2024年6个月',
+    '2024年1到13月','2024年2月至1月','2024年最近12个月','2024年Q2','2024年全年仅前3个月','2024年上半年前三个月',
+    '2024年10月到2025年1月','2024年后十三个月','2024年3月1日至7月15日','2024年3月至4月30日']){
+    expect(ids('按月比较沪深300和中证500在'+when+'的涨跌幅'),when).toEqual([])
+  }
+  const data=plan(full,charts).panels[0].publicData
+  for(const monthRange of [null,[],[1],[2,2],[0,12],[12,13],[1,2,3],[2.5,4],['2',4]]){
+    expect(()=>validatePublicDataPanel({...data,monthRange},'chart')).toThrow(/月/)
+  }
+})
+
 it('keeps completed months fixed and separately enables requested quotes',()=>{
   expect(ids('只要2021各月的月末点位，比较中证1000与上证50')).toEqual(['index-monthly-returns','index-monthly-table'])
   const request='把中证1000、上证50和创业板指放到一个看板上，既要日常盯盘，下面也要比较 2021 年各月涨跌和月末点位。'
@@ -852,6 +899,18 @@ it.runIf(creationMenu)('limits the direct event map offer to displayed measures 
  expect(direct(live.replace('能单独看浅源地震，',''))?.system).toContain('点震中')
  expect(direct(once)?.system).toContain('快照')
  expect(direct(once)?.system).not.toContain('自动刷新')
+ const fixed='做个工作台，最近一周全球 4.5 级及以上地震分布，USGS，标在地图上，能点震中看详情。用固定快照。'
+ const manual='做个工作台，USGS 近 7 天全球 4.5 级及以上地震，地图筛选震源深度小于 70 公里，手动刷新。'
+ for(const prompt of [fixed,manual]){
+  expect(direct(prompt)?.system,prompt).toContain('快照')
+  expect(planningBindings(prompt).views[0]?.publicData.intervalMinutes).toBe(0)
+  for(const poll of ['每30分钟更新一次','每天都要更新','半小时更新一次'])
+   expect(planningBindings(prompt+poll).views,poll).toEqual([])
+  for(const extra of ['标在东京附近的地图上。','每30分钟更新一次。','再做一张图。','只看日本。','并显示 7 天前的对照地图。']){
+   expect(direct(prompt+extra),extra).toBeUndefined()
+  }
+ }
+ expect(direct(manual)?.system).toContain('< 70 km')
  for(const suffix of ['震级超过 6 级就推送通知。','请按国家汇总。','日本海沟附近。','还想知道哪些城市受影响。','再加一个散点图。','并给出解释。','用红点区分震级。','只看浅源事件。','每小时再刷新一次。','再看 6 级。','再看过去 48 小时。','不希望点震中。','别用地图。','再单独做一张图。'])
   expect(direct(live+suffix),suffix).toBeUndefined()
 })
@@ -917,6 +976,47 @@ it('treats an explanatory subduction question as context only on a global USGS m
  expect(planningBindings(ask.replace('震级 4.5 以上','震级大于 4.5')+action).views).toEqual([])
  const text=ask+'不用按深度筛选，直接看 USGS 原始地图。'
  expect(panelComposition(planningBindings(text).views[0],text).depthFilter).toBeUndefined()
+})
+
+it('keeps the requested USGS window distinct from cadence and earlier calendar periods',()=>{
+ const raw='用美国地质调查局（USGS）做个工作台，查看过去 7 天全球 4.5 级及以上的地震，按深度筛选，点地图上的震中核对事件时间和深度。半小时更新一次。'
+ const map=period=>planningBindings(raw.replace('过去 7 天',period)).views[0]
+ for(const [period,days] of [['最近 24 小时',1],['近一天',1],['近两天',2],['最近 3 天',3],['过去五日',5],
+   ['最近 168 小时',7],['近一周',7],['过去一个星期',7],['滚动 7 天',7]]){
+  const result=map(period)
+  expect(result?.id,period).toBe('usgs-earthquakes')
+  expect(result.publicData.intervalMinutes).toBe(30)
+  const q=JSON.parse(result.publicData.requests[0].parameters_json)
+  expect(q).toEqual({minMagnitude:4.5,limit:100,...(days>1?{days}:{})})
+ }
+ for(const invalid of ['上周','最近 0 天','过去 8 天','最近三四天','最近 7 个交易日','过去一周对比上周',
+   '过去24小时和过去7天','过去 49 小时','过去两周','过去 7 天及 30 天','前 72 小时与前 144 小时']){
+  expect(map(invalid)?.id,invalid).not.toBe('usgs-earthquakes')
+ }
+ for(const excluded of ['不使用美国地震局','改用中国地震台网，不要再用 USGS']){
+   const alt=raw.replace('用美国地质调查局（USGS）',excluded)
+   expect(planningBindings(alt).views).toEqual([])
+ }
+ const once=raw.replace('半小时更新一次','仅手动刷新')
+ expect(planningBindings(once).views[0]?.publicData.intervalMinutes).toBe(0)
+})
+
+it('enables linked magnitude and depth groups only when the request leaves class boundaries open',()=>{
+ const ask='想看近期美国地震局记录的全球 4.5 级及以上地震，把过去 7 天按震级和深度分组，重点标出浅源强震，地图与列表联动，半小时更新一次。'
+ const {views,note}=planningBindings(ask)
+ expect(views).toHaveLength(1)
+ const [view]=views
+ expect(view.publicData.intervalMinutes).toBe(30)
+ expect(JSON.parse(view.publicData.requests[0].parameters_json)).toEqual({minMagnitude:4.5,limit:100,days:7})
+ expect(note).toContain('按深度和震级交叉分组')
+ const base={rows:['map'],first:'composed',depthFilter:true,eventGrid:true}
+ expect(panelComposition(view,ask)).toEqual(base)
+ expect(panelComposition(view,ask.replace('震级和深度分组，重点标出浅源强震','深度与震级交叉分组'))).toEqual(base)
+ for(const alt of ['只按深度筛选','不要按震级和深度分组','不要地图，按震级和深度分组','重点标出深度小于 40 km 的浅源强震',
+    '震级和深度分组，强震从 M5.6 开始','按震级和深度分组，浅源强震要求 M≥5.5','震级和深度分组，取消浅源标注']){
+   const text=ask.replace('按震级和深度分组，重点标出浅源强震',alt)
+   expect(panelComposition(view,text)?.eventGrid,alt).toBeUndefined()
+ }
 })
 
 it('keeps USGS magnitude floors independent of declared depth bands',()=>{

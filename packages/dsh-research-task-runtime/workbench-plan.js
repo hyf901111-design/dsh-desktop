@@ -28,6 +28,7 @@ import { marketVariant, workbenchDesignTemplate } from './workbench-design-contr
 import { expandSimulatedWorkbenchPreset } from './simulated-workbench-presets.js';
 import { expandLiveWorkbenchPreset } from './live-workbench-presets.js';
 import { isDeepStrictEqual } from 'node:util';
+import { indexStudy } from './workbench-index-history.js'
 import { PUBLIC_DATA_PROFILES, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative } from './workbench-public-data.js';
 import {journalDateKind} from './workbench-journals.js';
 import {financialWidgetSpec,financialWidgetPlanSpec,financialWidgetDefaults,FINANCIAL_WIDGET_GUIDANCE} from './financial-widget-contract.js';
@@ -946,6 +947,12 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
                     p={...planned,...(quoteTask?{type:quoteTask.type}:newsTask?{type:newsTaskType}:historyTask?{type:'chart'}:{}),prompt};
                 }else{
                     const publicData = validatePublicDataPanel(candidate, sourceType,{strictParameters:true});
+                    // A hand-written plan cannot add fallback authority
+                    // to a request pinned to a named source.
+                    if(publicData.alternateIndex && (typeof value.originalRequest!=='string'||
+                       /腾讯|Tencent/iu.test(value.originalRequest+p.title)||
+                       !indexStudy(value.originalRequest,{...publicData,profile:'index-monthly-returns'})))
+                        delete publicData.alternateIndex;
                     if(publicData.profile==='journal-latest' && publicData.requests[0].source==='crossref' && JSON.parse(publicData.requests[0].parameters_json).dateField!=='online'){
                         const local=p.title+' '+p.prompt;
                         const subject=value.originalRequest;

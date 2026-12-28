@@ -1,11 +1,11 @@
 import { maxChoiceBytes, type CommandReader } from './siren-reader'
 import { pendingPageName } from '../../shared/spoken-navigation'
 import { changedSpelling, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, restoredSpelling } from '../quick-command/choice-confirmation'
-import { choiceRevision, RevisionTrace, type RevisionHold, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
+import { choiceRevision, RevisionTrace, type RevisionHold, revisedPageLead, controlOverlap, correctedTapOverlap, heldRetraction, correctionOverlap, devicePreview, droppedPublicSuffix, heldReplacement, mergedStatusPrefix, overlappingFilter, overlappingRevision, overlappingRequest, restoredRequest, restoredSelection, revisionPrefix, revisionWords, rollingStatus } from '../quick-command/choice-revision'
 import { officeQuantity } from '../quick-command/office-numbers'
 import { needsRowReview, reviewedRow, RowReviewTrace } from '../quick-command/table-row-review'
 import { pixelCandidate, PixelReview } from '../quick-command/pixel-unit-review'
-import { boxDictation, disputedListSearch, pairedListTerms } from '../quick-command/interface-search'
+import { boxDictation, disputedListSearch, pairedListTerms, reviewListEnding } from '../quick-command/interface-search'
 import { searchResetTarget, visibleListSwitch } from '../quick-command/interface-form'
 import { sameLabel } from '../quick-command/interface-sounds'
 import { fixedSidebars, sidebarCandidate, sidebarWords } from '../quick-command/interface-series'
@@ -117,6 +117,7 @@ export class ChoiceAudio {
   private blocked = false
   private retry?: 'pending' | 'restored' | 'correction'
   private repeatedControl = false
+  private revisedPage = false
   private roleEcho = false
   private get needsLiteralPreview() {
     return this.repeatedControl || this.roleEcho
@@ -326,6 +327,17 @@ export class ChoiceAudio {
       }
     }
     if (!part.startsWith(this[source])) {
+      // A retracted 页签 can become 页面 before any destination is
+      // named. No second revision is allowed. The fast path then needs
+      // the entire public page command in all three readings.
+      if(source==='local'&&!this.pendingLabel&&!this.requestStem&&!this.roleEcho&&
+          (!this.retry||this.retry==='pending')&&revisedPageLead(this.local,part,!!this.retry)){
+        this.cancelEarly()
+        this.revisedPage=this.repeatedControl=true
+        this.retry='restored'
+        this.local=part
+        return
+      }
       // A later preview must restore the entire suffix verbatim.
       if (source === 'local' && !this.retry && droppedPublicSuffix(this.local,part)) {
         this.retry = 'pending'
@@ -457,6 +469,7 @@ export class ChoiceAudio {
 
   async confirm(reader: CommandReader, final: string, accepted: string, signal: AbortSignal,
                 visibleLabel?: (remote: string) => boolean, late = false) {
+    if(this.revisedPage&&typeof fixedNavigation(final)?.target!=='string')return false
     const expected = words(final)
     const preview = prefixWords(final)
     if (this.early && this.early.phrase !== expected) this.cancelEarly()
@@ -511,18 +524,21 @@ export class ChoiceAudio {
   async matchSearch(reader: CommandReader, final: string, device: string, hosted: string, signal: AbortSignal) {
     const a = words(device), b = words(hosted)
     if (!reader.ready || signal.aborted || !this.frames.length || words(final) !== a) return
-    // Identical finals normally have no extra cost. A rolled-back
-    // hosted prefix *inside* a short literal can be checked only to
-    // abstain. Neither the partial nor the decoder may supply a value.
+    // An extra reading of matching finals can only veto. Never derive a
+    // new query from a partial, a shortened spelling or a third reader.
     if (a === b) {
-      if (!this.blocked || !this.remote || a.startsWith(this.remote)) return
-      const terms = pairedListTerms(device, hosted)
-      if (!terms || terms.device.length > 4 || this.remote.length <= a.length - terms.device.length ||
-          this.remote.length > a.length) return
+      const ending = reviewListEnding(device, hosted)
+      const terms = (this.blocked || this.revisedPage) && this.remote && !a.startsWith(this.remote)
+        ? pairedListTerms(device, hosted) : undefined
+      const rollback = terms && terms.device.length <= 4 && this.remote.length > a.length - terms.device.length &&
+        this.remote.length <= a.length
+      if (!ending && !rollback) return
       const pcm = Buffer.concat(this.frames)
       this.frames = []
       const other = await reader.decode(pcm, signal)
-      if (other && !signal.aborted && words(other).startsWith(this.remote) && disputedListSearch(device, other))
+      if (!other || signal.aborted) return
+      if (ending && words(other) === a.slice(0, -1) + '呗') return 'conflict' as const
+      if (rollback && words(other).startsWith(this.remote) && disputedListSearch(device, other))
         return 'conflict' as const
       return
     }

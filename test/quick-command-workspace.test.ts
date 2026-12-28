@@ -500,6 +500,66 @@ it('keeps spoken copy out of the address and blocks a page reference lost by eit
   expect(parseScope(intent,{binding,text:'把这一页标题改成封面和最后一页'})?.pages).toEqual([])
 })
 
+it.each([
+  ['麻烦你把件数列里钟楼改成220亿。','麻烦你把件数列表钟楼改成221'],
+  ['把件数列表钟楼改成三百二十一','把件数列里钟楼改成320亿'],
+  ['把件数列表钟楼改成22,000,000,000','把件数列里钟楼改成220亿。'],
+  ['在现有单元格 B3 里填入 28 亿','在现有单元格 B3 里填入28'],
+  ['把单元格B3改成负八点二','把单元格 B3 改成 8.2'],
+  ['把B3的值设置成百分之三十','把B3的值设置成三十'],
+  ['把 B3 里面的数换成 42.8','把 B3 里面的数换成 428'],
+  ['把 B3 的数字调到 52，B2 改为 31','把 B3 的数字调到 52，B2 改为 30'],
+  ['把 B3 的数字调到 52，B2 改为 31','把 B3 的数字调到 31，B2 改为 52'],
+  ['在单元格B3写入1,260','在单元格B3写入126'],
+  ['单元格 B3 填写 0.9%','单元格 B3 填写 0.9'],
+  ['单元格 B3 填 900','单元格 B3 填九十'],
+  ['单元格 B3 的值修改为 500','单元格 B3 的值修改为 ５．００'],
+  ['单元格B3的值改为66万','单元格B3的值改为66亿'],
+  ['把B3的值增加15','把B3的值减少15'],
+  ['把B3的值增加15','把B3的值改为15'],
+  ['把B3的值改为15','把B3的值改为'],
+])('stops disputed spoken amounts before a spreadsheet planner can pick one %s / %s',async(text,local)=>{
+  const f=fixture('spreadsheet')
+  const before=f.cells('A1:B3')
+  f.answers.push({intent:'edit',actions:['write']},{operations:[{op:'write',sheetId,range:'B3',cells:[[22000000000]]}]})
+  await expect(f.runner.run({binding:f.runner.current(),text,local},f.abort.signal,vi.fn())).rejects.toThrow()
+  expect(f.model).not.toHaveBeenCalled()
+  expect(f.editor).not.toHaveBeenCalled()
+  expect(f.onChange).not.toHaveBeenCalled()
+  expect(f.cells('A1:B3')).toEqual(before)
+})
+
+it.each([
+  ['42','四十二',42,true],
+  ['1,260','一千二百六十',1260,true],
+  ['三十万','30万',300000,true],
+  ['3.14%','百分之三点一四',0.0314,true],
+  ['-2.8','负二点八',-2.8,true],
+  ['28亿','二十八亿',2800000000,true],
+  ['221','二百二十一',22000000000,false],
+  ['35','三十五','35',false],
+  ['0.25%','百分之零点二五',0.25,false],
+  ['7.85','七点八五',{value:785},false],
+  ['-36','负三十六',36,false],
+  ['3万','三万',3,false],
+] as const)('checks each planned scalar against both spoken readings before saving %s / %s',async (a,b,cell,allowed)=>{
+  const f=fixture('spreadsheet')
+  const prefix='在现有单元格 B3 里填入'
+  const before=f.cells('A1:B3')
+  f.answers.push({intent:'edit',actions:['write']},{operations:[{op:'write',sheetId,range:'B3',cells:[[cell]]}]})
+  const apply=f.runner.run({binding:f.runner.current(),text:prefix+a,local:prefix+b},f.abort.signal,vi.fn())
+  if(allowed){
+    await expect(apply).resolves.toContain('B3')
+    expect(f.cells('B3')[0]![0]!.value).toBe(cell)
+    expect(f.onChange).toHaveBeenCalledOnce()
+  }else{
+    await expect(apply).rejects.toThrow(/数值/)
+    expect(f.onChange).not.toHaveBeenCalled()
+    expect(f.cells('A1:B3')).toEqual(before)
+  }
+  expect(f.model).toHaveBeenCalledTimes(2)
+})
+
 it('requires explicit write permission for each adjacent numeric range',async()=>{
   const f=fixture('spreadsheet')
   const format={op:'format',sheetId,range:'C2:C3',format:{numberFormat:'0.0%'}}
@@ -2802,6 +2862,40 @@ it('keeps a first-person table preface bound to one directly addressed value',as
   expect(f.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
   expect(f.model).not.toHaveBeenCalled()
 })
+it('requires two complete column renames when the speaker names the column before or after its classifier',async()=>{
+  const desired='每周计划量'
+  for(const value of [
+    '给表格里计划量这一列改名叫', '哎，把表格里那列计划量改名叫',
+    '计划量这列的名字，麻烦给它改成','赶紧的，计划量那列改叫',
+    '我看看这表啊，计划量这列表头给换成','哎，把表里那个计划量的列名换成'
+  ]){
+    const f=shipmentTable()
+    const before=f.cells('A2:D3'),original=f.snapshot()
+    const words=value+desired+['呀。','吧！','。'][randomInt(3)]
+    const plain=words.replace(/[，。！]/gu,'')
+    for(const peer of [plain.replace(desired,'每月计划量'),plain.replace('计划量','实际量'),plain+'还是算了',
+      plain.replace('列','行'),plain+'吗','他说'+plain,'不要'+plain]){
+      await f.say(words,peer).catch(()=>undefined)
+      expect(f.snapshot(),peer).toEqual(original)
+    }
+    expect(workAdmission(words,'spreadsheet'),words).toBe(true)
+    await f.say(words,plain)
+    expect(f.cells('B1')[0]?.[0]?.value).toBe(desired)
+    expect(f.cells('A2:D3')).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const [label,words] of [
+    ['那列计划量','把表格里那列计划量改名叫本周计划量'],
+    ['那个计划量','把表里那个计划量的列名换成本周计划量'],
+    ['计划量那列','赶紧的，计划量那列改叫本周计划量'],
+    ['计划量这列','计划量这列的名字，麻烦给它改成本周计划量'],
+  ] as const){
+    const f=spokenMatrix([['组别','计划量',label],['南区',5,6],['北区',8,4]])
+    const before=f.snapshot()
+    await expect(f.say(words)).rejects.toThrow()
+    expect(f.snapshot()).toEqual(before)
+  }
+})
 it('changes just the named label when a classifier is followed by an explicit naming verb',async()=>{
   for (const phrase of [
     '麻烦把表格里计划量这一列的名字改成每周计划量吧。',
@@ -2825,6 +2919,32 @@ it('changes just the named label when a classifier is followed by an explicit na
   expect(rows.cells('A3')[0]?.[0]?.value).toBe('柳溪区')
   expect(rows.cells('D3')[0]?.[0]?.formula).toBe('=B3-C3')
   expect(rows.model).not.toHaveBeenCalled()
+})
+it('keeps the spoken courtesy ending outside the new title only in a corroborated, addressed rename',async()=>{
+  const q='麻烦你把表格里计划量这一列改名叫每周计划量，好吗？'
+  const same=q.replace(/[，？]/gu,'')
+  const f=shipmentTable(), before=f.cells('A2:D3')
+  expect(workAdmission(q,'spreadsheet')).toBe(true)
+  for(const peer of [
+    same.replace('好吗',''),same.replace('好吗','可以吗'),same.replace('麻烦你','请帮我'),same.replace('每周','每日'),
+    same.replace('计划量','交付量'),same.replace('这一列','这一行'),same.replace('改名叫','改成'),
+  ])await expect(f.say(q,peer),peer).rejects.toThrow()
+  for(const text of [same.replace('麻烦你','你觉得'),same.replace('麻烦你','如果'),
+    same.replace('麻烦你','他说麻烦你'),same.replace('改名叫','改成'),same.replace('好吗','好不好'),
+    same.replace('好吗','合适吗'),q.replace('好吗','先等等好吗'),q.replace('好吗','你觉得好吗'),same.replace('好吗','然后关掉好吗'),same+'算了先别动',
+    q.replace('每周计划量','返工量'),same.replace('每周计划量','每周计划量吧')]){
+    await expect(f.say(text),text).rejects.toThrow()
+  }
+  await expect(f.say(same,same)).rejects.toThrow()
+  await expect(f.say(q,same,true)).rejects.toThrow()
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('计划量')
+  await f.say(q,same)
+  expect(f.cells('B1')[0]?.[0]?.value).toBe('每周计划量')
+  expect(f.cells('A2:D3')).toEqual(before)
+  const other=shipmentTable()
+  await other.say('请帮我把交付量那列重命名为实际交付量，可以吗？','请帮我把交付量那列重命名为实际交付量可以吗')
+  expect(other.cells('D1')[0]?.[0]?.value).toBe('实际交付量')
+  expect(other.model).not.toHaveBeenCalled()
 })
 it('requires both literal titles and an explicit 把 to pair a split request for help',async()=>{
   const lead='麻烦帮忙',suffix='表格里计划量这一列改名叫每周计划量吧'
@@ -4950,6 +5070,42 @@ it.each([false,true])('checks an initial digit sequence against a second explici
     await alt.say(command,peer).catch(()=>{})
     expect(alt.snapshot(),extra).toEqual(old)
   }
+})
+
+it.each([false,true])('binds abbreviated records after an explicit table preface only with a pause and matching assignments, rotated %s',async rotated=>{
+  const rows=[['网点','入库量','发货量'],['西堤',24,35],['北湖',52,13],['江南',36,41]]
+  const f=spokenMatrix(rows,rotated)
+  const x=randomInt(116,285),y=randomInt(311,457),z=randomInt(492,628)
+  const axis=rotated?'列':'行',otherAxis=rotated?'行':'列'
+  const line='我看一下表格，把西堤那'+axis+'的入库量改成'+x+'，北湖的改成'+y+'，江南这'+axis+'的改为'+z+'。'
+  const literal=line.replace(/[，。]/gu,'')
+  const before=f.snapshot()
+  for(const [a,b] of [[literal,literal],[line,literal.replace('北湖的','北湖')],[line,literal.replace('北湖','西堤')],
+    [line,literal.replace('入库量','发货量')],[line,literal.replace('我看一下表格','看这张表')],
+    [line,literal.replace(String(y),String(y+1))],[line,literal+'吗'],[line,literal+'先别改'],
+    [line,literal.replace('那'+axis,'那'+otherAxis)],[line,literal.replace('江南','嘉州')]] as const){
+    await f.say(a,b).catch(()=>{})
+    expect(f.snapshot(),b).toEqual(before)
+  }
+  for(const hostile of [line+'算了',line+'对吗？','同事说'+line,'别'+line,'只看一下表格'+literal.slice(6),
+    line.replace('江南','嘉州'),line.replace('西堤','北湖'),line.replaceAll(axis,otherAxis),
+    line.replace('北湖的','北湖'),line.replace('江南这'+axis,'江南这'+otherAxis),
+    line.replace('西堤那'+axis+'的','西堤的'),line.replace(String(x),String(x)+'万')]){
+    await f.say(hostile).catch(()=>{})
+    expect(f.snapshot(),hostile).toEqual(before)
+  }
+  for(const name of ['西堤那'+axis,'我看一下表格把西堤','北湖的','江南这'+axis,'西堤','入库量']){
+    const ambiguous=spokenMatrix([...rows,[name,61,14]],rotated)
+    const old=ambiguous.snapshot()
+    await ambiguous.say(line,literal).catch(()=>{})
+    expect(ambiguous.snapshot(),name).toEqual(old)
+  }
+  await f.say(line,literal)
+  expect(await f.say('西堤的入库量是多少')).toContain(String(x))
+  expect(await f.say('北湖的入库量是多少')).toContain(String(y))
+  expect(await f.say('江南的入库量是多少')).toContain(String(z))
+  expect(await f.say('北湖的发货量是多少')).toContain('13')
+  expect(f.model).not.toHaveBeenCalled()
 })
 
 it.each([false,true])('uses a spoken field before the imperatives and repeated row markers only with complete live grounding, rotated %s',async rotated=>{
@@ -8233,6 +8389,34 @@ it.each([false,true])('keeps the full column command after an urgent preface, ro
     expect(f.snapshot(),mismatch).toEqual(before)
   }
   expect(f.model).not.toHaveBeenCalled()
+})
+
+it('requires the same spoken correction and one fresh value when the table name is elided',async()=>{
+  const {sheetUndoKind}=await import('../src/main/quick-command/workspace-tables')
+  const make=()=>spokenMatrix([['门店','客流'],['新城',18],['湖滨',27]])
+  const set='把湖滨的客流改成'+randomInt(40,79)
+  const undo='嗯，还是撤销刚改的那一笔'
+  for(const text of [undo,'撤销一下刚刚调整的那一下嘛','刚才在表格里改的那格不对，请你给我撤回一下',
+      '哎哟，刚刚这次改表，麻烦你撤销掉吧']){
+    const f=make()
+    expect(sheetUndoKind(text),text).toBe('singleCell')
+    await f.say(set)
+    expect(await f.say(text,text.replace(/[，]/gu,'')+'。')).toContain('已撤销')
+    expect(await f.say('湖滨的客流是多少')).toContain('27')
+    await expect(f.say(text)).rejects.toThrow()
+    expect(f.model).not.toHaveBeenCalled()
+  }
+  for(const peer of ['batch','expired','',undo+'？',undo+'再改表',undo.replace('撤销','不撤销'),
+    undo.replace('一笔','两笔'),undo.replace('一笔','一下'),undo.replace('改','签'),undo.replace('刚改','上周改')]){
+    const f=make()
+    await f.say(peer==='batch'?'把新城和湖滨的客流各加五':set)
+    const before=f.snapshot()
+    const clock=peer==='expired'?vi.spyOn(Date,'now').mockReturnValue(Date.now()+31_000):undefined
+    try{await f.say(undo,clock||peer==='batch'?undo:peer).catch(()=>undefined)}
+    finally{clock?.mockRestore()}
+    expect(f.snapshot(),peer).toEqual(before)
+    expect(f.model).not.toHaveBeenCalled()
+  }
 })
 
 it('accepts an elided recent table change or an explicit last cell only for a single live write',async()=>{

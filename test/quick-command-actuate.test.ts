@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { build } from 'esbuild'
 import { pathToFileURL } from 'node:url'
 import { beforeAll, afterAll, expect, it, vi } from 'vitest'
@@ -174,6 +175,40 @@ it('leaves tab questions, arbitrary values, task switches and ambiguous all comm
       expect(visibleListSwitch(text,mode),text).toBeUndefined()
     }
   }
+})
+
+it.each([
+  ['integrations','category',[
+    ['嘿，搭档，快帮我把技能这个分类给点开呗！','skills'],
+    ['应用那栏帮我点下，在分类里面。','apps'],
+    ['选分类这儿我要MCP啊。','mcp'],
+    ['换个分类，就选插件那个吧。','plugins'],
+    ['快，在分类里点技能嘛，就这！','skills'],
+  ]],
+  ['scheduled','status',[
+    ['行，现在任务状态那一栏给我选已完成吧。','completed'],
+    ['嘿，助手，快把状态筛选改成已开启吧！','enabled'],
+    ['帮我把任务状态筛选成全部吧，就这一个操作。','all'],
+  ]],
+  ['knowledge','library',[
+    ['嘿，搭档，快把经验记忆这个标签给点开呗！','memory'],
+    ['嘿助手，快帮我把文件资料这个页签给点开呗！','files'],
+  ]],
+] as const)('binds addressed selectors to the active %s page without guessing other targets',async(surface,field,steps)=>{
+  const {run,probe,page,state}=await fixture(surface)
+  try {
+    for(const [words,id]of steps) {
+      await run(words,words.replace(/[，。！]/gu,''))
+      expect((await probe({})).selected?.[field],words).toBe(id)
+    }
+    const prior=(await probe({})).selected
+    const first=steps[0][0]
+    for(const other of [steps[1][0],first+'等一下',first+'改天吧',first+'再把第一项打开']) {
+      await run(first,other).catch(()=>undefined)
+      expect((await probe({})).selected,other).toEqual(prior)
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
 })
 
 it('binds a spoken tab role to one literal option only in its visible list',()=>{
@@ -1154,6 +1189,117 @@ it('searches inside a named category or task status only for two complete direct
     expect(await tasks.page.locator('.st-search input').inputValue()).toBe('清点')
     expect(await tasks.state()).toMatchObject({text:'保留原稿',violations:[]})
   } finally {await tasks.page.close()}
+})
+
+it('hears an assignment of the current category without treating a report or task edit as a selector',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  try{
+    const all=[['技能','skills'],['应用','apps'],['MCP','mcp']] as const
+    const [label,id]=all[randomInt(all.length)]!
+    const other=label==='技能'?'应用':'技能'
+    const field=randomInt(2)?'分类':'类别'
+    const text='嘿，快把当前'+field+'改成'+label+'吧！'
+    const heard=text.replace(/[，！]/gu,'')
+    for(const bad of [heard.replace(label,other),heard.replace(field,'任务状态'),heard+'算了',heard+'吗',
+        '别'+heard,'他刚才说'+heard,heard+'然后安装',heard.replace('改成','是')]){
+      await run(text,bad).catch(()=>{})
+      expect((await probe({})).selected?.category,bad).toBe('plugins')
+    }
+    for(const bad of ['当前'+field+'是'+label+'吗','告诉我当前'+field,'如果把当前'+field+'改成'+label+'呢',
+        '当前任务状态改成已暂停','别把当前'+field+'改成'+label]){
+      await run(bad).catch(()=>{})
+      expect((await probe({})).selected?.category,bad).toBe('plugins')
+    }
+    await run(text,heard)
+    expect((await probe({})).selected?.category,text).toBe(id)
+    for(const [name,key] of [...all,['插件','plugins'] as const]){
+      const next='把当前'+field+'换成'+name
+      for(const unsafe of [next.replace(field,'任务状态'),next.replace('换成','是'),next+'取消']){
+        const selected=(await probe({})).selected?.category
+        await run(next,unsafe).catch(()=>{})
+        expect((await probe({})).selected?.category,unsafe).toBe(selected)
+      }
+      await run(next,next+'。')
+      expect((await probe({})).selected?.category,next).toBe(key)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it('opens a named list matching a status without opening an item or changing its state',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  try{
+    const label=randomInt(2)?'已暂停':'已完成',other=label==='已暂停'?'已完成':'已暂停'
+    const lead=randomInt(2)?'帮我去看看':'我要看到'
+    const text=lead+'定时任务里状态是'+label+'的'+(randomInt(2)?'那些':'项目')+'。'
+    const spoken=text.slice(0,-1)
+    for(const bad of [spoken.replace(label,other),spoken.replace('里状态是','里状态改成'),
+        '别'+spoken,'他说'+spoken,spoken+'别去了',spoken+'再删除',spoken+'有几条',spoken+'吗']){
+      await run(text,bad).catch(()=>{})
+      expect(navigate,bad).not.toHaveBeenCalled()
+    }
+    await run(text,spoken)
+    expect(navigate.mock.calls.map(([target])=>target),text).toEqual(['scheduled'])
+    expect((await probe({})).selected?.status).toBe(label==='已暂停'?'paused':'completed')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it('keeps a named category and its literal term together after a directional preposition',async()=>{
+  const {page,run,state,probe,navigate} = await fixture('integrations')
+  try {
+    const label=randomInt(2)?'技能':'应用', other=label==='技能'?'应用':'技能'
+    const term=['图标设计','简历整理','工业制图','段落排版'][randomInt(4)]!
+    const text='到'+label+'这个分类里面，帮我查查'+term+'。'
+    const heard=text.replace(/[，。]/gu,'')
+    const query=page.locator('.ig-search input[name=query]')
+    for(const bad of [heard+'吗',heard+'算了',heard+'再安装',heard+'有几个',heard+'能用吗',heard+'不用查了',
+        heard.replace(term,'行程表'),heard.replace(label,other),'别'+heard,'他说'+heard,heard.replace('分类','状态'),heard.replace('这个','那个')]){
+      await run(text,bad).catch(()=>{})
+      expect((await probe({})).selected?.category,bad).toBe('plugins')
+      expect(await query.inputValue(),bad).toBe('')
+    }
+    for(const bad of [heard+'吗',heard+'算了',heard+'再安装',heard+'有几个',heard+'还是算了',heard+'是否已安装',heard+'的用法',
+        '别'+heard,'他说'+heard,heard.replace('分类','状态'),heard.replace('查查','看看有没有')]){
+      await run(bad).catch(()=>{})
+      expect((await probe({})).selected?.category,bad).toBe('plugins')
+      expect(await query.inputValue(),bad).toBe('')
+    }
+    await run(text,heard)
+    expect((await probe({})).selected?.category).toBe(label==='技能'?'skills':'apps')
+    expect(await query.inputValue()).toBe(term)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it('accepts a literal list keyword assignment under the active files tab only',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('knowledge')
+  try {
+    const term=['展览清单','研发计划','物流报价','期末作业'][randomInt(4)]!
+    const phrase='嘿，赶紧在文件资料标签下把列表里的检索词改成'+term+'！'
+    const spoken=phrase.replace(/[，！]/gu,'')
+    const query=page.locator('.knowledge-search input')
+    for(const peer of [spoken+'算了',spoken+'吗',spoken+'然后清空',spoken+'并且发送',spoken.replace('检索词','关键词'),
+      spoken.replace('文件资料','经验记忆'),spoken.replace(term,'合同目录'),spoken.replace('改成','换成'),'别'+spoken]){
+      await run(phrase,peer).catch(()=>{})
+      expect(await query.inputValue(),peer).toBe('')
+    }
+    for(const bad of [spoken+'吗',spoken+'算了',spoken+'先别改','有人说'+spoken,spoken.replace('文件资料','技能'),
+      spoken.replace('检索词','文件名'),spoken.replace('标签下','文件中'),spoken.replace('改成','换成了')+'吗']){
+      await run(bad).catch(()=>{})
+      expect(await query.inputValue(),bad).toBe('')
+    }
+    await run(phrase,spoken)
+    expect(await query.inputValue()).toBe(term)
+    expect((await probe({})).selected?.library).toBe('files')
+    expect(navigate).not.toHaveBeenCalled()
+    await run('点击经验记忆标签')
+    await expect(run(phrase,spoken)).rejects.toThrow()
+    expect((await probe({})).selected?.library).toBe('memory')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
 })
 
 it('allows an explicit search inside the mounted files view without changing knowledge sections',async()=>{

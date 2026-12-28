@@ -97,9 +97,9 @@ export function measurementPanel(config){
    args={symbols:p.symbols.slice()}
    identities.push(source)
   }else if(source==='usgs-earthquakes'){
-   check(only(p,['limit','minMagnitude'])&&positive(p.limit)&&p.limit<=100&&Number.isFinite(p.minMagnitude)&&
-    p.minMagnitude>=-2&&p.minMagnitude<=10,'请指定震级下限和最多 100 个事件。')
-   args={minMagnitude:p.minMagnitude,limit:p.limit}
+   check(only(p,['limit','minMagnitude','days'])&&(p.days===undefined||positive(p.days)&&p.days<=7)&&positive(p.limit)&&p.limit<=100&&Number.isFinite(p.minMagnitude)&&
+    p.minMagnitude>=-2&&p.minMagnitude<=10,'请指定 1 到 7 天的窗口、震级下限和最多 100 个事件。')
+   args={minMagnitude:p.minMagnitude,limit:p.limit,...(p.days!==undefined?{days:p.days}:{})}
    identities.push(source)
   }else{
    check(only(p,['lat','lon','limit'])&&coordinate(p.lat,90)&&coordinate(p.lon,180)&&positive(p.limit)&&p.limit>=2&&p.limit<=48,
@@ -244,10 +244,11 @@ function priceRows({p,r}){
 
 function earthquakes({p,r},local){
  const {start,end}=r.coverage??{},zone=local?'北京时间':'UTC'
+ const days=p.days??1,windowLabel=days===1?'24 小时':days+' 天'
  const query=new URL(r.sourceUrl)
  const args={format:'geojson',starttime:start,endtime:end,minmagnitude:p.minMagnitude,limit:p.limit,orderby:'time'}
  check(query.origin==='https://earthquake.usgs.gov'&&query.pathname==='/fdsnws/event/1/query'&&
-  isoTime(start)&&isoTime(end)&&seconds(end)-seconds(start)===86400000&&r.records.length<=p.limit&&
+  isoTime(start)&&isoTime(end)&&seconds(end)-seconds(start)===days*86400000&&r.records.length<=p.limit&&
   seconds(end)<=seconds(r.receivedAt)&&Object.entries(args).every(([k,v])=>query.searchParams.get(k)===String(v))&&
   query.searchParams.size===Object.keys(args).length&&r.units?.depth==='km','USGS 事件窗口或过滤条件无法核实。')
  const links=[],rows=[],ids=[]
@@ -263,14 +264,14 @@ function earthquakes({p,r},local){
   rows.push([a.place||a.id,a.magnitude,a.depth??'缺测',dateTime(a.time,local)+a.time.slice(16,19),a.latitude,a.longitude,a.id,a.time])
  }
  check(unique(ids),'USGS 返回了重复的事件编号。')
- const scope='近 24 小时 · 震级 ≥ '+p.minMagnitude
+ const scope='近 '+windowLabel+' · 震级 ≥ '+p.minMagnitude
  return {rows,rowLinks:links,columns:['位置','震级','深度（km）','发生时间（'+zone+'）','纬度（°）','经度（°）','事件编号','原始时间（UTC）'],
-  asOf:scope+' · 截至 '+dateTime(end,local)+' '+zone,
+  asOf:scope+(rows.length===p.limit?' · 最新 '+p.limit+' 条':'')+' · 截至 '+dateTime(end,local)+' '+zone,
   note:'USGS · '+dateTime(start,local)+' 至 '+dateTime(end,local)+'（'+zone+'），按发生时间倒序，最多 '+p.limit+
    ' 条。分布仅覆盖返回的记录，震级类型以各事件页为准，初测值可能修订。',
-  sources:[{label:'USGS · 最近 24 小时查询',url:r.sourceUrl},
+  sources:[{label:'USGS · 最近 '+windowLabel+'查询',url:r.sourceUrl},
    {label:'USGS · 震源深度说明',url:'https://www.usgs.gov/faqs/what-depth-do-earthquakes-occur-what-significance-depth'}],
-  exploration:axis([column(1,'震级'),column(2,'深度','km')],{identity:6,detail:[3,4,5],eventTime:3,link:'原始事件',order:'high',windowEnd:end,
+  exploration:axis([column(1,'震级'),column(2,'深度','km')],{identity:6,detail:[3,4,5],eventTime:3,link:'原始事件',order:'high',windowEnd:end,...(days>1?{windowStart:start}:{}),
    ...(!rows.length?{emptyResult:'USGS 该时间范围内没有符合条件的事件'}:{})})}
 }
 
@@ -385,8 +386,11 @@ export function assertObservationProgress(prior,next){
   if(!(next.rows[0][0]>=prior.rows[0][0]))
    throw Object.assign(Error('本次预报的有效时段较早，已保留整组预报。'),{refreshIssue:'older-forecast'})
  }
- if(b.windowEnd&&a.windowEnd)
+ if(b.windowEnd&&a.windowEnd){
+  const span=s=>s.windowStart?seconds(s.windowEnd)-seconds(s.windowStart):86400000
+  check(span(b)===span(a),'地震目录的查询时长已改变，已保留原有范围。')
   check(seconds(b.windowEnd)>=seconds(a.windowEnd),'本次查询窗口较早，已保留较新的记录。')
+ }
  if(b.through&&a.through)check(b.through>=a.through,'统计截止日早于上次，已保留较新的统计。')
  if(a.quoteTime!==undefined)check(b.quoteTime===a.quoteTime&&prior.rows.length===next.rows.length&&
   prior.rows.every((row,i)=>row[a.identity]===next.rows[i][b.identity]&&row[a.quoteTime]<=next.rows[i][b.quoteTime]),

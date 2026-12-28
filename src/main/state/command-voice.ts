@@ -445,7 +445,10 @@ export class CommandVoice {
       if (pcm && !last && this.spare && this.canConnect()) this.discardAgedSpare(3400)
       this.prepare()
       if (pcm && !last) this.spare?.reserveForSpeech()
-      if ((this.reader?.ready || this.reader?.loadingModel) && !this.proof) {
+      // The previous utterance may still be decoding as this one starts.
+      // Keep this phrase's evidence from its first frame, just as during
+      // warm-up. Decoding still requires an idle reader and never queues.
+      if (!this.proof && (this.reader?.ready || this.reader?.loadingModel || this.reader?.model)) {
         this.choice = new ChoiceAudio()
         if (this.prefix) this.choice.observe('local', this.prefix)
       }

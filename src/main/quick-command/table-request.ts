@@ -495,14 +495,20 @@ function topicSet(raw: string) {
   // later row must repeat the same physical axis and its own amount.
   // 看表呢 + 把 can also introduce a scoped possessive. Keep the
   // particle, qualifier and all later references in both readings.
-  const batch=/^(看(?:这张)?表格?呢?)(,?)([把将])(?=\p{Script=Han})/u.exec(s)
+  const batch=/^(看(?:这张)?表格?呢?|我看一下(?:这张)?表格?)(,?)([把将])(?=\p{Script=Han})/u.exec(s)
   if(batch){
     const text=s.slice(batch[1]!.length+batch[2]!.length)
     const framed=batch[1]!.endsWith('呢')
-    const grouped=groupedValues(text,!framed)
+    // A first-person aside can precede an explicit batch of edits.
+    // Keep the possessive and a locator or 的 for each following row.
+    // Unlike the 呢 frame it must have an audible clause break on at
+    // least one transcript. inquiryOnly checks that before any edit.
+    const aside=batch[1]!.startsWith('我看一下')
+    const grouped=groupedValues(text,!framed&&!aside)
     if(grouped?.groupAxis==='record'){
+      if (aside && (!grouped.references?.every(Boolean) || !/[行列]$/u.test(grouped.locator))) return
       const plan:TableRequest={kind:'numbers',...grouped,
-        locationCue:{lead:batch[1]!+batch[3]!,link:framed?'的':'',ending:'',verb:''}}
+        locationCue:{lead:batch[1]!+batch[3]!,link:framed||aside?'的':'',ending:'',verb:''}}
       return {plan,pause:!!batch[2],framed}
     }
   }

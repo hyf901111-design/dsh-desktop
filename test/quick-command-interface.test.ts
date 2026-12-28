@@ -627,6 +627,36 @@ it('clears a named keyword on the current list only, keeping separate filters an
   }finally{await page.close()}
 })
 
+it('does not let a type reset discard an unresolved status or vice versa',async()=>{
+  const {page,run,get,state,navigate}=await fixture()
+  try{
+    await run('只看已完成的全局任务')
+    await run('搜索巡查')
+    const before=await get({})
+    const pending='任务状态悬疑暂停，类型那儿我得看全部类型'
+    for(const [a,b=a]of [
+      [pending,'任务状态悬。疑暂停。类型，那我的看全部类型'],
+      ['状态已暂停，类型给我看全部类型'],
+      ['任务状态悬疑开启，任务类型显示全部'],
+      ['类型组件任务，状态那边显示全部状态'],
+      ['类型是全局，状态这里看全部'],
+      ['状态不确定，类型我想看全部类型'],
+      ['把任务类型改成全部类型，状态调到已开启',pending],
+    ]){
+      await run(a!,b!).catch(()=>{})
+      const after=await get({})
+      expect(after.selected,a).toEqual(before.selected)
+      expect(after.facts,a).toEqual(before.facts)
+    }
+    await run('请把任务类型筛选栏改成全部类型，状态筛选框换到已暂停。')
+    expect((await get({})).selected).toMatchObject({status:'paused',type:'all'})
+    await run('把类型和状态都清空')
+    expect((await get({})).selected).toMatchObject({status:'all',type:'all'})
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('never spreads a search reset to another named assignment when the spoken pause is missing',async()=>{
   const {page,run,get,state,navigate}=await fixture()
   try{
@@ -2112,6 +2142,56 @@ it('keeps literal list searches intact across field pauses and explicit characte
     expect(await page.locator('.ig-search input').inputValue()).toBe('档案')
     expect((await get({})).selected).toEqual(before)
     expect(await state()).toMatchObject({focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('binds the spoken column to its filter and requires a literal verb on at least one reading',async()=>{
+  const {page,run,get,state,navigate}=await fixture()
+  try {
+    await run('把任务类型改成全局任务')
+    const label=randomInt(2)?'已开启':'已暂停'
+    const words='你把任务状态那一栏给勾成'+label+'就行'
+    const heard=words.replace('勾成','构成')
+    const pinned=(await get({})).selected
+    for(const peer of [words.replace(label,'已完成'),words.replace('状态','类型'),words+'吗？',
+      '不要'+words,words+'，再开启任务',words.replace('那一栏','')]){
+      await run(words,peer).catch(()=>{})
+      expect((await get({})).selected,peer).toEqual(pinned)
+    }
+    await run(heard,heard).catch(()=>{})
+    expect((await get({})).selected).toEqual(pinned)
+    await run(words+'。',heard)
+    expect((await get({})).selected).toMatchObject({type:'global',status:label==='已开启'?'enabled':'paused'})
+    await navigate('integrations')
+    await run('快点啊，分类那儿帮我点技能这一项。','快点啊分类那儿帮我点技能这一项')
+    expect((await get({})).selected.category).toBe('skills')
+    for(const peer of ['分类那儿别点应用这一项','分类这边点应用那项后卸载','快点啊分类那儿帮我点插件这一项']){
+      await run('快点啊分类那儿帮我点应用这一项',peer).catch(()=>{})
+      expect((await get({})).selected.category,peer).toBe('skills')
+    }
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  } finally {await page.close()}
+})
+
+it('pairs a direct list search with a category change without treating an ongoing search as a new command',async()=>{
+  const {page,run,get,state}=await fixture('plugin')
+  try{
+    const field=page.locator('.ig-search input[name=query]')
+    await run('分类改成技能，然后在列表里搜花呗')
+    const term=['会议记录','年度预算','社区计划','海边酒吧'][randomInt(4)]!
+    const head='给我把分类换成应用'
+    const words=head+'再搜索'+term
+    const ongoing=head+'，在搜搜'+term
+    for(const [a,b] of [[ongoing,ongoing],[words,ongoing.replace(term,'别的词')],[words,ongoing.replace('应用','插件')],
+      [words,head],[words,'别'+ongoing],[words,ongoing+'，再停用'],[words,ongoing+'吗？']]){
+      await run(a!,b!).catch(()=>{})
+      expect((await get({})).selected.category,b).toBe('skills')
+      expect(await field.inputValue(),b).toBe('花呗')
+    }
+    await run(ongoing+'。',words)
+    expect((await get({})).selected.category).toBe('apps')
+    expect(await field.inputValue()).toBe(term)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
   }finally{await page.close()}
 })
 
@@ -4978,6 +5058,55 @@ it('keeps a list reference separate from one-use action tokens and invalidates i
   } finally {
     await page.close()
   }
+})
+
+it.each(['integrations','scheduled'])('stops a bare search already in speech when the preceding filter fails on %s',async surface=>{
+  const {page,probe,navigate,state}=await fixture(surface)
+  const binding={mode:surface,sessionId:'A',ownerAccountId:'B',generation:'1'}
+  const ui=new ClientInterface(probe,navigate,()=>true)
+  const desk=vi.fn(async()=> 'unexpected')
+  const client=vi.spyOn(ui,'run')
+  let send!:(event:object,remote?:string)=>void
+  const c=new CommandController({
+    startCommand(req,deliver){
+      send=(event,remote)=>deliver({...req,...event} as Parameters<typeof deliver>[0],remote?async()=>remote:undefined)
+      return {ok:true,source:'cloud'}
+    },stop:vi.fn(),cancel:vi.fn(),
+  },{run:desk,clientFocused:()=>true,dispose:vi.fn()},vi.fn(),undefined,undefined,undefined,
+    {current:()=>binding,run:vi.fn()},ui)
+  const input=page.locator(surface==='integrations'?'.ig-search input':'.st-search input')
+  const phrase=surface==='integrations'?'状态改成已完成':'把分类改成技能'
+  const query=['目录','打卡','签到','校对'][randomInt(4)]!
+  const lookup=(randomInt(2)?'帮我搜一下':'搜索')+query
+  const speak=async(text:string)=>{
+    for(let i=0;i<6;i++)send({type:'level',level:.6})
+    send({type:'partial',text})
+    send({type:'utterance',text},text+'。')
+    await (c as any).recognition?.tail
+    await (c as any).draining
+  }
+  try{
+    c.microphone()
+    const run=ui.run.bind(ui)
+    let release!:()=>void
+    const pending=new Promise<void>(resolve=>{release=resolve})
+    client.mockImplementationOnce(async(...args)=>{await pending;return run(...args)})
+    const prior=speak(phrase)
+    await vi.waitFor(()=>expect(client).toHaveBeenCalledOnce())
+    send({type:'command-onset'})
+    release()
+    await prior
+    await expect(client.mock.results[0]!.value).rejects.toThrow()
+    await speak(lookup)
+    expect(await input.inputValue()).toBe('')
+    expect(navigate).not.toHaveBeenCalled()
+    // The same text spoken as a fresh request after feedback is independent.
+    send({type:'command-onset'})
+    await speak(lookup)
+    expect(await input.inputValue()).toBe(query)
+    expect(desk).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{c.dispose();await page.close()}
 })
 
 it.each(['scheduled','integrations'])('keeps a detached search from running in the wrong %s list after a rejected filter',async surface=>{

@@ -5,10 +5,74 @@ import { fixedNavigationPhrase, withdrawnRequest } from '../src/shared/spoken-na
 import { workAdmission, workCandidate } from '../src/main/quick-command/workspace-intent'
 import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
+import { fixedNavigation, samePageRequest } from '../src/main/quick-command/choice-confirmation'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 import { disputedSearchVerb } from '../src/main/quick-command/interface-search'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
+
+it('requires a full panel noun and keeps conversational lead-ins out of article titles',()=>{
+  const pick=(pool:string[])=>pool[randomInt(pool.length)]!
+  for(const side of ['左','右']){
+    for(const [word,open]of [['拉开',true],['合起来',false],['展开',true],['收起来',false]]as const){
+      const lead=pick(['来，来，','来来','来，','来'])+pick(['帮我把','给我把','替我把','请把'])
+      const noun=side+pick(['边那一栏','侧的这一栏','边那条侧栏','边的那个边栏','侧边栏'])
+      const text=lead+noun+word
+      expect(fixedNavigation(text),text).toMatchObject({target:{kind:'panel',panel:side==='左'?'left':'right',open}})
+      for(const other of ['来回'+text,'他说'+text,'问'+text,'先别'+text,text+'吗？',text+'然后点开文件',text+'算了',
+        text.replace(noun,side+'边那个'),text.replace(noun,side+'边那一列'),text.replace(noun,side+'边那一栏的标题'),
+        text.replace(noun,'表格'+side+'边那一栏'),'搜索'+text,'把标题改成'+text]){
+        expect(fixedNavigation(other),other).toBeUndefined()
+      }
+    }
+  }
+})
+
+it('allows a look at one named page only when an entire reading confirms the homophone',()=>{
+  for(const [page,target]of [['定时任务','scheduled'],['插件中心','plugin'],['知识库','knowledge']]as const){
+    const phrase=(randomInt(2)?'请你去':'麻烦到')+page+'瞧一眼'
+    const uncertain=phrase.replace('瞧','乔')
+    expect(fixedNavigation(uncertain)).toBeUndefined()
+    for(const [a,b]of [[uncertain,phrase],[phrase,uncertain]]as const){
+      expect(samePageRequest(a,b+'。')?.route.target).toBe(target)
+    }
+    for(const wrong of [uncertain,'他说'+phrase,'先别'+phrase,phrase+'呢？',phrase+'搜市价',phrase+'，算了',
+      phrase.replace('瞧一眼','看看'),phrase.replace(page!,'表格'),phrase.replace(page!,page+'目录')]){
+      expect(samePageRequest(uncertain,wrong),wrong).toBeUndefined()
+      expect(samePageRequest(wrong,uncertain),wrong).toBeUndefined()
+    }
+  }
+})
+
+it('keeps a spoken address or a place suffix on the same built-in page and rejects an extra object',()=>{
+  const apps=['图像工厂','定时任务','研究看板','插件中心','知识库']
+  const any=[...apps,'表格','笔记','聊天','演示文稿']
+  const pick=(pool:string[])=>pool[randomInt(pool.length)]!
+  for(let i=0;i<12;i++){
+    const page=pick(any),site=pick(apps)
+    const where=pick(['那儿','这儿','那边','这里'])
+    const go=pick(['切到','切去','切换到','转到','切回'])
+    for(const [name,raw] of [
+      [page,'喂，'+pick(['帮我','快','赶紧','直接'])+'把当前页面切到'+page+'！'],
+      [page,'帮忙，'+go+page+where+'吧。'],
+      [page,'把页面切换到'+page+'，现在就办。'],
+      [site,site+'，'+pick(['帮我切换过去','带我过去','你给我跳过去'])+'。']
+    ] as const){
+      const plain=raw.replace(/[，。！]/gu,'')
+      for(const phrase of [raw,plain]){
+        expect(fixedNavigationPhrase(phrase),phrase).toEqual({kind:'page',phrase:'打开'+name})
+        expect(directedSpeech(phrase,false,true),phrase).toBe(true)
+        expect(workCandidate(phrase,'spreadsheet'),phrase).toBe(false)
+      }
+      expect(confirmedTranscript(plain,raw,true),raw).toBeTruthy()
+      for(const s of ['他说'+raw,'先别'+raw,plain+'吗？',plain+'等会再办',plain+'再去搜客户',
+         raw.replace(name,name+'里的报告'),'发给小林'+raw,'输入'+raw,'不要'+plain+'然后再回来'])
+        expect(fixedNavigationPhrase(s),s).toBeUndefined()
+    }
+  }
+  for(const s of ['聊天帮我转过去','表格你带我过去','那个文件帮我转过去','喂我要发给聊天那儿','刚才打开的笔记那儿','喂，别打开右边聊天那儿'])
+    expect(fixedNavigationPhrase(s),s).toBeUndefined()
+})
 
 it('opens the named application page without enabling a plugin or touching an individual file',()=>{
   const name=['表格','研究看板','笔记','插件中心'][randomInt(4)]!

@@ -129,33 +129,63 @@ function pausedSelection(view:Board,a:string,b:string) {
   return [prefix+x.value,prefix+y.value] as const
 }
 
+// An explicit axis after a quantity ("设成 300 像素宽") belongs
+// to this one card. Never repair a missing axis, alter a numeric unit,
+// or take a bare "300 宽" as a complete two-dimensional assignment.
+function pairedSizeTail(view: Board, a: string, b: string) {
+  const read=(raw:string)=>{
+    if(raw.length>82||/[\r\n?？]|[0-9０-９][\s,，。]+[0-9０-９]/u.test(raw))return
+    const words=raw.normalize('NFKC').replace(/ /gu,'').replace(/[。!]$/u,'')
+    const phrase=/^((?:当前|现在的?这(?:一?[张块个])?|这(?:一?[张块个])?|[左右][上下](?:角|方)?的?[那这]?(?:一?[张个块])?)(?:卡片|组件))(?:,?((?:太|有点)([窄宽矮高])了?))?,?((?:现在就|马上|直接|赶紧)?(?:帮我|给我|请你|替我)?)(?:设(?:置)?|调(?:整)?|改)[成为到]([1-9]\d{1,3})(个?像素|px)?(?:,?(那么|这么))?([宽高])(?:吧|呗)?$/iu.exec(words)
+    if(!phrase||(!phrase[6]&&!phrase[7]))return
+    if(phrase[3]&&(/[宽窄]/u.test(phrase[3])!==(phrase[8]==='宽')))return
+    const corner=/^([左右][上下])/u.exec(phrase[1]!)?.[0]
+    return {words,corner,request:phrase[0].replace(/,/gu,'').replace(/^这(?:个)?(?=卡片|组件)/u,'这'),
+      number:phrase[5]!,attr:phrase[8]!,unit:phrase[6]??''}
+  }
+  const x=read(a),y=read(b)
+  if(!x&&!y)return
+  if(!x||!y||x.request!==y.request)throw Error(unique)
+  // If the apparent reference is also a title, leave every card intact.
+  if(view.nodes.some(n=>{
+    const name=n.title?.normalize('NFKC').replace(/[\s,。]/gu,'')
+    return name&&name.length>=2&&[x,y].some(w=>w.words.replace(/,/gu,'').includes(name))
+  }))throw Error(unique)
+  if(!x.corner&&!currentCard(view,'把当前卡片的'))throw Error(unique)
+  const result='把'+(x.corner??'当前')+'卡片的'+x.attr+'度改成'+x.number+x.unit
+  return [result,result] as const
+}
+
 // Short 卡 is also used for payment cards. Require a live canvas,
 // explicit 现在/当前 + 这 + possessive and the same edited property
 // on both readings. Keep both values for the normal edit comparison.
 function pairedCurrentAddress(view:Board,a:string,b:string){
   if(Math.max(a.length,b.length)>128||/[\r\n？?]/u.test(a+b))return
-  const paused=pausedSelection(view,a,b)
+  const paused=pairedSizeTail(view,a,b)??pausedSelection(view,a,b)
   if(paused)return paused
   const short=/^((?:请你?|麻烦你?|给我|帮我|替我|快点?|赶紧|先){0,3}[把将](现在|当前)这(?:[一1]?([张个块]))?(卡片?)的)((?:主?标题|名称|名字|宽度?|高度?)(?:直接|给我|帮我)?(?:改|换|设置?|调[整]?)(?:成|为|到|至))/u
-  const x=short.exec(a),y=short.exec(b)
+  const greeting=/^(小?助手|搭档)[，,。]?(?=[把将])/u
+  const first=greeting.exec(a),second=greeting.exec(b)
+  const x=short.exec(a.slice(first?.[0].length??0)),y=short.exec(b.slice(second?.[0].length??0))
   let heads:string[],phrases:string[]
   if(x?.[4]==='卡'||y?.[4]==='卡'){
     if(!x||!y||x[2]!==y[2]||x[3]&&y[3]&&x[3]!==y[3]||x[5]!==y[5])throw Error(unique)
-    heads=[x[1]!,y[1]!]
-    phrases=[x[0],y[0]]
+    if(first?.[1]!==second?.[1])throw Error(unique)
+    heads=[(first?.[0]??'')+x[1]!, (second?.[0]??'')+y[1]!]
+    phrases=[(first?.[0]??'')+x[0], (second?.[0]??'')+y[0]]
     // Resolve both spellings against the same live board before
     // canonicalizing them. A title matching either form must win a veto.
-    for(const h of heads)if(!candidates(view,h,true).selection)throw Error(unique)
+    for(const h of heads)if(!candidates(view,h.replace(greeting,''),true).selection)throw Error(unique)
   }else{
     // 来把 and 来吧 can meet at the pause before the noun. Keep
     // the explicit imperative on one reading and all quantities on both.
     const lead=/^((来[，,]?把|来吧[，,])当前卡片的)(?=[宽高]度?(?:直接)?改[成为到])/u
     const left=lead.exec(a),right=lead.exec(b)
-    if(!left||!right||left[2]!.includes('把')===right[2]!.includes('把'))return
+    if(!left||!right||(!left[2]!.includes('把')&&!right[2]!.includes('把')))return
     heads=[left[1]!,right[1]!]
     phrases=heads
   }
-  const aliases=phrases.flatMap(h=>[h,h.replace(/[，,]/gu,'').replace('1','一')])
+  const aliases=phrases.flatMap(h=>[h,h.replace(/[，,。]/gu,'').replace('1','一')])
   if(view.nodes.some(n=>{
     const title=n.title?.normalize('NFKC').replace(/[\s,。]/gu,'')
     return title&&title.length>=2&&aliases.some(v=>v.includes(title))
@@ -170,7 +200,7 @@ function pairedCurrentAddress(view:Board,a:string,b:string){
 // “我现在选”. Resolve the full role before either name lookup, keeping
 // the property, proposed value and any question intact in each reading.
 function pairedSelectionProperty(view: Board, a: string, b: string) {
-  const role = /^(?:请你?|麻烦你?|帮我|替我|给我|就|先|你){0,3}(?:把|将)?((?:我(?:现在|当前|目前|正(?:在)?)?|(?:现在|当前|目前)我)选(中)?的(?:[这那][一1]?[张块个])?(?:卡片|组件|卡块))的?[，,]?(?=(?:主?标题|名称|名字|[宽高]度?)(?:给我|帮我|直接)?(?:改|更改|换|替换|调|设|变|修改))/u
+  const role = /^(?:请你?|麻烦你?|帮我|替我|给我|就|先|你){0,3}(?:把|将)?((?:我(?:现在|当前|目前|正(?:在)?)?|(?:现在|当前|目前)我|(?<=[把将])(?:现在|当前|目前))选(中)?的(?:[这那][一1]?[张块个])?(?:卡片|组件|卡块))的?[，,]?(?=(?:主?标题|名称|名字|[宽高]度?)(?:给我|帮我|直接)?(?:改|更改|换|替换|调|设|变|修改))/u
   const left = role.exec(a), right = role.exec(b)
   if ((!left || left[2]) && (!right || right[2])) return
   const key = (s:string) => s.replace('选中的','选的').replace('1','一')
@@ -178,7 +208,7 @@ function pairedSelectionProperty(view: Board, a: string, b: string) {
   const aliases = [left[0],right[0]].flatMap(s => [s,key(s)])
   if (view.nodes.some(n => {
     const title = n.title && normal(n.title).replace(/[，,。]/gu,'')
-    return title && title.length >= 2 && aliases.some(s => s.includes(title))
+    return title && title.length >= 2 && aliases.some(s => s.includes(title)||s.includes(key(title)))
   })) throw Error(unique)
   const address = '把选中的这张卡片的'
   return [address + a.slice(left[0].length), address + b.slice(right[0].length)] as const
@@ -204,6 +234,28 @@ function pairedIntroduction(view:Board, a:string, b:string) {
   }
   return [hit[0],hit[0]] as const
 }
+// A full stop can split a spatial address syllable by syllable. One
+// reading must have an intact address and an unambiguous greeting.
+// Keep both literal measurements, including order and units. The caller
+// has already rejected punctuation inside a number.
+function splitCornerSize(view: Board, a: string, b: string, x: string, y: string) {
+  if (!a.slice(0,-1).includes('。') && !b.slice(0,-1).includes('。') &&
+      !x.startsWith('黑') && !y.startsWith('黑')) return
+  const greeting = (s:string) => s.replace(/^黑/u,'嘿')
+  if (greeting(x)!==greeting(y)) return
+  const corner = /^((?:嘿|黑|哎|喂|嗯)(?:请你?|赶紧|马上|帮我|快点?)?[把将][左右][上下](?:角|方|边)?的?[这那]?(?:[一1]?[张个块])?(?:卡片|组件)的?)([宽高])度?(?:改|设置?|调整?)[成为到][1-9]\d{1,3}(?:像素|px)?([宽高])度?(?:改|设置?|调整?)[成为到][1-9]\d{1,3}(?:像素|px)?(?:吧|呗)?$/u
+  const left = corner.exec(x), right = corner.exec(y)
+  if (!left || !right || left[2]===left[3]) return
+  const clear = (s:string) => !s.trimStart().startsWith('黑') && !s.trimEnd().replace(/[。！!]$/u,'').includes('。')
+  if (!clear(a) && !clear(b)) throw Error(unique)
+  const addresses = [left[1]!,right[1]!]
+  if (view.nodes.some(node=>{
+    const title = node.title && normal(node.title).replace(/[.。,]/gu,'')
+    return title && title.length>=2 && addresses.some(h=>h.includes(title))
+  })) throw Error(unique)
+  return [greeting(x),greeting(y)] as const
+}
+
 // A recognizer may segment a title into short sentences. Only reconcile
 // an explicit, single dimension request against a literal second address.
 // Keep each measurement intact for the ordinary two-plan comparison.
@@ -214,6 +266,8 @@ function pairedSizeAddress(view: Board, a: string, b: string) {
   if(a.length<=128&&b.length<=128&&!/[\r\n]|[0-9０-９][\s，,。]+[0-9０-９]/u.test(a+';'+b)){
     const compact=(s:string)=>s.replace(/[\s，,。]/gu,'').replace(/[!！]$/u,'')
     const x=compact(a),y=compact(b)
+    const paired = splitCornerSize(view,a,b,x,y)
+    if (paired) return paired
     const particle=/(?:宽|高)度?(?:改|设置?|调整?)(?:为|成|到)[1-9]\d{1,3}像素呗$/u
     if(particle.test(x)&&y===x.slice(0,-1)+'北')b=b.replace(/北(?=[。！!\s]*$)/u,'呗')
     if(particle.test(y)&&x===y.slice(0,-1)+'北')a=a.replace(/北(?=[。！!\s]*$)/u,'呗')

@@ -362,8 +362,13 @@ export function cartesianChartPresentation(spec) {
   for(let column=1;column<detailColumns.length;column++){
     const detail=detailColumns[column];
     const duplicate=typeof detail==='string'&&Array.isArray(spec.detailRows)&&spec.detailRows.length===spec.labels.length&&
-      spec.series.some((series,i)=>withoutUnit(detail)===seriesNames[i]&&
-        spec.detailRows.every((row,point)=>row?.[column]===series.values[point]));
+      spec.series.some((series,i)=>{
+        const monthly=unit==='%'&&detailColumns[0]==='月末交易日'&&detail===seriesNames[i]+' 涨跌（%）';
+        if(!monthly&&withoutUnit(detail)!==seriesNames[i]||
+           !spec.detailRows.every((row,point)=>row?.[column]===series.values[point]))return false;
+        if(monthly)seriesHeaders[i]=detail;
+        return true;
+      });
     (duplicate?duplicateDetails:selectedDetails).push(column);
   }
   return {unit,seriesNames,seriesHeaders,detailColumns,selectedDetails,duplicateDetails};

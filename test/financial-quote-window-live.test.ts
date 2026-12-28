@@ -5,7 +5,7 @@ import {bindingOfferReads,pricePlanningOffer,expandWorkbenchBindings} from '../p
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {financialWidgetSpec} from '../packages/dsh-research-task-runtime/financial-widget-contract.js'
 import {financialBarQuote} from '../scripts/lib/financial-widget-client.mjs'
-import {closeDrawdown} from '../scripts/lib/financial-close-drawdown.mjs'
+import {closeDrawdown,confirmedDailyCloses,nextMainlandCloseCheck} from '../scripts/lib/financial-close-drawdown.mjs'
 
 const live=it.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1')
 live('links a verified single name with its rolling daily closes and an ordered peak and trough',async()=>{
@@ -105,4 +105,100 @@ live('links a verified single name with its rolling daily closes and an ordered 
   expect(closeDrawdown(sample.slice().reverse(),60)).toBeUndefined()
   expect(closeDrawdown(sample.concat(sample.slice(-1)),60)).toBeUndefined()
   expect(closeDrawdown(sample.slice(2),60)?.shortfall).toBe(2)
+},70000)
+
+live('finds the first return to a closing peak after the deepest loss in each actual daily window',async()=>{
+  const reader=createPublicDataClient()
+  const client=createPublicFinancialWidgetData({identity:()=>null})
+  for(const [ticker,name] of [['sh600519','贵州茅台'],['sz300750','宁德时代']] as const){
+    const args={operation:'query',source:'tencent-quotes',parameters_json:JSON.stringify({symbols:[ticker]})}
+    const response=await reader.query(args)
+    const raw='给我做一个'+name+'最近六十个交易日最大收盘回撤工作台，点选收盘价看峰值和谷底。'
+    const identity={tool:'public_data_query',args,response}
+    const offer=pricePlanningOffer(raw,[{type:'tool/call',data:{name:identity.tool,arguments:args}}],[identity])
+    const view=offer?.views[0]
+    if(!view)throw Error('没有与真实行情匹配的回撤视图')
+    const plan=validateWorkbench(expandWorkbenchBindings({
+      title:name+' · 最大回撤',requestId:'drawdown-'+ticker,originalRequest:raw,
+      panels:[{type:view.type,title:'峰谷与修复',layout:'wide',binding:view.id}]
+    },raw,[identity]))
+    const spec=financialWidgetSpec(plan.panels[0]?.artifact)
+    if(spec?.study!=='close-drawdown')throw Error('未保留回撤分析')
+    const {symbols}=spec
+    expect(symbols[0]?.name).toBe(name)
+    const history=await client.query({action:'history',source:'default',period:'1d',adjustment:'none',symbols})
+    expect(history.source).toBe('腾讯财经')
+    expect(history.bars.length).toBeGreaterThanOrEqual(60)
+    const bars=history.bars
+    const last=bars.at(-1)!.date
+    const before=Date.parse(last+'T14:59:59+08:00')
+    const close=Date.parse(last+'T15:00:00+08:00')
+    const refresh=Date.parse(last+'T15:10:00+08:00')
+    // Probe the market clock around the date of a genuine source row.
+    expect(confirmedDailyCloses(bars,before)).toEqual(bars.slice(0,-1))
+    expect(confirmedDailyCloses(bars,close)).toEqual(bars)
+    expect(confirmedDailyCloses(bars,Date.parse(history.receivedAt))).toHaveLength(
+      Date.parse(history.receivedAt)<close?bars.length-1:bars.length)
+    expect(nextMainlandCloseCheck(before)).toBe(refresh)
+    expect(nextMainlandCloseCheck(close)).toBe(refresh)
+    expect(nextMainlandCloseCheck(refresh)).toBe(refresh+86_400_000)
+    for(const count of [2,10,20,30,60,90,120,240,320]){
+      const rows=history.bars.slice(-count)
+      const result=closeDrawdown(rows,count)
+      if(!result)throw Error('缺少可复核的收盘价')
+      let high=0,low=0,maxLoss=0
+      for(let j=1;j<rows.length;j++)for(let i=0;i<j;i++){
+        const loss=1-rows[j].close/rows[i].close
+        if(loss>maxLoss){high=i;low=j;maxLoss=loss}
+      }
+      let day=-1
+      if(maxLoss)for(let i=low+1;i<rows.length;i++){
+        if(rows[i].close>=rows[high].close){day=i;break}
+      }
+      expect(result).toMatchObject({high,low})
+      expect(result.recovery).toBe(day)
+      expect(result.loss).toBeCloseTo(-maxLoss*100,10)
+    }
+  }
+},70000)
+
+live('binds recovery and daily close checks to the verified stock without swallowing another analysis',async()=>{
+  const raw='用腾讯行情做一下贵州茅台近60个交易日收盘价的最大回撤工作台，能看从峰值到谷底、最近一次是否修复，收盘后每天更新。'
+  const args={operation:'query',source:'tencent-quotes',parameters_json:JSON.stringify({symbols:['sh600519']})}
+  const response=await createPublicDataClient().query(args)
+  const identity={tool:'public_data_query',args,response}
+  const reads=[{type:'tool/call',data:{name:identity.tool,arguments:args}}]
+  const offer=(text:string)=>pricePlanningOffer(text,reads,[identity])
+  for(const text of [raw,
+    '建个看板，贵州茅台最近 60 个交易日最大的收盘回撤，哪天首次修复？每天收盘后更新。',
+    '做一下贵州茅台近60个交易日的最大回撤工作台，按收盘价计算，是否回到前高？每个交易日收盘后刷新。']){
+    expect(pricePlanningOffer(text,[])?.hint,text).toContain('tencent-quotes')
+    const result=offer(text)
+    expect(result?.suggestion?.complete,text).toBe(true)
+    const view=result?.views?.[0]
+    if(!view)throw Error('未提供证券视图')
+    const plan=validateWorkbench(expandWorkbenchBindings({
+      title:'持仓观察',requestId:'recovery',originalRequest:text,
+      panels:[{type:view.type,title:'峰谷与修复',layout:'wide',binding:view.id}]
+    },text,[identity]))
+    const panel=plan.panels[0]
+    expect(panel?.title).toContain(response.records[0].name)
+    for(const title of ['近10个交易日回撤','000001 · 近60天','回撤'.repeat(39)]){
+      const retitled=validateWorkbench(expandWorkbenchBindings({
+        title:'个股复核',requestId:'name-check',originalRequest:text,panels:[{type:view.type,title,binding:view.id}]
+      },text,[identity])).panels[0]!.title
+      expect(retitled).toContain('贵州茅台')
+      expect(retitled).toContain('近60个交易日')
+      expect(retitled).not.toContain('000001')
+    }
+    expect(panel?.artifact).toMatchObject({period:'1d',study:'close-drawdown',visibleBars:60,
+      refreshEnabled:true,refreshMinutes:1440,adjustment:'none',symbols:[{code:'600519',market:'SH'}]})
+  }
+  for(const suffix of ['另外看招商银行','还看年化收益率','盘中修复','回本日期','修复需要多久','改成前复权',
+   '修复幅度','按最高价计算','再加一页新闻','每周刷新','看第二大回撤','收盘后 18:00 更新','换成新浪行情']){
+    expect(offer(raw+suffix)?.suggestion?.complete,suffix).not.toBe(true)
+  }
+  for(const phrase of ['什么时候回本','何时反弹','修复一下布局','修复速度','恢复到开盘价','什么时候会修复','不需要修复信息']){
+    expect(offer(raw.replace('最近一次是否修复',phrase))?.views.length??0,phrase).toBe(0)
+  }
 },70000)

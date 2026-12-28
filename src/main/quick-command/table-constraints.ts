@@ -166,16 +166,24 @@ export const attemptedHeader = (text: string) => {
 export function namedAxis(words: string) {
   if (!axisChange(words)) return
   const lead = /^(?:[啊哎诶哦嘿嗯](?:对[了啦])?,?)?(?:(?:我看(?:着|下|看|一下)(?:这张?|这个)?表格?|看(?:看|下|一下)?(?:这张?|这个)表格?|给个操作),?)?(?:请你?|麻烦你?|帮我|帮忙|给我|替我|快点?|赶紧){0,3}[把将]((?:当前|这张?|这个)?表格?[里中]的?)?/u.exec(words)
-  const match = /^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列栏]))(的?(?:名字|名称|表头|[行列](?:名|标签)))?(,?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我))?(?:直接)?(改名叫|改名为|重命名为|更名为|改成|改为|换成|替换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(words.slice(lead?.[0].length ?? 0))
+  // A polite imperative must still explicitly say "rename". Keep the
+  // closing question in wording for both readers to confirm. Never
+  // treat a proposed label or a question about a value as an edit.
+  const courtesy = lead && /^(?:请你?|麻烦你?|帮我|替我){1,2}[把将]/u.test(lead[0])
+    ? /,?(好吗|可以吗)[?。!]?$/u.exec(words) : null
+  const core = courtesy ? words.slice(0,courtesy.index) : words
+  const match = /^(\p{Script=Han}{2,26}?)([这那](?:一|1)?([行列栏]))(的?(?:名字|名称|表头|[行列](?:名|标签)))?(,?(?:现在)?(?:请你?|麻烦你?|帮我|给我|替我))?(?:直接)?(改名叫|改名为|重命名为|更名为|改成|改为|换成|替换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(core.slice(lead?.[0].length ?? 0))
   if (!match) return
   const [,old,marker,axis,role='',appeal='',verb,value,ending=''] = match
+  if(courtesy && (!verb!.includes('名') || ending || appeal || /[!。]$/u.test(core) ||
+      /再|以后|之前|然后|还是|听起来|觉得|合不|行不|好不|适合|已经|将来|考虑|怎样|为好|可行|对吧|先别|暂停|稍后|等会|还要|不必|接着|接下来|之后|结束|关闭|关掉|撤销|另存/u.test(old!+value!)))return
   // A postposed address to the listener also licenses a record-first
   // request, but never infer a rename from a classifier alone.
   if (!role && !verb!.includes('名') ||
       !lead && !appeal && !/^的(?:表头|[行列](?:名|标签))$/u.test(role) ||
       !lead && /把|将|请|麻烦|帮忙|给我|应该|希望|建议|确认|是不是|改动|表里|表中/u.test(old!) ||
       axis === '行' && /^的?(?:表头|列)/u.test(role) || axis !== '行' && /^的?行/u.test(role)) return
-  return axisTitle(words,old!,value!,axis==='行',lead?.[0].includes('看')?lead[0].replace(/,/gu,''):lead?.[1]??'',marker!+role+appeal.replace(',',''),ending)
+  return axisTitle(courtesy ? core+courtesy[1] : words,old!,value!,axis==='行',lead?.[0].includes('看')?lead[0].replace(/,/gu,''):lead?.[1]??'',marker!+role+appeal.replace(',',''),ending)
 }
 function axisTitle(words:string,old:string,value:string,row:boolean,prefix:string,qualifier:string,ending:string) {
   const names = old + value
@@ -187,10 +195,37 @@ function axisTitle(words:string,old:string,value:string,row:boolean,prefix:strin
       wording:words.replace(/,/gu,'').replace(/[!。]$/u,'') }
 }
 
+// A column can precede or follow its classifier. Retain all surrounding
+// words for agreement and for the live check against longer headings.
+// A plain “这列改成” could change the data. Require a naming verb or role.
+function columnTitle(words:string) {
+  if(!/列|[这那]栏/u.test(words))return
+  const command=/(改叫|改名叫|改名为|重命名为|改成|改为|换成)(\p{Script=Han}{2,28}?)(就行|就好|[嘛啊哦呀哈呗吧])?[!。]?$/u.exec(words)
+  if(!command)return
+  const address=words.slice(0,command.index)
+  const naming=/^(?:改叫|改名|重命名)/u.test(command[1]!)
+  const head=/^(?:[啊哎诶哦嘿嗯],?)?(?:(?:请你?|麻烦你?|帮我|给我|替我|快点?|赶紧的?),?){0,2}/u.exec(address)![0]
+  const body=address.slice(head.length)
+  // Each case captures the left boundary, original name and right boundary.
+  const explicit=/^([把将给](?:当前|这张?|这个)?表格?[里中]的?[这那](?:一|1)?(?:列|栏|个))(\p{Script=Han}{2,26}?)(的(?:列名|表头))$/u.exec(body) ??
+    /^(我看(?:看|下|一下)(?:这张?|这个)?表格?[啊呢]?,?)?(\p{Script=Han}{2,26}?)([这那](?:一|1)?[列栏]的?(?:表头|列名|名字|名称),?(?:麻烦你?给它|请你?给它|帮我把它|给))$/u.exec(body)
+  const hit=explicit??(naming&&(
+    /^([把将给](?:当前|这张?|这个)?表格?[里中]的?[这那](?:一|1)?[列栏])(\p{Script=Han}{2,26})$/u.exec(body) ??
+    /^([把将给](?:当前|这张?|这个)?表格?[里中]的?)?(\p{Script=Han}{2,26}?)([这那](?:一|1)?[列栏])$/u.exec(body)
+  ))
+  if(!hit || !explicit&&!hit[1]&&!/赶紧|请|帮我|给我|麻烦/u.test(head))return
+  if(hit[1]?.startsWith('我看')&&/帮我|请|给我|替我|麻烦/u.test(head))return
+  const [,prefix='',old,qualifier='']=hit
+  if(/^(?:[把将给]|那个|这个|表里)|帮忙|请|麻烦|刚才|表格|表中|表里|建议|希望|应该|可能|打算|赶紧|列名|表头|原来|之前|的话|暂缓|对吧|补全/u.test(old!+command[2]!))return
+  return axisTitle(words,old!,command[2]!,false,(head+prefix).replace(/,/gu,''),qualifier.replace(/,/gu,''),command[3]??'')
+}
+
 // Both recognizers must keep the entire frame. The leading role, filler
 // after it, and any qualifier following the literal name are used again
 // when ruling out a longer or homophonic label on the active sheet.
 export function spokenHeader(words:string) {
+  const column=columnTitle(words)
+  if(column)return column
   if (separateName.test(words)) {
     const pair=twoPartHeader(words)
     if(pair)return pair

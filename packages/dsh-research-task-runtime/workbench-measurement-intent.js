@@ -2,7 +2,7 @@ import {requestedComponentRefreshInterval} from './component-refresh-policy.js'
 import {forecastFields,measurementPanel,repoName} from './workbench-measurements.js'
 import {panelTimeScope,fixedPeriod} from './workbench-refresh-scope.js'
 import {countShareRequest} from './workbench-share-request.js'
-import {depthLayers,mapDepthCeiling,eventSourceText,requestsEventMap} from './depth-layers.js'
+import {depthLayers,mapDepthCeiling,eventSourceText,eventWindow,requestsEventMap} from './depth-layers.js'
 import {excludesPullRequests,separateRepositoryMetrics} from './workbench-repository-metrics.js'
 import {urbanForecast,pairedForecast,forecastWords,windUnits} from './workbench-city-forecast.js'
 
@@ -28,6 +28,7 @@ export function measurementInterval(text){
  if(/(?:(?:仅|只)(?:当|在)?(?:我|用户)?(?:每次|再次|重新)?打开|每次打开|打开(?:这个|这张)?(?:看板|工作台|页面|卡片)?(?:时|的时候))[^,，。;；\n]{0,9}(?:刷新|更新|查(?:询|一次)|取数)/u.test(instruction))return null
  const normal=instruction.replace(/每隔?\s*一刻钟/gu,'每15分钟')
   .replace(/每隔?\s*半(?:个)?小时/gu,'每30分钟')
+  .replace(/(^|[，,。；;、\s])(?:隔|间隔)?\s*半个?小时\s*(?=(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回])/gu,'$1每30分钟')
   // “一小时更新一次” is a cadence. “未来一小时” is a horizon.
   .replace(/(^|[，,。；;、\s])(?:隔|间隔)?\s*([一二两三四五六七八九十]+)\s*个?\s*(分钟|小时|天|秒)\s*(?=(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回])/gu,
    (_,sep,n,unit)=>sep+'每'+intervalAmount(n)+unit)
@@ -40,6 +41,11 @@ export function measurementInterval(text){
   .replace(/(每\s*\d+\s*(?:分钟|小时|天))\s*(?=(?:从|用|去|访问|按))/gu,'$1刷新')
   .replace(/(每\s*\d*\s*(?:分钟|小时|天))\s*一[回次]/gu,'$1刷新')
  const setting=requestedComponentRefreshInterval(normal)
+ // A single observation must not collapse a frozen copy and a
+ // scheduled feed into one polling card. The full planner can preserve
+ // both scopes. Quoted examples have already been removed above.
+ if(/(?:固定快照|静态快照|手动刷新|单次查询|只查(?:这)?一次|仅此一次)/u.test(normal)&&
+    (setting>0||/每(?:天|小时|分钟|\d+(?:分钟|小时|天))\s*(?:都)?(?:要|需要)?(?:自动|定时)?(?:更新|刷新|检查|抓取)/u.test(normal)))return null
  if(/每(?:天|小时|分钟|\d+\s*(?:小时|天|分钟))\s*(?:和|、|或|以及|或者)\s*每/u.test(normal))return null
  if(/(?:不想|不要|不用|无需|拒绝|不必)\s*每/u.test(normal))return null
  if(/(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十几]+)?\s*(?:分钟|分|小时|天|秒|星期|周|个月|月)(?:自动|定期)?\s*(?:刷新|更新|检查|抓取)/u.test(normal)&&setting===undefined||
@@ -369,7 +375,8 @@ function earthquakes(raw){
  if(/(?:不(?:想|希望|许|能|允许|需要|要)?|别|避免|严禁|排除|除去?)\s*(?:再|采用|使用|用|从|走|按|把|访问|参考|依据|接入|获取|选择|依赖|读取|\s)*USGS|地震台网|气象厅|欧洲地中海地震中心|EMSC|CENC/iu.test(raw))return
  const scope=earthquakeScope(raw)
  const text=mapDepthCeiling(scope)?.rest??scope
- if(!/地震|震级/u.test(text)||!/(?:近|最近|过去|滚动|前)\s*(?:24\s*小时|一天|1天)/u.test(text)||
+ const window=eventWindow(text)
+ if(!/地震|震级/u.test(text)||!window||
    !/(?:全球|全世界|世界范围|世界各地|全地球)/u.test(text)||
    /经纬度范围|到现在|以来|[城省]内|境内|周边|区域|附近|半径|一带|海沟|板块边界|俯冲带|限定经度|限定纬度|以内|以外|限于|限在|仅限|海啸|专门|分地区|全部|所有|全量|[0-9]级以下|昨天|震级(?:上限|不超过)|(?<!不)低于(?=\s*[\d.]+\s*级)/u.test(text))return
  const grouped=depthLayers(text)
@@ -381,8 +388,8 @@ function earthquakes(raw){
  if(limits.length>1||limits.length&&/最大(?:的)?\s*\d+|震级最高(?:的)?\s*\d+/u.test(text))return
  const limit=Number(limits[0]?.[1]??100),zone=timeZone(text)
  if(!zone)return
- return {profile:'usgs-earthquakes',timeZone:zone,requests:[query('usgs-earthquakes',{minMagnitude,limit})],
-  description:'USGS 最近 24 小时全球震级 ≥ '+minMagnitude+'，按时间倒序最多 '+limit+' 条。查看事件、发生时刻、位置、深度、震级分布与事件页，仅统计返回条目。'}
+ return {profile:'usgs-earthquakes',timeZone:zone,requests:[query('usgs-earthquakes',{minMagnitude,limit,...(window.days>1?{days:window.days}:{})})],
+  description:'USGS 最近 '+window.label+'全球震级 ≥ '+minMagnitude+'，按时间倒序最多 '+limit+' 条。查看事件、发生时刻、位置、深度、震级分布与事件页，仅统计返回条目。'}
 }
 
 // A forecast response may carry several observations at the same hour.

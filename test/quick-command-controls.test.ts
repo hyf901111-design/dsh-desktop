@@ -12,6 +12,79 @@ import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { listCorrection } from '../src/main/quick-command/list-correction'
 import { searchLiteral } from '../src/main/quick-command/interface-clauses'
 
+it('accepts selector courtesies only around one offered field, value and complete operation',()=>{
+  for(const field of ['status','type','category'] as const) {
+    const noun={status:'任务状态',type:'任务类型',category:'分类'}[field]
+    const surface=field==='category'?'integrations':'scheduled'
+    for(const [id,label] of Object.entries(interfaceFields[field])) {
+      for(const words of [
+        '行，现在'+noun+'那一栏给我选'+label+'吧。',
+        '换个'+noun+'，就选'+label+'那个吧。',
+        label+'那栏帮我点下，在'+noun+'里面。',
+        '嘿，搭档，帮我把'+noun+'筛选成'+label+'吧，就这一个操作。',
+        '快，在'+noun+'里点'+label+'嘛，就这！',
+        '选'+noun+'这儿我要'+label+'啊。',
+      ]) {
+        expect(literalFilter(words),words).toEqual({field,id})
+        expect(interfaceCandidate(words,surface),words).toBe(true)
+        expect(viewForm(words,words.replace(/[，。！]/gu,''),surface)?.cells,words).toEqual([{field,id}])
+        for(const bad of ['我在说'+words,'别'+words,words+'先等等',words+'再打开第一行',words+'？',words.replace(label,'并不是'+label),
+          words.replace(noun,'订单号'),words.replace(label,label+'或其他')]) {
+          expect(literalFilter(bad),bad).toBeFalsy()
+        }
+      }
+    }
+  }
+  for(const field of ['category','library'] as const) {
+    for(const [id,label] of Object.entries(interfaceFields[field])) {
+      const click='嘿，助手，快帮我把'+label+'这个'+(field==='category'?'分类':'标签')+'给点开呗！'
+      expect(controlIntent(click),click).toEqual({names:[field+'.'+id],area:'center'})
+      for(const wrong of ['别'+click,'我说'+click,click+'然后发送',click+'？',click.replace(label,'第一个')])
+        expect(controlIntent(wrong),wrong).toBeUndefined()
+    }
+  }
+  for(const invalid of ['嘿搭档，点高亮','嘿搭档，点第一条','嘿搭档，点保存','嘿助手，点右边第二个就行'])
+    expect(controlIntent(invalid),invalid).toBeUndefined()
+})
+
+it('keeps attention words, a location and an explicit restatement on one named task selector',()=>{
+  for(const field of ['status','type'] as const){
+    const noun=field==='type'?'任务类型':'任务状态'
+    const labels=Object.values(interfaceFields[field])
+    const other=field==='type'?'状态':'类型'
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      const command=noun+'选'+label
+      const phrases=[
+        noun+'给筛一下，我现在只想看'+label,
+        '我想要在'+noun+'筛选里选'+label+'，你直接帮我做吧'
+      ]
+      for(const phrase of phrases){
+        const local=phrase.replace(/，/gu,'')
+        const hosted=phrase+'。'
+        expect(pairedFilterRequest(local,hosted,'scheduled'),phrase).toBe(command)
+        expect(pairedFilterRequest(local,hosted,'integrations')).toBeUndefined()
+        for(const x of [local+'？',local+'再搜东区','别'+local,local+'撤了',local.replace(noun,other),
+          '我说'+local,local+'再选其他的',local.replace(label,labels.find(s=>s!==label)!)]){
+          expect(pairedFilterRequest(x,hosted,'scheduled'),x).toBeUndefined()
+          if(!labels.some(s=>local.replace(label,s)===x))
+            expect(pairedFilterRequest(x,x,'scheduled'),x).toBeUndefined()
+        }
+      }
+      for(const where of ['这里','那边','这栏']){
+        const value=noun+where+'你给我调成'+label
+        const all='我想全看一看，'+value
+        expect(pairedFilterRequest(all,all.replace('，',''),'scheduled')).toBe(id==='all'?value:undefined)
+        expect(viewForm(value,value,'scheduled')?.cells).toEqual([{field,id}])
+      }
+      for(const lead of ['你','马上','赶紧','立刻']){
+        const request=lead+'把'+noun+'筛选直接改成'+label+'吧'
+        expect(viewForm(request,request,'scheduled')?.cells,request).toEqual([{field,id}])
+        expect(()=>viewForm(request,request.replace(label,labels.find(s=>s!==label)!),'scheduled')).toThrow()
+      }
+    }
+  }
+})
+
 it('keeps the selector and a following imperative together until the two readings agree',()=>{
   for(const field of ['type','status'] as const){
     const noun=field==='status'?'任务状态':'任务类型'
@@ -164,6 +237,53 @@ const tasks: InterfaceSnapshot = {
   },
   selected: { status: 'all', type: 'all' },
 }
+
+it('consumes conversational selector choices completely and preserves every other field',()=>{
+  for(const field of ['status','type','category'] as const) {
+    const noun={status:'任务状态',type:'任务类型',category:'分类'}[field]
+    const surface=field==='category'?'integrations':'scheduled'
+    for(const [id,label] of Object.entries(interfaceFields[field])){
+      for(const action of ['挑个','就点','帮我选一下','直接选中']){
+        const words='嗯，'+noun+'里'+action+label+'好了'
+        const command=pairedFilterRequest(words,words.replace('，','')+'。',surface)
+        expect(command,words).toBeTruthy()
+        expect(viewForm(command!,command!,surface)?.cells).toEqual([{field,id}])
+        for(const other of [words+'？',words+'再打开',words+'，等等',words+'还是算了','别'+words,
+          words+'然后搜排班',words+'再选'+label,words.replace(noun,'订单区域')]){
+          expect(pairedFilterRequest(other,words,surface),other).toBeUndefined()
+          expect(pairedFilterRequest(other,other,surface),other).toBeUndefined()
+        }
+        expect(pairedFilterRequest(words,words,'knowledge')).toBeUndefined()
+      }
+    }
+  }
+  for(const status of Object.values(interfaceFields.status))for(const type of Object.values(interfaceFields.type)){
+    const text='麻烦把状态改成'+status+'啊，任务类型选'+type+'就行嘞'
+    const command=pairedFilterRequest(text,text.replace('，','')+'！','scheduled')
+    expect(command).toEqual('状态选'+status+'，类型选'+type)
+    expect(pairedFilterRequest(text,text.split('，')[0]!,'scheduled')).toBeUndefined()
+    expect(pairedFilterRequest(text+'，然后呢',text,'scheduled')).toBeUndefined()
+  }
+})
+
+it('keeps an already selected group as a search constraint and never silently switches it',()=>{
+  const lookup=(a:string,b:string|undefined,v:InterfaceSnapshot)=>checkedSearch(a,b,v,()=>undefined)
+  for(const field of ['status','type','category'] as const)for(const [id,label] of Object.entries(interfaceFields[field])){
+    if(id==='all')continue
+    const cat=field==='category'
+    const active:InterfaceSnapshot={...tasks,surface:cat?'integrations':'scheduled',
+      fields:{[field]:Object.keys(interfaceFields[field]),search:[]},selected:{[field]:id}}
+    const phrase='在'+label+(cat?'分类':'的那些')+'里面，再搜下排班'
+    const other=phrase.replace('，再搜下','在搜一下')
+    expect(lookup(phrase,other,active)).toEqual([{field:'search',value:'排班'}])
+    for(const changed of [undefined,other.replace('排班','排版'),other+'再打开',other+'？',
+      other.replace(label,cat?'已完成':'应用'),other.replace('搜一下','查找')])
+      expect(()=>lookup(phrase,changed,active)).toThrow()
+    for(const changed of [{busy:true},{selected:{}},{selected:{[field]:'all'}},{fields:{search:[]}},
+      {fields:{[field]:Object.keys(interfaceFields[field])}}])
+      expect(()=>lookup(phrase,other,{...active,...changed})).toThrow()
+  }
+})
 
 it('treats spacing at a spoken clause break as syntax and keeps the full query literal',()=>{
   const apps:InterfaceSnapshot={...tasks,surface:'integrations',fields:{category:Object.keys(interfaceFields.category),search:[]},selected:{category:'plugins'}}
@@ -820,6 +940,26 @@ it('keeps a complete directional request distinct from a state question, a goal 
     '右面那条侧栏合起来以后','右手边那条侧栏先缩起来吧？','能把左边栏收了不，算了不动',
     '把左边侧栏收起来呗？','帮忙把右边栏收起来呗？现在做吗？','帮忙把右边栏收起来吗？现在就做']){
     expect(pairedPanel(s,s),s).toBeUndefined()
+  }
+})
+
+it('requires complete agreement on a past ending followed by an immediate panel request',()=>{
+  for(const side of ['左','右']){
+    for(const [verb,action] of [['展开','展开'],['打开','展开'],['隐藏','收起'],['收起','收起'],['折叠','收起']] as const){
+      const head='请搭档赶紧把'+side+'侧边栏给'+verb+'了吧'
+      const words=head+'现在就办'
+      const speech=head+'？现在就办。'
+      const target=action+side+'侧边栏'
+      expect(pairedPanel(speech,words),words).toBe(target)
+      expect(pairedPanel(head+'，现在就办！',words)).toBe(target)
+      expect(pairedPanel(speech,words.replace(verb,action==='展开'?'收起':'展开'))).toBeUndefined()
+      expect(pairedPanel(speech,words.replace(side,side==='左'?'右':'左'))).toBeUndefined()
+      for(const other of [head,head+'？',words+'？',speech,head+'现在再说',words+'先不办了','你说'+words,
+        '如果'+words,'别'+words,words+'然后打开文件']){
+        expect(pairedPanel(speech,other),other).toBeUndefined()
+        expect(pairedPanel(other,other),other).toBeUndefined()
+      }
+    }
   }
 })
 

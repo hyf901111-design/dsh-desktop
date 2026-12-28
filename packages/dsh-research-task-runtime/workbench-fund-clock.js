@@ -1,3 +1,5 @@
+import {dailyEcbReference,nextReferenceCheck} from './workbench-reference-clock.js'
+
 // The Shanghai session closes on the same civil day throughout China.
 // Schedule in local exchange time, not "24 hours after creation". The
 // actual calendar is checked before requesting any daily bars.
@@ -22,6 +24,7 @@ export function nextFundClose(now,retry=false){
 // A sleeping computer or an invisible board may miss its due time.
 // Do not catch up a missed after-hours update during the next session.
 export function nextComponentCheck(mapping,minutes,now,retry=false){
+ if(dailyEcbReference(mapping,minutes))return nextReferenceCheck(now,retry)
  return isFundClose(mapping)?nextFundClose(now,retry):now+minutes*minute
 }
 export function checkCloseInterval(mapping,minutes){

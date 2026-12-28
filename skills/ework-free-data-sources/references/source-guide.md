@@ -1,5 +1,5 @@
 # 来源选择
-按条目核对审阅日期，优先使用用户指定的来源。目录含 32 项来源，其中 20 项支持直接查询。`queryable` 标明内置适配器的覆盖范围，实时可用性以查询结果为准。
+按条目核对审阅日期，优先使用用户指定的来源。目录含 33 项来源，其中 21 项支持直接查询。`queryable` 标明内置适配器的覆盖范围，实时可用性以查询结果为准。
 |类别|默认免密钥候选|要点|
 |---|---|---|
 |中国行情|tencent-quotes、tencent-history|网页接口，尽力而为，注明实际交易时点和未复权|
@@ -34,7 +34,7 @@
 ## MET Norway 天气预报（met-weather）
 [官方来源/文档](https://docs.api.met.no/doc/TermsOfService.html)；全球坐标点预报。访问类型：official-open，认证：none。为模式预报，非实测；标明发布时间和有效时间。识别应用User-Agent，遵守缓存。CC BY 4.0，署名MET Norway：https://docs.api.met.no/doc/License.html。
 ## USGS 地震目录（usgs-earthquakes）
-[官方来源/文档](https://earthquake.usgs.gov/fdsnws/event/1/)；全球最近24小时地震。访问类型：official-open，认证：none。初步事件会修订；深度km，震级非能量。统计只覆盖本次查询返回项。美国政府公开数据；第三方例外遵守USGS说明。
+[官方来源/文档](https://earthquake.usgs.gov/fdsnws/event/1/)；全球最近1至7天的地震，默认为24小时。访问类型：official-open，认证：none。初步事件会修订；深度km，震级非能量。统计只覆盖本次查询返回项。美国政府公开数据；第三方例外遵守USGS说明。
 ## Crossref 论文元数据（crossref）
 [官方来源/文档](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/)；DOI论文/出版物元数据。访问类型：official-open，认证：none。无密钥公共池5请求/秒且并发1；本客户端串行。元数据不是全文，缺失作者/摘要不补造。元数据及摘要许可不同；不下载全文，不声称摘要开放许可。
 按线上发表日期检索时设置 `dateField="online"` 和确认过的 ISSN，只取 `published-online` 字段。未登记上线日期时，不能以 DOI 注册时间、抓取时间或卷期代替。
@@ -55,6 +55,8 @@
 [官方来源/文档](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/)；全球新闻标题与原文链接。访问类型：official-open，认证：none。seendate是索引发现时间，不等于报道发布时间；不复制全文，新闻版权归原媒体。按官方条款署名；第三方资料另核许可。
 ## 腾讯财经公开报价（tencent-quotes）
 [官方来源/文档](https://gu.qq.com/)；A股/港股/部分美股及指数。访问类型：public-web-best-effort，认证：none。无稳定官方API文档；尽力而为，可能延迟/停用/地区受限，不能承诺交易级实时。公开网页可访问不等于商业再分发授权；按腾讯及交易所条款核实。
+## 新浪财经指数月末点位（sina-index-months）
+[新浪财经](https://finance.sina.com.cn/stock/) 的公开日线按月取最后交易日收盘，限已核实的沪深主要指数及最近三个完整公历年。每年必须有 12 个月末点位和上年 12 月基准。仅做历史复盘，不作为即时行情。请保留实际来源和原始精度，并遵守相关许可。
 ## 腾讯财经公开日K（tencent-history）
 [官方来源/文档](https://gu.qq.com/)；A股及港股未复权日OHLC。访问类型：public-web-best-effort，认证：none。无稳定官方API文档；未复权，不提供分钟线，成交量原始单位未核实时不得写万手。公开网页可访问不等于商业再分发授权。
 ## 东方财富关键词新闻搜索（eastmoney-news）

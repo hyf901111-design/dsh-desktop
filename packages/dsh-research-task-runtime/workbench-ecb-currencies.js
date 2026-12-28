@@ -52,7 +52,7 @@ export function allowEcbReference(text){
 
 // Do not infer an amount for "100日元、英镑和欧元" or reverse a CNY budget.
 // The general planner can handle free-form amounts or explicit cross pairs.
-export function namedEcbAmounts(text){
+export function namedEcbAmounts(text,unique=false){
  if(!/(?:人民币|\bCNY\b)/iu.test(text)||
     /(?:人民币|CNY)\s*(?:可以?|能|大概|大约)?\s*(?:兑|换|购买|\/|对)|(?:\d|百|千|万)\s*(?:元|人民币|CNY)|(?:把|将|用)\s*(?:人民币|CNY)|(?:兑|换|对|\/)\s*(?!人民币|CNY)(?:美元|欧元|日元|英镑|[A-Z]{3})|排除|除了|剔除|不计|不要|不用|不含|不看|不要算|不包括|俄罗|卢布|台币|澳门元|越南盾|迪拉姆|比特币|韩圆|万元|百元|千元|元钱/iu.test(text))return
  const currencies=['(?<![A-Za-z])[A-Z]{3}(?![A-Za-z])',...[...names.keys()].sort((a,b)=>b.length-a.length)]
@@ -68,15 +68,43 @@ export function namedEcbAmounts(text){
   // audit that quote must not change the set of target amounts.
   if(currency==='EUR'&&/(?:核对|核实|查[阅看]?|保留|附上|显示|看)[^，,；;。\n]{0,36}原始(?:的)?$/u.test(prefix)&&
      /^\s*(?:报价|参考价|参考汇率)/u.test(text.slice(term.index+term[0].length)))continue
-  const token=/\d+$/u.exec(prefix)?.[0]
-  const before=prefix.slice(0,prefix.length-(token?.length??0)).trimEnd()
+  // Expand only an unbroken number and a single Chinese multiplier.
+  // Reject a fractional, signed, grouped or compound number as a unit.
+  const match=/(\d+)(?:\s*([百千万]))?$/u.exec(prefix)
+  const token=match?.[1]
+  const before=prefix.slice(0,prefix.length-(match?.[0].length??0)).trimEnd()
   if(/[\d一二三四五六七八九十百千万亿两几半](?:\s*个)?$/u.test(before)||
      token&&(/(?:[+\-−.]|\d[,，])$/u.test(before)||token.startsWith('0')))return
-  const amount=token?Number(token):1
-  if(amount>1000000||explicit!==undefined&&explicit!==!!token||found.has(currency)&&found.get(currency)!==amount)return
+  const multiple=match?.[2]
+  const amount=token?Number(token)*(multiple?({百:100,千:1000,万:10000})[multiple]:1):1
+  if(amount>1000000||explicit!==undefined&&explicit!==!!token||found.has(currency)&&(unique||found.get(currency)!==amount))return
   explicit=!!token
   found.set(currency,amount)
  }
  if(!found.size||found.size>4)return
  return Array.from(found,([currency,amount])=>({currency,amount}))
+}
+
+// Compare the actual amounts, not the sizes of the exchange rates.
+// An amount table and a combined budget answer different questions.
+// Do not add alternative purchases, quotes or amounts with extra fees.
+export function referenceSpending(raw,amounts){
+ if(typeof raw!=='string'||!(amounts?.length>1)||!amounts.some(a=>a.amount>1))return
+ const q=raw.normalize('NFKC').replace(/\s+/gu,'')
+ if(!/(?:欧洲央行|欧洲中央银行|ECB)/iu.test(q)||
+    !/(?:(?:折合|折算|换算|兑换?)[为成]?|换成)(?:多少)?(?:人民币|CNY)/iu.test(q)||
+    !/(?:按|每)(?:个)?(?:公布日|发布日|工作日|日|天)(?:收盘后)?(?:自动)?(?:更新|刷新)|自动更新|滚动跟踪/u.test(q)||
+    /(?:或者?|还是|二选一|任选|选一|备选|替代|分别单独|选最|哪种更|哪个更|更划算|换汇|对冲|转账|手续费|利息|本金|税|额外|费用|汇差|结汇|购汇|汇款|收款|收入|支出相抵|投资|外汇牌价|银行报价|交易价|收盘价|买入|卖出|波动|风险|振幅|最低|最高|现[钞汇]|预测|预警|提醒|导出|换算器|可改|可调|手动|快照|静态|暂停|暂不|不[再用要算作计]|不用|无需|不能|并非|手填|每隔|具体时间|\d点|小时|分钟|[<>≈~%]|至少|至多|超过|不满|上限|下限|分别付给)/u.test(q))return
+ const specified=namedEcbAmounts(raw.normalize('NFKC'),true)
+ if(specified?.length!==amounts.length||amounts.some(({amount,currency},i)=>
+    specified[i].amount!==amount||specified[i].currency!==currency))return
+ // Every amount must appear in one of the named, positive line items.
+ // Reject an extra payment in a different currency or an unallocated quantity.
+ const allocations=q.replace(/(?:近|最近|过去)(?:的)?\d+(?:个)?(?:公布日|自然日|天|日|周|月)/gu,'')
+ if((allocations.match(/\d+/gu)??[]).length!==amounts.length||
+    /[零一二两三四五六七八九十百千万亿][百千万亿]|人民币现金|元整|汇出|进口税|零钱/u.test(allocations))return
+ const total=/(?:合计|总计|加起来|一共|总共|总支出|总预算|总金额|合起来|总额|共需)/u.test(q)
+ if(total&&!/不.{0,5}(?:合计|总计|加起来|总额)|日均|平均|每人|人均|分摊|多人/u.test(q))return 'total'
+ if(!total&&/每笔|逐笔|各笔|金额变化|金额变动|各自|每一笔|分别/u.test(q)&&
+    /期初|变[化动]|多付|少付|增减|差额/u.test(q))return 'each'
 }

@@ -50,6 +50,8 @@ const indicators = Object.freeze({
   'IS.AIR.PSGR': ['航空载客量（按承运人注册地）', 'passengers', '人次', 1],
   'IS.AIR.GOOD.MT.K1': ['航空货运周转量', 'million ton-km', '百万吨公里', 1],
   'IS.RRS.TOTL.KM': ['铁路运营线路长度', 'route-km', '公里', 1],
+  'SP.POP.65UP.TO.ZS': ['65 岁及以上人口占比', '% of total population', '%', 1],
+  'SP.URB.TOTL.IN.ZS': ['城镇人口占比', '% of total population', '%', 1],
   'SP.POP.TOTL': ['总人口', 'persons', '万人', 1e4]
 })
 const regionNames = new Intl.DisplayNames(['zh-CN'], {type:'region', fallback:'none'})
@@ -115,6 +117,8 @@ export function worldBankHistory(title, view, parameters, response) {
         throw Error('世界银行指标含重复观测、无效值或范围外记录。')
       if(indicator==='EG.ELC.RNEW.ZS'&&r.value!==null&&(r.value<0||r.value>100))
         throw Error('可再生能源发电占比不在来源定义的百分比区间内。')
+      if(sourceUnit==='% of total population'&&r.value!==null&&(r.value<0||r.value>100))
+        throw Error('人口占比超出世界银行指标的百分比范围。')
       cells.set(key,r.value)
       const region=coverage.regions?.[id]
       const name=(/^[A-Z]{2}$/.test(region)&&regionNames.of(region))||r.country||id

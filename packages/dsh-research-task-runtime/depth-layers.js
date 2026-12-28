@@ -1,7 +1,21 @@
 // Normalize only the provider name. Keep exclusions, time windows
 // and all geographic qualifiers available to the scope checks.
 export function eventSourceText(raw){
- return typeof raw==='string'?raw.replace(/美国地质调查局(?:\s*[（(]\s*USGS\s*[）)])?|USGS\s*[（(]\s*美国地质调查局\s*[）)]/giu,'USGS'):raw
+ return typeof raw==='string'?raw.replace(/(?:美国地质调查局|美国地震局)(?:\s*[（(]\s*USGS\s*[）)])?|USGS\s*[（(]\s*美国地质调查局\s*[）)]/giu,'USGS'):raw
+}
+// A rolling week is 168 hours. Calendar weeks, comparisons and
+// unsupported horizons cannot be bound to a one-day feed.
+export function eventWindow(text){
+ const windows=[...text.matchAll(/(?:最近|过去|滚动|近|前)\s*(\d+|[一二两三四五六七八九十]+)\s*个?(小时|天|日|周|星期)/gu)]
+ if(windows.length!==1||/(?:上周|本周|这周|自然周|上一周|上个星期|月初|年初)/u.test(text))return
+ const [token,value,unit]=windows[0]
+ const follows=text.slice(windows[0].index+token.length)
+ if(/^\s*(?:[、,，和及与或]|以及|对比|相比|比较|到|至)\s*(?:前|再往前)?\s*(?:\d+|[一二两三四五六七八九十]+)\s*个?(?:小时|天|日|周|星期|月)/u.test(follows))return
+ if(!/^(?:[1-9]\d{0,2}|[一二两三四五六七])$/u.test(value))return
+ const count=/^\d+$/u.test(value)?Number(value):'一二三四五六七'.indexOf(value.replace('两','二'))+1
+ const days=unit==='小时'?count/24:unit==='周'||unit==='星期'?count*7:count
+ if(!Number.isInteger(days)||days<1||days>7)return
+ return {days,token,label:days===1?'24 小时':days+' 天'}
 }
 const pickEpicentre=/(?:点(?:击|选|开)?|选中)(?:一下)?(?:地图上的?)?(?:某个|一个)?震中/u
 
@@ -28,10 +42,20 @@ export function mapDepthCeiling(raw){
  return {value,rest,...(hits[0][2]?{exclusive:true}:{})}
 }
 
+// Magnitude and depth are independent dimensions. A user-specified
+// threshold or suppression must still go through the rule interpreter.
+export function eventGridRequest(raw){
+ if(typeof raw!=='string'||raw.length>2000||!requestsEventMap(raw,true))return false
+ const text=raw.normalize('NFKC').replace(/\s+/gu,'')
+ if(/(?:强震|浅源|深度|分界|分档|分级|震级分组).{0,12}(?:[<>=≥≤]|\d+(?:[.]\d+)?(?:级|公里|千米)|M\d)|(?:[>≥]=?|M)\d+(?:[.]\d+)?(?:级)?(?:的|算作|算|为|视为|定义为)?(?:浅源)?强震/iu.test(text))return false
+ if(/(?:不要|不用|无需|不想|不按|不必|取消|去掉|(?<![区分辨])别).{0,12}(?:地图|强震|浅源|深度|震级|分类|分组|分层|划分|联动|筛选)|自定义|阈值|(?:深度|震源|强震).{0,8}\d+(?:[.]\d+)?(?:公里|千米|km|级)|\d+(?:公里|千米|km)|[一二三四五六七八九十百]+(?:公里|千米|级)/iu.test(text))return false
+ return /(?:震级[、与和及×]?(?:震源)?深度|(?:震源)?深度[、与和及×]?震级)(?:交叉)?(?:分组|分档|分层|矩阵|交叉表|分类)|(?:标出|突出|重点看|标记|高亮|关注|标注)(?:出)?浅源强震/u.test(text)
+}
+
 export function depthReading(reading){
  if(reading?.depthFilter!==true)return {}
  const limit=reading.depthCeiling
- return {depthFilter:true,...(Number.isFinite(limit)&&limit>0&&limit<1000&&Number(limit.toFixed(4))===limit?{depthCeiling:limit,...(reading.depthExclusive===true?{depthExclusive:true}:{})}:{})}
+ return {depthFilter:true,...(reading.eventGrid===true&&limit===undefined?{eventGrid:true}:{}),...(Number.isFinite(limit)&&limit>0&&limit<1000&&Number(limit.toFixed(4))===limit?{depthCeiling:limit,...(reading.depthExclusive===true?{depthExclusive:true}:{})}:{})}
 }
 
 // Parse only declared, contiguous depth intervals. Keep the numeric

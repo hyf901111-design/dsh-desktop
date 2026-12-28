@@ -287,6 +287,41 @@ it('holds a middle syllable restored inside a known page or tab until three comp
   expect(await turn.confirm(reader,tab,tab,live)).toBe(true)
 })
 
+it('only releases a revised page lead after complete device, clip and hosted readings of the same built-in page',async()=>{
+  for(const name of ['定时任务','插件中心','研究看板']){
+    const target='帮我把页面切到'+name
+    const open='快去把'+name+'打开吧'
+    const role='帮我把页签',short='帮我把页',restored='帮我把页面'
+    const heard='快去吧'+name,correct='快去把'+name
+    for(const [words,local,hosted,clip,yes] of [
+      [target,[role,short,restored,target],target,target,true],
+      [open,['快把','快去把',open],open,open,true],
+      [open,[heard,correct,open],open,open,true],
+      [open,['快去吧笔记',correct,open],open,open,false],
+      [open,[heard,'快去把',open],open,open,false],
+      [open,['快别把','快去把',open],open,open,false],
+      [target,[role,short,restored],target,target,false],
+      [target,[role,short,restored,target],target.slice(0,-1),target,false],
+      [target,[role,restored,target],target,open,false],
+      [target,[role+'笔记',restored,target],target,target,false],
+      [target,[role,short,restored,role,target],target,target,false],
+      [target,[role,short,restored,target],target+'再等等',target,false],
+      [target,[role,short,restored,target+'不',target],target,target,false],
+      [target,[role,short,restored,target],target,target+'吗',false],
+    ] as const){
+      const turn=new ChoiceAudio(),end=new AbortController()
+      turn.push(Buffer.alloc(8400),8400)
+      for(const piece of local)turn.observe('local',piece)
+      turn.observe('remote',hosted)
+      const reader={ready:true,prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>clip)}
+      const pending=turn.confirm(reader,words,words,end.signal,()=>true)
+      await new Promise(done=>setImmediate(done))
+      end.abort()
+      expect(await pending,JSON.stringify({words,local,hosted,clip})).toBe(yes)
+    }
+  }
+})
+
 it('requires a restored device preview and complete hosted preview after one repeated control syllable', async () => {
   const request = '帮我切到插件中心'
   for (const [partials, hosted, result, accept] of [
