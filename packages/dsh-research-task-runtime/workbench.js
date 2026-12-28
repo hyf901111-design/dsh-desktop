@@ -421,7 +421,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             : {};
         const pagePair = args?.panels?.length===2 && args?.tabs?.length===2;
         const priceComparison = Array.isArray(args?.panels) && !args.tabs && (args.panels.length===1 ?
-            args.panels[0]?.htmlFile : args.panels.length<=3 && args.panels.some(p=>p?.publicData?.profile==='quotes-table'));
+            args.panels[0]?.htmlFile || args.panels[0]?.publicData?.profile==='equity-prices' : args.panels.length<=3 && args.panels.some(p=>p?.publicData?.profile==='quotes-table'));
         const observedPlan = (pagePair || priceComparison) && !useBindings && !documentPaths && observedSources?.length && canBind();
         const twoPages = observedPlan && pagePair;
         const incomeReader = (useBindings || twoPages) && observedSources?.length &&

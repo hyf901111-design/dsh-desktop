@@ -430,6 +430,16 @@ function duplicateRanking(args,view,observed){
  return verified.every(q=>dataset.records.some(r=>r?.name===q.name&&r.code===q.symbol.slice(2)))
 }
 
+// An explicit table may omit detail columns that the user requested.
+// Upgrade only the exact quote batch and cadence proved by this turn.
+function matchingPriceTable(panel,view){
+ if(panel?.type!=='market'||!view.publicData.quoteActivity)return false
+ const {note,...rest}=panel
+ if(note!==undefined&&typeof note!=='string'||!onlyPanelKeys(rest,'publicData'))return false
+ const {quoteActivity,...source}=view.publicData
+ return isDeepStrictEqual(panel.publicData,source)
+}
+
 // Where the original request unambiguously asks for a single ongoing
 // comparison and this turn proves every field, use one polling source.
 // Re-enter normal binding expansion, including its source validation.
@@ -442,11 +452,14 @@ export function livePricePlan(args,raw,observed){
  const offer=priceComparison(raw,observed)
  const view=offer?.views[0]
  if(!offer?.suggestion?.complete||view?.id!=='equity-prices'||!(view.publicData?.intervalMinutes>0))return
- if(args.panels.length===1?args.sharedDatasets!==undefined||!comparisonFile(args.panels[0]):
+ const [first]=args.panels
+ const liveTable=args.panels.length===1&&matchingPriceTable(first,view)
+ if(args.panels.length===1?args.sharedDatasets!==undefined||(!liveTable&&!comparisonFile(first)):
    !duplicateRanking(args,view,observed))return
  const {board,card}=offer.suggestion
  const {sharedDatasets,...base}=args
- return {...base,title:board,panels:[{type:view.type,binding:view.id,title:card,layout:'wide'}]}
+ return {...base,title:liveTable?args.title:board,
+  panels:[{type:view.type,binding:view.id,title:liveTable?first.title:card,layout:'wide'}]}
 }
 
 // A failed read is never evidence. A narrowly identified extra probe may
