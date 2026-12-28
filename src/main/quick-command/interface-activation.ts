@@ -4,7 +4,7 @@ import { interfaceFields, type InterfaceChange, type InterfaceProbe } from '../.
 import { clientCommands } from '../../shared/command-navigation'
 import { navigationPrefix } from '../../shared/spoken-navigation'
 import { sameLabel, syllables } from './interface-sounds'
-import { literalFilter, selectorSpeech, taskFilterPrefix, typeMenuPrefix } from './interface-form'
+import { literalFilter, taskStatusLabel, selectorSpeech, taskFilterPrefix, typeMenuPrefix } from './interface-form'
 import type { InterfaceNavigation } from './interface-intent'
 import type { InterfaceCommand } from './interface-native'
 
@@ -370,7 +370,18 @@ export function controlIntent(raw: string): ControlLookup | undefined {
 // pointer, or numbered controls. A missing choice must not become a
 // successful page-only operation in the more general interface planner.
 export function routedChoice(raw: string) {
-  if (raw.length > 160 || !/点|按下/u.test(raw) || /[\r\n?？]/u.test(raw)) return
+  if (raw.length > 160 || /[\r\n?？]/u.test(raw)) return
+  // A status placed before the page name governs the entire request.
+  // Keep the named destination and option in one plan, including when
+  // already on that page. A row action or question must not qualify.
+  if (raw.length<=60 && raw.includes('定时任务')) {
+    const match=/^(已(?:经)?(?:完成|暂停|开启))的定时任务[，,]?(?:请你?|麻烦你?|先|直接)?(?:帮我|给我|替我|带我)?(?:切换?过去|跳过去|转过去)(?:看看|看一下|看下)?[呀吧呗]?[。!！]?$/u.exec(raw.replace(/ /gu,''))
+    if(match) {
+      const change=taskStatusLabel(match[1]!)
+      return change ? {go:'scheduled' as const,change} : null
+    }
+  }
+  if (!/点|按下/u.test(raw)) return
   const parts = /^(.+?)(?:之后|以后|后)?[，,。；;]?(?:然后|接着|并且|再|并)?[，,]?((?:点(?!开)|按下).+)$/u.exec(raw.replace(/\s+/gu,''))
   if (!parts) return
   const steps = clientCommands(parts[1]!, true)

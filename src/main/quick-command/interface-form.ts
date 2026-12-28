@@ -517,15 +517,49 @@ function addressedCategory(body: string) {
 
 // Reuse the exact same field/value on final resolution. Otherwise the
 // generic “标签” readback can mistake a list tab for the right side pane.
-type ListSwitch = Extract<InterfaceChange,{field:'status'|'category'|'library'}>
+type ListSwitch = Extract<InterfaceChange,{field:'status'|'type'|'category'|'library'}>
+const resetMenu = /^(?:把|将)?(?:任务)?(状态|类型|来源|类别|分类|优先级),?(?:先|现在|直接)?(?:你?[帮给替]我)?(?:显示|换成|改成|恢复[到成]|切回)(全部(?:状态|类型)?)[吧呀呗]?$/u
+
+function optionBody(raw: string) {
+  return raw.normalize('NFKC').replace(/ /gu,'').toLowerCase()
+    .replace(/^(?:(?:请你?|帮我|帮忙|替我|给我|麻烦你?|劳驾|先|再|然后|现在|接着|接下来|顺手|来吧|赶紧),?){0,4}/u,'')
+    .replace(/[。.!]$/u,'')
+}
+
+export function mismatchedTaskReset(raw: string) {
+  const body=raw.length<=48 && optionBody(raw)
+  return !!body && resetMenu.test(body) && !displayedTaskOption(body)
+}
+
+// Match the entire option on the scheduled list. "全部" without
+// its owner is ambiguous between two different menus.
+function displayedTaskOption(body: string): ListSwitch | undefined {
+  const reset=resetMenu.exec(body)
+  if (reset) {
+    if (reset[1]==='状态' && reset[2]!=='全部类型') return {field:'status',value:'all'}
+    if (reset[1]==='类型' && reset[2]==='全部类型') return {field:'type',value:'all'}
+    return
+  }
+  const show=/^(?:快点?|赶紧|麻烦你?)?(?:帮我|给我)?(?:只?看(?:看|一?下)?|只显示|只留)(已(?:经)?(?:完成|暂停|开启))的(?:那些|这几条|那几条|任务)[吧呀呗]?$/u.exec(body)
+  if(show) return taskStatusLabel(show[1]!)
+}
+
+export function taskStatusLabel(label: string) {
+  const name = label.replace(/^已经/u,'已')
+  for(const value of ['enabled','paused','completed'] as const)
+    if(interfaceFields.status[value]===name) return {field:'status' as const,value}
+}
+
 export function literalListSwitch(raw: string, mode?: string): ListSwitch | undefined {
   if (raw.length > 48 || /[\r\n?？]/u.test(raw)) return
   const field = mode === 'scheduled' ? 'status' : mode === 'knowledge' ? 'library' :
     mode === 'integrations' ? 'category' : undefined
   if (!field) return
-  const body = raw.normalize('NFKC').replace(/ /gu,'').toLowerCase()
-    .replace(/^(?:(?:请你?|帮我|帮忙|替我|给我|麻烦你?|劳驾|先|再|然后|现在|接着|接下来|顺手|来吧|赶紧),?){0,4}/u,'')
-    .replace(/[。.!]$/u,'')
+  const body = optionBody(raw)
+  if (field === 'status') {
+    const option = displayedTaskOption(body)
+    if (option) return option
+  }
   if (field === 'category') {
     const value = addressedCategory(body)
     if (value) return { field, value } as ListSwitch

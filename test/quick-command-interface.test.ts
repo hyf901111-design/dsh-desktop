@@ -55,6 +55,51 @@ async function fixture(surface='scheduled'){
   const run=(text:string,local=text)=>ui.run({text,local},new AbortController().signal,()=>{})
   return {page,get,state,probe,navigate,run}
 }
+it('binds a fronted scheduled task status to both the intended page and its visible filter',async()=>{
+  const {page,run,get,navigate,state}=await fixture('plugin')
+  try{
+    const [label,status]=randomInt(2)?['完成','completed']:['暂停','paused']
+    const text='已经'+label+'的定时任务，帮我切过去看看。'
+    const other='已'+(status==='paused'?'完成':'暂停')+'的定时任务，给我切过去看看。'
+    const before=await get({})
+    expect(interfaceCandidate(text,'integrations'),text).toBe(true)
+    for(const peer of [other,'切到定时任务',text+'先别切',text+'执行一下',text.replace('定时任务','插件')]){
+      await run(text,peer).catch(()=>{})
+      expect(navigate,peer).not.toHaveBeenCalled()
+      expect((await get({})).selected).toEqual(before.selected)
+    }
+    await run(text,text.replace('已经','已'))
+    expect((await get({})).selected?.status).toBe(status)
+    expect(navigate).toHaveBeenCalledTimes(1)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('resolves conversational display and reset verbs against the current task filter only',async()=>{
+  const {page,run,get,navigate,state}=await fixture()
+  try{
+    const [label,status]=randomInt(2)?['完成','completed']:['暂停','paused']
+    for(const [text,field,value] of [
+      ['类型给我换成组件任务','type','component'],['快看下已'+label+'的那些。','status',status],
+      ['状态先给我显示全部。','status','all'],['类型帮我恢复成全部类型吧。','type','all'],
+    ] as const){
+      expect(interfaceCandidate(text,'scheduled'),text).toBe(true)
+      const old=(await get({})).selected
+      for(const peer of [text+'你先别操作',text+'然后运行',text.replace(/状态|类型|已/u,'来源')]){
+        await run(text,peer).catch(()=>{})
+        expect((await get({})).selected,peer).toEqual(old)
+      }
+      await run(text)
+      const current=(await get({})).selected
+      expect(current?.[field],text).toBe(value)
+      const other=field==='status'?'type':'status'
+      expect(current?.[other]).toBe(old?.[other])
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('keeps the named destination, required status and contained phrase together before switching pages',async()=>{
   const {page,run,get,navigate,state}=await fixture('plugin')
   try{
