@@ -1285,9 +1285,32 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
   const chosen=primary==='shift'?values.changes[0]:primary==='low'?values.ranked.at(-1):values.ranked[0]
   if(chosen){person=chosen.i;peer=person?0:1}
  }
+ // The selected hour, interval controls and chart must agree on
+ // elapsed hours. A missing forecast breaks a stretch even when the
+ // two records are neighbours in the table.
+ function hourlyGroups(labels,{hits,rows}){
+  const stamp=t=>Date.parse(t.replace(' ','T')+'Z')
+  const adjacent=(i,j)=>j<labels.length&&j===i+1&&stamp(labels[j])-stamp(labels[i])===3600000
+  const runs=[]
+  for(const i of hits){
+   if(!runs.length||!adjacent(runs.at(-1).at(-1),i))runs.push([])
+   runs.at(-1).push(i)
+  }
+  const [first,second]=rows
+  const ceiling=rows.length===2&&first.a.key[2]!==second.a.key[2]&&
+   ['lt','lte'].includes(first.op)&&finite(first.b[0])&&first.b[0]>=0&&rows.every(r=>
+    r.a.key[0]==='下一小时降水量'&&r.a.unit==='mm'&&!r.other&&r.op===first.op&&r.b.every(v=>v===first.b[0]))
+  return {runs,adjacent,stamp,ceiling,best:runs.reduce((a,b)=>a.length>=b.length?a:b,[])}
+ }
+ function initialHit(result){
+  if(!result?.hits.length)return
+  if(!clock)return stream?result.hits[0]:result.hits.at(-1)
+  const {ceiling,best}=hourlyGroups(scope.labels,result)
+  return ceiling&&filter.rules.join==='all'?best[0]:result.hits[0]
+ }
  if(primary==='where'&&scope){
   const result=scope.score(filter.rules)
-  const j=clock||stream?result?.hits[0]:result?.hits.at(-1)
+  const j=initialHit(result)
   if(j!==undefined){
    if(temporal){current=j;person=result.rows[0].a.s}
    else person=j
@@ -3308,7 +3331,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
       const focusKey=next=>[...root.querySelectorAll('[data-key]')].find(e=>e.dataset.key===next)?.focus({preventScroll:true})
       const edit=next=>{paint();focusKey(next)}
       const commit=(result,key='where-edit')=>{
-       const at=result.hits.includes(temporal?current:person)?(temporal?current:person):result.hits[0]
+       const at=result.hits.includes(temporal?current:person)?(temporal?current:person):clock?initialHit(result):result.hits[0]
        if(at===undefined){paint();record()}
        else choose(temporal?result.rows[0].a.s:at,temporal?at:undefined)
        focusKey(key)
@@ -3316,7 +3339,7 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
        root.querySelector('.predicate-matches [aria-current=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
       }
       renderRules(slot,scope,filter,{el,btn,named,pick,vec,fmt,pigment,cleanRules,choose,current,person,active,navigate,edit,commit,
-       hours:clock?(p,h,o)=>hourly(p,h,{...o,city:d.city,data,rainChanges},rainSchedule,temperature):undefined,zone:d.zone,
+       hours:clock?(p,h,o)=>hourly(p,h,{...o,city:d.city,data,rainChanges,hourlyGroups},rainSchedule,temperature):undefined,zone:d.zone,
        locations:mapped&&!kinds.includes('map')?locations:undefined})
      }
      else if(part==='trends')ledgerView(slot,observation,peer,null,null,{custom:area=>plotFilings(area,{...observation,pigment:plotTone},initial.name)})

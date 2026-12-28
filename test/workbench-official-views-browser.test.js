@@ -5455,6 +5455,53 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },45000)
 
+  it.runIf(process.env.EWORK_VERIFY_LIVE_WINDOWS)('opens the longest verified rain window and keeps explicit hour changes',async()=>{
+    const [task]=JSON.parse(readFileSync(process.env.EWORK_VERIFY_LIVE_WINDOWS,'utf8'))
+    const output=task.finalOutput
+    const {data,reading}=readTemplateModel(JSON.parse(output))
+    expect(task.publicData.profile).toBe('met-hourly')
+    const endpoints=data.sources.filter(s=>s.label.startsWith('MET Norway')).map(s=>new URL(s.url))
+    expect(endpoints).toHaveLength(2)
+    for(const [i,url] of endpoints.entries()){
+      expect(url.origin).toBe('https://api.met.no')
+      const {lat,lon}=JSON.parse(task.publicData.requests[i].parameters_json)
+      expect([Number(url.searchParams.get('lat')),Number(url.searchParams.get('lon'))]).toEqual([lat,lon])
+    }
+    expect(reading.rules.join).toBe('all')
+    const [first,other]=reading.rules.rows
+    expect(first.op).toBe('lt')
+    expect(other).toMatchObject({b:first.b,op:first.op})
+    const windows=[]
+    const records=data.rows
+    for(const [i,[stamp,...values]] of records.entries()){
+      if(!values.every(x=>Number.isFinite(x)&&x<first.b))continue
+      const last=windows.at(-1)?.at(-1)
+      if(last!==i-1||Date.parse(stamp)-Date.parse(records[last][0])!==3600000)windows.push([])
+      windows.at(-1).push(i)
+    }
+    expect(windows.length).toBeGreaterThan(1)
+    const best=windows.reduce((a,b)=>a.length>=b.length?a:b)
+    expect(best[0]).not.toBe(windows[0][0])
+    await verify({data,output},async f=>{
+      const host=f.locator('[data-reading-composition]')
+      const date=host.locator('[data-key="date"]')
+      expect(await date.inputValue()).toBe(String(best[0]))
+      expect(await host.locator('.hour-slots [data-run]').count()).toBe(best.length)
+      const choices=host.locator('.rain-windows')
+      if(windows.length<=4)expect(await choices.evaluate(n=>n.scrollHeight<=n.clientHeight+1)).toBe(true)
+      for(const [i,group] of windows.entries()){
+        await choices.locator('button').nth(i).click()
+        expect(await date.inputValue()).toBe(String(group[0]))
+        expect(await host.locator('.hour-slots [data-run]').count()).toBe(group.length)
+      }
+      await host.locator('[data-key="hour-first"]').click()
+      await host.locator('.rain-audit summary').click()
+      expect(await host.locator('.rain-audit tbody tr').count()).toBe(best.length)
+      await host.locator('[data-key="rain-row-'+best.at(-1)+'"]').click()
+      expect(await date.inputValue()).toBe(String(best.at(-1)))
+    })
+  })
+
   it.runIf(process.env.EWORK_VERIFY_RAIN_WINDOW)('retains the real rainfall scale and explains an empty overlap across locations',async()=>{
     const source=JSON.parse(readFileSync(process.env.EWORK_VERIFY_RAIN_WINDOW,'utf8'))
     const archived=source.cards?.find(c=>c.status==='completed'&&c.output?.html?.includes('下一小时降水量'))?.output??source.output
