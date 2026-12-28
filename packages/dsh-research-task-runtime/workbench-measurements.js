@@ -335,12 +335,13 @@ function hourlyForecast(samples,locations,local,keys){
   })),{labels:names,clock:0,zone,published,...(locationClock?{locationClock}:{})})}
 }
 
-export function measurementProjection(panel,settings,responses){
+export function measurementProjection(panel,settings,responses,omittedRepositories=[]){
  const repositoryIds=settings.profile==='github-release-activity'?responses.filter((_,i)=>i%2===0).map(r=>r.records[0]?.repositoryId):
   ['github-repositories','github-releases','repository-packages'].includes(settings.profile)?
   responses.filter((_,i)=>['github-repo','github-releases'].includes(settings.requests[i]?.source)).map(r=>r.records[0]?.repositoryId):undefined
  const mapping={version:1,type:panel.type,variant:'table',title:panel.title,
-  observedWorkbench:{kind:'measurements',settings,...(repositoryIds?{repositoryIds}:{})}}
+  observedWorkbench:{kind:'measurements',settings,...(repositoryIds?{repositoryIds}:{}),
+   ...(omittedRepositories.length?{omittedRepositories}:{})}}
  const keyed=Object.fromEntries(responses.map((v,i)=>['q'+i,v]))
  return {mapping,data:measurementRows(mapping,keyed)}
 }
@@ -366,6 +367,20 @@ export function measurementRows(mapping,results){
   profile==='npm-daily'?packageDays(samples):
   profile==='npm-downloads'?packages(samples):profile==='usgs-earthquakes'?earthquakes(samples[0],local):
   hourlyForecast(samples,locations,local,hourlyFieldsOf(settings))
+ // The saved subset must stay marked even after a successful refresh.
+ const omitted=mapping.observedWorkbench.omittedRepositories
+ if(omitted!==undefined){
+  check(profile==='github-repositories'&&Array.isArray(omitted)&&omitted.length>0&&
+   omitted.length+requests.length<=specs[profile].max&&omitted.every(repoName)&&
+   unique([...samples.map(s=>s.p.repo),...omitted].map(s=>s.toLowerCase())),
+   '未接入的仓库清单与已验证的来源不一致。')
+  const names=omitted.join('、')
+  const label=names.length<=130?names:names.slice(0,126)+'…'
+  const summary='仅接入 '+requests.length+'/'+(requests.length+omitted.length)+' 个仓库'
+  const detail='未接入（404） '+label
+  view.exploration.coverage={summary,detail}
+  view.note=summary+'，'+detail+'。'+view.note
+ }
  return {version:1,type:'market',variant:'table',title:mapping.title,...view}
 }
 

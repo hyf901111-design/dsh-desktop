@@ -159,3 +159,47 @@ it.runIf(pairedLive)('keeps colloquial dual-city rainfall thresholds on a single
   expect(proposal(unsupported)).toBeUndefined()
  }
 })
+
+// Replay only signed client tasks and actual adapter outcomes, including
+// GitHub's own 404. A missing address must never acquire a substitute row.
+const githubReceipts=process.env.EWORK_VERIFY_REPO_MISSING
+const githubPlans=process.env.EWORK_VERIFY_REPO_PLANS
+it.runIf(githubReceipts&&githubPlans)('names a missing public repository and refreshes only the verified remainder',async()=>{
+ const {preparePublicDataPanel}=await import('../packages/dsh-research-task-runtime/workbench-public-data.js')
+ const {measurementRows}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+ const read=file=>JSON.parse(readFileSync(file,'utf8'))
+ const [failed,corrected]=JSON.parse(githubPlans).map(file=>read(file)[0])
+ const saved=read(githubReceipts)
+ const missing=saved.filter(r=>r.status==='rejected')
+ expect(missing).toHaveLength(1)
+ expect(missing[0].reason.code).toBe('SOURCE_UNAVAILABLE')
+ const absent=JSON.parse(missing[0].request.parameters_json).repo
+ const receipt=args=>{
+  const r=saved.find(r=>r.request.parameters_json===args.parameters_json)
+  expect(r?.request).toEqual(args)
+  return r
+ }
+ const replay={query:async args=>{
+  const r=receipt(args)
+  if(r.status==='rejected')throw r.reason
+  return r.value
+ }}
+ const result=await preparePublicDataPanel(failed,replay)
+ expect(result.partial).toContain(absent)
+ expect(result.data.note).toContain(absent)
+ expect(result.data.exploration.coverage.summary).toContain('2/3')
+ expect(result.data.exploration.coverage.detail).toContain(absent)
+ expect(result.data.rows).toHaveLength(2)
+ expect(result.recipe.intervalMinutes).toBe(1440)
+ expect(result.recipe.requests).toHaveLength(2)
+ const next=Object.fromEntries(result.recipe.requests.map(({key,args})=>[key,receipt(args).value]))
+ expect(measurementRows(result.recipe.mapping,next)).toEqual(result.data)
+ expect(result.data.rows.map(r=>r[0])).toEqual(Object.values(next).map(v=>v.records[0].name))
+ const all=await preparePublicDataPanel(corrected,replay)
+ expect(all.partial).toBeUndefined()
+ expect(all.data.rows).toHaveLength(3)
+ expect(all.recipe.requests).toHaveLength(3)
+ expect(all.data.note).not.toContain(absent)
+ const only=failed.publicData.requests.filter(r=>r.parameters_json===missing[0].request.parameters_json)
+ await expect(preparePublicDataPanel({...failed,publicData:{...failed.publicData,requests:only}},replay)).rejects.toThrow(absent)
+})

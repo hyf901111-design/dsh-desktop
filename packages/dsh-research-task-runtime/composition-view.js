@@ -126,6 +126,9 @@ header{
  .controls .price-bases>.hint{display:none}
 }
 .metric{font-size:13px}
+.scope-note{margin:0 0 10px;padding:0 0 8px;line-height:1.55;font-size:12px;overflow-wrap:anywhere;border-bottom:1px solid var(--rule)}
+.scope-note b{font-weight:600;margin-right:8px}
+.scope-note span{color:var(--muted)}
 .source-period{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);text-align:end;overflow-wrap:anywhere}
 .time-tools{
  display:flex;align-items:center;justify-content:flex-end;gap:4px;flex-wrap:nowrap;
@@ -1335,6 +1338,13 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
  })
  const settings=el(root,'div','settings')
  const timeRange=el(root,'div','time-range')
+ const repositoryCoverage=data.exploration?.coverage
+ if(data.columns?.[0]==='仓库'&&typeof repositoryCoverage?.summary==='string'&&repositoryCoverage.summary.length<=36&&
+    typeof repositoryCoverage.detail==='string'&&repositoryCoverage.detail.length<=160){
+  const status=el(root,'div','scope-note')
+  el(status,'b','',repositoryCoverage.summary)
+  el(status,'span','',repositoryCoverage.detail)
+ }
  const body=el(root,'div','analysis')
  const live=el(root,'p','sr')
  live.setAttribute('role','status')
