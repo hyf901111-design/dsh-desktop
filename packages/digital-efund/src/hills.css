@@ -333,7 +333,7 @@
     gap: 3px;
   }
 }
-#hills-view #hills-market-pin {
+#hills-view :is(#hills-market-pin, #hills-guard-pin) {
   position: absolute;
   transform: translate(-50%, -100%);
   min-height: 27px;
@@ -344,16 +344,16 @@
   gap: 4px;
   padding: 3px 10px;
 }
-#hills-market-pin svg {
+:is(#hills-market-pin, #hills-guard-pin) svg {
   width: 14px;
   height: 14px;
 }
-#hills-view #hills-market-pin:is(:hover, [data-lit]) {
+#hills-view :is(#hills-market-pin, #hills-guard-pin):is(:hover, [data-lit]) {
   color: #3b3220;
   background: #fff0c4;
 }
-#hills-view:not([data-level='map']) #hills-market-pin,
-#hills-view:not([data-ready]) #hills-market-pin {
+#hills-view:not([data-level='map']) :is(#hills-market-pin, #hills-guard-pin),
+#hills-view:not([data-ready]) :is(#hills-market-pin, #hills-guard-pin) {
   display: none;
 }
 #hills-view .hill-tools [data-market] {
@@ -367,6 +367,146 @@
 }
 @media (max-width: 600px) {
   #hills-view .hill-tools [data-market] span {
+    display: none;
+  }
+}
+
+#hills-view #hills-guard-pin {
+  background: #132b40ea;
+  color: #d3eaff;
+}
+#hills-view #hills-guard-pin:is(:hover, [data-lit]) {
+  background: #d3eaff;
+  color: #122634;
+}
+#hills-view #hills-guard-pin[data-docked] {
+  top: auto;
+  left: var(--gutter);
+  bottom: var(--gutter);
+  transform: none;
+  padding: 5px 12px;
+  min-height: 34px;
+  font-size: 13px;
+}
+#hills-view[data-level='guard'] .hill-note {
+  display: none;
+}
+#hills-view #hills-guard {
+  position: absolute;
+  top: 50%;
+  right: max(7%, 25% - 193px);
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  width: min(42%, 386px);
+  max-height: min(78%, 490px);
+  padding: 16px;
+  gap: 12px;
+  border-radius: 20px;
+}
+#hills-guard header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+#hills-view #hills-guard header svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.55;
+}
+#hills-guard [role='log'] {
+  position: relative;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  line-height: 1.6;
+  padding: 0 3px;
+  scrollbar-width: thin;
+}
+#hills-guard p {
+  margin: 4px 0 8px;
+}
+#hills-guard .guard-question {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  margin: 12px 0 12px auto;
+  padding: 7px 12px;
+  border-radius: 15px 15px 3px 15px;
+  max-width: 90%;
+  width: fit-content;
+}
+#hills-view #hills-guard [role='log'] button {
+  border-radius: 11px;
+  width: 100%;
+  background: color-mix(in srgb, #509af8 17%, transparent);
+  min-height: 38px;
+  margin: 5px 0;
+  padding: 0 10px;
+}
+#hills-view #hills-guard [role='log'] button:hover {
+  background: color-mix(in srgb, #509af8 30%, transparent);
+}
+#hills-guard small {
+  opacity: 0.78;
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+#hills-guard [role='log'] span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#hills-guard .guard-input {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-radius: 12px;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+}
+#hills-guard input {
+  font: inherit;
+  color: inherit;
+  min-width: 0;
+  width: 100%;
+  background: none;
+  outline: 0;
+  border: 0;
+  padding: 5px;
+}
+#hills-guard input::placeholder {
+  color: color-mix(in srgb, currentColor 55%, transparent);
+}
+#hills-view #hills-guard .guard-input button {
+  border-radius: 50%;
+  min-height: 29px;
+  width: 29px;
+  flex: none;
+  color: white;
+  background: #2773cc;
+}
+#hills-view #hills-guard .guard-input button:disabled {
+  color: inherit;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+  opacity: 0.6;
+  cursor: default;
+}
+@media (max-aspect-ratio: 21/20) {
+  #hills-view #hills-guard {
+    transform: translateX(50%);
+    top: auto;
+    right: 50%;
+    bottom: var(--gutter);
+    width: min(440px, 100% - 2 * var(--gutter));
+    max-height: 45%;
+  }
+}
+@media (max-height: 520px) {
+  #hills-view #hills-guard {
+    padding: 10px;
+    gap: 5px;
+  }
+  #hills-guard header {
     display: none;
   }
 }

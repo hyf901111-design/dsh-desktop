@@ -1,3 +1,4 @@
+import { guardPanel } from './hills-guard'
 import { createMarket } from './hills-market'
 import { homeLevels, type HomeLevel } from '../../../src/shared/town-points'
 import { place, plan } from './community'
@@ -51,6 +52,7 @@ export function createHills(
     revision = 0,
     timer = 0
   let night = false,
+    asking = false,
     reading = false,
     returning = false,
     leaving = false,
@@ -61,7 +63,7 @@ export function createHills(
     last = 0,
     shelfTurn = 0
   let mouse: { id: number; x: number; y: number; previousX: number; previousY: number; moved: boolean } | undefined
-  let hovering: Parcel | 'market' | undefined
+  let hovering: Parcel | 'market' | 'guard' | undefined
   const markers = new Map<Parcel, HTMLButtonElement>()
 
   let visible = false
@@ -119,9 +121,50 @@ export function createHills(
     })()
   }
 
+  function openGuard() {
+    if (asking || phase < 1 || !homes || !stage || stage.currentParcel || leaving || refreshing || returning) return
+    controls.clearPicker()
+    highlight()
+    asking = true
+    controls.leave.focus({ preventScroll: true })
+    stage.ask(true, () => {
+      if (asking && homes) guard.open(homes.homes)
+    })
+    menu()
+  }
+  function closeGuard() {
+    if (!asking) return
+    asking = false
+    guard.close()
+    stage?.ask(false, menu)
+    controls.leave.focus({ preventScroll: true })
+    menu()
+  }
+  function guide(resident: Resident) {
+    if (!asking || !homes || !stage || refreshing || leaving) return
+    const r = homes.homes.find((h) => h.id === resident.id && h.lot === resident.lot)
+    if (!r) return closeGuard()
+    controls.leave.focus({ preventScroll: true })
+    const index = districtOf(r.lot)
+    if (area !== index) changeArea(index, true)
+    guard.close()
+    asking = false
+    const parcel = stage?.parcels.find((p) => p.home.id === r.id)
+    if (!parcel) {
+      stage?.ask(false, menu)
+      return menu()
+    }
+    stage.guide(parcel, () => {
+      menu()
+      highlight(parcel)
+      markers.get(parcel)?.focus({ preventScroll: true })
+    })
+    menu()
+  }
+
   const market = createMarket(signal, { upgrade, visit })
   function openMarket() {
-    if (phase < 1 || !homes || !stage || stage.currentParcel || leaving || refreshing) return
+    if (asking || phase < 1 || !homes || !stage || stage.currentParcel || leaving || refreshing) return
     controls.clearPicker()
     highlight()
     market.open(homes)
@@ -151,6 +194,7 @@ export function createHills(
   }
   const controls = hillControls(modal, {
     market: openMarket,
+    guard: openGuard,
     back,
     org: (id) => {
       if (homes?.organization?.id !== id) void load(id)
@@ -163,17 +207,19 @@ export function createHills(
     overview: () => stage?.overview(),
   })
 
-  function highlight(p?: Parcel | 'market') {
+  const guard = guardPanel(modal, guide, () => stage?.speak())
+  function highlight(p?: Parcel | 'market' | 'guard') {
     if (hovering === p) return
-    if (hovering && hovering !== 'market') markers.get(hovering)?.removeAttribute('data-lit')
+    if (typeof hovering === 'object') markers.get(hovering)?.removeAttribute('data-lit')
     hovering = p
-    if (p && p !== 'market') markers.get(p)?.setAttribute('data-lit', '')
+    if (typeof p === 'object') markers.get(p)?.setAttribute('data-lit', '')
+    controls.gate.toggleAttribute('data-lit', p === 'guard')
     controls.stall.toggleAttribute('data-lit', p === 'market')
     controls.wrapper.toggleAttribute('data-home', !!p)
     locate()
   }
   function locate() {
-    if (!stage) return
+    if (!stage || asking) return
     const { w, h } = view()
     const study = stage.study()
     if (study) {
@@ -186,6 +232,14 @@ export function createHills(
       return
     }
     const placed: { x: number; y: number }[] = []
+    const gate = controls.gate
+    const point = stage.gatePoint()
+    const docked = stage.span > 115 || point.y < 96 || point.y > h - 12 || point.x < 52 || point.x > w - 52
+    gate.hidden = !!stage.currentParcel || !homes
+    gate.toggleAttribute('data-docked', docked)
+    gate.style.left = docked ? '' : point.x + 'px'
+    gate.style.top = docked ? '' : point.y + 'px'
+    if (!gate.hidden) placed.push(docked ? { x: 51, y: h - 16 } : point)
     const pin = stage.workshopPoint()
     const tag = controls.stall
     tag.hidden =
@@ -195,6 +249,7 @@ export function createHills(
       pin.y > h ||
       pin.x < 51 ||
       pin.x > w - 51 ||
+      placed.some((q) => Math.abs(q.x - pin.x) < 98 && Math.abs(q.y - pin.y) < 36) ||
       (stage.span > 115 && hovering !== 'market')
     if (!tag.hidden) {
       tag.style.left = pin.x + 'px'
@@ -223,6 +278,8 @@ export function createHills(
     markers.clear()
     controls.pins.replaceChildren()
     controls.wrapper.removeAttribute('data-home')
+    controls.gate.removeAttribute('data-lit')
+    controls.stall.removeAttribute('data-lit')
     for (const p of stage?.parcels ?? []) {
       const pin = document.createElement('button')
       pin.type = 'button'
@@ -249,8 +306,8 @@ export function createHills(
   }
   function menu() {
     const resident = stage?.currentParcel?.home
-    controls.show(homes, area, resident, !stage?.moving && !returning, reading)
-    modal.dataset.level = reading ? 'study' : resident ? 'house' : 'map'
+    controls.show(homes, area, resident, !stage?.moving && !returning, reading, asking)
+    modal.dataset.level = asking ? 'guard' : reading ? 'study' : resident ? 'house' : 'map'
     locate()
   }
   function readyShelf() {
@@ -283,6 +340,7 @@ export function createHills(
       if (keep && old && (!old.currentParcel || same)) {
         stage.restore(old, reading)
         if (reading) readyShelf()
+        if (asking && !guard.active) guard.open(homes.homes)
       }
       returning = false
       makeMarkers()
@@ -292,6 +350,8 @@ export function createHills(
     } catch (error) {
       if (stage !== old) stage?.dispose()
       stage = undefined
+      guard.close()
+      asking = false
       loseStudy()
       controls.show()
       console.warn('住宅视图未能加载', error)
@@ -302,6 +362,8 @@ export function createHills(
     pose()
   }
   function clear() {
+    guard.close()
+    asking = false
     market.close()
     mouse = undefined
     loseStudy()
@@ -347,6 +409,7 @@ export function createHills(
       const changed = !stage || JSON.stringify(homes) !== JSON.stringify(next)
       const visiting = stage?.currentParcel?.home.id
       if (!same) market.close()
+      if (changed && asking) closeGuard()
       homes = next
       market.update(next)
       if (changed) {
@@ -369,7 +432,7 @@ export function createHills(
     schedule()
   }
   function visit(resident: Resident) {
-    if (phase < 1 || !stage || !homes || stage.currentParcel || leaving || refreshing) return
+    if (asking || phase < 1 || !stage || !homes || stage.currentParcel || leaving || refreshing) return
     const index = districtOf(resident.lot)
     if (area !== index) changeArea(index)
     const p = stage.parcels.find((p) => p.home.id === resident.id)
@@ -424,6 +487,7 @@ export function createHills(
   function back() {
     if (leaving) return
     if (controls.clearPicker(true)) return
+    if (asking) return closeGuard()
     if (reading) {
       loseStudy()
       stage?.read(false, menu)
@@ -466,12 +530,12 @@ export function createHills(
 
   const ground = controls.wrapper
   ground.onpointerdown = (e) => {
-    if (phase < 1 || e.button || !e.isPrimary || !stage || stage.currentParcel || leaving) return
+    if (asking || phase < 1 || e.button || !e.isPrimary || !stage || stage.currentParcel || leaving) return
     ground.setPointerCapture(e.pointerId)
     mouse = { id: e.pointerId, x: e.clientX, y: e.clientY, previousX: e.clientX, previousY: e.clientY, moved: false }
   }
   ground.onpointermove = (e) => {
-    if (phase < 1 || !stage || stage.currentParcel || leaving) return
+    if (asking || phase < 1 || !stage || stage.currentParcel || leaving) return
     if (!mouse) return highlight(stage.pick(e.clientX, e.clientY))
     if (mouse.id !== e.pointerId) return
     mouse.moved ||= Math.hypot(mouse.x - e.clientX, mouse.y - e.clientY) >= 5
@@ -493,15 +557,16 @@ export function createHills(
         ground.removeAttribute('data-dragging')
         if (ground.hasPointerCapture(e.pointerId)) ground.releasePointerCapture(e.pointerId)
         const p = tap && stage?.pick(e.clientX, e.clientY)
-        if (p === 'market') openMarket()
+        if (p === 'guard') openGuard()
+        else if (p === 'market') openMarket()
         else if (p) visit(p.home)
       }
   modal.addEventListener(
     'wheel',
     (e) => {
-      if (e.target instanceof Element && e.target.closest('#hills-picker')) return
+      if (e.target instanceof Element && e.target.closest('#hills-picker, #hills-guard')) return
       e.preventDefault()
-      if (phase < 1 || !stage || stage.currentParcel || mouse || leaving) return
+      if (asking || phase < 1 || !stage || stage.currentParcel || mouse || leaving) return
       highlight()
       const { w, h } = view()
       const dy = e.deltaY * (e.deltaMode === 1 ? 17 : e.deltaMode === 2 ? h : 1)
@@ -542,6 +607,7 @@ export function createHills(
         window.clearTimeout(timer)
         revision++
         refreshing = true
+        closeGuard()
         market.close()
         modal.setAttribute('data-checking', '')
       } else void load(homes?.organization?.id, true)

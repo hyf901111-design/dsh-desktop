@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { attendant, guardPoint, hitEntrance } from './hills-entrance'
 import type { Resident } from './resident'
 import { district, districtLights, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
@@ -17,7 +18,15 @@ const direction = (yaw: number, pitch: number) =>
   new T.Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
 const eyeDistance = 740
 const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10)
-type Shot = { center: T.Vector3; span: number; yaw: number; pitch: number; indoors: number; reading: number }
+type Shot = {
+  center: T.Vector3
+  span: number
+  yaw: number
+  pitch: number
+  indoors: number
+  reading: number
+  gate?: number
+}
 type Flight = {
   start: Shot
   end: Shot
@@ -33,7 +42,9 @@ type Flight = {
 // into the room only on the last leg. Leaving traces the same arc in reverse.
 function scenicArc(a: Shot, b: Shot) {
   const distance = a.center.distanceTo(b.center) * 1.62
-  if (a.indoors === b.indoors || distance < 1.18 * max(a.span, b.span)) return
+  const aClose = a.indoors + (a.gate ?? 0),
+    bClose = b.indoors + (b.gate ?? 0)
+  if (aClose === bClose || distance < 1.18 * max(a.span, b.span)) return
   const mid = (distance ** 2 + b.span ** 2 - a.span ** 2) / (2 * distance)
   const radius = Math.hypot(a.span, mid)
   const start = Math.asinh(-mid / a.span)
@@ -42,7 +53,7 @@ function scenicArc(a: Shot, b: Shot) {
     duration: min(765, (end - start) * 129),
     at(progress: number) {
       const angle = lerp(start, end, progress)
-      const arrival = b.indoors > a.indoors ? max(0, angle / end) : min(1, 1 - angle / start)
+      const arrival = bClose > aClose ? max(0, angle / end) : min(1, 1 - angle / start)
       return { span: radius / Math.cosh(angle), pan: (mid + radius * Math.tanh(angle)) / distance, amount: arrival }
     },
   }
@@ -124,6 +135,9 @@ export class HillsStage {
   private band: number
   private park: ReturnType<typeof district>
   private lights: ReturnType<typeof districtLights>
+  private guard: ReturnType<typeof attendant>
+  private asking = false
+  private speakingUntil = 0
   private house?: ReturnType<typeof cutaway>
   private flight?: Flight
   private frame = 0
@@ -152,7 +166,8 @@ export class HillsStage {
     this.park = district(homes, night)
     this.band = this.parcels.reduce((a, p) => max(a, p.plot.band), 0)
     this.lights = districtLights(night, 98, new T.Vector3())
-    this.scene.add(this.park.root, this.lights.root)
+    this.guard = attendant(night)
+    this.scene.add(this.park.root, this.lights.root, this.guard.root)
     this.w = canvas.clientWidth || 1
     this.h = canvas.clientHeight || 1
     this.current = this.street = mapShot(this.parcels, this.w / this.h)
@@ -214,7 +229,7 @@ export class HillsStage {
   }
   private tick = (time: number) => {
     this.frame = 0
-    if (!this.flight && this.house && !this.reduced.matches && time - this.lastTick < 45) {
+    if (!this.flight && (this.house || this.asking) && !this.reduced.matches && time - this.lastTick < 45) {
       this.invalidate()
       return
     }
@@ -241,6 +256,7 @@ export class HillsStage {
         pitch: lerp(a.pitch, b.pitch, amount),
         indoors: lerp(a.indoors, b.indoors, amount),
         reading: lerp(a.reading, b.reading, amount),
+        gate: lerp(a.gate ?? 0, b.gate ?? 0, amount),
       }
       if (t >= 1) {
         this.current = b
@@ -256,10 +272,12 @@ export class HillsStage {
       }
       this.house.inside.animateOwner(this.reduced.matches ? 0 : time / 1000)
     }
+    if (this.asking)
+      this.guard.animate(this.reduced.matches ? 0 : time / 1000, !this.reduced.matches && time < this.speakingUntil)
     this.draw()
-    if (f || !this.house) this.redraw()
+    if (f || (!this.house && !this.asking)) this.redraw()
     completed?.done?.()
-    if (this.flight || (this.house && !this.reduced.matches && shot.reading < 1)) this.invalidate()
+    if (this.flight || ((this.house || this.asking) && !this.reduced.matches && shot.reading < 1)) this.invalidate()
   }
   private draw() {
     const { camera, renderer, current: p } = this
@@ -285,7 +303,8 @@ export class HillsStage {
     // of the valley must never cut through the cover of a book.
     const close = smoothstep(p.reading, 0.15, 0.93)
     const nearRoom = lerp(far, max(p.span * 1.1, 9), smoothstep(p.indoors, 0.41, 1))
-    lens.near = max(0.045, distance - lerp(nearRoom, 0.412, close))
+    const nearGate = lerp(nearRoom, 3.02, smoothstep(p.gate ?? 0, 0.32, 0.91))
+    lens.near = max(0.045, distance - lerp(nearGate, 0.412, close))
     lens.far = distance + lerp(far, 2.4, close)
     lens.updateProjectionMatrix()
     this.shadows()
@@ -322,7 +341,12 @@ export class HillsStage {
     this.h = h
     this.renderer.setPixelRatio(dpr)
     this.renderer.setSize(w, h, false)
-    if (this.house) {
+    if (this.asking) {
+      if (this.flight) {
+        this.flight.end = this.guardShot()
+        this.flight.arc = scenicArc(this.flight.start, this.flight.end)
+      } else this.current = this.guardShot()
+    } else if (this.house) {
       if (this.flight?.end.indoors === 1) {
         this.flight.end = this.insideShot(!!this.flight.end.reading)
         this.flight.arc = scenicArc(this.flight.start, this.flight.end)
@@ -348,7 +372,7 @@ export class HillsStage {
   }
   align(t: number, view: MapView) {
     const frame = valleyFlight(t, view, this.street, aerialScale(this.band))
-    if (!this.house && (t < 1 || (this.current !== this.street && !this.flight))) {
+    if (!this.asking && !this.house && (t < 1 || (this.current !== this.street && !this.flight))) {
       this.flight = undefined
       const { x, y, z } = frame.center
       this.current = t === 1 ? this.street : { ...this.street, center: new T.Vector3(x, y, z), span: frame.span }
@@ -361,7 +385,7 @@ export class HillsStage {
     this.fly(this.street, 675)
   }
   pan(dx: number, dy: number, factor = 1, cx = 0, cy = 0) {
-    if (this.house) return
+    if (this.house || this.asking) return
     this.flight = undefined
     const { center, span } = this.current
     const size = clamp(span * factor, 18, max(28, min(298, (490 * this.h) / this.w)))
@@ -372,6 +396,47 @@ export class HillsStage {
     this.current = this.street = { ...this.street, center: new T.Vector3(x, groundHeight(x, z) + 0.98, z), span: size }
     this.invalidate()
   }
+  private guardShot(): Shot {
+    const ratio = this.w / this.h
+    const wide = ratio > 1.05
+    const span = wide ? 3.92 : max(5.44, 2.64 / ratio)
+    const yaw = streetYaw + 0.089
+    const offset = wide ? span * ratio * 0.214 : 0
+    return {
+      center: guardPoint.clone().add(new T.Vector3(cos(yaw) * offset, wide ? 1.265 : 0.315, -sin(yaw) * offset)),
+      span,
+      yaw,
+      pitch: 0.158,
+      indoors: 0,
+      reading: 0,
+      gate: 1,
+    }
+  }
+  gatePoint() {
+    return this.project(guardPoint, 3.68)
+  }
+  ask(on: boolean, done: () => void) {
+    this.asking = on
+    if (on) this.guard.root.add(this.guard.key)
+    else this.guard.key.removeFromParent()
+    this.fly(on ? this.guardShot() : this.street, 870, done)
+  }
+  speak() {
+    this.speakingUntil = performance.now() + 1240
+  }
+  guide(p: Parcel, done: () => void) {
+    this.asking = false
+    this.guard.key.removeFromParent()
+    this.street = {
+      center: p.center.clone().add(new T.Vector3(0, 1.23, 0)),
+      span: max(22, (23 * this.h) / this.w),
+      yaw: streetYaw,
+      pitch,
+      indoors: 0,
+      reading: 0,
+    }
+    this.fly(this.street, 995, done)
+  }
   /**
    * Intersect against the oriented volume of a villa and its garden, in
    * front-to-back order. Glows, water and shadows never consume a click.
@@ -380,7 +445,7 @@ export class HillsStage {
     return this.project(new T.Vector3(workshopSite.x, 5, workshopSite.z))
   }
   pick(x: number, y: number) {
-    if (this.house) return
+    if (this.house || this.asking) return
     const pointer = new T.Raycaster()
     pointer.setFromCamera(new T.Vector2((x / this.w) * 2 - 1, 1 - (y / this.h) * 2), this.camera)
     const normal = new T.Vector3(0, 1, 0)
@@ -407,6 +472,7 @@ export class HillsStage {
         }
       }
     }
+    if (hitEntrance(pointer.ray) < nearest) return 'guard' as const
     const site = pointer.ray
     site.origin.sub(new T.Vector3(workshopSite.x, 0, workshopSite.z)).applyAxisAngle(normal, -workshopSite.yaw)
     site.direction.applyAxisAngle(normal, -workshopSite.yaw)
@@ -460,7 +526,12 @@ export class HillsStage {
   restore(from: HillsStage, reading: boolean) {
     this.street = this.current = from.street
     const same = this.parcels.find((p) => p.home.id === from.currentParcel?.home.id)
-    if (same) {
+    if (from.asking) {
+      this.asking = true
+      this.guard.root.add(this.guard.key)
+      this.current = this.guardShot()
+      this.invalidate()
+    } else if (same) {
       this.house = cutaway(same, this.night, this.surfaces)
       this.park.roof(same.home.lot)
       this.scene.add(this.house.root)
@@ -476,6 +547,7 @@ export class HillsStage {
     cancelAnimationFrame(this.frame)
     this.flight = undefined
     this.clearRoom()
+    this.guard.dispose()
     this.park.dispose()
     this.lights.dispose()
     this.renderer.dispose()

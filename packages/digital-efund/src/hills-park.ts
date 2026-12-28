@@ -1,7 +1,8 @@
 import { workshop } from './hills-workshop'
 import * as T from 'three'
 import { type Point, type Plot, distance, groundHeight, hillside, plotFor, workshopSite } from './hills-plan'
-import { promenade } from './hills-overview'
+import { gatehouse } from './hills-entrance'
+import { entrance, promenade } from './hills-overview'
 import { Avenue, type Builder, streetFinishes } from './hills-kit'
 import { cypress, garden, jacaranda, lantern, palm, shell } from './hills-villas'
 import { homeDesign, houseZ } from './home-design'
@@ -270,6 +271,7 @@ function landscape(b: Builder) {
       z = r() * 397 - 193
     if (
       hypot(x / 20, z / 15.56) < 1.1 ||
+      distance({ x, z }, entrance) < 8.4 ||
       distance({ x, z }, workshopSite) < 9.48 ||
       !awayFromRoad({ x, z }) ||
       hillside.plots.some((lot) => distance({ x, z }, lot) < 9.79) ||
@@ -321,7 +323,7 @@ function landscape(b: Builder) {
       for (let j = -3; j <= 3; j++) tree.orb(0, 0.392, j * 0.556, 0.668, 0.429 + r() * 0.324, 0.69, 0x508450)
     }
   }
-  for (const i of [7, 25, 43, 62, 76]) {
+  for (const i of [25, 43, 62, 76]) {
     const p = promenade[i]!,
       next = promenade[i + 1]!
     const sign = i % 3 === 1 ? -1 : 1
@@ -333,6 +335,7 @@ function landscape(b: Builder) {
     for (let j = 1; j <= 3; j++) side.orb(0.55 * sign, 0.41, j * 0.68, 0.67, 0.72, 0.67, 0x51794d)
   }
   waterfront(b)
+  gatehouse(b)
   workshop(b.at(workshopSite.x, 0, workshopSite.z, workshopSite.yaw))
   lantern(b.at(23.67, 0, 2.12), 2.897)
   b.light(23.67, 0.175, 2.72, 6.25, 6.3)

@@ -1,3 +1,4 @@
+import { askGuard } from '../packages/digital-efund/src/hills-directions'
 import {
   pitch,
   streetYaw,
@@ -141,4 +142,23 @@ it('社区在南桥外，远景按住户地址取景，各圈最外侧的房屋�
           }
     }
   }
+})
+
+it('保安仅在当前社区查找住户，能按门牌、姓名和分身名指路，遇到重名保留选择', () => {
+  const me = { owner: '张林', name: '小鹿', mine: true, lot: 1 }
+  const room = { owner: '林川', name: '云舟', mine: false, lot: 2 }
+  const other = { owner: '林川', name: '小新', mine: false, lot: 121 }
+  const homes = [me, room, other]
+  const find = (q: string) => askGuard(q, homes).residents
+  for (const q of ['我的家怎么走', '我住哪', '请问小鹿在哪', '001', '一号是谁家']) expect(find(q)).toEqual([me])
+  for (const q of ['云舟在哪', '请带我去云舟家', '麻烦问一下，００２ 号住的是谁？', '二号', '零零二'])
+    expect(find(q)).toEqual([room])
+  expect(find('一百二十一号住哪位？')).toEqual([other])
+  expect(find('林川家在哪？')).toEqual([room, other])
+  expect(find('有哪些住户')).toEqual(homes)
+  expect(askGuard('她家怎么走', homes, room).residents).toEqual([room])
+  expect(askGuard('她家怎么走', [me], room).residents).toEqual([])
+  expect(askGuard('云舟在哪', [me]).residents).toEqual([])
+  expect(askGuard('二号是谁家', [me]).line).not.toContain('林川')
+  expect(askGuard('查询云舟家', [{ ...room, lot: 58 }]).line).toContain('058 号')
 })

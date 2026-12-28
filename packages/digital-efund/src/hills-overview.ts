@@ -94,3 +94,5 @@ export function featherVerge(canvas: HTMLCanvasElement, band: number) {
   image.drawImage(mask, 0, 0)
   image.restore()
 }
+
+export const entrance = { ...promenade[13]!, yaw: streetYaw }

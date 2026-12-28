@@ -11,6 +11,9 @@ export const coin =
 const shop = icon(
   'M3 10v11h18V10M2 9l2.4-6h15.2L22 9a3.4 3.4 0 0 1-6.66 0 3.35 3.35 0 0 1-6.68 0A3.4 3.4 0 0 1 2 9ZM9 21v-6h6v6',
 )
+export const shield = icon(
+  'M12 2c3 2 6 2.9 8 3.4V11c0 5.3-4 9.1-8 11-4-1.9-8-5.7-8-11V5.4C6 4.9 9 4 12 2ZM12 7.5l1.1 2.6 2.8.3-2.1 1.8.6 2.7-2.4-1.5-2.4 1.5.6-2.7-2.1-1.8 2.8-.3Z',
+)
 const back = icon('m10 5-7 7 7 7M4 12h16')
 const search = icon('M17 10.5a6.8 6.8 0 1 1-13.6 0 6.8 6.8 0 0 1 13.6 0ZM15.2 15.5l5.8 5.7')
 const chevron = icon('m6 9 6 6 6-6')
@@ -32,12 +35,14 @@ export function hillControls(
     zoom: (factor: number) => void
     overview: () => void
     market: () => void
+    guard: () => void
   },
 ) {
   modal.innerHTML = `
     <div class="hill-canvas"></div>
     <div class="hill-pins"></div>
     <button type="button" id="hills-market-pin" class="hill-glass" hidden aria-haspopup="dialog">${shop}建材市场</button>
+    <button type="button" id="hills-guard-pin" class="hill-glass" hidden aria-controls="hills-guard">${shield}问保安</button>
     <div class="hill-nav">
       <button type="button" id="hills-return" class="hill-glass">${back}<span>返回小镇</span></button>
       <div id="hills-owner" class="hill-glass" hidden></div>
@@ -70,6 +75,8 @@ export function hillControls(
   const tools = find<HTMLDivElement>('.hill-tools')
   const mine = find('[data-mine]')
   const market = find('[data-market]')
+  const gate = find('#hills-guard-pin')
+  gate.onclick = actions.guard
   const stall = find('#hills-market-pin')
   market.onclick = stall.onclick = actions.market
   const org = find('[data-menu=org]')
@@ -190,6 +197,7 @@ export function hillControls(
     leave,
     pins,
     stall,
+    gate,
     study,
     clearPicker,
     message(text = '', again?: () => void) {
@@ -198,21 +206,22 @@ export function hillControls(
       retry.hidden = !again
       retry.onclick = again ?? null
     },
-    show(next?: TownHomes, index = 0, resident?: Resident, ready = false, reading = false) {
+    show(next?: TownHomes, index = 0, resident?: Resident, ready = false, reading = false, asking = false) {
       clearPicker()
       homes = next
       page = index
       const self = next?.homes.find((r) => r.mine)
       const count = districtCount(next?.homes ?? [])
-      tools.hidden = !!resident || !next
+      tools.hidden = asking || !!resident || !next
       market.hidden = !next
       market.querySelector('span')!.textContent = next?.wallet
         ? next.wallet.balance.toLocaleString('zh-CN')
         : '建材市场'
       market.title = next?.wallet ? '建材市场 · ' + next.wallet.balance + ' 积分' : '建材市场'
-      stall.hidden = !!resident || !ready || !next
-      zoom.hidden = !!resident || !next
-      pins.hidden = !!resident
+      gate.hidden = asking || !!resident || !ready || !next
+      stall.hidden = asking || !!resident || !ready || !next
+      zoom.hidden = asking || !!resident || !next
+      pins.hidden = asking || !!resident
       org.hidden = !next || next.organizations.length <= 1
       org.querySelector('span')!.textContent = next?.organization?.name ?? ''
       org.title = next?.organization?.name ?? ''
@@ -225,7 +234,7 @@ export function hillControls(
         ? resident.owner + '的家' + (resident.level ? ' · ' + homeLevels[resident.level - 1]!.name : '')
         : ''
       leave.hidden = reading
-      leave.querySelector('span')!.textContent = resident ? '返回社区' : '返回小镇'
+      leave.querySelector('span')!.textContent = resident || asking ? '返回社区' : '返回小镇'
       study.hidden = study.disabled = reading || !ready || !resident
       if (resident && next && districtOf(resident.lot) === index) {
         if (next.organization) study.dataset.org = next.organization.id
