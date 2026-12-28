@@ -1191,6 +1191,61 @@ it('searches inside a named category or task status only for two complete direct
   } finally {await tasks.page.close()}
 })
 
+it('hears an assignment of the current category without treating a report or task edit as a selector',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  try{
+    const all=[['技能','skills'],['应用','apps'],['MCP','mcp']] as const
+    const [label,id]=all[randomInt(all.length)]!
+    const other=label==='技能'?'应用':'技能'
+    const field=randomInt(2)?'分类':'类别'
+    const text='嘿，快把当前'+field+'改成'+label+'吧！'
+    const heard=text.replace(/[，！]/gu,'')
+    for(const bad of [heard.replace(label,other),heard.replace(field,'任务状态'),heard+'算了',heard+'吗',
+        '别'+heard,'他刚才说'+heard,heard+'然后安装',heard.replace('改成','是')]){
+      await run(text,bad).catch(()=>{})
+      expect((await probe({})).selected?.category,bad).toBe('plugins')
+    }
+    for(const bad of ['当前'+field+'是'+label+'吗','告诉我当前'+field,'如果把当前'+field+'改成'+label+'呢',
+        '当前任务状态改成已暂停','别把当前'+field+'改成'+label]){
+      await run(bad).catch(()=>{})
+      expect((await probe({})).selected?.category,bad).toBe('plugins')
+    }
+    await run(text,heard)
+    expect((await probe({})).selected?.category,text).toBe(id)
+    for(const [name,key] of [...all,['插件','plugins'] as const]){
+      const next='把当前'+field+'换成'+name
+      for(const unsafe of [next.replace(field,'任务状态'),next.replace('换成','是'),next+'取消']){
+        const selected=(await probe({})).selected?.category
+        await run(next,unsafe).catch(()=>{})
+        expect((await probe({})).selected?.category,unsafe).toBe(selected)
+      }
+      await run(next,next+'。')
+      expect((await probe({})).selected?.category,next).toBe(key)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
+it('opens a named list matching a status without opening an item or changing its state',async()=>{
+  const {page,run,probe,navigate,state}=await fixture('integrations')
+  try{
+    const label=randomInt(2)?'已暂停':'已完成',other=label==='已暂停'?'已完成':'已暂停'
+    const lead=randomInt(2)?'帮我去看看':'我要看到'
+    const text=lead+'定时任务里状态是'+label+'的'+(randomInt(2)?'那些':'项目')+'。'
+    const spoken=text.slice(0,-1)
+    for(const bad of [spoken.replace(label,other),spoken.replace('里状态是','里状态改成'),
+        '别'+spoken,'他说'+spoken,spoken+'别去了',spoken+'再删除',spoken+'有几条',spoken+'吗']){
+      await run(text,bad).catch(()=>{})
+      expect(navigate,bad).not.toHaveBeenCalled()
+    }
+    await run(text,spoken)
+    expect(navigate.mock.calls.map(([target])=>target),text).toEqual(['scheduled'])
+    expect((await probe({})).selected?.status).toBe(label==='已暂停'?'paused':'completed')
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it('keeps a named category and its literal term together after a directional preposition',async()=>{
   const {page,run,state,probe,navigate} = await fixture('integrations')
   try {

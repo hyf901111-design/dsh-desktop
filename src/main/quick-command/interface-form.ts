@@ -811,6 +811,10 @@ export function literalFilter(raw: string): Cell | null | undefined {
   // Require both verbs in this turn. Never infer the field from a
   // previous “换一下” or treat a bare “我想选…” as an assignment.
   const hit = /^(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:就|先|直接)?(?:改[成为]|调整?[到成为]|换[为成到]|切换?[到成为]|设(?:置)?[为成]|选[中为成择]?|筛选?[成为到])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    // 'Current' qualifies the category control only with an explicit
+    // assignment. Current task status can mean the task itself.
+    ?? /^当前(?:的)?(分类|类别)(?:改[成为]|替换成|换[为成到]|调整?[到成为]|设(?:置)?[为成]|切换?[到成为])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
+    ?? /^((?:任务)?状态|分类|类别)筛选(?:栏|框|条件)?(?:改[成为]|换成|调整?[到成为]|切换?[为成到]|设(?:置)?[为成])([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
     // A checkbox-like verb must name the status selector and one
     // complete option. Apply only a list filter, never toggle a task.
     ?? /^(?:在|从)?((?:任务)?状态)(?:里面?|中|内)(?:把|将)?(?:[那这]个)?(\p{Script=Han}{2,5}?)(?:[那这]个)?,?(?:给我|帮我|替我|给)(?:选上|选中|勾上|勾选)$/u.exec(words)
@@ -818,7 +822,7 @@ export function literalFilter(raw: string): Cell | null | undefined {
     // A row or a report about the current selection is not a field setter.
     ?? /^(?:在)?((?:任务)?类型|(?:任务)?状态)(?:[这那]一?栏|筛选[栏框]|[这那]边),?(?:(?:给我|帮我|替我)?(?:只看|只显示|筛出)|给我看)(\p{Script=Han}{2,5}?)的?$/u.exec(words)
     ?? /^(?:[这那]个)?(分类|类别),?(?:咱们?|我们|我)?(?:先|现在|直接|就)(?:用|选[中择]?|切换?到)([a-zA-Z\p{Script=Han}]{2,5})$/u.exec(words)
-    ?? /^(分类|类别)(?:里[面头]?|中|内)的([a-zA-Z\p{Script=Han}]{2,5}?)(?:给我|帮我|替我)?(?:点开|选中|选上)$/u.exec(words)
+    ?? /^(分类|类别)(?:里[面头]?|中|内)(?:的|的?[那这]个)([a-zA-Z\p{Script=Han}]{2,5}?)(?:给我|帮我|替我)?(?:点开|选中|选上)(?:嘛)?$/u.exec(words)
     // A spoken location can precede the selection verb, or follow a
     // specific column name. Bind both parts to this one field.
     ?? /^(?:在)?(分类|类别|(?:任务)?类型|(?:任务)?状态)(?:[这那](?:一?栏|儿|边)|里面?|中|内|筛选[栏框]),?(?:请你?|帮我|给我|替我|就|直接)?(?:选[中择]?|点[击选]?|挑选?)(?:一?下)?([a-zA-Z\p{Script=Han}]{2,5}?)(?:[这那](?:个|一?项))?$/u.exec(words)
