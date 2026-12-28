@@ -139,6 +139,34 @@ it.runIf(annual)('offers a bounded annual comparison without requiring a catalog
  }
 })
 
+const nativeTurns=process.env.EWORK_VERIFY_PUBLIC_TURNS
+it.runIf(nativeTurns)('recovers only an empty public planning step after fully accounted catalogues or preflight rejection',async()=>{
+ const {workbenchCreationRequest,emptyPublicStep}=await import('../packages/dsh-research-task-runtime/workbench-execution-policy.js')
+ const files=JSON.parse(nativeTurns)
+ const outcomes=[]
+ for(const file of files){
+  const events=JSON.parse(readFileSync(file,'utf8'))
+  const human=workbenchCreationRequest({events})
+  expect(human?.researchComposer).toBe(true)
+  const start=events.find(e=>e.type==='turn/start').data.turn
+  const check=(past,turn=start,id=human.messageId)=>emptyPublicStep(past,turn,id)
+  // All incomplete prefixes are negative controls, including a submitted
+  // creation without a result, and an empty message before step/end.
+  for(let i=0;i<events.length;i++)expect(check(events.slice(0,i)),file+' '+i).toBeUndefined()
+  expect(check(events,start+1)).toBeUndefined()
+  expect(check(events,start,'')).toBeUndefined()
+  const last=check(events)
+  outcomes.push(last)
+  if(!last)continue
+  expect(last).toBe(events.at(-1).data.step)
+  for(const [i,e]of events.entries()){
+   if(!['assistant/message','assistant/chunk','tool/result','tool/call','step/start','step/end','user/message'].includes(e.type))continue
+   expect(check(events.filter((_,j)=>j!==i)),e.type+' '+i).toBeUndefined()
+  }
+ }
+ expect(outcomes).toEqual([2,3,undefined,undefined,undefined])
+})
+
 const metBrief=process.env.EWORK_MET_BRIEF
 it.runIf(metBrief)('submits the two real sites and the evolving rain window as one covered observation',async()=>{
  const {request,schemas}=JSON.parse(readFileSync(metBrief,'utf8'))
