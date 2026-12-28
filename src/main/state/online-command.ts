@@ -9,6 +9,7 @@ export class OnlineCommandPhrase {
   private prefix = ''
   private hold?: { sample: number; tail: Uint8Array[] }
   private bytes = 0
+  private pause?: number
   private heardWords = false
   private ended = false
   private done = false
@@ -30,11 +31,22 @@ export class OnlineCommandPhrase {
       // This preview cannot supply a command, target or final result.
       this.heardWords = /[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(text.slice(0, 2000))
       this.partial?.(this.prefix + text)
+      this.finishDuringPause()
     }
     void stream.result.then(text => {
       if (!text?.trim() || text.length > 2000) this.complete()
     })
     return stream
+  }
+
+  // The first useful partial can arrive between two microphone packets.
+  // Start closing the upload on whichever arrives last, voice evidence or
+  // a native pause. A later onset invalidates this marker even when the
+  // server has already produced its final. Dispatch still waits for end.
+  private finishDuringPause() {
+    if (this.done || this.ended || !this.pause || !this.heardWords || this.hold || this.current !== this.first) return
+    this.hold = { sample: this.pause, tail: [] }
+    this.first.finish()
   }
 
   private complete(text?: string) {
@@ -58,6 +70,7 @@ export class OnlineCommandPhrase {
     if (!this.bytes || (sample !== undefined && (!Number.isSafeInteger(sample) || sample < 0)))
       return this.complete()
 
+    this.pause = sample
     if (this.hold && sample !== this.hold.sample) {
       // Exactly one possible split. Wait for the previous connection to
       // close and upload only the as-yet unsent PCM. Never execute either
@@ -80,9 +93,6 @@ export class OnlineCommandPhrase {
       this.ended = true
       if (!this.hold) this.current.finish()
       void this.current.result.then(text => this.complete(text?.trim() ? this.prefix + text.trim() : undefined))
-    } else if (sample && this.heardWords && !this.hold && this.current === this.first) {
-      this.hold = { sample, tail: [] }
-      this.first.finish()
-    }
+    } else this.finishDuringPause()
   }
 }

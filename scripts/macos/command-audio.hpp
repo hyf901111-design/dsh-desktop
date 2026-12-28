@@ -98,7 +98,10 @@ struct CommandAudio {
   // while listening for a continuation. These markers are sample offsets,
   // not wall-clock timers. Any new sound invalidates the previous marker.
   size_t onlinePause() const {
-    return quiet() >= .40 ? quietAfterSample() : 0;
+    // Overlap recognition with the guard only after sustained speech.
+    // Short openings and the actual end thresholds stay unchanged.
+    const double tentative = voiced >= rate * 2.0 ? .32 : .40;
+    return quiet() >= tentative ? quietAfterSample() : 0;
   }
   bool onlineEnded() const {
     if (!onlinePause()) return false;

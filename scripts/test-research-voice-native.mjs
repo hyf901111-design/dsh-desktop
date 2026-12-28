@@ -91,6 +91,21 @@ test('command audio retains soft tails, counts real silence and never decodes a 
         assert(a.onlinePause()!=opening && !a.onlineEnded());
         feed(0,2);
         assert(a.onlineEnded());
+        // A sustained phrase can finish the remote upload sooner. The
+        // release gate still sees the same silence and any continuation.
+        a=CommandAudio{};
+        a.prepare(16000);
+        feed(.06,110);
+        feed(0,15);
+        assert(!a.onlinePause() && !a.onlineEnded());
+        feed(0,2);
+        assert(a.onlinePause() && !a.onlineEnded());
+        feed(0,21);
+        assert(!a.onlineEnded());
+        feed(.04,2);
+        assert(!a.onlinePause() && !a.onlineEnded());
+        feed(0,40);
+        assert(a.onlineEnded());
         // A long gap between brief words is not sustained speech.
         a=CommandAudio{};
         a.prepare(16000);
