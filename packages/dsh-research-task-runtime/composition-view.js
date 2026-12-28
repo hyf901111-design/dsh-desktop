@@ -2289,7 +2289,8 @@ export function mountComposition(parse,stats,difference,clean,css,bins,draw,colu
     const split=label.match(/^(.+?)(涨跌.*)$/u)??label.match(/^((?:日内|当日)?(?:最高|最低)价?)([（(](?:元|CNY)[）)])$/u)
     if(split){el(dt,'span','',split[1]);el(dt,'span','',split[2])}
     else dt.textContent=label
-    el(term,'dd','',record[i]??'—')
+    const pending=d.record?.quote&&record[i]===0&&(fields.session.includes(i)||i===fields.prices[0])
+    el(term,'dd','',pending?'—':record[i]??'—')
    }
   }
   const heading=el(box,'div','quote-title')

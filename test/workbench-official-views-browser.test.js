@@ -6883,6 +6883,66 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },90000)
 
+  it.runIf(process.env.EWORK_VERIFY_QUOTE_OPENING)('distinguishes pending session prices from flat moves on observed quotes',async()=>{
+    const {composeOutput,panelComposition}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    let missing=0,flat=0
+    for(const path of JSON.parse(process.env.EWORK_VERIFY_QUOTE_OPENING)){
+      const archive=JSON.parse(readFileSync(path,'utf8'))
+      const spec=archive.spec??archive.cards.find(c=>c.type==='market').output
+      const {data,reading}=readTemplateModel(typeof spec==='string'?JSON.parse(spec):spec)
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+      const values=data.rows
+      if(archive.plan&&values.every(r=>r[3]===0)){
+        const {panels}=archive.plan
+        const prompt='做个研究看板，跟踪'+values.map(r=>r[0]).join('、')+'的最新行情，把现价相对今开与昨日收盘价的变化率放在一起比较。'
+        const pending=panelComposition(panels[0],prompt,panels)
+        expect(pending.rows).toEqual(['ratio: 2/3 change'])
+        const waiting=composeOutput(acceptArtifactOutput(JSON.stringify(data)),pending)
+        await verify({data,output:waiting},async f=>{
+          const host=f.locator('[data-reading-composition]')
+          expect(await host.locator('.move-waiting .move-item').count()).toBe(values.length)
+          expect(await host.locator('.move-track,.move-ruler').count()).toBe(0)
+          expect(await host.locator('.move-waiting').textContent()).toContain(values[0][7].slice(-8))
+          await host.locator('[data-key="move-base-4"]').click()
+          expect(await host.locator('.move-track').count()).toBe(values.length)
+        })
+      }
+      missing+=values.filter(r=>r[3]===0).length
+      flat+=values.filter(r=>r[2]>0&&r[2]===r[4]).length
+      await verify({data,output},async f=>{
+        const host=f.locator('[data-reading-composition]')
+        const control=key=>host.locator('[data-key="'+key+'"]')
+        if(await control('angle-bases').count())await control('analysis').click()
+        for(const j of [3,4,5,6]){
+          const available=values.some(r=>r[2]>0&&r[j]>0)
+          const target=control('move-base-'+j)
+          expect(await target.isDisabled()).toBe(!available)
+          if(!available)expect(await target.getAttribute('title')).toContain('暂无')
+        }
+        await control('move-base-4').click()
+        const same=values.findIndex(r=>r[2]>0&&r[2]===r[4])
+        if(same>=0)expect(await control('move-'+same).locator('.move-pct').textContent()).toBe('0.00%')
+        const gap=values.findIndex(r=>r[3]===0)
+        if(gap>=0){
+          await control('move-'+gap).click()
+          expect(await host.locator('.move-facts b').first().textContent()).toBe('—')
+          expect(await host.locator('.price-meta').textContent()).toContain('暂无')
+        }
+        await control('angle-matrix').click()
+        const items=host.locator('.column-view.session-prices')
+        const fields=await items.locator('.field-head button').evaluateAll(bs=>bs.map(b=>Number(b.dataset.key.slice(5))))
+        const shown=await items.locator('.field-row').evaluateAll(rs=>rs.map(r=>[Number(r.dataset.key.slice(5)),
+          ...Array.from(r.querySelectorAll('.field-raw'),n=>n.textContent)]))
+        expect(shown).toHaveLength(values.length)
+        for(const [i,...prices]of shown)expect(prices).toEqual(fields.map(j=>values[i][j]>0?values[i][j].toFixed(2):'—'))
+        const source=JSON.parse(await f.locator('#sherlock-template-data').textContent())
+        expect(source.data.rows).toEqual(values)
+      })
+    }
+    expect(missing).toBeGreaterThan(0)
+    expect(flat).toBeGreaterThan(0)
+  },90000)
+
   it.runIf(process.env.EWORK_VERIFY_QUOTE_AXES)('uses the full shared axis for a one-sided batch without moving zero between open and prior close',async()=>{
     const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
     const directions=new Set()

@@ -168,7 +168,13 @@ export function compositionData(data) {
    }
   }
   return fields.flatMap(({name,unit,field})=>{
-   const series=rows.map(r=>({name:r[0],key:r[identity],values:[finite(r[field])?r[field]:null]}))
+   // Tencent may report 0 for an unpublished opening price or range.
+   // Keep the provider's receipt intact. Only positive stock prices
+   // enter comparisons. A zero percentage is still a valid flat move.
+   const price=record.quote&&unit==='元'
+   const series=rows.map(r=>({name:r[0],key:r[identity],values:[
+    finite(r[field])&&(!price||r[field]>0)?r[field]:null
+   ]}))
    // An entirely missing reference still has to show “不可比”. Never
    // silently substitute another denominator during refresh.
    return record.quote||series.some(s=>finite(s.values[0]))?[{name,unit,ticks:[''],series,record,column:field}]:[]

@@ -6,6 +6,8 @@ export const priceMoveStyle=`
 .price-toolbar .price-bases{margin-inline-start:auto}
 .price-bases{gap:3px;flex-wrap:nowrap}
 .price-bases .hint{padding-right:3px}
+.price-base:disabled{color:var(--muted);opacity:.62;cursor:default;background:transparent}
+.price-missing{font-size:12px;line-height:1.4}
 .price-base{white-space:nowrap;min-height:28px;padding-inline:7px}
 .price-base[aria-pressed=true]{color:var(--action);font-weight:590;background:var(--wash)}
 .price-meta{display:flex;flex-wrap:wrap;align-items:center;gap:3px 12px}
@@ -16,6 +18,13 @@ export const priceMoveStyle=`
 :is(.price-moves,.price-summary) .rise{--sign:var(--sherlock-price-up,var(--sherlock-market-positive))}
 :is(.price-moves,.price-summary) .fall{--sign:var(--sherlock-price-down,var(--sherlock-market-negative))}
 .price-summary span,.move-item b{color:color-mix(in srgb,var(--sign,var(--sherlock-text)) 59%,var(--sherlock-text))}
+.move-grid.move-waiting{grid-template-columns:minmax(0,1fr) auto auto}
+.move-waiting .move-line{column-gap:12px}
+.move-waiting .move-line .stock{display:flex;overflow-wrap:anywhere}
+@container prices (max-width:339px){
+ .move-waiting .move-line{column-gap:5px;font-size:12px;padding-inline:2px}
+ .move-waiting .stock .ticker{display:none}
+}
 .move-grid{display:grid;overflow:auto;scrollbar-width:thin;grid-template-columns:minmax(142px,1.1fr) 88px 94px minmax(76px,2.5fr) 76px}
 .move-line{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;column-gap:16px;padding:6px 7px;
  border-bottom:1px solid var(--rule);text-align:right;width:100%;max-width:none;border-radius:0}
@@ -268,10 +277,16 @@ export function drawPriceMove(slot,ui,view,set){
  filters.setAttribute('role','group')
  filters.setAttribute('aria-label',a.name+'相对哪一个价格')
  el(filters,'span','hint',a.name+'相对')
+ const missing=[]
  for(const ref of other){
   const field=btn(filters,'price-base',ref.name,()=>set(ref),'move-base-'+ref.column)
   field.setAttribute('aria-pressed',String(ref===b))
-  named(field,'按'+a.name+'相对'+ref.name+'的变化率'+(view.magnitude?'绝对值':'')+'排序')
+  if(!items.some(r=>r.y>0&&ref.series[r.i].values[0]>0)){
+   field.disabled=true
+   missing.push(ref.name)
+   field.title=ref.name+'暂无可比较的报价'
+   named(field,field.title)
+  }else named(field,'按'+a.name+'相对'+ref.name+'的变化率'+(view.magnitude?'绝对值':'')+'排序')
  }
  const valid=items.filter(r=>r.value!==null)
  const above=valid.filter(r=>r.value>0).length
@@ -283,6 +298,8 @@ export function drawPriceMove(slot,ui,view,set){
   ui.stamp.before(facts)
   facts.append(ui.stamp)
  }
+ if(missing.length||valid.length!==items.length)
+  el(facts,'span','price-missing hint',missing.length?missing.join('、')+'暂无可比报价':'— 暂无有效报价')
  const summary=el(facts,'div','price-summary')
  const fromHigh=b.name==='最高价'&&!above,fromLow=b.name==='最低价'&&!below
  const extreme=fromHigh||fromLow
@@ -327,21 +344,31 @@ export function drawPriceMove(slot,ui,view,set){
  if(zero===0||zero===100)grid.classList.add('move-distance')
  if(extent)grid.title=(extreme?'距日高和日低共用幅度刻度':'今开与昨收共用刻度')+' '+pct(-minus*step)+' 至 '+pct(plus*step)
  const company=el(head,'span','stock','名称')
- el(head,'span','quote-pair',b.name+' → 现价 ('+unit+')')
- el(head,'span','quote-basis',b.name+'（'+unit+'）')
- el(head,'span','quote-now',a.name+'（'+unit+'）')
- const axis=el(head,'span','move-ruler')
- if(zero>=33&&zero<=67&&pct(-minus*step).length<=7&&pct(plus*step).length<=7)axis.dataset.spread=''
+ const waiting=!valid.length
  const oneSide=extent>0&&(!minus||!plus)
- if(oneSide)axis.dataset.middle=pct((plus-minus)*step/2)
- el(axis,'span','',minus?pct(-minus*step):'')
- el(axis,'span','','0')
- el(axis,'span','',plus?pct(plus*step):'')
  const order=view.ascending?'由低到高':'由高到低'
- const reverse=view.ascending?'由高到低':'由低到高'
- const sort=btn(head,'move-pct',(view.magnitude?'幅度 ':'变化率 ')+(view.ascending?'↑':'↓'),()=>set(b,!view.ascending),'move-sort')
- named(sort,(view.magnitude?'变化率绝对值':'变化率')+order+'，切换为'+reverse)
- if(view.magnitude)sort.title='按变化率的绝对值排序，正负号保留涨跌方向'
+ if(waiting){
+  // A saved view may open before its requested reference exists. Keep
+  // it selected. Show reported prices and times instead of an empty plot.
+  grid.classList.add('move-waiting')
+  grid.removeAttribute('title')
+  el(head,'span','',a.name+'（'+unit+'）')
+  el(head,'span','','报价时间')
+ }else{
+  el(head,'span','quote-pair',b.name+' → 现价 ('+unit+')')
+  el(head,'span','quote-basis',b.name+'（'+unit+'）')
+  el(head,'span','quote-now',a.name+'（'+unit+'）')
+  const axis=el(head,'span','move-ruler')
+  if(zero>=33&&zero<=67&&pct(-minus*step).length<=7&&pct(plus*step).length<=7)axis.dataset.spread=''
+  if(oneSide)axis.dataset.middle=pct((plus-minus)*step/2)
+  el(axis,'span','',minus?pct(-minus*step):'')
+  el(axis,'span','','0')
+  el(axis,'span','',plus?pct(plus*step):'')
+  const reverse=view.ascending?'由高到低':'由低到高'
+  const sort=btn(head,'move-pct',(view.magnitude?'幅度 ':'变化率 ')+(view.ascending?'↑':'↓'),()=>set(b,!view.ascending),'move-sort')
+  named(sort,(view.magnitude?'变化率绝对值':'变化率')+order+'，切换为'+reverse)
+  if(view.magnitude)sort.title='按变化率的绝对值排序，正负号保留涨跌方向'
+ }
  for(const item of ranked){
   const {name,value,x,y,i}=item
   const side=value>0?'rise':value<0?'fall':''
@@ -350,20 +377,26 @@ export function drawPriceMove(slot,ui,view,set){
   const stock=el(row,'span','stock')
   el(stock,'strong','',name)
   el(stock,'span','ticker',data.rows[i][quote.code])
-  // Keep both full prices visible on the one-line compact quote.
-  el(row,'span','quote-pair',(price(x)+' → '+price(y)).replaceAll(',',''))
-  el(row,'span','quote-basis',price(x))
-  el(row,'span','quote-now',price(y))
-  const track=el(row,'span','move-track')
-  if(oneSide)el(track,'span','move-tick')
-  if(value!==null){
-   const mark=el(track,'i',value===0?'even':'')
-   const width=extent?100*Math.abs(value)/extent:0
-   mark.style.left=(value>=0?zero:Math.max(0,zero-width))+'%'
-   mark.style.width=width+'%'
+  if(waiting){
+   el(row,'span','',price(y))
+   el(row,'span','hint',data.rows[i][quote.time].slice(-8))
+  }else{
+   // Keep both full prices visible on the one-line compact quote.
+   el(row,'span','quote-pair',(price(x)+' → '+price(y)).replaceAll(',',''))
+   el(row,'span','quote-basis',price(x))
+   el(row,'span','quote-now',price(y))
+   const track=el(row,'span','move-track')
+   if(oneSide)el(track,'span','move-tick')
+   if(value!==null){
+    const mark=el(track,'i',value===0?'even':'')
+    const width=extent?100*Math.abs(value)/extent:0
+    mark.style.left=(value>=0?zero:Math.max(0,zero-width))+'%'
+    mark.style.width=width+'%'
+   }
+   el(row,'b','move-pct',pct(value))
   }
-  el(row,'b','move-pct',pct(value))
-  named(row,name+'，'+data.rows[i][quote.time]+'，'+b.name+price(x)+unit+'，'+a.name+price(y)+unit+
+  const spoken=v=>v>0?price(v)+unit:'暂无有效报价'
+  named(row,name+'，'+data.rows[i][quote.time]+'，'+b.name+spoken(x)+'，'+a.name+spoken(y)+
    '，'+(value===null?'不可比，不参与排名':'变动 '+amount(item)+'，相对变化 '+pct(value)))
   row.addEventListener('keydown',event=>{
    const step=event.key==='ArrowDown'?1:event.key==='ArrowUp'?-1:0
@@ -377,7 +410,7 @@ export function drawPriceMove(slot,ui,view,set){
  const record=data.rows[s.i]
  const detail=el(host,'div','move-detail')
  detail.setAttribute('role','status')
- el(detail,'span','sr',order+'排序，第 '+(ranked.indexOf(s)+1)+' 行')
+ el(detail,'span','sr',(waiting?'原表顺序':order+'排序')+'，第 '+(ranked.indexOf(s)+1)+' 行')
  const subject=el(detail,'div','move-subject')
  const identity=el(subject,'div','move-name')
  el(identity,'strong','',s.name)
@@ -435,7 +468,7 @@ export function drawPriceMove(slot,ui,view,set){
  const formula=el(detail,'div','move-formula'+(s.value>0?' rise':s.value<0?' fall':''))
  formula.dataset.key='move-math'
  if(s.value===null){
-  formula.textContent=s.x===0?'基准价为零，未计算':'缺少有效价格，未计入排序'
+  formula.textContent=(s.y>0?b.name:a.name)+'暂无有效报价，未计入排序'
  }else{
   el(formula,'span','hint','较'+b.name)
   const change=el(formula,'span','move-change')
