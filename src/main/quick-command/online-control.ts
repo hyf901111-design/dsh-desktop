@@ -1,5 +1,6 @@
 import { publicPageName, publicPages } from '../../shared/spoken-navigation'
-import { interfaceFields, type InterfaceField } from '../../shared/command-interface'
+import { interfaceFields } from '../../shared/command-interface'
+import { continuedSelection, fields, tabs } from './online-selector'
 import { fixedNavigation } from './choice-confirmation'
 import { sameLabel } from './interface-sounds'
 import { searchThenFilter } from './interface-batch'
@@ -7,16 +8,11 @@ import { searchThenFilter } from './interface-batch'
 // Only normalize a complete instruction. Do not rewrite view titles,
 // free text or anything inside an explicit quote. The original utterance
 // still passes the privacy and withdrawal checks before normal routing.
-const lead = /^(?:(?:对了(?=[，,]|帮我|麻烦|请)|呃|嗯|嗨|诶|哎|唉|哦|啊|搭档(?=(?:[，,]|帮忙|请|麻烦|帮我|给我))|那个|好吧|咱们?|帮个忙|麻烦[你您]?|请[你您]?|帮忙|帮我|给我|替我|快点?|赶紧|先|直接|要不|现在)[，,]?){0,6}/u
+const lead = /^(?:(?:对了(?=[，,]|帮我|麻烦|请)|呃|嗯|嗨|诶|哎|唉|哦|啊|喂(?=[，,]|去|请|打开|帮我)|搭档(?=(?:[，,]|帮忙|请|麻烦|帮我|给我))|那个|好吧|咱们?|帮个忙[呗吧哈啊]?|劳驾[你您]?|麻烦[你您]?|请[你您]?|帮忙|帮我|给我|替我|快点?|赶紧|先|直接|要不|现在)[，,]?){0,6}/u
 const softEnd = /(?:就行了?|就好|好了|吧|呗|啊|呀|哈|嘛){1,2}$/u
 const verb = '(?:带我去|带我?到|去到?|前往|进(?:入)?|到|切换?[到至去]|切换?回|打开|回到|回|转到|点开)(?:一下|下)?'
 const pageEnding='(?:(?:[这那]一?页|(?:[这那]个|的)?页面?|[这那]边)(?:去)?)'
 const visit = new RegExp('^'+verb+'('+publicPageName+')'+pageEnding+'?(?:一下)?$','u')
-const fields = {status:'状态',category:'分类',library:'页签',type:'类型'} as const
-const modes = {status:'scheduled',category:'integrations',library:'knowledge',type:'scheduled'} as const
-const tabs = (Object.keys(interfaceFields) as InterfaceField[]).flatMap(field =>
-  Object.values(interfaceFields[field]).map(label => ({label,field,mode:modes[field]})))
-  .sort((a,b)=>b.label.length-a.label.length)
 const labels = tabs.map(x=>x.label).join('|')
 const option = '(' + labels + ')'
 const decoration = '(?:[这那]一?(?:类|项|栏|页|组|个)|的?[页标]签|分类|内页|状态|类型)?'
@@ -43,8 +39,8 @@ const chooseInstead=new RegExp('^(状态|分类|页签)(?:筛选)?(?:不要|别)
 // “不对，别选 A，选 B” identifies the selector by A. A bare
 // “全部” cannot identify a selector. Only allow it as the second
 // literal status, with both choices independently visible at dispatch.
-const correctedChoice=new RegExp('^'+note+'(?:不要|别)选[择中]?'+option+
-  '(?:改成|换成|就|请)?选[择中]?'+option+'$','iu')
+const correctedChoice=new RegExp('^'+note+'[哦噢啊呀啦]?(?:不要选[择中]?|别选[择中]?|不要|不是(?:选[择中]?)?)'+option+
+  '(?:改成|换成|就|请)?选[择中]?'+option+'[哦啦噢]?$','iu')
 
 // “Don't pick A, switch to B” has an explicit positive operation.
 // Require literal, unambiguous options, never a standalone refusal or
@@ -53,7 +49,7 @@ const switchInstead=new RegExp('^(?:不要|别)选[择中]?'+option+'(?:哦|啊|
 
 // Without a named field or a spoken restart, a separate second
 // imperative is required. “全部” cannot identify the first control.
-const contrastChoice=new RegExp('^(?:不要(?:选[择中]?)?|别选[择中]?)'+option+'[，,](?:请|就)?选[择中]?'+option+'(?:吧|哈|呀|啦|哦)?[。！.!]?$','iu')
+const contrastChoice=new RegExp('^(?:不要(?:选[择中]?)?|别选[择中]?)[，,]?'+option+'[，,](?:请|就)?选[择中]?[，,]?'+option+'(?:吧|哈|呀|啦|哦)?[。！.!]?$','iu')
 
 // A repair needs two distinct labels from the very same visible selector.
 // A page, a row name, an implicit "other one" and any extra instruction
@@ -68,7 +64,7 @@ export function onlineRevision(raw:string, mode:string|undefined) {
   const swap=clarified.exec(text)??switchInstead.exec(text)??contrastChoice.exec(raw.replace(/ /gu,'').replace(lead,''))
   const explicitSwap=swap&&!swap.includes('全部')?[swap[0],undefined,swap[1],swap[2]]:undefined
   const cue=correctedChoice.exec(text)
-  const corrected=cue&&cue[1]!=='全部'?[cue[0],undefined,cue[1],cue[2]]:undefined
+  const corrected=cue&&cue[1]!=='全部'&&(cue[2]!=='全部'||/(?:别|不要)选/u.test(text))?[cue[0],undefined,cue[1],cue[2]]:undefined
   const self=instead??corrected??explicitSwap??selfEdit.exec(text)??restated.exec(text), want=preferred.exec(text), again=repeated.exec(text)
   if(!self&&!want&&!again)return
   const role=self?.[1] ?? want?.[2]
@@ -282,6 +278,9 @@ function onlyClearInput(text:string) {
 const assignmentAndReset=new RegExp('^(?:在|把)?(?:页面的)?(?:任务)?(状态|类型|分类)(?:筛选|选择)?(?:栏|框)?(?:里|中)?'+
   '(?:选[择中]?|筛选?|改成|换成|切换?到)'+option+'(?:然后|接着|再|顺便)?(.+)$','iu')
 
+// In "选 X 分类，把搜索框里的字清掉" the field follows the option.
+const categoryThenReset=new RegExp('^(?:选[择中]?|切换?到|点选)'+option+'分类(?:然后|接着|再|顺便)?(.+)$','iu')
+
 // Only a complete, explicit search-box reset can contain the exception
 // “leave the filters alone”. A general retraction still vetoes everything.
 export function onlineQueryReset(raw:string,mode?:string) {
@@ -330,8 +329,8 @@ const confirmedVisit = new RegExp('^('+publicPageName+')(?:对|没错)(?:去|打
 const inspectField = new RegExp('^先看(?:看|一下)?(分类|状态|类型|页签|标签页?)(?:筛选)?(?:栏|框)?'+
   '(?:然后再?|接着|再)?(?:选中|选择|点选|选)(?:里(?:面)?的|其中的)?'+option+'$','iu')
 const inspectPage = new RegExp('^先看(?:看|一下)?('+publicPageName+')'+pageEnding+'$','u')
-const fieldSelection = new RegExp('^(?:在|从)?(?:这些|这组|这个|那个)?(状态|分类|类型|页签|标签页?)'+
-  '(?:筛选[栏框]?|选项|栏)?(?:里(?:面)?|当中|中|内|那里|这里|那边|这边)(?:先)?(?:选择|选中|选|点选|点击)(?:一下)?'+
+const fieldSelection = new RegExp('^(?:就在|在|从)?(?:这些|这组|这个|那个)?(状态|分类|类型|页签|标签页?)'+
+  '(?:筛选[栏框]?|选项|栏)?(?:里(?:面)?|当中|中|内|那里|这里|那边|这边)(?:先)?(?:请你?|帮我|给我|替我)?(?:选择|选中|选|点选|点击)(?:一下)?'+
   '(?:[这那]一?个)?('+labels+'|[\\p{Script=Han}]{4})(?:的项|的?(?:[这那]一?个)?(选项|分类|状态|类型|页签|标签页?))?$','iu')
 
 // A sound-alike is eligible only between a literal selector and its
@@ -410,6 +409,8 @@ function publicControl(speech:string,mode?:string) {
     words=heading[2]!.replace(lead,'')
     if(!/^(?:(?:把|将)?[左右]|(?:在|从)?(?:分类|状态|类型|标签|页签))/u.test(words))return
   }
+  const next=continuedSelection(words)
+  if(next)return select(next.label,mode,fields[next.field])
   const directed=addressedControl(words,mode)
   if(directed)return directed
   const ask=locateAndPick.exec(words)
@@ -498,8 +499,10 @@ export function onlineControl(raw:string, mode:string|undefined) {
     // Keep the order: the empty query belongs to the new category only.
     const cleared=/^(?:我(?:现在)?(?:腾不出手|没空操作))?(?:帮我|给我|替我)?(?:把)?(?:分类)?(?:换到|切换?到|选中?)(技能|应用|插件|MCP)(?:分类|[这那]一?栏)?(?:顺便|然后|再|顺手)(?:清(?:一?下|空|除)|清理)(?:搜索[框栏]|搜索词)$/iu.exec(body)
     const trailing=/^(?:把)?(?:分类)?(?:换到|切换?到|选中?)(技能|应用|插件|MCP)(?:分类|[这那]一?栏)?(?:顺便|然后|再|顺手)?(?:之前|以前|原来|刚才|上次)(?:输入|填|搜)?的(?:搜索[框栏]|搜索词|关键词)(?:给我|帮我)?(?:清空|清除|去掉|清掉)$/iu.exec(body)
-    const category=(trailing??cleared)?.[1]
-    if(category)return '把分类切到'+value(category)!.label+'，再清空搜索框'
+    const pick=categoryThenReset.exec(body)
+    const category=(trailing??cleared)?.[1]??(pick&&onlyClearInput(pick[2]!)?pick[1]:undefined)
+    const slot=category&&value(category)
+    if(slot&&slot.field==='category')return '把分类切到'+slot.label+'，再清空搜索框'
   }
   const counted=/^([\p{Script=Han}]{2,8}?)[，,]?(?:这|那)?([两俩二三四五六七八2-8])个?字[，,]?(?:请|给我|帮我|麻烦你?)?(?:搜搜|搜一下|找一下|搜索|查一下|查找|检索)(?:吧|呗)?$/u.exec(spoken)
   if(counted&&raw.includes(counted[1]!)&&plainNoun(counted[1]!)){
