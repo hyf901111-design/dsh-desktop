@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen } from 'electron'
+import { app, BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen, type Input } from 'electron'
 import { createRequire } from 'node:module'
 import { monitorWindow } from '../computer/capture-stream'
 import type { InspectBrowser } from './target'
@@ -156,6 +156,8 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       const native = join(app.isPackaged ? process.resourcesPath : join(app.getAppPath(),'build'), 'native','computer-launch.node')
       return createRequire(import.meta.url)(native).browserTarget(options)
     }
+    const foreground = () => !host.isDestroyed() && (host.isFocused() ||
+      openedFromClient && !window.isDestroyed() && window.isFocused())
     const execution = new CommandExecution(rpc, path, refreshModels, async ({url,bundle},signal) => {
       signal.throwIfAborted()
       if (process.platform !== 'darwin') throw Error('此平台不支持在后台打开外部浏览器')
@@ -204,8 +206,9 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       })
     // A panel opened from Odyssey keeps its explicit client context across
     // focus changes. Global shortcuts still follow the foreground application.
-    }, monitorWindow, () => !host.isDestroyed() && (host.isFocused() ||
-      openedFromClient && !window.isDestroyed() && (!listen || window.isFocused())))
+    // Online voice must not inherit that permission after losing focus.
+    }, monitorWindow, ():boolean => foreground() || !listen && openedFromClient && !host.isDestroyed() &&
+        !window.isDestroyed() && !controller.handlingOnline)
     let metering = false, speaking = false
     function bindGame():GameTarget|undefined {
       if (locked || contents.isDestroyed() || host.isDestroyed()) return
@@ -341,6 +344,19 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     function navigation(_: unknown, _url: string, inPlace: boolean, top: boolean) {
       if (top && !inPlace) { focusedGame=undefined; dispose() }
     }
+    const leaveOnline = () => {
+      if (controller.handlingOnline) controller.takeOver('已切换窗口，已停止在线指令')
+    }
+    const escapeOnline = (_event:unknown, key:Input) => {
+      if (controller.handlingOnline && key.type==='keyDown' && key.key==='Escape' &&
+          !key.isComposing && !key.isAutoRepeat && !key.alt && !key.control && !key.meta && !key.shift)
+        controller.stop()
+    }
+    // The panel deliberately stays unfocused. Listen to this window only
+    // and leave its usual Escape handling intact.
+    parent.on('blur',leaveOnline)
+    window.on('blur',leaveOnline)
+    contents.on('before-input-event',escapeOnline)
     const unwatchParent=watchCommandBrake(contents,dispose)
     const unwatchCommand=watchCommandBrake(window.webContents,dispose)
     function dispose() {
@@ -348,6 +364,9 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
       active = undefined
       unwatchParent()
       unwatchCommand()
+      parent?.off('blur',leaveOnline)
+      window.off('blur',leaveOnline)
+      contents.off('before-input-event',escapeOnline)
       clearTimeout(reposition)
       clearTimeout(hoverCheck)
       unfollowHost()
@@ -414,6 +433,11 @@ export function registerCommandPanel(main: () => BrowserWindow | undefined, voic
     if (action === 'edit' && !active.window.isFocusable()) {
       active.window.setFocusable(true)
       active.window.focus()
+    }
+    if (action === 'online') {
+      const host=main()
+      if (!locked && host && !host.isDestroyed() && (host.isFocused() || active.window.isFocused()))
+        controller.onlinePhrase()
     }
     if (action === 'mic') controller.microphone()
     if (action === 'stop') controller.stop()

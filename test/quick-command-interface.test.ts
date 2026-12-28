@@ -5638,6 +5638,67 @@ it('keeps a list reference separate from one-use action tokens and invalidates i
   }
 })
 
+it('executes an online phrase only through the scoped client controls and rejects stale, interrupted and unsafe finals',async()=>{
+  const {page,probe,navigate}=await fixture('integrations')
+  const binding={mode:'integrations',ownerAccountId:'owner',sessionId:'list',generation:'a'}
+  let focused=true
+  const acquire=vi.fn(),editor=vi.fn(),desktop=vi.fn(),plan=vi.fn(),fallback=vi.fn(),cancel=vi.fn()
+  const read=vi.fn(()=>binding)
+  const ui=new ClientInterface(probe,navigate,()=>focused,plan,{current:read,acquire})
+  let send!:(event:object)=>void
+  const control=vi.fn(async()=>{})
+  const draw=vi.fn()
+  const controller=new CommandController({
+    startOnlineCommand(req,deliver){
+      send=e=>deliver({...e,...req} as Parameters<typeof deliver>[0])
+      send({type:'state',state:'listening'})
+      return {ok:true,source:'cloud'}
+    },startCommand:fallback,stop:vi.fn(),cancel
+  },{run:desktop,clientFocused:()=>focused,control,dispose:vi.fn()},draw,undefined,undefined,plan,
+    {current:read,run:editor},ui)
+  const input=page.locator('.ig-search input')
+  const say=async(text:string,before?:()=>void)=>{
+    controller.onlinePhrase()
+    expect(draw.mock.calls.at(-1)?.[0].onlineOnly).toBe(true)
+    send({type:'command-onset'})
+    send({type:'partial',source:'cloud',text})
+    send({type:'state',state:'transcribing'})
+    before?.()
+    send({type:'final',text})
+    await (controller as any).draining
+  }
+  try{
+    const name=['管理','阅读','目录','记录'][randomInt(4)]!
+    await say('搜索'+name)
+    expect(await input.inputValue()).toBe(name)
+    controller.onlinePhrase()
+    expect(controller.handlingOnline).toBe(true)
+    controller.key(true)
+    expect(controller.handlingOnline).toBe(false)
+    controller.key(false)
+    send({type:'final',text:'清空搜索框'})
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(draw.mock.calls.at(-1)?.[0].onlineOnly).toBeUndefined()
+    await say('清空搜索框',()=>controller.takeOver())
+    expect(cancel).toHaveBeenCalled()
+    await say('清空搜索框',()=>{focused=false})
+    focused=true
+    await say('清空搜索框',()=>{binding.generation='b'})
+    await say('清空搜索框',()=>controller.sceneChanged('obscured'))
+    expect(await input.inputValue()).toBe(name)
+    for(const phrase of ['帮我删除所有文件','给总经理发一封邮件','打开浏览器','请把第一行字加粗','不要打开笔记','她说打开笔记','算了，别搜了'])
+      await say(phrase)
+    expect(control).not.toHaveBeenCalled()
+    expect(await input.inputValue()).toBe(name)
+    await say('清空搜索框')
+    expect(await input.inputValue()).toBe('')
+    await say('打开笔记')
+    expect(control).toHaveBeenCalledWith('note',expect.any(AbortSignal))
+    expect(control).toHaveBeenCalledOnce()
+    for(const blocked of [fallback,desktop,acquire,editor,plan])expect(blocked).not.toHaveBeenCalled()
+  }finally{controller.dispose();await page.close()}
+})
+
 it.each(['integrations','scheduled'])('stops a bare search already in speech when the preceding filter fails on %s',async surface=>{
   const {page,probe,navigate,state}=await fixture(surface)
   const binding={mode:surface,sessionId:'A',ownerAccountId:'B',generation:'1'}

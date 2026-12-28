@@ -48,6 +48,7 @@ export type PlanNavigation = (prompt:string, signal:AbortSignal)=>Promise<string
 
 export type CommandView = {
   speech?: ResearchVoiceState
+  onlineOnly?: boolean
   partial: string
   speechHint?: string
   recognition?: 'waiting' | 'cloud' | 'fallback' | 'local' | 'paired'
@@ -129,6 +130,8 @@ type ConfirmedNavigation = FixedNavigation & { origin: WorkRequest['binding'] }
 export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
+  private onlineOrigin?: {binding:WorkRequest['binding']}
+  private onlineUI?:ClientInterface
   private readonly intent = new VoiceIntent()
   private readonly brake = new PendingBrake()
   private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number; candidate?:WorkTransition }
@@ -146,7 +149,7 @@ export class CommandController {
   private loudFrames = 0
   private lastSend = ''
   private task?: AbortController
-  private pending: { text: string; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand; navigation?:ConfirmedNavigation;
+  private pending: { text: string; online?:boolean; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand; navigation?:ConfirmedNavigation;
     voice?: { capture:ResearchVoiceRequest; turn:number } }[] = []
   private recentList?: { binding:NonNullable<WorkRequest['binding']>; turn:number; expires:number }
   private listGoal?:{mode:string;expires:number}
@@ -160,11 +163,11 @@ export class CommandController {
   private readonly game:GameControls
   private view: CommandView = { partial:'', level:0, running:false, message:'', error:false }
 
-  constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
+  constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'> & Partial<Pick<ResearchVoiceController,'startOnlineCommand'>>,
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext' | 'control'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
-    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'canStreamChoice'|'visibleChoice'|'listScene'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'onlineControls'|'canStreamChoice'|'visibleChoice'|'listScene'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
     private reply?:ReplySink) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
@@ -249,6 +252,56 @@ export class CommandController {
     if (down) this.microphone()
   }
 
+  private runningOnline=false
+  get handlingOnline() {
+    return !!this.onlineOrigin || this.runningOnline || this.pending.some(item=>item.online)
+  }
+
+  onlinePhrase() {
+    if(this.disposed)return
+    if(this.capture){
+      if(this.onlineOrigin && this.view.speech==='listening'){
+        const result=this.voice.stop(this.capture)
+        if(!result.ok && this.capture)this.endListening()
+      }
+      return
+    }
+    if(this.task||this.pending.length||this.game.active)return
+    if(!this.voice.startOnlineCommand||!this.execution.clientFocused?.()){
+      this.update({message:'请在 EWork 窗口打开在线单句',error:true})
+      return
+    }
+    const request=this.capture={sessionId:this.sessionId,requestId:randomUUID()}
+    const binding=this.workspace?.current()
+    this.onlineOrigin={binding:binding && {...binding}}
+    this.onlineUI??=this.clientUI?.onlineControls?.()
+    this.update({onlineOnly:true,speech:'authorizing',recognition:'waiting',message:'',error:false,workResults:undefined})
+    const result=this.voice.startOnlineCommand(request,event=>this.receive(request,event))
+    if(!result.ok&&this.capture===request)this.clearSpeech(result.error||'在线语音暂不可用')
+  }
+
+  private onlineResult(raw:string) {
+    const binding=this.onlineOrigin?.binding
+    const text=withoutAddress(cleanSpeech(raw),true)
+    const hint=text?finalSpeechHint(text):'没听清，请再说一次'
+    if(this.utterance==='cancelled'||this.utterance==='interrupted'||!this.execution.clientFocused?.()||
+        !sameBinding(binding,this.workspace?.current()))return this.clearSpeech('当前窗口或页面已变化，未执行指令')
+    if(hint||interfaceVeto(text)||this.game.recognizes(text)||officeAttempt(text))
+      return this.clearSpeech(hint||'未确认客户端操作，已跳过')
+    const route=fixedNavigation(text)
+    const answer=this.onlineUI?.acceptsChoice(text)
+    const list=this.onlineUI && (answer || controlIntent(text) || interfaceCandidate(text,binding?.mode,true))
+    if(!route&&!list)return this.clearSpeech('在线单句可打开页面、切换侧栏和筛选列表')
+    this.clearSpeech(undefined,!!answer)
+    this.cancelTasks(false,!!answer)
+    const navigation=route?{...route,origin:binding}:undefined
+    const ui:InterfaceCommand|undefined=route?undefined:{text,binding,voiceFinal:true}
+    this.latest=text
+    this.update({running:true,message:text,error:false,workResults:undefined})
+    this.pending.push({text,preferClient:true,navigation,ui,online:true})
+    this.startDrain()
+  }
+
   microphone() {
     if (this.disposed) return
     if (this.capture) return this.endListening()
@@ -289,7 +342,9 @@ export class CommandController {
     if (request) this.voice.cancel(request)
   }
 
-  private clearSpeech(error?: string) {
+  private clearSpeech(error?: string, keepAnswer=false) {
+    this.onlineOrigin=undefined
+    if(!keepAnswer)this.onlineUI?.clearChoice()
     this.listGoal=undefined
     this.recentList=undefined
     this.workspace?.clearChoice?.()
@@ -307,7 +362,7 @@ export class CommandController {
     this.intent.reset()
     this.loudFrames = 0
     clearTimeout(this.previewTimer)
-    this.update({speech:undefined, streaming:false, recognition:undefined, cloudResults:undefined, turn:undefined, cloudTurn:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+    this.update({speech:undefined, onlineOnly:undefined, streaming:false, recognition:undefined, cloudResults:undefined, turn:undefined, cloudTurn:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
   }
 
   private displaySpeech(partial: string, speechHint?: string, duration?: number, streaming = false) {
@@ -499,6 +554,7 @@ export class CommandController {
         break
       }
       case 'final': {
+        if(this.onlineOrigin)return this.onlineResult(event.text)
         const text = this.utterance === 'cancelled'||this.utterance==='interrupted' ? '' : cleanSpeech(event.text)
         const hint = text ? finalSpeechHint(text) : '没听清，请再说一次'
         this.clearSpeech(hint)
@@ -1117,12 +1173,18 @@ export class CommandController {
   // and list references together, but continue listening for a new request.
   sceneChanged(reason: 'obscured'|'moved') {
     this.clientUI?.clearChoice?.()
+    if(this.onlineOrigin)return this.takeOver('当前页面已切换，请重新指定目标')
     if (!this.task && !this.pending.length && !this.recognition && !this.hearingCommand &&
       this.view.speech !== 'transcribing' && this.loudFrames < 2) return
     this.takeOver(reason==='obscured'?'检测到弹窗，已停止操作':'当前页面已切换，请重新指定目标')
   }
 
   takeOver(hint = '检测到手动操作，已让出控制') {
+    if(this.onlineOrigin){
+      this.endListening()
+      this.update({message:hint,error:false})
+    }
+    this.onlineUI?.clearChoice()
     this.clientUI?.clearChoice?.()
     // A short command can reach the end-of-speech state before its first
     // partial. Its delayed transcript still belongs to the old interaction.
@@ -1154,6 +1216,7 @@ export class CommandController {
     this.recentList=undefined
     if(this.task)this.feedback()
     if(!keepChoice)this.clientUI?.clearChoice?.(retainBoard)
+    if(!keepChoice)this.onlineUI?.clearChoice()
     this.pending = []
     this.planning.abort()
     this.planning = new AbortController()
@@ -1231,10 +1294,11 @@ export class CommandController {
     if (this.draining || !this.pending.length) return
     this.draining = Promise.resolve().then(async () => {
       while (this.pending.length) {
-        const { text, preferClient, work, ui, navigation, voice } = this.pending.shift()!
+        const { text, preferClient, work, ui, navigation, voice, online } = this.pending.shift()!
         const task = this.task = new AbortController()
         this.activeWork = work
         this.activeUI=!!(ui || navigation)
+        this.runningOnline=!!online
         const client = !!(ui || work || preferClient)
         const slow = this.reply
           ? setTimeout(() => {
@@ -1251,8 +1315,9 @@ export class CommandController {
           const from=voice&&this.clientUI?.listScene?this.workspace?.current():undefined
           const origin=from&&listMode(from.mode)?{...from}:undefined
           const previousScene=origin&&this.clientUI?.listScene?.()
+          if(online && ((!navigation&&!ui)||!this.execution.clientFocused?.()))throw Error('当前页面已切换，未执行在线指令')
           const result = navigation ? await this.navigateConfirmed(navigation,task.signal)
-            : ui ? await this.clientUI!.run(ui,task.signal,progress)
+            : ui ? await (online?this.onlineUI!:this.clientUI!).run(ui,task.signal,progress)
             : work ? await this.workspace!.run(work,task.signal,progress)
             : await this.execution.run(text, task.signal, progress, () => this.forwardSpeech(), preferClient)
           if(!task.signal.aborted){
@@ -1313,6 +1378,7 @@ export class CommandController {
           clearTimeout(slow)
           this.activeWork = undefined
           this.activeUI=false
+          this.runningOnline=false
           this.task = undefined
         }
       }

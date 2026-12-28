@@ -155,6 +155,34 @@ export class ClientInterface {
   private readonly library:LibraryHistory={}
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){this.board=new BoardControls(interpret)}
 
+  // A single cloud reading can navigate and filter public Odyssey
+  // controls. Give it a separate dialogue, without a model interpreter,
+  // an editing lease, a free-form target or access to the desktop runner.
+  onlineControls() {
+    let ticket:{token:string;signal:AbortSignal}|undefined
+    const reject=()=>{throw Error('在线单句仅支持打开客户端页面、切换侧栏和筛选列表')}
+    const port:ViewPort|undefined=this.port?{current:()=>this.port!.current(),acquire:async()=>reject()}:undefined
+    const safe=(name:string)=>/^(?:category|library|status|type)\.|^(?:home|knowledge|scheduled|plugin|note|spreadsheet|presentation|research|image-factory|messaging|left|right|bottom)$/u.test(name)
+    return new ClientInterface(async (request,signal)=>{
+      ticket=undefined
+      const lookup=request.resolveControl
+      if (request.appearance||request.requirePoint||request.reference||request.indicate||
+          lookup&&(!('names' in lookup)||lookup.names.length!==1||!safe(lookup.names[0]!)))return reject()
+      const view=await this.probe(request,signal)
+      if(lookup&&'names'in lookup&&!signal.aborted&&view.token&&view.matches?.length===1&&view.matches[0]?.name===lookup.names[0])
+        ticket={token:view.token,signal}
+      return view
+    },async(target,signal)=>{
+      const token=ticket
+      ticket=undefined
+      if(typeof target==='string' ? !['scheduled','plugin','knowledge'].includes(target)
+        :target.kind==='visible'?(!token||target.token!==token.token||signal!==token.signal)
+        :!['panel','tab','knowledge','plugin'].includes(target.kind))return reject()
+      signal.throwIfAborted()
+      return this.navigate(target,signal)
+    },this.current,undefined,port,this.live)
+  }
+
   private indicated?:GuideSlot
   private question?:LiteralQuestion
   private layout?:{
