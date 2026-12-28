@@ -1,5 +1,5 @@
 import { it, expect, vi } from 'vitest'
-import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
+import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress, finalSpeechHint } from '../src/main/quick-command/voice-intent'
 import { readFileSync } from 'node:fs'
 import { randomInt } from 'node:crypto'
 import { fixedNavigationPhrase, withdrawnRequest } from '../src/shared/spoken-navigation'
@@ -1008,6 +1008,34 @@ it('keeps a preservation clause or readback separate from a retraction and repor
   }
   for(const text of ['把正文改成秋天，别改了。','把正文改成秋天，别的照旧，等等别动。','我听他说把第三页标题改成东山']){
     expect(new VoiceIntent().accept(text,0,undefined,true,undefined,true,()=>true),text).toBeUndefined()
+  }
+})
+
+it('keeps a named restriction or a locate-only request without accepting a full retraction',()=>{
+  for(const words of [
+    '打开左侧栏，下面那栏不用动',
+    '大文件排在前面，别的限制别动',
+    '帮我把当前卡片的高度改为235像素宽度别动',
+    '把右边这两张的宽度调成跟左上角一样纵向不用动',
+    '在右边打开的那些叶签里指下文件叶签在哪我自己找别点',
+  ]){
+    const intent=new VoiceIntent()
+    for(let i=0;i<8;i++)intent.level(.6)
+    expect(finalSpeechHint(words),words).toBeUndefined()
+    expect(intent.canStream(words,true,()=>true),words).toBe(true)
+    expect(intent.accept(words,0,undefined,true,undefined,true,()=>true),words).toBeTruthy()
+    expect(intent.canStream(words,false,()=>true),words).toBe(false)
+    for(const tail of ['，算了','，别动','，先别动','，不要操作','，不用改了']){
+      const withdrawn=words+tail
+      expect(intent.canStream(withdrawn,true,()=>true),withdrawn).toBe(false)
+      expect(intent.accept(withdrawn,0,undefined,true,undefined,true,()=>true),withdrawn).toBeUndefined()
+    }
+  }
+  for(const words of ['打开左侧栏，先别动','把当前卡片的高度改为235像素，别动','点一下文件页签，别点']){
+    const intent=new VoiceIntent()
+    for(let i=0;i<8;i++)intent.level(.6)
+    expect(intent.canStream(words,true,()=>true),words).toBe(false)
+    expect(intent.accept(words,0,undefined,true,undefined,true,()=>true),words).toBeUndefined()
   }
 })
 
