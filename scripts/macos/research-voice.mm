@@ -769,6 +769,31 @@ static double FirstFieldPause(NSString *s, double span) {
       std::min(.70, 3.35 * pace) : 0;
 }
 
+// The Apple partial can jump from e.g. 190 to 19,000,000,000
+// before the last syllable (一) or the next row arrives. Use the
+// original separators as evidence, never as permission to change a
+// digit. No extra grace after a second assignment or an explicit unit.
+static bool UnsettledEdit(NSString *words, NSString *compact) {
+  if ([words containsString:@"000"] && ([words containsString:@","] || [words containsString:@"，"])) {
+    static NSRegularExpression *const amount = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?!.*(?:说|如果|输入|搜索|然后|接着|只改|仅改|[改调设换][为到成].+[改调设换][为到成]))"
+         "[\\p{Han}，,]{0,12}[把将][\\p{Han}]{2,16}(?:行|列|列表|对应的|那项|这项)[\\p{Han}]{0,10}"
+         "(?:改[成为到]|调整?[成为到]|换成|设(?:置)?[为成])[1-9][0-9]{0,2}(?:[,，]000){2,4}[。！!]?$"
+        options:0 error:nil];
+    NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+    if ([amount firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return true;
+  }
+  // The role is the object of "改一下", not the supplied replacement.
+  if (![compact hasSuffix:@"标题"] && ![compact hasSuffix:@"名字"] &&
+      ![compact hasSuffix:@"名称"] && ![compact hasSuffix:@"表头"]) return false;
+  static NSRegularExpression *const role = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|给我|替我|麻烦你?|现在|先|快点?){0,3}(?:改|修改|改动|换)(?:一下|一改|下)"
+       "(?!.*(?:改[成为到]|换成|变成|命名为|设置?[为成]|然后|接着|取消|别改|不要|算了))"
+       "[\\p{Han}A-Za-z0-9]{0,16}(?:卡片|组件|[这那]?一?列)的?(?:主?标题|名称|名字|表头)$"
+      options:0 error:nil];
+  return [role firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)] != nil;
+}
+
 // A slow request can pause after its source and destination, before
 // a question ending or a qualification. A sheet reference can precede
 // the actual cell or another amount. Count only the recorded speech
@@ -777,6 +802,7 @@ static double AddressedPause(NSString *words, double span) {
   if (span < .45 || words.length < 2 || words.length > 44) return 0;
   NSString *s = ClauseWords(words);
   if (s.length < 2) return 0;
+  if (UnsettledEdit(words, s)) return .90;
   const double fieldPause = FirstFieldPause(s, span);
   if (span < .21 * s.length) return fieldPause;
   const double pace = span / s.length;
