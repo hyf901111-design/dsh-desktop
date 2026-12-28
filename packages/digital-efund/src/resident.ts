@@ -9,7 +9,7 @@ export type Resident = Identity & {
   blueprint?: number
   level?: HomeLevel
   look?: HomeLook
-  floor?: FloorPlan
+  interior?: FloorPlan
   awards?: Award[]
 }
 export type Neighborhood = { id: string; name: string }

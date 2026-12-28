@@ -230,7 +230,8 @@ export class HillsStage {
   }
   private insideShot(reading = false): Shot {
     const { inside, parcel } = this.house!
-    const { design, plot, center } = parcel
+    const { plot, center } = parcel
+    const { design } = inside
     if (reading) {
       const row = shelfLayout(4, this.w, this.h).row
       return {
@@ -614,10 +615,14 @@ export class HillsStage {
     p.project(this.camera)
     return { x: ((1 + p.x) * this.w) / 2, y: ((1 - p.y) * this.h) / 2 }
   }
+  showcase() {
+    const focus = this.house?.inside.showcase
+    if (focus) return { ...this.project(focus), size: (this.h / this.span) * houseScale * 1.95 }
+  }
   study() {
     if (!this.house) return
     const { x, y } = this.project(this.house.inside.focus)
-    const side = this.house.parcel.design.sideStudy
+    const side = this.house.inside.design.sideStudy
     return {
       x,
       y,

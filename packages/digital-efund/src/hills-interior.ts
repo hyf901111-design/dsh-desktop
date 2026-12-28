@@ -1,7 +1,9 @@
+import { customRooms, placement } from './hills-placement'
+import type { FloorPlan, Award } from '../../../src/shared/town-floor'
 import * as T from 'three'
 import type { Parcel } from './hills-park'
 import { disposeScene } from './hills-kit'
-import { houseScale, type HomeDesign } from './home-design'
+import { houseScale, interiorDesign, type HomeDesign } from './home-design'
 import { Kit, PI, sides, random } from './kit'
 import { barrelChair, ink, plant, slats, stack, tree } from './props'
 import { perimeter, housePlan, cottagePlan } from './hills-layouts'
@@ -75,9 +77,15 @@ function livingSpace(k: Kit, d: HomeDesign, night: boolean) {
   k.box(0, 0.036, d.depth / 2 - 0.469, 1.872, 0.049, 0.816, d.cloth, s.carpet)
 }
 
-export function interior(parcel: Parcel, s: Surfaces, night: boolean) {
-  const { home, plot, center, design: d } = parcel
-  const structure = Kit.build('residence', s, (k) => {
+export function roomStructure(
+  d: HomeDesign,
+  s: Surfaces,
+  night: boolean,
+  floor?: FloorPlan,
+  awards?: Award[],
+  editing = false,
+) {
+  return Kit.build('residence', s, (k) => {
     const w = d.width,
       depth = d.depth
     const r = random(d.seed)
@@ -91,12 +99,13 @@ export function interior(parcel: Parcel, s: Surfaces, night: boolean) {
         w,
         0.122,
         depth / 28 - 0.008,
-        d.seed % 3 ? 0xd2a576 : 0xad815d,
+        d.look.room ? d.wood : d.seed % 3 ? 0xd2a576 : 0xad815d,
         s.wood,
         0.91 + 0.147 * r(),
       )
     }
-    perimeter(k, d)
+    if (!editing) perimeter(k, d)
+    if (floor) return customRooms(k, d, floor, awards, night, editing)
     if (d.level < 3) return cottagePlan(k, d, night)
     if (d.layout !== 'classic') return housePlan(k, d, night)
     for (const [i, room] of d.rooms.entries()) {
@@ -127,8 +136,15 @@ export function interior(parcel: Parcel, s: Surfaces, night: boolean) {
     }
     livingSpace(k, d, night)
   })
+}
+
+export function interior(parcel: Parcel, s: Surfaces, night: boolean) {
+  const { home, plot, center } = parcel
+  const d = interiorDesign(parcel.design, !!home.interior)
+  const structure = roomStructure(d, s, night, home.interior, home.awards)
   const host = model(home)
   host.actor.pose.z = d.depth / 2 - (d.level === 1 ? 1.315 : d.level === 2 ? 1.875 : 2.478)
+  if (home.interior) host.actor.pose.z = d.depth * 0.302
   host.actor.pose.yaw = -d.living * 0.142
   structure.add(host.rig.mesh)
   structure.position.copy(center)
@@ -140,12 +156,17 @@ export function interior(parcel: Parcel, s: Surfaces, night: boolean) {
     new T.Vector3(wall.x + sin(wall.yaw) * offset, shelfMiddle, wall.z + cos(wall.yaw) * offset),
   )
   const shelfYaw = plot.yaw + wall.yaw
+  const cabinet = home.interior?.pieces.find((p) => p.kind === 'cabinet')
+  const bay = cabinet && placement(cabinet, d)
+  const showcase = bay && structure.localToWorld(new T.Vector3(bay.x, 2.653 * bay.scale, bay.z))
   const animateOwner = (t: number) => animate(host.rig, host.style, host.actor, t)
   animateOwner(0)
   return {
     structure,
     focus,
     shelfYaw,
+    showcase,
+    design: d,
     animateOwner,
     dispose() {
       host.dispose()

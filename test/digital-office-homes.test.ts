@@ -160,7 +160,7 @@ it('只缓存当前组织刚核验的住宅，访客只能收到陈列中的荣�
   f.account.messagingRequest=async (_,init)=>new Headers(init.headers).has('if-none-match') ?
     new Response(null,{status:304,headers:{etag:stamp}}) : Response.json(body,{headers:{etag:stamp}})
   try{
-    expect((await get()).body).toMatchObject({stamp,homes:[{look:row.look,awards:[award],floor,mine:false}]})
+    expect((await get()).body).toMatchObject({stamp,homes:[{look:row.look,awards:[award],interior:floor,mine:false}]})
     expect((await get({stamp})).status).toBe(304)
     expect((await get({stamp:'"invalid"'})).status).toBe(400)
     expect((await get({stamp:'"'+'f'.repeat(64)+'"'})).status).toBe(502)

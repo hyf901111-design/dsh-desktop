@@ -129,7 +129,7 @@ export async function readTownHomes(
         character,
         ...(appearance && { appearance }),
         ...(look && { look }),
-        ...(floor && { floor }),
+        ...(floor && { interior: floor }),
         ...(awards?.length && { awards }),
         ...(blueprint && { blueprint }),
         ...(level && { level }),

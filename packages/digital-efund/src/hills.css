@@ -179,11 +179,13 @@
 #hills-view .hill-nav > * {
   pointer-events: auto;
 }
+#hills-view #hills-arrange,
 #hills-view #hills-return {
   min-height: 42px;
   border-radius: 13px;
   padding: 0 13px;
 }
+#hills-view #hills-arrange:hover,
 #hills-view #hills-return:hover {
   filter: brightness(1.13);
 }
@@ -291,19 +293,19 @@
   opacity: 0.77;
   margin: 16px 0;
 }
-#hills-view #hills-study {
+#hills-view :is(#hills-study, #hills-awards) {
   position: absolute;
   transform: translate(-50%, -50%);
   transition: filter 0.18s;
 }
-#hills-view #hills-study span {
+#hills-view :is(#hills-study, #hills-awards) span {
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 7px 11px;
   white-space: nowrap;
 }
-#hills-view #hills-study:is(:hover, :focus-visible) span {
+#hills-view :is(#hills-study, #hills-awards):is(:hover, :focus-visible) span {
   background: #fff8e8;
   color: #30221a;
 }
@@ -821,5 +823,17 @@
   #community-map .residential-marker,
   #community-map #town-market span {
     transition: none;
+  }
+}
+#hills-view #hills-arrange {
+  flex-shrink: 0;
+}
+#hills-view #hills-awards {
+  min-height: 38px;
+  min-width: 80px;
+}
+@media (max-width: 530px) {
+  #hills-view #hills-owner:not([hidden]):has(+ #hills-arrange:not([hidden])) {
+    display: none;
   }
 }

@@ -170,7 +170,7 @@ export function homeDesign(id: string, blueprint?: number, level: HomeLevel = 3,
   }
 }
 export function interiorDesign(base: HomeDesign, custom: boolean): HomeDesign {
-  const { room, style } = base.look
+  const { room } = base.look
   const variants: Record<string, number[]> = {
     oak: [0xf5edd8, 0xc69667, 0x849279, 0xc7ae87, 0x8a664c],
     walnut: [0xe9d9bf, 0x714429, 0xb7623c, 0x47695f, 0x47332a],
@@ -178,15 +178,7 @@ export function interiorDesign(base: HomeDesign, custom: boolean): HomeDesign {
     washi: [0xefe6d5, 0xbfa27b, 0xf0dfc1, 0x9ca787, 0x785c3d],
     linen: [0xf4f4ee, 0xc4ad94, 0x4d7c96, 0xb5d0db, 0x495964],
   }
-  const woods: Record<string, string> = {
-    bauhaus: 'mono',
-    timber: 'walnut',
-    minka: 'washi',
-    riviera: 'linen',
-    nordic: 'oak',
-    modern: 'mono',
-  }
-  const colors = variants[room ?? woods[style ?? ''] ?? '']
+  const colors = variants[room ?? '']
   const d = { ...base }
   if (colors)
     Object.assign(d, { wall: colors[0], wood: colors[1], cloth: colors[2], accent: colors[3], trim: colors[4] })

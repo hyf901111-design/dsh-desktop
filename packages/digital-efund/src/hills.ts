@@ -1,3 +1,5 @@
+import { readFloor, type FloorPlan } from '../../../src/shared/town-floor'
+import { homeEditor } from './hills-editor'
 import { shop } from './town-glyphs'
 import { parkAddresses, residentialMarker } from './hills-outer'
 import { porch } from './hills-porch'
@@ -16,6 +18,7 @@ import { address, districtOf, areaName } from '../tools/home-lots.mjs'
 import { valley, gatePin, marketPin, communityOutline } from './hills-overview'
 import css from './hills.css?raw'
 
+const interval = 5000
 const community = areaName(0)
 function defaultPage(data?: TownHomes) {
   return Math.max(0, districtOf(data?.homes.find((h) => h.mine)?.lot ?? data?.vacantLots?.[0] ?? 1))
@@ -154,12 +157,14 @@ export function createHills(
       console.warn('住宅全景暂时无法显示', error)
     }
   }
-  function refreshOverview() {
+  function refreshOverview(poll = false) {
     if (!visible || modal.open || document.hidden || signal.aborted || !surfaces) return
     window.clearTimeout(timer)
     const turn = ++revision
     void (async () => {
-      const response = await desktop?.request({ action: 'homes', org: preferredOrg }).catch(() => undefined)
+      const response = await desktop
+        ?.request({ action: 'homes', org: preferredOrg, ...(poll && { poll }) })
+        .catch(() => undefined)
       if (turn !== revision || modal.open || !visible || signal.aborted) return
       const data: TownHomes | undefined =
         response?.status === 200 && Array.isArray(response.body?.homes) ? response.body : undefined
@@ -173,10 +178,46 @@ export function createHills(
         offeredLots(data).filter((lot) => districtOf(lot) === preferredArea),
       )
       outer.paint(data, night)
-      timer = window.setTimeout(refreshOverview, 30_000)
+      timer = window.setTimeout(() => refreshOverview(true), interval)
     })()
   }
 
+  const editor = homeEditor(signal, saveFloor)
+  function openEditor(readOnly: boolean) {
+    const home = stage?.currentParcel?.home
+    if (!surfaces || !homes || !home || !modal.open || leaving || returning || reading || refreshing || stage?.moving)
+      return
+    editor.open(homes, home, surfaces, readOnly)
+  }
+  async function saveFloor(floor: FloorPlan | null, version: number, lot: number) {
+    const self = stage?.currentParcel?.home
+    if (
+      !desktop ||
+      !editor.active ||
+      !homes ||
+      !self?.mine ||
+      self.lot !== lot ||
+      homes.closet?.version !== version ||
+      reading ||
+      leaving ||
+      refreshing
+    )
+      return false
+    const order = ++revision,
+      org = homes.organization?.id
+    pending = false
+    window.clearTimeout(timer)
+    await desktop.request({ action: 'furnish-home', org, lot, version, floor }).catch(() => undefined)
+    if (order !== revision || !modal.open || leaving || signal.aborted) return false
+    await load(org, true)
+    const fresh = homes?.homes.find((h) => h.mine && h.id === self.id)
+    return (
+      revision === order + 1 &&
+      homes?.organization?.id === org &&
+      fresh?.lot === lot &&
+      JSON.stringify(fresh.interior ?? null) === JSON.stringify(readFloor(floor) ?? null)
+    )
+  }
   const market = createMarket(signal, {
     upgrade,
     visit: (person) => {
@@ -321,6 +362,9 @@ export function createHills(
     },
   })
 
+  controls.arrange.onclick = () => openEditor(false)
+  controls.awards.onclick = () => openEditor(true)
+
   function highlight(p?: Parcel | 'market') {
     if (p) sites.hover()
     if (hovering === p) return
@@ -341,6 +385,17 @@ export function createHills(
     sites.locate(stage, w, h)
     const study = stage.study()
     if (study) {
+      const showcase = stage.showcase()
+      if (showcase) {
+        const w = Math.min(125, Math.max(80, showcase.size))
+        const x = Math.max(w / 2 + 5, Math.min(frame.w - w / 2 - 5, showcase.x))
+        const dy = Math.abs(x - study.x) < 97 && Math.abs(showcase.y - study.y) < 43 ? 43 : 0
+        Object.assign(controls.awards.style, {
+          left: x + 'px',
+          top: Math.min(frame.h - 22, Math.max(80, showcase.y + dy)) + 'px',
+          width: w + 'px',
+        })
+      }
       Object.assign(controls.study.style, {
         left: study.x + 'px',
         top: study.y + 'px',
@@ -502,6 +557,7 @@ export function createHills(
       if (stage !== old) stage?.dispose()
       stage = undefined
       loseStudy()
+      editor.exit()
       controls.show()
       console.warn('住宅视图未能加载', error)
       controls.message('住宅视图暂时无法打开', () => changeArea(index))
@@ -511,6 +567,7 @@ export function createHills(
     pose()
   }
   function clear() {
+    editor.exit()
     sites.close()
     market.close()
     mouse = undefined
@@ -530,9 +587,9 @@ export function createHills(
   function schedule() {
     window.clearTimeout(timer)
     if (!modal.open || document.hidden || leaving || signal.aborted) return
-    timer = window.setTimeout(() => void load(homes?.organization?.id, true), 30_000)
+    timer = window.setTimeout(() => void load(homes?.organization?.id, true, true), interval)
   }
-  async function load(org?: string, poll = false) {
+  async function load(org?: string, poll = false, conditional = false) {
     if (!modal.open || signal.aborted || leaving) return
     const order = ++revision
     pending = true
@@ -544,7 +601,7 @@ export function createHills(
     let next: TownHomes | undefined
     let error = '暂时无法读取住宅信息'
     try {
-      const result = await desktop?.request({ action: 'homes', org })
+      const result = await desktop?.request({ action: 'homes', org, ...(conditional && { poll: true }) })
       if (result?.status === 200 && Array.isArray(result.body?.homes)) next = result.body
       else if (result?.status === 401 || !desktop) error = '请登录后查看住宅信息'
       else if (result?.status === 403) error = '组织成员已变化，请重新进入'
@@ -553,22 +610,27 @@ export function createHills(
     }
     if (order !== revision || !modal.open || leaving || signal.aborted) return
     refreshing = pending = false
+    editor.suspend(false)
     modal.removeAttribute('data-checking')
     if (next) {
       const same = !!homes && homes.organization?.id === next.organization?.id
-      const changed = !stage || JSON.stringify(homes) !== JSON.stringify(next)
+      const changed = !homes || JSON.stringify(homes) !== JSON.stringify(next)
       const visiting = stage?.currentParcel?.home.id
-      if (!same) market.close()
+      if (!same) {
+        market.close()
+        editor.exit()
+      } else if (changed) editor.reconcile(next)
       homes = next
       if (directMarket) {
         controls.message()
-        if (market.active) market.update(next)
-        else market.open(next)
+        if (market.active) {
+          if (changed) market.update(next)
+        } else market.open(next)
         schedule()
         return
       }
-      market.update(next)
-      if (changed) {
+      if (changed) market.update(next)
+      if (changed || !stage) {
         const follow = same && next.homes.find((h) => h.id === visiting)
         // The map identifies a neighbourhood, never a preapproved parcel.
         if (requested && requested.org !== next.organization?.id) requested = undefined
@@ -671,7 +733,7 @@ export function createHills(
     pose()
     modal.close()
     pause(false)
-    if (visible && !signal.aborted) timer = window.setTimeout(refreshOverview, fromPark ? 0 : 30_000)
+    if (visible && !signal.aborted) timer = window.setTimeout(() => refreshOverview(!fromPark), fromPark ? 0 : interval)
   }
   function tick(now: number) {
     const delta = Math.min(90, now - last)
@@ -842,6 +904,7 @@ export function createHills(
         window.clearTimeout(timer)
         revision++
         refreshing = true
+        editor.suspend(true)
         sites.close()
         market.close()
         modal.setAttribute('data-checking', '')

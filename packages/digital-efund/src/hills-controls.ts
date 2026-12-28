@@ -2,7 +2,7 @@ import { homeLevels } from '../../../src/shared/town-points'
 import { townPages, type Resident, type TownHomes } from './resident'
 import { address, addressRange, districtOf, outerLot, outerLots, areaName } from '../tools/home-lots.mjs'
 
-import { coin, shop, back, search, chevron, home, map, book, check, plus, minus } from './town-glyphs'
+import { trophy, sofa, coin, shop, back, search, chevron, home, map, book, check, plus, minus } from './town-glyphs'
 
 // Treat “外圈4号”, “外圈 04” and a copied door label alike. Street
 // numbers remain disjoint from the outer catalogue's internal lot IDs.
@@ -39,6 +39,7 @@ export function hillControls(
     <div class="hill-nav">
       <button type="button" id="hills-return" class="hill-glass">${back}<span>返回小镇</span></button>
       <div id="hills-owner" class="hill-glass" hidden></div>
+      <button type="button" class="hill-glass" id="hills-arrange" aria-haspopup="dialog" hidden>${sofa}布置房间</button>
       <div class="hill-tools hill-glass" hidden>
         <button data-menu="org" type="button" hidden aria-label="切换组织"><span></span>${chevron}</button>
         <button data-menu="area" type="button" hidden aria-label="切换住宅用地"><span></span>${chevron}</button>
@@ -60,6 +61,7 @@ export function hillControls(
     <button type="button" id="hills-study" aria-label="进入书房" disabled hidden>
       <span class="hill-glass">${book}书房</span>
     </button>
+    <button type="button" id="hills-awards" aria-haspopup="dialog" hidden><span class="hill-glass">${trophy}荣誉柜</span></button>
     <div class="hill-note hill-glass" role="status" hidden><span></span><button type="button" hidden>重试</button></div>`
   const find = <E extends HTMLElement = HTMLButtonElement>(key: string) => modal.querySelector<E>(key)!
   const wrapper = find<HTMLDivElement>('.hill-canvas')
@@ -78,6 +80,8 @@ export function hillControls(
   const input = find<HTMLInputElement>('#hills-picker input')
   const rows = find<HTMLDivElement>('#hills-picker div')
   const zoom = find<HTMLDivElement>('.hill-zoom')
+  const arrange = find('#hills-arrange')
+  const awards = find('#hills-awards')
   const study = find('#hills-study')
   const note = find<HTMLDivElement>('.hill-note')
   const retry = find('.hill-note button')
@@ -217,6 +221,8 @@ export function hillControls(
     pins,
     stall,
     study,
+    arrange,
+    awards,
     clearPicker,
     showLots: () => {
       if (!build.hidden && menu !== 'lot') build.click()
@@ -261,6 +267,8 @@ export function hillControls(
         : ''
       leave.hidden = reading
       leave.querySelector('span')!.textContent = resident ? '返回住宅用地' : '返回小镇'
+      arrange.hidden = reading || !ready || !resident?.mine || !next?.closet
+      awards.hidden = reading || !ready || !resident?.interior?.pieces.some((p) => p.kind === 'cabinet')
       study.hidden = study.disabled = reading || !ready || !resident
       if (resident && next && districtOf(resident.lot) === index) {
         if (next.organization) study.dataset.org = next.organization.id
