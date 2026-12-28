@@ -584,13 +584,14 @@ function searchWithin(raw: string, urgency?: string) {
     .replace(/ *m *c *p *(?=(?:这|那)?(?:个)?(?:分类|标签|选项|页签))/iu,'MCP') + cleaned.slice(marker)
   const route = /^(?:请你?|麻烦你?|帮我|替我|给我|先){0,3}(?:去|进入|打开|切换?到|前往)(插件中心|定时任务|知识库)[，,]?(?:然后|接着|再)?[，,]?/u.exec(phrase)
   const input = phrase.slice(route?.[0].length ?? 0)
-  const match = /^((?:请你?|麻烦你?|劳驾|先|再|然后|你|您)?(能不能|可不可以|能否|能|可以)?(?:帮我|给我|替我)?)(在)?(插件|MCP|应用|技能|已完成|已开启|已暂停|全部|文件资料)(?:这|那)?(?:个|一)?(分类|类别|类|标签页?|页签|选项卡?|的?任务)(里(?:面)?|中|内|下)?[，,]?(帮我|给我|替我)?(.+)$/u.exec(input)
+  const match = /^((?:[嘿哎嗯喂][，,]?)?(?:赶紧|快点?|马上|立刻)?(?:请你?|麻烦你?|劳驾|先|再|然后|你|您)?(能不能|可不可以|能否|能|可以)?(?:帮我|给我|替我)?)(在|到)?(插件|MCP|应用|技能|已完成|已开启|已暂停|全部|文件资料)(?:这|那)?(?:个|一)?(分类|类别|类|标签页?|页签|选项卡?|的?任务)(里(?:面)?|中|内|下)?[，,]?(帮我|给我|替我)?(.+)$/u.exec(input)
   if (!match) return
   const [,intro,modal,at,label,role,where,help,request] = match
   const fail = {blocked:true} as const
   // Separate the operation from its value before matching the shorter
   // verb 搜索. Never put an assignment verb into the user's search field.
-  const assigning = /^(?:把|将)?搜索(?:词|关键[词字]|框(?:里|中)?的?(?:内容|文字|字|关键[词字]))/u.exec(request!)
+  const listAssignment = /^(?:把|将)?(?:这个|当前)?列表(?:里面?|中|内)?的?(?:搜索词|检索词|关键[词字])/u.exec(request!)
+  const assigning = listAssignment ?? /^(?:把|将)?搜索(?:词|关键[词字]|框(?:里|中)?的?(?:内容|文字|字|关键[词字]))/u.exec(request!)
   const operation = assigning
     ? /^(改成|改为|换成|换为|设为|设置为)[，,]?(.+)$/u.exec(request!.slice(assigning[0].length))
     : /^(搜索|搜一搜|搜搜|搜|收|查找|查查|检索|找找|查一下|so)(一?下)?[，,]?(.+)$/iu.exec(request!)
@@ -611,11 +612,24 @@ function searchWithin(raw: string, urgency?: string) {
       (at && !where) || (modal && !at) || (modal && !help && !/帮我|给我|替我/u.test(intro!) && !modifier)) return fail
   const answer = /[，,]?(?:再)?(?:看看有哪些|告诉我有哪些|看看有几条|报一下数量)$/u.exec(tail!)
   const term = answer ? tail!.slice(0,answer.index) : modal ? tail!.replace(/吗[?？]?$/u,'').replace(/[?？]$/u,'') : tail!
+  // “到…分类里面” names a list scope. It never asks to launch a
+  // separate page or inspect a result. Keep the selector and the literal
+  // together, even when the speaker explicitly names the list input.
+  const explicit = listAssignment || at==='到' || /^(?:[嘿哎嗯喂]|赶紧|快|马上|立刻)/u.test(intro!)
+  if (explicit) {
+    if (!at || !where || route || modal || answer || verb==='收' || borrowed ||
+        (field==='library' && !/^(?:标签页?|页签|选项卡?)$/u.test(role!)) ||
+        (field==='category' && !/^(?:分?类|类别|标签页?|页签|选项卡?)$/u.test(role!)) ||
+        (field==='status' && !role!.endsWith('任务')) ||
+        !replacementTerm(term) || deferredQuery.test(term) ||
+        /有几|是否|怎么|哪些|能不能|运行|文件名|的状态|的(?:用法|价格|权限|位置|费用)|是什么|有多|装了没/u.test(term)) return fail
+  }
   if ((answer && (modal || field==='library')) || !validTabTerm(term)) return fail
   const change={field,value} as InterfaceChange
   const report: Sequence['report'] = answer ? (answer[0].endsWith('哪些') ? 'names' : 'count') : undefined
   const alias = verb==='收'||borrowed
-  const key = [route?.[0].replace(/[，,]/gu,''),intro,at,label,role,where,help,alias?'搜':verb,modifier,term,report].join('|')
+  const key = explicit ? input.replace(/[，,]/gu,'')
+    : [route?.[0].replace(/[，,]/gu,''),intro,at,label,role,where,help,alias?'搜':verb,modifier,term,report].join('|')
   return {blocked:false,key,alias,change,query:term,report,go} as const
 }
 
