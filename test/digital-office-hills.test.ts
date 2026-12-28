@@ -4,7 +4,7 @@ import {
   streetYaw,
   townPoint,
   valleyFlight,
-  aerialScale,
+  entrance,
   valley,
   promenade,
 } from '../packages/digital-efund/src/hills-overview'
@@ -93,29 +93,27 @@ it('在远景切入社区的每一帧中，真实住宅在小镇投影与三维�
   const target = { center: { x: 13, y: 1.3, z: 21 }, span: 56 }
   const { cos, sin } = Math
   let worst = 0
-  for (const band of [0, 1, 2])
-    for (const t of [0, 0.21, 0.48, 0.77, 1]) {
-      const ratio = aerialScale(band)
-      const shot = valleyFlight(t, view, target, ratio)
-      for (const plot of hillside.plots) {
-        const point = { ...plot, y: 1.67 }
-        const placed = townPoint(point, ratio)
-        const dx = point.x - shot.center.x,
-          dy = point.y - shot.center.y,
-          dz = point.z - shot.center.z
-        const x = ((dx * cos(streetYaw) - dz * sin(streetYaw)) * view.h) / shot.span
-        const y = (((dx * sin(streetYaw) + dz * cos(streetYaw)) * sin(pitch) - dy * cos(pitch)) * view.h) / shot.span
-        worst = Math.max(
-          worst,
-          Math.hypot(x - shot.x - placed.x * view.unit * shot.zoom, y - shot.y - placed.y * view.unit * shot.zoom),
-        )
-      }
-      if (t === 1) {
-        expect(shot.center.x).toBeCloseTo(target.center.x)
-        expect(shot.center.z).toBeCloseTo(target.center.z)
-        expect(shot.span).toBeCloseTo(target.span)
-      }
+  for (const t of [0, 0.21, 0.48, 0.77, 1]) {
+    const shot = valleyFlight(t, view, target)
+    for (const plot of hillside.plots) {
+      const point = { ...plot, y: 1.67 }
+      const placed = townPoint(point)
+      const dx = point.x - shot.center.x,
+        dy = point.y - shot.center.y,
+        dz = point.z - shot.center.z
+      const x = ((dx * cos(streetYaw) - dz * sin(streetYaw)) * view.h) / shot.span
+      const y = (((dx * sin(streetYaw) + dz * cos(streetYaw)) * sin(pitch) - dy * cos(pitch)) * view.h) / shot.span
+      worst = Math.max(
+        worst,
+        Math.hypot(x - shot.x - placed.x * view.unit * shot.zoom, y - shot.y - placed.y * view.unit * shot.zoom),
+      )
     }
+    if (t === 1) {
+      expect(shot.center.x).toBeCloseTo(target.center.x)
+      expect(shot.center.z).toBeCloseTo(target.center.z)
+      expect(shot.span).toBeCloseTo(target.span)
+    }
+  }
   expect(worst).toBeLessThan(0.001)
 })
 it('从广场进社区的步道不穿过任何私家院落', () => {
@@ -155,21 +153,25 @@ it('三档房屋按同一蓝图扩建，书房始终可进入，升级不改变�
   expect([...layouts.values()].map((plans) => plans.size)).toEqual([4, 4, 8])
 })
 
-it('社区在南桥外，远景按住户地址取景，街道两端的房屋和屋顶都在边界之内', () => {
-  expect(valley.y - valley.height / 2).toBeGreaterThan(22)
-  expect(valley.width).toBeLessThan(55)
-  expect(hillside.plots.map((p) => p.band)).toEqual(hillside.plots.map((p) => p.band).sort())
-  for (const band of [0, 1, 2]) {
-    for (const lot of hillside.plots.filter((p) => p.band <= band)) {
-      expect(distance(lot, workshopSite)).toBeGreaterThan(14)
-      for (const x of [-7, 7])
-        for (const z of [-7, 7])
-          for (const h of [0, 6.7]) {
-            const pos = townPoint({ x: lot.x + x, z: lot.z + z, y: groundHeight(lot.x, lot.z) + h }, aerialScale(band))
-            expect(Math.abs(pos.x - valley.x)).toBeLessThan(valley.width / 2)
-            expect(Math.abs(pos.y - valley.y)).toBeLessThan(valley.height / 2)
-          }
-    }
+it('整片南岸共用同一投影，所有街道、院落和屋顶始终留在远景内', () => {
+  const footprints = [...hillside.paths.flat(), entrance, workshopSite, ...hillside.plots]
+  const projected = footprints.map((p) => townPoint({ ...p, y: groundHeight(p.x, p.z) }))
+  const xs = projected.map((p) => p.x),
+    ys = projected.map((p) => p.y)
+  expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(47)
+  expect(Math.min(...ys)).toBeGreaterThan(16)
+  expect(Math.max(...ys)).toBeLessThan(50)
+  expect(Math.max(...xs)).toBeLessThan(7)
+  expect(Math.min(...xs)).toBeGreaterThan(-52)
+  for (const lot of hillside.plots) {
+    expect(distance(lot, workshopSite)).toBeGreaterThan(14)
+    for (const x of [-7, 7])
+      for (const z of [-7, 7])
+        for (const h of [0, 6.7]) {
+          const pos = townPoint({ x: lot.x + x, z: lot.z + z, y: groundHeight(lot.x, lot.z) + h })
+          expect(Math.abs(pos.x - valley.x)).toBeLessThan(valley.width / 2)
+          expect(Math.abs(pos.y - valley.y)).toBeLessThan(valley.height / 2)
+        }
   }
 })
 

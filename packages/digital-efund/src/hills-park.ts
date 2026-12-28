@@ -76,6 +76,28 @@ function countryside(night: boolean) {
   for (const [i, points] of hillside.paths.entries()) {
     const lift = i < avenueCount ? 0 : 0.042
     const width = i < avenueCount ? 2.18 : 1.63
+    // Wrap each end in the same curb and sidewalk, even before the last
+    // resident moves in. The pavement follows the slope of its own street.
+    if (i < avenueCount) {
+      for (const sign of [-1, 1]) {
+        const end = sign < 0 ? points[0]! : points.at(-1)!
+        const prev = sign < 0 ? points[1]! : points.at(-2)!
+        const angle = Math.atan2(end.z - prev.z, end.x - prev.x)
+        for (const [a, b, color, inner, outer] of [
+          [0, width, pavement, 0.064, 0.052],
+          [width, width + 0.05, pavement, 0.052, 0.088],
+          [width + 0.05, width + 0.177, stone, 0.088, 0.087],
+          [width + 0.177, width + 1.13, walk, 0.087, 0.086],
+        ] as const) {
+          for (let n = 0; n <= 16; n++) {
+            const theta = angle + PI * (n / 16 - 0.5)
+            if (n) quad(positions.length / 3 - 2, 2)
+            push(end.x + a * cos(theta), end.z + a * sin(theta), inner, color)
+            push(end.x + b * cos(theta), end.z + b * sin(theta), outer, color)
+          }
+        }
+      }
+    }
     strip(
       i < avenueCount ? points : points.slice(4, -4),
       [
@@ -296,7 +318,7 @@ function landscape(b: Builder) {
   // Pools of light along the occupied footways. Keep them clear of
   // driveways, intersections and the approaches to the public buildings.
   for (const lot of hillside.plots) {
-    if (lot.lot % 2 || lot.band > 0) continue
+    if (lot.lot % 2) continue
     const x = lot.gate.x - 3.95 * sin(lot.yaw) + 4.62 * cos(lot.yaw)
     const z = lot.gate.z - 3.95 * cos(lot.yaw) - 4.62 * sin(lot.yaw)
     const at = { x, z }

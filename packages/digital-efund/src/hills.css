@@ -1,7 +1,7 @@
 #community-map #town-hills {
-  z-index: 1;
+  z-index: 8001;
   filter: none;
-  --building: ellipse(42% 40% at 50% 50%);
+  --building: polygon(3% 16%, 10% 9%, 46% 19%, 70% 38%, 90% 59%, 85% 94%, 47% 82%, 9% 68%, 3% 50%);
 }
 #community-map #town-hills[data-lit] {
   filter: brightness(1.08) saturate(1.14);

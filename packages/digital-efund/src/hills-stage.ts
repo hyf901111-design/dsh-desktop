@@ -3,7 +3,7 @@ import { attendant, guardPoint, hitEntrance } from './hills-entrance'
 import type { Resident } from './resident'
 import { district, districtLights, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
-import { streetYaw, pitch, valley, valleyFlight, aerialScale, featherVerge } from './hills-overview'
+import { streetYaw, pitch, valley, valleyFlight, featherVerge } from './hills-overview'
 import type { MapView } from './town-camera'
 import { firstCrossing, groundHeight, workshopSite } from './hills-plan'
 import { interior } from './hills-interior'
@@ -133,7 +133,6 @@ export class HillsStage {
   private scene = new T.Scene()
   private readingLens = new T.PerspectiveCamera()
   private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 1600)
-  private band: number
   private park: ReturnType<typeof district>
   private lights: ReturnType<typeof districtLights>
   private guard: ReturnType<typeof attendant>
@@ -165,7 +164,6 @@ export class HillsStage {
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.setClearColor(night ? 0x142537 : 0x9eb78a)
     this.park = district(homes, night)
-    this.band = this.parcels.reduce((a, p) => max(a, p.plot.band), 0)
     this.lights = districtLights(night, 98, new T.Vector3())
     this.guard = attendant(night)
     this.scene.add(this.park.root, this.lights.root, this.guard.root)
@@ -360,23 +358,19 @@ export class HillsStage {
   aerial(target: HTMLCanvasElement, restore: boolean) {
     if (this.house) return
     const { w, h, current } = this
-    this.current = { ...this.street, center: new T.Vector3(), span: valley.height / aerialScale(this.band) }
+    this.current = { ...this.street, center: new T.Vector3(), span: valley.height / valley.scale }
     this.w = target.width = valley.width * 32
     this.h = target.height = valley.height * 32
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(this.w, this.h, false)
     this.draw()
     target.getContext('2d')!.drawImage(this.renderer.domElement, 0, 0)
-    featherVerge(
-      target,
-      this.band,
-      this.parcels.map((p) => p.plot),
-    )
+    featherVerge(target)
     this.current = current
     if (restore) this.resize(w, h, true)
   }
   align(t: number, view: MapView) {
-    const frame = valleyFlight(t, view, this.street, aerialScale(this.band))
+    const frame = valleyFlight(t, view, this.street)
     if (!this.asking && !this.house && (t < 1 || (this.current !== this.street && !this.flight))) {
       this.flight = undefined
       const { x, y, z } = frame.center
@@ -393,10 +387,10 @@ export class HillsStage {
     if (this.house || this.asking) return
     this.flight = undefined
     const { center, span } = this.current
-    const size = clamp(span * factor, 18, max(28, min(258, (391 * this.h) / this.w)))
+    const size = clamp(span * factor, 18, max(28, min(258, (437 * this.h) / this.w)))
     const along = (cx * (span - size) - dx * span) / this.h
     const down = (cy * (span - size) - dy * span) / this.h / sin(pitch)
-    const x = clamp(center.x + cos(streetYaw) * along + sin(streetYaw) * down, -139, 146)
+    const x = clamp(center.x + cos(streetYaw) * along + sin(streetYaw) * down, -187, 196)
     const z = clamp(center.z - sin(streetYaw) * along + cos(streetYaw) * down, -136, 106)
     this.current = this.street = { ...this.street, center: new T.Vector3(x, groundHeight(x, z) + 0.98, z), span: size }
     this.invalidate()
