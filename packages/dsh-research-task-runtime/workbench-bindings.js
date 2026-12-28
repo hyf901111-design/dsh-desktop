@@ -1472,7 +1472,39 @@ function coalesceAnnualDetail(args,menu,raw){
  return [chart]
 }
 
+// A depth filter describes the visible events on this map, not a second
+// catalogue. Fold only two plain proposals for this exact interaction.
+// Never infer the threshold or granularity from generated titles.
+function coalesceMapFilter(args,menu,raw){
+ if(args.panels.length!==2||menu.length!==1||
+    Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','panels'].includes(k))||
+    !overall(args.title,80)||!eventMapScope(raw,menu[0])||separateReadings(raw)||
+    args.panels.some(p=>p?.type!=='market'||p.binding!==menu[0].id||!overall(p.title,80)||
+      p.layout!==undefined&&p.layout!=='wide'||Object.keys(p).some(k=>!['binding','type','title','layout'].includes(k))))return
+ const [view]=menu
+ const reading=panelComposition(view,raw)
+ if(!reading?.depthCeiling||!reading.depthFilter||reading.tabs)return
+ const [a,b]=args.panels
+ const [map,filter]=/地图/u.test(a.title)?[a,b]:[b,a]
+ const clean=s=>s.normalize('NFKC').replace(/\s+/gu,'')
+ const heading=clean(map.title),control=clean(filter.title)
+ if(!/地图/u.test(heading)||!/筛选|过滤|切换/u.test(control)||/地图/u.test(control)||
+    /实时/u.test(heading)&&!view.publicData.intervalMinutes)return
+ const depth=mapDepthCeiling(heading+'，'+control)
+ if(depth?.value!==reading.depthCeiling||!!depth.exclusive!==!!reading.depthExclusive)return
+ const {minMagnitude}=JSON.parse(view.publicData.requests[0].parameters_json)
+ const residue=depth.rest.replace(/(?:震级|M)(?:≥|>=|至少|不低于)(\d+(?:\.\d+)?)/iu,
+  (all,m)=>Number(m)===minMagnitude?'':all)
+  .replace(/USGS|全球|地震|震中|地图|实时|分布|监测|深度|切换|过滤|筛选|[()、,，·:]/giu,'')
+ if(residue&&!(residue==='浅源'&&reading.depthExclusive&&reading.depthCeiling===70))return
+ return [map]
+}
+
 function readingPanels(args,menu,raw){
+ if(args.panels[0]?.binding==='usgs-earthquakes'){
+  const map=coalesceMapFilter(args,menu,raw)
+  if(map)return map
+ }
  const panels=args.panels.some(p=>p?.binding==='world-bank-trend')?
   coalesceAnnualDetail(args,menu,raw):coalesceDailyReadings(args,menu,raw)
  const id=panels[0]?.binding
@@ -2020,6 +2052,7 @@ function eventMapScope(raw,view){
  const residue=catalogue
   // These words describe the catalogue, the event page and the record
   // limit. Keep unsupported formats, push requests and geography intact.
+  .replace(/(?:^|(?<=做|建|看|有|要|想要|创建|生成|需要))(?:一|1)(?:张|幅|块|套)(?=(?:全球|实时|地震|震中|研究|监测|追踪)*(?:看板|仪表盘|工作台|地图))/u,'')
   .replace(/(?:直接)?接入(?=USGS)/iu,'')
   .replace(/实时(?=地震记录)/u,view.publicData.intervalMinutes>0?'':'实时')
   .replace(/只留(?=(?:最近|最新)\d+条)/u,'')
@@ -2104,6 +2137,16 @@ export function initialObservationContext(request,tools,raw,views){
  const choice=scope&&directBindingTools(tools,views)
  if(!choice)return
  const [create,catalog]=choice
+ if(map){
+  const {minMagnitude}=JSON.parse(source.requests[0].parameters_json)
+  const title='全球地震 · 震级 ≥ '+minMagnitude
+  const offer=singleBindingPlan(view,{board:title,card:reading.depthFilter?'震中分布与震源深度':'震中分布与发生时间'})
+  return {...request,tools:choice,system:[request.system,view.description,scope,
+   '地图、时间轴、原始记录和适用的筛选共用同一批事件。范围符合时只调用一次 research_workbench_create，按以下参数提交。可调整标题，不要把筛选拆成另一张卡。',
+   JSON.stringify(offer),
+   '创建后查询 USGS，事件条数和更新时间以实际回执为准。有额外需求时使用 research_workbench_source_catalog 继续规划。'
+  ].filter(Boolean).join('\n')}
+ }
  if(pairedRainLimit(source,reading.rules)){
   const title=source.locations.join('、')
   const offer=singleBindingPlan(view,{board:title+'逐小时降水预报',card:'两地累计降水与连续达标时段'})

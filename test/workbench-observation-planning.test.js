@@ -66,3 +66,35 @@ it.runIf(process.env.EWORK_VERIFY_REPO_SOURCE_RECEIPT)('keeps project details an
  for(const clause of ['还要比较各个许可证能否商用。','请给我最近十次提交。','按提交人列出改动。','也要说明许可证限制。'])
   expect(select(q+clause),clause).toBeUndefined()
 })
+
+const liveMaps=process.env.EWORK_VERIFY_USGS_BRIEFS
+it.runIf(liveMaps)('retains one global event feed and its exact depth filter for both native map requests',async()=>{
+ const {expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+ const [a,b,receipt,rejected,bank]=JSON.parse(liveMaps).map(p=>JSON.parse(readFileSync(p,'utf8')))
+ expect(a.request.replace('一张','一个')).toEqual(b.request)
+ expect(receipt.prompt).toEqual(a.request)
+ expect(rejected.panels).toHaveLength(2)
+ const {data,results,plan}=receipt
+ expect(plan.dataMode).not.toEqual('simulated')
+ expect(results).toHaveLength(1)
+ const [{args,data:feed}]=results
+ expect(args.source).toEqual('usgs-earthquakes')
+ expect(JSON.parse(args.parameters_json)).toEqual({minMagnitude:5,limit:50})
+ expect(feed.records.length).toBeGreaterThan(0)
+ expect(data.rows.map(r=>[r[6],r[1],r[2],r[7]])).toEqual(feed.records.map(r=>[r.id,r.magnitude,r.depth,r.time]))
+ for(const {request,schemas}of [a,b]){
+  const {views}=planningBindings(request)
+  const compact=initialObservationContext({},schemas,request,views)
+  expect(compact.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+  const example=JSON.parse(compact.system.split('\n').find(line=>line.startsWith('{"title"')))
+  for(const input of [example,rejected]){
+   const expanded=validateWorkbench(expandWorkbenchBindings({...input,requestId:plan.requestId,originalRequest:request},request,[]))
+   expect(expanded.panels).toHaveLength(1)
+   const [map]=expanded.panels
+   expect(map.publicData).toEqual(plan.panels[0].publicData)
+   expect(panelComposition(map,request)).toMatchObject({rows:['map'],depthCeiling:70,depthExclusive:true})
+  }
+ }
+ expect(()=>expandWorkbenchBindings(rejected,bank.request,[])).toThrow()
+})
