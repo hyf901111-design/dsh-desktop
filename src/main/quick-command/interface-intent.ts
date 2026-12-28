@@ -4,7 +4,7 @@ import {inventoryReading,verifyComparison,toolPredicate} from './interface-inven
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate, categoryKeyword, plainListTerm } from './interface-batch'
-import { mismatchedTaskReset, taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
+import { mismatchedTaskReset, spokenMenuEdits, taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
@@ -53,7 +53,7 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
   if(correction)return correctionApplies(correction,mode)
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||(other.test(text)&&!listNoun(raw)))return false
-  if (mode==='scheduled'&&taggedTaskCandidate(raw)) return true
+  if (mode==='scheduled'&&(taggedTaskCandidate(raw)||spokenMenuEdits(raw))) return true
   if (visibleListSwitch(raw,mode)) return true
   if(sequenceCandidate(raw))return true
   if(mode==='scheduled'||mode==='integrations'){

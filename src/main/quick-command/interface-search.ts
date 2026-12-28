@@ -1,3 +1,4 @@
+import { extractQuery } from './interface-query'
 import { plainListTerm, replacementTerm } from './interface-batch'
 import { interfaceFields, safeInterfaceQuery, type InterfaceChange, type InterfaceSnapshot } from '../../shared/command-interface'
 import { explicitSearch, resultComplement, searchLiteral, splitReadback, spokenSearchEnd } from './interface-clauses'
@@ -199,6 +200,16 @@ export function listLookup(raw: string) {
   if (/[?？]/u.test(raw)) return
   const words = raw.trim().replace(/[。！!]$/u, '')
   if (words.includes('的搜索结果') || /^我(?:想|要).+列表/u.test(words)) return requestedResults(words)
+  // Require either an explicit, checked word count or a complete
+  // current-list location. Bare 查一下 still needs a visible title.
+  const stated=/^(?:(?:请你?|麻烦你?|帮我|给我|替我|先|再)[，,]?){0,3}(在?(?:当前|这个|本)?列表(?:里面?|中|内)(?:再|直接)?[，,]?)?(查一下|查个)([\p{Script=Han}a-zA-Z0-9_-]{2,25}?)(这(?:[一二两三四五六七八九1-9]个|俩)字)?$/u.exec(words)
+  if (stated && (stated[1] || stated[4])) {
+    const term=stated[3]!
+    if(!plainListTerm(term)||!clearPoliteQuery(term)||resultComplement.test(term)||
+      /查|取消|安装|重置|清空|暂停|删除|有几|哪些|是不是|怎么|字$|[吗呢吧呗呀]$/u.test(term))return
+    if(stated[4]&&extractQuery('搜'+term+stated[4])!==term)return
+    return {term,verb:stated[4]?'计字检索':'本栏检索',prefix:words.replace(/[，,]/gu,''),scope:undefined}
+  }
   return lookupWords(words)
 }
 
@@ -240,7 +251,7 @@ export function repeatedLookup(a: string, b: string) {
 }
 
 const wordBreaks = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
-function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string) {
+function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string, allowMultiple=false) {
   const group = view.groups?.results
   if (!group || view.busy || group.names.length !== group.count || group.count > 120 ||
       view.facts.search !== '搜索框为空' || !/^\p{Script=Han}{2,16}$/u.test(term)) return false
@@ -253,12 +264,16 @@ function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string) {
       Object.hasOwn(interfaceFields.category, category) && view.fields.category?.includes(category)
   if (!narrowed && !prefix.includes('列表')) return false
   const hits = group.names.filter(title => title.includes(term))
-  if (hits.length !== 1 || !safeInterfaceQuery(hits[0]!)) return false
-  const name = hits[0]!
-  const tokens = wordBreaks.segment(name)
-  const at = name.indexOf(term)
-  const end = at + term.length
-  return tokens.containing(at)?.index === at && (end === name.length || tokens.containing(end)?.index === end)
+  // Only a literal current-list search may cover several names. It
+  // does not select a particular item or resolve a pronunciation.
+  if (!hits.length || (!allowMultiple && hits.length!==1))return false
+  return hits.every(name=>{
+    if(!safeInterfaceQuery(name))return false
+    const tokens = wordBreaks.segment(name)
+    const at = name.indexOf(term)
+    const end = at + term.length
+    return tokens.containing(at)?.index === at && (end === name.length || tokens.containing(end)?.index === end)
+  })
 }
 
 // In “把 X 搜出来” the literal comes first. A repeated search verb
@@ -344,7 +359,10 @@ function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot
   if (!first || !other || first.term !== other.term || first.scope !== other.scope ||
       (first.scope && first.scope !== view.surface)) throw Error(invalid)
   if (first.scope && first.verb !== '搜索结果' && !b) throw Error(invalid)
-  if (first.verb === '分类结果' || other.verb === '分类结果') {
+  if (first.verb==='计字检索'||first.verb==='本栏检索'||other.verb==='计字检索'||other.verb==='本栏检索'){
+    if (first.verb!==other.verb || first.prefix!==other.prefix || view.busy || !view.fields.search ||
+        first.verb==='本栏检索'&&!scopedTerm(view,'列表',first.term,true)) throw Error(invalid)
+  } else if (first.verb === '分类结果' || other.verb === '分类结果') {
     const id = view.selected?.category
     if (!b || view.busy || !view.fields.search || !id || !view.fields.category?.includes(id) ||
         !('owner' in first) || !('owner' in other) || first.prefix !== other.prefix ||

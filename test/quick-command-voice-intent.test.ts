@@ -84,6 +84,17 @@ it('opens the named application page without enabling a plugin or touching an in
     expect(fixedNavigationPhrase(text),text).toBeUndefined()
 })
 
+it('distinguishes short spoken movement to a complete built-in page from an object or a deferred request',()=>{
+  const name=['工作首页','研究看板','笔记','知识库','插件中心','定时任务'][randomInt(6)]!
+  for(const text of ['快带我去下'+name+'。','转到'+name+'去。','麻烦进下'+name+'吧。','切到'+name+'去看看']){
+    expect(fixedNavigationPhrase(text),text).toEqual({kind:'page',phrase:'打开'+name})
+    expect(directedSpeech(text,false,true),text).toBe(true)
+  }
+  for(const text of ['先别带我去下'+name,'麻烦进下'+name+'里的第一条','说了一句进下'+name,
+    '快带我去下'+name+'，不去了','明天去下'+name,'去下一个'+name,'能转到'+name+'去吗？','去下'+name+'开个新文件'])
+    expect(fixedNavigationPhrase(text),text).toBeUndefined()
+})
+
 it('keeps a complete page switch separate from a first-person aside or an immediate request',()=>{
   for(const name of ['工作首页','研究看板','插件中心','笔记','演示文稿','表格','图像工厂']){
     const ask='请帮我切换到'+name+'那边吧'

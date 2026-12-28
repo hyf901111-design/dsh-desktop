@@ -5111,6 +5111,68 @@ it('grounds an appearance request in a fresh client theme, rechecks after the ow
   }
 })
 
+it('resolves complete spoken selector clauses on the visible task list without skipping another field',async()=>{
+  const {page,probe,navigate,get,state}=await fixture()
+  const ui=new ClientInterface(probe,navigate,()=>true)
+  const run=(text:string,local?:string)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  try{
+    const status=randomInt(2)?'已开启':'已完成'
+    const id=status==='已开启'?'enabled':'completed'
+    for(const [phrase,expected] of [
+      ['类型，呃，选全局任务好了。',{type:'global'}],
+      ['状态帮我改到，已暂停。',{status:'paused',type:'global'}],
+      [status+'，类型挑组件任务。',{status:id,type:'component'}],
+      ['把状态设为已暂停，类型帮我选全部类型。',{status:'paused',type:'all'}],
+    ] as const){
+      expect(interfaceCandidate(phrase,'scheduled'),phrase).toBe(true)
+      await run(phrase)
+      expect((await get({})).selected,phrase).toMatchObject(expected)
+    }
+    await run('类型，呃，选全局任务好了。','类型选全局任务好了')
+    const before=await get({})
+    for(const [words,other] of [
+      ['状态帮我改到已完成，类型换到全局任务','状态帮我改到已暂停，类型换到全局任务'],
+      ['先别把类型改到组件任务'],['类型选组件任务，算了'],['刚才类型选的是组件任务吗？'],
+      ['她说类型选组件任务好了'],['状态选已开启，类型选'],['状态选组件任务'],
+      ['已开启类型挑组件任务，再打开第一条'],['把第一条任务的状态改到已完成'],
+    ]){
+      await run(words!,other).catch(()=>{})
+      expect((await get({})).selected,words).toEqual(before.selected)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
+it('requires a real search scope or a spoken word count before turning 查 into a list search',async()=>{
+  const {page,probe,navigate,get,state}=await fixture()
+  const ui=new ClientInterface(probe,navigate,()=>true)
+  const run=(text:string,local?:string)=>ui.run({text,local},new AbortController().signal,vi.fn())
+  try{
+    const word=['东区','西区','夜间'][randomInt(3)]!
+    const count='查一下'+word+'这两个字。'
+    const q=page.locator('.st-search input')
+    for(const phrase of [count,'列表里再查个晨报。','在当前列表里面查一下核验']){
+      if(phrase!==count)await run('清空搜索框')
+      expect(interfaceCandidate(phrase,'scheduled'),phrase).toBe(true)
+      await run(phrase)
+      expect(await q.inputValue(),phrase).toBe(phrase===count?word:phrase.includes('晨报')?'晨报':'核验')
+    }
+    const before=await get({})
+    for(const [text,peer] of [
+      [count,'查一下北区这两个字'],['查一下东区这三个字'],['查一下东区这两个字怎么写'],
+      ['列表里查个数'],['列表里查个晨报，然后点开它'],['别在列表里查一下东区'],
+      ['列表里查一下东区有几条？'],['查一下当前任务状态'],['查一下东区，算了'],
+    ]){
+      await run(text!,peer).catch(()=>{})
+      expect(await q.inputValue(),text).toBe('核验')
+      expect((await get({})).selected,text).toEqual(before.selected)
+    }
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+  }finally{await page.close()}
+})
+
 it('checks an unquoted spoken prefix against the complete destination category even with a single final',async()=>{
   const {page,navigate,probe,get,state}=await fixture('scheduled')
   try{

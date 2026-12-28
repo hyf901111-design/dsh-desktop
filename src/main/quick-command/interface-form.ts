@@ -1071,6 +1071,21 @@ function spokenTaskAssignment(raw:string, strict = false) {
   if(!text&&cells.length)return {cells,complete}
 }
 
+// Closed grammar for this list's public menus. Hesitation may occur
+// around a field name; do not remove characters from an option or query.
+// In "已暂停，类型选全局任务" the first option can belong only to
+// the status menu. An ambiguous 全部 must always have its own role.
+export function spokenMenuEdits(raw:string) {
+  if (raw.length>80 || /[\r\n?？]|[,，]\s*$/u.test(raw)) return
+  const normalized=raw.normalize('NFKC').replace(/[ \t]/gu,'').replace(/[。.!]$/u,'')
+    .replace(/^(?:嗯|呃|哎|哦),?/u,'')
+    .replace(/(状态|类型),?(?:嗯|呃|嘛),?/gu,'$1')
+    .replace(/(状态|类型),?(?:挑选?|选择)(?=,?(?:已|全|组件))/gu,'$1选')
+    .replace(/^(已(?:开启|暂停|完成)),?(?=(?:任务)?类型)/u,'状态选$1')
+    .replace(/,?(?:好了|就好|就行|即可)[吧呀]?$/u,'')
+  return literalTaskAssignments(normalized)
+}
+
 export function literalTaskAssignments(raw:string) {
   return spokenTaskAssignment(raw,true)?.cells
 }
