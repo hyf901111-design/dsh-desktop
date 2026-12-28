@@ -206,7 +206,32 @@ it('每批住宅先用不同外形，搬家保持设计，书房朝向与外墙�
   }
 })
 
-it('在远景切入社区的每一帧中，真实住宅在小镇投影与三维镜头下的位置一致', () => {
+it('住宅区从地图边缘或平移后的视口拉近时，街区中心始终向屏幕中心移动', () => {
+  for (const { area, plots } of residentialAreas) {
+    for (const view of [
+      { dx: -72, dy: 96, w: 1072, h: 826, unit: 9.52 },
+      { dx: 125, dy: -54, w: 390, h: 728, unit: 5.03 },
+    ]) {
+      const target = areaFraming(plots, view.w, view.h)
+      for (const residents of [[], plots.slice(0, 1), plots]) {
+        const lens = areaLens(area, residents)
+        const focus = townPoint(target.center, lens)
+        const startX = view.dx + focus.x * view.unit
+        const startY = view.dy + focus.y * view.unit
+        // Neither zooming in nor retracing the shot may swing a visible
+        // neighbourhood away from the destination, even after a map pan.
+        for (let i = 0; i <= 20; i++) {
+          const t = i / 20
+          const shot = valleyFlight(t, view, target, lens)
+          expect(shot.x + focus.x * view.unit * shot.zoom).toBeCloseTo(startX * (1 - t), 5)
+          expect(shot.y + focus.y * view.unit * shot.zoom).toBeCloseTo(startY * (1 - t), 5)
+        }
+      }
+    }
+  }
+})
+
+it('在远景切入住宅用地的每一帧中，真实住宅在小镇投影与三维镜头下的位置一致', () => {
   const view = { dx: -72, dy: 96, w: 1072, h: 826, unit: 9.52 }
   const target = { center: { x: 13, y: 1.3, z: 21 }, span: 56 }
   const { cos, sin } = Math

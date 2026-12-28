@@ -173,8 +173,11 @@ export function valleyFlight(
   const start = Math.max(0.001, unit * lens.scale)
   const zoom = (h / (target.span * start)) ** t
   const pixels = start * zoom
-  const x = dx * (1 - t) - point.x * unit * zoom * t
-  const y = dy * (1 - t) - point.y * unit * zoom * t
+  // Interpolate the destination's screen position, then zoom about it.
+  // Scaling about the map origin first would swing peripheral plots out of
+  // frame before the camera could catch up, especially after a manual pan.
+  const x = (dx + point.x * unit) * (1 - t) - point.x * unit * zoom
+  const y = (dy + point.y * unit) * (1 - t) - point.y * unit * zoom
   return {
     x,
     y,

@@ -714,13 +714,13 @@
   filter: drop-shadow(0 0 2px #66fc8d);
 }
 #community-map #town-hills .residential-marker {
-  opacity: var(--park-lots, 1);
   top: 55%;
 }
 #community-map .residential-marker[hidden] {
   display: none;
 }
 #community-map .residential-marker {
+  opacity: var(--park-markers, 1);
   pointer-events: auto;
   cursor: pointer;
   transform-origin: bottom center;
@@ -771,7 +771,7 @@
   cursor: pointer;
   pointer-events: auto;
   filter: drop-shadow(0 2px 4px #0a28354c);
-  opacity: var(--park-lots, 1);
+  opacity: var(--park-markers, 1);
 }
 #community-map #town-market[hidden] {
   display: none;

@@ -521,6 +521,7 @@ export function createHills(
     makeMarkers()
     area = 0
     map.style.removeProperty('--park-lots')
+    map.style.removeProperty('--park-markers')
     returning = false
     controls.message()
     menu()
@@ -615,6 +616,8 @@ export function createHills(
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
     const opacity = ease(clamp((phase - 0.409) / 0.432))
     map.style.setProperty('--park-lots', String(1 - opacity))
+    // Hide map annotations before the street zoom magnifies their text.
+    map.style.setProperty('--park-markers', String(1 - ease(clamp(phase / 0.32))))
     // Reveal the street around the camera target first. Keep the other
     // riverbank intact above it until it has left the field of view.
     const reveal = (phase - 0.55) * 294
