@@ -10103,6 +10103,54 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },60000)
 
+  it.runIf(process.env.EWORK_VERIFY_PURCHASES)('separates alternative payments from opposite changes on one recorded ECB order',async()=>{
+    const path=process.env.EWORK_VERIFY_PURCHASES
+    const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))
+    const native=JSON.parse(readFileSync(path+'/native.json','utf8')).find(c=>c.publicData?.profile==='ecb-cny-comparison')
+    const {data}=readTemplateModel(JSON.parse(native.finalOutput))
+    const {initialReferenceContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const offer=raw=>initialReferenceContext({},schemas,raw,planningBindings(raw).views)
+    const {views}=planningBindings(request)
+    expect(views.map(v=>v.id)).toEqual(['ecb-cny-comparison'])
+    const {amounts}=native.publicData
+    expect(views[0].publicData).toMatchObject({amounts,window:'1m'})
+    expect(native.publicData.intervalMinutes).toBe(1440)
+    expect(amounts.map(a=>[a.currency,a.amount])).toEqual([['HKD',2400],['CAD',350],['THB',6000]])
+    expect(offer(request)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+    for(const variant of ['少付还是多付了几元','多支付或者少支付了多少','少花了或多花了多少'])
+      expect(offer(request.replace('多花或少花多少',variant))?.system,variant).toContain('逐笔核对差额')
+    expect(offer(request.replace('按欧洲央行每天公布的参考价更新','随ECB每日发布的参考汇率刷新'))).toBeDefined()
+    for(const raw of [request.replace('港元、','港元或'),request.replace('多花或少花','多花或多花'),
+      request.replace('参考价更新','参考价'),request.replace('多花或少花','多付或少花'),
+      ...['包含手续费','加上一笔 600 元的税','再做一张日本央行的对照表','只要固定快照','改成按小时更新'].map(extra=>request+extra)])
+      expect(offer(raw),raw).toBeUndefined()
+    const reading=panelComposition(views[0],request)
+    expect(reading).toMatchObject({rows:['outlay: total'],tabs:['outlay','trace','fixings']})
+    const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+    const rate=(row,code)=>row[data.detailColumns.indexOf('EUR/'+code)]
+    const costs=data.detailRows.map(row=>amounts.map(a=>a.amount*rate(row,'CNY')/rate(row,a.currency)))
+    const fmt=n=>n.toLocaleString('zh-CN',{maximumFractionDigits:2,minimumFractionDigits:2})
+    const delta=n=>Math.abs(n)<.005?'0.00':(n<0?'−':'+')+fmt(Math.abs(n))
+    await verify({data,output},async(f)=>{
+      const host=f.locator('[data-reading-composition]')
+      const key=k=>host.locator('[data-key="'+k+'"]')
+      for(const [i,values] of costs.entries()){
+        await key('date').selectOption(String(i))
+        expect(await key('bill-trace').getAttribute('aria-valuetext')).toContain(data.detailRows[i][0])
+        expect(await host.locator('.bill-totals b').textContent()).toBe(fmt(values.reduce((a,b)=>a+b,0))+'元')
+        expect(await host.locator('.bill-table strong').allTextContents()).toEqual(values.map(fmt))
+        expect(await host.locator('.bill-table .bill-delta').allTextContents()).toEqual(values.map((v,j)=>delta(v-costs[0][j])))
+      }
+      await key('bill-line-1').click()
+      await key('angle-fixings').click()
+      expect(await host.locator('.fixing-report tbody tr').count()).toBe(costs.length)
+      expect(await host.locator('.fixing-report table').getAttribute('aria-label')).toContain(amounts[1].currency)
+      await key('analysis').click()
+      expect(await key('bill-line-1').getAttribute('aria-pressed')).toBe('true')
+    })
+  },60000)
+
   it('reconciles a combined trip budget and separate FX amounts against every official fixing',async()=>{
     const {materializeComponentMapping}=await import('../packages/dsh-research-task-runtime/component-data-refresh.js')
     const cases=[

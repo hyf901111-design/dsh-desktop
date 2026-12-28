@@ -90,10 +90,15 @@ export function namedEcbAmounts(text,unique=false){
 // Do not add alternative purchases, quotes or amounts with extra fees.
 export function referenceSpending(raw,amounts){
  if(typeof raw!=='string'||!(amounts?.length>1)||!amounts.some(a=>a.amount>1))return
+ // Opposite changes to the same payment ("多花或少花多少") are one
+ // signed difference. Keep any other 或, including alternative amounts.
  const q=raw.normalize('NFKC').replace(/\s+/gu,'')
+  .replace(/(多|少)(花|付|支出|支付)了?(?:或者?|还是)(多|少)\2了?(?=多少|几元|多少钱|金额)/gu,
+   (clause,before,verb,after)=>before===after?clause:before+verb+'和'+after+verb)
  // A recurring lookup can be stated as a use pattern rather than a
  // refresh command. Keep snapshots and one-off rate checks separate.
- const recurring=/(?:每天|每日|每个公布日)(?:都)?(?:能|可以|方便)?(?:查(?:询|看|阅)?|核对|打开看)(?:的|一次|[,。;!?]|$)/u.test(q)
+ const recurring=/(?:每天|每日|每个公布日)(?:都)?(?:能|可以|方便)?(?:查(?:询|看|阅)?|核对|打开看)(?:的|一次|[,。;!?]|$)/u.test(q)||
+  /(?:按|跟随|随)(?:欧洲央行|欧洲中央银行|ECB)(?:每[天日]|每个工作日)(?:公布|发布)的?(?:参考汇率|参考价|报价)(?:自动)?(?:更新|刷新)/iu.test(q)
  if(/仅限|只查|一次性|只[需要]一次|只(?:看|用)今天|仅这次|只这次|不需要|不必|不想|不更新|不刷新|不联网|银行卖出|银行买入/u.test(q))return
  if(!/(?:欧洲央行|欧洲中央银行|ECB)/iu.test(q)||
     !/(?:(?:折合|折算|换算|兑换?)[为成]?|[折换][成为])(?:多少)?(?:人民币|CNY)/iu.test(q)||
