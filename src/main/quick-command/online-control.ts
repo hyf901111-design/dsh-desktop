@@ -94,7 +94,15 @@ const columns = new RegExp('^(?:把)?(?:任务)?(?:状态(?:那边|那儿|这里
 // following search use it. Never shorten the term to recover a selector.
 const namedScope = new RegExp('^(?:在(分类|状态|页签|标签)(?:筛选[栏框]?)?(?:里面?|中|内)选[中择]?|'+
   '选[中择]?(分类|状态|页签|标签)(?:筛选[栏框]?)?(?:里面?|中|内)的)'+option+
-  '(?:(?:然后|接着|再)?(?:在(?:列表|结果)(?:里面?|中|内))?(?:搜索|搜一下|搜|查找|查一下|检索)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
+  '(?:(?:然后|接着|再)?(?:在(?:列表|结果)(?:里面?|中|内))?(?:帮我|给我|替我)?(?:搜索|搜一下|搜|查找|查一下|检索)([\\p{Script=Han}A-Za-z0-9]{2,13}))?$','iu')
+function scopedSearch(raw:string,label:string,field:'category'|'status',word:string){
+  // Keep both the politely directed verb and a possible literal 下.
+  // The complete destination list disambiguates them, after the switch.
+  const head=raw.replace(/[。!.！]$/u,'').slice(0,-word.length)
+  const polite=word.startsWith('下')&&/(?:帮我|给我|替我)搜$/u.exec(head)
+  if(polite)return fields[field]+'选'+label+'，'+polite[0]+word
+  return (field==='category'?'把分类切到':'状态改成')+label+'，再搜一下'+word
+}
 function explicitScope(spoken:string,mode:string,raw:string){
   const hit=namedScope.exec(spoken.replace(/[，,]/gu,''))
   if(!hit)return
@@ -108,8 +116,8 @@ function explicitScope(spoken:string,mode:string,raw:string){
       return '在文件资料里搜索'+term
     return
   }
-  if(slot.field==='category')return '把分类切到'+slot.label+'，再搜一下'+term
-  if(slot.field==='status')return '状态改成'+slot.label+'，再搜一下'+term
+  if(slot.field==='category')return scopedSearch(raw,slot.label,'category',term)
+  if(slot.field==='status')return scopedSearch(raw,slot.label,'status',term)
 }
 
 const pageMode={插件中心:'integrations',知识库:'knowledge',计划任务:'scheduled',定时任务:'scheduled'} as const
@@ -268,9 +276,9 @@ export function onlineControl(raw:string, mode:string|undefined) {
   if(lookup&&plainNoun(lookup[2]!)&&value(lookup[1]!)?.mode===mode&&
       raw.replace(/[。!.！]$/u,'').endsWith(lookup[2]!)){
     if(mode==='scheduled'&&value(lookup[1]!)?.field==='status'&&!/分类|类型/u.test(literal))
-      return '状态改成'+lookup[1]+'，再搜一下'+lookup[2]
+      return scopedSearch(raw,lookup[1]!,'status',lookup[2]!)
     if(mode==='integrations'&&value(lookup[1]!)?.field==='category'&&!/状态|类型/u.test(literal))
-      return '把分类切到'+value(lookup[1]!)!.label+'，再搜一下'+lookup[2]
+      return scopedSearch(raw,value(lookup[1]!)!.label,'category',lookup[2]!)
   }
   const fronted=/^([\p{Script=Han}a-zA-Z0-9]{2,9})[，,]?(?:帮忙|麻烦你?|给我|帮我|替我)(?:在这(?:里|儿)?|在列表里)(?:搜搜|搜一下|找一下|查一下|检索一下)$/u.exec(spoken)
   if(fronted&&raw.includes(fronted[1]!)&&plainNoun(fronted[1]!)&&!/打开|前往|我|他|她|说|去|想|在|不用|看到|看下|还是|等下|能否|是否/u.test(fronted[1]!))

@@ -5343,13 +5343,19 @@ it('keeps spoken search boundaries on an empty category and never drops a litera
     const term=['亚洲','欧洲','日本'][randomInt(3)]!+['银行','数据','经济'][randomInt(3)]!
     for(const keyword of new Set([term,'亚洲数据','日本经济'])){
       await say('清空搜索框')
-      await say('分类选应用，帮我搜下'+keyword+'。')
-      expect(await input.inputValue()).toBe(keyword)
+      for(const raw of ['分类选应用，帮我搜下'+keyword+'。','在分类里选应用然后帮我搜下'+keyword]){
+        await say(onlineControl(raw,binding.mode))
+        expect(await input.inputValue(),raw).toBe(keyword)
+        await say('清空搜索框')
+      }
     }
     for(const literal of ['下周工作','下半年','下载工具','下一个月','下季度计划','下架应用','下厨房','下单记录','下降趋势','下划线','下班以后']){
       await say('清空搜索框')
-      await say('帮我搜'+literal)
-      expect(await input.inputValue(),literal).toBe(literal)
+      for(const prefix of ['帮我搜','分类选应用，帮我搜']){
+        await say(onlineControl(prefix+literal,binding.mode))
+        expect(await input.inputValue(),literal).toBe(literal)
+        await say('清空搜索框')
+      }
     }
     for(const q of ['下'+term,'清点吧','核验相关的内容']){
       await say('清空搜索框')
