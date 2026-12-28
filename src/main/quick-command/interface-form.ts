@@ -540,6 +540,17 @@ function displayedTaskOption(body: string): ListSwitch | undefined {
     if (reset[1]==='类型' && reset[2]==='全部类型') return {field:'type',value:'all'}
     return
   }
+  // “类型就用组件任务” selects an option on the current list.
+  const assignment=/^(?:把|将)?(?:任务)?(状态|类型),?(?:就用|放在|先用)(已完成|已开启|已暂停|全部|全局任务|组件任务|全部类型)[吧呀呗]?$/u.exec(body)
+  if (assignment) {
+    const field=assignment[1]==='类型'?'type':'status'
+    const option=Object.entries(interfaceFields[field]).find(([,label])=>label===assignment[2])
+    if (option) return {field,value:option[0]} as ListSwitch
+    return
+  }
+  const front=/^(已(?:经)?(?:完成|暂停|开启))的(?:那些|这几条|那几条|任务)?,?(?:请你?|给我|帮我|替我)(?:筛选?出来|看看|看一下|显示出来)[呀吧呗]?$/u.exec(body)
+    ?? /^(?:我)?只想看(已(?:经)?(?:完成|暂停|开启))的(?:那些|那几条|任务)?[呀吧呗]?$/u.exec(body)
+  if (front) return taskStatusLabel(front[1]!)
   const show=/^(?:快点?|赶紧|麻烦你?)?(?:帮我|给我)?(?:只?看(?:看|一?下)?|只显示|只留)(已(?:经)?(?:完成|暂停|开启))的(?:那些|这几条|那几条|任务)[吧呀呗]?$/u.exec(body)
   if(show) return taskStatusLabel(show[1]!)
 }

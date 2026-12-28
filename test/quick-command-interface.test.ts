@@ -846,6 +846,60 @@ it('never spreads a search reset to another named assignment when the spoken pau
   } finally {await page.close()}
 })
 
+it('changes only the chosen category and clears the named input instead of searching for its caption',async()=>{
+  for(const paired of [false,true]){
+    const {page,probe,navigate,get,state,run}=await fixture('plugin')
+    try{
+      await run('搜索消息')
+      const [name,id]=randomInt(2)?['技能','skills']:['应用','apps']
+      const field=randomInt(2)?'搜索栏':'搜索框'
+      const text='麻烦换到'+name+'，再把'+field+'里的内容清一下。'
+      const before=await get({})
+      const ui=new ClientInterface(probe,navigate,()=>true)
+      const execute=(s:string,other:string)=>ui.run({text:s,local:paired?other:undefined},new AbortController().signal,vi.fn())
+      for(const wrong of [text+'先别动',text.replace('清一下','删除记录'),text.replace('清一下','清'),text.replace('内容','任务')]){
+        await execute(wrong,text).catch(()=>{})
+        expect((await get({})).selected,wrong).toEqual(before.selected)
+        expect((await get({})).facts,wrong).toEqual(before.facts)
+      }
+      await execute(text,text.replace('，','').slice(0,-1))
+      const current=await get({})
+      expect(current.selected.category).toBe(id)
+      expect((await get({token:current.token,matchSearch:''})).searchMatches).toBe(true)
+      expect(await state()).toMatchObject({violations:[],focus:'draft'})
+      expect(navigate).not.toHaveBeenCalled()
+    }finally{await page.close()}
+  }
+})
+
+it('uses the current task status for fronted and conversational display requests without touching tasks',async()=>{
+  const {page,probe,navigate,get,state}=await fixture()
+  try{
+    const ui=new ClientInterface(probe,navigate,()=>true)
+    for(const text of ['类型就用组件任务。','已暂停的帮我筛出来。','已经完成的那几条给我看看。','我只想看已经开启的。']){
+      expect(interfaceCandidate(text,'scheduled'),text).toBe(true)
+      const before=await get({})
+      await ui.run({text,local:text+'再执行'},new AbortController().signal,vi.fn()).catch(()=>{})
+      expect((await get({})).selected,text).toEqual(before.selected)
+      await ui.run({text},new AbortController().signal,vi.fn())
+      const selected=(await get({})).selected
+      expect(selected.type).toBe('component')
+      if(!text.startsWith('类型'))expect(selected.status,text).toBe(text.includes('暂停')?'paused':text.includes('完成')?'completed':'enabled')
+    }
+    const term=['夜间','审批','排班','结算'][randomInt(4)]!
+    const text='状态放在已暂停，再搜一下'+term+'。'
+    const before=await get({})
+    await ui.run({text,local:text.replace(term,'清单')},new AbortController().signal,vi.fn()).catch(()=>{})
+    expect((await get({})).selected).toEqual(before.selected)
+    await ui.run({text},new AbortController().signal,vi.fn())
+    const now=await get({})
+    expect(now.selected).toMatchObject({type:'component',status:'paused'})
+    expect((await get({token:now.token,matchSearch:term})).searchMatches).toBe(true)
+    expect(navigate).not.toHaveBeenCalled()
+    expect(await state()).toMatchObject({violations:[],focus:'draft'})
+  }finally{await page.close()}
+})
+
 it('requires the same spoken category, search term and urgency when locating a list item',async()=>{
   const {page,get,state,navigate,run}=await fixture('plugin')
   try{
