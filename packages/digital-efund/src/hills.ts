@@ -344,7 +344,10 @@ export function createHills(
     }
     const order = ++revision
     const org = homes.organization?.id
-    const result = await desktop.request({ action: 'build-home', org, lot, style }).catch(() => undefined)
+    const [result] = await Promise.all([
+      desktop.request({ action: 'build-home', org, lot, style }).catch(() => undefined),
+      stage.withdrawSample(),
+    ])
     if (order !== revision || !modal.open || leaving || signal.aborted) return
     stage.holdLot()
     // The claim may have succeeded even when its receipt was lost. The
@@ -356,12 +359,25 @@ export function createHills(
     if (own && districtOf(own.lot) !== area) changeArea(districtOf(own.lot))
     const built = stage?.parcels.find((p) => p.home.mine)
     if (built) {
-      controls.message(
-        built.home.lot === lot ? '新家已建好，点击房屋即可进入' : '你已在 ' + address(built.home.lot) + ' 号地块建房',
+      // Do not replay an earlier build on a conflict, a routine refresh or a
+      // move to a different lot. A lost receipt can still be verified above.
+      const fresh = built.home.lot === lot && result?.status !== 409
+      if (!fresh) controls.message('你已在 ' + address(built.home.lot) + ' 号地块建房')
+      const showProgress = (label: string) => controls.message(label, () => stage?.completeBuild(), '跳过')
+      stage.guide(
+        built,
+        () => {
+          if (!stage?.parcels.includes(built)) return
+          menu()
+          if (fresh && !leaving) {
+            controls.message('新家已建好，点击房屋即可进入')
+            window.setTimeout(() => {
+              if (stage?.parcels.includes(built) && !stage.currentParcel) controls.message()
+            }, 1900)
+          } else controls.message()
+        },
+        fresh ? showProgress : undefined,
       )
-      stage.guide(built, () => {
-        if (stage?.parcels.includes(built)) controls.message()
-      })
     } else {
       if (result?.status === 409 && !homes.vacantLots?.includes(lot)) {
         controls.message('这块地已被选走，请选择其他空地')
@@ -687,7 +703,7 @@ export function createHills(
     schedule()
   }
   function visit(resident: Resident, arrange = false) {
-    if (phase < 1 || !stage || !homes || stage.currentParcel || leaving || refreshing) return
+    if (phase < 1 || !stage || !homes || stage.constructing || stage.currentParcel || leaving || refreshing) return
     const index = districtOf(resident.lot)
     if (area !== index) changeArea(index)
     const p = stage.parcels.find((p) => p.home.id === resident.id)
@@ -817,9 +833,10 @@ export function createHills(
       return
     }
     if (returning) return
+    leaving = true
+    stage?.completeBuild()
     highlight()
     preview.reset()
-    leaving = true
     modal.removeAttribute('data-ready')
     revision++
     destination = undefined
@@ -850,7 +867,7 @@ export function createHills(
 
   const ground = controls.wrapper
   ground.onpointerdown = (e) => {
-    if (phase < 1 || e.button || !e.isPrimary || !stage || stage.currentParcel || leaving) return
+    if (phase < 1 || e.button || !e.isPrimary || !stage || stage.constructing || stage.currentParcel || leaving) return
     ground.setPointerCapture(e.pointerId)
     const lot = e.target instanceof SVGPathElement ? Number(e.target.dataset.lot) : undefined
     mouse = {
@@ -864,7 +881,7 @@ export function createHills(
     }
   }
   ground.onpointermove = (e) => {
-    if (phase < 1 || !stage || stage.currentParcel || leaving) return
+    if (phase < 1 || !stage || stage.constructing || stage.currentParcel || leaving) return
     if (!mouse) {
       const picked = stage.pick(e.clientX, e.clientY)
       sites.hover(!picked && e.target instanceof SVGPathElement ? Number(e.target.dataset.lot) : undefined)
@@ -906,7 +923,7 @@ export function createHills(
       if (e.target instanceof Element && e.target.closest('#hills-picker')) return
       sites.hover()
       e.preventDefault()
-      if (phase < 1 || !stage || stage.currentParcel || mouse || leaving) return
+      if (phase < 1 || !stage || stage.constructing || stage.currentParcel || mouse || leaving) return
       highlight()
       preview.reset()
       const { w, h } = view()

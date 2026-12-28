@@ -7,6 +7,7 @@ import type { MapView } from './town-camera'
 import { marketHall } from './hills-hall'
 import { hallDepth, hallWidth, marketLayer } from './hills-workshop'
 import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-plan'
+import { buildSeconds, construction, constructionPhase } from './hills-construction'
 import { interior } from './hills-interior'
 import { shell, garden } from './hills-villas'
 import { houseScale, houseZ, type HomeDesign } from './home-design'
@@ -180,6 +181,13 @@ export class HillsStage {
   private house?: ReturnType<typeof cutaway>
   private flight?: Flight
   private blueprint?: Avenue
+  private site?: {
+    work: ReturnType<typeof construction>
+    first?: number
+    lastShadow: number
+    message: (label: string) => void
+    done: () => void
+  }
   private frame = 0
   private lastTick = 0
   private lastShadow = new T.Vector3(1e4, 0, 0)
@@ -226,7 +234,7 @@ export class HillsStage {
     return this.house?.parcel
   }
   get moving() {
-    return !!this.flight
+    return !!this.flight || !!this.site
   }
   get span() {
     return this.current.span
@@ -310,6 +318,26 @@ export class HillsStage {
         completed = f
       }
     }
+    if (this.site) {
+      const s = this.site
+      s.first ??= time
+      const elapsed = (time - s.first) / 1000
+      if (elapsed >= buildSeconds || this.reduced.matches) {
+        this.completeBuild()
+        return
+      }
+      s.work.update(elapsed)
+      const label = constructionPhase(elapsed)
+      if (this.canvas.dataset.construction !== label) {
+        this.canvas.dataset.construction = label
+        s.message(label)
+      }
+      // Re-bake moving shadows at a lower rate than camera movement.
+      if (time - s.lastShadow >= 55) {
+        this.renderer.shadowMap.needsUpdate = true
+        s.lastShadow = time
+      }
+    }
     const shot = this.current
     if (this.house) {
       if (f) {
@@ -319,9 +347,9 @@ export class HillsStage {
       this.house.inside.animateOwner(this.reduced.matches ? 0 : time / 1000)
     }
     this.draw()
-    if (f || !this.house) this.redraw()
+    if (!this.site && (f || !this.house)) this.redraw()
     completed?.done?.()
-    if (this.flight || (this.house && !this.reduced.matches && shot.reading < 1)) this.invalidate()
+    if (this.flight || this.site || (this.house && !this.reduced.matches && shot.reading < 1)) this.invalidate()
   }
   private draw() {
     const { camera, renderer, current: p } = this
@@ -401,7 +429,7 @@ export class HillsStage {
   // projection. The resident, garden and room use their real world positions.
   // No pan or zoom is applied, and no file or conversation is requested.
   preview(p: Parcel | 'market', layer: HTMLCanvasElement, overview?: HTMLCanvasElement) {
-    if (this.house || this.flight) return false
+    if (this.house || this.moving) return false
     const { renderer, canvas } = this
     const xy = p === 'market' ? this.workshopPoint(2.36) : this.project(p.center, 1.63)
     const dpr = renderer.getPixelRatio()
@@ -503,7 +531,7 @@ export class HillsStage {
   }
   align(t: number, view: MapView) {
     const frame = valleyFlight(t, view, this.street, this.park.lens)
-    if (!this.house && (t < 1 || (this.current !== this.street && !this.flight))) {
+    if (!this.house && !this.site && (t < 1 || (this.current !== this.street && !this.flight))) {
       this.flight = undefined
       const { x, y, z } = frame.center
       this.current = t === 1 ? this.street : { ...this.street, center: new T.Vector3(x, y, z), span: frame.span }
@@ -568,6 +596,38 @@ export class HillsStage {
     this.shadowSpan = 0
     this.invalidate()
   }
+  // Fade the try-on model while the server checks the claim. Its materials
+  // are normally shared by the neighbourhood, including adjacent houses.
+  async withdrawSample() {
+    const sample = this.blueprint
+    if (!sample || this.reduced.matches) return
+    const overlays = new Map<T.Material, T.Material>()
+    for (const node of sample.root.children) {
+      if (!(node instanceof T.Mesh)) continue
+      const source: T.Material = node.material
+      if (!overlays.has(source)) {
+        const mat = source.clone()
+        mat.transparent = true
+        overlays.set(source, mat)
+      }
+      node.material = overlays.get(source)
+      node.castShadow = false
+    }
+    this.shadowSpan = 0
+    try {
+      const start = performance.now()
+      while (sample === this.blueprint && this.canvas.isConnected && !document.hidden) {
+        const t = smoothstep(performance.now() - start, 0, 265)
+        for (const [source, mat] of overlays) mat.opacity = source.opacity * (1 - t)
+        this.draw()
+        if (t >= 1) break
+        await new Promise(requestAnimationFrame)
+      }
+    } finally {
+      if (sample === this.blueprint) this.fitLot()
+      for (const mat of overlays.values()) mat.dispose()
+    }
+  }
   frameLot(lot?: number, reserved = 0) {
     if (!lot) return this.fly(this.street, 490)
     const { x, z } = plotFor(lot)
@@ -587,16 +647,51 @@ export class HillsStage {
     this.flight = undefined
     this.street = this.current
   }
-  guide(p: Parcel, done: () => void) {
+  get constructing() {
+    return !!this.site
+  }
+  // The directory and town atlas already have the final model. Swap just
+  // the confirmed plot for its live assembly before the next screen paint.
+  guide(p: Parcel, done: () => void, message?: (label: string) => void) {
+    if (message && !this.reduced.matches) {
+      const work = construction(p, this.night, this.park.finishes)
+      this.park.roof(p.home.lot)
+      this.park.hideYard(p.home.lot)
+      this.scene.add(work.root)
+      work.update(0)
+      this.site = { work, lastShadow: 0, message, done }
+      this.canvas.dataset.construction = constructionPhase(0)
+      message(constructionPhase(0))
+      this.shadowSpan = 0
+      this.draw()
+    }
     this.street = {
-      center: p.center.clone().add(new T.Vector3(0, 1.23, 0)),
-      span: max(22, (23 * this.h) / this.w),
+      center: p.center.clone().add(new T.Vector3(0, this.site ? 0.61 : 1.23, 0)),
+      span: this.site ? max(14.3, (18 * this.h) / this.w) : max(22, (23 * this.h) / this.w),
       yaw: streetYaw,
-      pitch: pitch,
+      pitch,
       indoors: 0,
       reading: 0,
     }
-    this.fly(this.street, 995, done)
+    this.fly(this.street, this.site ? 1180 : 995, this.site ? undefined : done)
+  }
+  private removeSite() {
+    this.site?.work.dispose()
+    this.site = undefined
+    delete this.canvas.dataset.construction
+  }
+  completeBuild() {
+    if (!this.site) return
+    const { done } = this.site
+    this.removeSite()
+    this.park.roof()
+    this.park.hideYard()
+    this.flight = undefined
+    this.current = this.street
+    this.shadowSpan = 0
+    this.draw()
+    this.redraw()
+    done()
   }
   /**
    * Intersect against the oriented volume of a villa and its garden, in
@@ -716,6 +811,8 @@ export class HillsStage {
     this.flight = undefined
     this.clearRoom()
     this.blueprint?.dispose()
+    this.blueprint = undefined
+    this.removeSite()
     this.park.dispose()
     this.lights.dispose()
     this.renderer.dispose()

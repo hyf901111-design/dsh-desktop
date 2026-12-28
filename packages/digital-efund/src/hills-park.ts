@@ -798,7 +798,7 @@ export const terrace = (p: Plot) => {
   return top + 0.125
 }
 
-function pathsToDoors(k: Builder, p: Plot) {
+export function pathsToDoors(k: Builder, p: Plot) {
   const run = distance(p, p.gate) - 6 - 3
   const rise = (p.level ?? groundHeight)(p.gate.x, p.gate.z) + 0.079 - terrace(p)
   k.light(0, rise + 0.128, 6 + run, 5.1, 4.36, 0xffce91)
@@ -837,7 +837,9 @@ export function district(homes: Resident[], night: boolean, page = 0) {
     const plot = plotFor(home.lot)
     const design = homeDesign(home.id, home.blueprint ?? home.lot, home.level, home.look)
     const y = terrace(plot)
-    const yard = meadows.at(plot.x, y, plot.z, plot.yaw)
+    // Only the owner can start construction. Keep the yard separate
+    // from roof cutaways so opening a finished room retains its garden.
+    const yard = meadows.at(plot.x, y, plot.z, plot.yaw, home.mine ? home.lot : 0)
     pathsToDoors(yard, plot)
     garden(yard, design)
     if (!local) gardenFromAbove(gardens.at(plot.x, y, plot.z, plot.yaw), design)
@@ -872,6 +874,7 @@ export function district(homes: Resident[], night: boolean, page = 0) {
     parcels,
     finishes,
     roof: (lot = 0) => avenue.cutaway(lot),
+    hideYard: (lot = 0) => meadows.cutaway(lot),
     dispose() {
       gardens.dispose()
       beyond.removeFromParent()

@@ -159,10 +159,26 @@ function floor(k: Builder, d: HomeDesign, w: number, z: number, h: number, groun
     }
 }
 
-export function styledHome(k: Builder, d: HomeDesign) {
-  const style = d.look.style,
-    w = d.width * houseScale,
+function lodgeRise(width: number, nordic: boolean) {
+  return nordic ? Math.min(2.013, width * 0.374) : 1.211
+}
+
+// The temporary timber frame uses the same setbacks and eave levels as
+// the finished house, including the porch recess on three of the styles.
+export function houseFrame(d: HomeDesign) {
+  const w = d.width * houseScale,
     z = d.depth * houseScale
+  const style = d.look.style
+  const depth = z - (style === 'timber' || style === 'riviera' || style === 'minka' ? 0.505 : 0)
+  const height = d.level === 1 ? 2.294 : 2.364
+  const rise = d.level === 3 ? 2.088 : d.level === 2 ? 1.64 : 0
+  const ridge = style === 'nordic' || style === 'timber' ? lodgeRise(w, style === 'nordic') : 0
+  return { w, z, depth, height, rise, ridge, eave: rise ? height + 0.196 + rise : height }
+}
+
+export function styledHome(k: Builder, d: HomeDesign, cap = k) {
+  const style = d.look.style
+  const { w, z, depth, height, rise } = houseFrame(d)
   const first = d.level === 1,
     large = d.level === 3,
     japan = style === 'minka',
@@ -171,8 +187,6 @@ export function styledHome(k: Builder, d: HomeDesign) {
   const cabin = style === 'timber',
     nord = style === 'nordic',
     coast = style === 'riviera'
-  const height = first ? 2.294 : 2.364
-  const depth = z - (cabin || coast || japan ? 0.505 : 0)
   const main = k.at(0, 0, (depth - z) / 2)
   floor(main, d, w, depth, height, true)
   if (cabin || coast || japan) {
@@ -196,26 +210,26 @@ export function styledHome(k: Builder, d: HomeDesign) {
         awning.box(-width / 2 + 0.119 + i * 0.24, 0.084, 0, 0.063, 0.064, 1.438, 0xd77850)
   }
   const upper = !first
-  let roof = main.at(0, height, 0)
+  const slab = main.at(0, height, 0)
+  let roof = cap.at(0, height, (depth - z) / 2)
   let a = w,
     b = depth
   if (upper) {
-    const rise = large ? 2.088 : 1.64
     a = w * (modern ? 0.82 : bauhaus ? 0.617 : large ? 0.787 : 0.676)
     b = depth * (modern ? 0.972 : 0.814)
     const dx = (modern || bauhaus ? (w - a) * 0.49 : (w - a) * 0.327) * d.porch
     const dz = modern ? 0.135 : (b - depth) * 0.46
-    slabs(roof, w, depth, d.roof, d.wall)
-    const top = roof.at(dx, 0.196, dz)
+    slabs(slab, w, depth, d.roof, d.wall)
+    const top = slab.at(dx, 0.196, dz)
     floor(top, d, a, b, rise, false)
     if (large || modern || bauhaus) {
       const length = modern ? a * 0.656 : w * 0.551
-      const balcony = roof.at(dx * 0.85, 0.184, depth / 2 + 0.258)
+      const balcony = slab.at(dx * 0.85, 0.184, depth / 2 + 0.258)
       balcony.box(0, 0, 0, length, 0.144, 0.842, d.wall)
       railing(balcony.at(0, 0.089, 0.365), length, d.trim)
       for (const side of sides) railing(balcony.at((side * length) / 2, 0.089, 0, PI / 2), 0.733, d.trim)
     }
-    roof = top.at(0, rise, 0)
+    roof = roof.at(dx, 0.196 + rise, dz)
   }
   if (bauhaus) {
     slabs(roof, a, b, d.roof, d.wall)
@@ -245,7 +259,7 @@ export function styledHome(k: Builder, d: HomeDesign) {
     if (coast) flue(roof.at(-a * 0.317, 0, -b * 0.233), 1.26, d.wall)
     if (japan) for (const x of sides) roof.box(x * (a / 2 + 0.381), 0.139, 0, 0.146, 0.177, b + 0.994, d.trim)
   } else {
-    lodgeRoof(roof, d, a, b, nord ? Math.min(2.013, a * 0.374) : 1.211, nord)
+    lodgeRoof(roof, d, a, b, lodgeRise(a, nord), nord)
     if (cabin) flue(roof.at(a * 0.273, -0.026, -b * 0.205), 1.382, 0x8a503d)
   }
 }

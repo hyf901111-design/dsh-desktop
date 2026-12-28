@@ -303,10 +303,10 @@ export function gardenFromAbove(k: Builder, d: HomeDesign) {
   }
 }
 
-export function garden(k: Builder, d: HomeDesign, miniature = false) {
+export function garden(base: Builder, d: HomeDesign, miniature = false, k = base) {
   const r = random(d.seed + 33)
   const left = d.porch
-  k.box(
+  base.box(
     0,
     miniature ? -0.356 : -1.095,
     0,
@@ -315,19 +315,19 @@ export function garden(k: Builder, d: HomeDesign, miniature = false) {
     yardDepth - 0.09,
     miniature ? 0xb4956e : 0x9f9280,
   )
-  k.box(0, -0.054, 0, yardWidth, 0.114, yardDepth, 0x80aa5f)
+  base.box(0, -0.054, 0, yardWidth, 0.114, yardDepth, 0x80aa5f)
   // Five approaches: gravel and stepping stones, flush flagstones, a
   // rose-lined path, low timber fences, or an open limestone forecourt.
   const path = [0xcfc4a5, 0xccc7b8, 0xd3aa8a, 0xc1b7a6, 0xe8d8b9][d.garden]!
-  k.box(0, 0.012, 1.484, d.garden === 4 ? 2.576 : 1.672, 0.035, 8.947, path)
+  base.box(0, 0.012, 1.484, d.garden === 4 ? 2.576 : 1.672, 0.035, 8.947, path)
   const w = d.width * houseScale,
     depth = d.depth * houseScale
   const villa = d.level === 3
-  k.box(0, 0.018, houseZ, villa ? 9.38 : w + 1.138, 0.06, villa ? 7.11 : depth + 1.148, 0xe4d4bb)
-  k.shade(0, 0.055, houseZ, villa ? 12.22 : w + 3.788, villa ? 10.5 : depth + 3.755)
-  k.box(0, 0.041, houseZ, d.width * houseScale + 0.185, 0.16, d.depth * houseScale + 0.15, 0xcfc1ac)
+  base.box(0, 0.018, houseZ, villa ? 9.38 : w + 1.138, 0.06, villa ? 7.11 : depth + 1.148, 0xe4d4bb)
+  base.shade(0, 0.055, houseZ, villa ? 12.22 : w + 3.788, villa ? 10.5 : depth + 3.755)
+  base.box(0, 0.041, houseZ, d.width * houseScale + 0.185, 0.16, d.depth * houseScale + 0.15, 0xcfc1ac)
   const stepZ = villa ? 2.256 : houseZ + depth / 2 + 0.849
-  k.box(0, 0.059, stepZ, 2.42, 0.125, 1.11, 0xe7dbc7)
+  base.box(0, 0.059, stepZ, 2.42, 0.125, 1.11, 0xe7dbc7)
   if (!villa) {
     const bed = k.at(d.porch * (w / 2 + 0.863), 0, houseZ - 0.315)
     for (let i = -1; i <= 1; i++) {

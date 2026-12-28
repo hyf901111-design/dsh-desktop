@@ -874,3 +874,23 @@
   #hills-build .hill-home-types canvas {height:44px}
   #hills-build .hill-site-actions {margin-top:4px}
 }
+
+/* During assembly leave the return action and a single skip control.
+   The owner and address become interactive when the roof is in place. */
+#hills-view:has(canvas[data-construction]) :is(.hill-tools, .hill-zoom, .hill-pins, #hills-market-pin) {
+  display: none;
+}
+#hills-view:has(canvas[data-construction]) .hill-canvas {
+  cursor: default;
+}
+/* Keep Skip under the pointer as the label changes. */
+#hills-view:has(canvas[data-construction]) .hill-note span {
+  width: 7em;
+  text-align: center;
+}
+#hills-view:has(canvas[data-construction]) .hill-note button {
+  border-radius: 0;
+  border-left: 1px solid var(--hills-edge);
+  padding-left: 12px;
+  margin-left: 6px;
+}

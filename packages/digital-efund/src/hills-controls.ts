@@ -227,10 +227,11 @@ export function hillControls(
     showLots: () => {
       if (!build.hidden && menu !== 'lot') build.click()
     },
-    message(text = '', again?: () => void) {
+    message(text = '', again?: () => void, action = '重试') {
       note.hidden = !text
       note.querySelector('span')!.textContent = text
       retry.hidden = !again
+      retry.textContent = action
       retry.onclick = again ?? null
     },
     show(next?: TownHomes, index = 0, resident?: Resident, ready = false, reading = false) {

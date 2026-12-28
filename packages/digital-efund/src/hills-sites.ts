@@ -136,7 +136,7 @@ export function constructionSites(
   confirm.onclick = async (e) => {
     if (!e.isTrusted || busy || !chosen || !sheet.open || e.detail > 1) return
     busy = confirm.disabled = cancel.disabled = true
-    label.textContent = '建设中…'
+    label.textContent = '确认中…'
     for (const option of choices) option.disabled = true
     await onConfirm(chosen, selected)
   }

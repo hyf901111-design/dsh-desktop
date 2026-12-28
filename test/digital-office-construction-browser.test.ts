@@ -11,7 +11,7 @@ import { officeFixture } from './digital-office-fixture'
 
 it('选地只在本人确认后建房，冲突时更新空地，屋主可在书房上传、分类和撤回个人共享', () => exercise(false), 120000)
 
-it('从小镇总图拉近外圈住宅用地，悬停选址、取消、重查、跨区建房和进入书房', () => exercise(true), 120000)
+it('从总图拉近外圈地块，悬停选址、取消、重查、分步建房和进入书房', () => exercise(true), 120000)
 
 async function exercise(park: boolean) {
   const pw = await import(
@@ -219,9 +219,13 @@ async function exercise(park: boolean) {
     await sheet.waitFor({ state: 'hidden' })
     expect(await hills.isVisible()).toBe(true)
     expect(claims).toEqual([])
+    const building = hills.locator('canvas[data-construction]')
+    if (park) await tab.emulateMedia({ reducedMotion: 'no-preference' })
     await lot(2).click()
     await confirm.click()
     await hills.getByText(/已被选走/).waitFor()
+    expect(await building.count()).toBe(0)
+    if (park) await tab.emulateMedia({ reducedMotion: 'reduce' })
     expect(await vacant.count()).toBe(119)
     expect(await lot(2).count()).toBe(0)
     expect(claims).toEqual([2])
@@ -234,8 +238,36 @@ async function exercise(park: boolean) {
     await sheet.getByRole('button', { name: '木质山居' }).click()
     expect(await confirm.getAttribute('data-style')).toBe('timber')
     expect(await sheet.locator('.hill-home-types [data-style=timber]').getAttribute('aria-pressed')).toBe('true')
+    // Keep the entire claim/re-read path, including a lost build receipt.
+    // Observe the UI even on a slow WebGL device where a screenshot can
+    // take longer than the current phase.
+    if (park) await tab.emulateMedia({ reducedMotion: 'no-preference' })
+    await hills.evaluate((el: HTMLElement) => {
+      const changes: string[] = []
+      const observer = new MutationObserver(() => {
+        const label = el.querySelector('canvas[data-construction]')?.getAttribute('data-construction')
+        if (label && label !== changes.at(-1)) changes.push(label)
+      })
+      observer.observe(el, { attributes: true, subtree: true, attributeFilter: ['data-construction'] })
+      Object.assign(el, {
+        phases: () => {
+          observer.disconnect()
+          return changes
+        },
+      })
+    })
     await confirm.click()
+    if (park) {
+      await hills.getByRole('button', { name: '跳过' }).waitFor()
+      expect(await own.isVisible()).toBe(false)
+      expect(await leave.isVisible()).toBe(true)
+      await capture('construction')
+    }
     await own.waitFor()
+    expect(await building.count()).toBe(0)
+    const phases = await hills.evaluate((el: HTMLElement & { phases: () => string[] }) => el.phases())
+    expect(phases).toEqual(park ? ['铺设地基', '搭建梁柱', '安装墙体和门窗', '铺设屋顶', '布置庭院'] : [])
+    if (park) await tab.emulateMedia({ reducedMotion: 'reduce' })
     expect(claims).toEqual([2, park ? outerLots[3]!.lots[23] : 87])
     expect(await vacant.count()).toBe(0)
     await leave.click()
@@ -279,6 +311,7 @@ async function exercise(park: boolean) {
       await capture('occupied')
       await mine.click()
       await hills.waitFor()
+      expect(await building.count()).toBe(0)
       expect(await hills.locator('.hill-pins button').count()).toBe(1)
       expect(await vacant.count()).toBe(0)
       await own.click()
