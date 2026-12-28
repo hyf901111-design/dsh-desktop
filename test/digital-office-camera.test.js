@@ -473,7 +473,12 @@ it('clears approaching roofs as a whole without losing distant buildings or popp
         return neighbourVisibility(venue, key, eye, 10, arrival)
       }
       expect(coverage(0, .38, 0)).toBe(1)
-      expect(coverage(0)).toBe(0)
+      // A low orbit still clears every intervening roof. Across the river
+      // the distant restaurant and theatre can already peek over the horizon.
+      expect(coverage(0, .18)).toBe(0)
+      const acrossRiver = [venue,key].includes('mcdonalds') && ![venue,key].includes('library')
+      if (acrossRiver) expect(coverage(0)).toBeGreaterThan(0)
+      else expect(coverage(0)).toBe(0)
       expect(coverage(Math.PI)).toBe(1)
       expect(coverage(Math.PI / 2)).toBeCloseTo(1)
       let delta = 0
@@ -664,19 +669,34 @@ function surveyDistrict() {
   }
 }
 
-it('leaves three connected expansion lawns clear and keeps every entrance on the promenade', () => {
-  const { low, high, walks, lots } = surveyDistrict()
+it('keeps four removable gardens clear of permanent fixtures and connects the diner across the bridge', () => {
+  const { low, high, walks, lots, parks, trails } = surveyDistrict()
   const paths = walks.map(([path, width]) => ({
     points: path.getSpacedPoints(Math.ceil(path.getLength() * 8)),
     radius: width / 2,
   }))
-  for (const [route] of entranceWalks()) {
+  for (const [i, [route]] of entranceWalks().entries()) {
     const [x, z] = route.at(-1)
-    expect(paths.slice(0, 8).some(({ points }) => points.some(p => Math.hypot(p.x - x, p.z - z) < .25))).toBe(true)
+    const links = i === 3 ? [paths[22]] : paths.slice(0, 8)
+    expect(links.some(({ points }) => points.some(p => Math.hypot(p.x - x, p.z - z) < .25))).toBe(true)
+  }
+  expect(plan.sites.mcdonalds.z).toBeGreaterThan(40)
+  expect(parks.map(p => p.name)).toEqual(['orchard', 'reading', 'pergola', 'meadow'])
+  expect(trails.length).toBe(parks.length)
+  for (const [i, group] of parks.entries()) {
+    const { x, z, turn } = plan.expansion[i]
+    expect(group.position.toArray()).toEqual([x, 0, z])
+    expect(group.rotation.y).toBe(turn)
+    expect(group.children.length).toBeGreaterThan(10)
+    for (const p of [trails[i][0][0], trails[i][0].at(-1)]) {
+      const connections = paths.concat(trails.filter((_, n) => n !== i).map(([points, w]) => ({ points, radius: w / 2 })))
+      expect(connections.some(({ points, radius }) => points.some(q => q.distanceTo(p) < radius))).toBe(true)
+    }
+    group.removeFromParent()
   }
   const others = ['office', 'library', 'theater'].map(key => building(key).width)
   expect(building('mcdonalds').width).toBeLessThan(Math.min(...others) * .8)
-  expect(plan.expansion.length).toBeGreaterThanOrEqual(3)
+  expect(plan.expansion.length).toBeGreaterThanOrEqual(4)
   // The theatre is circular. Its enclosing rectangle covers usable corners.
   lots.theater.removeFromParent()
   const theater = plan.sites.theater

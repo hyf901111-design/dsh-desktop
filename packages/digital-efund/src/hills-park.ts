@@ -35,7 +35,7 @@ import { homeDesign, houseZ } from './home-design'
 import { PI, sides, random, TAU } from './kit'
 import type { Resident } from './resident'
 
-const { sin, cos, abs, min, max, hypot } = Math
+const { sin, cos, abs, min, max } = Math
 const grass = 0x96b66b,
   stone = 0xd7cbb3,
   walk = 0xc7b99c
@@ -94,11 +94,11 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
 
   // Use one ribbon per route. Curb stones, concrete strips and the driving
   // surface share vertices all the way around the bend.
-  function strip(points: Point[], segments: [number, number, number][], loop: boolean, flare = 0) {
+  function strip(points: Point[], segments: [number, number, number][], flare = 0) {
     const bands = segments.length * 2 - 2
     for (const [i, p] of points.entries()) {
-      const a = points[i - 1] ?? (loop ? points[points.length - 2]! : p)
-      const b = points[i + 1] ?? (loop ? points[1]! : p)
+      const a = points[i - 1] ?? p
+      const b = points[i + 1] ?? p
       const cross = (1 + flare * Math.min(1, i / 37) ** 2) / (distance(a, b) || 1)
       const dx = (b.z - a.z) * cross,
         dz = (a.x - b.x) * cross
@@ -150,7 +150,6 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
         [width + 0.177, 0.087 + lift, walk],
         [width + 1.13, 0.086 + lift, walk],
       ],
-      false,
     )
   }
   // The orchard walks widen as they merge with the two park paths.
@@ -164,7 +163,6 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
         [2.23, 0.098, stone],
         [2.45, 0.093, stone],
       ],
-      false,
       1.57,
     )
   const border: [number, number][] = [
@@ -191,7 +189,13 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
     [0, 0.092, walk],
     [2.59, 0.088, stone],
   ]
-  strip(river.farWalk, crossing, false)
+  strip(river.farWalk, crossing)
+  strip(river.drive, [
+    [-2.03, .081, stone],
+    [-1.78, .083, 0xf2cf94],
+    [1.78, .083, stone],
+    [2.03, .081, stone],
+  ])
   // Graded ochre soil receives the same light and cast shadows as the
   // pavement. Keep it in the street draw range, out of the aerial view.
   for (const plot of vacant) {
@@ -228,7 +232,6 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
       [1.47, 0.08, stone],
       [1.78, 0.078, stone],
     ],
-    false,
   )
   strip(
     Array.from({ length: 21 }, (_, i) => {
@@ -241,33 +244,7 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
       [1.079, 0.093, walk],
       [1.25, 0.091, walk],
     ],
-    false,
   )
-  // A paved walk and a darker center give the ornamental lake depth.
-  const shore = Array.from({ length: 129 }, (_, i) => {
-    return shoreline((i * TAU) / 128)
-  })
-  strip(
-    shore,
-    [
-      [-2.8, 0.108, 0x42b7ad],
-      [-0.3, 0.108, 0x758e88],
-      [-0.1, 0.206, stone],
-      [0.31, 0.207, walk],
-      [1.82, 0.175, stone],
-      [2.03, 0.164, walk],
-    ],
-    true,
-  )
-  for (let i = 1; i < shore.length; i++) {
-    const n = positions.length / 3
-    const a = shore[i - 1]!,
-      b = shore[i]!
-    push(0, 0, 0.104, 0x157a91)
-    push(a.x, a.z, 0.105, 0x41b6af)
-    push(b.x, b.z, 0.105, 0x41b6af)
-    faces.push(n, n + 2, n + 1)
-  }
   // Staggered dashes of grass and flower petals soften the broad meadows.
   // Keep the small triangles in the terrain buffer, below every road surface.
   for (let i = 0; i < 16200; i++) {
@@ -294,79 +271,6 @@ function countryside(night: boolean, river: River, residents: Plot[], vacant: Pl
   const land = new T.Mesh(geometry, surface)
   land.receiveShadow = true
   return { land, showStreets: (near: boolean) => geometry.setDrawRange(0, near ? Infinity : grassCount) }
-}
-
-function pavilion(k: Builder) {
-  k.shape('disc', 0, 0.07, 0, 4.5, 0.28, 4.5, 0x6e8685)
-  k.shape('disc', 0, 0.21, 0, 4.13, 0.32, 4.13, 0xede1cc)
-  k.shape('disc', 0, 0.41, 0, 3.9, 0.2, 3.9, 0xc8b796)
-  k.shape('disc', 0, 0.545, 0, 3.47, 0.22, 3.47, 0xfff1cf)
-  for (let i = 0; i < 8; i++) {
-    const p = k.at(0, 0, 0, ((i + 0.5) * PI) / 4)
-    p.post(0, 2.38, 2.98, 0.153, 3.46, 0xf0e3cf)
-    for (const y of [0.85, 3.89]) p.post(0, y, 2.98, 0.226, 0.392, 0xffecc3)
-    p.light(0, 0.69, 2.38, 4, 3)
-    p.shape('post', 0, 3.41, 2.73, 0.103, 0.46, 0.11, 0xffe1a1, 'light')
-  }
-  k.shape('pool', 0, 4.046, 0, 3.5, 0.49, 3.5, 0xdfd3bb)
-  k.shape('pool', 0, 4.293, 0, 3.86, 0.125, 3.86, 0x274447)
-  k.shape('pine', 0, 5.338, 0, 4.11, 2.02, 4.11, 0x43746f)
-  k.post(0, 6.37, 0, 0.124, 0.99, 0xbb873b)
-  k.orb(0, 6.875, 0, 0.223, 0.269, 0.217, 0xffc35b)
-}
-
-// The pavilion sits in a pocket park between two streets.
-function shoreline(a: number, edge = 0) {
-  return {
-    x: cos(a) * (17.3 + 1.85 * sin(3 * a) + edge),
-    z: sin(a) * (10.72 + 0.85 * sin(5 * a) + edge) + 1.34 * cos(2 * a),
-  }
-}
-
-function waterfront(k: Builder) {
-  const r = random(11)
-  pavilion(k.at(-1.9, 0, -0.1, 0.48))
-  const pier = k.at(-1.9, 0, -0.1, 0.48)
-  for (let i = 0; i < 21; i++) {
-    const deck = pier.at(0, 0.405 + 0.304 * sin((i * PI) / 20), 4.26 + i * 0.354)
-    deck.box(0, 0, 0, 3.23, 0.19, 0.341, 0xa07455)
-    for (const s of sides) {
-      if (i % 4 === 0) {
-        deck.post(1.477 * s, 0, 0, 0.092, 1.84, 0x5d5144)
-        deck.shape('post', 1.477 * s, 0.956, 0, 0.1, 0.18, 0.1, k.night ? 0xffe3a7 : 0xab9b76, 'light')
-      }
-      deck.box(1.477 * s, 0.78, 0, 0.141, 0.11, 0.387, 0x74523d)
-    }
-  }
-  for (let i = 0; i < 130; i++) {
-    const a = r() * TAU,
-      f = 0.34 + r() * 0.56
-    k.box(
-      f * cos(a) * 16.6,
-      0.127,
-      f * sin(a) * 9.9,
-      0.24 + r() * 0.82,
-      0.008,
-      0.047,
-      k.night ? (i % 3 ? 0x35888f : 0x346976) : 0x9adae1,
-      'light',
-    )
-  }
-  for (let i = 0; i < 20; i++) {
-    const a = (i * TAU) / 20
-    const { x, z } = shoreline(a, 1.86)
-    if (abs(a - 0.99) < 0.25) continue
-    const side = k.at(x, 0.18, z, Math.atan2(x, z))
-    if (i % 2 === 0) {
-      lantern(side, 2.9)
-      side.light(0, 0.049, -2, 6, 5, 0xffdd8a)
-    } else {
-      side.box(0, 0.477, 0.24, 2.28, 0.12, 0.57, 0x926448)
-      for (const j of sides) side.box(j * 0.8, 0.196, 0.24, 0.16, 0.52, 0.54, 0x494944)
-      for (const y of [0.82, 1.06]) side.box(0, y, 0.506, 2.28, 0.16, 0.121, 0x906643)
-      for (const j of sides) side.box(j * 0.8, 0.708, 0.506, 0.106, 0.96, 0.126, 0x494944)
-    }
-  }
 }
 
 // Taller pines and broad crowns carry the silhouette of the park through
@@ -458,6 +362,7 @@ function awayFromRoad(p: Point, river: River) {
   if (
     river.walk.some((t) => distance(p, t) < 3.9) ||
     river.farWalk.some((t) => distance(p, t) < 5.2) ||
+    river.nearDiner(p, 3.8) ||
     river.wet(p, 3.5)
   )
     return false
@@ -548,7 +453,7 @@ function landscape(
       z = position() * 397 - 193
     if (
       lamps.some((p) => distance({ x, z }, p) < 3.9) ||
-      hypot(x / 20, z / 15.56) < 1.1 ||
+      (abs(x) < 12 && abs(z) < 8) ||
       distance({ x, z }, entrance) < 8.4 ||
       distance({ x, z }, workshopSite) < 9.48 ||
       !awayFromRoad({ x, z }, river) ||
@@ -562,18 +467,18 @@ function landscape(
     const choice = r()
     const height = 2.65 + r() * 3.9
     // Carry small stands of trees through the zoom, including the two
-    // ends of the orchard paths and the shore beyond the lake. Leave the
+    // ends of the orchard paths and the open green. Leave the
     // outer ring to the park's own trees and keep the river clear.
     const grove = sin(x * 0.103 + z * 0.12) + 0.65 * cos(x * 0.22 - z * 0.04)
     const edge = min(1, max(0, (abs(x) - 83) / 57, (abs(z) - 58) / 42))
     const parkTree = inOrchard(x, z, lens)
-    const waterside = hypot(x / 20, z / 15.56) < 1.51
-    const natural = (waterside ? 6.04 : 7.33) + edge * 3.44 + r() * 3.37
+    const lawn = abs(x) < 30 && abs(z) < 17
+    const natural = (lawn ? 6.04 : 7.33) + edge * 3.44 + r() * 3.37
     const crown = limit(x, z, natural)
     const lasting =
       crown >= 4.1 &&
       parkTree &&
-      (waterside || choice < 0.39 + 0.22 * grove) &&
+      (lawn || choice < 0.39 + 0.22 * grove) &&
       !groves.some((p) => distance({ x, z }, p) < 7.3) &&
       !hillside.plots.some((lot) => distance({ x, z }, lot) < 10.6)
     const tall = lasting || (edge > 0.12 && choice < 0.27 + 0.12 * grove)
@@ -599,7 +504,7 @@ function landscape(
         tree.orb(j * 0.25 - 1.168, 0.89 + r() * 0.21, 1.385, 0.13, 0.177, 0.14, j % 2 ? 0xffb288 : 0xf6eb9a)
     }
   }
-  // Public groves around the footbridge, lake and the two orchard walks.
+  // Public groves around the footbridge, meadow and the two orchard walks.
   // They are landmarks in both views, even before the first home is built.
   const pockets = [
     [7, 76, 7.8], [7, 66, 5.4], [53, 84, 6.41], [67, 41, 6.6], [67, 32, 4.4],
@@ -679,7 +584,6 @@ function landscape(
     cypress(side.at(1.55 * sign, 0, -1.4), 3.91)
     for (let j = 1; j <= 3; j++) side.orb(0.55 * sign, 0.41, j * 0.68, 0.67, 0.72, 0.67, 0x51794d)
   }
-  waterfront(b)
   // The street crossing lines up with the guard walk, with a shaded
   // space on both sides so the booth never stands alone on a lawn.
   const crossing = b.at(firstCrossing.x + 0.78, 0.077, firstCrossing.z, -0.083)

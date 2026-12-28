@@ -2,7 +2,7 @@ import { PI, sides } from './kit'
 import type { Builder } from './hills-kit'
 
 // A sawtooth roof, an open timber yard, and an ochre awning distinguish the
-// workshop on the lake path from all residential parcels.
+// workshop at the entrance from all residential parcels.
 export function workshop(k: Builder) {
   const wood = 0x98542c,
     beam = 0x584135,

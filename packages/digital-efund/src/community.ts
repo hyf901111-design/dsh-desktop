@@ -47,7 +47,9 @@ export function building(key: Venue) {
   const dx = 'centerX' in site ? site.centerX : 0
   const dz = center - 1.8
   return {
-    order: depth(foot.y),
+    // The translucent neighbourhood canvas extends to the bridge. Keep the
+    // restaurant's exact silhouette clickable above that canvas (z=8001).
+    order: key === 'mcdonalds' ? 8002 : depth(foot.y),
     x: foot.x + (crop.x - dx * cos(crop.yaw) + dz * sin(crop.yaw)) * scale,
     y: foot.y - (crop.y + (3.51 + rise) * cos(pitch) + (dx * sin(crop.yaw) + dz * cos(crop.yaw)) * sin(pitch)) * scale,
     width: crop.width * scale,

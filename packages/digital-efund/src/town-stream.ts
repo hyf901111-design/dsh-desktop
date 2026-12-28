@@ -11,8 +11,9 @@ export const creek = [
   [-32.44, 12],
   [-30.95, 22],
   [-27.31, 31.92],
-  [-15, 37.86],
-  [-6.8, 37.98],
+  // Follow the library promenade before widening again at the south bridge.
+  [-15.4, 36.25],
+  [-7.3, 35.35],
   [2.9, 35.23],
   [13.67, 32.2],
   [23.4, 35.5],

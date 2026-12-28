@@ -89,7 +89,6 @@ export function TownHomes({organization,onClose,onToast}) {
           <div ref={plan} className="homes-plan" data-zoom={zoom}>
             <svg viewBox="-193 -93 386 224" aria-hidden="true">
               <g transform="rotate(180)">
-              <path d="M-17 0Q-16-11-3-11C7-11 19-6 17 3Q15 12 3 10Q-15 12-17 0Z" fill="#78b9bc"/>
               <polyline points={promenade.map(p=>p.x+','+p.z).join(' ')} fill="none" stroke="var(--road)" strokeWidth="3.6"/>
               <g transform={`translate(${entrance.x} ${entrance.z}) rotate(${-entrance.yaw*180/Math.PI})`}>
                 <title>社区大门 · 保安</title>

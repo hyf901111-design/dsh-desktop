@@ -1,5 +1,6 @@
+import { furnishGarden, gardenTrails } from './community-gardens.mjs'
 import { creek, riverWidth, southBridge } from '../src/town-stream'
-import { atVenue, entranceWalks, inExpansion } from '../src/town-sites'
+import { atVenue, dinerJunction, entranceWalks, inExpansion } from '../src/town-sites'
 import { plazaFountain } from '../src/fountain'
 import { pavilion } from '../src/theater-plan'
 import { townPoint, greenways, promenade, valley } from '../src/hills-overview'
@@ -209,13 +210,14 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     ],
     ...entranceWalks(),
     [[porch.at(-1), bend.at(-1)], 2.6],
-    [[bank.at(-1), south.at(-1), [2.62, 23.4], porch[0], atVenue('mcdonalds', -10.8, 6.55)], 2.17],
+    [[bank.at(-1), south.at(-1), [2.62, 23.4], porch[0]], 2.17],
     [
       [
         south.at(-1),
         [2.33, 29.41],
         [2.9, 33.8],
-        [3.96, 40],
+        [3.81, 40.6],
+        dinerJunction,
         [8.26, 49],
         [5.6, 56],
         [-6, 67],
@@ -300,7 +302,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   parkWalks.splice(
     22,
     3,
-    [curve([...bridgeWalk.slice(0, 4), ...[46, 40, 34, 28, 22, 16, 12].map((i) => onPark(promenade[i]))]), 1.87],
+    [curve([...bridgeWalk.slice(0, 5), ...[31, 28, 22, 16, 12].map((i) => onPark(promenade[i]))]), 1.87],
     [
       curve([
         ...[0, 10, 20, 30, 40].map((i) => onPark(eastLane[i])),
@@ -334,6 +336,8 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     ],
   )
   const water = curve(creek)
+  const trails = gardenTrails(plan.expansion, curve)
+  const parks = []
   function landscape() {
     // A single baked surface blends all forks and gentle bends in the paths.
     // The centre lines are also used by the live, animated visitors.
@@ -383,13 +387,14 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       for (const p of sides[0].concat(sides[1].reverse())) ctx.lineTo(...p)
       ctx.fill()
     }
-    const trails = parkWalks.map(([line, w]) => [line.getSpacedPoints(Math.ceil(line.getLength() * 2)), w])
+    const promenades = parkWalks.map(([line, w]) => [line.getSpacedPoints(Math.ceil(line.getLength() * 2)), w])
     for (const [edge, color] of [
       [1.17, '#a1bb6e'],
       [0.32, '#cab27e'],
       [0, '#e9d5ac'],
     ]) {
-      for (const [i, [p, w]] of trails.entries()) {
+      for (const [p, w] of trails) line(p, w + edge, color)
+      for (const [i, [p, w]] of promenades.entries()) {
         if (i === 23 || i === 25) {
           // Dissolve the two garden paths into grass where they become
           // minor streets, which are only drawn by the closer camera.
@@ -695,7 +700,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       ground(-65.46,34.06),
       ground(25.77,38.39),
       [7.74, 37.25],
-      ground(-27.63,20.18),
+      [1.77, 45.34],
       ground(-64.81,17.63),
     ])
       lampPost(x, z, 2.98)
@@ -738,7 +743,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [-1.39, 22.4, 4.46],
       [10.47, -0.16, 3.7],
       [22.98, -6.5, 3.58],
-      [4.97, 14.86, 3.25],
+      [5.42, 18.48, 3.14],
       [9.25, 21.54, 3.13],
       [23.97, 25.93, 3.81],
       [-7.9, 27.99, 3.48],
@@ -815,7 +820,6 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       )
     )
       return 0
-    if (Math.hypot((u - valley.x) / 6.95, (cy - valley.y) / 3.46) < 1.09) return 0
     return scale
   }
   const paths = centerlines.map(([line, w]) => ({
@@ -896,7 +900,9 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
           z -= (1.85 + forward) * Math.cos(sign.turn)
         }
       }
-      const size = gardenScale(x, z, h)
+      const onTrail = trails.some(([pts, width]) =>
+        pts.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (width / 2 + r + .27) ** 2))
+      const size = onTrail ? 0 : gardenScale(x, z, h)
       h *= size
       front(z > 26 || x > 28 || (x > 2 && x < 6 && z > 4), () => {
         const before = group.children.length
@@ -958,6 +964,15 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   waterside()
   park()
   gardens()
+  for (const [id, { x, z, turn, garden }] of plan.expansion.entries()) {
+    if (!garden) continue
+    at(x, z, turn, () => {
+      sequence = 9124 + id
+      group.name = garden
+      parks.push(group)
+      furnishGarden(garden, { at, tree, bench, box, ball, rounded, lilacs, lampPost, night })
+    })
+  }
   const sign = plan.bulletin
   at(sign.x, sign.z, sign.turn, () => {
     // A shallow paved pull-in at the edge of the plaza. The display and
@@ -971,7 +986,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     }
   })
   if (!bakingMap) streetSign()
-  return { scene, camera, low, high, lots, bulletin, fountain, walks: parkWalks }
+  return { scene, camera, low, high, lots, bulletin, fountain, walks: parkWalks, parks, trails }
 }
 
 // Orthographic map: along any one camera ray, the higher point is nearer

@@ -5,7 +5,7 @@ import type { MapView } from './community'
 // Use the very same axis for the live camera and the small-scale model.
 export const streetYaw = 0.5 - Math.PI,
   pitch = 0.505
-export const valley = { x: -20.7, y: 39.4, width: 104, height: 64, scale: 0.31 }
+export const valley = { x: -20.7, y: 41.4, width: 104, height: 64, scale: 0.298 }
 // Interactive outline follows the neighbourhood, including the sweep of
 // its westernmost roof gables. The rest of the transparent atlas remains
 // available for park gestures and the buildings on the other bank.
@@ -76,7 +76,7 @@ export function overviewFrame(lens: Lens) {
 
 // The park leaves a clearing for the original 120 sites. Carry trees
 // right through to the edge of that clearing, including the grass behind
-// the lake when the houses are concentrated near the entrance.
+// the meadow when the houses are concentrated near the entrance.
 const clearing = hillside.plots.map((p) => townPoint({ ...p, y: groundHeight(p.x, p.z) }))
 export function inOrchard(x: number, z: number, lens: Lens) {
   const pt = townPoint({ x, z, y: groundHeight(x, z) }, lens)
@@ -173,7 +173,7 @@ export function throughWoods(path: Array<{ x: number; z: number }>) {
   )
 }
 
-// Let the park show through between the homes. Preserve the lake, bridge
+// Let the park show through between the homes. Preserve the bridge
 // path and the park's own footpaths as landmarks across camera scales.
 export function featherVerge(
   canvas: HTMLCanvasElement,
@@ -197,12 +197,6 @@ export function featherVerge(
   }
   brush.lineCap = brush.lineJoin = 'round'
   const draw = (extra: number) => {
-    brush.lineWidth = pixels * scale * (28 + extra)
-    trace([
-      { x: -4, z: 0 },
-      { x: 4, z: 0 },
-    ])
-    brush.stroke()
     brush.lineWidth = pixels * scale * (17 + extra)
     trace([workshopSite, firstCrossing, entrance])
     brush.stroke()

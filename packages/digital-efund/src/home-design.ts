@@ -16,7 +16,7 @@ const palettes = [
   [0xf9eee8, 0x79584e, 0x583f32, 0xb28662, 0x907284, 0x9cbbab],
 ] as const
 
-// Mix low and tall silhouettes as plots fill around the lake. The last
+// Mix low and tall silhouettes as plots fill along the streets. The last
 // column selects the two interior finishes suited to the architecture.
 export const blueprints = [
   ['patio', 'garden', 0, 4.28, 0, 5],

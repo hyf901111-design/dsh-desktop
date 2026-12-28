@@ -1,8 +1,10 @@
 import * as T from 'three'
-import { project } from './community'
+import { plan, project } from './community'
+import { dinerJunction, dinerWalk } from './town-sites'
+import { roadsideDiner } from './hills-diner'
 import { creek, riverWidth, southBridge } from './town-stream'
 import { distance, groundHeight, type Point } from './hills-plan'
-import { pointAt, promenade, throughWoods, type Lens } from './hills-overview'
+import { pointAt, promenade, streetYaw, throughWoods, type Lens } from './hills-overview'
 import { random } from './random'
 import type { Builder } from './hills-kit'
 import { lantern } from './hills-villas'
@@ -41,15 +43,31 @@ export function southRiver(lens: Lens) {
   const walk = promenade.slice(0, 24)
   const a = walk.at(-1)!,
     b = walk.at(-2)!
+  const junction = survey(...dinerJunction)
   const approach = new T.CatmullRomCurve3(
-    [
-      a,
-      { x: a.x + 6 * (a.x - b.x), z: a.z + 6 * (a.z - b.z) },
-      { x: end.x + sin(yaw) * 2.94, z: end.z + cos(yaw) * 2.94 },
-      end,
-    ].map((p) => new T.Vector3(p.x, 0, p.z)),
+    [a, { x: a.x + 6 * (a.x - b.x), z: a.z + 6 * (a.z - b.z) }, junction, end].map((p) => new T.Vector3(p.x, 0, p.z)),
   )
   for (const p of approach.getSpacedPoints(23).slice(1)) walk.push({ x: p.x, z: p.z })
+  const site = plan.sites.mcdonalds
+  const diner = survey(site.x, site.z)
+  const bearing = streetYaw - plan.yaw + site.turn
+  const scale = site.scale / lens.scale
+  const doorstep = new T.Vector3(1.77 * scale, 0, 10.55 * scale)
+    .applyAxisAngle(new T.Vector3(0, 1, 0), bearing)
+    .add(new T.Vector3(diner.x, 0, diner.z))
+  const drive = new T.CatmullRomCurve3([
+    doorstep,
+    ...dinerWalk()
+      .slice(1)
+      .map(([x, z]) => {
+        const p = survey(x, z)
+        return new T.Vector3(p.x, 0, p.z)
+      }),
+  ]).getSpacedPoints(44)
+  function nearDiner(p: Point, pad: number) {
+    return distance(diner, p) < 15.5 * scale + pad || drive.some((q) => distance(q, p) < 2 + pad)
+  }
+
   const farWalk = throughWoods([bridge(-length / 2 + 0.1), start]).slice(1)
   const rows = stations.map(({ x, z, dx, dz, r }) => {
     const at = (v: number) => survey(x + dx * v, z + dz * v)
@@ -65,6 +83,7 @@ export function southRiver(lens: Lens) {
   }
 
   function decorate(k: Builder) {
+    roadsideDiner(k.at(diner.x, diner.y, diner.z, bearing, scale))
     const r = random(772)
     const deck = k.at(center.x, center.y, center.z, yaw)
     const lift = (d: number) =>
@@ -119,5 +138,5 @@ export function southRiver(lens: Lens) {
       }
     }
   }
-  return { rows, walk, farWalk, wet, decorate, start, end }
+  return { rows, walk, farWalk, drive, nearDiner, wet, decorate, start, end }
 }
