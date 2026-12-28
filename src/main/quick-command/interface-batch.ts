@@ -463,7 +463,7 @@ function boxWitness(literal: string, heard: string, term: string, view: Interfac
 // often disappears. Only a complete named field, its selected option
 // and a second explicit assignment or search can delimit this literal. In
 // particular do not split a term which happens to mention a field.
-function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' | undefined {
+function scopedAssignment(text: string, surface: string, spokenLookup=false): Atom[] | 'incomplete' | undefined {
   if (surface !== 'scheduled' && surface !== 'integrations') return
   const body = text.replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '')
     .replace(/^(?:快点?|赶紧|立刻|马上)(?:把|将)?(?=(?:任务)?(?:类型|状态)|分类|类别)/u,'')
@@ -476,8 +476,13 @@ function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' 
   const facet = option(field,surface)
   const term = assignment ? match[2]! : lookupObject(spokenSearchEnd(match[2]!))
   const named = !assignment && searchWordEnding.test(term)
+  // A complete spoken lookup can keep the last syllable through parsing.
+  // Only groundQuery may shorten it, using the destination list. This is
+  // not authority to rewrite assignments, typed input or a second reading.
+  const particle=spokenLookup && /^\p{Script=Han}{2,12}[啊呀哦]$/u.test(term) &&
+    !/[吗呢吧呗啊呀哦嘛哈啦]$/u.test(term.slice(0,-1)) && /(?:再搜一下|再搜索)/u.test(body)
   if (!assignment && (term.length < 2 || !facet?.exact ||
-      /算了|等一下|等等|取消|撤回|先不|还是|或者|怎么样|告诉我|停下|关掉|念一下|下吧|一下$|[啊呀哦嘛]$/u.test(term) ||
+      /算了|等一下|等等|取消|撤回|先不|还是|或者|怎么样|告诉我|停下|关掉|念一下|下吧|一下$|嘛$/u.test(term) || (!particle && /[啊呀哦]$/u.test(term)) ||
       (!named && /吧$/u.test(term)))) return 'incomplete'
   if (!facet || facet.cell.keep || !plainListTerm(term) || glue.test(term) ||
       /给我|帮我|看看|看一下|下吧|切换|换成|只要|不动|就行|[吗呢啦]$|[?？]/u.test(term) || (!named && /呗$/u.test(term)))
@@ -514,7 +519,7 @@ function scopedReset(text:string, surface:string): Atom[] | undefined {
 }
 
 const spacedToken = /[A-Za-z0-9]\s+[A-Za-z0-9]/u
-function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
+function scan(raw: string, surface: string, spokenLookup=false): Atom[] | 'incomplete' | undefined {
   if (raw.length > 120) return
   // Speech can spell out a public integration tab. Leave free text
   // untouched, including another MCP later in the search term. Accept
@@ -540,7 +545,7 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
     return
   const joined = raw.normalize('NFKC').replace(/[\s,、。!;]+/gu, '')
     .replace(/^(?:嘿|嗨|哎)?(?:助手|搭档)(?=(?:请你?|先|帮我|给我|把|将){0,3}(?:任务)?(?:状态|类型|分类|类别))/u,'')
-  const scoped = scopedReset(joined, surface) ?? scopedAssignment(joined, surface)
+  const scoped = scopedReset(joined, surface) ?? scopedAssignment(joined, surface, spokenLookup)
   if (scoped) return scoped
   // ASR sometimes elides the pause between two assignments. Only split
   // before a complete field name plus operation, never at a file/row label.
@@ -1082,7 +1087,7 @@ function pairedGreeting(raw:string,peer:string){
   return name&&raw.startsWith('黑'+name)?'嘿'+raw.slice(1):raw
 }
 
-function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
+function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot, spokenLookup=false): Cell[] | undefined {
   if(local){
     const fields=addressedFilter(raw,local,surface)??addressedFilter(local,raw,surface)
     if(fields)return fields
@@ -1147,7 +1152,7 @@ function combine(raw: string, local: string | undefined, surface: string, view?:
     raw=pairedGreeting(raw,local)
     local=peer
   }
-  let a = scan(raw, surface)
+  let a = scan(raw, surface, spokenLookup && !local)
   let b = local ? scan(local, surface) : a
   if (local && Array.isArray(b) && !Array.isArray(a)) a = sameSearchStep(local,raw,b) ?? visibleSearch(local, raw, b, view) ?? a
   else if (local && Array.isArray(a) && !Array.isArray(b)) b = sameSearchStep(raw,local,a) ?? visibleSearch(raw, local, a, view) ?? b
@@ -1366,7 +1371,7 @@ function pairedSelectorAndBox(raw:string,peer:string,surface:string){
   return [a.field,{field:'search',id:a.id}]
 }
 
-export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
+export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot, spokenLookup=false) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
   const clearing=clearFilteredInput(raw) || (local && clearFilteredInput(local))
   if (clearing && (!local || (view.surface==='integrations')!==(clearing.field.field==='category'))) throw Error(noScope)
@@ -1457,7 +1462,7 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
   }
   const guarded = envelopePlan(raw, local, view)
   if (guarded) return { ...guarded, expectedQuery: undefined }
-  const cells = combine(raw, local, view.surface, view)
+  const cells = combine(raw, local, view.surface, view, spokenLookup)
   if (!cells) {
     if (primary === false || peer === false) throw Error(noScope)
     if ([raw, local ?? ''].some((s) => /(?:状态|分类|类型)(?:再|先|都)?[改调切换设][到为成回]/u.test(s)))

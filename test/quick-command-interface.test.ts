@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { onlineControl, onlinePageCandidate, onlineQueryReset, onlineRevision } from '../src/main/quick-command/online-control'
 import type { LiveScene } from '../src/shared/command-live'
-import { batchCandidate } from '../src/main/quick-command/interface-batch'
+import { batchCandidate, listBatch } from '../src/main/quick-command/interface-batch'
 import { fileRead } from '../src/main/quick-command/interface-file-fields'
 import { viewForm } from '../src/main/quick-command/interface-form'
 import { ClientCapabilityService } from '../src/main/state/client-capability-service'
@@ -5827,6 +5827,61 @@ it('requires a literal two-option correction with a positive ending',()=>{
       expect(onlineRevision(ask,mode),ask).toBeUndefined()
   }
 })
+it('grounds spoken endings in a complete list before changing a filter or search',async()=>{
+  const {page,navigate,get,probe,state}=await fixture()
+  const mode='scheduled',binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const search=page.locator('.st-search input')
+  const say=(raw:string)=>client.run({text:onlineControl(raw,mode),binding,voiceFinal:true},new AbortController().signal,()=>{})
+  try{
+    const term=['西区','清点','晨报'][randomInt(3)]!
+    const label=term==='清点'?'已完成':'全部'
+    const line='状态筛选选'+label+'，再在列表里搜'+term+'哦'
+    const command=onlineControl(line,mode)
+    expect(command).toContain(term+'哦')
+    const before=await get({})
+    // A typed instruction or two conflicting transcripts do not give
+    // permission to interpret an ambiguous word ending.
+    expect(()=>listBatch(command,undefined,before)).toThrow()
+    expect(()=>listBatch(command,command.slice(0,-1),before,true)).toThrow()
+    expect(listBatch(command,undefined,before,true)?.steps.at(-1)).toEqual({field:'search',value:term+'哦'})
+    await say(line)
+    expect(await search.inputValue()).toBe(term)
+    expect((await get({})).selected?.status).toBe(term==='清点'?'completed':'all')
+    await say('把搜索框里的字只清掉就好。')
+    expect(await search.inputValue()).toBe('')
+    const unknown='新词哦'
+    await say(line.replace(term+'哦',unknown))
+    expect(await search.inputValue()).toBe(unknown)
+    expect(await state()).toMatchObject({text:'保留原稿',focus:'draft',violations:[]})
+    expect(navigate).not.toHaveBeenCalled()
+  }finally{await page.close()}
+},15000)
+
+it('binds a spoken restart to the two literal options on the same active panel',()=>{
+  for(const [mode,a,b] of [['knowledge','文件资料','经验记忆'],['scheduled','已暂停','全部'],['integrations','插件','应用']] as const){
+    const cue=['不对','说错了','我口误了'][randomInt(3)]
+    for(const text of [cue+'，不是'+a+'，是'+b,'哎，'+cue+'，不要选，'+a+'，选'+b]){
+      expect(onlineRevision(text,mode),text).toEqual({before:'点击'+a+'标签',after:'点击'+b+'标签'})
+      for(const bad of ['他说'+text,text+'算了',text+'是吗？',text+'搜索合同',text.replace(a,b),text.replace(b,'全局任务'),text+'也别选'])
+        expect(onlineRevision(bad,mode),bad).toBeUndefined()
+      expect(onlineRevision(text,mode==='scheduled'?'knowledge':'scheduled')).toBeUndefined()
+    }
+  }
+  for(const bad of ['不对，不要选全部，选已开启','别选全部，改成已开启','不对，别选已完成','不对，选全部','不对，别选已完成，选全部类型'])
+    expect(onlineRevision(bad,'scheduled'),bad).toBeUndefined()
+  const page=['图像工厂','工作首页','定时任务'][randomInt(3)]!
+  expect(onlineControl('帮我切到'+page+'的页面哦。','knowledge')).toBe('打开'+page)
+  for(const noun of ['文档','会议','图书'])
+    expect(onlineControl('去定时任务那边，状态筛选选已开启，再在列表里搜'+noun+'哦','knowledge')).toBe('去定时任务，选已开启，再搜索'+noun+'哦')
+  expect(onlineControl('对了，在分类里选 MCP。','integrations')).toBe('点击MCP标签')
+  expect(onlineControl('在分类里选应用，指清调搜索框里的字。','integrations')).toBe('把分类改成应用，再清空搜索框')
+  expect(onlineControl('块状态筛选选已暂停，类型筛选设为全局任务。','scheduled')).toBe('状态选已暂停，类型选全局任务')
+  for(const bad of ['块状态筛选选已暂停','那块状态筛选选已暂停，类型筛选设为全局任务','块状态筛选旋已完成，类型筛选选全局任务','块类型筛选选全局任务，类型筛选选组件任务',
+    '不想去定时任务那边选已开启','对了，在分类里选插件吗？','在分类里选应用，指清调搜索框里的字再清状态','他说帮我切到'+page+'的页面哦'])
+    expect(onlineControl(bad,'scheduled'),bad).toBe(bad)
+})
+
 it('verifies both controls for a spoken search followed by an explicit filter or reset',async()=>{
   const {page,navigate,get,probe,state}=await fixture()
   const mode='scheduled',binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
