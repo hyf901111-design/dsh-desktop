@@ -345,7 +345,15 @@ export class ClientInterface {
         if(!sameBinding(request.binding,bound.current()))throw Error(blocked)
       }:check
       guard()
-      return activateControl(request, previous, this.probe, this.navigate, signal, guard)
+      let applied=false
+      const result=await activateControl(request, previous, this.probe, async(target,abort)=>{
+        await this.navigate(target,abort)
+        applied=true
+      }, signal, guard)
+      // Only a single acknowledged filter activation can release the
+      // earlier scope. Merely listing several matching controls cannot.
+      if(bound && request.voiceFinal && !request.local && applied)this.results.clear()
+      return result
     }
     if (
       wantsRecordControl(text) &&

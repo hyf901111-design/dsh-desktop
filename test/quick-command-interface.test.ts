@@ -5833,6 +5833,35 @@ it.each(['integrations','scheduled'])('stops a bare search already in speech whe
   }finally{c.dispose();await page.close()}
 })
 
+it.each(['integrations','scheduled'])('protects a new online recording until the missed %s selector is acknowledged',async mode=>{
+  const {page,navigate,get,probe,state}=await fixture(mode)
+  let binding={mode,ownerAccountId:'owner',sessionId:'current',generation:'one'}
+  const client=new ClientInterface(probe,navigate,()=>true,undefined,{current:()=>binding,acquire:vi.fn()}).onlineControls()
+  const say=(text:string)=>client.run({text,binding,voiceFinal:true},new AbortController().signal,()=>{})
+  const task=mode==='scheduled'
+  const query=page.locator(task?'.st-search input':'.ig-search input')
+  const term=['东区','排班','档案'][randomInt(3)]!
+  try{
+    const initial=(await get({})).selected
+    const missed=task?'类型那栏挑组件任务':'给我挑 MCP 这个分类'
+    client.unconfirmedList(missed,binding)
+    for(const phrase of ['给我搜下','帮我查一下','找一下','检索','搜索']){
+      await expect(say(phrase+term+'。')).rejects.toThrow('上次筛选或排序未确认')
+      expect(await query.inputValue()).toBe('')
+      expect((await get({})).selected).toMatchObject(initial!)
+    }
+    await say(task?'状态改成已完成':'把分类改成技能')
+    await say('搜索'+term)
+    expect(await query.inputValue()).toBe(term)
+    await say('清空搜索框')
+    client.unconfirmedList(missed,binding)
+    binding={...binding,generation:'two'}
+    await say('搜索'+term)
+    expect(await query.inputValue()).toBe(term)
+    expect(await state()).toMatchObject({text:'保留原稿',violations:[]})
+  }finally{await page.close()}
+})
+
 it.each(['scheduled','integrations'])('keeps a detached search from running in the wrong %s list after a rejected filter',async surface=>{
   const {page,probe,navigate,state,get}=await fixture(surface)
   const binding={mode:surface,sessionId:'A',ownerAccountId:'B',generation:'1'}
