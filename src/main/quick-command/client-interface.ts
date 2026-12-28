@@ -717,7 +717,7 @@ export class ClientInterface {
     }
     fieldScope(view,steps)
     const groundedSearch = !batch && !program && (view.surface==='scheduled' || view.surface==='integrations') &&
-      request.binding?.mode===view.surface && request.local && this.port
+      request.binding?.mode===view.surface && this.port
       ? steps.length===1 && steps[0] && 'field' in steps[0] && steps[0].field==='search' && steps[0].value
         ? [steps[0]] : repeatedFilterQuery(request,steps)
       : undefined
@@ -783,8 +783,18 @@ export class ClientInterface {
         !sameBinding(request.binding,this.port?.current()) || steps.length!==1 || !steps[0] ||
         !('field' in steps[0]) || steps[0].field!=='search' || steps[0].value!==request.searchWitness))
       throw Error(blocked)
+    // A direct plan can contain the same route + filters + search as
+    // a choice sequence. Wait for the target list, verify all edits
+    // there and confirm the actual input before reporting success.
+    const first=steps[0],last=steps.at(-1)
+    const routed=!program && !batch && request.binding && this.port && first && 'go' in first &&
+      (first.go==='plugin'||first.go==='scheduled') && last && 'field' in last && last.field==='search' && last.value
+      ? steps.slice(1).filter((s):s is InterfaceChange=>'field' in s) : undefined
+    const arrival=routed?.length===steps.length-1 && routed.every((s,i)=>s.field!=='search'||i===routed.length-1)
+      ? routed : undefined
     const applied=await this.applySteps(view,request,steps,facts,signal,check,{
-      program,batch:batch ?? groundedSearch,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
+      program,batch:batch ?? groundedSearch ?? arrival,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
+      ...(arrival && {sequence:true,checkArrival:'routed' as const}),
     })
     view=applied.view
     const {completed,beforeSearch}=applied
@@ -854,7 +864,7 @@ export class ClientInterface {
       expectedQuery?:string
       watchSearch?:boolean
       sequence?:boolean
-      checkArrival?:boolean
+      checkArrival?:boolean|'routed'
       rail?:boolean
     }){
     const {program,batch}=options
@@ -935,7 +945,7 @@ export class ClientInterface {
               if (!batch || !binding || !request.binding || binding.mode!==surface ||
                   binding.ownerAccountId!==request.binding.ownerAccountId || !view.token) throw Error(blocked)
               arrived={...binding}
-              view=await groundQuery({...request,binding:arrived},batch,view,this.probe,signal,check,'arrival')
+              view=await groundQuery({...request,binding:arrived},batch,view,this.probe,signal,check,options.checkArrival==='routed'?'routed':'arrival')
               check()
             }
           }

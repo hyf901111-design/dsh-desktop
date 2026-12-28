@@ -5111,6 +5111,58 @@ it('grounds an appearance request in a fresh client theme, rechecks after the ow
   }
 })
 
+it('checks an unquoted spoken prefix against the complete destination category even with a single final',async()=>{
+  const {page,navigate,probe,get,state}=await fixture('scheduled')
+  try{
+    let binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'tasks',generation:'first'}
+    const go=async(target:Parameters<typeof navigate>[0])=>{
+      await navigate(target)
+      binding={...binding,mode:'integrations',sessionId:'tools',generation:'second'}
+    }
+    const ui=new ClientInterface(probe,go,()=>true,undefined,{current:()=>binding,acquire:vi.fn()})
+    const run=(text:string)=>ui.run({text,binding},new AbortController().signal,()=>{})
+    const word=['报表','档案'][randomInt(2)]!
+    await run('赶紧去插件中心 MC p 那块搜下'+word+'。')
+    const input=page.locator('.ig-search input[name=query]')
+    expect((await get({})).selected.category).toBe('mcp')
+    expect(await input.inputValue()).toBe(word)
+    for(const term of ['下周','下载','下个月','下订单','下属单位','下个季度','下半年','个人报表','下雨天']){
+      await run('搜索'+term)
+      expect(await input.inputValue()).toBe(term)
+    }
+    await run('搜“下'+word+'”')
+    expect(await input.inputValue()).toBe('下'+word)
+    expect((await state()).violations).toEqual([])
+  }finally{await page.close()}
+})
+
+it('stops a routed query if the destination switches while reading another category',async()=>{
+  const {page,navigate,probe,get,state}=await fixture('scheduled')
+  try{
+    let binding={mode:'scheduled',ownerAccountId:'owner',sessionId:'tasks',generation:'first'}
+    const go=async(target:Parameters<typeof navigate>[0])=>{
+      await navigate(target)
+      binding={...binding,mode:'integrations',sessionId:'tools',generation:'second'}
+    }
+    let changed=false
+    const interrupted:InterfaceProbe=async(request,signal)=>{
+      const view=await probe(request,signal)
+      if (request.readCategory) {
+        binding={...binding,generation:'another'}
+        changed=true
+      }
+      return view
+    }
+    const ui=new ClientInterface(interrupted,go,()=>true,undefined,{current:()=>binding,acquire:vi.fn()})
+    const text='赶紧去插件中心 MCP 那块搜下档案。'
+    await expect(ui.run({text,binding},new AbortController().signal,()=>{})).rejects.toThrow()
+    expect(changed).toBe(true)
+    expect((await get({})).selected.category).toBe('plugins')
+    expect(await page.locator('.ig-search input[name=query]').inputValue()).toBe('')
+    expect((await state()).violations).toEqual([])
+  }finally{await page.close()}
+})
+
 it('keeps a task state, its destination and trailing search together even across a filter homophone',async()=>{
   const {page,navigate,probe,state}=await fixture('plugin')
   try{

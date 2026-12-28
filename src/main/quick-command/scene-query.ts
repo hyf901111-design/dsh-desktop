@@ -124,7 +124,7 @@ function spokenKeyword(word: string, names: string[], readings: string[]) {
   // The 下 in 搜下 can also start the literal (下载、下周、下一期).
   // Require an isolated syllable after a single 搜 and positive evidence
   // for a complete shorter term. Explicit literals have already exited.
-  const short = /^下(?![一二三四五六七八九十两几半周旬季日月年期个轮届单线发属次回页场午班层部]|星期|礼拜)/u.test(stem) &&
+  const short = /^下(?![一二三四五六七八九十两几半周旬季日月年期个轮届单线发属次回页场午班层部载雨游降行]|星期|礼拜)/u.test(stem) &&
     before.every(head=>/(?<!搜|搜一)搜$/u.test(head)) &&
     new Intl.Segmenter('zh',{granularity:'word'}).segment(stem).containing(0)?.segment==='下'
   const value = (classifier||short) && !names.some(name => name.includes(stem)) ? stem.slice(1) : stem
@@ -201,21 +201,28 @@ export async function groundQuery(
   probe: InterfaceProbe,
   signal: AbortSignal,
   check: () => void,
-  mode: 'batch' | 'literal' | 'arrival' = 'batch',
+  mode: 'batch' | 'literal' | 'arrival' | 'routed' = 'batch',
 ) {
   const literalOnly = mode !== 'batch'
   const answer = request.confirmed?.field === 'list.query' ? request.confirmed : undefined
   const search = steps?.find((step) => step.field === 'search')
   if (search?.value) requireSearchWord(search.value, request)
+  // A single unquoted final can contain a spoken 搜下 immediately
+  // before a visible name. Do not invent a second reading or run
+  // homophone/ending corrections without independent evidence.
+  const prefixOnly = !request.local || mode==='routed'
+  const prefix = prefixOnly && !answer && !!search?.value &&
+    /^下\p{Script=Han}{2,15}$/u.test(search.value) && !/[啊呀哦哈呗]$/u.test(search.value) &&
+    [request.text,request.local].every(raw=>!raw || raw.trim().replace(/[。！!]+$/u,'').endsWith('搜'+search.value))
   if (
     !steps ||
     !search?.value ||
     request.readOnly ||
-    !request.local ||
+    (prefixOnly && !prefix) ||
     !request.binding ||
-    (literalOnly && (!request.text.includes(search.value) || !request.local.includes(search.value))) ||
+    (literalOnly && (!request.text.includes(search.value) || (request.local && !request.local.includes(search.value)))) ||
     explicit.test(request.text) ||
-    explicit.test(request.local) ||
+    (request.local && explicit.test(request.local)) ||
     view.busy ||
     !['scheduled', 'integrations'].includes(view.surface) ||
     request.binding.mode !== view.surface
@@ -251,6 +258,18 @@ export async function groundQuery(
       view = next
       group = next.taskPreview.results
     }
+  }
+  if (!request.local || mode==='routed') {
+    if (!prefix || !group || !group.count || group.count!==group.names.length ||
+        group.count>120 || group.names.some(name=>!name || name.includes(word)) ||
+        (view.facts.search!=='搜索框为空' && (!category || category.value===view.selected?.category))) return view
+    const value=spokenKeyword(word,group.names,[request.text])
+    if (value && word==='下'+value && safeInterfaceQuery(value)) {
+      requireSearchWord(value,request)
+      assertSearchLiteral(value)
+      search.value=value
+    }
+    return view
   }
   const spokenList = literalOnly && steps.length === 1 && view.facts.search === '搜索框为空' &&
     [request.text,request.local].every(raw => {
