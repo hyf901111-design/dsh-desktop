@@ -4,6 +4,7 @@ import { chatHistory, type ChatHistory, type ChatWelcome } from '../../../packag
 import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import type { CommunityChat } from '../messaging/community-chat'
+import { mountGuard } from './town-guard'
 import { OfficeVoice } from './digital-office-voice'
 import { theaterNarration } from './theater-narration'
 import { theaterAudio } from '../../../packages/digital-efund/src/live-audio'
@@ -139,6 +140,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         window.dispatchEvent(new Event('odyssey:homes-expired'))
         return
       }
+      if (!conversation && data?.guardAction && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:guard-action', { detail: data.guardAction }))
+        return
+      }
       if (typeof data?.studyShelf === 'boolean' && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:study-shelf', {
           detail: {open:data.studyShelf, turn:data.deskTurn},
@@ -223,6 +228,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     window.addEventListener('blur', unhover)
     window.addEventListener('wheel', unhover, { passive: true })
     window.addEventListener('odyssey:venue-home-opened', unhover)
+    window.addEventListener('odyssey:guard', e => send({ guard: (e as CustomEvent).detail, revision }))
     window.addEventListener('odyssey:leave-study', () => send({studyHide:true, revision}))
     window.addEventListener('odyssey:reading-ready', e => {
       const deskReady = (e as CustomEvent).detail
@@ -562,6 +568,7 @@ export function mountDigitalOffice(
     panel?.removeAttribute('data-office-direct')
   }
   function syncDirect() {
+    guard?.attach(panel, workspaceColorScheme(doc) === 'dark')
     if (!direct) return
     panel?.setAttribute('data-office-direct', '')
     direct.attach(panel, workspaceColorScheme(doc) === 'dark')
@@ -592,8 +599,8 @@ export function mountDigitalOffice(
         :not(:hover):has(.im-office-composer:focus-within))
       > iframe[data-digital-office=conversation] { pointer-events:none }
     [data-office-lobby] > .im-office-composer,
-    [data-office-direct] > :is(iframe[data-digital-office],.im-office-composer),
-    [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer,.im-community-chat) {display:none!important}
+    :is([data-office-direct],[data-office-guard]) > :is(iframe[data-digital-office],.im-office-composer),
+    [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer,.im-community-chat,#hills-guard) {display:none!important}
   `
   function publishTranscript() {
     const lobby = !entered && !!settings?.direct
@@ -650,6 +657,21 @@ export function mountDigitalOffice(
   let deskTurn = 0
   const reading = () => active() && entered === 'library'
   let neighborhood: TownHomes | undefined
+  let guard: ReturnType<typeof mountGuard> | undefined
+  let restoreGuardPanel = false
+  let guardPanelSeen = false
+  function endGuard(notify = true, restore = true) {
+    if (!guard) return
+    const { ticket } = guard
+    guard.dispose()
+    guard = undefined
+    if (notify && !disposed) scene.port.postMessage({ revision, guardAction: { op:'close', ticket } })
+    if (restoreGuardPanel && restore) {
+      lobbyPanelRequested = false
+      hidePane()
+    }
+    guardPanelSeen = restoreGuardPanel = false
+  }
   let homesRead = 0
   let study: {org?:string; resident:string} | undefined
   function leaveLibrary() {
@@ -659,6 +681,7 @@ export function mountDigitalOffice(
     previous?.dispose()
   }
   function forgetHomes() {
+    endGuard()
     homesRead++
     neighborhood = undefined
     if (study) leaveLibrary()
@@ -761,7 +784,10 @@ export function mountDigitalOffice(
   let owner: string | undefined
   // Use the authenticated office roster, never a peer ID supplied by a frame.
   const bindSettings = (id?: string) => {
-    if (owner && id !== owner) narrator?.stop()
+    if (owner && id !== owner) {
+      narrator?.stop()
+      forgetHomes()
+    }
     voice.bind(id)
     if (!settings || id === owner) return
     closeDirect()
@@ -796,6 +822,13 @@ export function mountDigitalOffice(
   // the map mounts. Respect explicit opens, including the native toggle.
   let lobbyPanelRequested = false
   function reconcileLobbyPanel() {
+    if (guard && active()) {
+      if (doc.body.dataset.odysseyGlobalRightOpen === 'true') guardPanelSeen = true
+      else if (guardPanelSeen && doc.body.dataset.odysseyGlobalRightOpen === 'false') {
+        lobbyPanelRequested = false
+        endGuard(true, false)
+      }
+    }
     if (!entered && !lobbyPanelRequested && doc.body.dataset.odysseyGlobalRightOpen === 'true' &&
         doc.body.dataset.appFactoryChatSession === sessionId) hidePane()
   }
@@ -817,11 +850,13 @@ export function mountDigitalOffice(
       return
     }
     if (data === 'show') {
+      endGuard(true, false)
       closeDirect()
       return show()
     }
     if (data?.venueHome === true) {
       if (active()) {
+        endGuard(true, false)
         closeDirect()
         lobbyPanelRequested = false
         hidePane()
@@ -862,6 +897,44 @@ export function mountDigitalOffice(
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
       return
     }
+    if (data?.guard) {
+      const { ticket, open, org } = data.guard
+      if (!Number.isSafeInteger(ticket)) return
+      if (open === false) {
+        if (guard?.ticket === ticket) endGuard(false)
+        return
+      }
+      if (open !== true || !active() || entered || study || !neighborhood || neighborhood.organization?.id !== org ||
+          (!org && neighborhood.organizations.length)) {
+        scene.port.postMessage({ revision, guardAction: { op:'close', ticket } })
+        return
+      }
+      if (guard?.ticket === ticket) return
+      endGuard(false, false)
+      closeDirect()
+      const turn = revision
+      const scope = sessionId
+      guardPanelSeen = doc.body.dataset.odysseyGlobalRightOpen === 'true'
+      restoreGuardPanel = !guardPanelSeen
+      guard = mountGuard(doc, request, {
+        ticket, neighborhood,
+        current: () => guard?.ticket === ticket && active() && revision === turn && sessionId === scope &&
+          !entered && !study && !!neighborhood && neighborhood.organization?.id === org,
+        close: () => endGuard(),
+        speak: () => scene.port.postMessage({ revision, guardAction: { op:'speak', ticket } }),
+        guide: resident => {
+          scene.port.postMessage({ revision, guardAction: { op:'guide', ticket, id:resident.id, lot:resident.lot } })
+          endGuard(false)
+        },
+        expired: () => {
+          forgetHomes()
+          scene.port.postMessage({ homesExpired:true, revision })
+        },
+      })
+      show()
+      syncDirect()
+      return
+    }
     if (typeof data?.chatWith === 'string') {
       if (!settings?.direct || !active() || data.room !== entered || !owner || !lastSnapshot || data.chatWith === owner) return
       // Map visitors can differ from the participants admitted to a room.
@@ -869,6 +942,7 @@ export function mountDigitalOffice(
       const roster = entered ? lastSnapshot.agents as Identity[] : visitors
       const peer = roster.find(person => person.id === data.chatWith && !person.mine)
       if (!peer) return
+      endGuard(true, false)
       show()
       if (peerId === peer.id && direct) {
         syncDirect()
@@ -1008,7 +1082,13 @@ export function mountDigitalOffice(
         ? await request(query).catch(() => unavailable)
         : closed
       if (action === 'homes' && available() && order === homesRead) {
+        const before = neighborhood
         neighborhood = result.status === 200 ? result.body as TownHomes : undefined
+        if (guard && (!neighborhood || before?.organization?.id !== neighborhood.organization?.id ||
+            before?.homes.length !== neighborhood.homes.length || before.homes.some((entry, i) => {
+              const fresh = neighborhood!.homes[i]
+              return !fresh || entry.id !== fresh.id || entry.lot !== fresh.lot || entry.owner !== fresh.owner
+            }))) endGuard()
         if (study && (!neighborhood || neighborhood.organization?.id !== study.org ||
             !neighborhood.homes.some(h => h.id === study!.resident))) leaveLibrary()
       }
@@ -1035,7 +1115,7 @@ export function mountDigitalOffice(
       ? { action, text, version, fromVenue: entered, officeSession: scope }
       : { ...data.data, officeSession: scope, nativeSidebar: true, switching: attempt > 0 && !lastSnapshot }
     let result: OfficeReply = !active() || (action === 'enter-venue' && !!entered) ||
-        ['sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence', 'study-catalog'].includes(action)
+        ['sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence', 'study-catalog', 'ask-guard'].includes(action)
       ? closed
       : legacy || invalidPost || (needsGesture && (!data.authorized || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight))
         ? { status: 409, body: { error: '当前消息或场景已变化，请重试。' } }
@@ -1115,6 +1195,7 @@ export function mountDigitalOffice(
   function detach() {
     tabSize.disconnect()
     direct?.attach(undefined, false)
+    guard?.attach(undefined, false)
     composer?.dispose()
     composer = undefined
     right?.dispose()
@@ -1138,8 +1219,10 @@ export function mountDigitalOffice(
       tabSize.observe(tab)
       right = sandbox(doc, pages.conversation, true, publishHistory)
       panel.setAttribute('data-office-conversation', '')
+      panel.removeAttribute('data-office-guard')
+      panel.removeAttribute('data-office-direct')
       // A tab replacement may clone stale DOM without its React bindings.
-      panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office], :scope > .im-community-chat').forEach(el => el.remove())
+      panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office], :scope > .im-community-chat, :scope > #hills-guard').forEach(el => el.remove())
       panel.append(right.frame)
       composer = settings?.composer?.(panel, editGroup)
       publishHistory()
@@ -1207,6 +1290,7 @@ export function mountDigitalOffice(
       observer.disconnect()
       themes.disconnect()
       win.cancelAnimationFrame(frame)
+      endGuard(false, false)
       closeDirect()
       detach()
       bindSettings()

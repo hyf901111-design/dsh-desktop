@@ -22,7 +22,7 @@ export function hillControls(
     <div class="hill-canvas"></div>
     <div class="hill-pins"></div>
     <button type="button" id="hills-market-pin" class="hill-glass" hidden aria-haspopup="dialog">${shop}建材市场</button>
-    <button type="button" id="hills-guard-pin" class="hill-glass" hidden aria-controls="hills-guard">${shield}问保安</button>
+    <button type="button" id="hills-guard-pin" class="hill-glass" hidden>${shield}问保安</button>
     <div class="hill-nav">
       <button type="button" id="hills-return" class="hill-glass">${back}<span>返回小镇</span></button>
       <div id="hills-owner" class="hill-glass" hidden></div>

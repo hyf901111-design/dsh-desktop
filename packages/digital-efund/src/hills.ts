@@ -1,5 +1,4 @@
 import { porch } from './hills-porch'
-import { guardPanel } from './hills-guard'
 import { createMarket } from './hills-market'
 import { homeLevels, type HomeLevel } from '../../../src/shared/town-points'
 import { place, plan } from './community'
@@ -132,6 +131,14 @@ export function createHills(
     })()
   }
 
+  let guardTicket = 0
+  function guardVisit(open: boolean) {
+    window.dispatchEvent(
+      new CustomEvent('odyssey:guard', {
+        detail: { open, org: homes?.organization?.id, ticket: guardTicket },
+      }),
+    )
+  }
   function openGuard() {
     if (asking || phase < 1 || !homes || !stage || stage.currentParcel || leaving || refreshing || returning) return
     controls.clearPicker()
@@ -139,15 +146,15 @@ export function createHills(
     preview.reset()
     asking = true
     controls.leave.focus({ preventScroll: true })
-    stage.ask(true, () => {
-      if (asking && homes) guard.open(homes.homes)
-    })
+    guardTicket++
+    stage.ask(true, menu)
+    guardVisit(true)
     menu()
   }
   function closeGuard() {
     if (!asking) return
+    guardVisit(false)
     asking = false
-    guard.close()
     stage?.ask(false, menu)
     controls.leave.focus({ preventScroll: true })
     menu()
@@ -159,7 +166,7 @@ export function createHills(
     controls.leave.focus({ preventScroll: true })
     const index = districtOf(r.lot)
     if (area !== index) changeArea(index, true)
-    guard.close()
+    if (asking) guardVisit(false)
     asking = false
     const parcel = stage?.parcels.find((p) => p.home.id === r.id)
     if (!parcel) {
@@ -227,7 +234,21 @@ export function createHills(
     },
   })
 
-  const guard = guardPanel(modal, guide, () => stage?.speak())
+  window.addEventListener(
+    'odyssey:guard-action',
+    (e) => {
+      const data = (e as CustomEvent).detail
+      if (!asking || !stage || data?.ticket !== guardTicket || !modal.open || leaving) return
+      if (data.op === 'close') closeGuard()
+      if (data.op === 'speak') stage.speak()
+      if (data.op === 'guide') {
+        const resident = homes?.homes.find((r) => r.id === data.id && r.lot === data.lot)
+        if (resident) guide(resident)
+        else closeGuard()
+      }
+    },
+    { signal },
+  )
   function highlight(p?: Parcel | 'market' | 'guard') {
     if (hovering === p) return
     if (typeof hovering === 'object') markers.get(hovering)?.removeAttribute('data-lit')
@@ -372,7 +393,6 @@ export function createHills(
       if (keep && old && (!old.currentParcel || same)) {
         stage.restore(old, reading)
         if (reading) readyShelf()
-        if (asking && !guard.active) guard.open(homes.homes)
       }
       returning = false
       makeMarkers()
@@ -382,7 +402,7 @@ export function createHills(
     } catch (error) {
       if (stage !== old) stage?.dispose()
       stage = undefined
-      guard.close()
+      if (asking) guardVisit(false)
       asking = false
       loseStudy()
       controls.show()
@@ -394,7 +414,7 @@ export function createHills(
     pose()
   }
   function clear() {
-    guard.close()
+    if (asking) guardVisit(false)
     asking = false
     market.close()
     mouse = undefined
@@ -631,7 +651,7 @@ export function createHills(
   modal.addEventListener(
     'wheel',
     (e) => {
-      if (e.target instanceof Element && e.target.closest('#hills-picker, #hills-guard')) return
+      if (e.target instanceof Element && e.target.closest('#hills-picker')) return
       e.preventDefault()
       if (asking || phase < 1 || !stage || stage.currentParcel || mouse || leaving) return
       highlight()

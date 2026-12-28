@@ -513,12 +513,10 @@ export class HillsStage {
   }
   private guardShot(): Shot {
     const ratio = this.w / this.h
-    const wide = ratio > 1.05
-    const span = wide ? 3.92 : max(5.44, 2.64 / ratio)
+    const span = max(3.85, 2.68 / ratio)
     const yaw = streetYaw + 0.089
-    const offset = wide ? span * ratio * 0.214 : 0
     return {
-      center: guardPoint.clone().add(new T.Vector3(cos(yaw) * offset, wide ? 1.265 : 0.315, -sin(yaw) * offset)),
+      center: guardPoint.clone().add(new T.Vector3(0, 1.24, 0)),
       span,
       yaw,
       pitch: 0.158,
