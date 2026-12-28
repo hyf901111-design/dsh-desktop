@@ -1,5 +1,6 @@
 import type { WebGLRenderer, PerspectiveCamera } from 'three'
 import { streetCamera, type StreetFrame } from './town-camera'
+import { createHills } from './hills'
 import { createTownFountain } from './town-fountain'
 import type { Surfaces } from './surfaces'
 import type { Identity } from './identity'
@@ -174,12 +175,14 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   }
   const board = createTownBoard(map, near, reduced, signal, mapView, showStreet)
   const fountain = createTownFountain(map, near, reduced, signal, mapView, showStreet)
-  const fixtures = [board, fountain]
+  const hills = createHills(map, near, reduced, signal, mapView, paused => life?.pause(paused))
+  const fixtures = [board, fountain, hills]
   const fixtureAt = (node?: HTMLElement) => fixtures.find(prop => prop.button === node)
-  const visiting = () => board.active || fountain.active
+  const visiting = () => board.active || fountain.active || hills.active
   function refreshStreet() {
     if (board.active) board.pose()
     if (fountain.active) fountain.pose()
+    if (hills.active) hills.pose()
   }
   function visit(prop: typeof fixtures[number]) {
     if (busy || drag || !dialog.open || visiting()) return
@@ -195,6 +198,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     const dark = root.dataset.odysseyTheme ? root.dataset.odysseyTheme === 'dark' : root.hasAttribute('data-night')
     if (lastTheme === dark) return
     lastTheme = dark
+    hills.theme(dark)
     life?.theme(dark)
     refreshStreet()
     ground.src = dark ? fieldNight : fieldDay
@@ -268,6 +272,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   function close() {
     board.hide()
     fountain.hide()
+    hills.hide()
     life?.hide()
     finishJourney()
     dialog.close()
@@ -389,7 +394,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   )
   function targetAt(target: EventTarget | null) {
     return target instanceof Element
-      ? (target.closest<HTMLElement>('[data-venue], [data-walker], #town-board, #town-fountain') ?? undefined)
+      ? (target.closest<HTMLElement>('[data-venue], [data-walker], #town-board, #town-fountain, #town-hills') ?? undefined)
       : undefined
   }
   map.addEventListener('focusin', (e) => {
@@ -477,14 +482,16 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     },
     refreshStreet,
     async decodeMap() {
-      const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
+      const layers = [ground, near, hills.image, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
       await Promise.allSettled(layers.map(image => image.decode()))
     },
     attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderStreet: NonNullable<typeof street>) {
+      hills.materials(surfaces)
       street = renderStreet
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
       life.theme(!!lastTheme)
       if (dialog.open) life.show(active)
+      if (hills.active) life.pause(true)
     },
     members(people?: Identity[]) {
       life?.members(people)

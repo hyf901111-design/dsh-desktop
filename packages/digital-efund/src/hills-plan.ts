@@ -44,9 +44,20 @@ for (let band=0; band<3; band++) {
         const k=lengths.findIndex(v=>v>=s)
         const fraction=(s-lengths[k-1]!)/(lengths[k]!-lengths[k-1]!)
         const t=samples[k-1]!+(samples[k]!-samples[k-1]!)*fraction
-        const {x,z}=contour(t,band,side*(11.45+.52*sin(37*t)))
+        let {x,z}=contour(t,band,side*(11.45+.52*sin(37*t)))
         const gate=contour(t,band,0)
-        plots.push({x,z,gate,lot:0,yaw:atan2(gate.x-x,gate.z-z)+.075*sin(12*t)})
+        const yaw=atan2(gate.x-x,gate.z-z)+.075*sin(12*t)
+        // Set the terrace back from a tight bend by its nearest front
+        // corner. Center clearance alone can leave a wall on the pavement.
+        for(const edge of [-6.05,6.05]) {
+          const corner={x:x+edge*cos(yaw)+5.95*sin(yaw),z:z-edge*sin(yaw)+5.95*cos(yaw)}
+          const clearance=Math.min(...paths[band]!.map(p=>distance(corner,p)))
+          if(clearance<4) {
+            x-=(4-clearance)*sin(yaw)
+            z-=(4-clearance)*cos(yaw)
+          }
+        }
+        plots.push({x,z,gate,lot:0,yaw})
       }
     }
   }

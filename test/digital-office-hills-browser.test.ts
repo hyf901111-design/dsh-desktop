@@ -1,0 +1,253 @@
+import { expect, it } from 'vitest'
+import { build } from 'esbuild'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
+import { officeFixture } from './digital-office-fixture'
+import { boot, shell } from './digital-office-library-fixture'
+
+it('visits a mapped home, reads only its shared shelves, moves between organizations, and returns to town', async () => {
+  const pw = await import(
+    process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
+  )
+  const client = await build({
+    stdin: { contents: boot, resolveDir: process.cwd() },
+    loader: { '.css': 'text' },
+    define: { 'process.env.NODE_ENV': '"production"' },
+    format: 'iife',
+    bundle: true,
+    write: false,
+    minify: true,
+    target: 'chrome120',
+  })
+  const pages = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
+  const f = officeFixture()
+  const read = f.account.messagingRequest.bind(f.account)
+  const organizations = [
+    { id: 'same', name: '第一组织' },
+    { id: 'second', name: '第二组织' },
+  ]
+  const second = [{ id: 'q12', owner: '兰汀', lot: 3, character: 'helen' }]
+  const residents = Array.from({ length: 8 }, (_, i) => ({
+    id: i ? 'u' + (i - 1) : 'reader',
+    owner: ['演练用户', '小岚', '翎风', '晨风', '小南', '夏山', '小池', '平川'][i],
+    lot: i + 1,
+    character: i % 2 ? 'helen' : 'athena',
+  }))
+  const file = 'b'.repeat(32),
+    other = 'd'.repeat(32),
+    mine = 'c'.repeat(32)
+  let canRead = true,
+    overcrowded = false,
+    revoked = false
+  const queries: string[] = []
+  f.account.messagingRequest = async (path, init) => {
+    if (!path.startsWith('/digital-office/homes')) return read(path, init)
+    const params = new URL(path, 'https://fixture.invalid').searchParams
+    const org = params.get('org') ?? 'same'
+    const resident = params.get('resident')
+    if (revoked) return new Response(null, { status: 403 })
+    if (resident) {
+      queries.push(org + '/' + resident)
+      return Response.json({
+        mine: resident === 'reader',
+        shares: resident === 'reader' ? [mine] : resident === 'u0' && canRead ? [file] : [],
+      })
+    }
+    const homes =
+      org === 'second'
+        ? second
+        : overcrowded
+          ? [
+              ...residents,
+              ...Array.from({ length: 113 }, (_, i) => ({
+                id: 'n' + i,
+                owner: '住户' + (9 + i),
+                lot: i + 9,
+                character: 'zeus',
+              })),
+            ]
+          : residents
+    return Response.json({ organizations, organization: organizations.find((o) => o.id === org), homes })
+  }
+  const browser = await pw.chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--enable-unsafe-swiftshader'],
+  })
+  const tab = await browser.newPage({ viewport: { width: 1320, height: 840 }, reducedMotion: 'reduce' })
+  const errors: string[] = []
+  tab.on('pageerror', (e: Error) => errors.push(e.message))
+  const capture = async (name: string) => {
+    if (process.env.OFFICE_CAPTURE)
+      await tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, 'hills-' + name + '.png') })
+  }
+  try {
+    tab.setDefaultTimeout(17000)
+    await tab.route('**/*', (route: any) =>
+      route.request().url() === 'http://localhost/'
+        ? route.fulfill({ contentType: 'text/html;charset=utf-8', body: shell })
+        : (errors.push('Unexpected network request'), route.abort()),
+    )
+    await tab.exposeFunction('officeRequest', (data: { action: string }) => f.request(data))
+    await tab.exposeFunction('loadCatalog', async () => [
+      { id: file, name: '云海观察.pdf', category: '行业研究', owner: '小岚' },
+      { id: other, name: '另一份材料.pdf', category: '内部存档', owner: '小岚' },
+    ])
+    await tab.exposeFunction('loadReceipts', async () => [
+      { id: 'local-doc', shareId: mine, name: '微风说明.docx', category: '写作' },
+      { id: 'untitled', shareId: other, name: '归档.docx', category: '旧共享' },
+    ])
+    await tab.goto('http://localhost/')
+    await tab.addScriptTag({ content: client.outputFiles[0]!.text })
+    await tab.evaluate((pages: any) => (window as any).attach(pages), pages)
+    const scene = tab.frameLocator('iframe[data-digital-office="scene"]')
+    const landmark = scene.locator('#town-hills')
+    const hills = scene.locator('#hills-view[open]')
+    const back = hills.locator('#hills-return')
+    const study = hills.locator('#hills-study')
+    const list = hills.locator('#hills-picker')
+    const org = hills.locator('[data-menu="org"]')
+    const mineButton = hills.locator('[data-mine]')
+    const search = hills.getByRole('button', { name: '查找住户' })
+    const pin = hills.locator('.hill-pins button[aria-label*="小岚"]')
+    const canvas = hills.locator('canvas')
+    await scene.locator('#view[data-ready]').waitFor()
+    const box = await landmark.boundingBox()
+    await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await scene.getByText('山麓社区', { exact: true }).waitFor()
+    await capture('town')
+    await tab.emulateMedia({ reducedMotion: 'no-preference' })
+    await tab.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await hills.locator('.hill-pins button').first().waitFor({ state: 'attached' })
+    await scene.locator('#hills-view[data-ready]').waitFor()
+    await pin.waitFor()
+    expect(await hills.locator('.hill-pins button').count()).toBe(8)
+    expect(await hills.innerText()).not.toContain('兰汀')
+    await capture('map')
+    await tab.evaluate(() => {
+      document.documentElement.dataset.odysseyTheme = 'light'
+    })
+    await scene.locator('html[data-odyssey-theme="light"]').waitFor()
+    await capture('day')
+    const before = await pin.boundingBox()
+    await tab.mouse.move(before.x + before.width / 2, before.y + before.height + 74)
+    await tab.mouse.down()
+    await tab.mouse.move(before.x + before.width / 2 + 20, before.y + before.height + 66, { steps: 5 })
+    await tab.mouse.up()
+    await expect.poll(async () => Math.abs((await pin.boundingBox()).x - before.x)).toBeGreaterThan(6)
+    expect(await study.isVisible()).toBe(false)
+
+    // Tap the actual roof below its label. Neither map hover nor entering
+    // a home can fetch file metadata or send a message.
+    const point = await pin.boundingBox()
+    await tab.mouse.click(point.x + point.width / 2, point.y + point.height + 63)
+    await study.waitFor()
+    expect(await study.getAttribute('data-resident')).toBe('u0')
+    expect(await hills.locator('#hills-owner').innerText()).toBe('小岚的家')
+    await capture('house')
+    await study.evaluate((button: HTMLButtonElement) => button.click())
+    expect(queries).toEqual([])
+    await study.click()
+    const shelf = tab.getByRole('dialog', { name: '小岚的书房' })
+    const folder = shelf.getByRole('button', { name: '行业研究' })
+    await folder.waitFor()
+    expect(await shelf.innerText()).not.toContain('内部存档')
+    await capture('study')
+    await tab.evaluate(() => {
+      document.documentElement.dataset.odysseyTheme = 'dark'
+    })
+    await scene.locator('html[data-odyssey-theme="dark"]').waitFor()
+    await expect.poll(() => hills.getAttribute('data-level')).toBe('study')
+    await folder.click()
+    await shelf.getByText('云海观察.pdf').click()
+    await expect.poll(() => tab.evaluate(() => (window as any).selected)).toBe('knowledge-file:' + file)
+    await capture('files')
+    expect(
+      await canvas.evaluate(
+        () => document.body.innerText.includes('云海观察') || document.body.innerText.includes('行业研究'),
+      ),
+    ).toBe(false)
+    await tab.evaluate(() => {
+      ;(window as any).selected = undefined
+    })
+    canRead = false
+    await shelf.getByText('云海观察.pdf').click()
+    await shelf.getByText('暂时没有共享文件').waitFor()
+    expect(await tab.evaluate(() => (window as any).selected)).toBeUndefined()
+    expect(new Set(queries)).toEqual(new Set(['same/u0']))
+    await shelf.getByRole('button', { name: '离开书架' }).click()
+    await study.waitFor()
+    await back.click()
+    await mineButton.waitFor()
+    await tab.emulateMedia({ reducedMotion: 'reduce' })
+    await mineButton.click()
+    await study.waitFor()
+    expect(await study.getAttribute('data-resident')).toBe('reader')
+    await capture('own')
+    await study.click()
+    const own = tab.getByRole('dialog', { name: '演练用户的书房' })
+    await own.getByRole('button', { name: '写作' }).waitFor()
+    expect(await own.innerText()).not.toContain('旧共享')
+    await own.getByRole('button', { name: '离开书架' }).click()
+    await study.waitFor()
+    await back.click()
+
+    await org.click()
+    await list.getByText('第二组织').click()
+    await hills.locator('.hill-pins button[aria-label*="兰汀"]').waitFor()
+    expect(await hills.locator('.hill-pins button').count()).toBe(1)
+    expect(await hills.innerText()).not.toContain('小岚')
+    expect(await mineButton.isVisible()).toBe(false)
+    await search.click()
+    await list.getByRole('searchbox').fill('003')
+    await list.getByText('兰汀').click()
+    await study.waitFor()
+    expect(await study.getAttribute('data-org')).toBe('second')
+    await back.click()
+    overcrowded = true
+    await org.click()
+    await list.getByText('第一组织').click()
+    await hills.locator('[data-menu="area"]:visible').waitFor()
+    expect(await hills.locator('.hill-pins button').count()).toBe(120)
+    await capture('full')
+    await search.click()
+    await list.getByRole('searchbox').fill('121')
+    await list.getByText('住户121').click()
+    await study.waitFor()
+    expect(await study.getAttribute('data-resident')).toBe('n112')
+    await tab.setViewportSize({ width: 725, height: 840 })
+    await expect.poll(async () => (await canvas.boundingBox()).width).toBe(385)
+    await capture('narrow')
+    await study.click()
+    await tab.getByText('暂时没有共享文件').waitFor()
+    await tab.getByRole('button', { name: '离开书架' }).click()
+    await study.waitFor()
+    await back.click()
+    await expect.poll(() => hills.locator('[data-menu="area"]').innerText()).toContain('2')
+    expect(await hills.locator('.hill-pins button').count()).toBe(1)
+    await mineButton.click()
+    await study.waitFor()
+    revoked = true
+    await study.click()
+    await hills.getByText('组织成员已变化，请重新进入').waitFor()
+    expect(await hills.locator('.hill-pins button').count()).toBe(0)
+    expect(await hills.locator('#hills-owner').textContent()).toBe('')
+    await back.click()
+    await hills.waitFor({ state: 'hidden' })
+    await landmark.waitFor()
+    await landmark.press('Enter')
+    await hills.getByText('组织成员已变化，请重新进入').waitFor()
+    expect(await hills.locator('.hill-pins button').count()).toBe(0)
+    await back.click()
+    await hills.waitFor({ state: 'hidden' })
+    expect(errors).toEqual([])
+    expect(f.delivered).toHaveLength(0)
+  } catch (error) {
+    await capture('error')
+    if (errors.length) console.error(errors)
+    throw error
+  } finally {
+    await browser.close()
+    f.service.dispose()
+  }
+}, 120000)

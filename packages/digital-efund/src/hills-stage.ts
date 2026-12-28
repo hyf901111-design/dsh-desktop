@@ -1,0 +1,435 @@
+import * as T from 'three'
+import type { Resident } from './resident'
+import { district, districtLights, type Parcel } from './hills-park'
+import { Avenue, streetFinishes } from './hills-kit'
+import { groundHeight } from './hills-plan'
+import { interior } from './hills-interior'
+import { shell } from './hills-villas'
+import { houseScale } from './home-design'
+import { shelfLayout, wallShelf } from './library-shelf'
+import type { Surfaces } from './surfaces'
+
+const { sin, cos, min, max } = Math
+const { clamp, smoothstep, lerp } = T.MathUtils
+const direction = (yaw: number, pitch: number) =>
+  new T.Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+const streetYaw = 0.41,
+  pitch = 0.762
+const eyeDistance = 740
+const ease = (t: number) => t * t * t * (t * (6 * t - 15) + 10)
+type Shot = { center: T.Vector3; span: number; yaw: number; pitch: number; indoors: number; reading: number }
+type Flight = {
+  start: Shot
+  end: Shot
+  duration: number
+  first?: number
+  done?: () => void
+  arc?: ReturnType<typeof scenicArc>
+}
+
+// An address selected from search may be well beyond the current viewport.
+// Follow a circular arc in (ground distance, lens span), parameterised by
+// visible travel. This lifts the lens above intervening streets and tilts
+// into the room only on the last leg. Leaving traces the same arc in reverse.
+function scenicArc(a: Shot, b: Shot) {
+  const distance = a.center.distanceTo(b.center) * 1.62
+  if (a.indoors === b.indoors || distance < 1.18 * max(a.span, b.span)) return
+  const mid = (distance ** 2 + b.span ** 2 - a.span ** 2) / (2 * distance)
+  const radius = Math.hypot(a.span, mid)
+  const start = Math.asinh(-mid / a.span)
+  const end = Math.asinh((distance - mid) / b.span)
+  return {
+    duration: min(765, (end - start) * 129),
+    at(progress: number) {
+      const angle = lerp(start, end, progress)
+      const arrival = b.indoors > a.indoors ? max(0, angle / end) : min(1, 1 - angle / start)
+      return { span: radius / Math.cosh(angle), pan: (mid + radius * Math.tanh(angle)) / distance, amount: arrival }
+    },
+  }
+}
+
+function cutaway(p: Parcel, night: boolean, s: Surfaces) {
+  const inside = interior(p, s, night)
+  const finishes = streetFinishes()
+  const roof = new Avenue(night, finishes)
+  shell(roof.at(), p.design)
+  const outside = roof.finish()
+  outside.position.copy(p.center)
+  outside.rotation.y = p.plot.yaw
+  for (const m of [finishes.stone, finishes.light]) m.transparent = true
+  const root = new T.Group()
+  root.add(inside.structure, outside)
+  // Give rooms their own warm daylight, without brightening the rest
+  // of the district when the exterior is in evening mode.
+  const glow = new T.PointLight(0xffd59c, 0, 9, 1.36)
+  glow.position.copy(p.center).add(new T.Vector3(0, 4.63, 0))
+  const skylight = new T.PointLight(0xffe7bf, 0, 4.46, 1.22)
+  skylight.position.copy(inside.focus).add(direction(inside.shelfYaw, 0.596).multiplyScalar(1.66))
+  const entrance = new T.PointLight(0xffefd4, 0, 5.17, 1.73)
+  entrance.position.copy(p.center).add(direction(p.plot.yaw, 0.47).multiplyScalar(3.35))
+  root.add(glow, skylight, entrance)
+  return {
+    root,
+    inside,
+    parcel: p,
+    update(amount: number, reading: number) {
+      const reveal = smoothstep(amount, 0.39, 0.954)
+      outside.visible = reveal < 1
+      inside.structure.visible = reveal > 0.003
+      finishes.stone.opacity = finishes.light.opacity = 1 - reveal
+      finishes.shade.opacity = finishes.glow.opacity = 0.412 * (1 - reveal)
+      outside.position.y = p.center.y + 0.525 * reveal
+      glow.intensity = reveal * (night ? 19 : 5)
+      entrance.intensity = reveal * (night ? 5.7 : 2.2)
+      skylight.intensity = reveal * (night ? 3.65 : 0.97) + reading * 1.7
+      // Light an adjacent property if applicable, but do not let a tall
+      // plant or the former rooftop cast a shadow across the living room.
+      outside.traverse((n) => {
+        if (n instanceof T.Mesh && n.material === finishes.stone) n.castShadow = reveal < 0.08
+      })
+    },
+    dispose() {
+      inside.dispose()
+      roof.dispose()
+      finishes.dispose()
+      root.removeFromParent()
+    },
+  }
+}
+
+function mapShot(homes: Parcel[], ratio: number): Shot {
+  const first = homes.find((p) => p.home.mine) ?? homes[0]
+  const center = new T.Vector3()
+  if (first) {
+    const block = homes.filter((p) => p.center.distanceTo(first.center) < 37)
+    for (const p of block) center.add(p.center)
+    center.multiplyScalar(1 / block.length).lerp(first.center, 0.24)
+  }
+  center.y += 0.9
+  return {
+    center,
+    span: homes.length > 2 ? max(56, 65 / ratio) : max(40, 49 / ratio),
+    yaw: streetYaw,
+    pitch,
+    indoors: 0,
+    reading: 0,
+  }
+}
+
+export class HillsStage {
+  private renderer: T.WebGLRenderer
+  private scene = new T.Scene()
+  private camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 1600)
+  private park: ReturnType<typeof district>
+  private lights: ReturnType<typeof districtLights>
+  private house?: ReturnType<typeof cutaway>
+  private flight?: Flight
+  private frame = 0
+  private lastTick = 0
+  private lastShadow = new T.Vector3(1e4, 0, 0)
+  private shadowSpan = 0
+  private street: Shot
+  private current: Shot
+  private w = 1
+  private h = 1
+  private dpr = 1
+  constructor(
+    canvas: HTMLCanvasElement,
+    homes: Resident[],
+    private night: boolean,
+    private surfaces: Surfaces,
+    private reduced: MediaQueryList,
+    private redraw: () => void,
+  ) {
+    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'low-power' })
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.autoUpdate = false
+    this.renderer.shadowMap.type = T.PCFShadowMap
+    this.renderer.setClearColor(night ? 0x142537 : 0x9eb78a)
+    this.park = district(homes, night)
+    this.lights = districtLights(night, 98, new T.Vector3())
+    this.scene.add(this.park.root, this.lights.root)
+    this.w = canvas.clientWidth || 1
+    this.h = canvas.clientHeight || 1
+    this.current = this.street = mapShot(this.parcels, this.w / this.h)
+    this.resize(this.w, this.h, true)
+  }
+  get parcels() {
+    return this.park.parcels
+  }
+  get currentParcel() {
+    return this.house?.parcel
+  }
+  get moving() {
+    return !!this.flight
+  }
+  get span() {
+    return this.current.span
+  }
+  private insideShot(reading = false): Shot {
+    const { inside, parcel } = this.house!
+    const { design, plot, center } = parcel
+    if (reading) {
+      const row = shelfLayout(4, this.w, this.h).row
+      return {
+        center: inside.focus,
+        span: (this.h * wallShelf.step * houseScale) / row,
+        yaw: inside.shelfYaw,
+        pitch: 0,
+        indoors: 1,
+        reading: 1,
+      }
+    }
+    const span = max(
+      (design.width * (design.sideStudy ? 1.363 : 1.267) * this.h) / this.w,
+      design.depth * (design.sideStudy ? 1.465 : 1.29),
+    )
+    return {
+      center: center.clone().add(new T.Vector3(0, 0.768, 0)),
+      span: span * houseScale,
+      yaw: plot.yaw + design.living * (design.sideStudy ? 0.34 : 0.125),
+      pitch: design.sideStudy ? 0.873 : 0.81,
+      indoors: 1,
+      reading: 0,
+    }
+  }
+  private invalidate() {
+    if (!this.frame) this.frame = requestAnimationFrame(this.tick)
+  }
+  private fly(end: Shot, duration: number, done?: () => void) {
+    const arc = scenicArc(this.current, end)
+    this.flight = {
+      start: this.current,
+      end,
+      duration: this.reduced.matches ? 0 : duration + (arc?.duration ?? 0),
+      done,
+      arc,
+    }
+    this.invalidate()
+  }
+  private tick = (time: number) => {
+    this.frame = 0
+    if (!this.flight && this.house && !this.reduced.matches && time - this.lastTick < 45) {
+      this.invalidate()
+      return
+    }
+    this.lastTick = time
+    const f = this.flight
+    let completed: Flight | undefined
+    if (f) {
+      f.first ??= time
+      const t = f.duration ? clamp((time - f.first) / f.duration, 0, 1) : 1
+      const v = ease(t)
+      const a = f.start,
+        b = f.end
+      // In optical space, equal travel per second is a ratio, not a fixed
+      // number of metres. Pan before diving and pull up before panning back.
+      const arc = f.arc?.at(v)
+      const span = arc?.span ?? Math.exp(lerp(Math.log(a.span), Math.log(b.span), v))
+      const pan = arc?.pan ?? (Math.abs(a.span - b.span) < 0.001 ? v : (a.span - span) / (a.span - b.span))
+      const amount = arc?.amount ?? v
+      const turn = Math.atan2(sin(b.yaw - a.yaw), cos(b.yaw - a.yaw))
+      this.current = {
+        center: a.center.clone().lerp(b.center, pan),
+        span,
+        yaw: a.yaw + turn * amount,
+        pitch: lerp(a.pitch, b.pitch, amount),
+        indoors: lerp(a.indoors, b.indoors, amount),
+        reading: lerp(a.reading, b.reading, amount),
+      }
+      if (t >= 1) {
+        this.current = b
+        this.flight = undefined
+        completed = f
+      }
+    }
+    const shot = this.current
+    if (this.house) {
+      if (f) {
+        this.house.update(shot.indoors, shot.reading)
+        this.lights.sky.intensity = lerp(this.night ? 1.36 : 1.87, 1.96, shot.indoors)
+      }
+      this.house.inside.animateOwner(this.reduced.matches ? 0 : time / 1000)
+    }
+    this.draw()
+    if (f || !this.house) this.redraw()
+    completed?.done?.()
+    if (this.flight || (this.house && !this.reduced.matches && shot.reading < 1)) this.invalidate()
+  }
+  private draw() {
+    const { camera, renderer, current: p } = this
+    const wide = (p.span * this.w) / this.h
+    camera.position.copy(direction(p.yaw, p.pitch)).multiplyScalar(eyeDistance).add(p.center)
+    camera.lookAt(p.center)
+    camera.top = p.span / 2
+    camera.bottom = -p.span / 2
+    camera.right = wide / 2
+    camera.left = -wide / 2
+    const far = min(eyeDistance - 0.1, max(wide, p.span) * 2 + 24)
+    // Once inside the study the lens is in front of its shelves. The rest
+    // of the valley must never cut through the cover of a book.
+    const close = smoothstep(p.reading, 0.15, 0.93)
+    const nearRoom = lerp(far, max(p.span * 1.1, 9), smoothstep(p.indoors, 0.41, 1))
+    camera.near = eyeDistance - lerp(nearRoom, 0.52, close)
+    camera.far = eyeDistance + lerp(far, 2.4, close)
+    camera.updateProjectionMatrix()
+    this.shadows()
+    renderer.render(this.scene, camera)
+  }
+  private shadows() {
+    const {
+      current: p,
+      lights: { sun },
+    } = this
+    const span = p.indoors > 0.65 ? 24 : max(86, Math.ceil((p.span * max(1, this.w / this.h)) / 70) * 84)
+    if (this.shadowSpan === span && this.lastShadow.distanceTo(p.center) < span * 0.177) return
+    this.lastShadow.copy(p.center)
+    this.shadowSpan = span
+    sun.position.copy(p.center).add(new T.Vector3(span * 0.64, span * 0.87, span * 0.37))
+    sun.target.position.copy(p.center)
+    Object.assign(sun.shadow.camera, {
+      left: -span / 2,
+      right: span / 2,
+      top: span / 2,
+      bottom: -span / 2,
+      near: 0.1,
+      far: span * 3,
+    })
+    sun.shadow.camera.updateProjectionMatrix()
+    this.renderer.shadowMap.needsUpdate = true
+  }
+  resize(w: number, h: number, first = false) {
+    if (!w || !h) return
+    const dpr = min(window.devicePixelRatio || 1, 2, 2688 / max(w, h))
+    if (!first && this.w === w && this.h === h && this.dpr === dpr) return
+    this.dpr = dpr
+    this.w = w
+    this.h = h
+    this.renderer.setPixelRatio(dpr)
+    this.renderer.setSize(w, h, false)
+    if (this.house) {
+      if (this.flight?.end.indoors === 1) {
+        this.flight.end = this.insideShot(!!this.flight.end.reading)
+        this.flight.arc = scenicArc(this.flight.start, this.flight.end)
+      } else if (!this.flight) this.current = this.insideShot(!!this.current.reading)
+    }
+    this.draw()
+  }
+  intro() {
+    this.current = { ...this.street, span: this.street.span * 1.86, pitch: 0.989 }
+    this.fly(this.street, 992)
+  }
+  overview() {
+    this.street = mapShot(this.parcels, this.w / this.h)
+    this.fly(this.street, 675)
+  }
+  pan(dx: number, dy: number, factor = 1, cx = 0, cy = 0) {
+    if (this.house) return
+    this.flight = undefined
+    const { center, span } = this.current
+    const size = clamp(span * factor, 18, max(28, min(298, (490 * this.h) / this.w)))
+    const along = (cx * (span - size) - dx * span) / this.h
+    const down = (cy * (span - size) - dy * span) / this.h / sin(pitch)
+    const x = clamp(center.x + cos(streetYaw) * along + sin(streetYaw) * down, -207, 223)
+    const z = clamp(center.z - sin(streetYaw) * along + cos(streetYaw) * down, -181, 172)
+    this.current = this.street = { ...this.street, center: new T.Vector3(x, groundHeight(x, z) + 0.98, z), span: size }
+    this.invalidate()
+  }
+  /**
+   * Intersect against the oriented volume of a villa and its garden, in
+   * front-to-back order. Glows, water and shadows never consume a click.
+   */
+  pick(x: number, y: number) {
+    if (this.house) return
+    const pointer = new T.Raycaster()
+    pointer.setFromCamera(new T.Vector2((x / this.w) * 2 - 1, 1 - (y / this.h) * 2), this.camera)
+    const normal = new T.Vector3(0, 1, 0)
+    const hit = new T.Vector3()
+    let nearest = Infinity,
+      parcel: Parcel | undefined
+    for (const p of this.parcels) {
+      const local = pointer.ray.clone()
+      local.origin.sub(p.center).applyAxisAngle(normal, -p.plot.yaw)
+      local.direction.applyAxisAngle(normal, -p.plot.yaw)
+      for (const [width, h, back, front] of [
+        [4.24, [3, 6].includes(p.design.style) ? 3.25 : 5.56, -3.36, 3.19],
+        [6, 0.97, -4.76, 7.2],
+      ] as const) {
+        const box = new T.Box3(new T.Vector3(-width, -0.234, back), new T.Vector3(width, h, front))
+        if (local.intersectBox(box, hit)) {
+          const d = hit.distanceToSquared(local.origin)
+          if (d < nearest) {
+            nearest = d
+            parcel = p
+          }
+        }
+      }
+    }
+    return parcel
+  }
+  project(point: T.Vector3, height = 0) {
+    const p = point.clone()
+    p.y += height
+    p.project(this.camera)
+    return { x: ((1 + p.x) * this.w) / 2, y: ((1 - p.y) * this.h) / 2 }
+  }
+  study() {
+    if (!this.house) return
+    const { x, y } = this.project(this.house.inside.focus)
+    const side = this.house.parcel.design.sideStudy
+    return {
+      x,
+      y,
+      w: (this.h / this.span) * houseScale * (side ? 2.45 : 3.86),
+      h: (this.h / this.span) * houseScale * (side ? 3.55 : 2.5),
+    }
+  }
+  private clearRoom() {
+    if (!this.house) return
+    this.house.dispose()
+    this.house = undefined
+    this.park.roof()
+    this.shadowSpan = 0
+  }
+  enter(p: Parcel, done: () => void) {
+    this.street = { ...this.current, indoors: 0, reading: 0 }
+    this.house = cutaway(p, this.night, this.surfaces)
+    this.park.roof(p.home.lot)
+    this.scene.add(this.house.root)
+    this.fly(this.insideShot(), 1090, done)
+  }
+  read(on: boolean, done: () => void) {
+    if (this.house) this.fly(this.insideShot(on), 793, done)
+  }
+  exit(done: () => void) {
+    this.fly(this.street, 885, () => {
+      this.clearRoom()
+      this.draw()
+      done()
+    })
+  }
+  restore(from: HillsStage, reading: boolean) {
+    this.street = this.current = from.street
+    const same = this.parcels.find((p) => p.home.id === from.currentParcel?.home.id)
+    if (same) {
+      this.house = cutaway(same, this.night, this.surfaces)
+      this.park.roof(same.home.lot)
+      this.scene.add(this.house.root)
+      this.current = this.insideShot(reading)
+      this.house.update(1, this.current.reading)
+      this.lights.sky.intensity = 1.96
+      this.house.inside.animateOwner(0)
+      if (!this.current.reading && !this.reduced.matches) this.invalidate()
+    }
+    this.draw()
+  }
+  dispose() {
+    cancelAnimationFrame(this.frame)
+    this.flight = undefined
+    this.clearRoom()
+    this.park.dispose()
+    this.lights.dispose()
+    this.renderer.dispose()
+    this.renderer.forceContextLoss()
+  }
+}

@@ -1,0 +1,246 @@
+import * as T from 'three'
+
+type Finish = 'stone' | 'light' | 'glow' | 'shade'
+type Form = 'block' | 'post' | 'ball' | 'pine' | 'hip' | 'gable' | 'leaf' | 'pool' | 'disc' | 'arch' | 'plane'
+type Pieces = { form: Form; finish: Finish; matrices: T.Matrix4[]; tints: T.Color[]; lots: number[] }
+const pi = Math.PI
+
+// A few indexed silhouettes keep the outline crisp even when the camera
+// flies straight up to an eave or follows a palm frond.
+function sculpture(points: number[][], faces: number[][]) {
+  const geo = new T.BufferGeometry()
+  const p: number[] = []
+  for (const face of faces)
+    for (let i = 2; i < face.length; i++) {
+      for (const index of [face[0]!, face[i - 1]!, face[i]!]) p.push(...points[index]!)
+    }
+  geo.setAttribute('position', new T.Float32BufferAttribute(p, 3))
+  geo.computeVertexNormals()
+  return geo
+}
+function roof(span: number) {
+  return sculpture(
+    [
+      [-0.5, 0, 0.5],
+      [0.5, 0, 0.5],
+      [0.5, 0, -0.5],
+      [-0.5, 0, -0.5],
+      [-span, 1, 0],
+      [span, 1, 0],
+    ],
+    [
+      [0, 1, 5, 4],
+      [1, 2, 5],
+      [2, 3, 4, 5],
+      [3, 0, 4],
+      [0, 3, 2, 1],
+    ],
+  )
+}
+function shape(form: Form): T.BufferGeometry {
+  switch (form) {
+    case 'block':
+      return new T.BoxGeometry()
+    case 'post':
+      return new T.CylinderGeometry(0.88, 1, 1, 9)
+    case 'ball':
+      return new T.IcosahedronGeometry(1)
+    case 'pine':
+      return new T.ConeGeometry(1, 1, 8)
+    case 'disc':
+      return new T.CylinderGeometry(1, 1, 1, 36)
+    case 'pool':
+      return new T.CylinderGeometry(1, 1, 1, 12)
+    case 'hip':
+      return roof(0.245)
+    case 'gable':
+      return roof(0.5)
+    case 'plane':
+      return new T.PlaneGeometry().rotateX(-pi / 2)
+    case 'arch': {
+      const arch = new T.Shape()
+      arch.moveTo(-0.5, -0.5)
+      arch.lineTo(0.5, -0.5)
+      arch.lineTo(0.5, 0.14)
+      arch.bezierCurveTo(0.5, 0.62, -0.5, 0.62, -0.5, 0.14)
+      return new T.ShapeGeometry(arch, 10)
+    }
+    case 'leaf':
+      return sculpture(
+        [
+          [0, 0, 0],
+          [-0.42, 0.38, 0.32],
+          [0, 0.51, 0.4],
+          [0.46, 0.36, 0.34],
+          [-0.33, 0.23, 0.7],
+          [0, 0.31, 0.76],
+          [0.33, 0.17, 0.74],
+          [0, -0.52, 1],
+        ],
+        [
+          [0, 1, 2],
+          [0, 2, 3],
+          [1, 4, 5, 2],
+          [2, 5, 6, 3],
+          [4, 7, 5],
+          [5, 7, 6],
+        ],
+      )
+  }
+}
+
+export function disposeScene(root: T.Object3D) {
+  root.traverse((node) => {
+    if (node instanceof T.InstancedMesh) node.dispose()
+    if (node instanceof T.Mesh) node.geometry.dispose()
+  })
+  root.removeFromParent()
+}
+
+export class Avenue {
+  private pieces = new Map<string, Pieces>()
+  private placements: { mesh: T.InstancedMesh; placements: Map<number, number[]>; matrices: T.Matrix4[] }[] = []
+  readonly root = new T.Group()
+  private hidden = 0
+  constructor(
+    readonly night: boolean,
+    readonly finishes: Record<Finish, T.Material>,
+  ) {}
+  at(x = 0, y = 0, z = 0, yaw = 0, lot = 0) {
+    return new Builder(this, new T.Matrix4().makeRotationY(yaw).setPosition(x, y, z), lot)
+  }
+  add(form: Form, finish: Finish, m: T.Matrix4, color: number, lot: number) {
+    // Cull whole blocks, including their instance data. A close-up of one
+    // front door should not redraw every balcony on the far hill.
+    const key =
+      form + finish + '/' + Math.floor((m.elements[12] + 37) / 74) + '/' + Math.floor((m.elements[14] + 37) / 74)
+    let group = this.pieces.get(key)
+    if (!group) {
+      group = { form, finish, matrices: [], tints: [], lots: [] }
+      this.pieces.set(key, group)
+    }
+    group.matrices.push(m)
+    group.tints.push(new T.Color(color))
+    group.lots.push(lot)
+  }
+  finish() {
+    for (const { form, finish, matrices, tints, lots } of this.pieces.values()) {
+      const mesh = new T.InstancedMesh(shape(form), this.finishes[finish], matrices.length)
+      const placements = new Map<number, number[]>()
+      matrices.forEach((m, i) => {
+        mesh.setMatrixAt(i, m)
+        mesh.setColorAt(i, tints[i]!)
+        const lot = lots[i]!
+        if (!lot) return
+        let indices = placements.get(lot)
+        if (!indices) placements.set(lot, (indices = []))
+        indices.push(i)
+      })
+      if (placements.size) this.placements.push({ mesh, placements, matrices })
+      mesh.castShadow = mesh.receiveShadow = finish === 'stone'
+      mesh.computeBoundingSphere()
+      if (finish === 'glow') mesh.renderOrder = 2
+      this.root.add(mesh)
+    }
+    this.pieces.clear()
+    return this.root
+  }
+  // Hide only the shell of the visited property. Its garden, neighbors
+  // and terrace stay exactly where they were on the approach.
+  cutaway(lot: number) {
+    if (this.hidden === lot) return
+    const blank = new T.Matrix4().makeTranslation(0, -2000, 0)
+    for (const { mesh, placements, matrices } of this.placements) {
+      for (const i of placements.get(this.hidden) ?? []) mesh.setMatrixAt(i, matrices[i]!)
+      for (const i of placements.get(lot) ?? []) mesh.setMatrixAt(i, blank)
+      mesh.instanceMatrix.needsUpdate = true
+    }
+    this.hidden = lot
+  }
+  dispose() {
+    disposeScene(this.root)
+    this.placements.length = 0
+    this.pieces.clear()
+  }
+}
+
+const rotation = (yaw: number, pitch: number, roll: number) =>
+  new T.Matrix4().makeRotationFromEuler(new T.Euler(pitch, yaw, roll, 'YXZ'))
+export class Builder {
+  constructor(
+    private avenue: Avenue,
+    private basis: T.Matrix4,
+    private lot: number,
+  ) {}
+  get night() {
+    return this.avenue.night
+  }
+  at(x: number, y: number, z: number, yaw = 0, scale = 1, pitch = 0, roll = 0, lot = this.lot) {
+    const frame = rotation(yaw, pitch, roll).setPosition(x, y, z)
+    if (scale !== 1) frame.scale(new T.Vector3(scale, scale, scale))
+    return new Builder(this.avenue, this.basis.clone().multiply(frame), lot)
+  }
+  shape(
+    form: Form,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    tint: number,
+    finish: Finish = 'stone',
+  ) {
+    const frame = new T.Matrix4().makeScale(w, h, d).setPosition(x, y, z)
+    this.avenue.add(form, finish, this.basis.clone().multiply(frame), tint, this.lot)
+  }
+  box(x: number, y: number, z: number, w: number, h: number, d: number, color: number, finish: Finish = 'stone') {
+    this.shape('block', x, y, z, w, h, d, color, finish)
+  }
+  orb(x: number, y: number, z: number, w: number, h: number, d: number, color: number) {
+    this.shape('ball', x, y, z, w, h, d, color)
+  }
+  post(x: number, y: number, z: number, r: number, h: number, color: number) {
+    this.shape('post', x, y, z, r, h, r, color)
+  }
+  light(x: number, y: number, z: number, w: number, d: number, tint = 0xffc879) {
+    if (this.night) this.shape('plane', x, y, z, w, 1, d, tint, 'glow')
+  }
+  shade(x: number, y: number, z: number, w: number, d: number) {
+    this.shape('plane', x, y, z, w, 1, d, 0x121b26, 'shade')
+  }
+}
+
+export function streetFinishes() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 96
+  const ctx = canvas.getContext('2d')!
+  const halo = ctx.createRadialGradient(48, 48, 0, 48, 48, 48)
+  halo.addColorStop(0, '#fff')
+  halo.addColorStop(0.38, '#ffffff80')
+  halo.addColorStop(0.8, '#ffffff16')
+  halo.addColorStop(1, '#ffffff00')
+  ctx.fillStyle = halo
+  ctx.fillRect(0, 0, 96, 96)
+  const map = new T.CanvasTexture(canvas)
+  const stone = new T.MeshLambertMaterial({ side: T.DoubleSide, flatShading: true, forceSinglePass: true })
+  const light = new T.MeshBasicMaterial({ side: T.DoubleSide })
+  const glow = new T.MeshBasicMaterial({
+    map,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  })
+  const shade = new T.MeshBasicMaterial({ map, transparent: true, opacity: 0.42, depthWrite: false })
+  return {
+    stone,
+    light,
+    glow,
+    shade,
+    dispose() {
+      map.dispose()
+      for (const item of [stone, light, glow, shade]) item.dispose()
+    },
+  }
+}

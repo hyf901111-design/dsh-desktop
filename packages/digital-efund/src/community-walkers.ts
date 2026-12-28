@@ -219,13 +219,14 @@ export function streetLife(
     frame = 0,
     last = 0,
     drawing = false
+  let paused = false
   let routes: Street[] = []
   function schedule() {
-    if (ready && venue && !signal.aborted && !frame && !document.hidden && figures.length) frame = requestAnimationFrame(render)
+    if (!paused && ready && venue && !signal.aborted && !frame && !document.hidden && figures.length) frame = requestAnimationFrame(render)
   }
   async function render(now: number) {
     frame = 0
-    if (!venue || document.hidden || !figures.length || signal.aborted) return
+    if (paused || !venue || document.hidden || !figures.length || signal.aborted) return
     if (drawing || gl.getContext().isContextLost() || (last && now - last < 40)) return schedule()
     const dt = last ? Math.min((now - last) / 1000, 0.12) : 0
     last = now
@@ -349,6 +350,11 @@ export function streetLife(
   return {
     show,
     hide,
+    pause(value: boolean) {
+      paused = value
+      last = 0
+      if (!paused) schedule()
+    },
     members(people?: Identity[]) {
       current = people
       if (!current) {

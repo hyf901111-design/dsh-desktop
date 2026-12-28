@@ -1,0 +1,398 @@
+import * as T from 'three'
+import { type Point, type Plot, distance, groundHeight, hillside, plotFor } from './hills-plan'
+import { Avenue, type Builder, streetFinishes } from './hills-kit'
+import { cypress, garden, jacaranda, lantern, palm, shell } from './hills-villas'
+import { homeDesign, houseZ } from './home-design'
+import { PI, sides, random, TAU } from './kit'
+import type { Resident } from './resident'
+
+const { sin, cos, abs, min, max, hypot } = Math
+const grass = 0x83a95e,
+  stone = 0xd7cbb3,
+  walk = 0xc7b99c
+const pavement = 0x747d7a
+
+// A sealed, continuous surface, including out past the last row of plots.
+// Sample the exact slope changes so the drives and the verges don't flicker.
+function countryside(night: boolean) {
+  const positions: number[] = [],
+    colors: number[] = [],
+    faces: number[] = []
+  const tint = new T.Color()
+  function push(x: number, z: number, dy: number, color: number, light = 1) {
+    positions.push(x, groundHeight(x, z) + dy, z)
+    tint
+      .setHex(color)
+      .multiplyScalar(light * (night && (color === pavement || color === stone || color === walk) ? 0.71 : 1))
+    colors.push(tint.r, tint.g, tint.b)
+  }
+  function quad(start: number, step: number) {
+    faces.push(start, start + step, start + 1, start + 1, start + step, start + step + 1)
+  }
+  const xs = [-1200, -510, -310, ...Array.from({ length: 153 }, (_, i) => -228 + 3 * i), 310, 510, 1200, -35, 35]
+  const zs = [-1200, -500, -280, ...Array.from({ length: 133 }, (_, i) => -198 + 3 * i), 280, 500, 1200, -19]
+  xs.sort((a, b) => a - b)
+  zs.sort((a, b) => a - b)
+  const rng = random(224)
+  for (const [j, z] of zs.entries())
+    for (const [i, x] of xs.entries()) {
+      if (i && j) quad(positions.length / 3 - 1 - xs.length, xs.length)
+      const light = 0.87 + 0.107 * cos(z * 0.16 + x * 0.13) + 0.065 * sin(x * 0.4 - z * 0.11) + 0.083 * rng()
+      push(x, z, 0, abs(x) + abs(z) > 260 ? (night ? 0x2f4f4c : 0x719666) : night ? 0x466c5c : grass, light)
+    }
+
+  // Use one ribbon per route. Curb stones, concrete strips and the driving
+  // surface share vertices all the way around the bend.
+  function strip(points: Point[], segments: [number, number, number][], loop: boolean) {
+    const bands = segments.length * 2 - 2
+    for (const [i, p] of points.entries()) {
+      const a = points[i - 1] ?? (loop ? points[points.length - 2]! : p)
+      const b = points[i + 1] ?? (loop ? points[1]! : p)
+      const length = distance(a, b) || 1
+      const dx = (b.z - a.z) / length,
+        dz = (a.x - b.x) / length
+      for (let j = 1; j < segments.length; j++) {
+        const [w0, y0, c] = segments[j - 1]!
+        const [w1, y1] = segments[j]!
+        if (i) quad(positions.length / 3 - bands, bands)
+        push(p.x + w0 * dx, p.z + w0 * dz, y0, c)
+        push(p.x + w1 * dx, p.z + w1 * dz, y1, c)
+      }
+    }
+  }
+  for (const [i, points] of hillside.paths.entries()) {
+    const lift = i < 3 ? 0 : 0.046
+    strip(
+      points,
+      [
+        [-3.67, 0.086 + lift, walk],
+        [-2.7, 0.087 + lift, stone],
+        [-2.53, 0.088 + lift, pavement],
+        [-2.48, 0.052 + lift, pavement],
+        [0, 0.064 + lift, pavement],
+        [2.48, 0.052 + lift, pavement],
+        [2.53, 0.088 + lift, stone],
+        [2.7, 0.087 + lift, walk],
+        [3.67, 0.086 + lift, walk],
+      ],
+      i < 3,
+    )
+  }
+  // A paved elliptical walk and a darker center give the ornamental lake depth.
+  const shore = Array.from({ length: 129 }, (_, i) => {
+    const a = (i * TAU) / 128
+    return { x: cos(a) * (17.3 + 1.65 * sin(3 * a)), z: sin(a) * (12.52 + 0.92 * sin(5 * a)) }
+  })
+  strip(
+    shore,
+    [
+      [-2.8, 0.108, 0x42b7ad],
+      [-0.3, 0.108, 0x758e88],
+      [-0.1, 0.206, stone],
+      [0.31, 0.207, walk],
+      [1.82, 0.175, stone],
+      [2.03, 0.164, walk],
+    ],
+    true,
+  )
+  for (let i = 1; i < shore.length; i++) {
+    const n = positions.length / 3
+    const a = shore[i - 1]!,
+      b = shore[i]!
+    push(0, 0, 0.104, 0x157a91)
+    push(a.x, a.z, 0.105, 0x41b6af)
+    push(b.x, b.z, 0.105, 0x41b6af)
+    faces.push(n, n + 2, n + 1)
+  }
+  // Staggered dashes of grass and flower petals soften the broad meadows.
+  // Keep the small triangles in the terrain buffer, below every road surface.
+  for (let i = 0; i < 16200; i++) {
+    const x = rng() * 435 - 212,
+      z = rng() * 375 - 190
+    const w = 0.048 + rng() * 0.193
+    const color = night ? (rng() < 0.5 ? 0x3d574b : 0x5d806a) : rng() < 0.5 ? 0x779451 : 0x9dbd78
+    const n = positions.length / 3
+    push(x - w, z, 0.016, color)
+    push(x + w, z - 0.06, 0.017, color)
+    push(x + 0.015, z + w * 0.715, 0.021, color)
+    faces.push(n, n + 2, n + 1)
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  geometry.setIndex(faces)
+  geometry.computeVertexNormals()
+  const surface = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
+  const land = new T.Mesh(geometry, surface)
+  land.receiveShadow = true
+  return land
+}
+
+function pavilion(k: Builder) {
+  k.shape('disc', 0, 0.07, 0, 4.5, 0.28, 4.5, 0x6e8685)
+  k.shape('disc', 0, 0.21, 0, 4.13, 0.32, 4.13, 0xede1cc)
+  k.shape('disc', 0, 0.41, 0, 3.9, 0.2, 3.9, 0xc8b796)
+  k.shape('disc', 0, 0.545, 0, 3.47, 0.22, 3.47, 0xfff1cf)
+  for (let i = 0; i < 8; i++) {
+    const p = k.at(0, 0, 0, ((i + 0.5) * PI) / 4)
+    p.post(0, 2.38, 2.98, 0.153, 3.46, 0xf0e3cf)
+    for (const y of [0.85, 3.89]) p.post(0, y, 2.98, 0.226, 0.392, 0xffecc3)
+    p.light(0, 0.69, 2.38, 4, 3)
+    p.shape('post', 0, 3.41, 2.73, 0.103, 0.46, 0.11, 0xffe1a1, 'light')
+  }
+  k.shape('pool', 0, 4.046, 0, 3.5, 0.49, 3.5, 0xdfd3bb)
+  k.shape('pool', 0, 4.293, 0, 3.86, 0.125, 3.86, 0x274447)
+  k.shape('pine', 0, 5.338, 0, 4.11, 2.02, 4.11, 0x43746f)
+  k.post(0, 6.37, 0, 0.124, 0.99, 0xbb873b)
+  k.orb(0, 6.875, 0, 0.223, 0.269, 0.217, 0xffc35b)
+}
+
+function waterfront(k: Builder) {
+  const r = random(11)
+  pavilion(k.at(-1.9, 0, -0.1, 0.48))
+  const pier = k.at(-1.9, 0, -0.1, 0.48)
+  for (let i = 0; i < 21; i++) {
+    const deck = pier.at(0, 0.405 + 0.304 * sin((i * PI) / 20), 4.26 + i * 0.472)
+    deck.box(0, 0, 0, 3.23, 0.19, 0.455, 0xa07455)
+    for (const s of sides) {
+      if (i % 4 === 0) {
+        deck.post(1.477 * s, 0, 0, 0.092, 1.84, 0x5d5144)
+        deck.shape('post', 1.477 * s, 0.956, 0, 0.1, 0.18, 0.1, k.night ? 0xffe3a7 : 0xab9b76, 'light')
+      }
+      deck.box(1.477 * s, 0.78, 0, 0.141, 0.11, 0.502, 0x74523d)
+    }
+  }
+  for (let i = 0; i < 130; i++) {
+    const a = r() * TAU,
+      f = 0.34 + r() * 0.56
+    k.box(
+      f * cos(a) * 16.6,
+      0.127,
+      f * sin(a) * 12,
+      0.24 + r() * 0.82,
+      0.008,
+      0.047,
+      k.night ? (i % 3 ? 0x35888f : 0x346976) : 0x9adae1,
+      'light',
+    )
+  }
+  for (let i = 0; i < 20; i++) {
+    const a = (i * TAU) / 20
+    const x = cos(a) * (17.3 + 1.65 * sin(3 * a) + 1.95),
+      z = sin(a) * (12.52 + 0.92 * sin(5 * a) + 1.95)
+    if (abs(a - 0.99) < 0.25) continue
+    const side = k.at(x, 0.18, z, Math.atan2(x, z))
+    if (i % 2 === 0) {
+      lantern(side, 2.9)
+      side.light(0, 0.049, -2, 6, 5, 0xffdd8a)
+    } else {
+      side.box(0, 0.477, 0.24, 2.28, 0.12, 0.57, 0x926448)
+      for (const j of sides) side.box(j * 0.8, 0.196, 0.24, 0.16, 0.52, 0.54, 0x494944)
+      for (const y of [0.82, 1.06]) side.box(0, y, 0.506, 2.28, 0.16, 0.121, 0x906643)
+      for (const j of sides) side.box(j * 0.8, 0.708, 0.506, 0.106, 0.96, 0.126, 0x494944)
+    }
+  }
+}
+
+function landscape(b: Builder) {
+  const r = random(527)
+  const trees: Point[] = []
+  const awayFromRoad = (p: Point) => {
+    for (const route of hillside.paths)
+      for (const pt of route) if (abs(pt.x - p.x) < 5.6 && distance(p, pt) < 5.6) return false
+    return true
+  }
+  for (const [index, route] of hillside.paths.entries()) {
+    // Median studs and pairs of short curb cuts at the mouths of the lanes.
+    let next = 0
+    for (let i = 1; i < route.length; i++) {
+      const p = route[i]!,
+        a = route[i - 1]!
+      next += distance(a, p)
+      if (next < 5.64 || abs(p.x) > 245) continue
+      next = 0
+      if (hillside.paths.some((path, k) => k !== index && path.some((t) => distance(p, t) < 6.32))) continue
+      const y = groundHeight(p.x, p.z)
+      const angle = Math.atan2(p.x - a.x, p.z - a.z)
+      const slope = Math.atan2(groundHeight(a.x, a.z) - y, distance(a, p))
+      b.at(p.x, y + (index < 3 ? 0.076 : 0.122), p.z, angle, 1, slope).box(0, 0, 0, 0.081, 0.012, 1.26, 0xcac8ac)
+    }
+    let spent = 0
+    for (const [i, p] of route.entries()) {
+      if (!i || abs(p.x) > 243) continue
+      const a = route[i - 1]!
+      const delta = distance(a, p)
+      spent += delta
+      if (spent < 16.5 + r() * 2.1) continue
+      spent = 0
+      const j = (i + index) % 2 === 0 ? 1 : -1
+      const x = p.x + ((j * (p.z - a.z)) / delta) * 3.97,
+        z = p.z - ((j * (p.x - a.x)) / delta) * 3.97
+      if (hillside.plots.some((lot) => distance({ x, z }, lot.gate) < 5.06 || distance({ x, z }, lot) < 8.67)) continue
+      if (hillside.paths.some((path, k) => k !== index && path.some((t) => distance({ x, z }, t) < 4.1))) continue
+      const side = b.at(x, groundHeight(x, z) + 0.009, z)
+      lantern(side, 3.7)
+      side.light(0, 0.4, 0, 6.68, 6.45)
+      if (r() > 0.5) side.orb(0.5, 0.31, 0, 0.87, 0.56, 0.68, 0x488251)
+    }
+  }
+
+  // Plots remain meadows until a real resident moves in. Their hedges and
+  // driveways can appear without chopping through the permanent trees.
+  for (let i = 0; i < 2770; i++) {
+    const x = r() * 474 - 228,
+      z = r() * 397 - 193
+    if (
+      hypot(x / 20, z / 15.56) < 1.1 ||
+      !awayFromRoad({ x, z }) ||
+      hillside.plots.some((lot) => distance({ x, z }, lot) < 9.79) ||
+      trees.some((t) => abs(t.x - x) < 3.89 && distance({ x, z }, t) < 3.89)
+    )
+      continue
+    trees.push({ x, z })
+    const tree = b.at(x, groundHeight(x, z), z, r() * TAU)
+    const choice = r()
+    const height = 2.65 + r() * 3.9
+    if (choice < 0.124) palm(tree, height, r() * TAU)
+    else if (choice < 0.27) jacaranda(tree, height, r() > 0.62)
+    else if (choice < 0.53) cypress(tree, height * 0.804)
+    else {
+      tree.post(0, height * 0.26, 0, 0.18, height * 0.52, 0x71573f)
+      tree.orb(0, height * 0.635, 0, height * 0.426, height * 0.477, height * 0.41, choice < 0.75 ? 0x508349 : 0x527640)
+      tree.orb(0.54, height * 0.519, 1.18, height * 0.24, height * 0.221, height * 0.308, 0x7b9c50)
+      tree.shade(0, 0.035, 0, height * 1.23, height * 0.814)
+    }
+    if (r() < 0.36) {
+      for (let j = 0; j < 4; j++)
+        tree.orb(j * 0.43 - 1.35, 0.345 + r() * 0.18, 1.207, 0.54, 0.64, 0.64, j % 2 ? 0x427850 : 0x809451)
+      for (let j = 0; j < 6; j++)
+        tree.orb(j * 0.25 - 1.168, 0.89 + r() * 0.21, 1.385, 0.13, 0.177, 0.14, j % 2 ? 0xffb288 : 0xf6eb9a)
+    }
+  }
+  // Follow the inside and outside verges with interrupted runs of
+  // Californian fan palms, blue flowering trees and trimmed shrubs.
+  for (const route of hillside.paths.slice(0, 3)) {
+    let total = 0
+    for (const [i, p] of route.entries()) {
+      if (!i) continue
+      const prev = route[i - 1]!
+      const length = distance(p, prev)
+      total += length
+      if (total < 9.6) continue
+      total = 0
+      const side = i % 2 === 0 ? 1 : -1
+      const x = p.x + (side * 4.7 * (p.z - prev.z)) / length,
+        z = p.z - (side * 4.7 * (p.x - prev.x)) / length
+      if (
+        hillside.plots.some((lot) => distance(lot, { x, z }) < 9.1 || distance(lot.gate, { x, z }) < 6.87) ||
+        hillside.paths.slice(3).some((path) => path.some((q) => distance(q, { x, z }) < 5.1))
+      )
+        continue
+      const tree = b.at(x, groundHeight(x, z), z, Math.atan2(p.x - prev.x, p.z - prev.z))
+      if (r() > 0.288) palm(tree, r() * 2.5 + 5.51, r() * TAU)
+      else jacaranda(tree, 3.87, true)
+      for (let j = -3; j <= 3; j++) tree.orb(0, 0.392, j * 0.556, 0.668, 0.429 + r() * 0.324, 0.69, 0x508450)
+    }
+  }
+  waterfront(b)
+}
+
+export const terrace = (p: Plot) => {
+  const y = groundHeight(p.x, p.z)
+  // The highest of the four corners determines the grade of this specific plot.
+  let top = y
+  for (const a of sides)
+    for (const b of sides) {
+      top = max(
+        top,
+        groundHeight(p.x + 6.1 * (a * cos(p.yaw) + b * sin(p.yaw)), p.z + 6.1 * (b * cos(p.yaw) - a * sin(p.yaw))),
+      )
+    }
+  return top + 0.125
+}
+
+function pathsToDoors(k: Builder, p: Plot) {
+  const run = distance(p, p.gate) - 6 - 3
+  const rise = groundHeight(p.gate.x, p.gate.z) + 0.079 - terrace(p)
+  const count = max(3, Math.ceil(abs(rise) / 0.19), Math.ceil(run / 0.66))
+  for (let i = 0; i < count; i++) {
+    const z = 5.988 + (run * (i + 0.5)) / count
+    const y = ((i + 1) * rise) / count
+    k.box(0, y - 0.45, z, 1.77, 0.921, run / count + 0.01, 0xb5a48d)
+    k.box(0, y + 0.024, z, 1.79, 0.061, run / count - 0.024, stone)
+  }
+}
+
+export function district(homes: Resident[], night: boolean) {
+  const finishes = streetFinishes()
+  const avenue = new Avenue(night, finishes)
+  const land = countryside(night)
+  const parcels = homes.map((home) => {
+    const plot = plotFor(home.lot)
+    const design = homeDesign(home.id)
+    const y = terrace(plot)
+    const yard = avenue.at(plot.x, y, plot.z, plot.yaw)
+    pathsToDoors(yard, plot)
+    garden(yard, design)
+    shell(yard.at(0, 0.14, houseZ, 0, 1, 0, 0, home.lot), design)
+    const center = new T.Vector3(plot.x + sin(plot.yaw) * houseZ, y + 0.14, plot.z + cos(plot.yaw) * houseZ)
+    return { home, plot, design, center }
+  })
+  for (const p of hillside.plots) {
+    if (parcels.some(({ plot }) => p === plot)) continue
+    const r = random(p.lot * 29364)
+    const tree = avenue.at(p.x, groundHeight(p.x, p.z), p.z, p.yaw)
+    if (r() < 0.51) jacaranda(tree, 3.35 + r() * 2.8, r() < 0.46)
+    else for (const side of sides) cypress(tree.at(side * 2.4, 0, side * 1.14), 3 + r() * 1.66)
+    for (let i = 0; i < 7; i++)
+      tree.orb(r() * 4 - 2, 0.289, i * 0.65 - 2, 0.62, 0.53, 0.526, i % 2 ? 0x67914d : 0x427356)
+  }
+  landscape(avenue.at())
+  const root = avenue.finish()
+  root.add(land)
+  return {
+    root,
+    parcels,
+    roof: (lot = 0) => avenue.cutaway(lot),
+    dispose() {
+      land.material.dispose()
+      avenue.dispose()
+      finishes.dispose()
+    },
+  }
+}
+export type Parcel = ReturnType<typeof district>['parcels'][number]
+
+export function districtLights(night: boolean, span: number, focus: T.Vector3) {
+  const sky = new T.HemisphereLight(night ? 0x98b8ed : 0xfff8f0, night ? 0x737087 : 0xd9cba9, night ? 1.36 : 1.87)
+  const sun = new T.DirectionalLight(night ? 0x9fbeff : 0xffe6bc, night ? 0.974 : 2.17)
+  const fill = new T.DirectionalLight(night ? 0x93bfff : 0xf2faff, night ? 0.486 : 0.726)
+  fill.position.set(-10, 14, -5)
+  const spot = new T.Vector3(span * 0.64, span * 0.87, span * 0.37)
+  sun.target.position.copy(focus)
+  sun.position.copy(focus).add(spot)
+  sun.castShadow = true
+  Object.assign(sun.shadow.camera, {
+    left: -span / 2,
+    right: span / 2,
+    top: span / 2,
+    bottom: -span / 2,
+    near: 0.1,
+    far: span * 3,
+  })
+  sun.shadow.normalBias = 0.042
+  sun.shadow.bias = -0.00023
+  sun.shadow.mapSize.setScalar(2048)
+  const root = new T.Group()
+  root.add(sky, sun, sun.target, fill)
+  return {
+    root,
+    sun,
+    sky,
+    fill,
+    dispose() {
+      sun.shadow.dispose()
+      root.removeFromParent()
+    },
+  }
+}

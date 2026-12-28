@@ -129,6 +129,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         window.dispatchEvent(new CustomEvent('odyssey:screen-drop', { detail: data.projectDrop }))
         return
       }
+      if (data?.homesExpired && data.revision === revision) {
+        window.dispatchEvent(new Event('odyssey:homes-expired'))
+        return
+      }
       if (typeof data?.studyShelf === 'boolean' && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:study-shelf', {
           detail: {open:data.studyShelf, turn:data.deskTurn},
@@ -673,7 +677,10 @@ export function mountDigitalOffice(
     shelf.study({owner, async access() {
       const reply = await request({action:'study-catalog', org, resident})
       if (!browsing() || reply.status !== 200 || !Array.isArray(reply.body.shares)) {
-        if (browsing() && (reply.status === 401 || reply.status === 403)) forgetHomes()
+        if (browsing() && (reply.status === 401 || reply.status === 403)) {
+          forgetHomes()
+          scene.port.postMessage({homesExpired:true, revision})
+        }
         throw Error('无法读取书房。')
       }
       return {mine:reply.body.mine === true, shares:reply.body.shares as string[]}
