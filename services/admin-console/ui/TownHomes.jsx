@@ -1,0 +1,107 @@
+import React, {useLayoutEffect, useRef, useState} from 'react'
+import {api, useResource} from './api'
+import {Button, Feedback, Modal} from './components'
+import {address, districtCount, districtOf, districtSize} from '../../../packages/digital-efund/tools/home-lots.mjs'
+import {hillside} from '../../../packages/digital-efund/src/hills-plan'
+import './homes.css'
+
+const roads = hillside.paths.map(path=>path.map(p=>p.x.toFixed(1)+','+p.z.toFixed(1)).join(' '))
+
+export function TownHomes({organization,onClose,onToast}) {
+  const path='/api/digital-office/homes?organizationId='+encodeURIComponent(organization.id)
+  const [version,reload]=useState(0)
+  const result=useResource(path,version)
+  const [busy,setBusy]=useState(false)
+  const [error,report]=useState('')
+  const [query,search]=useState('')
+  const [choice,choose]=useState()
+  const [target,aim]=useState()
+  const [district,go]=useState(0)
+  const [zoom,enlarge]=useState(false)
+  const lock=useRef(false)
+  const plan=useRef(null)
+  const data=result.data
+  const homes=data?.homes ?? []
+  const count=districtCount(homes)
+  const page=Math.min(district,count-1)
+  const current=homes.find(h=>h.key===choice)
+  const occupants=new Map(homes.map(h=>[h.lot,h]))
+  const other=occupants.get(target)
+  const matches=homes.filter(h=>(h.owner+' '+address(h.lot)).toLowerCase().includes(query.trim().toLowerCase()))
+  useLayoutEffect(()=>{
+    const place=plan.current?.querySelector('[data-state=selected]')
+    if(place) place.scrollIntoView?.({block:'nearest',inline:'nearest'})
+  },[choice,page,zoom,current?.lot])
+  const loading=busy||result.loading||!!result.error
+  function reset(){
+    if(lock.current)return
+    choose(undefined); aim(undefined); report(''); reload(v=>v+1)
+  }
+  function focus(home){
+    choose(home?.key); aim(undefined); report('')
+    if(home)go(districtOf(home.lot))
+  }
+  async function save(){
+    if(!current || !target || lock.current || loading)return
+    lock.current=true; setBusy(true); report('')
+    try {
+      await api(path,{organizationId:organization.id,revision:data.revision,key:choice,lot:target,
+        operationId:crypto.randomUUID(),reason:'社区住房 · '+current.owner+' '+address(current.lot)+(other?' 与 '+other.owner+' 互换 ':' 搬至 ')+address(target)})
+      onToast(other?'已互换两户位置':'已调整住房位置')
+      aim(undefined); reload(v=>v+1)
+    } catch(err){report(err.message)}
+    finally {lock.current=false;setBusy(false)}
+  }
+  return <Modal title={'社区住房 · '+organization.name} busy={busy} onClose={onClose}>
+    <div className="homes-editor">
+      <div className="homes-tools">
+        <span>{data && homes.length+' 户 · '+count*districtSize+' 个地块'}</span>
+        {count>1 && <select aria-label="街区" value={page} disabled={busy} onChange={e=>{go(+e.target.value);aim(undefined)}}>
+          {Array.from({length:count},(_,i)=><option value={i} key={i}>第 {i+1} 街区</option>)}
+        </select>}
+        <Button onClick={()=>enlarge(!zoom)}>{zoom?'全览':'放大'}</Button>
+        <Button onClick={reset} disabled={busy||result.loading}>刷新</Button>
+      </div>
+      <Feedback {...result}/>
+      {data && <div className="homes-grid">
+        <div className="homes-window">
+          <div ref={plan} className="homes-plan" data-zoom={zoom}>
+            <svg viewBox="-220 -195 440 370" aria-hidden="true">
+              <ellipse cx="-1" cy="-2" rx="17" ry="13" fill="#78b9bc"/>
+              {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="var(--road)" strokeWidth="6"/>)}
+              {roads.map((p,i)=><polyline points={p} key={i} fill="none" stroke="#ffffff7a" strokeDasharray="3 3" strokeWidth=".7"/>)}
+            </svg>
+            {hillside.plots.map(plot=>{
+              const lot=page*districtSize+plot.lot
+              const home=occupants.get(lot)
+              const name=address(lot)+' · '+(home?.owner||'空地')
+              return <button type="button" key={lot} title={name} aria-label={name}
+                disabled={loading||(!current&&!home)}
+                data-state={target===lot?'target':current?.lot===lot?'selected':home?'occupied':'free'}
+                style={{left:(plot.x+220)/4.4+'%',top:(plot.z+195)/3.7+'%'}}
+                onClick={()=>{if(!current||current.lot===lot)focus(current?undefined:home);else aim(lot)}}>
+                {address(lot)}
+              </button>
+            })}
+          </div>
+        </div>
+        <div className="homes-roster">
+          <input type="search" value={query} onChange={e=>search(e.target.value)} aria-label="查找住户" placeholder="搜索住户或门牌号"/>
+          <div>
+            {matches.map(h=>
+              <button key={h.key} type="button" aria-pressed={choice===h.key} disabled={loading}
+                onClick={()=>focus(h)}><small>{address(h.lot)}</small>{h.owner}</button>)}
+            {!!homes.length&&!matches.length&&<p>没有匹配的住户</p>}
+            {!homes.length&&<p>暂无已开放的数字分身</p>}
+          </div>
+        </div>
+      </div>}
+      {error&&<p role="alert">{error}</p>}
+      <div className="homes-tools">
+        <span>{current?current.owner+' · '+address(current.lot)+(target?(other?' ⇄ '+other.owner+' · ':' → ')+address(target):' · 请选择目的地'):'先选住户，再点空地搬迁或点另一户互换'}</span>
+        {current&&<Button disabled={busy} onClick={()=>focus(undefined)}>取消</Button>}
+        <Button className="primary" loading={busy} disabled={loading||!current||!target} onClick={save}>{other?'确认互换':'保存位置'}</Button>
+      </div>
+    </div>
+  </Modal>
+}

@@ -7,6 +7,7 @@ import {OfficePlan} from './OfficePlan'
 import {DiningPlan, TheaterPlan} from './VenuePlan'
 import {LibraryPlan} from './LibraryPlan'
 import {TownNotices} from './TownNotices'
+import {TownHomes} from './TownHomes'
 import {TheaterTalks} from './TheaterTalks'
 import './office.css'
 
@@ -250,6 +251,7 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
     <Header title="易方达小镇" description={data.organization.name + ' · ' + (office
       ? '数字富凯按组织独立排座。分身前往其他场景时保留原工位。'
       : '按名单预留座位，分身只在成员本人选择的场景出现。')}>
+      <Button onClick={() => setDialog('homes')}>社区住房</Button>
       <Button onClick={() => setDialog('notices')}>公告栏</Button>
       {venue === 'theater' && <Button onClick={() => setDialog('talks')}>剧院排期</Button>}
       {draft && <Button onClick={() => setDraft(undefined)}>撤销修改</Button>}
@@ -279,6 +281,7 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
         !active ? '备用办公区 · 尚未启用' : data.updatedAt ? '上次更新 ' + time(data.updatedAt) : '当前使用自动排座'}</small>
     </div>
     <Editor key={data.organization.id + '/' + venue + '/' + (area.id ?? 'new')} {...{data,area,edit,onToast,venue,parent}}/>
+    {dialog === 'homes' && <TownHomes key={data.organization.id} organization={data.organization} onClose={close} onToast={onToast}/>}
     {dialog === 'notices' && <TownNotices key={data.organization.id} organization={data.organization} onClose={close} onToast={onToast}/>}
     {dialog === 'talks' && <TheaterTalks key={data.organization.id + '/' + area.id} organization={data.organization}
       area={area} active={active} onClose={close} onToast={onToast}/>}
