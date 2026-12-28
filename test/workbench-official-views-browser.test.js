@@ -6674,6 +6674,61 @@ describe.runIf(process.env.EWORK_VERIFY_OFFICIAL_SOURCES==='1'&&process.env.SHER
     })
   },65000)
 
+  it.runIf(process.env.EWORK_VERIFY_WDI_RECOVERY)('keeps transport units on one line and offers a common period without silently replacing missing years',async()=>{
+    const {composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+    const {initialAnnualContext}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+    for(const name of ['tarmac','aviation','rail']){
+      const load=file=>JSON.parse(readFileSync(process.env.EWORK_VERIFY_WDI_RECOVERY+'/h131-'+name+'/'+file+'.json','utf8'))
+      const [task]=load('native')
+      const {data,reading}=readTemplateModel(JSON.parse(task.finalOutput))
+      const {request,schemas}=load('initial')
+      const offer=q=>initialAnnualContext({},schemas,q,planningBindings(q).views)
+      expect(offer(request)?.tools.map(t=>t.name)).toEqual(['research_workbench_create','research_workbench_source_catalog'])
+      if(name==='rail'){
+        expect(offer(request.replace('只用世界银行','只用欧洲央行'))).toBeUndefined()
+        for(const suffix of ['只用最后三年。','再做一张铁路网地图。','只看法国。'])
+          expect(offer(request+suffix)).toBeUndefined()
+      }
+      expect(reading.rows).toEqual(['endpoints: magnitude'])
+      const output=composeOutput(acceptArtifactOutput(JSON.stringify(data)),reading)
+      const complete=data.labels.flatMap((t,j)=>data.series.every(s=>Number.isFinite(s.values[j]))?[j]:[])
+      const a=complete[0],b=complete.at(-1)
+      const answers=data.series.map(s=>({name:s.name,net:s.values[b]-s.values[a]}))
+        .sort((l,r)=>Math.abs(r.net)-Math.abs(l.net))
+      await verify({data,output},async(f,_,width,page)=>{
+        const host=f.locator('[data-reading-composition]')
+        const key=id=>host.locator('[data-key="'+id+'"]')
+        if(name==='rail'){
+          expect(task.deliveryStatus).toBe('partial')
+          expect(data.series.flatMap(s=>s.values).filter(v=>v===null)).toHaveLength(7)
+          expect(await host.locator('.end-result').textContent()).toContain('无法计算变化')
+          expect(await host.locator('.end-row .end-name').allTextContents()).toEqual(data.series.map(s=>s.name))
+          expect(await key('end-common').textContent()).toBe('改用 '+data.labels[a]+'–'+data.labels[b])
+          await key('end-common').click()
+        }
+        expect(await host.locator('.end-result strong').textContent()).toContain(answers[0].name)
+        expect(await host.locator('.end-total').textContent()).toContain(answers[0].net<0?'净减':'净增')
+        for(const w of width===740?[740,460,374,318,312,286,266,246,740]:[width]){
+          await page.setViewportSize({width:w,height:416})
+          await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))))
+          const check=await host.locator('.annual-change').evaluate(e=>{
+            const unit=e.querySelector('.end-fields>span:first-child')
+            const range=document.createRange()
+            range.selectNodeContents(unit)
+            const overflow=Array.from(e.querySelectorAll('.end-num,.end-sort,.end-total,.end-name')).filter(n=>n.scrollWidth>n.clientWidth+1)
+            return [range.getClientRects().length,...overflow.map(n=>n.textContent)]
+          })
+          expect(check,name+' at '+w).toEqual([1])
+        }
+        if(name==='rail'){
+          await key('date-clear').click()
+          expect(await key('end-common').count()).toBe(1)
+          expect(await host.locator('.end-total').count()).toBe(0)
+        }
+      })
+    }
+  },65000)
+
   it.runIf(process.env.EWORK_VERIFY_PORT_INTENT)('ranks physical changes by magnitude while retaining their signs and exact WDI amounts',async()=>{
     const path=process.env.EWORK_VERIFY_PORT_INTENT
     const {request,schemas}=JSON.parse(readFileSync(path+'/initial.json','utf8'))

@@ -70,7 +70,9 @@ export function drawAnnualChange(parent,ui,sorting,change){
   }
  }else if(field==='magnitude'){
   status.textContent=leader+(ascending?'变动最小':'变动最大')
-  el(headline,'b','end-total',level(winner))
+  // Ties may contain equal movements in opposite directions.
+  const direction=!winner||best.length>1?'':rows[0].delta<0?'净减 ':'净增 '
+  el(headline,'b','end-total',direction+level(winner))
  }else if(field!=='change'){
   status.textContent=ticks[field==='base'?0:last]+' 年 · '+leader+(ascending?'最低':'最高')
   el(headline,'b','end-total',level(winner))
@@ -88,6 +90,7 @@ export function drawAnnualChange(parent,ui,sorting,change){
   const cell=enabled?btn(labels,'end-sort','',()=>sort(key),'end-sort-'+key):el(labels,'span')
   const label=el(cell,'span','end-label',title)
   if(enabled){
+   if(key==='magnitude')cell.title='按净变化的绝对值排序，保留增减方向'
    cell.setAttribute('aria-pressed',String(active))
    const direction=active?(ascending?'升序':'降序'):''
    label.dataset.arrow=active?(ascending?'↑':'↓'):'↕'
@@ -169,7 +172,7 @@ export function drawAnnualChange(parent,ui,sorting,change){
  const fit=()=>{
   if(!grid.clientWidth)return
   grid.classList.remove('stacked')
-  grid.classList.toggle('stacked',Array.from(grid.querySelectorAll('.end-num')).some(n=>n.scrollWidth>n.clientWidth))
+  grid.classList.toggle('stacked',Array.from(grid.querySelectorAll('.end-num,.end-sort,.end-fields>span:first-child')).some(n=>n.scrollWidth>n.clientWidth))
  }
  fit()
  ui.onResize(grid,fit)
@@ -274,6 +277,8 @@ header[data-fit="brief"]:has(.end-tools) .mode[data-key^="original"][data-short]
 .end-fields,.end-row{width:100%;display:grid;grid-template-columns:var(--cols);align-items:center;gap:8px;text-align:right;padding:6px 8px;font-size:13px;overflow-wrap:anywhere}
 .end-fields{font-weight:400;color:var(--muted);font-size:12px;border-bottom:1px solid var(--rule)}
 .end-fields>span:first-child,.end-name{text-align:left}
+.end-fields>span:first-child{white-space:nowrap}
+.end-total{margin-inline-start:auto}
 .end-fields:has(.end-sort){padding-block:2px}
 .end-sort{min-height:28px;text-align:right;padding:0;color:inherit;font:inherit;border:0;background:none;border-radius:3px}
 .end-label{white-space:nowrap}
@@ -363,7 +368,7 @@ button.end-strip:enabled:hover{background:transparent}
  .end-row{min-height:33px}
 }
 @container reading (max-width:303px){
- .annual-change{--cols:minmax(0,.85fr) repeat(2,minmax(0,1fr)) minmax(0,1.25fr)}
+ .annual-change{--cols:repeat(3,minmax(0,1fr)) minmax(0,1.22fr)}
  .end-fields,.end-row{padding-inline:3px}
  .end-title{gap:2px 5px}
 }

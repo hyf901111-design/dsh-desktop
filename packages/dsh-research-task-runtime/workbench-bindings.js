@@ -2102,7 +2102,7 @@ function initialAnnualComparison(request,tools,raw,views){
  if(pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
  const intent=raw.replace(/(?:不|不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
  const scope=finalCount?intent.replace(/\s+/gu,'').replace(endLevelOrder,''):
-   magnitude?intent.replace(/\s+/gu,'').replace(endpointMagnitude,''):
+   magnitude?intent.replace(/\s+/gu,'').replace(endpointMagnitude,'').replace(/只用(?=(?:世界银行|世行)(?:的|提供的|数据|公开|[，,。]))/u,'用'):
    intent.replace(/(?:按|依|根据)?(?:增幅|升幅|增量|变动|变化)(?:的)?(?:降序|从高到低)?排序/gu,'')
  // Don't specialize a refresh, a different ordering, an extra view
  // or a statistic that cannot be read from the selected endpoints.
