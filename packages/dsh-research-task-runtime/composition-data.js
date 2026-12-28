@@ -171,7 +171,7 @@ export function compositionData(data) {
    // Tencent may report 0 for an unpublished opening price or range.
    // Keep the provider's receipt intact. Only positive stock prices
    // enter comparisons. A zero percentage is still a valid flat move.
-   const price=record.quote&&unit==='元'&&name!=='涨跌额'
+   const price=record.quote&&unit==='元'&&!['涨跌额','成交额'].includes(name)
    const series=rows.map(r=>({name:r[0],key:r[identity],values:[
     finite(r[field])&&(!price||r[field]>0)?r[field]:null
    ]}))

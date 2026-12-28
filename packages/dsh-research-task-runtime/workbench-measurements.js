@@ -40,10 +40,14 @@ export const forecastFields={
 }
 export const hourlyFieldsOf=config=>config.hourlyFields??['air_temperature','wind_speed']
 
+export const mainlandTradeSymbol=s=>typeof s==='string'&&/^(?:sh(?:60[0135]|688)|sz(?:00[0-3]|30[01]))\d{3}$/u.test(s)
+
 export function measurementPanel(config){
- check(only(config,['profile','requests','intervalMinutes','locations','timeZone','hourlyFields','thresholdDays','quoteActivity'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
+ check(only(config,['profile','requests','intervalMinutes','locations','timeZone','hourlyFields','thresholdDays','quoteActivity','quoteTurnover','marketHours'])&&Object.hasOwn(specs,config.profile),'请保留该数据源的查询条件和更新频率。')
  const {profile}=config
  check(config.quoteActivity===undefined||profile==='equity-prices'&&config.quoteActivity===true,'行情涨跌与成交量只使用已核对的沪深股票报价。')
+ check(config.quoteTurnover===undefined||profile==='equity-prices'&&config.quoteTurnover===true,'成交额只使用已核对的沪深股票报价。')
+ check(config.marketHours===undefined||profile==='equity-prices'&&config.marketHours===true,'交易时段检查仅适用于沪深个股。')
  const {source:sources,max,minMinutes,standard}=specs[profile]
  const intervalMinutes=config.intervalMinutes??standard
  check(intervalMinutes===0||Number.isInteger(intervalMinutes)&&intervalMinutes>=minMinutes&&intervalMinutes<=10080,
@@ -95,6 +99,8 @@ export function measurementPanel(config){
   }else if(source==='tencent-quotes'){
    check(only(p,['symbols'])&&Array.isArray(p.symbols)&&p.symbols.length>=2&&p.symbols.length<=12&&unique(p.symbols)&&
     p.symbols.every(s=>typeof s==='string'&&/^(?:sh6|sz[03])\d{5}$/u.test(s)),'请提供已核实的 2 至 12 只沪深 A 股代码。')
+   if(config.quoteTurnover)check(p.symbols.every(mainlandTradeSymbol),
+    '成交额仅支持已核实字段与单位的沪深 A 股。')
    args={symbols:p.symbols.slice()}
    identities.push(source)
   }else if(source==='usgs-earthquakes'){
@@ -114,6 +120,8 @@ export function measurementPanel(config){
  check(unique(identities)&&ranges.size<=1,'同一对比不能重复对象或混用统计窗口。')
  return {profile,requests,intervalMinutes,...(config.locations?{locations:config.locations.slice()}:{}),
   ...(config.quoteActivity?{quoteActivity:true}:{}),
+  ...(config.quoteTurnover?{quoteTurnover:true}:{}),
+  ...(config.marketHours?{marketHours:true}:{}),
   ...(config.thresholdDays?{thresholdDays:config.thresholdDays}:{}),
   ...(config.hourlyFields?{hourlyFields:[...config.hourlyFields]}:{}),...(zoned?{timeZone}:{})}
 }
@@ -216,7 +224,7 @@ function stampOf(samples){
 
 // Keep the vendor's daily return as a distinct published column. Never
 // substitute it for a comparison with today's open, high or low.
-function priceRows({p,r},activity){
+function priceRows({p,r},{quoteActivity:activity,quoteTurnover:turnover,marketHours}){
  const {symbols}=p
  check(r.records.length===symbols.length&&!r.missingSymbols?.length&&
   r.sourceUrl==='https://qt.gtimg.cn/?q='+encodeURIComponent(symbols.join(',')),
@@ -228,6 +236,8 @@ function priceRows({p,r},activity){
    a.timezone==='Asia/Shanghai'&&/^\d{4}-\d\d-\d\d (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/u.test(a.time)&&
    isoDate(a.time.slice(0,10))&&[a.price,a.open,a.previousClose,a.high,a.low].every(v=>numberOrNull(v)&&(v==null||v>=0))&&
    numberOrNull(a.changePercent),'证券代码、人民币单价或北京时间未通过校验。')
+  if(turnover)check(a.price>0&&Number.isFinite(a.changePercent)&&a.turnoverUnit==='元'&&Number.isFinite(a.turnoverCny)&&
+   a.turnoverCny>=0&&a.turnoverCny<=Number.MAX_SAFE_INTEGER,'最新价、涨跌幅或人民币成交额不全，保留上次完整行情。')
   if(activity)check(Number.isFinite(a.change)&&Number.isFinite(a.changePercent)&&
    a.volumeUnit==='手'&&Number.isSafeInteger(a.volumeLots)&&a.volumeLots>=0,
    '当日涨跌或成交量不全，未采用缺少原始值的报价。')
@@ -238,11 +248,14 @@ function priceRows({p,r},activity){
   '报价交易日期未对齐或简称重复，本次不更新跨证券比较。')
  const asOf='腾讯财经报价 · '+times[0]+(times.at(-1)===times[0]?'':'–'+times.at(-1).slice(-8))+'（北京时间）'
  const labels=['最新价','今开','昨收','最高价','最低价']
+ const amount=activity?11:9
+ const timing=marketHours?'按北京时间周一至周五 09:30–11:30、13:00–15:00 检查，节假日可能无新报价。':'休市期间保留最后报价。'
  return {asOf,sources:[{label:'腾讯财经 · 报价',url:r.sourceUrl}],
-  columns:['名称','代码',...labels.map(v=>v+'（元）'),'最后报价（北京时间）','行情涨跌幅（%）',...(activity?['行情涨跌额（元）','成交量（手）']:[])],
-  rows:facts.map(a=>[a.name,a.code,a.price??null,a.open??null,a.previousClose??null,a.high??null,a.low??null,a.time,a.changePercent??null,...(activity?[a.change,a.volumeLots]:[])]),
-  note:activity?'涨跌幅、涨跌额和成交量均为腾讯报价原值。成交量按整手取整。休市时保留最后报价，报价时间不代表最后成交时间。':'行情涨跌幅为来源原值。相对变化按所选基准单独计算。缺报或无有效基准不参与排名。休市期间保留最后报价。来源提供报价时刻，未提供逐笔成交时间。',
-  exploration:axis([...labels.map((name,i)=>column(i+2,name,'元')),column(8,'行情涨跌幅','%'),...(activity?[column(9,'涨跌额','元'),column(10,'成交量','手')]:[])],{
+  columns:['名称','代码',...labels.map(v=>v+'（元）'),'最后报价（北京时间）','行情涨跌幅（%）',...(activity?['行情涨跌额（元）','成交量（手）']:[]),...(turnover?['成交额（元）']:[])],
+  rows:facts.map(a=>[a.name,a.code,a.price??null,a.open??null,a.previousClose??null,a.high??null,a.low??null,a.time,a.changePercent??null,...(activity?[a.change,a.volumeLots]:[]),...(turnover?[a.turnoverCny]:[])]),
+  note:turnover?'成交额为来源原报人民币金额，涨跌幅沿用来源口径。'+(activity?'成交量按整手取整。':'')+timing+'报价时间不代表逐笔成交时间。':
+   activity?'涨跌幅、涨跌额和成交量均为腾讯报价原值。成交量按整手取整。休市时保留最后报价，报价时间不代表最后成交时间。':'行情涨跌幅为来源原值。相对变化按所选基准单独计算。缺报或无有效基准不参与排名。休市期间保留最后报价。来源提供报价时刻，未提供逐笔成交时间。',
+  exploration:axis([...labels.map((name,i)=>column(i+2,name,'元')),column(8,'行情涨跌幅','%'),...(activity?[column(9,'涨跌额','元'),column(10,'成交量','手')]:[]),...(turnover?[column(amount,'成交额','元')]:[])],{
    identity:1,detail:[7],order:'high',quoteTime:7
   })}
 }
@@ -363,7 +376,7 @@ export function measurementRows(mapping,results){
   profile==='github-releases'?releaseTable(samples,repositoryIds,local,settings.thresholdDays):
   profile==='github-repositories'?repositories(samples,repositoryIds,stampOf(samples)):
   profile==='repository-packages'?projectRows(samples,repositoryIds):
-  profile==='equity-prices'?priceRows(samples[0],settings.quoteActivity):
+  profile==='equity-prices'?priceRows(samples[0],settings):
   profile==='npm-daily'?packageDays(samples):
   profile==='npm-downloads'?packages(samples):profile==='usgs-earthquakes'?earthquakes(samples[0],local):
   hourlyForecast(samples,locations,local,hourlyFieldsOf(settings))

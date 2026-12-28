@@ -12,7 +12,7 @@ import { worldBankHistory, worldBankBatches, worldBankWindow } from './workbench
 import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
 import { checkedMonthRange, readIndexHistory, indexMonthWindow } from './workbench-index-history.js'
 import { journalArticles, journalWindow } from './workbench-journals.js'
-import { measurementPanel, measurementProjection } from './workbench-measurements.js'
+import { measurementPanel, measurementProjection, mainlandTradeSymbol } from './workbench-measurements.js'
 
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 export { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
@@ -148,6 +148,34 @@ function requiredQuoteFields(requirement,profile){
   return requirement.replace(new RegExp(`${exclusion}\\s*${field}(?:\\s*${separator}\\s*${field})*`,'giu'),(match,offset)=>
     /^\s*(?:[，,。.;；!！?？：:\n]|$)/u.test(requirement.slice(offset+match.length))?'':match)
 }
+// The planning model can request the existing quotes-table profile before
+// it knows which mainland fields the source actually supplies. Keep the
+// original batch and interval. Only a supported, uncustomised table may
+// use the measured view, which revalidates every field on each refresh.
+export function turnoverTable(value,type,description,original,custom){
+  if(custom||value?.profile!=='quotes-table'||value.layoutProfile||type!=='market'||
+     typeof original!=='string'||!/成交额/u.test(original))return
+  const fields=requiredQuoteFields(description,value.profile)
+  const scope=requiredQuoteFields(original,value.profile)
+  if(!/成交额/u.test(fields)||!/成交额/u.test(scope)||/(?:不要|无需|不看|不用|不需要|排除|不含|不展示|不显示)[^，,;；。\n]{0,24}成交额|(?:平均|均值|昨日|上日|日均|历史|分时|每笔|单笔|逐笔|大单|净买入|增量|累计.{1,4}日)成交额|成交额(?:变化|增长|增幅|同比|环比|排名|排序|占比|走势|趋势|均值)/u.test(original+'\n'+fields)||
+     /交易额|成交时间|量比|换手|资金流|市销率|股息率|振幅|涨停|跌停|估值|均价|分笔|昨收差|日K|分时线|人民币以外/iu.test(scope+'\n'+fields)||
+     new RegExp(quoteExtraField,'iu').test((scope+'\n'+fields).replace(/成交额|成交量|昨收(?:价)?|涨跌额/gu,'')))return
+  const source=validatePublicDataPanel(value,type,{strictParameters:true})
+  if(source.requests.length!==1||source.requests[0].source!=='tencent-quotes')return
+  const {symbols}=JSON.parse(source.requests[0].parameters_json)
+  if(!Array.isArray(symbols)||symbols.length<2||!symbols.every(mainlandTradeSymbol))return
+  return measurementPanel({
+    ...source,profile:'equity-prices',quoteTurnover:true,
+    ...(/成交量|涨跌额/u.test(fields+'\n'+scope)&&{quoteActivity:true}),
+    ...(source.intervalMinutes===1&&marketHoursRequested(original)&&{marketHours:true})
+  })
+}
+
+export function marketHoursRequested(text){
+  return /(?:开盘时(?:间|段)?|交易时段(?:内)?|盘中)[，,、\s]*(?:按分钟|每(?:隔)?\s*(?:[一1]\s*)?分钟)(?:自动)?(?:检查|更新|刷新|同步)/u.test(text)&&
+    !/(?:全天|全[天日]候|休市.{0,9}(?:也|继续)|盘后.{0,8}(?:也|继续)|不只|不限|24\s*小时|不在交易时段)/u.test(text)
+}
+
 export function publicDataQuoteTaskRequirement(value,type,requirement='',{explicitTableLayout=false}={}){
   if(!['quotes-table','quotes-metrics'].includes(value?.profile))return null
   const supported=validatePublicDataPanel(value,type,{strictParameters:true})

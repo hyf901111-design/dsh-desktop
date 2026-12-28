@@ -584,7 +584,7 @@ function compositionPlan(panel,request,neighbors){
   }
  }
  if(type==='market'&&panel.publicData?.profile==='equity-prices'){
-  if(panel.publicData.quoteActivity)return {rows:['lead','rank: name bar value'],metric:5,first:'composed'}
+  if(panel.publicData.quoteActivity||panel.publicData.quoteTurnover)return {rows:['lead','rank: name bar value'],metric:5,first:'composed'}
   const ref=priceReference(request)??priceReference(panel.title)
   const rows=ref?['ratio: 2/'+ref.column+' change'+(ref.magnitude?' abs':'')+(ref.ascending?' asc':'')]:cleanComposition(panel.compose)??['matrix']
   const tableFirst=/(?:先看|优先|首先|第一眼|只看).{0,4}(?:表格|明细|原表)/u.test(request)
