@@ -58,6 +58,9 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
       const layers = await map.locator('button[data-venue]').evaluateAll(async (buttons: HTMLButtonElement[]) => {
         const canvas = document.createElement('canvas')
         const ctx = canvas.getContext('2d', { willReadFrequently: true })!
+        const near = buttons[0]!.parentElement!.lastElementChild as HTMLImageElement
+        await near.decode()
+        const front = near.getBoundingClientRect()
         const result = []
         for (const button of buttons) {
           const shell = button.querySelector<HTMLImageElement>('[data-preview]')!
@@ -81,8 +84,26 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
             if (i >= 4 * width * height * 0.8) lowerFacade++
             area++
           }
+          // Check the actual overlap in projected coordinates. Each
+          // entrance has foreground landscaping, never on top of a roof.
+          const rect = shell.getBoundingClientRect()
+          const overlap = (image: HTMLImageElement) => {
+            ctx.clearRect(0, 0, width, height)
+            ctx.drawImage(near, (front.x - rect.x) * width / rect.width, (front.y - rect.y) * height / rect.height,
+              front.width * width / rect.width, front.height * height / rect.height)
+            ctx.globalCompositeOperation = 'destination-in'
+            ctx.drawImage(image, 0, 0)
+            ctx.globalCompositeOperation = 'source-over'
+            const alpha = ctx.getImageData(0, 0, width, height).data
+            let n = 0
+            for (let i = 3; i < alpha.length; i += 4) if (alpha[i]! > 202) n++
+            return n
+          }
           result.push({
             venue: button.dataset.venue,
+            foregroundAbove: +getComputedStyle(near).zIndex > +getComputedStyle(button).zIndex,
+            aboveSteps: overlap(shell),
+            aboveRoof: overlap(roof),
             registered: width === roof.naturalWidth && height === roof.naturalHeight,
             overhang,
             lowerFacade,
@@ -94,6 +115,9 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
       expect(layers).toHaveLength(4)
       for (const layer of layers) {
         expect(layer.registered, layer.venue).toBe(true)
+        expect(layer.foregroundAbove, layer.venue).toBe(true)
+        expect(layer.aboveSteps, layer.venue).toBeGreaterThan(10)
+        expect(layer.aboveRoof, layer.venue).toBe(0)
         expect(layer.overhang, layer.venue).toBe(0)
         expect(layer.lowerFacade, layer.venue).toBe(0)
         expect(layer.area, layer.venue).toBeGreaterThan(0)

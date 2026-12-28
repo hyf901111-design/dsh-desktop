@@ -55,7 +55,7 @@ export function building(key: Venue) {
     width: crop.width * scale,
   }
 }
-// Actors in a lane behind a building pass behind its roof as well.
+// Back-to-front order within a layer. The height atlas handles street occlusion.
 export const depth = (y: number) => 4000 + Math.round(100 * y)
 export function place(el: HTMLElement, x: number, y: number) {
   el.style.left = 50 + (x * 100) / plan.width + '%'

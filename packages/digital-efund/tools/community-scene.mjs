@@ -28,10 +28,9 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   const rand = () => (sequence = (Math.imul(1664525, sequence) + 1013904223) >>> 0) / 4294967296
   const pick = (items) => items[Math.floor(rand() * items.length)]
   const scene = new T.Scene()
-  const low = new T.Group(),
-    high = new T.Group()
-  scene.add(low, high)
-  let group = low
+  const parkRoot = new T.Group()
+  scene.add(parkRoot)
+  let group = parkRoot
   const camera = new T.OrthographicCamera(-plan.width / 2, plan.width / 2, plan.height / 2, -plan.height / 2, 1, 480)
   const { yaw, pitch } = plan
   camera.position
@@ -151,6 +150,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     const size = Math.min(3.6, r * .53)
     const glow = surface(x, z, size, size, amber, y)
     // Put the diffuse glow just in front of the opaque lamp housing.
+    glow.userData.lantern = true
     glow.quaternion.copy(camera.quaternion)
     glow.rotateX(turn)
     glow.translateY(.25)
@@ -333,7 +333,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
         if (office) {
           hedge(-w / 2 + 0.88, d / 2 + 0.32, Math.PI / 2, 2.64, true)
           bench(-w / 2 + 3.98, d / 2 + 0.24, Math.PI / 2)
-          tree(-w / 2 + 0.83, d / 2 + 0.21, 3.16)
+          tree(-w / 2 + 0.83, d / 2 + 1.07, 3.16)
           lilacs(-w / 2 + 1.7, d / 2 + 0.11)
         }
         for (let n = -w / 2; n < w / 2; n += 1.34) {
@@ -342,16 +342,10 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       })
     }
   }
-  function front(yes, fn) {
-    const saved = group
-    group = yes ? high : low
-    fn()
-    group = saved
-  }
   function tree(x, z, h, style = 'leaf', color = pick(leaf)) {
     shade(x + 0.11, z, h * 0.9, h * 0.68, 0.174)
     const trunk = h * 0.54
-    piece(stem, x, trunk / 2 + 0.21, z, 0.039 * h, trunk, 0.04 * h, 0x745341)
+    piece(stem, x, trunk / 2 + 0.21, z, 0.039 * h, trunk, 0.04 * h, 0x745341).name = 'tree-trunk'
     if (style === 'fir') {
       for (let n = 0; n < 3; n++)
         piece(
@@ -429,7 +423,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   }
   function lampPost(x, z, h = 3.05, side = 0) {
     disk(x, 0.35, z, 0.17, 0.36, rail)
-    disk(x, h / 2, z, 0.074, h, rail)
+    disk(x, h / 2, z, 0.074, h, rail).name = 'park-light'
     if (side) box(x + side * 0.48, h, z, 1.15, 0.09, 0.12, rail)
     const u = x + 0.97 * side
     disk(u, h - 0.1, z, 0.19, 0.35, lampWhite, true)
@@ -455,7 +449,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
         const board = box(0, rise(u), u, 3.4, 0.21, 0.32, i % 3 ? 0xb47c4d : 0xbe895a)
         board.rotation.x = Math.atan(3 * (rise(u - 0.167) - rise(u + 0.167)))
       }
-      for (const s of [-1, 1]) lampPost(s * 1.95, length / 2 + 0.41, 2.62)
+      for (const s of [-1, 1]) lampPost(s * 1.95, length / 2 - 0.08, 2.62)
     })
   }
   function waterside() {
@@ -515,16 +509,15 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [-22, -25.71],
       [-32.3, -29.16],
       [-37.63, -21.32],
-      [-6, -30.27],
+      [-6, -29.95],
       [4.7, -32.92],
       [19.55, -33.1],
       [33.3, -1.82],
-      [48, -8.3],
       ground(13.45,47.24),
       ground(-65.46,34.06),
-      ground(25.77,38.39),
+      ground(26.11,38.45),
       [7.74, 37.25],
-      [1.77, 45.34],
+      [3.69, 47.74],
       ground(-64.81,17.63),
     ])
       lampPost(x, z, 2.98)
@@ -535,7 +528,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   const parkFixtures = []
   function park() {
     // Keep the physical bowl and the live jet on the same plaza footing.
-    low.add(fountain.group)
+    parkRoot.add(fountain.group)
     at(plan.fountain.x, plan.fountain.z, plan.fountain.turn, () => {
       disk(0, .186, 0, 3.23, .074, 0xabaaa2)
       disk(0, .234, 0, 3.04, .066, 0xe1ded2)
@@ -560,17 +553,17 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [-6.85, 4.33, 3.95],
       [-19.8, -0.74, 3.25],
       [-18.61, 3.96, 3.6],
-      [-26.81, 5.82, 4.9],
+      [-28.25, 5.91, 4.18],
       [-0.04, 9.62, 3.56],
       [-1.39, 22.4, 4.46],
       [10.47, -0.16, 3.7],
-      [22.98, -6.5, 3.58],
+      [24.9, -6.02, 3.58],
       [5.42, 18.48, 3.14],
       [9.25, 21.54, 3.13],
       [23.97, 25.93, 3.81],
       [-7.9, 27.99, 3.48],
       [15.49, -0.59, 4.21],
-      [27.5, -6.86, 4.53],
+      [28.78, -6.06, 4.53],
     ]) {
       parkFixtures.push([x, z, h * .48])
       tree(x, z, h, 'leaf', pick(leaf))
@@ -579,33 +572,33 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     }
     for (const [x, z] of [
       [-4.08, -8.21],
-      [-0.3, -12.54],
+      [0.02, -12.54],
       [-5.59, -19.42],
       [-8.32, -0.92],
-      [-4.59, 2.69],
+      [-4.27, 3.17],
       [-11, 3.96],
       [-14.04, -0.81],
       [-21.15, 4.22],
-      [-26.3, 0.7],
+      [-25.18, -1.06],
       [-0.4, 6.27],
       [4.77, 10.64],
-      [0.18, 16.21],
-      [3.56, 20.06],
-      [0.12, 25.97],
+      [-0.14, 16.21],
+      [3.56, 19.42],
+      [-0.36, 25.97],
       [7.91, 0.3],
       [9.51, -5.88],
-      [16.01, -0.99],
-      [22.34, -5.86],
-      [24.97, -1.42],
+      [17.29, -1.31],
+      [22.88, -5.86],
+      [24.97, -1.1],
       [28.3, -14.58],
       [24.2, -18.51],
-      [26.33, -25.76],
+      [27.45, -26.08],
       [31.51, 6.75],
-      [32.94, 14.26],
+      [30.22, 14.34],
       [26.46, 22.93],
       [17.6, 27.95],
       [7.29, 21.31],
-      [-6.71, 28.34],
+      [-5.75, 28.34],
       [-15.68, 31.03],
       [-22.2, 26.3],
       [-24.19, 15.72],
@@ -718,20 +711,18 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
         contains(x - Math.sin(yaw) * tip, z - Math.cos(yaw) * tip, Math.max(.78, r * .82)))
       const size = onTrail || byHouse || inExpansion(x, z, Math.max(1.8, r * 1.4)) ? 0 : gardenScale(x, z, h)
       h *= size
-      front(z > 26 || x > 28 || (x > 2 && x < 6 && z > 4), () => {
-        const before = group.children.length
-        if (kind < 0.27) lilacs(x, z, 0.39 + rand() * 0.55)
-        else
-          tree(
-            x,
-            z,
-            h,
-            kind > 0.83 ? 'fir' : kind > 0.73 ? 'poplar' : 'leaf',
-            rand() < 0.081 ? pick([0xe7a448, 0xbb8056, 0xe89a77]) : pick(leaf),
-          )
-        if (kind > 0.48) ball(x + 0.45, 0.41, z + 0.5, (rand() * 0.63 + 0.39) * size, pick(leaf), 0.83)
-        if (!size) group.remove(...group.children.slice(before))
-      })
+      const before = group.children.length
+      if (kind < 0.27) lilacs(x, z, 0.39 + rand() * 0.55)
+      else
+        tree(
+          x,
+          z,
+          h,
+          kind > 0.83 ? 'fir' : kind > 0.73 ? 'poplar' : 'leaf',
+          rand() < 0.081 ? pick([0xe7a448, 0xbb8056, 0xe89a77]) : pick(leaf),
+        )
+      if (kind > 0.48) ball(x + 0.45, 0.41, z + 0.5, (rand() * 0.63 + 0.39) * size, pick(leaf), 0.83)
+      if (!size) group.remove(...group.children.slice(before))
     }
     for (let j = 0; j < 357; j++) {
       const x = (rand() - 0.5) * 232,
@@ -800,63 +791,5 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     }
   })
   if (!bakingMap) streetSign()
-  return { scene, camera, low, high, lots, bulletin, fountain, walks: parkWalks, parks, trails }
-}
-
-// Orthographic map: along any one camera ray, the higher point is nearer
-// to the viewer. Store the nearest opaque park surface in centimetres.
-// No RGB or time-of-day lighting is needed for the walkers' depth test.
-export function streetHeights() {
-  const { scene, camera } = district(false, 1024, { bakingMap: true })
-  const { width, height } = plan.foreground
-  Object.assign(camera, { left:-width / 2, right:width / 2, top:height / 2, bottom:-height / 2 })
-  camera.updateProjectionMatrix()
-  scene.traverse(object => {
-    if (object.material?.transparent || object.material?.colorWrite === false) object.visible = false
-  })
-  const gl = new T.WebGLRenderer({ preserveDrawingBuffer:true })
-  gl.setSize(width * 20, height * 20)
-  scene.overrideMaterial = new T.ShaderMaterial({
-    vertexShader:`varying float h;
-      void main(){
-        vec4 world=modelMatrix*vec4(position,1.);
-        h=world.y;
-        gl_Position=projectionMatrix*viewMatrix*world;
-      }`,
-    fragmentShader:`varying float h;
-      void main(){
-        float aboveGround=h<.26 ? 0. : min(1.,(h-.16)/2.55);
-        gl_FragColor=vec4(vec3(aboveGround),1.);
-      }`,
-  })
-  gl.render(scene,camera)
-  const data = gl.domElement.toDataURL('image/png').split(',')[1]
-  gl.dispose()
-  return data
-}
-
-export function bake(night, width = 3560) {
-  const { scene, camera, low, high } = district(night, 4096, { bakingMap: true })
-  const gl = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
-  gl.setSize(width, Math.round((width * plan.height) / plan.width))
-  gl.shadowMap.enabled = true
-  gl.shadowMap.type = T.PCFSoftShadowMap
-  gl.setClearColor(0, 0)
-  const render = (quality) => {
-    gl.render(scene, camera)
-    return gl.domElement.toDataURL('image/webp', quality).split(',')[1]
-  }
-  const base = render(0.91)
-  gl.shadowMap.autoUpdate = false
-  low.visible = false
-  high.traverse((item) => {
-    if (item.material?.transparent) item.visible = false
-  })
-  const { width: w, height: h } = plan.foreground
-  Object.assign(camera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 })
-  camera.updateProjectionMatrix()
-  gl.setSize(Math.round((width * w) / plan.width), Math.round((width * h) / plan.width))
-  const near = render(0.93)
-  gl.dispose()
-  return { base, near }
+  return { scene, camera, parkRoot, lots, bulletin, fountain, walks: parkWalks, parks, trails }
 }

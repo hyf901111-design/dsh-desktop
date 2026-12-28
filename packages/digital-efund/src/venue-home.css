@@ -50,7 +50,8 @@
   translate: -50% -50%;
 }
 #community-map > img:last-child {
-  z-index: 8000;
+  /* Street details above every facade, including the south bridge restaurant. */
+  z-index: 8003;
 }
 #community-map img {
   display: block;

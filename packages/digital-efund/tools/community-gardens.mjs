@@ -138,7 +138,7 @@ export function furnishGarden(name, { at, tree, bench, box, ball, rounded, lilac
       [3.71, 3.52, 0.55],
       [4.25, 2.91, 0.47],
     ])
-    lampPost(-1.31, -1.96, 2.49)
+    lampPost(-1.09, -1.7, 2.49)
     lampPost(1.78, 0.33, 1.39)
   }
 }

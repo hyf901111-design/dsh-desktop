@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { Resident } from './resident'
 import { district, districtLights, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
-import { areaFraming, streetYaw, pitch, valley, valleyFlight, featherVerge, overviewFrame } from './hills-overview'
+import { areaFraming, streetYaw, pitch, valley, valleyFlight, overviewFrame } from './hills-overview'
 import type { MapView } from './town-camera'
 import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-plan'
 import { interior } from './hills-interior'
@@ -450,27 +450,16 @@ export class HillsStage {
     target.height = this.h / 2
     this.renderer.setPixelRatio(1)
     this.renderer.setSize(this.w, this.h, false)
-    const { land } = this.park
     this.park.setOverview(true)
     this.shadowSpan = 0
     try {
+      this.renderer.setClearAlpha(0)
       this.draw()
       const context = target.getContext('2d')!
       context.imageSmoothingQuality = 'high'
       context.drawImage(this.canvas, 0, 0, target.width, target.height)
-      land.visible = false
-      this.renderer.setClearAlpha(0)
-      this.renderer.render(this.scene, this.camera)
-      featherVerge(
-        target,
-        this.canvas,
-        this.parcels.map((p) => p.plot),
-        this.park.groves,
-        this.park.lens,
-      )
     } finally {
       this.renderer.setClearAlpha(1)
-      land.visible = true
       this.shadowSpan = 0
       if (restore) {
         this.park.setOverview(false)

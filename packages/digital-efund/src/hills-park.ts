@@ -286,6 +286,7 @@ function countryside(night: boolean, river: River | undefined, residents: Plot[]
       ],
     )
   }
+  const approachEnd = faces.length
   // Staggered dashes of grass and flower petals soften the broad meadows.
   // Keep the small triangles in the terrain buffer, below every road surface.
   for (let i = 0; i < 16200; i++) {
@@ -299,12 +300,22 @@ function countryside(night: boolean, river: River | undefined, residents: Plot[]
     push(x + 0.015, z + w * 0.715, 0.021, color)
     faces.push(n, n + 2, n + 1)
   }
-  // Draw pavement last. The distant projection can then omit it in one
-  // draw call without a second terrain, shader, set of lots or camera.
-  const streets = faces.splice(streetsStart, streetsEnd - streetsStart)
-  const grassCount = faces.length
-  const land = finish(faces.concat(streets))
-  return { land, showStreets: (near: boolean) => land.geometry.setDrawRange(0, near ? Infinity : grassCount) }
+  // In the overview the baked grass already contains the town's trees,
+  // lamp posts and paths. Draw only contact shadows and the approach
+  // to the market over it. Never wash the park out with a second lawn.
+  const land = finish()
+  const shade = new T.ShadowMaterial({
+    color: 0x182219,
+    opacity: night ? 0.26 : 0.36,
+    side: T.DoubleSide,
+    depthWrite: false,
+  })
+  land.geometry.addGroup(0, streetsStart, 0)
+  land.geometry.addGroup(streetsEnd, approachEnd - streetsEnd, 1)
+  const overlay = new T.Mesh(land.geometry, [shade, land.material])
+  overlay.receiveShadow = true
+  overlay.visible = false
+  return { land, overlay, shade }
 }
 
 // Taller pines and broad crowns carry the silhouette of the park through
@@ -839,7 +850,7 @@ export function district(homes: Resident[], night: boolean, page = 0) {
   const lens = local?.lens ?? valley
   const limit = canopyLimit((local ?? hillside).plots)
   const river = local ? undefined : southRiver(lens)
-  const { land, showStreets } = countryside(night, river, [...occupied], local)
+  const { land, overlay, shade } = countryside(night, river, [...occupied], local)
   const stream = local ?? river
   stream?.decorate(meadows.at())
   landscape(avenue.at(), meadows.at(), groves, lens, occupied, river, limit, local)
@@ -847,15 +858,14 @@ export function district(homes: Resident[], night: boolean, page = 0) {
   const overhead = gardens.finish()
   overhead.visible = false
   const root = avenue.finish()
-  root.add(land, beyond, overhead)
+  root.add(land, overlay, beyond, overhead)
   return {
     root,
-    land,
-    groves,
     lens,
     level: local?.level ?? groundHeight,
     setOverview(far: boolean) {
-      showStreets(!far)
+      overlay.visible = far
+      land.visible = !far
       beyond.visible = !far
       overhead.visible = far
     },
@@ -865,6 +875,7 @@ export function district(homes: Resident[], night: boolean, page = 0) {
       gardens.dispose()
       beyond.removeFromParent()
       meadows.dispose()
+      shade.dispose()
       land.material.dispose()
       avenue.dispose()
       finishes.dispose()

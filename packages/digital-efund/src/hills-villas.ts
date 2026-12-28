@@ -294,11 +294,11 @@ export function gardenFromAbove(k: Builder, d: HomeDesign) {
     shrub.orb(0.39, 0.661, 0, 1, 1.162, 1, d.garden === 4 ? 0x7b9b4c : 0x507c4e)
     shrub.orb(-0.34, 0.422, 1, 0.736, 0.763, 0.77, 0x608854)
   }
-  k.light(0, 0.216, landing + 1.37, 7.14, 6.75, 0xffcf8f)
-  k.light(0, 0.113, 5.1, 9.62, 8.76, 0xffcf90)
+  // A single warm landing light keeps the paving visible at map scale.
+  k.light(0, 0.216, landing + 1.37, 7.14, 6.75, 0xeaa165)
   if (k.night) {
     // Warm pools on the front steps are visible even with no map marker.
-    k.light(0, 0.159, 8.13, 11.2, 10.4, 0xffd993)
+    k.light(0, 0.159, 7.78, 8.86, 7.92, 0xb67b4c)
     for (const s of sides) k.box(s * 1.43, 0.63, 5.55, 0.47, 0.49, 0.47, 0xffecb9, 'light')
   }
 }

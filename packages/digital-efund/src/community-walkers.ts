@@ -193,7 +193,10 @@ export function streetLife(
       paint() {
         const {x,y} = anchors[index]
         place(node, x, y - Math.cos(plan.pitch) * eye * size)
-        node.style.zIndex = String(depth(y))
+        // Only sort actors relative to each other. The shared height atlas
+        // already masks every visible wall, branch, lamp and bench, so even
+        // the front edge of a wall must not cover a nearer person twice.
+        node.style.zIndex = String(8004 + depth(y))
         ctx.putImageData(pixels, -index * tile, 0, index * tile, 0, tile, tile)
         // A hidden figure must not grab clicks or stop behind a tree on hover.
         let visible = 0
