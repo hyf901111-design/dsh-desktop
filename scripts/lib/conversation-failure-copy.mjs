@@ -77,6 +77,11 @@ function TurnErrorItem({ node, delivery }) {
       ] })
     ] })
   }
+  if (missingProviderKey(node)) {
+    const hint = copy('所选模型缺少 API 密钥。请在「设置」的「模型」中检查提供方配置，或切换模型后重试。',
+      'The selected model needs an API key. Check the provider in Settings → Models or switch models before retrying.')
+    return react_jsx_runtime.jsx('p', { className:'odyssey-conversation-failure odyssey-conversation-failure-body', role:'status', children:hint })
+  }
   let message
   switch (node.code) {
     case 'EMPTY_RESPONSE':
@@ -160,6 +165,8 @@ function interruptedTurnRecovery(snapshot, goalId) {
       if (/^(?:AI_QUOTA_|QUOTA$|AUTH$|FORBIDDEN$|(?:INVALID|MISSING)_CREDENTIAL$)/.test(node.data?.code ?? '')) return null
       const delivery = imageTaskDeliveryStatus(snapshot.chat, node.key)
       if (delivery?.complete) return null
+      if (missingProviderKey(node.data))
+        return { key: snapshot.sessionId + ':' + node.key, modelSession: snapshot.sessionId, needsKey: true }
       const { code, message } = node.data ?? {}
       const upstream = ['HOSTED_AI_UPSTREAM','HOSTED_AI_UPSTREAM_TIMEOUT','HOSTED_AI_UPSTREAM_BEFORE_OUTPUT'].includes(code) ||
         code === 'SERVER' && /\bHOSTED_AI_UPSTREAM(?:_TIMEOUT)?\b/.test(message ?? '')
@@ -170,10 +177,17 @@ function interruptedTurnRecovery(snapshot, goalId) {
   return null
 }
 
+// PI_AI_ERROR is also used for transport and decoding errors. Only the
+// SDK's exact preflight failure warrants a model change without a retry.
+function missingProviderKey(data) {
+  return data?.code === 'PI_AI_ERROR' && typeof data.message === 'string' &&
+    /^No API key for provider: [A-Za-z0-9._-]{1,128}$/u.test(data.message)
+}
+
 function InterruptedTurnAction({ useSession, useInput, useProjection, inputActions }) {
   const goalId = useProjection('goal')?.goal?.id
   const recovery = useSession(snapshot => interruptedTurnRecovery(snapshot, goalId), (a, b) =>
-    a?.key === b?.key && a?.modelSession === b?.modelSession && a?.partial === b?.partial)
+    a?.key === b?.key && a?.modelSession === b?.modelSession && a?.partial === b?.partial && a?.needsKey === b?.needsKey)
   const { key, modelSession, partial } = recovery ?? {}
   const input = useInput(state => state)
   const submitted = react.useRef(null)
@@ -189,6 +203,12 @@ function InterruptedTurnAction({ useSession, useInput, useProjection, inputActio
   }, [key, busy, input?.draftRev])
   if (!key || !inputActions?.setDraft || !inputActions?.submit) return null
   const en = document.documentElement.dataset.odysseyLocale === 'en'
+  if (recovery?.needsKey) {
+    if (!modelSession || typeof eworkOpenComposerModel !== 'function') return null
+    return react_jsx_runtime.jsx('button', { type: 'button', className: 'odyssey-interrupted-turn-action',
+      disabled: !!busy || changing, onClick: () => eworkOpenComposerModel(modelSession),
+      children: en ? 'Switch model' : '切换模型' })
+  }
   const resume = () => {
     if (busy || switching.current || submitted.current?.key === key) return
     submitted.current = { key, revision: input.draftRev }
@@ -239,15 +259,15 @@ function ConversationTaskDock(props) {
 }
 
 export function patchConversationFailureCopy(source) {
-  const marker = '/* odyssey-conversation-failure-copy:v13 */'
+  const marker = '/* odyssey-conversation-failure-copy:v14 */'
   if (source.includes(marker)) return source
-  const installed = ['/* odyssey-conversation-failure-copy:v12 */', '/* odyssey-conversation-failure-copy:v11 */', '/* odyssey-conversation-failure-copy:v10 */', '/* odyssey-conversation-failure-copy:v9 */', '/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
+  const installed = ['/* odyssey-conversation-failure-copy:v13 */', '/* odyssey-conversation-failure-copy:v12 */', '/* odyssey-conversation-failure-copy:v11 */', '/* odyssey-conversation-failure-copy:v10 */', '/* odyssey-conversation-failure-copy:v9 */', '/* odyssey-conversation-failure-copy:v8 */', '/* odyssey-conversation-failure-copy:v7 */', '/* odyssey-conversation-failure-copy:v6 */', '/* odyssey-conversation-failure-copy:v5 */', '/* odyssey-conversation-failure-copy:v4 */', '/* odyssey-conversation-failure-copy:v3 */', '/* odyssey-conversation-failure-copy:v2 */']
     .find(version => source.includes(version))
   const previous = source.indexOf(installed ?? '/* odyssey-conversation-failure-copy:v1 */')
   const start = previous >= 0 ? previous : source.indexOf('function TurnErrorItem({ node, t }) {')
   const end = source.indexOf('/** Persistent, turn-positioned notice for a turn ended at the output-token cap. */', start)
   if (start < 0 || end < start) throw Error('Conversation failure view boundary drifted')
-  const views = [imageTaskDeliveryStatus, hostedRetryFailureMessage, TurnErrorItem, interruptedTurnRecovery,
+  const views = [imageTaskDeliveryStatus, hostedRetryFailureMessage, TurnErrorItem, interruptedTurnRecovery, missingProviderKey,
     `const interruptedTaskContinueText = ${JSON.stringify(interruptedTaskContinueText)};`,
     InterruptedTurnAction, ConversationTaskDock]
   source = source.slice(0, start) + [marker, ...views].join('\n') + '\n\t\t' + source.slice(end)
@@ -258,12 +278,16 @@ export function patchConversationFailureCopy(source) {
     source = source.replace(retryFailure, localizedRetry)
   }
   const seat = 'function TurnErrorNodeView({ node, t }) {\n\t\t\treturn (0, react_jsx_runtime.jsx)(TurnErrorItem, {\n\t\t\t\tnode: node.data,'
-  if (source.split(seat).length !== 2) throw Error('Conversation turn-error session selector anchor drifted')
-  source = source.replace(seat, `function TurnErrorNodeView({ node, t, useSession }) {
+  const withDelivery = `function TurnErrorNodeView({ node, t, useSession }) {
             const delivery = useSession(snapshot => imageTaskDeliveryStatus(snapshot.chat, node.key), (a, b) =>
               a?.complete === b?.complete && a?.imageCount === b?.imageCount && a?.layerCount === b?.layerCount);
             return (0, react_jsx_runtime.jsx)(TurnErrorItem, {
-                node: node.data, delivery,`)
+                node: node.data, delivery,`
+  // The v13 view already binds this slot to the session. Reuse exactly
+  // one matching slot on upgrades and reject partial or duplicate patches.
+  if ((source.split(seat).length - 1) + (source.split(withDelivery).length - 1) !== 1)
+    throw Error('Conversation turn-error session selector anchor drifted')
+  source = source.replace(seat, withDelivery)
   if (installed) return source
   const dock = '}, TodoDock));'
   const failure = 'return chatNode(context, "turn-error", node.seq, node);'
