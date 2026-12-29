@@ -1,11 +1,8 @@
-import {execFileSync} from 'node:child_process'
 import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import {pathToFileURL} from 'node:url'
 import {resolve} from 'node:path'
 import {build} from 'esbuild'
 import {beforeAll,afterAll,expect,it} from 'vitest'
-import {patchHomeGuideNative} from '../scripts/lib/home-guide-native.mjs'
-import {patchHomeGuidePresentationNative} from '../scripts/lib/home-guide-presentation-native.mjs'
 import {homeGuidePlaybackFixture} from './fixtures/home-guide-playback.js'
 
 // Browser plugin not available. This headless fixture keeps the production
@@ -16,8 +13,8 @@ const evidence=artifactRoot+'/shell'
 let browser,runtimeSource,conversationSource,entry,styles
 beforeAll(async()=>{
  runtimeSource=await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js','utf8')
- conversationSource=patchHomeGuideNative(execFileSync(process.execPath,['--input-type=module','-e',"import{readFileSync}from'node:fs';import{stripConversationGridOverlays}from'./test/fixtures/strip-conversation-transient-ui.mjs';import{stripSidebarNewNoteConversation}from'./scripts/lib/sidebar-new-note.mjs';import{stripPptxAnnotationMessages}from'./scripts/lib/pptx-annotation-message.mjs';import{stripPptxAnnotationInput}from'./scripts/lib/pptx-annotation-native.mjs';process.stdout.write(stripPptxAnnotationInput(stripPptxAnnotationMessages(stripSidebarNewNoteConversation(stripConversationGridOverlays(readFileSync(0,'utf8'))))))"],{input:await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'),encoding:'utf8',maxBuffer:64*1024*1024})).replace('exports.apply = apply;','exports.apply = apply;exports.__InputBar=InputBar;exports.__header=ConversationSessionHeader;exports.__register=registerConversationNodes;exports.__TodoDock=TodoDock;')
- conversationSource=patchHomeGuidePresentationNative(conversationSource)
+ // Exercise the installed conversation bundle with all resident workspace bindings intact.
+ conversationSource=(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')).replace('exports.apply = apply;','exports.apply = apply;exports.__InputBar=InputBar;exports.__header=ConversationSessionHeader;exports.__register=registerConversationNodes;exports.__TodoDock=TodoDock;')
  styles=(await Promise.all(['figma-final-shell','figma-home','figma-panels','figma-reading','figma-refinements'].map(name=>readFile('src/preload/'+name+'.css','utf8')))).join('\n')
  const output=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
  import {Tooltip}from'@deepseek-ai/dsh-client-ui-primitives';import * as React from 'react';import * as jsx from 'react/jsx-runtime';import * as dom from 'react-dom';import {createRoot}from'react-dom/client';import{mountHomeGuides,playHomeGuideFromOperations}from'./src/preload/home-guides';import{mountHomeOperations}from'./src/preload/home-operations';
@@ -38,7 +35,7 @@ beforeAll(async()=>{
  const t=(key,args)=>key==='todo.progress.total'?args.done+'/'+args.total:({'hero.headline':'探索更远，洞见更深。','input.send':'发送消息','input.placeholder':'描述你的任务…','placeholder.hero':'描述你的任务…','todo.title':'任务'})[key]??key;
  const shared={sessionId:'shell-demo',useSession,useSessions,useStore,actions,views,t},inputProps={resolveSubmitMode:()=> 'queue',useSession,useInput,inputActions:shell.actions,keyboard:shell,useNotices:select=>select(null),useLexicon:select=>select(new Map()),useMenuLauncher:select=>select(null),useProjection:()=>undefined,sessionId:'shell-demo',t};
  const renderSlot=(name,props={})=>name==='conversation.input.dock'&&window.shellCase.planning?<native.__TodoDock {...inputProps} useProjection={useProjection}/>:name==='conversation.session.header'?<native.__header {...shared} renderSlot={renderSlot} open={()=>{}} rename={async()=>{}}/>:name==='conversation.session'?<native.ConversationSession {...shared} {...props} useInput={useInput} inputActions={shell.actions} renderSlot={renderSlot} bindDraftMirror={()=>()=>{}} releaseSessionImages={()=>{}} releaseResearchWorkspace={()=>{}}/>:name==='conversation.composer.bar'?<native.__InputBar {...inputProps} {...props} renderSlot={renderSlot}/>:name==='conversation.view'?<article data-native-history>{Array.from({length:18},(_,i)=><p key={i} data-history-row={i}>研报观点 {i+1}：核对数据时点、情景假设与配置逻辑，逐页保留来源。</p>)}</article>:null;
- const sidebarState={composerHost:null,conversationHost:null},sidebar={storeFor:()=>({subscribe:()=>()=>{},getSnapshot:()=>sidebarState}),publish(){},enter(){},leave(){}},registry=new native.ResearchWorkspaceRegistry({getItem:()=>null,setItem:()=>true});
+ const sidebarState={composerHost:null,conversationHost:null},sidebar={sessions:{list:summary},storeFor:()=>({subscribe:()=>()=>{},getSnapshot:()=>sidebarState}),publish(){},enter(){},leave(){}},registry=new native.ResearchWorkspaceRegistry({getItem:()=>null,setItem:()=>true});
  const root=createRoot(document.querySelector('#native-root'));root.render(<native.ConversationRoot {...shared} useProjection={()=>undefined} useInput={useInput} useComposerBlock={()=>undefined} renderSlot={renderSlot} renderSlotChain={(_name,_props,{fallback})=>fallback} selectWorkspace={async()=>{}} useWorkspaces={select=>select({phase:'ready',items:[{workspaceId:'w',title:'示例工作区',sessionIds:['shell-demo']}]})} researchWorkspaces={registry} researchSidebar={sidebar} setResearchActive={()=>{}}/>);
  let guideStatus=()=>{};const adapter=async(_document,_host,options)=>{guideStatus=options.onStatus;return{runStep:async()=>{if(window.shellCase.failure)throw Error("输入区已变化，请重新打开示例。")},dispose(){}}},controller=mountHomeGuides(document,{mountNotes:adapter,mountPresentation:adapter});
  const disposeOperations=window.shellCase.operations?mountHomeOperations(document,{onExample:(kind,context)=>playHomeGuideFromOperations(controller,kind,context)}):()=>{};
@@ -65,7 +62,9 @@ async function fixture({width,height,hero,operations=false,failure=false,entryKi
  await page.addScriptTag({content:runtimeSource});await page.evaluate(()=>window.runtimeDescriptor=window.descriptor)
  await page.addScriptTag({content:conversationSource});await page.evaluate(()=>window.conversationDescriptor=window.descriptor)
  await page.addStyleTag({content:styles+`\nhtml,body{margin:0;height:100%;font-family:system-ui}.pI_x6G_centerCol{position:relative;width:${width}px;height:100vh}#native-root{height:100%;min-height:0}[data-native-history]{padding:12px 24px;font-size:14px;line-height:24px}`})
- await page.addScriptTag({content:entry});await page.waitForSelector('textarea',{timeout:4000})
+ await page.addScriptTag({content:entry})
+ try{await page.waitForSelector('textarea',{timeout:4000})}
+ catch(error){await page.close();if(errors.length)throw Error(errors.join(' / '),{cause:error});throw error}
  await page.evaluate(async()=>{window.originalShellInput=document.querySelector('textarea');await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))})
  return{page,errors,close:async()=>{await page.evaluate(()=>window.shellProbe.dispose()).catch(()=>{});await page.close()}}
 }
@@ -74,12 +73,18 @@ async function geometry(page){return page.evaluate(()=>{
  return{phase:resident.dataset.phase,input:rect(input),send:rect(send),footer:footer?rect(footer):null,sendHit:hit(send),inputHit:hit(input),sameInput:input===window.originalShellInput,heroVisible:!resident.querySelector('.wSkVaW_composerHero')||getComputedStyle(resident.querySelector('.wSkVaW_composerHero')).visibility==='visible',scroll:rect(scroll),scrollable:scroll.scrollHeight>scroll.clientHeight,resident:rect(resident)}
 })}
 
-for(const[kind,index,view]of [['board',0,'research'],['note',1,'notes'],['ppt',2,'chat'],['report',3,'chat']]){
+const exampleNames={board:'快速创建行情看板',note:'体验有AI护航的文档',ppt:'了解PPT制作能力',report:'从问题到研报'}
+async function selectExample(page,kind){
+ const name=exampleNames[kind]
+ await page.getByRole('button',{name,exact:true}).click()
+ await expect.poll(()=>page.locator('[data-odyssey-operations-open-example]').getAttribute('aria-label')).toBe('播放示例：'+name)
+}
+for(const[kind,view]of [['board','research'],['note','notes'],['ppt','chat'],['report','chat']]){
  it(`visibly returns through the real home button${view==='chat'?' without clicking Chat':' and '+view+' Tab'} before starting the ${kind} example`,async()=>{
   const f=await fixture({width:1000,height:900,hero:true,operations:true,entryKind:kind,reducedMotion:'no-preference'}),{page}=f,output=artifactRoot
   try{
    await mkdir(output,{recursive:true});await page.getByRole('button',{name:'切换到快速开始',exact:true}).click();await expect.poll(()=>page.locator('.pI_x6G_centerCol').getAttribute('data-odyssey-home-operations-motion')).toBe('idle')
-   await page.locator('button[data-case="'+index+'"]').click();await expect.poll(()=>page.locator('.odyssey-operations-usecase').getAttribute('data-case')).toBe(String(index))
+   await selectExample(page,kind)
    const before=await page.locator('textarea').inputValue();await page.locator('[data-odyssey-operations-open-example]').click()
    await expect.poll(()=>page.evaluate(()=>window.shellProbe.entryTrace.actions.some(value=>value.type==='return')),{timeout:6500}).toBe(true).catch(async error=>{await writeFile(output+'/'+kind+'-intro-diagnostic.json',JSON.stringify(await page.evaluate(()=>({focused:document.hasFocus(),hidden:document.hidden,surface:document.body.dataset.workspaceSurface,feedback:document.querySelector('[data-odyssey-operations-feedback]')?.textContent,description:document.querySelector('.odyssey-operations-usecase')?.outerHTML,trace:window.shellProbe.entryTrace})),null,2));throw error})
    await page.screenshot({path:output+'/'+kind+'-return.png'})
@@ -96,7 +101,7 @@ it('honors real typing in the original native composer while example preparation
  const f=await fixture({width:1000,height:900,hero:true,operations:true,entryKind:'ppt',deferPrepare:true}),{page}=f
  try{
   await page.getByRole('button',{name:'切换到快速开始',exact:true}).click();await expect.poll(()=>page.locator('.pI_x6G_centerCol').getAttribute('data-odyssey-home-operations-motion')).toBe('idle')
-  await page.locator('button[data-case="2"]').click();await expect.poll(()=>page.locator('.odyssey-operations-usecase').getAttribute('data-case')).toBe('2');await page.locator('[data-odyssey-operations-open-example]').click()
+  await selectExample(page,'ppt');await page.locator('[data-odyssey-operations-open-example]').click()
   await expect.poll(()=>page.evaluate(()=>typeof window.shellProbe.releasePrepare),{timeout:6500}).toBe('function')
   await page.locator('textarea').focus();await page.keyboard.press('End');await page.keyboard.type('保留用户接管后的新内容📈');const draft=await page.locator('textarea').inputValue()
   // Real input must cancel the pending native request exactly once. A late
@@ -133,6 +138,9 @@ for(const value of [{width:1000,height:900},{width:620,height:480}]){
    expect(await page.evaluate(()=>window.shellProbe.shell.snapshot.draft)).toBe(await input.inputValue())
    const editedDraft=await input.inputValue()
    await page.keyboard.press('Escape')
+   await expect.poll(()=>page.locator('[data-home-guide]').getAttribute('data-phase')).toBe('paused')
+   expect(await page.evaluate(()=>window.shellProbe.shell.snapshot.draft)).toBe(editedDraft)
+   await page.evaluate(()=>window.shellProbe.close())
    await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0)
    expect(await page.evaluate(()=>window.shellProbe.shell.snapshot.draft)).toBe(editedDraft)
    expect(await geometry(page)).toMatchObject({sameInput:true,heroVisible:true,inputHit:true,sendHit:true});expect(f.errors).toEqual([])
@@ -208,10 +216,15 @@ for(const kind of ['ppt','report'])it('suppresses actual native composer tooltip
   await send.hover();await page.waitForTimeout(650);expect(await page.locator('[role="tooltip"]').count()).toBe(0)
   await send.click();await page.locator('textarea').fill('');await send.focus();await page.waitForTimeout(650);expect(await page.locator('[role="tooltip"]').count()).toBe(0)
   await page.mouse.move(1300,30);await page.evaluate(()=>window.shellProbe.close());await page.waitForTimeout(650);expect(await page.locator('[role="tooltip"]').count()).toBe(0)
-  // The previous step cleared the draft: the disabled Send button cannot
-  // receive React hover events. Restore an actionable draft before checking
-  // that the normal tooltip returns after tutorial suppression ends.
-  expect(await send.isEnabled()).toBe(false);await page.locator('textarea').fill('继续整理核验记录');expect(await send.isEnabled()).toBe(true)
+  // Clearing the draft switches the primary button to Voice. Inspect it
+  // without triggering the microphone, then verify the real Send tooltip.
+  expect(await page.locator('textarea').inputValue()).toBe('')
+  expect(await send.getAttribute('data-composer-voice-trigger')).toBe('true')
+  expect(await send.getAttribute('aria-label')).toBe('语音输入')
+  await page.locator('textarea').fill('继续整理核验记录')
+  await expect.poll(()=>send.getAttribute('aria-label')).toBe('发送消息')
+  expect(await send.getAttribute('data-composer-voice-trigger')).toBeNull()
+  expect(await send.isEnabled()).toBe(true)
   await send.hover();await page.getByRole('tooltip').waitFor({timeout:3000});expect(f.errors).toEqual([])
  }finally{await f.close()}
 },15000)
