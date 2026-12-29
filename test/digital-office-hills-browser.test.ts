@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { plotFor, groundHeight } from '../packages/digital-efund/src/hills-plan'
-import { townPoint, valley } from '../packages/digital-efund/src/hills-overview'
+import { gatePin, townPoint, valley } from '../packages/digital-efund/src/hills-overview'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -177,7 +177,14 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await shopWindow.locator('.hm-back').click()
     await hills.waitFor({ state: 'hidden' })
     const box = await landmark.boundingBox()
-    await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    // The closer plaza view includes the south entrance, but the centre
+    // of the entire residential canvas can be below the viewport.
+    const onMap = ({ x, y }: { x: number; y: number }) => [
+      box.x + box.width * (0.5 + (x - valley.x) / valley.width),
+      box.y + box.height * (0.5 + (y - valley.y) / valley.height),
+    ] as const
+    const entrance = onMap(gatePin())
+    await tab.mouse.move(...entrance)
     await scene.locator('#venue-pin').filter({ hasText: '南桥住宅用地' }).waitFor()
     await capture('town')
     if (process.env.OFFICE_CAPTURE) {
@@ -193,10 +200,7 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     const approach = scene.locator('#venue-home #hill-name')
     const lot = plotFor(2)
     const roof = townPoint({ ...lot, y: groundHeight(lot.x, lot.z) + 1.6 })
-    await tab.mouse.move(
-      box.x + box.width * (0.5 + (roof.x - valley.x) / valley.width),
-      box.y + box.height * (0.5 + (roof.y - valley.y) / valley.height),
-    )
+    await tab.mouse.move(...onMap(roof))
     await approach.waitFor()
     expect(await approach.innerText()).toContain('小岚 · 002 号')
     await landmark.locator('canvas.hill-patch[data-open]').waitFor()
@@ -208,11 +212,11 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
       )
       .toBe('1')
     await capture('town-hover')
-    await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await tab.mouse.move(...entrance)
     await approach.waitFor({ state: 'hidden' })
     expect(queries).toEqual([])
     await tab.emulateMedia({ reducedMotion: 'no-preference' })
-    await tab.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await tab.mouse.click(...entrance)
     await hills.locator('.hill-pins button').first().waitFor({ state: 'attached' })
     if (process.env.OFFICE_CAPTURE) {
       await tab.waitForTimeout(475)
