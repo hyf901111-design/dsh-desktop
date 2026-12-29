@@ -49,3 +49,20 @@ it('keeps an auto-fitted native baseline through disclosure open and close inste
  fit({height:0,extraHeight:0,disclosureOpen:false});snap=state.reconcile(snap);expect(snap.artifacts[0].height).toBe(base)
  expect(state.document(snap)).toEqual(saved)
 })
+
+it('holds automatic workbench heights only until the rest of the same plan settles',()=>{
+ const state=createWorkbenchGridState(null,'completion-batch');state.enable(1000)
+ const spec={version:1,type:'chart',title:'进度',labels:['A'],series:[{name:'值',values:[1]}]}
+ const node=(id,workbenchId,workbenchIndex)=>({id,kind:'generated-container',workbenchId,workbenchIndex,width:460,height:620,generationStatus:'running'})
+ let snap=state.reconcile({files:[],artifacts:[node('first','plan',0),node('second','plan',1),node('other','independent',0)],viewport:{y:0}})
+ const finish=id=>{snap=state.reconcile({...snap,artifacts:snap.artifacts.map(n=>n.id===id?{...n,generationStatus:'completed',containerSpec:spec}:n)})}
+ const frame=()=>snap.artifacts.find(n=>n.id==='first')
+ const initial=frame().height
+ finish('first')
+ state.contentHeight('first',{native:true,contentKey:JSON.stringify(spec),width:frame().width,height:210,layoutFit:true})
+ snap=state.reconcile(snap)
+ expect(frame().height).toBe(initial)
+ finish('second')
+ expect(frame().height).toBeLessThan(initial)
+ expect(snap.artifacts.find(n=>n.id==='other').generationStatus).toBe('running')
+})

@@ -54,8 +54,19 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
       if([1,2,3].includes(c.arrangeColumns))min.w=Math.min(min.w,c.w)
       return min
     }
+    // Keep a partially populated plan stable while its neighbours are
+    // placeholders. Retain each measurement for the final projection so
+    // finishing the last card does not need another ResizeObserver event.
+    const pendingPlans=new Set()
+    for(const {id} of viewCells){
+      const node=nodesById.get(id)
+      if(node?.workbenchId&&!node.containerSpec&&(node.generationStatus==='queued'||node.generationStatus==='running'))
+        pendingPlans.add(node.workbenchId)
+    }
     const matchingMeasurement=(c,w)=>{
       const node=nodesById.get(c.id),value=contentHeights.get(c.id)
+      if(value?.layoutFit&&!value.disclosureOpen&&pendingPlans.has(node?.workbenchId)&&
+         !node.preserveGenerationSize&&c.arrangeColumns===undefined&&!compactIds.has(c.id))return
       if(value&&(value.disclosureOpen||!contentOverrides.has(c.id))&&(value.fileAuthorizationId?value.fileAuthorizationId===node?.authorizationId:value.native?value.contentKey===JSON.stringify(node?.containerSpec):value.html===node?.containerSpec?.html)&&Math.abs(value.width-(w*m.step-m.gap))<=2)return value
     }
     const fitHeight=(c,min,value)=>{
