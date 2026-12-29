@@ -2,6 +2,7 @@ import type { HomeApp } from '../shared/navigation-shortcuts'
 import { getFactoryCatalogVersion, getFactoryProfile } from './app-factory/catalog'
 import { homeAppLabel, iconMask, listHomeApps, navigationAppIconSource } from './home-apps'
 import { createExplorePager } from './explore-pager'
+import { createGameFolder, groupGameApps } from './game-folder'
 
 // SVG viewBoxes include different amounts of transparent padding, including
 // artwork published by the user. Measure the alpha once, then keep the mask vector.
@@ -36,6 +37,7 @@ async function measureIcon(doc: Document, source: string) {
 export function createExploreApps(element: HTMLElement, open: (app: HomeApp) => void) {
   const doc = element.ownerDocument
   const pager = createExplorePager(element, 'apps')
+  const folder = createGameFolder(doc, open, 'explore')
   const metrics = new Map<string, ReturnType<typeof measureIcon>>()
   let tiles: HTMLButtonElement[] = [], version = -1, language = '', profile = getFactoryProfile()
   let width = 0, height = 0, capacity = 1, columns = 1, visible = false
@@ -45,13 +47,17 @@ export function createExploreApps(element: HTMLElement, open: (app: HomeApp) => 
     if (!w || !h) return
     const revision = getFactoryCatalogVersion(), locale = doc.documentElement.dataset.odysseyLocale ?? ''
     const focus = doc.activeElement
-    const focusedApp = focus instanceof HTMLElement && element.contains(focus) ? focus.dataset.exploreApp : undefined
+    // Keep the launcher's page in view on resize while focus is in the modal.
+    const focusedApp = folder.active ? 'games' : focus instanceof HTMLElement && element.contains(focus) ? focus.dataset.exploreApp : undefined
     if (version !== revision || language !== locale) {
       version = revision; language = locale
       const old = new Map(tiles.map(tile => [tile.dataset.exploreApp, tile]))
-      const apps: HomeApp[] = [...listHomeApps(), 'manage-apps', 'app-factory']
+      const { items, games } = groupGameApps([...listHomeApps(), 'manage-apps', 'app-factory'])
+      if (profile !== getFactoryProfile()) folder.close()
+      folder.update(games, locale === 'en')
       const sources = new Set<string>()
-      tiles = apps.map(app => {
+      tiles = items.map(app => {
+        if (app === 'games') return folder.button
         const tile = old.get(app) ?? doc.createElement('button')
         if (!tile.firstElementChild) {
           tile.type = 'button'; tile.dataset.exploreApp = app
@@ -90,10 +96,11 @@ export function createExploreApps(element: HTMLElement, open: (app: HomeApp) => 
     element.style.setProperty('--apps-page-height', h + 'px')
     pager.layout(tiles, capacity, h + 32)
     if (profile !== getFactoryProfile()) { profile = getFactoryProfile(); pager.show(0, false) }
-    if (focusedApp) {
+    else if (focusedApp) {
       const index = tiles.findIndex(tile => tile.dataset.exploreApp === focusedApp)
       const next = Math.max(0, index)
-      pager.show(Math.floor(next / capacity), false); tiles[next]?.focus({preventScroll:true})
+      pager.show(Math.floor(next / capacity), false)
+      if (!folder.active) tiles[next]?.focus({preventScroll:true})
     }
   }
   function navigate(event: KeyboardEvent) {
@@ -109,7 +116,10 @@ export function createExploreApps(element: HTMLElement, open: (app: HomeApp) => 
   element.addEventListener('keydown', navigate)
   return {
     refresh,
-    setVisible(next: boolean) { visible = next; pager.setVisible(next); refresh() },
-    dispose() { pager.dispose(); element.removeEventListener('keydown', navigate) }
+    setVisible(next: boolean) {
+      if (!next) folder.close()
+      visible = next; pager.setVisible(next); refresh()
+    },
+    dispose() { folder.dispose(); pager.dispose(); element.removeEventListener('keydown', navigate) }
   }
 }

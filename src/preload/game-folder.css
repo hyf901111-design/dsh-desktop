@@ -1,0 +1,144 @@
+[data-game-folder] > .odyssey-games-icon {
+  display:grid;
+  grid-template:repeat(2,1fr) / repeat(2,1fr);
+  gap:2px;
+  flex:none;
+  box-sizing:border-box;
+  width:32px;
+  height:32px;
+  padding:4px;
+  border-radius:9px;
+  background:linear-gradient(145deg, rgb(124 141 167 / .16), rgb(124 141 167 / .24));
+  box-shadow:inset 0 0 0 1px rgb(81 96 122 / .09), inset 0 1px rgb(255 255 255 / .42);
+  backdrop-filter:blur(8px);
+  mask:none;
+  opacity:1;
+}
+[data-game-folder=home] > .odyssey-games-icon { width:30px; height:30px; }
+[data-game-folder=home] > .odyssey-games-icon b { opacity:.76; }
+[data-game-folder] > .odyssey-games-icon b,
+[data-game-folder-panel] .odyssey-games-grid b {
+  display:block;
+  background:currentColor;
+  mask-size:contain;
+  mask-repeat:no-repeat;
+  mask-position:center;
+}
+dialog[data-game-folder-panel] {
+  --game-glass:linear-gradient(145deg, rgb(255 255 255 / .79), rgb(245 248 253 / .62));
+  --game-key:linear-gradient(160deg, #fffe, #ffffff9c);
+  --game-edge:rgb(255 255 255 / .68);
+  --game-shadow:rgb(20 34 58 / .15);
+  position:fixed;
+  inset:0;
+  margin:0;
+  padding:0;
+  width:100vw;
+  height:100vh;
+  max-width:none;
+  max-height:none;
+  border:0;
+  overflow:hidden;
+  color:#212831;
+  background:rgb(23 31 45 / .13);
+  backdrop-filter:blur(5px);
+  font-family:var(--odyssey-font-ui, 'PingFang SC', system-ui, sans-serif);
+  user-select:none;
+  -webkit-app-region:no-drag;
+}
+dialog[data-game-folder-panel]::backdrop { background:transparent; }
+html[data-town-depth] dialog[data-game-folder-panel] { scale:var(--town-scale, 1); }
+:is(html[data-odyssey-theme=dark], body[data-ds-dark-theme]) [data-game-folder] > .odyssey-games-icon {
+  background:linear-gradient(145deg, #ffffff36, #ffffff1f);
+  box-shadow:inset 0 0 0 1px #ffffff18, inset 0 1px #ffffff21;
+}
+:is(html[data-odyssey-theme=dark], body[data-ds-dark-theme]) dialog[data-game-folder-panel] {
+  --game-glass:linear-gradient(145deg, rgb(69 75 85 / .83), rgb(45 48 57 / .72));
+  --game-key:linear-gradient(155deg, #ffffff29, #ffffff14);
+  --game-edge:rgb(255 255 255 / .14);
+  --game-shadow:rgb(0 0 0 / .32);
+  color:#fafbff;
+  background:rgb(5 7 14 / .25);
+}
+[data-game-folder-panel] > section {
+  position:absolute;
+  box-sizing:border-box;
+  width:min(294px, 100vw - 24px);
+  max-height:calc(100vh - 24px);
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding:22px 20px 24px;
+  border-radius:36px;
+  background:var(--game-glass);
+  backdrop-filter:blur(32px) saturate(150%);
+  box-shadow:0 16px 48px var(--game-shadow), 0 3px 10px rgb(0 0 0 / .06),
+    inset 0 0 0 1px var(--game-edge), inset 0 1px var(--game-edge);
+  text-align:center;
+}
+[data-game-folder-panel][lang=en] > section { width:min(344px, 100vw - 24px); }
+[data-game-folder-panel] h2 {
+  margin:0 0 12px;
+  font:600 19px/26px var(--odyssey-font-ui, 'PingFang SC', system-ui, sans-serif);
+  letter-spacing:.02em;
+  color:inherit;
+}
+.odyssey-games-grid {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:8px 12px;
+}
+.odyssey-games-grid button {
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:8px;
+  padding:8px 2px 6px;
+  appearance:none;
+  background:none;
+  border:0;
+  border-radius:18px;
+  cursor:pointer;
+  color:inherit;
+  font:500 13px/18px var(--odyssey-font-ui, 'PingFang SC', system-ui, sans-serif);
+  overflow-wrap:anywhere;
+  text-wrap:balance;
+  -webkit-app-region:no-drag;
+}
+.odyssey-games-grid button:focus-visible { outline:none; }
+.odyssey-games-grid button:focus-visible > div {
+  outline:2px solid var(--ds-focus-ring, #578cf5);
+  outline-offset:3px;
+}
+.odyssey-games-grid button > div {
+  display:grid;
+  place-items:center;
+  width:58px;
+  height:58px;
+  border-radius:16px;
+  background:var(--game-key);
+  box-shadow:inset 0 0 0 1px var(--game-edge), 0 2px 5px rgb(16 27 43 / .08);
+  transition:transform 160ms ease, box-shadow 160ms ease;
+}
+.odyssey-games-grid b { width:36px; height:36px; }
+.odyssey-games-grid button:is(:hover,:focus-visible) > div {
+  transform:translateY(-2px) scale(1.05);
+  box-shadow:inset 0 0 0 1px var(--game-edge), 0 5px 12px var(--game-shadow);
+}
+.odyssey-games-grid button:active > div { transform:scale(.94); }
+@media (prefers-reduced-motion:no-preference) {
+  dialog[data-game-folder-panel][open] > section { animation:odyssey-games-in 250ms cubic-bezier(.2,.82,.28,1.08); }
+  @keyframes odyssey-games-in {
+    from { opacity:0; transform:scale(.13); }
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  .odyssey-games-grid button > div { transition:none; }
+}
+@media (max-height:350px), (max-width:300px) {
+  [data-game-folder-panel] > section { padding:12px; border-radius:26px; }
+  [data-game-folder-panel] h2 { margin-bottom:4px; font-size:17px; }
+  .odyssey-games-grid { row-gap:2px; }
+  .odyssey-games-grid button { gap:5px; font-size:12px; }
+  .odyssey-games-grid button > div { width:44px; height:44px; border-radius:12px; }
+  .odyssey-games-grid b { width:28px; height:28px; }
+}
