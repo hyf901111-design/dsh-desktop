@@ -1,4 +1,5 @@
 import styles from './home-operations.css?raw'
+import { clientViewport } from './client-viewport'
 import { OPERATIONS_CASE_GLOWS, OPERATIONS_ILLUSTRATIONS, OPERATIONS_TREND_UP, OPERATIONS_REPORT_TREND_DARK } from './home-operations-assets'
 import { createHomeOperationsCarousel, HOME_OPERATIONS_CASE_COUNT, type HomeOperationsCarousel } from './home-operations-carousel'
 import { createHomeOperationsCaseTransition, type HomeOperationsCaseTransition } from './home-operations-case-transition'
@@ -329,12 +330,13 @@ export function mountHomeOperations(doc: Document = document, options: Options =
   }
   const measure = () => {
     if (!visible || !host || !hero || !section) return
-    const bounds = host.getBoundingClientRect(), composer = hero.getBoundingClientRect()
+    const view = clientViewport(doc)
+    const bounds = view.rect(host), composer = view.rect(hero)
     if (bounds.width <= 0 || bounds.height <= 0 || composer.width <= 0) return
     const pixelRatio = win.devicePixelRatio || 1
     const snap = (coordinate: number) => Math.round(coordinate * pixelRatio) / pixelRatio
     const header = root?.querySelector<HTMLElement>('.wSkVaW_header,[data-srb-session-header]')
-    const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom - bounds.top) : 44
+    const headerBottom = header ? Math.max(0, view.rect(header).bottom - bounds.top) : 44
     // Retain the approved raised control; relax clearance only in short panes.
     const toggleClearance = Math.max(48, Math.min(104, 48 + (bounds.height - 480) * 56 / 120))
     const toggleTop = bounds.height - toggleClearance
@@ -364,7 +366,8 @@ export function mountHomeOperations(doc: Document = document, options: Options =
     const targetTop = snap(bounds.top + Math.max(minimumTop, Math.min(centeredTop, bottomLimit - viewportHeight))) - bounds.top
     // Space from the visible input surface, excluding the hero's transparent
     // bottom padding. Re-query because the resident composer can replace slots.
-    const inputCard = hero.querySelector<HTMLElement>('.uV2eYG_card')?.getBoundingClientRect()
+    const card = hero.querySelector<HTMLElement>('.uV2eYG_card')
+    const inputCard = card && view.rect(card)
     const inputBottom = inputCard && inputCard.width > 0 && inputCard.height > 0 ? inputCard.bottom + 20 : composer.bottom + 28
     // Restore the native layout coordinate using our last painted offset.
     const inputTop = snap(inputBottom + renderedHeroOffset) - bounds.top

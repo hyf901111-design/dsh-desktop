@@ -1,4 +1,5 @@
 import { installWorkspaceViewOverflow } from './workspace-view-overflow'
+import { clientViewport } from './client-viewport'
 import { sessionWindowMoveHeader } from './window-resize'
 import { workspaceContentViews } from '../shared/navigation-shortcuts'
 import { navigationAppIcon } from './home-app-shortcuts'
@@ -29,14 +30,15 @@ export function reserveWorkspaceRightControl(header: HTMLElement) {
   const control = header.ownerDocument.querySelector('[data-odyssey-panel-entry=right][aria-expanded=false]')?.getBoundingClientRect()
   const overlaps = control && control.width > 0 && control.height > 0 && control.bottom > box.top &&
     control.top < box.bottom && control.left < box.right
-  const padding = overlaps ? Math.max(12, box.right - control.left + 8) : 12
+  const padding = overlaps ? Math.max(12, (box.right - control.left) / clientViewport(header.ownerDocument).scale + 8) : 12
   header.style.setProperty('--eb-tabs-right', padding + 'px')
 }
 
 export function clipWorkspaceTabs(list: HTMLElement) {
-  const box = list.getBoundingClientRect()
+  const view = clientViewport(list.ownerDocument)
+  const box = view.rect(list)
   for (const tab of list.querySelectorAll<HTMLElement>('.eb-tab')) {
-    const bounds = tab.getBoundingClientRect()
+    const bounds = view.rect(tab)
     tab.dataset.clipped = String(bounds.left < box.left - 1 || bounds.right > box.right + 1)
     tab.dataset.compact = String(bounds.width < (tab.getAttribute('aria-selected') === 'true' ? 44 : 64))
   }
@@ -45,7 +47,8 @@ export function clipWorkspaceTabs(list: HTMLElement) {
 export function revealWorkspaceTab(list: HTMLElement) {
   const tab = list.querySelector<HTMLElement>('[aria-selected=true]')
   if (!tab) return
-  const box = list.getBoundingClientRect(), bounds = tab.getBoundingClientRect()
+  const view = clientViewport(list.ownerDocument)
+  const box = view.rect(list), bounds = view.rect(tab)
   if (bounds.left < box.left) list.scrollLeft -= box.left - bounds.left
   else if (bounds.right > box.right) list.scrollLeft += bounds.right - box.right
   clipWorkspaceTabs(list)

@@ -40,17 +40,16 @@ export function trimFlights(levels: { shot?: ComputerFlight }[]) {
 // stack size. Adding a level cannot move any previously visible bezel.
 export function framing(win: Pick<Window, 'innerWidth' | 'innerHeight'>, shot?: ComputerFlight, depth = 1) {
   const w = win.innerWidth, h = win.innerHeight
-  const rimX = Math.min(w * .086, Math.max(20, (w - 920) / 2))
-  const rimY = Math.min(h * .10, Math.max(44, (h - 620) / 2))
-  const scale = .64 + .36 * Math.pow(.6, Math.max(0, depth - 1))
-  const width = depth ? (w - rimX * 2) * scale : w
-  const height = depth ? (h - rimY * 2) * scale : h
+  // A monitor is a scaled copy of the whole viewport. Keep its aspect ratio
+  // even in narrow windows, with progressively thinner rims at deeper levels.
+  const scale = depth ? .828 * (.64 + .36 * Math.pow(.6, depth - 1)) : 1
+  const width = w * scale, height = h * scale
   const x = (w - width) / 2, y = (h - height) / 2
   const ratio = shot?.ratio ?? 16 / 9
   const aspect = shot?.aspect ?? w / h
   const photoWidth = width / (glassFill * Math.min(1, ratio / aspect))
   const photoHeight = height / (glassFill * Math.min(1, aspect / ratio))
-  return { x, y, width, height, photoWidth, photoHeight }
+  return { x, y, width, height, scale, photoWidth, photoHeight }
 }
 
 export function fromScene(win: Window, box: DOMRect, shot?: ComputerFlight, depth = 1) {

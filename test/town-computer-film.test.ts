@@ -31,19 +31,21 @@ it('keeps the monitor in view when resizing and degrades safely for a bad photo'
     const rect = framing({ innerWidth: w, innerHeight: h } as Window, flight)
     expect(rect.photoWidth).toBeGreaterThanOrEqual(w)
     expect(rect.photoHeight).toBeGreaterThanOrEqual(h)
-    expect(rect.width).toBeGreaterThanOrEqual(920)
-    expect(rect.height).toBeGreaterThanOrEqual(580)
+    expect(rect.width / w).toBeCloseTo(rect.scale)
+    expect(rect.height / h).toBeCloseTo(rect.scale)
+    expect(rect.scale).toBeCloseTo(.828)
   }
 })
 
 it('keeps every older glass fixed and progressively reduces the space used by each new rim', () => {
   const viewport = { innerWidth: 1380, innerHeight: 900 }
   const stack = Array.from({ length: 9 }, (_, depth) => framing(viewport, undefined, depth))
-  expect(stack[0]).toMatchObject({ x: 0, y: 0, width: 1380, height: 900 })
+  expect(stack[0]).toMatchObject({ x: 0, y: 0, width: 1380, height: 900, scale: 1 })
   for (let i = 1; i < stack.length; i++) {
     const prev = stack[i - 1]!, next = stack[i]!
     expect(next.width).toBeLessThan(prev.width)
     expect(next.height).toBeLessThan(prev.height)
+    expect(next.width / prev.width).toBeCloseTo(next.height / prev.height)
     expect(next.photoWidth).toBeGreaterThan(prev.width)
     expect(next.photoHeight).toBeGreaterThan(prev.height)
     expect(next.x * 2 + next.width).toBeCloseTo(viewport.innerWidth)

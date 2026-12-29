@@ -829,12 +829,19 @@ function patchFigmaFilePanel(source) {
   return source
 }
 
+function odysseyTownScale(doc = globalThis.document) {
+  return Number(doc?.documentElement?.style?.getPropertyValue('--town-scale')) || 1;
+}
+
 // Bound every width writer to the usable workspace, including restored state.
 export function odysseyClampPanelWidth(width, viewport = globalThis.window?.innerWidth ?? 640, doc = globalThis.document) {
   const sidebar = doc?.querySelector?.('.pI_x6G_sidebarCol');
+  const scale = odysseyTownScale(doc);
+  const origin = viewport * (1 - scale) / 2;
   // An expanded overlay paints beyond its reserved 80 px rail, without taking workspace width.
   const overlayFrame = sidebar?.closest?.('[data-odyssey-sidebar-overlay=true]');
-  const left = Math.max(0, overlayFrame ? overlayFrame.getBoundingClientRect().left + 80 : sidebar?.getBoundingClientRect?.().right ?? 0);
+  const boundary = overlayFrame ? overlayFrame.getBoundingClientRect().left : sidebar?.getBoundingClientRect?.().right ?? origin;
+  const left = Math.max(0, (boundary - origin) / scale + (overlayFrame ? 80 : 0));
   const edge = Number.parseFloat(doc?.defaultView?.getComputedStyle?.(doc.body).getPropertyValue('--odyssey-panel-edge')) || 10;
   const gap = Number.parseFloat(doc?.defaultView?.getComputedStyle?.(doc.body).getPropertyValue('--odyssey-panel-gap')) || 10;
   const available = Math.max(0, viewport - left - edge - gap);
@@ -843,13 +850,14 @@ export function odysseyClampPanelWidth(width, viewport = globalThis.window?.inne
 }
 function patchFigmaPanelBounds(source) {
   const marker = '/* sherlock:figma-panel-workspace-bounds:v1 */';
+  const helpers = odysseyClampPanelWidth.toString() + '\n' + odysseyTownScale.toString();
   if (source.includes(marker)) {
     const start = source.indexOf('function odysseyClampPanelWidth(');
     const end = source.indexOf('\n\t\tfunction setWidth(', start);
     if (start < 0 || end < 0) throw new Error('Missing panel bounds helper');
-    return source.slice(0, start) + odysseyClampPanelWidth.toString() + source.slice(end);
+    return source.slice(0, start) + helpers + source.slice(end);
   }
-  source = replaceExact(source, '\t\tfunction setWidth(state, width) {', '\t\t' + marker + '\n' + odysseyClampPanelWidth.toString() + '\n\t\tfunction setWidth(state, width) {', 'workspace width helper');
+  source = replaceExact(source, '\t\tfunction setWidth(state, width) {', '\t\t' + marker + '\n' + helpers + '\n\t\tfunction setWidth(state, width) {', 'workspace width helper');
   source = replaceExact(source, 'width: Math.min(max, Math.max(280, Math.round(width)))', 'width: odysseyClampPanelWidth(width)', 'stored width bounds');
   source = replaceExact(source, 'width: Math.max(280, Math.min(record.width, maxWidth))', 'width: odysseyClampPanelWidth(record.width)', 'restored width bounds');
   source = replaceExact(source, 'const clampWidth = (width) => Math.min(Math.max(280, Math.round(width)), Math.max(280, window.innerWidth));', 'const clampWidth = odysseyClampPanelWidth;', 'pointer width bounds');
@@ -1517,10 +1525,25 @@ function patchRightPanelDrag(source) {
   return source.slice(0, start) + panel + source.slice(end)
 }
 
+// Normalize deltas only. Pane split gestures already use a fraction of the
+// visible rectangle. Include capture loss, window fallback and pointer-up.
+function patchPanelDragScale(source) {
+  const raw = 'initialWidth + (startX - clientX) / odysseyTownScale()'
+  if (source.includes(raw)) return source
+  source = replaceExact(source, 'initialWidth + startX - clientX', raw, 'scaled right drag')
+  for (const [delta, count] of [
+    ['(drag.startX - event.clientX)', 2],
+    ['(startX - event.clientX)', 4], ['(startY - event.clientY)', 8],
+    ['(cornerDrag.current.startX - event.clientX)', 1], ['(cornerDrag.current.startY - event.clientY)', 1],
+    ['(bottomDrag.current.startY - event.clientY)', 1]
+  ]) source = replaceExact(source, delta, delta + ' / odysseyTownScale()', 'scaled ' + delta, count)
+  return source
+}
+
 function patchRightPanel(source) {
   // Apply management changes before the pending-panel journal captures Sidebar.
   // Later edits inside that function would invalidate its exact restore record.
-  let panel = patchManagementPane(patchRightPanelDrag(source))
+  let panel = patchPanelDragScale(patchManagementPane(patchRightPanelDrag(source)))
   // The apps own the right drawer only. Keep the native bottom pane and
   // its tabs, including while the Scheduled app displays a task detail.
   // A standalone task inspector still has no app workspace underneath.
@@ -1599,8 +1622,10 @@ function patchBetterSidebarLayout(source) {
   source = stripPendingConversationPanel(source, recorded =>
     recorded.startsWith('function Sidebar(props) {') && source.includes('/* sherlock:management-pane:v1 */')
       ? patchManagementPane(recorded) : recorded)
-  if(source.includes('/* sherlock:native-knowledge-editor:v1 */'))
+  if(source.includes('/* sherlock:native-knowledge-editor:v1 */')) {
+    source = patchFigmaPanelBounds(source)
     return patchSidebarPptxToolbar(patchRightPanel(patchResidentConversationTab(patchSidebarSystemTitles(patchResearchTabIcons(patchFigmaNativeFileMenu(source))))))
+  }
   source = patchSubagentAvatars(source, 'task-tree')
   source = patchSidebarPptxToolbar(source)
   source = patchResearchTabIcons(source)

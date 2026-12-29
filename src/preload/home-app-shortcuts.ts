@@ -1,4 +1,5 @@
 import styles from './home-app-shortcuts.css?raw'
+import { clientViewport } from './client-viewport'
 import forwardIcon from './browser/assets/forward.svg?inline'
 import type { HomeApp } from '../shared/navigation-shortcuts'
 import { factoryCatalogChanged, getFactoryProfile } from './app-factory/catalog'
@@ -100,7 +101,8 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     if (!host || !card || !nav.isConnected || initialLayoutFrame) { if (force) pagesDirty = true; return }
     force ||= pagesDirty
     pagesDirty = false
-    const composer = host.getBoundingClientRect(), input = card.getBoundingClientRect()
+    const view = clientViewport(doc)
+    const composer = view.rect(host), input = view.rect(card)
     const nextWidth = input.width || composer.width
     const left = input.width ? input.left - composer.left : 0
     if (nav.style.left !== left + 'px') nav.style.left = left + 'px'

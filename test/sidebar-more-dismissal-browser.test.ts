@@ -39,7 +39,7 @@ it('dismisses sidebar More across the shell and sandbox while delivering the ori
       await page.route('https://sidebar.test/', (route: any) => route.fulfill({
         contentType: 'text/html', body: `<!doctype html><html lang="zh"><meta charset="utf-8"><title>侧栏和应用预览</title>
           <style>aside{width:${wide ? 180 : 55}px} main, section{margin-left:270px}main{height:240px}</style>
-          <aside data-dsh-sidebar-root data-dsh-sidebar-wide="${wide}"><div class="hHd-Xa_newSessionGroup"></div></aside>
+          <div id="root"><aside data-dsh-sidebar-root data-dsh-sidebar-wide="${wide}"><div class="hHd-Xa_newSessionGroup"></div></aside></div>
           <main></main><section><button id="outside">外部操作</button><output id="status"></output>
           <iframe title="编辑器" sandbox srcdoc="<button>编辑</button>"></iframe></section></html>`
       }))
@@ -154,6 +154,24 @@ it('dismisses sidebar More across the shell and sandbox while delivering the ori
       await pin.click()
       await closed('pin with sidebar editing active')
       expect(await status.textContent()).toBe('已置顶 note')
+      await page.addStyleTag({path:'src/preload/app-factory/town-computer-viewport.css'})
+      await page.evaluate(() => {
+        document.body.removeAttribute('data-navigation-editing')
+        document.querySelector('[data-navigation-deletes]')?.remove()
+        document.documentElement.dataset.townDepth = '3'
+        document.documentElement.style.setProperty('--town-scale', '.625')
+      })
+      await open()
+      const glass = (await page.locator('#root').boundingBox())!
+      const box = (await menu.boundingBox())!
+      expect(box.width).toBeCloseTo(await menu.evaluate((el:HTMLElement) => el.offsetWidth * .625), 0)
+      expect(box.x).toBeGreaterThan(glass.x)
+      expect(box.y).toBeGreaterThan(glass.y)
+      expect(box.x + box.width).toBeLessThan(glass.x + glass.width)
+      expect(box.y + box.height).toBeLessThan(glass.y + glass.height)
+      await menu.getByRole('menuitem', { name: '笔记', exact: true }).click()
+      await closed('nested menu')
+      expect(await status.textContent()).toBe('已创建笔记')
       expect(errors).toEqual([])
       await page.close()
     }

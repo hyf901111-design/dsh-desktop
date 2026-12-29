@@ -112,10 +112,11 @@ describe('Figma shell patch installation', () => {
     expect(locked.props.children[1].props.children).toBe(project.label)
   })
 
-  it('commits the pointer-up position when a quick sidebar drag has no delivered move event', async () => {
+  it.each([1, .5])('commits the pointer-up position for a quick sidebar drag at %sx', async scale => {
     const layout = patchFigmaFinalLayout(await readFile('node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js', 'utf8'))
     const moves: number[] = [], lifecycle: string[] = []
     const DragHandle = runInNewContext(clientFunction(layout, 'DragHandle') + '\nDragHandle', {
+      document: { documentElement: { style: { getPropertyValue: (key: string) => key === '--town-scale' && scale !== 1 ? String(scale) : '' } } },
       react: { useState: () => [false, () => {}], useRef: (current: unknown) => ({ current }), useCallback: (fn: unknown) => fn, useEffect: () => {} },
       react_jsx_runtime: { jsx: (_tag: string, props: unknown) => props }, AppFrame_module_css_default: { handle: 'handle' },
       requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}
@@ -124,7 +125,7 @@ describe('Figma shell patch installation', () => {
     const target = { setPointerCapture: () => { captured = true }, hasPointerCapture: () => captured, releasePointerCapture: () => { captured = false } }
     const handle = DragHandle({ side: 'sidebar', left: 280, onStart: () => lifecycle.push('start'), onDrag: (dx: number) => moves.push(dx), onEnd: () => lifecycle.push('end') })
     handle.onPointerDown({ button: 0, pointerId: 1, clientX: 280, currentTarget: target, preventDefault() {} })
-    handle.onPointerUp({ pointerId: 1, clientX: 240, currentTarget: target })
+    handle.onPointerUp({ pointerId: 1, clientX: 280 - 40 * scale, currentTarget: target })
     expect(moves).toEqual([-40])
     expect(lifecycle).toEqual(['start', 'end'])
     expect(captured).toBe(false)

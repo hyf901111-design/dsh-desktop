@@ -1,6 +1,7 @@
 import { formatDesktopShortcut } from '../../shared/keyboard-shortcuts'
 import type {BrowserQuestionState,BrowserRegionOverlayEvent,BrowserRegionRect} from '../../shared/browser-region'
 import type {BrowserBridge,BrowserSnapshot,BrowserTab,BrowserLink,BrowserDownload} from '../../shared/browser-app'
+import {clientViewport} from '../client-viewport'
 import {BrowserSidebarPreview} from './sidebar-preview'
 import {BrowserBookmarkManager} from './bookmark-manager'
 import {BrowserActivityPage} from './activity-page'
@@ -178,7 +179,7 @@ export class BrowserAppView {
   const header=this.root.querySelector<HTMLElement>('.eb-tabs');if(header)reserveWorkspaceRightControl(header)
   const rounded=this.root.getBoundingClientRect()
   const toolbar=this.root.querySelector('.eb-toolbar')?.getBoundingClientRect()
-  if(toolbar)this.root.style.setProperty('--eb-toolbar-popup-top',Math.round(toolbar.bottom-rounded.top+4)+'px')
+  if(toolbar)this.root.style.setProperty('--eb-toolbar-popup-top',Math.round((toolbar.bottom-rounded.top)/clientViewport(this.document).scale+4)+'px')
   if(this.panel==='bookmarks')this.positionBookmarks();if(this.panel==='tab-list')this.positionTabList()
   if(this.panel==='recent-downloads')this.positionDownloads()
   this.revealActiveTab()
@@ -209,7 +210,7 @@ export class BrowserAppView {
  private async show(panel:string){
   this.closePageContextMenu()
   if(this.panel===panel){this.dismiss();return}this.cancelFocusRestore();this.returningFocus=this.document.activeElement as HTMLElement
-  if(panel==='tabs'){const box=this.root.querySelector('[aria-selected=true].eb-tab')?.getBoundingClientRect(),root=this.root.getBoundingClientRect();this.root.style.setProperty('--eb-tab-menu-x',Math.max(8,Math.min(root.width-316,(box?.left??root.left)-root.left))+'px')}
+  if(panel==='tabs'){const {anchor:box,root}=this.menuBounds('[aria-selected=true].eb-tab');this.root.style.setProperty('--eb-tab-menu-x',Math.max(8,Math.min(root.width-316,(box?.left??root.left)-root.left))+'px')}
   if(panel==='tab-list')this.positionTabList();if(panel==='bookmarks'){this.bookmarkAnchorBar=!!this.returningFocus?.closest('.eb-bookmarks-bar');this.positionBookmarks()}
   if(panel==='recent-downloads')this.positionDownloads()
   this.panelPresented=true;this.panelOpenedAt=this.document.defaultView!.performance.now();this.suggestions=false;this.query='';this.panel=panel;this.render();this.schedule()
@@ -220,12 +221,17 @@ export class BrowserAppView {
   else if(panel==='recent-downloads')this.root.querySelector<HTMLElement>('#eb-recent-downloads h2 button')?.focus({preventScroll:true})
   else this.root.querySelector<HTMLInputElement>('.eb-popover input')?.focus()
  }
- private positionTabList(){const root=this.root.getBoundingClientRect(),anchor=this.root.querySelector('.eb-tab-switcher')?.getBoundingClientRect();if(anchor)this.root.style.setProperty('--eb-tab-list-x',Math.max(8,Math.min(root.width-316,anchor.left-root.left))+'px')}
- private positionBookmarks(){const root=this.root.getBoundingClientRect(),anchor=this.root.querySelector(this.bookmarkAnchorBar?'.eb-bookmarks-bar [data-action=bookmarks]':'.eb-toolbar [data-action=bookmarks]')?.getBoundingClientRect();if(!anchor)return;const width=Math.min(380,root.width-32),right=Math.min(Math.max(12,root.right-anchor.right),Math.max(12,root.width-width-12));this.root.style.setProperty('--eb-bookmarks-top',Math.max(8,anchor.bottom-root.top+6)+'px');this.root.style.setProperty('--eb-bookmarks-right',right+'px')}
+ // Toolbar popups live inside the transformed desktop. Native page
+ // bounds in layout() must remain in window coordinates.
+ private menuBounds(selector:string){
+  const view=clientViewport(this.document),node=this.root.querySelector(selector)
+  return {root:view.rect(this.root),anchor:node&&view.rect(node)}
+ }
+ private positionTabList(){const {root,anchor}=this.menuBounds('.eb-tab-switcher');if(anchor)this.root.style.setProperty('--eb-tab-list-x',Math.max(8,Math.min(root.width-316,anchor.left-root.left))+'px')}
+ private positionBookmarks(){const {root,anchor}=this.menuBounds(this.bookmarkAnchorBar?'.eb-bookmarks-bar [data-action=bookmarks]':'.eb-toolbar [data-action=bookmarks]');if(!anchor)return;const width=Math.min(380,root.width-32),right=Math.min(Math.max(12,root.right-anchor.right),Math.max(12,root.width-width-12));this.root.style.setProperty('--eb-bookmarks-top',Math.max(8,anchor.bottom-root.top+6)+'px');this.root.style.setProperty('--eb-bookmarks-right',right+'px')}
  private focusZoom(){(this.root.querySelector<HTMLElement>('[data-browser-panel] .eb-zoom-controls button:not(:disabled)')??this.root.querySelector<HTMLElement>('[data-browser-panel=zoom] h2 button'))?.focus({preventScroll:true})}
  private positionDownloads(){
-  const root=this.root.getBoundingClientRect()
-  const anchor=this.root.querySelector('.eb-toolbar [data-action=recent-downloads]')?.getBoundingClientRect()
+  const {root,anchor}=this.menuBounds('.eb-toolbar [data-action=recent-downloads]')
   if(!anchor)return
   const right=Math.min(Math.max(12,root.right-anchor.right),Math.max(12,root.width-344-12))
   this.root.style.setProperty('--eb-downloads-top',Math.max(8,anchor.bottom-root.top+6)+'px')
@@ -320,7 +326,7 @@ export class BrowserAppView {
   // Native menus and webpages can own focus while this document retains an activeElement.
   const ownsFocus=this.document.hasFocus()
   if(this.managingBookmarks)this.bookmarkManager?.update(this.state);const managerFocus=ownsFocus&&this.managingBookmarks&&this.bookmarkManager?.root.contains(this.document.activeElement)?this.document.activeElement as HTMLElement:undefined;
-  const previousTabWidths=new Map([...this.root.querySelectorAll<HTMLElement>('.eb-tab')].map(el=>[el.dataset.id!,el.getBoundingClientRect().width]));
+  const previousTabWidths=this.tabWidths();
   const focused=this.root.contains(this.document.activeElement)?this.document.activeElement as HTMLInputElement:undefined,key=focused?.dataset.field,selection=typeof focused?.selectionStart==='number'?[focused.selectionStart,focused.selectionEnd]:undefined,values=new Map<string,string|boolean>(),same=this.lastTab===t.id
   if(same)for(const input of this.root.querySelectorAll<HTMLInputElement|HTMLSelectElement>('[data-field]')){if(input.dataset.field==='start-query'||input.dataset.field==='address'&&input!==focused)continue;values.set(input.dataset.field!,input instanceof this.document.defaultView!.HTMLInputElement&&input.type==='checkbox'?input.checked:input.value)}
   const scrolls=[...this.root.querySelectorAll<HTMLElement>('.eb-start,.eb-settings,.eb-popover,.eb-tab-scroll,.eb-recent-download-list')].map(el=>({selector:'.'+el.className.split(' ')[0],top:el.scrollTop,left:el.scrollLeft}));
@@ -498,9 +504,13 @@ export class BrowserAppView {
  private change=(event:Event)=>{const el=event.target as HTMLSelectElement;if(el.dataset.field==='print-target'){const label=this.root.querySelector('[data-print-label]');if(label)label.textContent=el.value==='pdf'?'保存 PDF':'打印'};if(el.dataset.setting)void this.run('settings',{[el.dataset.setting]:['bookmarksBar','askDownload'].includes(el.dataset.setting)?el.value==='true':el.value}).catch(error=>this.toast(error.message,true));if(el.dataset.permission)void this.run('permission',{id:this.tab()?.id,permission:el.dataset.permission,value:el.value}).catch(error=>this.toast(error.message,true))}
  private focusTab(){this.root.querySelector<HTMLElement>('.eb-tab[aria-selected=true]')?.focus({preventScroll:true})}
  private reducedMotion(){return this.document.defaultView!.matchMedia('(prefers-reduced-motion: reduce)').matches}
+ private tabWidths(){
+  const view=clientViewport(this.document)
+  return new Map([...this.root.querySelectorAll<HTMLElement>('.eb-tab')].map(el=>[el.dataset.id!,view.rect(el).width]))
+ }
  private applyFrozenTabs(){if(this.frozenTabs)for(const el of this.root.querySelectorAll<HTMLElement>('.eb-tab')){const width=this.frozenTabs.get(el.dataset.id!)??112;el.style.flex='0 0 '+width+'px';el.style.width=width+'px';el.style.minWidth='0';el.style.maxWidth='none'}}
  private trackAnimation(el:HTMLElement,frames:Keyframe[],duration:number){const animation=el.animate(frames,{duration,easing:'cubic-bezier(.2,.8,.2,1)',fill:'forwards'});this.tabAnimations.add(animation);void animation.finished.catch(()=>{}).then(()=>this.tabAnimations.delete(animation));return animation}
- private animateTabWidths(previous:Map<string,number>){const duration=this.tabMotionUntil-this.document.defaultView!.performance.now();if(duration<=0||this.reducedMotion()||this.frozenTabs)return;const tabs=[...this.root.querySelectorAll<HTMLElement>('.eb-tab')].map(el=>({el,from:previous.get(el.dataset.id!),to:el.getBoundingClientRect().width}));for(const {el,from,to}of tabs)if(from&&Math.abs(from-to)>.5){const animation=this.trackAnimation(el,[{flexGrow:0,flexShrink:0,flexBasis:from+'px',width:from+'px',minWidth:'0px',maxWidth:'none'},{flexGrow:0,flexShrink:0,flexBasis:to+'px',width:to+'px',minWidth:'0px',maxWidth:'none'}],duration);void animation.finished.then(()=>animation.cancel()).catch(()=>{})}}
+ private animateTabWidths(previous:Map<string,number>){const duration=this.tabMotionUntil-this.document.defaultView!.performance.now();if(duration<=0||this.reducedMotion()||this.frozenTabs)return;const view=clientViewport(this.document),tabs=[...this.root.querySelectorAll<HTMLElement>('.eb-tab')].map(el=>({el,from:previous.get(el.dataset.id!),to:view.rect(el).width}));for(const {el,from,to}of tabs)if(from&&Math.abs(from-to)>.5){const animation=this.trackAnimation(el,[{flexGrow:0,flexShrink:0,flexBasis:from+'px',width:from+'px',minWidth:'0px',maxWidth:'none'},{flexGrow:0,flexShrink:0,flexBasis:to+'px',width:to+'px',minWidth:'0px',maxWidth:'none'}],duration);void animation.finished.then(()=>animation.cancel()).catch(()=>{})}}
  private releaseTabWidths=(event?:PointerEvent)=>{if(event){const r=this.root.querySelector('.eb-tabs')?.getBoundingClientRect();if(r&&event.clientX>=r.left&&event.clientX<=r.right&&event.clientY>=r.top&&event.clientY<=r.bottom)return}this.pointerInTabStrip=false;this.holdTabWidths=false;if(this.closingTab||!this.frozenTabs)return;this.frozenTabs=undefined;this.tabMotionUntil=this.document.defaultView!.performance.now()+180;this.render()}
  private tabPointerMove=(event:PointerEvent)=>{
   const drag=this.pointerTabDrag
@@ -515,7 +525,7 @@ export class BrowserAppView {
  }
  private async closeAnimated(id:string){
   if(this.closingTab)return;const tabs=this.state!.tabs,index=tabs.findIndex(tab=>tab.id===id),node=[...this.root.querySelectorAll<HTMLElement>('.eb-tab')].find(el=>el.dataset.id===id);if(index<0||!node)return;
-  this.holdTabWidths=this.pointerInTabStrip;this.frozenTabs??=new Map([...this.root.querySelectorAll<HTMLElement>('.eb-tab')].map(el=>[el.dataset.id!,el.getBoundingClientRect().width]));const original=new Map(this.frozenTabs),width=node.getBoundingClientRect().width,next=tabs[index+1]??tabs[index-1];this.applyFrozenTabs();let closing:Animation|undefined,growing:Animation|undefined;
+  this.holdTabWidths=this.pointerInTabStrip;this.frozenTabs??=this.tabWidths();const original=new Map(this.frozenTabs),width=clientViewport(this.document).rect(node).width,next=tabs[index+1]??tabs[index-1];this.applyFrozenTabs();let closing:Animation|undefined,growing:Animation|undefined;
   if(this.holdTabWidths&&id===this.state!.activeId&&next&&!tabs[index]!.pinned&&!next.pinned)this.frozenTabs.set(next.id,width);
   this.closingTab=id;
   if(!this.reducedMotion()&&typeof node.animate==='function'){const slot=this.document.createElement('div');slot.className='eb-tab-closing-slot';slot.style.flex='0 0 '+width+'px';node.replaceWith(slot);slot.append(node);Object.assign(node.style,{position:'absolute',left:'0',top:'0',width:width+'px',pointerEvents:'none'});const gap=parseFloat(this.document.defaultView!.getComputedStyle(slot.parentElement!).columnGap)||0;closing=this.trackAnimation(slot,[{width:width+'px',flexBasis:width+'px',opacity:1,marginRight:'0px'},{width:'0px',flexBasis:'0px',opacity:0,marginRight:-gap+'px'}],150);if(next&&this.frozenTabs.get(next.id)!==original.get(next.id)){const sibling=[...this.root.querySelectorAll<HTMLElement>('.eb-tab')].find(el=>el.dataset.id===next.id);if(sibling)growing=this.trackAnimation(sibling,[{width:original.get(next.id)+'px',flexBasis:original.get(next.id)+'px'},{width:width+'px',flexBasis:width+'px'}],150)}await closing.finished.catch(()=>{})}

@@ -3,6 +3,7 @@ import {
   type FactoryAppDestination, type NavigationShortcut, type NavigationShortcuts, type SidebarItem
 } from '../shared/navigation-shortcuts'
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
+import { clientViewport } from './client-viewport'
 import { navigationAppIcon } from './home-app-shortcuts'
 import { factoryCatalogChanged, getFactoryApp } from './app-factory/catalog'
 import styles from './navigation-shortcuts.css?raw'
@@ -132,13 +133,14 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       const name = anchor.getAttribute('aria-label')
       if (!name || tooltipAnchor !== anchor || !anchor.isConnected || editing || menu ||
           doc.querySelector('.st-menu[data-sidebar-more]') || !anchor.checkVisibility()) return
-      const box = anchor.getBoundingClientRect()
+      const view = clientViewport(doc)
+      const box = view.rect(anchor)
       tooltip.textContent = name
       doc.body.append(tooltip)
       const margin = 12
-      tooltip.style.left = Math.max(margin, Math.min(box.right + 10, win.innerWidth - tooltip.offsetWidth - margin)) + 'px'
+      tooltip.style.left = view.left(Math.max(margin, Math.min(box.right + 10, win.innerWidth - tooltip.offsetWidth - margin)))
       const halfHeight = tooltip.offsetHeight / 2
-      tooltip.style.top = Math.max(halfHeight + margin, Math.min(box.top + box.height / 2, win.innerHeight - halfHeight - margin)) + 'px'
+      tooltip.style.top = view.top(Math.max(halfHeight + margin, Math.min(box.top + box.height / 2, win.innerHeight - halfHeight - margin)))
     }
     if (event.type === 'focusin') show()
     else tooltipTimer = win.setTimeout(show, 500)
@@ -251,14 +253,15 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
         const gap = parseFloat(layout.columnGap) || 0
         capacity = Math.min(capacity, Math.floor((rail.clientWidth + gap) / (size + gap)))
       } else if (sidebar && footer && more) {
-        const footerBox = footer.getBoundingClientRect()
-        const moreBox = more.getBoundingClientRect()
+        const view = clientViewport(doc)
+        const footerBox = view.rect(footer)
+        const moreBox = view.rect(more)
         if (footerBox.height && moreBox.height) {
           const gap = parseFloat(layout.rowGap) || 0
           // The footer can be displaced below the window before the shortcuts have folded.
-          const bottom = Math.min(sidebar.getBoundingClientRect().bottom, win.innerHeight)
+          const bottom = Math.min(view.rect(sidebar).bottom, win.innerHeight)
           const footerTop = Math.min(footerBox.top, bottom - footerBox.height)
-          const available = rail.getBoundingClientRect().height + footerTop - moreBox.bottom - 8
+          const available = view.rect(rail).height + footerTop - moreBox.bottom - 8
           capacity = Math.max(0, Math.min(capacity, Math.floor((available + gap) / (size + gap))))
         }
       }
@@ -441,14 +444,15 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   }
 
   function positionMenu(anchor: HTMLElement, popup: HTMLElement, point?: MenuPoint) {
-    const anchorBox = anchor.getBoundingClientRect()
+    const view = clientViewport(doc)
+    const anchorBox = view.rect(anchor)
     const width = popup.offsetWidth
     const height = popup.offsetHeight
     const side = anchor.matches(slotSelector)
-    const x = point?.x ?? (side ? anchorBox.right + 8 : anchorBox.left)
-    const y = point ? point.y + 4 : side ? anchorBox.top : anchorBox.top - height - 8
-    popup.style.left = Math.max(8, Math.min(x, win.innerWidth - width - 8)) + 'px'
-    popup.style.top = Math.max(8, Math.min(y, win.innerHeight - height - 8)) + 'px'
+    const x = point ? view.localX(point.x) : side ? anchorBox.right + 8 : anchorBox.left
+    const y = point ? view.localY(point.y) + 4 : side ? anchorBox.top : anchorBox.top - height - 8
+    popup.style.left = view.left(Math.max(8, Math.min(x, win.innerWidth - width - 8)))
+    popup.style.top = view.top(Math.max(8, Math.min(y, win.innerHeight - height - 8)))
   }
 
   function openContext(target: Element | null, keyboard = false, point?: MenuPoint) {

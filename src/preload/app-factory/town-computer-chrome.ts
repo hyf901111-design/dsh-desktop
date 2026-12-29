@@ -4,8 +4,8 @@ import type { ComputerFlight } from '../../../packages/digital-efund/src/compute
 import viewport from './town-computer-viewport.css?raw'
 import styles from './town-computer-chrome.css?raw'
 
-// Keep the real client, its body portals and native views in viewport coordinates.
-// Only the compositor's transition images move between the desk and the window.
+// The live client keeps its normal layout. The bezel and exit button stay
+// outside the scaled content, in actual window coordinates.
 export function townComputerChrome(doc: Document, leave: () => void) {
   const win = doc.defaultView!
   const html = doc.documentElement

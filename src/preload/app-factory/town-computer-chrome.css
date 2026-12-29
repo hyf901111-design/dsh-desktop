@@ -16,6 +16,7 @@
   clip-path: polygon(evenodd, 0 0,100% 0,100% 100%,0 100%,0 0,
     var(--x) var(--y),var(--r) var(--y),var(--r) var(--b),var(--x) var(--b),var(--x) var(--y));
 }
+#town-computer-room canvas { width: 100%; height: 100%; }
 #town-computer-room canvas, #town-computer-film > :is(img,canvas) {
   position: absolute;
   max-width: none;

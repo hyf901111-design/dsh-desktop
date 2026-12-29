@@ -58,7 +58,7 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     await page.route('https://tray.test/',(route:any)=>route.fulfill({contentType:'text/html; charset=utf-8',body:`
       <!doctype html><title>首页</title><link rel="icon" href="data:,"><style>body{margin:0;background:#202020;color:#eee}.wSkVaW_composerHero{margin:155px 0 0 95px;width:960px}
       .uV2eYG_card{height:100px;width:100%;border-radius:14px;background:#303030}aside{position:absolute;left:7px;top:50px}</style>
-      <body data-ds-dark-theme><main class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="home">
+      <body data-ds-dark-theme><main id="root" class="pI_x6G_centerCol"><article class="wSkVaW_root" data-odyssey-page="home">
       <div class="wSkVaW_composerHero"><div class="uV2eYG_card"></div></div></article></main>
       <aside data-dsh-sidebar-root data-dsh-sidebar-wide="false"><div class="hHd-Xa_newSessionGroup"><button data-sidebar-home>首页</button></div></aside></body>`}))
     await page.goto('https://tray.test/')
@@ -81,8 +81,29 @@ it('pages the app tray in fixed-width groups and preserves first-party launch an
     // At 960px the last app occupies a second page. Expand by
     // exactly one cell before checking the full single-row layout.
     await expect.poll(()=>next.isVisible()).toBe(true)
+    await page.addStyleTag({path:'src/preload/app-factory/town-computer-viewport.css'})
+    await page.evaluate(()=>{
+      document.documentElement.dataset.townDepth='3'
+      document.documentElement.style.setProperty('--town-scale','.625')
+    })
     await page.locator('.uV2eYG_card').evaluate((n:HTMLElement)=>{n.style.width='1020px'})
     await expect.poll(()=>next.isVisible()).toBe(false)
+    expect(await visible.count()).toBe(15)
+    expect((await nav.boundingBox())!.width).toBeCloseTo(1020 * .625)
+    const townIcon=visible.nth(1).locator('.home-app-shortcut-icon')
+    await townIcon.hover()
+    const hint=page.locator('[data-home-app-tooltip]:popover-open')
+    await hint.waitFor()
+    const iconBox=(await townIcon.boundingBox())!, hintBox=(await hint.boundingBox())!
+    expect(hintBox.x+hintBox.width/2).toBeCloseTo(iconBox.x+iconBox.width/2,1)
+    expect(hintBox.width).toBeCloseTo(await hint.evaluate((el:HTMLElement)=>el.offsetWidth*.625),0)
+    await visible.nth(1).click()
+    expect(await page.evaluate(()=>(window as any).opened.splice(0))).toEqual([digitalEfundAppId])
+    await page.mouse.move(0,0)
+    await page.evaluate(()=>{
+      delete document.documentElement.dataset.townDepth
+      document.documentElement.style.removeProperty('--town-scale')
+    })
     const leftOfPlus=await plus.evaluate(left)
     expect(await previous.isVisible()).toBe(false)
     expect(await next.isVisible()).toBe(false)

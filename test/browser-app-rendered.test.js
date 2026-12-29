@@ -371,10 +371,29 @@ it('moves trailing collapsed shortcuts into More as vertical space runs out and 
   }, pins)
   const more = page.getByRole('button', { name:'更多', exact:true })
   const rail = page.locator('[data-navigation-rail]')
-  const visible = () => rail.locator('button:visible').evaluateAll(items => items.map(el => el.dataset.navigationApp))
+  // The fixed messaging entry is independent of the user's pinned shortcuts.
+  const visible = () => rail.locator('button[data-navigation-app]:visible').evaluateAll(items => items.map(el => el.dataset.navigationApp))
   const clearance = () => page.evaluate(() => document.querySelector('.srb-bell').getBoundingClientRect().top -
     document.querySelector('.st-more').getBoundingClientRect().bottom)
   await expect.poll(visible,{timeout:5000}).toEqual(pins)
+  expect(await rail.locator('[data-messaging-entry]:visible').count()).toBe(1)
+  await page.addStyleTag({path:'src/preload/app-factory/town-computer-viewport.css'})
+  await page.evaluate(() => {
+    const root = document.createElement('div')
+    root.id = 'root'
+    document.body.append(root)
+    root.append(document.querySelector('aside[data-dsh-sidebar-root]'))
+    document.documentElement.dataset.townDepth = '3'
+    document.documentElement.style.setProperty('--town-scale', '.625')
+  })
+  await page.setViewportSize({ width:800, height:898 })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  expect(await visible()).toEqual(pins)
+  expect(await rail.locator('[data-messaging-entry]:visible').count()).toBe(1)
+  await page.evaluate(() => {
+    delete document.documentElement.dataset.townDepth
+    document.documentElement.style.removeProperty('--town-scale')
+  })
   expect(await page.getByRole('button', { name:'新建工作区', exact:true }).count()).toBe(0)
   await rail.locator('[data-navigation-app="image-factory"]').focus()
   // An 800 × 640 native window at the desktop's default zoom has a 730 × 584 viewport.

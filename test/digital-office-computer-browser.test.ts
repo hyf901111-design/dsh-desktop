@@ -13,13 +13,23 @@ import { mountDigitalOffice } from './src/preload/app-factory/digital-office'
 import { mountTownComputers } from './src/preload/app-factory/town-computer'
 const rail = document.querySelector('header')
 rail.dataset.dshSidebarRoot = ''
-const pane = document.querySelector('main')
-pane.className = 'pI_x6G_centerCol'
+const center = document.querySelector('main')
+center.className = 'pI_x6G_centerCol'
+center.dataset.pane = 'conversation'
 const root = document.createElement('div')
 root.id = 'root'
 root.style.background = '#30343a'
+const frame = document.createElement('div')
+frame.dataset.dshFrame = ''
+rail.before(root)
+root.append(frame)
+frame.append(rail, center)
+// Like WorkspaceSurfaceHost, the town lives outside the transformed root.
+const pane = document.createElement('section')
+pane.dataset.workspaceSurface = 'app-factory'
+pane.style.cssText = 'display:flex;position:fixed;top:48px;left:0;width:calc(100vw - 340px);height:750px'
+document.body.append(pane)
 const home = document.createElement('div')
-root.append(home)
 window.flights = 0
 new MutationObserver(() => {
   const film = document.querySelector('#town-computer-film canvas:only-child')
@@ -30,11 +40,13 @@ new MutationObserver(() => {
 }).observe(document.body, {subtree:true, childList:true})
 home.className = 'wSkVaW_root'
 home.dataset.odysseyPage = 'home'
-home.innerHTML = '<button id="launch-town">易方达小镇</button><textarea></textarea>'
+home.innerHTML = '<button id="launch-town"><svg width="20" height="20"><circle cx="10" cy="10" r="8"/></svg><span>易方达小镇</span></button><textarea></textarea>'
 let office, pages
 function open() {
   office?.dispose()
   document.body.dataset.workspaceSurface = 'app-factory'
+  center.replaceChildren()
+  pane.style.display = 'flex'
   const opening = document.createElement('div')
   opening.dataset.townOpening = ''
   pane.replaceChildren(opening)
@@ -51,7 +63,9 @@ rail.addEventListener('sherlock:sidebar-show-home',event=>{
   office.dispose()
   office = undefined
   delete document.body.dataset.workspaceSurface
-  pane.replaceChildren(root)
+  pane.replaceChildren()
+  pane.style.display = 'none'
+  center.append(home)
 })
 window.attach=value=>{ pages=value; open() }
 `
@@ -173,7 +187,26 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       await tab.locator('html:not([data-town-zoom]) #town-computer-room canvas').waitFor()
       expect(await rings.count()).toBe(count)
       const bounds = (await tab.locator('#root').boundingBox())!
-      expect(await rings.last().boundingBox()).toEqual(bounds)
+      const glass = (await rings.last().boundingBox())!
+      for (const key of ['x', 'y', 'width', 'height'] as const)
+        expect(Math.abs(glass[key] - bounds[key])).toBeLessThan(.05)
+      const scale = bounds.width / 1380
+      expect(bounds.height / 920).toBeCloseTo(scale, 5)
+      const layout = await tab.locator('#root').evaluate((root: HTMLElement) => ({
+        width: root.clientWidth, height: root.clientHeight,
+        sizes: Array.from(root.querySelectorAll('svg, span, textarea'), el => {
+          const box = el.getBoundingClientRect()
+          const width = el instanceof HTMLElement ? el.offsetWidth : el.clientWidth
+          const height = el instanceof HTMLElement ? el.offsetHeight : el.clientHeight
+          return [box.width / width, box.height / height]
+        }),
+      }))
+      expect([layout.width, layout.height]).toEqual([1380, 920])
+      expect(layout.sizes).toHaveLength(3)
+      for (const [x, y] of layout.sizes) {
+        expect(x).toBeCloseTo(scale, 1)
+        expect(y).toBeCloseTo(scale, 1)
+      }
       expect(bounds.x).toBeGreaterThan(40)
       expect(bounds.y).toBeGreaterThan(40)
       expect(bounds.width).toBeGreaterThan(900)
@@ -181,7 +214,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       if (count === 1) {
         first = await rim()
         expect(first).not.toBe(0)
-        outer = bounds
+        outer = glass
       } else {
         expect(await rim()).toBe(first)
         expect(await rings.first().boundingBox()).toEqual(outer)
@@ -238,19 +271,46 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await tab.locator('main textarea').fill('保留工作区草稿')
     await launch.click()
     await map.waitFor()
+    const surface = tab.locator('body > [data-workspace-surface]')
+    const pane = (await surface.boundingBox())!
+    expect(pane.width).toBeCloseTo(1040 * .828, 1)
+    expect(pane.height).toBeCloseTo(750 * .828, 1)
+    expect(await surface.evaluate((el: HTMLElement) => [el.clientWidth, el.clientHeight])).toEqual([1040, 750])
     await map.locator('#town-hills').press('Enter')
+    // The sandbox returns local DOMRects. Drive the pointer in the host
+    // viewport to exercise Chromium's actual transformed hit testing.
+    const scenePoint = async (target: ReturnType<typeof scene.locator>) => {
+      const [frame, point] = await Promise.all([
+        tab.locator('[data-digital-office="scene"]').boundingBox(),
+        target.evaluate((el: HTMLElement) => {
+          const r = el.getBoundingClientRect()
+          return [(r.left + r.width / 2) / innerWidth, (r.top + r.height / 2) / innerHeight]
+        }),
+      ])
+      return { x: frame!.x + point[0] * frame!.width, y: frame!.y + point[1] * frame!.height }
+    }
     const mine = scene.locator('#hills-view[open][data-ready] [data-mine]')
-    await mine.click()
+    await mine.waitFor()
+    const entrance = await scenePoint(mine)
+    await tab.mouse.click(entrance.x, entrance.y)
     const screens = scene.locator('#hills-view button[data-computer]')
     await screens.first().waitFor()
     expect(await screens.count()).toBe(4)
-    await screens.last().hover()
+    const laptop = await scenePoint(screens.last())
+    await tab.mouse.move(laptop.x, laptop.y)
     expect(await outline('#hills-view button[data-computer]:hover')).toBe(true)
     if (process.env.OFFICE_CAPTURE)
       await tab.screenshot({path: resolve(process.env.OFFICE_CAPTURE, 'home-hover.png')})
-    await screens.last().click()
+    await tab.mouse.click(laptop.x, laptop.y)
     await launch.waitFor()
     await checkMonitor('home', 2)
+    const screen = tab.locator('#root')
+    const ratio = (await screen.boundingBox())!.width / 1380
+    await tab.setViewportSize({ width: 1010, height: 660 })
+    const resized = (await screen.boundingBox())!
+    expect(resized.width).toBeCloseTo(1010 * ratio, 2)
+    expect(resized.height).toBeCloseTo(660 * ratio, 2)
+    await tab.setViewportSize({ width: 1380, height: 920 })
     expect(await depth()).toBe('2')
     expect(await tab.locator('main textarea').inputValue()).toBe('保留工作区草稿')
     expect(tab.frames().length).toBe(1)
@@ -268,6 +328,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await depth()).toBe('1')
     expect(await screens.count()).toBe(4)
     await leave('office', 2)
+    expect(await tab.evaluate(() => document.documentElement.style.getPropertyValue('--town-scale'))).toBe('')
     await desk.waitFor()
     await map.waitFor({ state: 'hidden' })
     expect(await depth()).toBeNull()

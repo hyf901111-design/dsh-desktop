@@ -126,15 +126,16 @@ describe('Figma panel drag recovery', () => {
     expect(patched).toContain('window.addEventListener("pointermove", onWindowDragMove)')
     expect(patched).toContain('window.addEventListener("pointerup", onWindowDragEnd)')
     expect(patched).toContain('window.addEventListener("pointercancel", onWindowDragCancel)')
-    expect(patched).toContain('commitDrag(width, height, (s) => setWidth(s, width));')
-    expect(patched).toContain('setDraggingWidth(false);')
+    expect(patched).toContain("window.addEventListener('pointerup', finish)")
+    expect(patched).toContain('commitDrag(width, height, value => setWidth(value, width))')
+    expect(patched).toContain('setDraggingWidth(false)')
   })
 
   it('uses interruption coordinates and clears every drag state once', () => {
     expect(patched).toContain('dragCommitted.current = true;\n\t\t\t\tactiveDragPointer.current = null;\n\t\t\t\tconst pending = pendingDrag.current;')
-    expect(patched).toContain('onPointerCancel: (event) => {\n\t\t\t\t\t\t\t\t\tabortDrag(() => setDraggingWidth(false), event);')
-    expect(patched).toContain('onLostPointerCapture: (event) => {\n\t\t\t\t\t\t\t\t\tabortDrag(() => setDraggingWidth(false), event);')
-    expect(patched).toContain('setDraggingWidth(false);')
+    expect(patched).toContain("window.addEventListener('pointercancel', cancelPointer)")
+    expect(patched).toContain("handle.addEventListener('lostpointercapture', cancelPointer)")
+    expect(patched).toContain('setDraggingWidth(false)')
     expect(patched).toContain('setDraggingCorner(false);')
     expect(patched).toContain('setDraggingBottom(false);')
   })
@@ -174,6 +175,33 @@ describe('Figma panel drag recovery', () => {
       expect(mounted.host.querySelector('[class*="_panel"]')?.getAttribute('style')).toContain('width: 760px')
       expect(mounted.browserWindow.document.documentElement.style.getPropertyValue('--dsh-sidebar-width')).toBe('760px')
     } finally { await mounted.restore() }
+  })
+
+  it('keeps right, terminal and corner drags in layout pixels inside a scaled town monitor', async () => {
+    const { browserWindow: win, host, store, restore } = await mountPatchedSidebar()
+    const doc = win.document
+    const drag = async (selector: string, dx: number, dy: number) => {
+      const handle = host.querySelector(selector)!
+      const pointer = (type: string, clientX: number, clientY: number) =>
+        new win.PointerEvent(type, { bubbles: true, pointerId: 1, clientX, clientY })
+      await act(async () => { handle.dispatchEvent(pointer('pointerdown', 800, 500)) })
+      await act(async () => { handle.dispatchEvent(pointer('pointerup', 800 + dx, 500 + dy)) })
+    }
+    try {
+      expect(patchBetterSidebarClient(patched)).toBe(patched)
+      doc.documentElement.style.setProperty('--town-scale', '.5')
+      doc.querySelector('nav')!.getBoundingClientRect = () => new win.DOMRect(345, 225, 140, 450)
+      expect(odysseyClampPanelWidth(1300, 1380, doc)).toBe(760)
+      await act(async () => {
+        store.reduce((state: any) => ({ ...state, bottomOpen: true, bottomOpenedOnce: true, bottomHeight: 240 }))
+      })
+      await drag('.t8lSSG_panelResize', -30, 0)
+      expect(store.getSnapshot().state.width).toBe(543)
+      await drag('.t8lSSG_bottomResize', 0, -20)
+      expect(store.getSnapshot().state.bottomHeight).toBe(280)
+      await drag('.t8lSSG_cornerHandle', 50, 15)
+      expect(store.getSnapshot().state).toMatchObject({ width: 443, bottomHeight: 250 })
+    } finally { await restore() }
   })
 
   it('reclamps saved oversized widths for expanded, collapsed and small windows', () => {
