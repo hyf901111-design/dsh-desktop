@@ -114,6 +114,20 @@ it('uses the native actor binding to read only current messages and safe attachm
   await expect(h.turn(actorB, '总结消息').catalog()).rejects.toThrow('未绑定')
 })
 
+it('appends a requested suffix to the current local draft without allowing a replacement or send',async()=>{
+  const h=await fixture()
+  h.bind(actorA,threadA)
+  await h.messaging.request({action:'save-draft',conversationId:threadA,text:'周二已完成 7 单。'})
+  const user=h.turn(actorA,'在原草稿末尾追加“待处理 3 单。”，再读回草稿，不要发送。')
+  const {data}=await user.action('messaging.draft.inspect')
+  const patch={revision:data.revision,text:'待处理 3 单。'}
+  expect(await user.action('messaging.draft.write',{...patch,operation:'replace'})).toMatchObject({status:'failed'})
+  expect(await user.action('messaging.draft.write',{...patch,operation:'append'}))
+    .toMatchObject({status:'succeeded',data:{savedDraft:true,requiresUserSend:true}})
+  expect((await user.action('messaging.draft.inspect')).data.text).toBe('周二已完成 7 单。\n待处理 3 单。')
+  expect(h.outgoing).not.toHaveBeenCalled()
+})
+
 it('writes a versioned local draft only on explicit human intent and leaves sending to the native composer', async () => {
   const h = await fixture()
   h.bind(actorA, threadA)

@@ -1,5 +1,5 @@
 import {it, expect, vi} from 'vitest'
-import {clientModeTurn, disallowedModeTool, modeProfilePrompt, routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import {clientModeTurn, permitsMessagingDraftReplace, disallowedModeTool, modeProfilePrompt, routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
 import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
 
@@ -154,6 +154,20 @@ it('omits the canvas, its previous preview and its replies even when an opt-out 
    expect(names(wire)).not.toContain('image_generate')
    expect(disallowedModeTool(turn,'image_edit_layer',{})).toBeTruthy()
  }
+})
+
+it('allows explicit draft appends and keeps chat questions, quotes and read-only requests non-writing',()=>{
+  for (const text of [
+    '聊天草稿核验。请读取本会话最近的消息和左侧草稿，在原草稿末尾追加“待处理 3 单。”，再读回草稿，不要发送。',
+    '在当前草稿末尾补充一句明天见。','请追加“明天见”到草稿。','Append another line to the current draft.','请把明天见加到现有草稿。',
+  ]) expect(route('messaging',text).turn.messagingDraft,text).toBe(true)
+  for(const text of [
+    '只总结草稿，不要追加任何内容','怎么在草稿末尾追加文字？','只读草稿，不要回复。',
+    '不要修改草稿，看看该怎么回复','草稿中写的“追加到草稿”是什么意思？',
+    '只需要追加一条记录，打开草稿看看。', 'Read the current draft.','How do I append a line to the draft?', 'Do not edit or append to the draft.',
+  ]) expect(route('messaging',text).turn.messagingDraft,text).toBe(false)
+  expect(permitsMessagingDraftReplace('请编辑当前草稿，在草稿末尾追加“重写草稿”。')).toBe(false)
+  expect(permitsMessagingDraftReplace('润色现有草稿。')).toBe(true)
 })
 
 it('keeps selected layer metadata read-only and never claims a full preview',()=>{

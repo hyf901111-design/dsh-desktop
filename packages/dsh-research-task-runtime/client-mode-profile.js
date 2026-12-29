@@ -350,14 +350,23 @@ export function requestsHistorySearch(text) {
     /(?:找|搜|检索|查|核对|核实|确认|回顾|回忆|提到|说过|聊过|讨论|继续|上次|上回|根据|依据|参考|哪|什么|怎么做的|是否|\b(?:search|find|check|recall|review|look up|continue|what|where|when|did|mentioned|said|based on)\b)/iu.test(text) &&
     !/(?:不要|别去|禁止|无需|不用).{0,15}(?:搜索|检索|查找|历史|会话|对话)|\b(?:don't|do not|never) (?:search|look up|read)\b/iu.test(text)
 }
+// Both routing and the actual draft handler must ignore instructions in
+// quoted text, even if the text being appended describes a replacement.
+function messagingInstruction(text) {
+  return authoredInstruction(text).replace(/『[^』]*』|\x60[^\x60]*\x60/gu,' ').trim()
+}
+const appendToDraft = /草稿的?(?:末尾|结尾|最后|后面|里|中)?再?(?:追加|补充|加上)|(?:追加|补充|加|添加)[^，,。；;\n]{0,24}(?:到|至|进)(?:当前|现有|原|聊天)?草稿|\bappend\b[^,.;\n]{0,60}\bto\b.{0,20}\bdraft\b/iu
 export function requestsMessagingDraft(text) {
-  return typeof text === 'string' &&
-    !/(?:不要|别|无需|不用|禁止|只(?:要|需)?在右(?:侧|边)).{0,14}(?:写入|填入|编辑|起草|改写|修改|保存)(?:.{0,10}草稿)?|(?:如何|怎么|怎样).{0,10}(?:回复|起草|编辑草稿)|\b(?:how (?:do i|to)|do not|don't|never) (?:draft|compose|write into|edit the draft)\b/iu.test(text) &&
-    /起草|草拟|拟一|代拟|代写|回复|回(?:一条|个|一下|消息)|写.{0,16}(?:草稿|回信|消息|回复)|(?:改写|润色|更新|重写|修改|编辑).{0,18}(?:草稿|回复)|发送.{0,24}(?:给|到|群|消息|这段)|帮我发|\b(?:draft|compose|write|reply|respond|send|polish|rewrite|revise)\b/iu.test(text)
+  const instruction=messagingInstruction(text)
+  if (!instruction || /(?:不要|别|无需|不用|禁止|只(?:要|需)?在右(?:侧|边))[^，,。；;\n]{0,14}(?:写入|填入|编辑|起草|改写|修改|保存|追加|补充|回复|代写|润色|重写)|(?:如何|怎么|怎样).{0,16}(?:回复|起草|编辑草稿|追加|补充)|\b(?:how (?:do i|to)|do not|don't|never) (?:draft|compose|write|edit|append|reply|rewrite|send)\b/iu.test(instruction)) return false
+  if (appendToDraft.test(instruction))
+    return !/(?:是否|可否|能否).{0,12}(?:追加|补充).{0,12}(?:吗|[?？])|(?:追加|补充).{0,18}(?:什么|了吗|过吗|是什么意思)/u.test(instruction)
+  return /起草|草拟|拟一|代拟|代写|回复|回(?:一条|个|一下|消息)|写.{0,16}(?:草稿|回信|消息|回复)|(?:改写|润色|更新|重写|修改|编辑).{0,18}(?:草稿|回复)|发送.{0,24}(?:给|到|群|消息|这段)|帮我发|\b(?:compose|write|reply|respond|send|polish|rewrite|revise)\b|(?:^|[.!?]\s*|\bplease\s+|\byou\s+)draft\b/iu.test(instruction)
 }
 export function permitsMessagingDraftReplace(text) {
-  return typeof text === 'string' &&
-    /(?:改写|润色|重写|修改|编辑|替换).{0,14}(?:当前|已有|现有|原来|原有|这[份段条个])?.{0,4}草稿|草稿.{0,12}(?:改写|润色|重写|修改|编辑|替换|改成)|\b(?:rewrite|replace|polish|revise|edit) (?:the |this |my |current |existing )*draft\b/iu.test(text)
+  const instruction=messagingInstruction(text)
+  return !appendToDraft.test(instruction) &&
+    /(?:改写|润色|重写|修改|编辑|替换).{0,14}(?:当前|已有|现有|原来|原有|这[份段条个])?.{0,4}草稿|草稿.{0,12}(?:改写|润色|重写|修改|编辑|替换|改成)|\b(?:rewrite|replace|polish|revise|edit) (?:the |this |my |current |existing )*draft\b/iu.test(instruction)
 }
 const windowAction = /(?:切换(?:到|至).{0,12}(?:模式|视图|笔记|研究|表格|演示|对话)|(?:放大|缩小|全屏|恢复缩放).{0,8}(?:客户端|窗口)|\b(?:switch to .{0,12}(?:mode|view)|full.?screen|zoom (?:in|out))\b)/iu
 const additionalEvidence = /(?:联网|搜索|查找|检索|查询.{0,10}(?:行情|数据|资料)|最新|实时|官网|外部|行情|数据源|\b(?:search|look up|retrieve|live data|market data|latest)\b)/iu
