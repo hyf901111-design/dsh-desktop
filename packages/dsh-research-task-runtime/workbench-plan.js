@@ -91,9 +91,17 @@ export function workbenchQuantityDeclarations(text='',{retained,inherited}={}) {
             /(?:根据|基于|针对|对于|对|覆盖(?:产品|样本|记录|对象)?)(?:全部|所有|已有|这批|同批)*\s*$/u.test(prefix)||
             /^(?:后|之后)/u.test(match[3]+suffix)&&/(?:剔除|排除|扣除)[\p{L}\s]{0,8}$/u.test(prefix);
         const displayCount=!sourceOnly&&/(?:显示|展示|列出|呈现|输出|交付)(?:全部|所有|完整|全量|这|的|\s)*$/u.test(prefix);
-        const reportedCount=/(?:新上市|清盘|异动|装载|核验通过|渠道小结|总数|总量|合计)\s*$/u.test(prefix)||/^出备注/u.test(match[3])||
+        // Both numbers in a sentence such as “4条工单中有 2 条已完成”
+        // describe a subtotal. Whitespace can make them separate matches.
+        // Keep explicit lists and minimum requirements as delivery checks.
+        const tail=match[3]+suffix;
+        const subtotal=!displayCount&&match[0].startsWith(match[1])&&(
+            /^[\p{L}]{0,10}(?:中|[，,]\s*其中)\s*(?:有|共)?\s*(?:\d+|[一二两三四五六七八九十百千]+)\s*[条项个家只款位]\s*(?:已|未|正在|在|处于|为|占)/u.test(tail)||
+            /(?:[条项个家只款位]\s*[\p{L}]{1,10}中|其中)\s*(?:有|共)?\s*$/u.test(prefix)&&/^(?:已|未|正在|在|处于|为|占)/u.test(tail));
+        const reportedCount=subtotal||/(?:新上市|清盘|异动|装载|核验通过|渠道小结|总数|总量|合计)\s*$/u.test(prefix)||/^出备注/u.test(match[3])||
             /(?:构成|组成)(?:[（(]|$)/u.test(match[3]);
-        return [{expected,entity,unit:match[2],sourceOnly,displayCount,...(reportedCount?{reportedCount:true}:{}),...(periodCalculationInput?{periodCalculationInput:true}:{}),...(identifierRange?{identifierRange}:{})}];
+        const comparisonTable=match[2]==='家'&&/^(?:公司|企业)(?:的)?[^，,。；;、\n]{0,18}(?:对比表|比较表|对照表)/u.test(tail);
+        return [{expected,entity,unit:match[2],sourceOnly,displayCount,...(comparisonTable?{comparisonTable:true}:{}),...(reportedCount?{reportedCount:true}:{}),...(periodCalculationInput?{periodCalculationInput:true}:{}),...(identifierRange?{identifierRange}:{})}];
     });
 }
 function panelScopeData(panel,visible=true,datesOnly=false) {
@@ -229,6 +237,11 @@ export function workbenchScopeDeficits(plan) {
             !/逐条|逐项|逐只|每条|每只|任务明细|原始明细|记录列表/u.test(panel.prompt);
         const inherited=aggregate?[]:original.filter(scope=>{
             if(scope.identifierRange)return mentionsQuantityIdentifierRange(target,scope.identifierRange);
+            // “苹果公司” can appear in a chart title on the same board as a
+            // two-company comparison table. A chart's own count still applies.
+            if(scope.comparisonTable&&data?.type==='financial-widget'&&data.widget==='quote'&&
+                !/对比|比较|对照|同批|全部|各家/u.test(target)&&plan.panels.some(other=>
+                    other!==entry&&/对比|比较|对照/u.test(other.title)))return false;
             if(coveredFunds&&scope.unit==='只'&&/基金/u.test(scope.entity))return false;
             return !scope.entity||/^(?:记录|条目|对象|数据)$/u.test(scope.entity)||target.includes(scope.entity)||
                 labels.some(label=>label.length>=2&&!/编号|名称|日期|时间|来源/u.test(label)&&scope.entity.includes(label));
