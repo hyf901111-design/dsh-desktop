@@ -1220,13 +1220,20 @@ watch(marking, async (enabled) => {
       )
   }
 })
-function play() {
+let playbackOrigin
+function play(event) {
+  playbackOrigin = event?.currentTarget || document.activeElement
   menu.value = ''
   marking.value = false
   playing.value = true
   nextTick(() => {
+    if (!playing.value) return
     theater.value?.focus()
-    void theater.value?.requestFullscreen?.().catch(() => {})
+    // The guide clicks this same button programmatically. Stay in the editor
+    // for that playback, even if a recent click left user activation available.
+    if (event?.isTrusted !== false && navigator.userActivation?.isActive !== false && document.fullscreenEnabled !== false) {
+      void theater.value?.requestFullscreen?.().catch(() => {})
+    }
     resize()
   })
 }
@@ -1248,8 +1255,18 @@ function resize() {
   screenWidth.value = Math.min(innerWidth, innerHeight / store.viewportRatio)
 }
 function stopPlaying() {
+  const origin = playbackOrigin
+  playbackOrigin = null
+  const currentDoc = docId.value
   playing.value = false
   if (document.fullscreenElement) void document.exitFullscreen()
+  // Removing the theater leaves focus on <body>, outside the editor's F5
+  // handler. Only restore it if the user hasn't already moved elsewhere.
+  if (origin) nextTick(() => {
+    if (playing.value || currentDoc !== docId.value || !document.hasFocus() || document.activeElement !== document.body) return
+    const target = origin.isConnected && origin !== document.body ? origin : document.querySelector('[data-editor-control="play"]')
+    target?.focus({ preventScroll: true })
+  })
 }
 function advance(by) {
   const n = index.value + by
@@ -1280,7 +1297,7 @@ function escapeEditor(event) {
   }
 }
 const fsChanged = () => {
-  if (playing.value && !document.fullscreenElement) playing.value = false
+  if (playing.value && !document.fullscreenElement) stopPlaying()
 }
 let slideGesture
 const outside = (e) => {
