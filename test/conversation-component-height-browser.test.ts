@@ -115,7 +115,14 @@ it('keeps a native chart plot, legend and readout readable at wide and narrow wi
  const f=await fixture({version:1,type:'chart',variant:'line',title:'三点合成趋势',labels:['第一期','第二期','第三期'],series:[{name:'合成数据',values:[10,20,15]}]});try{
   const svg=f.page.locator('.odyssey-native-chart>svg');await svg.waitFor();let widePlot=0
   for(const width of [680,320]){await f.resize(width,650);await expect.poll(async()=>(await svg.boundingBox())!.height).toBeGreaterThanOrEqual(180);const plot=(await svg.boundingBox())!.height;expect(plot).toBeLessThanOrEqual(340);if(width===680)widePlot=plot;else expect(plot).toBeLessThan(widePlot-40)
-   await f.page.getByRole('button',{name:'合成数据',exact:true}).click();await f.page.getByRole('button',{name:'合成数据',exact:true}).click();expect(await f.page.locator('.odyssey-native-chart-readout').innerText()).toContain('10');expect(await bodyHeight(f)).toBeLessThanOrEqual(469);await capture(f,'native-chart-'+width)}
+   const legend=f.page.getByRole('button',{name:'合成数据',exact:true}),readout=f.page.locator('.odyssey-native-chart-readout')
+   await legend.click();expect(await legend.getAttribute('aria-pressed')).toBe('false')
+   await legend.click();expect(await legend.getAttribute('aria-pressed')).toBe('true')
+   expect(await readout.innerText()).toContain('第三期 · 合成数据 15')
+   await svg.press('Home');expect(await readout.innerText()).toContain('第一期 · 合成数据 10')
+   await svg.press('ArrowRight');expect(await readout.innerText()).toContain('第二期 · 合成数据 20')
+   await svg.press('End');expect(await readout.innerText()).toContain('第三期 · 合成数据 15')
+   expect(await bodyHeight(f)).toBeLessThanOrEqual(469);await capture(f,'native-chart-'+width)}
   expect(f.view()).toEqual(f.initial);expect(f.errors).toEqual([])
  }finally{await f.close()}
 },20000)
@@ -124,7 +131,17 @@ it('grows and shrinks with disclosure and delayed image/font layout while preser
  const f=await fixture(html(markup),500,{delayFont:true});try{
   await f.frame.getByText('展开长说明',{exact:true}).waitFor();await f.page.locator('iframe[data-research-html-artifact]').evaluate((element:HTMLIFrameElement)=>{(window as any).beforeHeightFrame=element});await f.frame.locator('body').evaluate((element:HTMLElement)=>{element.dataset.heightIdentity='original'})
   f.releaseFont();await expect.poll(()=>bodyHeight(f)).toBeLessThan(180);const collapsed=await bodyHeight(f)
+  await f.page.locator('iframe[data-research-html-artifact]').evaluate(async (frame:HTMLIFrameElement)=>{
+   const size={type:'sherlock-workbench-content-size',width:480,height:550,disclosureOpen:true}
+   for(const invalid of [{extra:true},{intrinsicTable:true,scrollableRows:true},{disclosureOpen:false},{width:0},{height:12001}]){
+    window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,data:{...size,...invalid}}))
+   }
+   window.dispatchEvent(new MessageEvent('message',{source:window,data:size}))
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))
+  })
+  expect(await bodyHeight(f)).toBeLessThanOrEqual(collapsed+4)
   await f.frame.getByText('展开长说明',{exact:true}).click();await expect.poll(()=>bodyHeight(f)).toBeGreaterThan(350)
+  await capture(f,'expanded-content')
   await f.frame.getByText('展开长说明',{exact:true}).click();await expect.poll(()=>bodyHeight(f)).toBeLessThanOrEqual(collapsed+4)
   await f.frame.locator('#late-image').evaluate((element:HTMLImageElement)=>{element.src='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="350" height="240"><rect width="350" height="240" fill="#249bfa"/></svg>')});await expect.poll(()=>bodyHeight(f)).toBeGreaterThan(collapsed+180)
   expect(await f.frame.locator('body').getAttribute('data-height-identity')).toBe('original');expect(await f.page.evaluate(()=>(window as any).beforeHeightFrame===document.querySelector('iframe[data-research-html-artifact]'))).toBe(true)
