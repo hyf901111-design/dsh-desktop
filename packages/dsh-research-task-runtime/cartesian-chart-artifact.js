@@ -9,7 +9,7 @@ export function compactNoteChartProgram(source) {
 
 // Pure SVG geometry is also used in the sandbox. Never evaluates model code.
 // Axis domains stay fixed while toggling series, preserving visual comparison.
-export function cartesianChartSvg(spec, width = 620, visible = spec.series.map(() => true), availableHeight = 240) {
+export function cartesianChartSvg(spec, width = 620, visible = spec.series.map(() => true), availableHeight = 240, maxHeight = 240) {
   const esc = v => String(v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const node = (tag, attributes = {}, children = []) => ({tag, attributes, children});
   const serialize = el => typeof el === 'string' ? esc(el) : `<${el.tag}${Object.entries(el.attributes).map(([k,v]) => ` ${k}="${esc(v)}"`).join('')}>${el.children.map(serialize).join('')}</${el.tag}>`;
@@ -34,7 +34,7 @@ export function cartesianChartSvg(spec, width = 620, visible = spec.series.map((
   const tickCaption=label=>shortDays?label.slice(5):label.length>10?label.slice(0,9)+'…':label;
   const endpoints=textWidth(tickCaption(spec.labels[0]))+(n>1?10+textWidth(tickCaption(spec.labels[n-1])):0);
   const minWidth=horizontal?208:Math.min(280,Math.max(184,Math.ceil((endpoints+right)/.62)));
-  const w=Math.max(minWidth,width), h=Math.max(minimumHeight,Math.min(240,availableHeight));
+  const w=Math.max(minWidth,width), h=Math.max(minimumHeight,Math.min(maxHeight,availableHeight));
   const totals = percent ? spec.labels.map((_, i) => spec.series.reduce((sum,s,si) => sum + (visible[si]?s.values[i]:0), 0)) : [];
   const values = spec.series.map(s => s.values.map((v,i) => percent ? (totals[i] ? v / totals[i] * 100 : 0) : v));
   const positive = Array(n).fill(0), negative = Array(n).fill(0);
@@ -284,12 +284,18 @@ export function cartesianChartRuntime(spec, geometry) {
     const compactFooter=document.querySelector('.component-reading-footer');
     const tabBar=document.querySelector('.component-reading-tabs:not([hidden])');
     const footerHeight=tabBar?outerHeight(tabBar):compactFooter?Math.max(0,...disclosures):disclosures.reduce((sum,h)=>sum+h,0);
-    const chrome=[...document.querySelectorAll('.chart-exceptions,.chart-context,.legend,.chart-readout,figcaption')].reduce((sum,el)=>sum+outerHeight(el),0)+parseFloat(bodyStyle.paddingTop)+parseFloat(bodyStyle.paddingBottom)+footerHeight+2;
+    // The legend and context normally share one grid row. Measure the
+    // occupied header once, including any wrapping or exception ledger.
+    const headerHeight=svg.getBoundingClientRect().top-svg.parentElement.getBoundingClientRect().top;
+    const chrome=headerHeight+[...document.querySelectorAll('.chart-readout,figcaption')].reduce((sum,el)=>sum+outerHeight(el),0)+parseFloat(bodyStyle.paddingTop)+parseFloat(bodyStyle.paddingBottom)+footerHeight+2;
     // The host fits the card to its open records. Use an intrinsic plot height
     // here instead of feeding the newly enlarged iframe back into the plot.
     // This also keeps the tabs in place when switching between detail panels.
-    const expanded=document.body.dataset.componentReadingTabs==='expanded'||!tabBar&&document.querySelector('body>details[open]');
-    size=geometry(spec,lastWidth,visible,expanded?240:lastHeight-chrome);svg.setAttribute('viewBox',`0 0 ${size.width} ${size.height}`);svg.style.height=size.height+'px';svg.replaceChildren(...size.elements.map(mount));describe();
+    // Compact note cards have a fixed viewport and overlay their records.
+    // Fill that viewport without changing the intrinsic height of a board.
+    const compactNote=document.body.dataset.noteChartCompact==='1';
+    const expanded=!compactNote&&(document.body.dataset.componentReadingTabs==='expanded'||!tabBar&&document.querySelector('body>details[open]'));
+    size=geometry(spec,lastWidth,visible,expanded?240:lastHeight-chrome,compactNote?600:240);svg.setAttribute('viewBox',`0 0 ${size.width} ${size.height}`);svg.style.height=size.height+'px';svg.replaceChildren(...size.elements.map(mount));describe();
   };
   const select=i=>{selected=Math.max(0,Math.min(spec.labels.length-1,i));describe();};
   svg.addEventListener('pointermove',event=>{const el=event.target.closest('[data-point]');if(el)select(Number(el.dataset.point));});

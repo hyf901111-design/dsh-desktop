@@ -1,5 +1,6 @@
 import {hydrateCompactChartNavigationDisplay} from './chart-navigation-display'
 import {compactNoteChartProgram} from '../../../packages/dsh-research-task-runtime/cartesian-chart-artifact.js'
+import cartesian212 from './cartesian-navigation-2.1.2.js?raw'
 import cartesian143 from './cartesian-navigation-1.4.3.js?raw'
 import cartesian169 from './cartesian-navigation-1.6.9.js?raw'
 import fixedSource from '../../../packages/dsh-research-task-runtime/fixed-chart-runtime.js?raw'
@@ -16,19 +17,19 @@ const functionSource=(source:string,name:string,next?:string)=>{
  return source.slice(start+'export '.length,end).trim()
 }
 const fixed=functionSource(fixedSource,'fixedChartRuntime')
-const cartesianPrograms=(source:string,version:'current'|'1.6.9'|'1.4.3')=>{
- const legacy=version!=='current'
+const cartesianPrograms=(source:string,version:'current'|'2.1.2'|'1.6.9'|'1.4.3')=>{
+ const legacy=version==='1.4.3'||version==='1.6.9'
  const runtime=functionSource(source,'cartesianChartRuntime',version==='1.6.9'?'cartesianChartAxisPrecision':version==='current'?'renderCartesianChart':undefined)
  const geometry=functionSource(source,'cartesianChartSvg','cartesianChartRuntime')
  if(!runtime||!geometry)return []
  const regular={runtime,suffix:','+geometry+');',fixed:false,precise:false,legacy}
  if(version==='1.4.3')return [regular]
- const precision=functionSource(source,'cartesianChartAxisPrecision')
+ const precision=functionSource(version==='2.1.2'?cartesianSource:source,'cartesianChartAxisPrecision')
  if(!precision)return []
  const precise={...regular,suffix:',('+precision+')('+geometry+'));',precise:true}
  return [regular,precise]
 }
-const current=cartesianPrograms(cartesianSource,'current')
+const current=[...cartesianPrograms(cartesianSource,'current'),...cartesianPrograms(cartesian212,'2.1.2')]
 const programs=[
  {runtime:fixed,suffix:');',fixed:true,precise:false,legacy:false},
  ...current,
