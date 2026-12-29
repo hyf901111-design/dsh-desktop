@@ -1240,7 +1240,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
         if (!mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' || !ownsScope())
           throw Error(t('当前工作区已变化。', 'The active workspace changed.'))
         const editingShownScene = editSceneId !== undefined
-        if (inspect && (!editingShownScene || layers || region || cutout || uploaded))
+        if (inspect && (!editingShownScene || (layers && (!Array.isArray(layers) || !layers.length)) || region || cutout || uploaded || independent))
           throw Error(t('当前画布无法读取，请重试。', 'The current canvas cannot be read. Please retry.'))
         if (editingShownScene && (!ready?.layers.length || ready !== shownScene.current || ready.id !== editSceneId))
           throw Error(t('当前画板已变化，请重试。', 'The current canvas changed. Try again.'))
@@ -1316,7 +1316,7 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           const name = layers?.[index]?.label ?? canvasLayerName(layer)
           const label = typeof name === 'string' && name.replace(/[\p{Cc}]/gu, ' ').trim().slice(0, 64).trimEnd()
           let details = description
-          if (wholeCanvas) details = JSON.stringify({
+          if (wholeCanvas || inspect) details = JSON.stringify({
             content: layer.kind === 'text' ? layer.text : description,
             ...(anchors && { templatePosition: anchors[index] }),
             ...(layer.kind === 'image' ? imageLayerFrame(layer, base!) : { x: layer.x, y: layer.y, width: layer.width }),

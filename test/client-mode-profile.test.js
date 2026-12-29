@@ -156,6 +156,20 @@ it('omits the canvas, its previous preview and its replies even when an opt-out 
  }
 })
 
+it('keeps selected layer metadata read-only and never claims a full preview',()=>{
+ const text='〔图层 1：标题〕 读出标题的字号，不要修改。'
+ const data={...factory,operation:'inspect',internalReference:false,targetLayers:[{key:1,kind:'text',label:'标题',description:'{"fontSize":62}'}]}
+ const {wire,turn}=route('image',imageFactoryPrompt(text,data))
+ expect(turn.factory?.operation).toBe('inspect')
+ expect(turn.readOnly).toBe(true)
+ expect(names(wire)).toEqual([])
+ expect(modeProfilePrompt(turn)).toContain('所选图层')
+ expect(modeProfilePrompt(turn)).not.toContain('当前画布的只读预览')
+ for(const name of ['image_edit_layer','image_generate','Bash'])expect(disallowedModeTool(turn,name,{})).toBeTruthy()
+ for(const extra of [{targetLayers:[]},{wholeCanvas:true},{canvasPreview:true},{internalReference:true}])
+   expect(route('image',imageFactoryPrompt(text,{...data,...extra})).turn.factory?.operation).not.toBe('inspect')
+})
+
 it('binds inspection to the current poster without authorizing edits or reading older documents',()=>{
  const prompt=imageFactoryPrompt('这张海报的标题是什么？',{...factory,operation:'inspect',internalReference:false,
    wholeCanvas:true,canvasPreview:true,targetLayers:[{key:1,kind:'image',label:'图片',description:''}]})

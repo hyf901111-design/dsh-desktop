@@ -18,7 +18,10 @@ export function readImageFactoryContext(text) {
     if (value.independent !== undefined && (value.independent !== true || value.internalReference ||
         !['generate','edit'].includes(value.operation) || value.targetLayers || value.targetLayer || value.canvasPreview)) return
     const inspection = value.operation === 'inspect'
-    if (inspection && (value.internalReference || !value.canvasPreview || !value.wholeCanvas)) return
+    // A full inspection needs the canvas preview. An explicit layer selection
+    // is metadata only and must never carry the original or a canvas preview.
+    if (inspection && (value.internalReference || !value.targetLayers ||
+        (value.wholeCanvas ? !value.canvasPreview : value.canvasPreview !== undefined))) return
     let targetLayer
     if (value.targetLayer !== undefined) {
       const { kind, label, description } = value.targetLayer ?? {}

@@ -1623,6 +1623,32 @@ it.each(['主标题再小一点','把副标题往上挪一点','整理下这个�
   } finally { f.binding.dispose();await f.win.happyDOM.abort() }
 })
 
+it('reads only the selected layer metadata without creating an edit or attaching the entire poster', async () => {
+  const f=fixture(),{session,doc,binding}=f,scope=session.sessionId,sceneId=f.win.crypto.randomUUID()
+  const {imageLayerReferenceCodec}=await import('../scripts/lib/image-factory-layer-references.mjs')
+  const ref={scope,sceneId,layerId:f.win.crypto.randomUUID(),label:'主标题'}
+  const tag=await imageLayerReferenceCodec().codec.serialize(JSON.stringify(ref))
+  const targetLayers=[{key:1,kind:'text',label:'主标题',description:JSON.stringify({text:'城际视野',fontSize:62,color:'#ffffff'})}]
+  try {
+    doc.body.dataset.workspaceSurface='image-factory'
+    f.events('state',{scope,sceneId,current:true,busy:false,selected:true})
+    const prepare=vi.fn(({detail})=>{
+      expect(detail).toMatchObject({scope,editSceneId:sceneId,inspect:true,layers:[{...ref,key:1}]})
+      f.events('prepared',{id:detail.id,sessionId:scope,operation:'inspect',size:'1536x1024',width:1280,height:720,title:'海报',targetLayers})
+    })
+    doc.addEventListener('sherlock:image-factory-prepare',prepare)
+    await binding.prompt(session,[{type:'text',text:tag+'读出这个标题的文字、字号和颜色，只回答，不要修改。'}],'queue')
+    expect(prepare).toHaveBeenCalledOnce()
+    const sent=session.prompt.mock.calls[0][0]
+    expect(sent).toHaveLength(1)
+    const context=readImageFactoryContext(sent[0].text)
+    expect(context).toMatchObject({operation:'inspect',internalReference:false,targetLayers})
+    expect(context).not.toHaveProperty('wholeCanvas')
+    expect(context).not.toHaveProperty('canvasPreview')
+    expect(f.listeners.size).toBe(0)
+  } finally {f.binding.dispose();await f.win.happyDOM.abort()}
+})
+
 it.each(['说下主标题和两栏分别写了什么','读一下','这个怎么样？','哪里需要调整？','怎么改成黑客松主题？','先讨论配色，不要改图。','换成黑客松主题怎么样？','换成黑客松的主题，这里只讨论，不实际修改。','How do I change the theme?','看看左侧画板上有什么','这张海报的标题是什么？','帮我分析下这张图的布局，先不要改','读取当前画布的内容','整理一下这张海报里的文字，列给我'])('attaches a current preview without arming a write for %s',async text=>{
   const f=fixture(), {session,doc,binding}=f, scope=session.sessionId, sceneId=f.win.crypto.randomUUID()
   const canvasPreview={mediaType:'image/jpeg',data:'Qg=='}
