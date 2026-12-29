@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { validateWorkbench, registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js'
 import { ResearchTaskRuntime } from '../packages/dsh-research-task-runtime/index.js'
 import { generateSimulatedPanel } from '../packages/dsh-research-task-runtime/simulated-workbench-generator.js'
+import { FINANCIAL_PROFILE_VARIANTS } from '../packages/dsh-research-task-runtime/financial-profile.js'
 import { MARKET_VARIANT_NAMES } from '../packages/dsh-research-task-runtime/workbench-design-contract.js'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -188,13 +189,24 @@ describe('模拟工作台结构化生成', () => {
     } finally { await dispose(); await rm(dir, { recursive:true, force:true }) }
   })
 
+  it('requires records for every financial profile instead of substituting unrelated samples', () => {
+    for (const variant of FINANCIAL_PROFILE_VARIANTS) {
+      expect(MARKET_VARIANT_NAMES).toContain(variant)
+      const panel={title:'来源记录',type:'market',size:'large',prompt:'variant: '+variant}
+      expect(()=>validateWorkbench({requestId:'missing-'+variant,title:'样本工作台',dataMode:'simulated',panels:[panel]}))
+        .toThrow('需要完整 artifact')
+    }
+  })
+
   it('validates locally generated examples across market, chart, lists and schedule components', () => {
     const definitions = [
-      ...MARKET_VARIANT_NAMES.map(variant => ({type:'market', prompt:`variant: ${variant}`})),
+      ...MARKET_VARIANT_NAMES.filter(variant => !FINANCIAL_PROFILE_VARIANTS.includes(variant)).map(variant => ({type:'market', prompt:`variant: ${variant}`})),
       ...['line','bar'].map(variant=>({type:'chart',prompt:'chart.'+variant,artifact:{version:1,type:'chart',variant,title:'模拟图表',labels:['A','B'],series:[{name:'模拟值',values:[12,18]}]}})),
       ...['table','kpi','dashboard','news','reports','calendar','gantt'].map(type => ({type,prompt:type}))
     ]
-    expect(definitions).toHaveLength(30)
+    expect(new Set(MARKET_VARIANT_NAMES).size).toBe(MARKET_VARIANT_NAMES.length)
+    expect(definitions.length + FINANCIAL_PROFILE_VARIANTS.length).toBe(MARKET_VARIANT_NAMES.length + 9)
+    expect(definitions.length).toBeGreaterThanOrEqual(30)
     for (const title of ['金融研究工作台', '样本工作台']) {
       for (const [index, definition] of definitions.entries()) {
         const panel = { title:`面板 ${index}`, size:'large', ...definition }
@@ -214,7 +226,7 @@ describe('模拟工作台结构化生成', () => {
     for(const row of panel.artifact.rows)expect(Number(row[4])).toBeCloseTo(Number(row[1])*Number(row[3]),2)
   })
 
-  it('accepts a preset-only tool call and prepares all six cards without panel agents', async () => {
+  it('requires an explicit empty panel list for a preset and prepares six cards without panel agents', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'medical-preset-'))
     let tool
     const ctx = { agents: { get: () => ({}) }, tools: { register: t => { tool = t; return () => {} } }, webServer: { register: () => () => {} } }
@@ -222,7 +234,9 @@ describe('模拟工作台结构化生成', () => {
     const dispose = await registerWorkbench(ctx, runtime, { filePath: join(dir, 'plans.json'), isTrustedRequest: () => true, readJsonBody: async () => ({}) })
     try {
       const input = { requestId: 'medical-quick', title: '医药研究', dataMode: 'simulated', preset: 'medical-21h' }
-      const result = await tool.execute(input, { agent: { session: { id: 'research-1' } }, signal: new AbortController().signal })
+      const invocation = { agent: { session: { id: 'research-1' } }, signal: new AbortController().signal }
+      await expect(tool.execute(input, invocation)).rejects.toThrow('panels')
+      const result = await tool.execute({ ...input, panels: [] }, invocation)
       expect(result).toMatchObject({ status: 'prepared' })
       expect(result.panels).toHaveLength(6)
       expect(runtime.start).not.toHaveBeenCalled()

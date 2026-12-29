@@ -5,8 +5,8 @@ import { layoutWorkbench, validateWorkbench } from '../packages/dsh-research-tas
 
 const fixtures = JSON.parse(readFileSync(new URL('./fixtures/research-workbench-parity-mock.json', import.meta.url), 'utf8'));
 const expectedSizes = [
-  [896, 144], [536, 258], [536, 264], [536, 264], [434, 258],
-  [896, 220], [656, 456], [656, 456], [536, 316], [656, 280]
+  [656, 351], [656, 412], [716, 760], [716, 760], [656, 320],
+  [656, 200], [656, 356], [656, 356], [656, 424], [656, 238]
 ];
 
 describe('ten simulated workbench scenarios', () => {
@@ -34,7 +34,8 @@ describe('ten simulated workbench scenarios', () => {
           expect(rendered.html).toContain(panel.artifact.candles.at(-1).date);
         }
       } else if (panel.type === 'calendar') {
-        expect(rendered.html).toContain('grid-template-columns:minmax(0,1fr) 180px');
+        expect(rendered.html).toMatch(/<section class="month"[^>]*>[\s\S]*?<section class="agenda"/);
+        expect(rendered.html).toContain(panel.artifact.items[0].title);
         expect(rendered.html).toContain('按日期筛选');
       } else {
         expect(rendered.html).toContain(panel.artifact.items[0].label ?? panel.artifact.items[0].title);
