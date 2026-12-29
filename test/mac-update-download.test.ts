@@ -94,3 +94,15 @@ it('cancels through the installed production hook without native handoff or quit
  await expect(f.updater.downloadUpdate()).rejects.toThrow(/cancel/i);expect(f.native.setFeedURL).not.toHaveBeenCalled();expect(f.native.quitAndInstall).not.toHaveBeenCalled()
  f.control.failures=0;await f.updater.downloadUpdate();expect(f.downloaded).toHaveLength(1)
 })
+
+it('reports archive verification before handing a ZIP to Squirrel, including a cache hit', async () => {
+  const f = await fixture()
+  const onChecksum = vi.fn()
+  expect(installMacUpdateTransfer(f.updater, { nativeUpdater: f.native, onChecksum })).toBe(true)
+  await f.updater.downloadUpdate()
+  expect(onChecksum).toHaveBeenCalledBefore(f.native.setFeedURL)
+  const requests = f.requests.length
+  await f.updater.downloadUpdate()
+  expect(f.requests).toHaveLength(requests)
+  expect(onChecksum).toHaveBeenCalledTimes(2)
+})

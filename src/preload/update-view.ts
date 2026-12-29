@@ -9,6 +9,28 @@ export function updateErrorStage(status: UpdateStatus): NonNullable<UpdateStatus
 
 export function updateErrorCopy(status: UpdateStatus, locale: UpdateLocale): { title: string; description: string; retryLabel: string } {
   const zh = locale === 'zh', stage = updateErrorStage(status), message = status.message ?? ''
+  if (status.failureReason === 'signature') {
+    return {
+      title: zh ? '更新签名验证失败' : 'Update signature check failed',
+      description: zh ? '更新包的签名与当前应用不匹配，已停止安装。请从官方渠道获取新版，或稍后检查更新。' : 'The update signature does not match this app. Installation stopped. Get the official release or check again later.',
+      retryLabel: zh ? '检查新版本' : 'Check for a new version'
+    }
+  }
+  if (status.failureReason === 'timeout') {
+    if (stage === 'download') return {
+      title: zh ? '下载更新超时' : 'Download timed out',
+      description: zh ? '下载超时。请检查网络连接后重试。' : 'The download timed out. Check your connection and try again.',
+      retryLabel: zh ? '重新下载' : 'Retry download'
+    }
+    const installer = stage === 'install'
+    return {
+      title: zh ? installer ? '等待安装器超时' : '检查更新超时' : installer ? 'Installer timed out' : 'Update check timed out',
+      description: installer
+        ? (zh ? '安装器可能仍在后台运行。你可以继续工作，稍后再检查更新。' : 'The installer may still be running. You can keep working and check again later.')
+        : (zh ? '检查更新超时。请检查网络连接后重试。' : 'The update check timed out. Check your connection and try again.'),
+      retryLabel: zh ? '重新检查' : 'Check again'
+    }
+  }
   if (stage === 'check') {
     let description = zh ? '暂时无法检查更新，请稍后重试。' : 'Unable to check for updates. Please try again later.'
     if (/timed?\s*out|timeout|ETIMEDOUT|超时/i.test(message)) description = zh ? '检查更新超时，请稍后重试。' : 'The update check timed out. Please try again later.'
@@ -43,7 +65,7 @@ export function updateAction(status: UpdateStatus): UpdateAction {
   if (status.phase === 'downloading') {
     return { kind: 'progress', percent: status.percent ?? 0 }
   }
-  if (status.phase === 'error' && (status.manual || status.availableVersion)) {
+  if (status.phase === 'error' && (status.manual || status.availableVersion || status.failureReason === 'signature')) {
     return { kind: 'retry', message: status.message ?? '' }
   }
   return { kind: 'hidden' }
@@ -84,7 +106,7 @@ export function updateMessage(status: UpdateStatus, locale: UpdateLocale): strin
       if (status.installStage) { const copy = updateInstallCopy(status, locale); return `${copy.title} · ${copy.description}` }
       return zh ? '正在重启应用…' : 'Restarting the app…'
     case 'preparing':
-      return zh ? '正在校验并解压更新文件…' : 'Verifying and extracting update files…'
+      return preparationMessage(status, locale)
     case 'downloaded':
       return zh ? '更新已准备就绪，重启即可完成更新。' : 'Update ready. Restart to finish updating.'
     case 'up-to-date':
@@ -92,12 +114,38 @@ export function updateMessage(status: UpdateStatus, locale: UpdateLocale): strin
     case 'updated':
       return zh ? `已更新至${version}，当前已是最新版本。` : `Updated to${version}. You are up to date.`
     case 'unsupported':
+      if (status.message === 'local-test') return zh ? '本地测试版已关闭在线更新。' : 'Online updates are disabled for this local test build.'
       return zh ? '当前版本不支持自动更新' : 'Automatic updates are unavailable in this build'
     case 'error':
       return updateErrorCopy(status, locale).description
     case 'idle':
       return ''
   }
+}
+
+// The native installer exposes no fractional progress. Show elapsed time
+// across the whole preparation, including the version checks on both sides.
+export const PREPARE_HINT_MS = 30_000
+export function preparationElapsed(status: UpdateStatus): number {
+  if (status.phase !== 'preparing' || !Number.isFinite(status.prepareStartedAt)) return 0
+  return Math.max(0, Date.now() - status.prepareStartedAt!)
+}
+
+function preparationMessage(status: UpdateStatus, locale: UpdateLocale): string {
+  const zh = locale === 'zh'
+  let stage: string
+  switch (status.prepareStage) {
+    case 'checksum': stage = zh ? '正在校验更新文件…' : 'Verifying the update file…'; break
+    case 'checking': stage = zh ? '正在核对更新版本…' : 'Checking the update version…'; break
+    case 'verifying': stage = zh ? '正在解压并验证应用签名…' : 'Extracting the app and verifying its signature…'; break
+    case 'confirming': stage = zh ? '正在确认是否仍为最新版本…' : 'Confirming this is still the latest version…'; break
+    default: stage = zh ? '正在校验并解压更新文件…' : 'Verifying and extracting update files…'
+  }
+  const elapsed = preparationElapsed(status)
+  if (elapsed < PREPARE_HINT_MS) return stage
+  const seconds = Math.floor(elapsed / 1000)
+  return zh ? `${stage} 已等待 ${seconds} 秒。你可以继续工作，准备好后会提示重启。`
+    : `${stage} ${seconds}s elapsed. You can keep working. We'll let you know when it's ready to restart.`
 }
 
 export function updateTransferMessage(status: UpdateStatus, _locale: UpdateLocale = 'zh'): string {
@@ -112,7 +160,7 @@ export function updateInstallCopy(status: UpdateStatus, locale: UpdateLocale): {
   const zh = locale === 'zh'
   const stage = status.phase === 'preparing' ? 'preparing' : status.phase === 'installing' ? status.installStage : undefined
   switch (stage) {
-    case 'preparing': return { title: zh ? '正在准备更新' : 'Preparing update', description: zh ? '正在校验并解压更新文件…' : 'Verifying and extracting update files…' }
+    case 'preparing': return { title: zh ? '正在准备更新' : 'Preparing update', description: preparationMessage(status, locale) }
     case 'saving': return { title: zh ? '正在保存研究状态' : 'Saving research state', description: zh ? '保存完成后将自动重启。' : 'The app will restart automatically after saving.' }
     case 'restarting': return { title: zh ? '正在重启应用' : 'Restarting the app', description: zh ? '更新安装中，请稍候。' : 'Installing the update. Please wait.' }
     default: return status.phase === 'installing'

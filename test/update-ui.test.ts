@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import type { UpdateStatus } from '../src/shared/contracts'
+import { normalizeUpdateNotification } from '../src/preload/update-notification-store'
 import {
   isUpdateDismissed,
   shouldShowUpdate,
@@ -68,4 +69,30 @@ it('explains preparation without promising an automatic restart', () => {
   expect(updateMessage(status, 'zh')).toContain('正在校验并解压')
   expect(updateMessage(status, 'zh')).not.toContain('自动重启')
   expect(updateMessage({ ...status, phase: 'error', message: '安装器准备超时' }, 'zh')).toBe('安装器准备超时')
+})
+
+it.each([
+  ['checksum', '正在校验更新文件', 'Verifying the update file'],
+  ['checking', '正在核对更新版本', 'Checking the update version'],
+  ['verifying', '正在解压并验证应用签名', 'Extracting the app and verifying its signature'],
+  ['confirming', '正在确认是否仍为最新版本', 'Confirming this is still the latest version']
+] as const)('keeps the actual %s preparation stage through the notification bridge', (prepareStage, zh, en) => {
+  const status = normalizeUpdateNotification({ ...downloading, phase: 'preparing', prepareStage, prepareStartedAt: Date.now() })!
+  expect(status.prepareStartedAt).toBeTypeOf('number')
+  expect(updateMessage(status, 'zh')).toContain(zh)
+  expect(updateMessage(status, 'en')).toContain(en)
+  expect(updateMessage(status, 'en')).not.toContain('%')
+})
+
+it('keeps timeout and signature guidance distinct without disclosing file paths', () => {
+  const failure = { ...downloading, phase: 'error', message: 'file:///Users/private/app' }
+  const timeout = normalizeUpdateNotification({ ...failure, errorStage: 'install', failureReason: 'timeout' })!
+  expect(updateMessage(timeout, 'zh')).toContain('安装器可能仍在后台运行')
+  expect(updateMessage(timeout, 'en')).toContain('keep working')
+  expect(updateMessage({ ...timeout, errorStage: 'check' }, 'zh')).toContain('检查更新超时')
+  expect(updateMessage({ ...timeout, errorStage: 'download' }, 'zh')).toContain('下载超时')
+  const signature = normalizeUpdateNotification({ ...failure, failureReason: 'signature' })!
+  expect(updateMessage(signature, 'en')).toContain('signature')
+  expect(updateMessage(signature, 'zh')).not.toContain('/Users/')
+  expect(normalizeUpdateNotification({ ...signature, failureReason: 'unknown' })).not.toHaveProperty('failureReason')
 })

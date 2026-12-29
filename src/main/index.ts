@@ -202,7 +202,7 @@ import { appVersionArgument } from '../shared/app-info'
 import { POST_UPDATE_INTRO_CLAIM_CHANNEL, TOWN_PREVIEW_CHANNEL } from '../shared/post-update-intro'
 import { claimPostUpdateIntro, preparePostUpdateIntro } from './post-update-intro'
 import { buildPluginRecoveryViewModel } from './plugin-recovery-view'
-import { configureDesktopName, resolveDesktopIdentity, type DesktopChannel } from './app-identity'
+import { configureDesktopName, resolveDesktopBuild, resolveDesktopIdentity } from './app-identity'
 import { migrateLegacyUserData } from './app-data-migration'
 import { bundledPluginProfileVersion, installBundledPluginProfile, type WindowsProfilePreparation } from './bundled-plugin-profile'
 import { synchronizeBundledESkillOverrides } from './bundled-skill-sync'
@@ -386,29 +386,7 @@ function appendRendererPluginRecoveryLog(logs: readonly string[]): void {
   }
 }
 
-function resolveDesktopChannel(): DesktopChannel {
-  if (!app.isPackaged) return 'development'
-
-  try {
-    const metadata = JSON.parse(
-      readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')
-    ) as { dshDesktopChannel?: unknown }
-    if (
-      metadata.dshDesktopChannel === 'development' ||
-      metadata.dshDesktopChannel === 'notarized' ||
-      metadata.dshDesktopChannel === 'linux' ||
-      metadata.dshDesktopChannel === 'legacy-bridge' ||
-      metadata.dshDesktopChannel === 'legacy'
-    ) {
-      return metadata.dshDesktopChannel
-    }
-    return 'legacy'
-  } catch {
-    return 'legacy'
-  }
-}
-
-const desktopChannel = resolveDesktopChannel()
+const { channel: desktopChannel, localTestBuild } = resolveDesktopBuild(app.isPackaged ? app.getAppPath() : undefined)
 const developmentBuild = desktopChannel === 'development'
 const desktopAppId = desktopChannel === 'notarized' || desktopChannel === 'linux'
   ? 'com.evanarts.sherlock'
@@ -1468,6 +1446,7 @@ async function showRuntimeFailure(snapshot: RuntimeSnapshot): Promise<void> {
 
 function installMenu(): void {
   const isChinese = app.getLocale().toLowerCase().startsWith('zh')
+  const canCheckForUpdates = !localTestBuild || app.commandLine.hasSwitch('sherlock-local-update-feed')
   const checkForUpdatesLabel = isChinese
     ? '检查更新…'
     : 'Check for Updates…'
@@ -1480,6 +1459,7 @@ function installMenu(): void {
               { role: 'about' as const },
               {
                 label: checkForUpdatesLabel,
+                enabled: canCheckForUpdates,
                 accelerator: 'CmdOrCtrl+U',
                 click: () => void checkForUpdates(true).catch(showUnexpectedError)
               },
@@ -1515,6 +1495,7 @@ function installMenu(): void {
               { type: 'separator' as const },
               {
                 label: checkForUpdatesLabel,
+                enabled: canCheckForUpdates,
                 accelerator: 'CmdOrCtrl+U',
                 click: () => void checkForUpdates(true).catch(showUnexpectedError)
               }
@@ -1602,7 +1583,7 @@ async function bootstrap(): Promise<void> {
     downloadRequested: app.commandLine.hasSwitch('sherlock-local-update-download'),
     userData: app.getPath('userData'),
     appData: app.getPath('appData')
-  }, tmpdir())
+  }, tmpdir(), localTestBuild)
   const previewUpdates = developmentBuild && process.platform === 'win32' && await initializeWindowsPreviewUpdates()
   registerUpdateHandlers(() => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, POST_UPDATE_INTRO_CLAIM_CHANNEL, () => mainWindow,

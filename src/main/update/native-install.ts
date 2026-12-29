@@ -10,6 +10,11 @@ type Preparation = {
 }
 const preparations = new WeakMap<NativeUpdater, Preparation>()
 
+export function isNativeMacPreparationPending(updater: NativeUpdater): boolean {
+  const active = preparations.get(updater)
+  return !!active && !active.ready
+}
+
 // A JS timeout cannot cancel Squirrel's RACCommand. Keep its terminal listeners
 // independently of callers so retries join it and late completion stays usable.
 // Preparation never quits; only the later explicit restart action may.

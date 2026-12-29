@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { isAbsolute, join, normalize } from 'node:path'
 
 export interface DesktopIdentity {
@@ -6,6 +7,22 @@ export interface DesktopIdentity {
 }
 
 export type DesktopChannel = 'development' | 'legacy' | 'legacy-bridge' | 'notarized' | 'linux'
+
+// Directory builds retain the release profile and Keychain identity. Read the
+// update policy from the signed package so Finder launches keep it as well.
+export function resolveDesktopBuild(packagedAppPath?: string): { channel: DesktopChannel; localTestBuild: boolean } {
+  if (!packagedAppPath) return { channel: 'development', localTestBuild: false }
+  try {
+    const { dshDesktopChannel, eworkBuildPurpose } = JSON.parse(
+      readFileSync(join(packagedAppPath, 'package.json'), 'utf8')
+    ) as { dshDesktopChannel?: unknown; eworkBuildPurpose?: unknown }
+    const channel = dshDesktopChannel === 'development' || dshDesktopChannel === 'notarized' ||
+      dshDesktopChannel === 'linux' || dshDesktopChannel === 'legacy-bridge' ? dshDesktopChannel : 'legacy'
+    return { channel, localTestBuild: eworkBuildPurpose === 'local-test' }
+  } catch {
+    return { channel: 'legacy', localTestBuild: false }
+  }
+}
 
 export function resolveDesktopIdentity(
   appDataPath: string,

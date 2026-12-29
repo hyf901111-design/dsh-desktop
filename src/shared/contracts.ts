@@ -30,6 +30,10 @@ export interface UpdateStatus {
   phase: UpdatePhase
   /** Operation that failed; optional for statuses produced by older clients. */
   errorStage?: 'check' | 'download' | 'install'
+  failureReason?: 'signature' | 'timeout'
+  prepareStage?: 'checksum' | 'checking' | 'verifying' | 'confirming'
+  /** Wall clock start of this attempt, shared by all preparation stages. */
+  prepareStartedAt?: number
   installStage?: 'preparing' | 'saving' | 'restarting'
   currentVersion: string
   availableVersion?: string

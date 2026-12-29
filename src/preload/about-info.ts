@@ -1,4 +1,4 @@
-import { updateReleaseNoteBlocks } from './update-view'
+import { updateErrorCopy, updateMessage, updateReleaseNoteBlocks } from './update-view'
 export type SherlockAboutLocale = 'zh' | 'en'
 
 export type SherlockReleaseNote = {
@@ -2647,6 +2647,7 @@ export function createSherlockAboutBridge(
   getInfo(): Promise<SherlockAboutInfo>
   checkForUpdates(): Promise<UpdateStatus>
   getUpdateReleaseNotes(notes: unknown): ReturnType<typeof updateReleaseNoteBlocks>
+  getUpdateFeedback(status: UpdateStatus): { message: string; label?: string } | undefined
   getUpdateStatus(): Promise<UpdateStatus>
   showIntroduction?(intro?: PostUpdateIntro): void
   downloadUpdate(): Promise<UpdateStatus>
@@ -2659,6 +2660,16 @@ export function createSherlockAboutBridge(
       return buildSherlockAboutInfo(status.currentVersion, typeof locale === 'function' ? locale() : locale)
     },
     getUpdateReleaseNotes: (notes: unknown) => updateReleaseNoteBlocks(notes, typeof locale === 'function' ? locale() : locale),
+    getUpdateFeedback(status: UpdateStatus) {
+      const language = typeof locale === 'function' ? locale() : locale
+      if (status.phase === 'preparing' || status.phase === 'unsupported' && status.message === 'local-test') {
+        return { message: updateMessage(status, language) }
+      }
+      if (status.phase === 'error' && status.failureReason) {
+        const copy = updateErrorCopy(status, language)
+        return { message: copy.description, label: copy.retryLabel }
+      }
+    },
     getUpdateStatus: readUpdateStatus,
     ...actions,
     checkForUpdates(): Promise<UpdateStatus> {
