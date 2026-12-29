@@ -32,17 +32,19 @@ it('supplements source evidence and completes the real timeline without a second
  expect(f.model.items).toEqual(artifact.items)
  expect(f.start.mock.calls[0][0].hostContext.workbenchRequest).toEqual(context.workbenchRequest)
 })
-it('uses first-pass acquired evidence in exactly one repair and keeps the original time and URL',async()=>{
- const f=await run([{...artifact,items:[{...item,title:'模型错误标题'}]},artifact])
- expect(f.result.state).toBe('completed');expect(f.reads).toHaveBeenCalledOnce();expect(f.start).toHaveBeenCalledTimes(2)
- expect(f.start.mock.calls[1][0].prompt).toContain('合成正文')
- expect(f.start.mock.calls[1][0].hostContext).toEqual(f.start.mock.calls[0][0].hostContext)
+it('restores a mismatched headline directly from the unique acquired article without another model call',async()=>{
+ const f=await run([{...artifact,items:[{...item,title:'模型错误标题'}]}])
+ expect(f.result.state).toBe('completed')
+ expect(f.reads).toHaveBeenCalledOnce()
+ expect(f.start).toHaveBeenCalledOnce()
  expect(f.model.items).toEqual([item])
 })
 it('keeps a proven item and the entire missing research object after the sole repair',async()=>{
  const candidate={...artifact,items:[item,{...item,id:'other',actor:'乙公司',title:'乙公司政策',url:'https://example.org/unknown',summary:'未经核实的模型判断'}]}
  const f=await run([candidate])
  expect(f.result.state).toBe('completed');expect(f.start).toHaveBeenCalledTimes(2)
+ expect(f.start.mock.calls[1][0].prompt).toContain('合成正文')
+ expect(f.start.mock.calls[1][0].hostContext).toEqual(f.start.mock.calls[0][0].hostContext)
  expect(f.model.items).toEqual([item]);expect(f.model.note).toContain('乙公司政策');expect(f.model.note).not.toContain('未经核实的模型判断')
 })
 it.each(['unavailable','throwing-repair'])('fails honestly when no original can be proven: %s',async mode=>{

@@ -74,8 +74,19 @@ function businessOnlyNews(requirement){
 const marketTape=/盘口异动|(?:盘中|开盘|股价|港股|A股).{0,20}(?:涨|跌|反弹)|大涨|大跌|涨幅|跌幅|涨超|跌超|涨停|跌停|快速反弹|成交额|(?:盘后|固定价格|只股|股票|证券)[^。；;\n]{0,20}交易额|成交量|换手率|大宗交易|两融|融资(?:余额|买入|净买入|偿还|净偿还)|融券(?:余额|卖出|偿还)|资金(?:(?:今日|当日|当周|本周|本月|昨日|当月|净)\s*){0,2}(?:流入|流出)|加仓|减仓|破发|飘红|杠杆盘|抄底|目标价|支撑位|阻力位|金叉|死叉|均线|\b(?:trading|stock|share)\s+(?:price|volume|turnover)\b|\b(?:shares?|stock)\b.{0,30}\b(?:rise|fall|gain|drop|rally|surge)\w*\b|\bmargin(?:[- ]financing)?\s+balance\b|\bblock trades?\b/iu
 const businessEvidence=/主营|生产|经营|订单|交付|产能|产量|产线|投产|量产|供应链|供应商|营收|净利润|业绩|财报|季报|年报|毛利率|现金流|销量|出货|研发|产品进展|产品验证|产品发布|签约|中标|专利|侵权|诉讼|337调查|反垄断调查|反倾销调查|回购|注销|增持计划|增持提议|增持公告|股权激励|员工持股|重组|并购|收购|分红|\b(?:orders?|deliver(?:y|ies)|supply chain|capacity|production|revenues?|earnings|profits?|financial results|annual report|patents?|litigation|investigation|buybacks?|repurchases?|contracts?)\b/iu
 const businessRelevant=value=>!marketTape.test(value)||businessEvidence.test(value)
+// Time and acquisition constraints are checked against the source records.
+// They are not alternative topics: a headline containing “窗口” or “真实”
+// must not displace the named company. Keep names such as 真实生物 intact.
+function newsSubject(human){
+ return human
+  .replace(/(?:时间)?窗口(?=\s*[:：]?\s*(?:\d|近|过去|最近|本))/gu,' ')
+  .replace(/(?:过去|最近|近)\s*[\d一二三四五六七八九十两]+\s*(?:个)?(?:交易)?[天日周月年]/gu,' ')
+  .replace(/(?:19|20)\d{2}[-/年]\d{1,2}(?:[-/月]\d{1,2}日?)?/gu,' ')
+  .replace(/(?:允许|只用|仅用|不用|不使用|禁止使用|使用|走)\s*(?:通联\s*)?(?:DataYes|插件|网页(?:原文)?)/giu,' ')
+  .replace(/的?真实(?=公司|企业|新闻|资讯|报道|记录|数据|工作台)/gu,' ')
+}
 export function newsTopicTerms(requirement){
- const human=newsHumanScope(requirement),{text,entities}=newsEntities(human)
+ const human=newsHumanScope(requirement),{text,entities}=newsEntities(newsSubject(human))
  let known=aliases.filter(group=>group.some(term=>contains(text,term)||entities.some(name=>name.toLocaleLowerCase()===term.toLocaleLowerCase())))
  // Broader sector intent may admit its subtopics. A child topic never expands
  // to its parent or siblings merely because they share an industry.
@@ -94,7 +105,11 @@ export function newsTopicTerms(requirement){
   return [...new Intl.Segmenter('zh-CN',{granularity:'word'}).segment(piece)].filter(s=>s.isWordLike&&s.segment.length>=2).map(s=>s.segment)
  })
  const inherited=children.length&&!known.includes(semiconductor)?new Set(semiconductor):new Set()
- return unique([...entities,...known.flat(),...terms]).filter(term=>!inherited.has(term.toLocaleLowerCase())&&term.length>=2&&term.length<=64).slice(0,48)
+ const result=unique([...entities,...known.flat(),...terms]).filter(term=>!inherited.has(term.toLocaleLowerCase())&&term.length>=2&&term.length<=64).slice(0,48)
+ // An explicitly generic company request still needs corporate evidence.
+ // Never add this broad term when the request names a company or sector.
+ if(!result.length&&/(?:公司|企业)(?:的)?(?:真实)?(?:新闻|资讯|报道)/u.test(human))return ['公司','企业']
+ return result
 }
 const related=(value,terms)=>terms.some(term=>contains(value,term))
 // A ticker alone is ambiguous. Exclude only explicitly identified alternate
