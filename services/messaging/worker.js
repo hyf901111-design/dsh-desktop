@@ -2,7 +2,7 @@ import { furnishHome, decorateHome, inventory } from './town-decor.js'
 import { townGuard } from './town-guard.js'
 import { townTransaction, wallet } from './town-points.js'
 import { townHomes, studyShares, buildHome } from './town-homes.js'
-import { applyOfficeDirectory, isVenue, setOfficePresence, townNotices, townPoster } from './digital-office.js'
+import { applyOfficeDirectory, isVenue, legacyOfficePages, setOfficePresence, townNotices, townPoster } from './digital-office.js'
 import { officeReply } from './office-reply.js'
 import { markTalks, schedule, talkInbox } from './theater-talks.js'
 import { primaryName, outfitCount } from '../../packages/digital-efund/tools/appearance.mjs'
@@ -703,6 +703,9 @@ export async function handleMessaging(request, env, ctx) {
         const venue = request.headers.get('x-ework-digital-venue') ?? 'office'
         requireRequest(isVenue(venue))
         await applyOfficeDirectory(db, directory, venue)
+        if (venue === 'office' && request.headers.get('x-ework-fukai-single-floor') !== '1') {
+          legacyOfficePages(directory.digitalOffice)
+        }
         if (venue !== 'library' && request.headers.get('x-ework-digital-library') !== '1') {
           // Three-venue clients reject the whole roster on unknown enum values.
           // Their presence check only distinguishes "here" from "elsewhere".

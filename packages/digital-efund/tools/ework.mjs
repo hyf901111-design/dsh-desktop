@@ -1,4 +1,4 @@
-import { efundOrganization, floorCapacity, isVenue, venuePlans } from './seating.mjs'
+import { efundOrganization, isVenue, venuePlans } from './seating.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { readAppearance, primaryName, readVoice, outfitCount } from './appearance.mjs'
 import { primaryIdentityPrompt, primaryIntroduction, primaryReply } from '../../dsh-research-task-runtime/primary-identity.js'
@@ -36,11 +36,18 @@ function officeSeats(office, orgId, venue) {
   for (const seat of office.seats) {
     const { userId, floor, deskId } = seat ?? {}
     ensure(typeof userId === 'string' && idPattern.test(userId) && !seats.has(userId) &&
-      Number.isSafeInteger(floor) && floor > 0 && plan.deskIds.includes(deskId) &&
-      !taken.has(floor + '/' + deskId) && (counts.get(floor) ?? 0) < floorCapacity, invalid, 403)
+      Number.isSafeInteger(floor) && floor > 0 && (venue !== 'office' || floor === 1) && plan.deskIds.includes(deskId) &&
+      !taken.has(floor + '/' + deskId) && (counts.get(floor) ?? 0) < plan.automaticDesks.length, invalid, 403)
     seats.set(userId, { floor, deskId })
     counts.set(floor, (counts.get(floor) ?? 0) + 1)
     taken.add(floor + '/' + deskId)
+  }
+  if (office.waiting !== undefined) {
+    ensure(venue === 'office' && Array.isArray(office.waiting), invalid, 403)
+    for (const userId of office.waiting) {
+      ensure(typeof userId === 'string' && idPattern.test(userId) && !seats.has(userId), invalid, 403)
+      seats.set(userId, { floor: 1, waiting: true })
+    }
   }
   return seats
 }
@@ -166,7 +173,8 @@ export class EWork {
     if (path === im + '/directory' && venue !== undefined) {
       headers['x-ework-digital-office'] = '1'
       headers['x-ework-digital-library'] = '1'
-      if (venue !== 'office') headers['x-ework-digital-venue'] = venue
+      if (venue === 'office') headers['x-ework-fukai-single-floor'] = '1'
+      else headers['x-ework-digital-venue'] = venue
     }
     if (requestId) headers['x-ework-request-id'] = requestId
     let response

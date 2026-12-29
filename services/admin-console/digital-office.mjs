@@ -1,6 +1,6 @@
 import { AdminError } from './repository.mjs'
 import { officeCandidates, officeSettings } from '../messaging/digital-office.js'
-import { efundOrganization, floorCapacity, isVenue, maxFloor, venuePlans } from '../../packages/digital-efund/tools/seating.mjs'
+import { efundOrganization, isVenue, maxFloor, singleOfficePins, venuePlans } from '../../packages/digital-efund/tools/seating.mjs'
 
 function requireValue(valid, message, status = 400) {
   if (!valid) throw new AdminError(message, status)
@@ -33,6 +33,7 @@ export async function readOffice(repo, organizationId) {
   for (const area of settings.areas) {
     area.members = area.members.filter(id => valid.has(id))
     area.seats = area.seats.filter(s => valid.has(s.memberId))
+    area.seats = singleOfficePins(area.seats)
     trimScenes(area,valid)
   }
   return { ...context, ...settings }
@@ -61,12 +62,13 @@ function validateArea(input, settings, venue) {
   const pins = seats.map(({ memberId, deskId, floor } = {}) => {
     requireValue(valid.has(memberId), '只能固定本组织已开放的主智能体。')
     requireValue(plan.deskIds.includes(deskId) && Number.isInteger(floor) && floor >= 1 && floor <= maxFloor, '工位或楼层无效。')
+    requireValue(venue !== 'office' || floor === 1, '数字富凯只有一层办公区，请刷新后重新选择工位。')
     const key = floor + '/' + deskId
     requireValue(!fixed.has(memberId) && !taken.has(key), '每个工位和每位成员只能分配一次。')
     fixed.add(memberId)
     taken.add(key)
     counts.set(floor, (counts.get(floor) ?? 0) + 1)
-    requireValue(counts.get(floor) <= floorCapacity, '每层最多安排 ' + floorCapacity + ' 位智能体。')
+    requireValue(counts.get(floor) <= plan.automaticDesks.length, '每层最多安排 ' + plan.automaticDesks.length + ' 位智能体。')
     return { memberId, deskId, floor }
   })
   return { id: creating ? crypto.randomUUID() : id, name: name.trim(), layout, mode, members, seats: pins }

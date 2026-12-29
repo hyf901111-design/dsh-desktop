@@ -14,8 +14,11 @@ export const officeRows = [
 ]
 export const deskIds = [...officeRows.flat().sort((a,b) => +a.slice(1) - +b.slice(1)), 'director']
 const extraLabels = ['A11', 'A12', 'B11', 'B12', 'C11', 'C12', 'D04']
-export const automaticDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28, 30, 18, 26, 12, 32].map(i => 'd' + i)
-export const floorCapacity = automaticDesks.length
+const preferredDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28, 30, 18, 26, 12, 32].map(i => 'd' + i)
+// The original 17 positions are a preference order and a legacy wire limit,
+// not the size of the office. Fill the private desk last unless it is pinned.
+export const floorCapacity = preferredDesks.length
+export const automaticDesks = [...preferredDesks, ...deskIds.filter(id => !preferredDesks.includes(id))]
 export const maxFloor = 100
 // The two visitor spaces belong to each office. Only home positions are
 // assignable. Never reserve a discussion seat, the pickup queue or the
@@ -79,14 +82,43 @@ export function emptyArea(id, name) {
   return { id, name, layout: layoutId, mode: 'selected', members: [], seats: [] }
 }
 
+// Old editors could store pins on additional floors. Keep first-floor pins
+// first, then retain the same desk number when free. Never mutate the plan
+// on read or let two pins overlap. People without a desk can still be found.
+export function singleOfficePins(seats) {
+  if (seats.every(s => s.floor === 1)) return seats
+  const pins = seats.filter(s => s.floor === 1)
+  const taken = new Set(pins.map(s => s.deskId))
+  const displaced = []
+  for (const pin of seats) {
+    if (pin.floor === 1) continue
+    if (taken.has(pin.deskId)) displaced.push(pin)
+    else {
+      taken.add(pin.deskId)
+      pins.push({...pin, floor:1})
+    }
+  }
+  for (const pin of displaced) {
+    const deskId = automaticDesks.find(id => !taken.has(id))
+    if (!deskId) break
+    taken.add(deskId)
+    pins.push({...pin, floor:1, deskId})
+  }
+  return pins
+}
+
 // Legacy mode/members remain readable for editing old plans. They never
 // gate a seat. Rejoining the organization assigns a new membership id.
 export function arrange(area, members) {
   const plan = Object.values(venuePlans).find(p => p.layout === (area.layout ?? layoutId))
   if (!plan) throw new Error('未知的场景布局。')
   const homes = plan.automaticDesks
+  const single = plan === venuePlans.office
+  const capacity = homes.length
   const people = members.filter(m => m.available)
-  const pins = new Map(area.seats.map(s => [s.memberId, s]))
+  const available = new Set(people.map(m => m.membershipId))
+  const seats = area.seats.filter(s => available.has(s.memberId))
+  const pins = new Map((single ? singleOfficePins(seats) : seats).map(s => [s.memberId, s]))
   const counts = new Map(), occupied = new Set(), result = []
   function seat(person, floor, deskId, fixed) {
     counts.set(floor, (counts.get(floor) ?? 0) + 1)
@@ -103,14 +135,19 @@ export function arrange(area, members) {
   people.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   for (const [i, person] of people.entries()) {
     if (pins.has(person.membershipId)) continue
-    const floor = Math.floor(i / floorCapacity) + 1
-    const id = homes[i % floorCapacity]
-    if (occupied.has(floor + '/' + id) || counts.get(floor) >= floorCapacity) displaced.push(person)
+    if (single && i >= capacity) {
+      displaced.push(person)
+      continue
+    }
+    const floor = Math.floor(i / capacity) + 1
+    const id = homes[i % capacity]
+    if (occupied.has(floor + '/' + id) || counts.get(floor) >= capacity) displaced.push(person)
     else seat(person, floor, id, false)
   }
   let floor = 1
   for (const person of displaced) {
-    while (counts.get(floor) >= floorCapacity) floor++
+    if (single && counts.get(floor) >= capacity) break
+    while (counts.get(floor) >= capacity) floor++
     seat(person, floor, homes.find(id => !occupied.has(floor + '/' + id)), false)
   }
   return result

@@ -62,7 +62,7 @@ it('accepts an already completed move but never overwrites a newer visit from an
 for (const venue of ['office','mcdonalds','theater']) {
   it('merges shared groups without duplicate people or overlapping reserved seats in ' + venue, () => {
     const plan = venuePlans[venue]
-    const group = (name) => plan.automaticDesks.map((deskId, i) =>
+    const group = (name) => plan.automaticDesks.slice(0,floorCapacity).map((deskId, i) =>
       ({ userId: i === 1 ? 'both' : name+i, floor:1, deskId, fixed:i === 0 }))
     const first = group('a'), second = group('b')
     second[1].fixed = true
@@ -71,7 +71,7 @@ for (const venue of ['office','mcdonalds','theater']) {
     expect(seats.length).toBe(2*floorCapacity-1)
     expect(new Set(seats.map(s=>s.userId)).size).toBe(seats.length)
     expect(new Set(seats.map(s=>s.floor+'/'+s.deskId)).size).toBe(seats.length)
-    expect(seats.filter(s=>s.floor===1)).toHaveLength(floorCapacity)
+    expect(seats.filter(s=>s.floor===1)).toHaveLength(venue==='office' ? seats.length : floorCapacity)
     expect(seats.find(s=>s.userId==='a0')).toMatchObject({floor:1,deskId:first[0].deskId})
     expect(seats.find(s=>s.userId==='both')).toMatchObject({floor:1,deskId:second[1].deskId})
     expect(seats.every(s=>plan.deskIds.includes(s.deskId))).toBe(true)

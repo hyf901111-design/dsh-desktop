@@ -5,7 +5,7 @@ import { Kit } from './kit'
 import { chair } from './props'
 import { chairJacket } from './workspace'
 import { floorHeight, presenter, theaterPlan } from './theater-plan'
-import { capacity, look, standIns, type Identity, type Look } from './identity'
+import { look, standIns, type Identity, type Look } from './identity'
 import { conference, desks, inRoom, officePlan, type FloorPlan, type Place } from './layout'
 import type { Task } from './collaboration'
 import { Floors } from './floors'
@@ -44,7 +44,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   const signal = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 1),
     new T.MeshBasicMaterial({ color: new T.Color(0xffdd91).multiplyScalar(1.62) }),
-    capacity * 3,
+    desks.length * 3,
   )
   signal.count = 0
   signal.frustumCulled = false
@@ -125,6 +125,8 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   }
   function assign(people: Identity[], key: string, tasks: Set<string>, job?: Task) {
     last = [people, key, tasks, job]
+    // Never put a full office into the smaller venue while its roster loads.
+    if (people.length > (stage?.plan ?? officePlan).homeDesks.length) people = []
     // A change in the settings dialog should replace one rig, not rebuild
     // an entire floor of colleagues in the middle of a meeting.
     while (figures.length > people.length) discard(figures.pop()!)

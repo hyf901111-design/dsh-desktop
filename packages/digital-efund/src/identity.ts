@@ -1,11 +1,11 @@
 import { readAppearance, type Appearance } from '../tools/appearance.mjs'
 import { homeDesks, meetingPlaces } from './layout'
 
-export type Identity = { id: string; name: string; character: string; owner: string; mine: boolean; appearance?: Appearance; deskId?: string; floor?: number }
+export type Identity = { id: string; name: string; character: string; owner: string; mine: boolean; appearance?: Appearance; deskId?: string; floor?: number; waiting?: boolean }
 // Names are locked to the display name. Two owners can still share one.
 // Keep the label stable while the member list is filtered or reordered.
 export { memberName } from '../tools/address.mjs'
-// Every visible participant has a distinct desk to return to.
+// Only unmanaged legacy rosters need a fallback page size. Managed offices supply explicit desks.
 export const capacity = Math.min(homeDesks.length, meetingPlaces.length)
 export function floorOf(people: Identity[], index: number) {
   return people[index]?.floor ?? Math.floor(index / capacity) + 1

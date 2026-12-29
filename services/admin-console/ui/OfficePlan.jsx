@@ -83,7 +83,7 @@ export function SeatMap({ label, seats, members, selected, onPick, places, child
     const rect = current.getBoundingClientRect()
     const box = container.getBoundingClientRect()
     container.scrollLeft += rect.x + rect.width / 2 - box.x - box.width / 2
-  },[zoom])
+  },[zoom,selected])
   return <div className="office-drawing" data-zoom={zoom} ref={drawing}>
     <svg viewBox="0 0 748 549" role="group" aria-label={label}>
       {children}
@@ -98,10 +98,10 @@ export function SeatMap({ label, seats, members, selected, onPick, places, child
         const name = owner ? owner.displayName || owner.username : ''
         const limit = side ? 3 : size < 74 ? 4 : 5
         const short = [...name].length > limit ? [...name].slice(0,limit-1).join('') + '…' : name
-        const status = seat ? seat.fixed ? '固定' : '自动' : '空位'
+        const status = seat ? '固定' : '空位'
         const title = [code, owner?.name, owner?.username, status, side && '朝右侧窗户'].filter(Boolean).join(' · ')
         return <g key={id} transform={'translate(' + x + ' ' + y + ')'} tabIndex="0" role="button"
-          className="office-desk" data-kind={seat ? seat.fixed ? 'fixed' : 'auto' : 'empty'}
+          className="office-desk" data-kind={seat ? 'fixed' : 'empty'}
           aria-label={title} aria-pressed={selected === id} onClick={() => onPick(id)}
           onKeyDown={e => {
             if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(id) }
@@ -112,7 +112,7 @@ export function SeatMap({ label, seats, members, selected, onPick, places, child
             : <rect className="office-chair" x="-12" y={reverse ? 18 : -28} width="24" height="10" rx="5"/>}
           <rect className="office-top" x={-size/2} y={-height/2} width={size} height={height} rx={cinema ? 9 : 6}/>
           <text x="0" y={name ? -4 : 5} textAnchor="middle" fontSize={name ? 11 : 13}>{code}</text>
-          {seat?.fixed && <circle cx={size/2-7} cy={8-height/2} r={cinema ? 2 : 3} fill="currentColor"/>}
+          {seat && <circle cx={size/2-7} cy={8-height/2} r={cinema ? 2 : 3} fill="currentColor"/>}
           {name && <text x="0" y="11" fontSize="13" fontWeight="500" textAnchor="middle">{short}</text>}
         </g>
       })}

@@ -127,8 +127,8 @@ try {
   await run("DELETE FROM yigoutong_assistant_sync WHERE user_id='solo'")
   await run("UPDATE users SET disabled=1 WHERE id='solo'")
   tokens.delete('solo')
-  const read = async (id,office=true) => {
-    const r=await transport(id)('https://local.test/v1/messaging/directory',{method:'GET',headers:office?{'x-ework-digital-office':'1'}:{}})
+  const read = async (id,office=true,single=true) => {
+    const r=await transport(id)('https://local.test/v1/messaging/directory',{method:'GET',headers:office?{'x-ework-digital-office':'1',...(single && {'x-ework-fukai-single-floor':'1'})}:{}})
     assert.equal(r.status,200)
     return r.json()
   }
@@ -244,7 +244,7 @@ try {
   assert.equal(initial.revision,0)
   assert.equal(initial.organization.id,'ef')
   assert.deepEqual(initial.organizations.map(o=>o.id).sort(),['ef','other'])
-  assert.ok(initial.members.every(m=>m.presenceVenue===(m.available?'office':null)))
+  assert.ok(initial.members.every(m=>m.presenceVenue===null))
   const otherPath = '/api/digital-office?organizationId=other'
   await expect(call('/api/digital-office?organizationId=removed'),409)
   assert.deepEqual((await expect(call(otherPath))).members.map(m=>m.id),['u23'])
@@ -258,7 +258,10 @@ try {
   assert.equal(wire.contactAssistants.find(a=>a.ownerId==='u2').voice,undefined)
   assert.ok(initial.members.every(m=>!('voice' in m)))
   assert.equal(wire.digitalOffice.seats.length,20)
-  assert.equal(wire.digitalOffice.seats.filter(s=>s.floor===1).length,floorCapacity)
+  assert.ok(wire.digitalOffice.seats.every(s=>s.floor===1))
+  const legacySeats = (await read('u0',true,false)).digitalOffice.seats
+  assert.equal(legacySeats.filter(s=>s.floor===1).length,floorCapacity)
+  assert.deepEqual(legacySeats.map(({userId,deskId})=>[userId,deskId]),wire.digitalOffice.seats.map(({userId,deskId})=>[userId,deskId]))
   assert.deepEqual(wire.digitalOffice,(await read('u2')).digitalOffice)
   const occupantIds = office => office.seats.map(s=>s.userId).sort()
   const presenceUrl = 'https://local.test/v1/messaging/digital-office/presence'
@@ -372,14 +375,16 @@ try {
     {mode:'selected',members:['other']},{mode:'selected',members:[member(20)]},{mode:'selected',members:[member(21)]},
     {seats:[null]},{seats:[pin(22,'d0')]},{seats:[pin(0,'d40')]},{seats:[pin(1,'d0',0)]},
     {seats:[pin(0,'d1'),pin(1,'d1')]},{seats:[pin(0,'d1'),pin(0,'d0',2)]},
-    {mode:'selected',seats:[pin(21,'d0')]},{seats:deskIds.slice(0,18).map((id,i)=>pin(i,id))}
+    {mode:'selected',seats:[pin(21,'d0')]},{seats:[pin(2,'d32',2)]}
   ]) await expect(save({...main,...invalid}),400)
   await expect(save(main,0,{organizationId:'other'}),409)
   await expect(save(main,0,{reason:''}),400)
   const office = {...main,mode:'selected',members:[member(0),member(1),member(2)],
-    seats:[pin(0,'director'),pin(1,'d32'),pin(2,'d32',3)]}
+    seats:[pin(0,'director'),pin(1,'d32'),pin(2,'d31'), ...deskIds.slice(0,15).map((id,i)=>pin(i+3,id))]}
   const operationId=crypto.randomUUID()
   await expect(save(office,0,{operationId}))
+  assert.deepEqual((await expect(call())).areas[0].seats,office.seats)
+  assert.ok((await read('u0')).digitalOffice.seats.every(s=>s.floor===1))
   await expect(save(main,1,{operationId}),409)
   await expect(save(main,0),409)
   const flexible = await new EWork(transport('u4')).attach('u4')
@@ -392,7 +397,7 @@ try {
   const before=engine.snapshot()
   assert.deepEqual(before.agents.map(a=>a.voice),['male-calm','female-light',undefined])
   assert.deepEqual(before.agents.find(a=>a.id==='u1').appearance,newLook)
-  assert.deepEqual(before.agents.map(a=>[a.id,a.deskId,a.floor]),[['u0','director',1],['u1','d32',1],['u2','d32',3]])
+  assert.deepEqual(before.agents.map(a=>[a.id,a.deskId,a.floor]),[['u0','director',1],['u1','d32',1],['u2','d31',1]])
   const plan=engine.draft({target:'*',text:'仅供本地验证',mode:'same',version:before.version}).plan
   assert.deepEqual(plan.parts.map(p=>p.agent.id),['u0','u1','u2'])
   await run("UPDATE yigoutong_assistant_sync SET payload=json_set(payload,'$.voice','male-bright'),revision=revision+1 WHERE user_id='u1'")
@@ -438,7 +443,7 @@ try {
   assert.ok(!reassigned.some(s=>s.userId==='u2'))
   await expect(save(office,5),400)
   assert.equal((await expect(call('/api/audit'))).records.filter(r=>r.action.endsWith('-office')).length,5)
-  console.log('易方达小镇管理验证通过：鉴权、组织、工位、分层、多区切换、协作重验、并发保护和审计。')
+  console.log('易方达小镇管理验证通过：鉴权、组织、富凯单层工位、旧版兼容、多区切换、协作重验、并发保护和审计。')
   // Only an explicit venue request changes the roster. A dormant area,
   // unrelated message directory, or legacy office editor stays independent.
   const sceneRead = async (venue, id = 'u0', status = 200) => {
@@ -479,7 +484,7 @@ try {
   const labels = (await expect(call('/api/audit'))).records.map(r => r.targetLabel)
   assert.ok(labels.some(label => label.includes(' · 餐厅 · 固定 1 席')))
   assert.ok(labels.some(label => label.includes(' · 方达剧院 · 固定 1 席')))
-  assert.ok(labels.some(label => label.includes(' · 数字富凯 · 固定 3 席')))
+  assert.ok(labels.some(label => label.includes(' · 数字富凯 · 固定 18 席')))
   await move('u0','theater')
   assert.ok(occupantIds(await sceneRead('theater')).includes('u0'))
   await run("DELETE FROM digital_office_presence WHERE user_id='u0'")

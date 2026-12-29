@@ -229,7 +229,7 @@ export function obstacleDistance(x: number, z: number, blocks: Block[], rounds: 
   return gap
 }
 
-// All venues share the same capacity and use metres for their world coordinates.
+// All venues use metres for their world coordinates. Capacity follows each plan.
 // Keep the navigation grid tied to its furniture, including hidden floors.
 export const officePlan = { homeDesks, initial, places, byId, clearance }
 export type FloorPlan = typeof officePlan

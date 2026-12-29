@@ -76,3 +76,33 @@ it.each([
   expect(life.meeting?.phase).toBe('complete')
   expect(life.workers.map(w=>w.place.id)).toEqual(ids)
 },15000)
+
+it.each([18, 41])('keeps all %i colleagues on one floor, including meeting participants at their own desks', count => {
+  const floors = new Floors()
+  const team = automaticDesks.slice(0, count).map((id, i) => person('agent-'+i,id,1))
+  expect(team).toHaveLength(count)
+  expect(occupiedFloors(team)).toEqual([1])
+  floors.assign(team, '', new Set())
+  const life = floors.visible
+  const attending = life.workers.map(w => w.index)
+  const cue = {id:'single-office',attending,voices:[count-1]}
+  life.direct({...cue,stage:'discussion'})
+  let heard = false, gathered = false
+  for (let step=0;step<2400;step++) {
+    life.advance(.1)
+    const meeting = life.meeting!
+    if (meeting.speaker?.index === count-1) heard = true
+    if (!gathered && meeting.phase === 'meeting') {
+      gathered = true
+      expect(meeting.progress().present).toHaveLength(count)
+      expect(new Set(life.workers.map(w => w.place.id)).size).toBe(count)
+      expect(life.workers.slice(meetingPlaces.length).every(w => w.place === w.desk)).toBe(true)
+      life.direct({...cue,stage:'done'})
+    }
+    if (meeting.phase === 'complete') break
+  }
+  expect(gathered).toBe(true)
+  expect(heard).toBe(true)
+  expect(life.meeting?.phase).toBe('complete')
+  expect(life.workers.map(w => w.place.id)).toEqual(team.map(p => p.deskId))
+},15000)

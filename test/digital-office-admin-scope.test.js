@@ -47,7 +47,7 @@ it.each([
   ['餐厅', ['m2']],
   ['方达剧院', []],
   ['图书馆', ['m2']],
-])('%s旧名单不再限制排座，所有可用分身自动入座', (venue, selected) => {
+])('%s旧名单不再限制排座，只显示手工指定的座位', (venue, selected) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   const data = {
     organization: { id:'efund', name:'易方达' }, revision:1, currentId:'main',
@@ -63,14 +63,18 @@ it.each([
   const click = text => React.act(() =>
     [...container.querySelectorAll('button,label')].find(el => el.textContent.trim() === text).click())
   try {
-    React.act(() => root.render(React.createElement(DigitalOffice, { dirtyRef:{ current:false } })))
+    React.act(() => root.render(React.createElement(DigitalOffice, { dirtyRef:{ current:false },onToast:vi.fn() })))
     click(venue)
     expect(container.textContent).not.toContain('显示范围')
     expect(container.textContent).toContain('排座不限制入场')
     expect(container.querySelectorAll('.office-people button')).toHaveLength(2)
     expect(container.querySelector('.office-people').textContent).not.toContain('成员3')
-    click('固定本层')
-    expect(container.querySelectorAll('.office-people button small:last-child')[0].textContent).toContain('固定')
+    expect(container.textContent).not.toMatch(/固定本层|自动安排/)
+    expect(container.querySelectorAll('.office-desk:not([data-kind=empty])')).toHaveLength(0)
+    React.act(()=>container.querySelector('[aria-label="选位 成员1"]').click())
+    React.act(()=>container.querySelector('.office-desk[data-kind=empty]').dispatchEvent(new MouseEvent('click',{bubbles:true})))
+    expect(container.querySelectorAll('.office-desk[data-kind=fixed]')).toHaveLength(1)
+    expect(container.querySelector('[aria-label="已固定 成员1"]')).toBeTruthy()
   } finally {
     React.act(() => root.unmount())
     container.remove()
@@ -99,10 +103,11 @@ it('切换组织先确认放弃未保存的修改，独立读取同名办公区�
     select().dispatchEvent(new Event('change',{bubbles:true}))
   })
   try {
-    React.act(()=> root.render(React.createElement(DigitalOffice,{dirtyRef})))
+    React.act(()=> root.render(React.createElement(DigitalOffice,{dirtyRef,onToast:vi.fn()})))
     expect(container.textContent).toContain('已选数字富凯')
     expect(container.textContent).toContain('数字富凯按组织独立排座')
-    React.act(()=> [...container.querySelectorAll('button')].find(el=>el.textContent==='固定本层').click())
+    React.act(()=>container.querySelector('.office-desk[data-kind=empty]').dispatchEvent(new MouseEvent('click',{bubbles:true})))
+    React.act(()=>container.querySelector('[aria-label="固定在此 成员甲"]').click())
     expect(dirtyRef.current).toBe(true)
     change()
     expect(select().value).toBe('ef')
@@ -119,6 +124,58 @@ it('切换组织先确认放弃未保存的修改，独立读取同名办公区�
     container.remove()
     resource.mockRestore()
     confirm.mockRestore()
+    vi.unstubAllGlobals()
+  }
+})
+
+it('数字富凯只显示一层，18 位成员只显示 10 个预留工位，可选空位和取消固定', () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const members = Array.from({length:18}, (_, i) => ({
+    membershipId:'m'+i, id:'u'+String(i).padStart(2,'0'), username:'staff'+i, name:'成员'+i, available:true,
+  }))
+  const area = emptyArea('main','主办公区')
+  area.seats = members.slice(0,10).map((m,i)=>({memberId:m.membershipId,floor:1,deskId:'d'+i}))
+  const resource = vi.spyOn(api,'useResource').mockReturnValue({data:{
+    organization:{id:'org',name:'组织'},revision:1,currentId:'main',areas:[area],members
+  }})
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const dirtyRef = {current:false}
+  const tap = node => React.act(()=>node.dispatchEvent(new MouseEvent('click',{bubbles:true})))
+  const row = () => container.querySelector('.office-row[aria-label$=" staff17"]')
+  const fixed = () => container.querySelectorAll('.office-desk[data-kind=fixed]').length
+  try {
+    React.act(()=>root.render(React.createElement(DigitalOffice,{dirtyRef,onToast:vi.fn()})))
+    expect(container.querySelector('[aria-label="楼层"]')).toBeNull()
+    expect(container.textContent).not.toMatch(/添加楼层|本层已满|2F|固定本层/)
+    expect(container.textContent).toContain('已固定 10 / 41')
+    expect(container.textContent).not.toMatch(/固定全部|自动安排|自动分配/)
+    expect(fixed()).toBe(10)
+    expect(container.querySelectorAll('.office-desk[data-kind=empty]')).toHaveLength(31)
+    expect(row().textContent).toContain('未指定工位')
+    expect(row().textContent).toContain('选位')
+    tap(row())
+    expect(container.querySelector('.office-detail').textContent).toContain('选择空位')
+    tap(container.querySelector('.office-desk[data-kind=fixed]'))
+    expect(fixed()).toBe(10)
+    expect(dirtyRef.current).toBe(false)
+    const empty = container.querySelector('.office-desk[data-kind=empty]')
+    tap(empty)
+    expect(dirtyRef.current).toBe(true)
+    expect(empty.dataset.kind).toBe('fixed')
+    expect(empty.getAttribute('aria-label')).toContain('staff17')
+    expect(fixed()).toBe(11)
+    tap(container.querySelector('.office-owner button'))
+    expect(fixed()).toBe(10)
+    expect(dirtyRef.current).toBe(false)
+    expect(empty.dataset.kind).toBe('empty')
+    expect(row().textContent).toContain('未指定工位')
+    expect(container.querySelector('.office-desk[data-kind=auto]')).toBeNull()
+  } finally {
+    React.act(()=>root.unmount())
+    container.remove()
+    resource.mockRestore()
     vi.unstubAllGlobals()
   }
 })

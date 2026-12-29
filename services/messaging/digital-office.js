@@ -10,7 +10,7 @@ export const officeCandidates = `
   SELECT u.id, m.membership_id AS membershipId, u.username, u.display_name AS displayName,
     CASE WHEN u.disabled THEN 'disabled' WHEN profile.payload IS NULL THEN 'missing'
       WHEN NOT (${contactAssistantEnabled}) THEN 'closed' ELSE 'available' END AS status,
-    CASE WHEN u.disabled=0 AND ${contactAssistantEnabled} THEN coalesce(p.venue,'office') END AS presenceVenue,
+    CASE WHEN u.disabled=0 AND ${contactAssistantEnabled} THEN p.venue END AS presenceVenue,
     json_extract(profile.payload,'$.character') AS character,
     CASE WHEN u.disabled=0 AND ${contactAssistantEnabled} AND json_type(profile.payload,'$.appearance')='object'
       THEN json_extract(profile.payload,'$.appearance') END AS appearanceJson
@@ -149,8 +149,10 @@ export async function setOfficePresence(db, userId, venue, revision) {
 // Merge independent floor plans without moving an unconflicted fixed desk.
 // Preserve the primary plan on ties and never claim a reserved scene position.
 export function combineSeats(candidates, venue) {
+  const homes = venuePlans[venue].automaticDesks
+  const single = venue === 'office'
   const occupied = new Set(), counts = new Map(), placed = new Map()
-  const free = (floor, id) => !occupied.has(floor + '/' + id) && (counts.get(floor) ?? 0) < floorCapacity
+  const free = (floor, id) => !occupied.has(floor + '/' + id) && (counts.get(floor) ?? 0) < homes.length
   function place(userId, floor, deskId) {
     occupied.add(floor + '/' + deskId)
     counts.set(floor, (counts.get(floor) ?? 0) + 1)
@@ -158,17 +160,34 @@ export function combineSeats(candidates, venue) {
   }
   for (const fixed of [true, false]) {
     for (const seat of candidates) {
-      const { userId, floor, deskId } = seat
+      const { userId, deskId } = seat
+      const floor = single ? 1 : seat.floor
       if (seat.fixed === fixed && !placed.has(userId) && free(floor, deskId)) place(userId, floor, deskId)
     }
   }
   let floor = 1
   for (const { userId } of candidates) {
     if (placed.has(userId)) continue
-    while (counts.get(floor) >= floorCapacity) floor++
-    place(userId, floor, venuePlans[venue].automaticDesks.find(id => free(floor, id)))
+    if (single && placed.size === homes.length) break
+    while (counts.get(floor) >= homes.length) floor++
+    place(userId, floor, homes.find(id => free(floor, id)))
   }
   return [...placed.values()]
+}
+
+// Through 2.1.1, desktop rejects the entire directory if any group exceeds
+// the 17 meeting places. Paginate only that wire response, after filtering
+// by presence. Never persist the page number or change a real desk ID.
+export function legacyOfficePages(office) {
+  const { seats, waiting = [] } = office
+  const pages = seats.map((seat, i) => ({ ...seat, floor: 1 + Math.floor(i / floorCapacity) }))
+  const offset = Math.ceil(pages.length / floorCapacity)
+  for (const [i, userId] of waiting.entries()) {
+    pages.push({ userId, floor: offset + 1 + Math.floor(i / floorCapacity),
+      deskId: venuePlans.office.automaticDesks[i % floorCapacity] })
+  }
+  office.seats = pages
+  delete office.waiting
 }
 
 // A membership is never transitive. Preserve independently fixed positions
@@ -206,6 +225,16 @@ export async function applyOfficeDirectory(db, directory, venue = 'office') {
     candidates.push({ userId: self, floor: 1, deskId: venuePlans[venue].automaticDesks[0], fixed: false })
   const seats = combineSeats(candidates, venue)
   const visible = new Set(seats.map(s => s.userId))
+  // Overflow still belongs to the same scene for mentions and collaboration.
+  // Do not claim a second floor, an absent colleague's desk or another grant.
+  const waiting = []
+  if (venue === 'office') {
+    for (const group of ordered) for (const id of group.present) {
+      if (visible.has(id)) continue
+      visible.add(id)
+      waiting.push(id)
+    }
+  }
   directory.contacts = directory.contacts.filter(c => visible.has(c.id))
   directory.externalContacts = []
   delete directory.personalContacts
@@ -215,6 +244,7 @@ export async function applyOfficeDirectory(db, directory, venue = 'office') {
     .map(a => voices.has(a.ownerId) ? { ...a, voice: voices.get(a.ownerId) } : a)
   directory.digitalOffice = {
     id: office.id, name: office.name, organizationId: anchor?.id ?? null, layout: venuePlans[venue].layout, seats,
+    ...(waiting.length > 0 && { waiting }),
     presence: { venue: me.venue, revision: me.revision, allowed,
       ...(ordered.length>1 && { theaters:ordered.map(group=>({
         org:group.orgId, name:orgs.find(o=>o.id===group.orgId).name, area:group.office.id

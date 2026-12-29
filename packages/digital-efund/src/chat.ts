@@ -276,7 +276,7 @@ export function mountChat(
   }
   function updateStage() {
     hint.hidden = true
-    const visible = roster().filter((_, i, people) => floorOf(people, i) === floor)
+    const visible = roster().filter((person, i, people) => !person.waiting && floorOf(people, i) === floor)
     const working = new Set<string>(state?.elsewhere)
     for (const j of state?.jobs ?? [])
       for (const part of j.parts)
