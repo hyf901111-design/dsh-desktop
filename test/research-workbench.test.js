@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { describe, it, expect, vi } from 'vitest';
+import { validateJsonSchemaValue } from '@deepseek-ai/dsh-tools';
 import { validateWorkbench, layoutWorkbench, registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js';
 import { researchBentoLayout } from '../packages/dsh-research-task-runtime/bento-layout.js';
 import { publicEventFromSessionEvent } from '../packages/dsh-research-task-runtime/index.js';
@@ -215,15 +216,16 @@ describe('研究工作台', () => {
         const threeRows = makeNode([event(0),event(1),event(2)],138);
         expect(client.resizeResearchCanvasNode(threeRows,'se',{x:0,y:-10},1).height).toBe(138);
     });
-    it('preserves content-sized dashboard and Gantt frames through canvas normalization and first resize', async () => {
+    it('keeps dashboard, wide Gantt and calendar content visible through normalization and first resize', async () => {
         const client = await bundle();
         const panels = layoutWorkbench(validateWorkbench({requestId:'ops-frame-test',title:'运营验证',
             dataMode:'simulated',preset:'research-operations-21m'}).panels);
-        for (const [index,height] of [[0,280],[2,316]]) {
+        for (const [index,width,height] of [[0,656,238],[2,1328,320],[5,656,424]]) {
             const panel=panels[index];
+            expect(panel).toMatchObject({width,height});
             const node={id:`ops-${index}`,kind:'generated-container',title:panel.title,x:448,y:192,
-                width:panel.width,height,sizeMode:'auto',containerSpec:JSON.parse(acceptArtifactOutput(JSON.stringify(panel.artifact)))};
-            expect(client.normalizeResearchCanvasNodeGeometry(node)).toMatchObject({width:656,height});
+                width:panel.width,height:panel.height,sizeMode:'auto',containerSpec:JSON.parse(acceptArtifactOutput(JSON.stringify(panel.artifact)))};
+            expect(client.normalizeResearchCanvasNodeGeometry(node)).toMatchObject({width,height});
             expect(client.resizeResearchCanvasNode(node,'se',{x:0,y:0},1).height).toBe(height);
             expect(client.resizeResearchCanvasNode(node,'se',{x:0,y:2},1).height).toBe(height+2);
             expect(client.resizeResearchCanvasNode(node,'se',{x:0,y:-10},1).height).toBe(height);
@@ -363,6 +365,27 @@ describe('研究工作台', () => {
             await rm(dir, { recursive: true, force: true });
         }
     });
+    it('accepts the exact retry example through the registered workbench tool schema', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'sherlock-workbench-retry-'));
+        let tool;
+        const ctx = { tools: { register(t) { if (t.name === 'research_workbench_create') tool = t; return () => {}; } },
+            webServer: { register: () => () => {} } };
+        const dispose = await registerWorkbench(ctx, { start: vi.fn() }, { filePath: join(dir, 'plans.json') });
+        try {
+            let message;
+            try { validateWorkbench({requestId:'retry', title:'医药复验', dataMode:'simulated'}); }
+            catch (error) { message = error.message; }
+            const retry = JSON.parse(message.match(/\{[^{}]+\}/u)[0]);
+            expect(validateJsonSchemaValue(tool.parameters, retry)).toEqual([]);
+            expect(retry.panels).toEqual([]);
+            for (const preset of [retry.preset, 'market-overview-21h', 'research-operations-21m']) {
+                const args = { ...retry, preset };
+                expect(validateJsonSchemaValue(tool.parameters, args)).toEqual([]);
+                expect(validateWorkbench({requestId:'retry', ...args}).panels).toHaveLength(6);
+                expect(() => validateWorkbench({requestId:'retry', ...args, dataMode:'source'})).toThrow();
+            }
+        } finally { await dispose(); await rm(dir, { recursive: true, force: true }); }
+    });
     it('generates a stable omitted request id per human message and keeps retries idempotent', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'sherlock-workbench-auto-id-'));
         let tool;
@@ -479,11 +502,11 @@ describe('研究工作台', () => {
             .map((panel,i)=>({...panel,nodeId:`generic-${i}`,taskId:`task-${i}`,preparedOutput:acceptArtifactOutput(JSON.stringify(specs[i]))}));
         expect(workspace.applyWorkbench({id:'prepared-generic',panels})).toBe(true);
         const nodes=workspace.getSnapshot().artifacts;
-        expect(nodes.map(n=>[n.width,n.height])).toEqual([[320,220],[656,280],[656,316]]);
+        expect(nodes.map(n=>[n.width,n.height])).toEqual([[320,220],[656,280],[656,356]]);
         for(const [i,a] of nodes.entries())for(const b of nodes.slice(i+1))
             expect(a.x+a.width/2+12<=b.x-b.width/2||b.x+b.width/2+12<=a.x-a.width/2||a.y+a.height/2+12<=b.y-b.height/2||b.y+b.height/2+12<=a.y-a.height/2).toBe(true);
     });
-    it('inserts one persistent batch without duplicates, preserves planned sizes during progress and reflows on completion', async () => {
+    it('inserts one persistent batch and keeps planned and manually resized cards stable until all tasks finish', async () => {
         const client = await bundle(), storage = store(), workspace = client.createResearchWorkspaceSession(storage, 's');
         const plan = { id: 'board', panels: layoutWorkbench(Array.from({ length: 4 }, (_, i) => ({ ...panel(i), nodeId: `n${i}`, taskId: `t${i}` }))) };
         expect(workspace.applyWorkbench(plan)).toBe(true);
@@ -492,16 +515,24 @@ describe('研究工作台', () => {
         expect(workspace.getSnapshot().artifacts).toHaveLength(4);
         expect(client.createResearchWorkspaceSession(storage, 's').getSnapshot().artifacts[0].workbenchId).toBe('board');
         workspace.applyGenerationInspection('n0', { taskId: 't0', canvasNodeId: 'n0', state: 'running', lastSeq: 1, events: [] });
-        expect(workspace.getSnapshot().artifacts[0]).toMatchObject({width:320,height:220,sizeMode:'auto'});
+        const geometry=()=>workspace.getSnapshot().artifacts.map(({x,y,width,height,sizeMode})=>({x,y,width,height,sizeMode}));
+        expect(geometry().map(({width,height})=>[width,height])).toEqual(plan.panels.map(p=>[p.width,p.height]));
+        const planned=geometry();
+        expect(planned.every(node=>node.sizeMode==='auto')).toBe(true);
         workspace.resizeNode('n1','se',{x:1,y:1},1);
-        expect(workspace.getSnapshot().artifacts[1]).toMatchObject({width:321,height:221,sizeMode:'manual'});
-        workspace.resizeNode('n1','se',{x:-200,y:-200},1);
+        expect(workspace.getSnapshot().artifacts[1]).toMatchObject({width:planned[1].width+1,height:planned[1].height+1,sizeMode:'manual'});
+        workspace.resizeNode('n1','se',{x:-1000,y:-1000},1);
         expect(workspace.getSnapshot().artifacts[1]).toMatchObject({width:320,height:220,sizeMode:'manual'});
-        workspace.applyGenerationInspection('n0', { taskId: 't0', canvasNodeId: 'n0', state: 'completed', lastSeq: 2, events: [], finalOutput: JSON.stringify({ version:1, type: 'markdown', title: '内容', content: '# 标题\n正文' }) });
-        const nodes = workspace.getSnapshot().artifacts;
-        expect(nodes[0].width).toBe(320);
-        expect(nodes[0].height).toBe(220);
-        expect(nodes.slice(1).every(n=>n.width===320&&n.height===220)).toBe(true);
+        const edited=geometry();
+        expect(edited.filter((_,i)=>i!==1)).toEqual(planned.filter((_,i)=>i!==1));
+        for(const [i,p] of plan.panels.entries()){
+            const result=p.type==='table'
+                ? {version:1,type:'table',title:p.title,columns:['名称','数量'],rows:[['样本','12']]}
+                : {version:1,type:'markdown',title:p.title,content:'# 标题\n正文'};
+            workspace.applyGenerationInspection(p.nodeId,{taskId:p.taskId,canvasNodeId:p.nodeId,state:'completed',lastSeq:2,events:[],finalOutput:JSON.stringify(result)});
+            expect(workspace.getSnapshot().artifacts[i].generationStatus).toBe('completed');
+            expect(geometry()).toEqual(edited);
+        }
     });
     it('mounts all prepared financial panels completed at their Figma dimensions without polling', async () => {
         const specs = [
@@ -514,11 +545,11 @@ describe('研究工作台', () => {
         const client=await bundle(),workspace=client.createResearchWorkspaceSession(store(),'prepared');
         workspace.setCanvasSize({width:896,height:824});
         expect(workspace.applyWorkbench({id:'prepared',panels:planned})).toBe(true);
-        expect(workspace.getSnapshot().artifacts.map(n=>[n.generationStatus,n.width,n.height])).toEqual([
-            ['completed',656,316],['completed',656,316],['completed',656,316]
-        ]);
+        expect(planned.map(p=>p.height)).toEqual([233,300,213]);
+        expect(workspace.getSnapshot().artifacts.map(n=>[n.generationStatus,n.width,n.height]))
+            .toEqual(planned.map(p=>['completed',656,p.height]));
         const placed=workspace.getSnapshot().artifacts;
-        expect(placed.map(n=>[n.x,n.y])).toEqual([[328,206],[1000,206],[328,538]]);
+        expect(placed.map(n=>[n.x-n.width/2,n.y-n.height/2])).toEqual([[0,48],[672,48],[0,48+300+16]]);
         expect(placed[0].y-placed[0].height/2).toBe(placed[1].y-placed[1].height/2);
         expect(placed[2].x-placed[2].width/2).toBe(placed[0].x-placed[0].width/2);
         const viewport=workspace.getSnapshot().viewport;
