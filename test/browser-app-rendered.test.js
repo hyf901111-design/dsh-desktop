@@ -1097,7 +1097,8 @@ it('keeps the shared switcher expanded and carries the current session through m
    await expect.poll(()=>hasDot(noteTab)).toBe(view!=='notes')
   }
   const emptyChatBar=page.locator('.workspace-home-topbar')
-  await emptyChatBar.getByText('新工作',{exact:true}).waitFor()
+  // Session A already exists, so its untitled fallback is “工作”.
+  await emptyChatBar.locator('.workspace-app-title').getByText('工作',{exact:true}).waitFor({timeout:4000})
   expect(await hasDot(emptyChatBar.getByRole('button',{name:'切换到笔记',exact:true}))).toBe(true)
   await emptyChatBar.getByRole('button',{name:'切换到笔记',exact:true}).click()
   expect(await page.evaluate(()=>window.quickOwners.at(-1))).toEqual(['notes','session-A'])
@@ -1756,7 +1757,7 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   expect(await done.count()).toBe(1)
   expect(await slots.count()).toBe(4)
   expect(await dialog.getByRole('combobox').count()).toBe(0)
-  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','笔记','表格','演示','图像','浏览器','知识库','聊天'])
+  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','笔记','表格','演示','图像','浏览器','知识库','聊天','保卫特洛伊','易方达小镇'])
   expect(await dialog.evaluate(panel=>getComputedStyle(panel).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
   expect(await palette.evaluate(row=>{
    const style=getComputedStyle(row)
@@ -1802,7 +1803,7 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   await dragApp('表格',3)
   await dragApp('知识库',3)
   expect(await slots.locator('[data-workspace-editor-app]').allTextContents()).toEqual(['图像','笔记','表格','知识库'])
-  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','演示','浏览器','聊天'])
+  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','演示','浏览器','聊天','保卫特洛伊','易方达小镇'])
   expect(await paletteFitsLabels()).toBe(true)
   expect((await palette.boundingBox()).width).toBeLessThan(paletteBox.width - 4 * 56)
   expect(await slotGeometry()).toEqual(emptyGeometry)
@@ -1847,7 +1848,7 @@ it.each([true,false])('sizes top-bar labels and lets users drag app labels into 
   await strip.getByRole('button',{name:'移除表格'}).click()
   expect(await page.evaluate(()=>window.savedTop)).toEqual(['note','browser','image-factory',null])
   expect(await deleteButtons.count()).toBe(3)
-  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','表格','演示','知识库','聊天'])
+  expect(await palette.getByRole('button').allTextContents()).toEqual(['研究','表格','演示','知识库','聊天','保卫特洛伊','易方达小镇'])
   expect(await paletteFitsLabels()).toBe(true)
   expect(await slotGeometry()).toEqual(emptyGeometry)
   await dragApp('知识库',3)
@@ -1991,18 +1992,25 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
   const homeTabs = page.locator('[data-srb-tabs]')
   const browserControls = page.locator('.eb-workspace-controls')
   const sidebar = page.locator('[data-navigation-rail]')
+  const appSlots = sidebar.locator('[data-navigation-slot]:visible')
+  const messaging = sidebar.locator('[data-messaging-entry]')
   const drag = async (destination, triggerEdit, origin = source) => {
    const from = await origin.boundingBox()
    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
    await page.mouse.down()
    if (triggerEdit) {
     await page.locator('body[data-navigation-editing]').waitFor()
-    expect(await sidebar.locator('button:visible').count()).toBe(6)
+    expect(await appSlots.count()).toBe(6)
     expect(await source.locator('span').evaluate(node => getComputedStyle(node).animationName)).toBe('navigation-shortcut-wiggle')
    }
    const to = await destination.boundingBox()
    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 6 })
-   await expect.poll(() => destination.getAttribute('data-drop-target')).toBe('')
+   if (await origin.getAttribute('data-navigation-slot') !== null) {
+    const before = Number(await origin.getAttribute('data-navigation-slot')) > Number(await destination.getAttribute('data-navigation-slot'))
+    await expect.poll(() => destination.getAttribute('data-navigation-insert')).toBe(before ? 'before' : 'after')
+   } else {
+    await expect.poll(() => destination.getAttribute('data-drop-target')).toBe('')
+   }
    await page.mouse.up()
   }
   expect(await browserControls.count()).toBe(1)
@@ -2013,7 +2021,9 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
   expect(await page.locator('.workspace-back-button').isVisible()).toBe(false)
   expect(await page.locator('.eb-toolbar [data-action=back]').isVisible()).toBe(true)
   expect(await homeTabs.isVisible()).toBe(false)
-  expect(await sidebar.locator('button:visible').count()).toBe(5)
+  expect(await messaging.isVisible()).toBe(true)
+  expect(await messaging.getAttribute('aria-label')).toBe('聊天')
+  expect(await appSlots.count()).toBe(5)
   expect(await sidebar.locator('[data-empty]:visible').count()).toBe(0)
   const moreY = () => page.locator('.st-more-zone').evaluate(node => node.getBoundingClientRect().top)
   const moreBeforeEdit = await moreY()
@@ -2113,7 +2123,7 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
   expect(await saved.getAttribute('data-navigation-slot')).toBe('2')
   expect(await sidebar.locator('[data-navigation-slot="5"]').getAttribute('aria-label')).toBe('插件')
   expect(await page.evaluate(() => window.savedShortcuts.top)).toEqual(['research', 'knowledge', 'browser', 'scheduled'])
-  expect(await sidebar.locator('button:visible').count()).toBe(6)
+  expect(await appSlots.count()).toBe(6)
   await saved.click()
   expect(await page.evaluate(() => window.shortcutOpens)).toEqual(['image-factory'])
   await saved.click({ button: 'right' })
@@ -2122,12 +2132,12 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
   expect([box.width, box.height]).toEqual([128, 64])
   await menu.getByRole('menuitem', { name: '编辑快捷入口' }).click()
   await page.locator('[data-navigation-delete][aria-label="删除图像"]').click()
-  expect(await sidebar.locator('button:visible').count()).toBe(6)
+  expect(await appSlots.count()).toBe(6)
   expect(await sidebar.locator('[data-empty]:visible').count()).toBe(1)
   expect(await sidebar.locator('[data-navigation-slot="2"]').getAttribute('aria-label')).toBe('笔记')
   expect(await homeTabs.isVisible()).toBe(false)
   await page.keyboard.press('Escape')
-  expect(await sidebar.locator('button:visible').count()).toBe(5)
+  expect(await appSlots.count()).toBe(5)
   expect(await sidebar.locator('[data-empty]:visible').count()).toBe(0)
   expect(await moreY()).toBe(moreBeforeEdit)
   await page.evaluate(() => { document.querySelector('.eb-root').hidden = false })
@@ -2135,40 +2145,50 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
   await page.evaluate(() => {
    document.querySelector('.eb-root').hidden = true
    const aside = document.querySelector('[data-dsh-sidebar-root]')
-   aside.querySelector('[data-sidebar-home]').hidden = true
    aside.querySelector('.st-more-zone').remove()
    aside.dataset.dshSidebarWide = 'true'
-   // The expanded sidebar starts at 240px and reserves a permanent chat button.
+   // The expanded sidebar starts at 240px and keeps Home and the messaging entry alongside the editable slots.
    aside.style.width = '240px'
    window.scheduledMenuView.surfaceHost = {}
    window.scheduledMenuView.sidebarActions = {
     newNote: () => Promise.resolve(),
-    pinnedApps: window.shortcutManager.sidebar,
-    visibleApps: window.shortcutManager.visibleSidebar,
-    sidebarFull: window.shortcutManager.sidebarFull,
-    pinApp: window.shortcutManager.pinSidebar
+    pinnedApps: window.shortcutManager.pinnedRail,
+    visibleApps: window.shortcutManager.visibleRail,
+    pinApp: window.shortcutManager.pinSidebar,
+    unpinApp: window.shortcutManager.unpinSidebar
    }
    window.scheduledMenuView.mount()
   })
-  const visibleApps = () => sidebar.locator('button:visible').evaluateAll(buttons => buttons.map(button => button.dataset.navigationApp))
+  const visibleApps = () => appSlots.evaluateAll(buttons => buttons.map(button => button.dataset.navigationApp))
   await expect.poll(visibleApps).toEqual(['browser', 'knowledge'])
-  const chat = page.locator('[data-sidebar-chat-entry]')
-  expect(await chat.isVisible()).toBe(true)
-  expect(await chat.getAttribute('aria-label')).toBe('新建工作')
-  expect(await chat.locator('span').isVisible()).toBe(false)
-  expect((await chat.boundingBox()).x).toBeLessThan((await sidebar.boundingBox()).x)
-  expect(await chat.getAttribute('aria-pressed')).toBeNull()
-  const chatBackground = () => chat.evaluate(button => getComputedStyle(button).backgroundColor)
-  const transparent = 'rgba(0, 0, 0, 0)'
+  const home = page.locator('[data-sidebar-home]')
+  expect(await home.isVisible()).toBe(true)
+  expect(await home.getAttribute('aria-label')).toBe('主页')
+  expect(await page.locator('[data-sidebar-chat-entry]').isVisible()).toBe(false)
+  expect(await messaging.isVisible()).toBe(true)
+  const messagingBackground = () => messaging.evaluate(button => getComputedStyle(button).backgroundColor)
   await page.mouse.move(700, 60)
-  expect(await chatBackground()).toBe(transparent)
-  await chat.hover()
-  expect(await chatBackground()).not.toBe(transparent)
+  const idleBackground = await messagingBackground()
+  await messaging.hover()
+  await expect.poll(messagingBackground).not.toBe(idleBackground)
   await page.mouse.move(700, 60)
+  await expect.poll(messagingBackground).toBe(idleBackground)
+  expect((await home.boundingBox()).x).toBeLessThan((await sidebar.boundingBox()).x)
+  await expect.poll(() => home.getAttribute('aria-pressed')).toBe('true')
   await page.evaluate(() => { document.querySelector('.wSkVaW_root[data-odyssey-page]').dataset.odysseyPage = 'conversation' })
-  await expect.poll(chatBackground).toBe(transparent)
-  expect(await chat.getAttribute('aria-pressed')).toBeNull()
-  await page.evaluate(() => { document.querySelector('.wSkVaW_root[data-odyssey-page]').dataset.odysseyPage = 'home' })
+  // Existing work keeps Home selected. The independent Chat entry takes over
+  // when the messaging surface opens.
+  await expect.poll(() => home.getAttribute('aria-pressed')).toBe('true')
+  await page.evaluate(() => { document.body.dataset.workspaceSurface = 'messaging' })
+  await expect.poll(() => messaging.getAttribute('aria-pressed')).toBe('true')
+  await expect.poll(messagingBackground).not.toBe(idleBackground)
+  await expect.poll(() => home.getAttribute('aria-pressed')).toBe('false')
+  await page.evaluate(() => {
+   delete document.body.dataset.workspaceSurface
+   document.querySelector('.wSkVaW_root[data-odyssey-page]').dataset.odysseyPage = 'home'
+  })
+  await expect.poll(() => messaging.getAttribute('aria-pressed')).toBe('false')
+  await expect.poll(() => home.getAttribute('aria-pressed')).toBe('true')
   expect(await page.locator('[data-sidebar-research-entry]').isVisible()).toBe(false)
   const more = page.getByRole('button', { name: '更多', exact: true })
   await more.click()
@@ -2176,22 +2196,24 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
   const menuActions = () => moreMenu.locator('[role=menuitem]:not([data-st-menu-pin])').allTextContents()
   const pinResearch = moreMenu.locator('[data-st-menu-pin=research]')
   await moreMenu.waitFor()
-  expect(await menuActions()).toEqual(['研究', '笔记', '图像', '插件', '定时任务'])
-  expect(await pinResearch.isDisabled()).toBe(true)
+  // Pinned overflow follows the saved order. Narrow windows allow pinning
+  // even while the new shortcut would have to stay in More.
+  expect(await menuActions()).toEqual(['笔记', '定时任务', '插件', '研究', '图像'])
+  expect(await pinResearch.isEnabled()).toBe(true)
   await page.evaluate(() => { document.querySelector('[data-dsh-sidebar-root]').style.width = '390px' })
   await expect.poll(visibleApps).toEqual(['browser', 'knowledge', 'note', 'scheduled', 'plugin'])
   await moreMenu.waitFor({ state: 'detached' })
 
-  await chat.click({ button: 'right' })
+  await home.click({ button: 'right' })
   await menu.getByRole('menuitem', { name: '快捷管理' }).click()
   expect(await page.locator('[data-dsh-sidebar-wide=true]').count()).toBe(1)
   expect(await sidebar.locator('[data-empty]:visible').count()).toBe(1)
-  expect(await sidebar.locator('button:visible').count()).toBe(6)
-  expect(await page.locator('[data-navigation-delete][aria-label="删除对话"]').count()).toBe(0)
+  expect(await appSlots.count()).toBe(6)
+  expect(await page.locator('[data-navigation-delete][aria-label="删除主页"]').count()).toBe(0)
   await drag(compactSecond, false, compactFirst)
   expect(await visibleApps()).toEqual(['knowledge', 'browser', 'note', 'scheduled', 'plugin', ''])
   expect(await page.evaluate(() => window.savedShortcuts.side.slice(0, 2))).toEqual(['knowledge', 'browser'])
-  expect((await chat.boundingBox()).x).toBeLessThan((await sidebar.boundingBox()).x)
+  expect((await home.boundingBox()).x).toBeLessThan((await sidebar.boundingBox()).x)
   await drag(compactFirst, false, compactSecond)
   expect(await visibleApps()).toEqual(['browser', 'knowledge', 'note', 'scheduled', 'plugin', ''])
   await more.click()
@@ -2215,11 +2237,11 @@ it('shares editable shortcuts between the composer and sidebar while keeping the
    window.shortcutManager.reload()
   })
   await expect.poll(visibleApps).toEqual(['research'])
-  expect(await chat.isVisible()).toBe(true)
+  expect(await home.isVisible()).toBe(true)
   expect(await sidebar.locator('[data-navigation-app=new-chat]:visible').count()).toBe(0)
-  await chat.click({ button: 'right' })
+  await home.click({ button: 'right' })
   await menu.getByRole('menuitem', { name: '快捷管理' }).click()
-  expect(await sidebar.locator('button:visible').count()).toBe(2)
+  expect(await appSlots.count()).toBe(2)
   await page.evaluate(() => {
    window.savedShortcuts.side = []
    window.shortcutManager.reload()
