@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { runInNewContext } from 'node:vm'
@@ -30,6 +30,17 @@ const { patchConversationBrowser } = require('../scripts/lib/conversation-browse
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => { while (cleanups.length) await cleanups.pop()!(); vi.clearAllMocks(); native.views.length = 0 })
 
+// Rebuild the browser integration once. Each test still mounts its own
+// renderer and receives isolated storage, event targets and mock services.
+let source: string
+beforeAll(async () => {
+  const { stripConversationGridOverlays } = await import('./fixtures/strip-conversation-transient-ui.mjs')
+  const { stripHomeGuidePresentationNative } = require('../scripts/lib/home-guide-presentation-native.mjs')
+  const { stripHomeGuideNative } = require('../scripts/lib/home-guide-native.mjs')
+  const installed = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+  source = patchConversationBrowser(stripHomeGuideNative(stripHomeGuidePresentationNative(stripConversationGridOverlays(installed))))
+}, 60000)
+
 async function fixture() {
   const win = new Window({ url: 'https://ework.local' }), document = win.document
   const keys = ['window', 'document', 'navigator', 'IS_REACT_ACT_ENVIRONMENT']
@@ -40,7 +51,6 @@ async function fixture() {
   let descriptor: any
   ;(win as any).__ModuleLoader__ = { load: (value: any) => { descriptor = value } }
   win.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as any
-  const source = patchConversationBrowser(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8'))
   runInNewContext(source, { window: win, document, localStorage: win.localStorage, navigator: win.navigator, CSS: win.CSS, DOMParser: win.DOMParser, HTMLElement: win.HTMLElement, HTMLTextAreaElement: win.HTMLTextAreaElement, Text: win.Text, CustomEvent: win.CustomEvent, Event: win.Event, ResizeObserver: win.ResizeObserver, MutationObserver: win.MutationObserver, requestAnimationFrame: win.requestAnimationFrame.bind(win), cancelAnimationFrame: win.cancelAnimationFrame.bind(win), structuredClone, AbortController, TextDecoder, TextEncoder, setTimeout, clearTimeout, setInterval, clearInterval, console })
   const fake: any = new Proxy(function () {}, { get: () => fake, apply: () => fake, construct: () => ({}) })
   const bundle = descriptor.factory((id: string) => id === 'react' ? React : ['react/jsx-runtime', 'react-dom'].includes(id) ? require(id) : id === '@deepseek-ai/dsh-client-ui-primitives' ? new Proxy({ MarkdownText: ({ text }: any) => React.createElement('div', null, text) }, { get: (t: any, k) => t[k] || (String(k).startsWith('Icon') ? () => null : fake) }) : fake)
