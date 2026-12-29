@@ -862,9 +862,10 @@ class SpreadsheetView{
   const sheet=this.current()
   if(key.startsWith('component-library')){
    const library=this.libraryMenu,groups=componentLibraryMenuGroups(library?.items??[])
-   if(key==='component-library')return groups.map(group=>({label:workbenchText(group.name),action:'menu',value:'component-library-'+group.id,libraryIcon:group.icon,disabled:!library}))
+   if(key==='component-library'&&!library?.query)return groups.map(group=>({label:workbenchText(group.name),action:'menu',value:'component-library-'+group.id,libraryIcon:group.icon,disabled:!library}))
    const group=groups.find(group=>'component-library-'+group.id===key)
-   const results=group?.items.filter(item=>[item.id,item.title,workbenchText(item.title)].some(value=>value.toLocaleLowerCase().includes(library?.query??'')))??[]
+   const candidates=key==='component-library'?groups.flatMap(group=>group.items):group?.items
+   const results=candidates?.filter(item=>[item.id,item.title,workbenchText(item.title)].some(value=>value.toLocaleLowerCase().includes(library?.query??'')))??[]
    if(results.length)return results.map(item=>({label:item.id.startsWith('builtin-')?workbenchText(item.title):item.title,action:'component-add',value:item.id,libraryIcon:item.icon,preserve:!item.id.startsWith('builtin-'),disabled:this.busy||!this.editable}))
    return [{label:library?.error??(!library?.items?'正在读取组件…':library.query?'没有匹配的组件':group?.id==='custom'?workbenchText('暂无自定义组件'):'暂无可用组件'),action:'component-library-status',disabled:true}]
   }
@@ -986,7 +987,7 @@ class SpreadsheetView{
  private openMenu(key:string,anchor:HTMLElement,trigger?:HTMLElement,focus=true){
   this.clearMenuHover()
   if(!trigger&&this.menu?.key===key&&this.menu.anchor===anchor){this.closeMenu();return}
-  const label=trigger?.querySelector('span')?.firstChild?.textContent||anchor.getAttribute('aria-label')||anchor.textContent||'表格菜单'
+  const label=trigger?.querySelector('span')?.firstChild?.textContent||(key==='component-library'?workbenchText('组件库'):'')||anchor.getAttribute('aria-label')||anchor.textContent||'表格菜单'
   let parents:Menu['parents']=[]
   if(this.menu&&trigger){
    const panel=trigger.closest<HTMLElement>('.ew-sheet-menu')
@@ -1019,7 +1020,8 @@ class SpreadsheetView{
    const back=!cascade&&parents.length
    const child=cascade?parents[i]?.value:undefined
    const search=key==='component-library'?'<input data-field="component-search" type="search" aria-label="搜索组件" placeholder="搜索组件">':''
-   const markup=(back?'<div class="ew-sheet-menu-title"><button type="button" role="menuitem" data-action="menu-back" aria-label="返回上一级" title="返回上一级">'+icon('left',16)+'</button><span>'+text(label)+'</span></div>':'')+search+this.items(key).map((item,index)=>{
+   const header=(back?'<div class="ew-sheet-menu-title"><button type="button" role="menuitem" data-action="menu-back" aria-label="返回上一级" title="返回上一级">'+icon('left',16)+'</button><span>'+text(label)+'</span></div>':'')+search
+   const entries=this.items(key).map((item,index)=>{
     const glyph=item.libraryIcon?'<i class="ew-financial-icon" aria-hidden="true" data-financial-icon="'+text(item.libraryIcon==='futures'?'indices':item.libraryIcon)+'"></i>':item.browserIcon?'<i class="ew-sheet-browser-icon" aria-hidden="true" style="--menu-icon:url(&quot;'+text(browserIcons[item.browserIcon].replaceAll('"','%22'))+'&quot;)"></i>':item.icon?icon(item.icon):''
     const entry='<button type="button" '+(item.checked!==undefined?'role="menuitemradio" aria-checked="'+item.checked+'"':'role="menuitem"')+' data-action="'+item.action+'"'+(item.value!==undefined?' data-value="'+text(item.value)+'"':'')+(item.disabled?' disabled':'')+(item.action==='menu'?' aria-haspopup="menu" aria-expanded="'+(!!child&&item.value===child)+'"':'')+'>'+glyph+'<span'+(item.preserve||['sheets','charts','components','component-tabs','recent-books'].includes(key)?' data-ui-preserve':'')+'>'+text(item.label)+(item.detail?'<small>'+text(item.detail)+'</small>':'')+'</span>'+(item.action==='menu'?icon('right',12):item.action==='component-add'?'<i class="ew-financial-icon ew-sheet-library-add" aria-hidden="true" data-financial-icon="plus"></i>':item.checked?'<i class="ew-sheet-menu-check">'+icon('check',14)+'</i>':item.shortcut?'<kbd>'+text(item.shortcut)+'</kbd>':'')+'</button>'
     const remove=item.remove
@@ -1027,10 +1029,17 @@ class SpreadsheetView{
      '<button type="button" role="menuitem" class="ew-sheet-menu-remove" data-action="'+remove.action+'" data-value="'+text(item.value)+'" aria-label="'+text(remove.label)+'" title="'+text(remove.label)+'">'+icon('trash')+'</button></div>':entry
     return (index>0&&item.divider?'<div role="separator"></div>':'')+row
    }).join('')
+   const markup=header+entries
    // Preserve the hovered parent node while opening its child.
    if(panel.dataset.menuContent!==markup.replaceAll(/ aria-expanded="(?:true|false)"/g,'')){
     panel.dataset.menuContent=markup.replaceAll(/ aria-expanded="(?:true|false)"/g,'')
-    panel.innerHTML=markup
+    // Filtering and an asynchronous catalog response must not replace the
+    // search field mid-keystroke or interrupt an IME composition.
+    const active=search&&panel.querySelector<HTMLInputElement>('[data-field=component-search]')
+    if(active&&active===this.doc.activeElement){
+     while(active.nextSibling)active.nextSibling.remove()
+     active.insertAdjacentHTML('afterend',entries)
+    }else panel.innerHTML=markup
    }
    const field=panel.querySelector<HTMLInputElement>('[data-field=component-search]')
    if(field&&this.doc.activeElement!==field)field.value=this.libraryMenu?.query??''
@@ -1566,6 +1575,12 @@ class SpreadsheetView{
  private contextAction=(command:SheetContextCommand)=>{
   if(this.sharedReadOnly||command!=='reference'&&!this.editable)return
   this.readSelection()
+  if(command==='library'){
+   if(this.busy)return
+   const anchor=this.chrome.querySelector<HTMLElement>('[data-value=insert]:not([hidden]),[data-value=overflow]:not([hidden])')
+   this.openMenu('component-library',anchor??this.grid)
+   return
+  }
   const action=command==='reference'?'reference-selection':command
   void this.handle(action,'',this.grid).catch(error=>this.say(errorMessage(error),true))
  }
@@ -2334,6 +2349,11 @@ class SpreadsheetView{
   const target=event.target as HTMLElement
   if(target.dataset.field==='formula')this.formulaDirty=true
   if(target.dataset.field==='component-search'&&target instanceof HTMLInputElement&&this.libraryMenu){
+   this.clearMenuHover()
+   if(this.menu&&this.menu.key!=='component-library'){
+    const index=this.menu.parents.findIndex(parent=>parent.key==='component-library')
+    if(index>=0)this.menu={...this.menu,key:'component-library',label:this.menu.parents[index]!.label,parents:this.menu.parents.slice(0,index)}
+   }
    this.libraryMenu.query=target.value.trim().toLocaleLowerCase()
    this.renderMenu(undefined,false)
   }
@@ -2420,7 +2440,7 @@ class SpreadsheetView{
    if(control.dataset.action==='menu'&&control.dataset.value&&['ArrowDown','ArrowUp'].includes(event.key)&&!this.menu){
     event.preventDefault();this.openMenu(control.dataset.value,control);return
    }
-   if(this.menu?.parents.length&&event.key==='ArrowLeft'&&this.menuContains(control)){
+   if(this.menu?.parents.length&&event.key==='ArrowLeft'&&field!=='component-search'&&this.menuContains(control)){
     event.preventDefault();this.backMenu();return
    }
    if(this.menu&&event.key==='ArrowRight'&&control.dataset.action==='menu'&&this.menuContains(control)){
