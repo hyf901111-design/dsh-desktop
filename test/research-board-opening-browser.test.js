@@ -76,6 +76,7 @@ beforeAll(async () => {
         root.render(React.createElement(React.Fragment,null,header(id),React.createElement(api.ResearchCanvas,{sessionId:id,t:s=>s,researchWorkspaces:registry,actions})));
         opening?.opened();
       };
+      window.fixtureWorkspace=id=>registry.for(id);
       window.addLiveNode=id=>registry.for(id).applyWorkbench({id:'new',panels:[{nodeId:'live',title:'New item',prompt:'New prompt',pending:true,width:220,height:140,x:90,y:90}]});
       window.sampleBoard=()=>({session:document.querySelector('[data-research-canvas]')?.dataset.researchPreviewSession,
         cover:document.elementFromPoint(180,135)?.closest('[data-research-opening-session]')?.dataset.researchOpeningSession,
@@ -236,6 +237,42 @@ it('only paints opaque placeholders from the active board tab, even when switchi
     await f.page.locator('[data-board-tab]').nth(1).evaluate(el => el.click())
     await f.page.locator('[data-research-card-placeholder="A-5"]').waitFor()
     expect((await sample()).skeletons).toEqual(Array.from({ length: 10 }, (_, i) => 'A-' + (i + 5)))
+    expect(f.errors).toEqual([])
+  } finally {
+    await f.close()
+  }
+}, 15000)
+
+it('loads a newly generated HTML card on its first tab visit and keeps its frame on return', async () => {
+  const f = await fixture(false, 1100, 'dark', true)
+  try {
+    const { page } = f
+    await page.evaluate(() => window.openBoard('C', false))
+    await page.waitForFunction(() => window.sampleBoard().session === 'C')
+    const id = await page.evaluate(() => {
+      const w = window.fixtureWorkspace('C')
+      const nav = w.createBoardTabs()
+      const item = w.createContainerDraft()
+      if (!w.moveToBoardTab([item.id], nav.containerSpec.tabs[1].id)) throw Error('tab move failed')
+      w.setArtifacts(w.getSnapshot().artifacts.map(n => n.id !== item.id ? n : {
+        ...n, generationStatus: 'completed',
+        containerSpec: { version: 1, type: 'html', title: 'Quarterly result', html: '<main>Q1</main>' }
+      }))
+      return item.id
+    })
+    const frame = page.locator(`[data-research-node-id="${id}"] iframe[data-research-html-artifact]`)
+    await page.locator(`[data-research-node-id="${id}"][data-board-tab-hidden]`).waitFor({ state: 'attached', timeout: 3000 })
+    expect(await frame.count()).toBe(0)
+    const tabs = page.locator('[data-board-tab]')
+    await tabs.nth(1).evaluate(el => el.click())
+    await frame.waitFor({ state: 'visible', timeout: 4000 })
+    const first = await frame.elementHandle()
+    await tabs.nth(0).evaluate(el => el.click())
+    await frame.waitFor({ state: 'hidden', timeout: 4000 })
+    expect(await first.evaluate(el => el.isConnected)).toBe(true)
+    await tabs.nth(1).evaluate(el => el.click())
+    await frame.waitFor({ state: 'visible', timeout: 4000 })
+    expect(await frame.evaluate((el, old) => el === old, first)).toBe(true)
     expect(f.errors).toEqual([])
   } finally {
     await f.close()
