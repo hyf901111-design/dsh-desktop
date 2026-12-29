@@ -1420,7 +1420,8 @@ it.each([true, false])('keeps the full top-bar editor clear of the knowledge tab
     const slots = header.locator('[data-workspace-editor-slot]')
     const palette = dialog.getByRole('group')
     expect(await slots.allTextContents()).toEqual(['表格', '图像', '研究', '知识库'])
-    const availableApps = ['笔记', '演示', '浏览器', '聊天']
+    const optionalApps = ['保卫特洛伊', '易方达小镇']
+    const availableApps = ['笔记', '演示', '浏览器', '聊天', ...optionalApps]
     expect(await palette.getByRole('button').allTextContents()).toEqual(availableApps)
     const headerBottom = (await header.boundingBox()).y + (await header.boundingBox()).height
     expect((await dialog.boundingBox()).y).toBeGreaterThanOrEqual(headerBottom + 4)
@@ -1441,7 +1442,7 @@ it.each([true, false])('keeps the full top-bar editor clear of the knowledge tab
     expect(await palette.getByRole('button').allTextContents()).toEqual(availableApps)
     await palette.getByRole('button', { name: '浏览器' }).dragTo(slots.nth(1))
     expect(await slots.allTextContents()).toEqual(['表格', '浏览器', '图像', '研究'])
-    expect(await palette.getByRole('button').allTextContents()).toEqual(['笔记', '演示', '知识库', '聊天'])
+    expect(await palette.getByRole('button').allTextContents()).toEqual(['笔记', '演示', '知识库', '聊天', ...optionalApps])
     const currentFiles = await files.boundingBox()
     await page.mouse.click(currentFiles.x + currentFiles.width / 2, currentFiles.y + currentFiles.height / 2)
     await dialog.waitFor({ state: 'detached' })
