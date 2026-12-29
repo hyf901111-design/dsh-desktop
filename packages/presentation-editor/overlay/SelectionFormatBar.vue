@@ -23,14 +23,20 @@
         <path :d="tool.path" stroke-linecap="round" stroke-linejoin="round" />
         <path d="M2 17.5h16" :stroke="current(tool.id) || 'currentColor'" stroke-width="3" />
       </svg>
-      {{ tool.label }}
+      <span class="format-label">{{ tool.label }}</span>
     </button>
     <template v-if="outlineTargets.length">
-      <span class="format-field">{{ t('线宽', 'Weight') }}<ToolbarSelect :label="t('描边粗细', 'Outline weight')" :model-value="width" @open="close"
-        :options="widths.map(value=>({value,label:value+' px'}))" @update:model-value="applyOutline('width',$event)" /></span>
-      <span class="format-field">{{ t('线型', 'Style') }}<ToolbarSelect :label="t('描边线型', 'Outline style')" :model-value="lineStyle" @open="close"
-        :options="[{value:'solid',label:t('实线','Solid')},{value:'dashed',label:t('虚线','Dashed')},{value:'dotted',label:t('点线','Dotted')}]"
-        @update:model-value="applyOutline('style',$event)" /></span>
+      <span class="format-field">
+        <span class="field-label">{{ t('线宽', 'Weight') }}</span>
+        <ToolbarSelect :label="t('描边粗细', 'Outline weight')" :model-value="width" @open="close"
+          :options="widths.map(value=>({value,label:value+' px'}))" @update:model-value="applyOutline('width',$event)" />
+      </span>
+      <span class="format-field">
+        <span class="field-label">{{ t('线型', 'Style') }}</span>
+        <ToolbarSelect :label="t('描边线型', 'Outline style')" :model-value="lineStyle" @open="close"
+          :options="[{value:'solid',label:t('实线','Solid')},{value:'dashed',label:t('虚线','Dashed')},{value:'dotted',label:t('点线','Dotted')}]"
+          @update:model-value="applyOutline('style',$event)" />
+      </span>
     </template>
     <div v-if="palette" class="format-palette menu" :style="position" role="group" :aria-label="paletteLabel">
       <div class="format-swatches">
@@ -184,19 +190,36 @@ onUnmounted(() => {
   align-items: center;
   gap: 4px;
   flex: none;
-  min-height: 34px;
-  padding: 2px 8px;
-  background: var(--bar);
-  border-top: 1px solid var(--line);
-  flex-wrap: wrap;
+  margin-inline-start: auto;
+  max-width: calc(100% - var(--title-width) - 44px);
+  align-self: stretch;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+.selection-format > :is(button, .format-field) {
+  flex: none;
+}
+@media (max-width: 1040px) {
+  .format-label { display: none; }
+}
+@media (max-width: 580px) {
+  .field-label { display: none; }
 }
 .selection-format .format-color {
-  height: 28px;
+  height: 26px;
   padding: 0 6px;
   border-radius: 5px;
   color: var(--ink);
   font-size: 12px;
   white-space: nowrap;
+}
+@media (max-width: 450px) {
+  .selection-format {
+    max-width: calc(100% - var(--title-width) - 8px);
+    gap: 2px;
+  }
+  .selection-format .format-color { padding: 0 4px; }
 }
 .format-color:where(:hover, [aria-expanded='true']) {
   background: var(--hover);

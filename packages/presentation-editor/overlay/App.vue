@@ -102,7 +102,6 @@
         <button data-ribbon-more data-ribbon-folded :aria-label="t('更多工具', 'More tools')" :title="t('更多工具', 'More tools')" aria-haspopup="menu" aria-controls="ribbon-overflow" @keydown.down.prevent="focusOverflow"
           :aria-expanded="menu === 'overflow'" @click="toggle('overflow', $event.currentTarget)"><Glyph name="more" /></button>
       </nav>
-      <SelectionFormatBar v-if="editable" />
       <CommandMenu
         v-if="menu === 'commands'"
         :anchor="menuPos"
@@ -166,6 +165,7 @@
           @change="rename($event.target)"
         />
         <span>{{ t(`第 ${index + 1} 页`, `Slide ${index + 1}`) }}{{ caption(slide) ? ' ／ ' + caption(slide) : '' }}</span>
+        <SelectionFormatBar v-if="editable" />
       </div>
       <div class="work">
         <aside class="pages">
