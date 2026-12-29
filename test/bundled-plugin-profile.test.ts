@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { installBundledPluginProfile } from '../src/main/bundled-plugin-profile'
 import * as windowsProfile from '../src/main/windows-profile-copy'
+import { resetPluginProfile } from '../src/main/state/plugin-recovery'
 import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
 import { patchSherlockOfficePreviewClient } from '../scripts/lib/patch-sherlock-office-preview.mjs'
 import { stripPptxResizePatch } from '../scripts/lib/pptx-resize-settle.mjs'
@@ -540,6 +541,55 @@ describe('bundled Sherlock plugin profile', () => {
         'utf8'
       )
     ).toBe('keep me\n')
+  })
+
+  it.each(['missing', 'empty', 'directory'])('repairs a direct client entry on a same-version restart (%s)', async damage => {
+    const root = await temporaryDirectory('sherlock-profile-restart-repair')
+    const bundledProfilePath = await makeBundledProfile(root)
+    const options = { bundledProfilePath, userDataPath: path.join(root, 'data'), appVersion: '2.1.2' }
+    const client = 'dsh-better-sidebar/lib/client.js'
+    const manifestPath = path.join(bundledProfilePath, 'package.json')
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    manifest.dependencies['dsh-better-sidebar'] = 'file:vendor/dsh-better-sidebar'
+    await writeFile(manifestPath, JSON.stringify(manifest))
+    await mkdir(path.join(bundledProfilePath, 'modules', path.dirname(client)), { recursive: true })
+    await writeFile(path.join(bundledProfilePath, 'modules', client), 'export default "sidebar"')
+    await installBundledPluginProfile(options)
+
+    const harness = path.join(options.userDataPath, 'harness')
+    const profile = path.join(harness, 'profiles/web')
+    const entry = path.join(profile, 'node_modules', client)
+    await writeFile(path.join(profile, 'marker'), 'original')
+    await writeFile(path.join(harness, 'settings.json'), '{}')
+    rmSync(entry)
+    if (damage === 'empty') await writeFile(entry, '')
+    if (damage === 'directory') await mkdir(entry)
+
+    const repair = await installBundledPluginProfile(options)
+    expect(repair.installed).toBe(true)
+    expect(await readFile(entry, 'utf8')).toBe('export default "sidebar"')
+    expect(await readFile(path.join(repair.backupDirectory!, 'marker'), 'utf8')).toBe('original')
+    expect(await readFile(path.join(harness, 'settings.json'), 'utf8')).toBe('{}')
+    expect((await installBundledPluginProfile(options)).installed).toBe(false)
+    expect(await readdir(path.join(harness, 'profile-sync-backups'))).toHaveLength(1)
+  })
+
+  it('preserves a deliberate recovery removal on restart and an application-only update', async () => {
+    const root = await temporaryDirectory('sherlock-profile-recovery-restart')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'data'), appVersion: '2.1.2' }
+    await installBundledPluginProfile(options)
+    const harness = path.join(options.userDataPath, 'harness')
+    const web = path.join(harness, 'profiles/web')
+    expect(await resetPluginProfile(harness, 'dsh-file-drop')).toBe(true)
+    const recovered = await readFile(path.join(web, 'package.json'), 'utf8')
+    const preparation = { signal: new AbortController().signal, showStartupWindow: vi.fn(async () => {}) }
+    for (const appVersion of ['2.1.2', '2.1.3']) {
+      expect((await installBundledPluginProfile({ ...options, appVersion }, preparation)).installed).toBe(false)
+      expect(await readFile(path.join(web, 'package.json'), 'utf8')).toBe(recovered)
+      expect(existsSync(path.join(web, 'node_modules/dsh-file-drop'))).toBe(false)
+    }
+    expect(preparation.showStartupWindow).not.toHaveBeenCalled()
+    expect(existsSync(path.join(harness, 'profile-sync-backups'))).toBe(false)
   })
 
   it('removes a retired custom memory plugin even when the bundled profile is current', async () => {

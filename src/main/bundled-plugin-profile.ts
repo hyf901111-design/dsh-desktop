@@ -10,6 +10,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs'
 import { cp, rm, symlink } from 'node:fs/promises'
@@ -116,9 +117,24 @@ function hasInstalledModules(source: string, target: string, dependencies: strin
   return dependencies.every(name => {
     const bundled = path.join(source, 'modules', name)
     const installed = path.join(target, 'node_modules', name)
-    return existsSync(installed) && ['package.json', 'index.js', 'client.js', 'lib/index.js', 'lib/client.js'].every(file =>
-      !existsSync(path.join(bundled, file)) || existsSync(path.join(installed, file))
-    )
+    if (!statSync(installed, { throwIfNoEntry: false })?.isDirectory()) return false
+    return ['package.json', 'index.js', 'client.js', 'lib/index.js', 'lib/client.js'].every(file => {
+      const expected = statSync(path.join(bundled, file), { throwIfNoEntry: false })
+      if (!expected?.isFile()) return true
+      const actual = statSync(path.join(installed, file), { throwIfNoEntry: false })
+      return actual?.isFile() && (expected.size === 0 || actual.size > 0)
+    })
+  })
+}
+
+// Recovery and local installs may deliberately remove a bundled dependency.
+// Never replace their edited configuration just to repair a matching release.
+function hasLocalProfileChanges(source: string, target: string): boolean {
+  return ['package.json', 'pnpm-lock.yaml', 'cordis.patch.yml'].some(name => {
+    const file = path.join(target, name)
+    const bundled = path.join(source, name)
+    if (!existsSync(file)) return false
+    return !existsSync(bundled) || !readFileSync(file).equals(readFileSync(bundled))
   })
 }
 
@@ -223,7 +239,8 @@ export async function installBundledPluginProfile(
   if (!existsSync(bundledManifestPath)) return { installed: false, plugins: [] }
 
   const manifest = readJson<ProfileManifest>(bundledManifestPath)
-  const plugins = manifest.dsh?.sherlock?.plugins ?? Object.keys(manifest.dependencies ?? {})
+  const dependencies = Object.keys(manifest.dependencies ?? {})
+  const plugins = manifest.dsh?.sherlock?.plugins ?? dependencies
   const retiredPlugins = manifest.dsh?.sherlock?.retiredPlugins ?? []
   const bundles = manifest.dsh?.profile?.bundles
   if (!Array.isArray(bundles) || !bundles.includes('dsh-file-drop')) {
@@ -240,20 +257,19 @@ export async function installBundledPluginProfile(
   const receiptPath = path.join(harnessPath, RECEIPT_FILENAME)
   const fingerprint = profileFingerprint(options.bundledProfilePath, options.appVersion)
   const receipt = currentReceipt(receiptPath)
+  // Older receipts salt the content fingerprint with their app version.
+  // Only probe installed files if the shipped profile is actually unchanged.
   if (
     receipt &&
+    typeof receipt.appVersion === 'string' &&
     existsSync(path.join(targetProfilePath, 'package.json')) &&
-    (!windowsPreparation || existsSync(path.join(targetProfilePath, 'node_modules', 'dsh-file-drop')))
+    receipt.fingerprint === (receipt.appVersion === options.appVersion
+      ? fingerprint
+      : profileFingerprint(options.bundledProfilePath, receipt.appVersion)) &&
+    (hasInstalledModules(options.bundledProfilePath, targetProfilePath, dependencies) ||
+      hasLocalProfileChanges(options.bundledProfilePath, targetProfilePath))
   ) {
-    if (receipt.appVersion === options.appVersion && receipt.fingerprint === fingerprint) {
-      return { installed: false, plugins }
-    }
-    if (typeof receipt.appVersion === 'string' &&
-        receipt.appVersion !== options.appVersion &&
-        profileFingerprint(options.bundledProfilePath, receipt.appVersion) === receipt.fingerprint &&
-        hasInstalledModules(options.bundledProfilePath, targetProfilePath, Object.keys(manifest.dependencies ?? {}))) {
-      // Older receipts salt the bundled content hash with their application
-      // version. Recompute that hash to recognize plugin-identical upgrades.
+    if (receipt.appVersion !== options.appVersion) {
       windowsPreparation?.signal.throwIfAborted()
       options.signal?.throwIfAborted()
       const directory = mkdtempSync(path.join(harnessPath, '.bundled-plugin-profile-receipt-'))
@@ -264,8 +280,8 @@ export async function installBundledPluginProfile(
       } finally {
         await rm(directory, { recursive: true, force: true, maxRetries: 3 })
       }
-      return { installed: false, plugins }
     }
+    return { installed: false, plugins }
   }
 
   mkdirSync(harnessPath, { recursive: true })
