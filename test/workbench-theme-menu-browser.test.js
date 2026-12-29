@@ -42,6 +42,7 @@ async function fixture({width=1000,dark=false,english=false,reducedMotion='reduc
  page.on('pageerror',error=>errors.push(error.message))
  await page.route('https://theme-menu.test/',route=>route.fulfill({contentType:'text/html',body:`<style>${canvasCss}\nhtml,body{margin:0}#shell{height:680px;width:100vw;display:flex;flex-direction:column;overflow:hidden}#host{display:contents}[data-research-canvas]{height:620px!important}</style><div id="shell"><div id="host" data-slot="conversation.view"></div></div><button id="outside">outside</button>`}))
  await page.goto('https://theme-menu.test/')
+ await page.addStyleTag({path:'src/preload/desktop-menu-material.css'})
  await page.evaluate(({dark,english})=>{document.body.toggleAttribute('data-ds-dark-theme',dark);document.documentElement.dataset.odysseyLocale=english?'en':'zh'},{dark,english})
  await page.addScriptTag({content:script});await page.waitForSelector('[data-ework-toolbar]')
  return {page,errors,trigger:page.locator('[data-workbench-theme-toggle]'),menu:page.locator('[data-workbench-theme-menu]')}
@@ -132,6 +133,12 @@ it('leans in, then reveals each palette through the Liquid Glass band and settle
    })
    expect(await canvas.getAttribute('data-workbench-style')).toBe(mode)
    expect(await canvas.boundingBox()).toEqual(bounds)
+   // The reveal can still be in progress for seconds. A real hit must
+   // resolve to the live canvas, not just its transition scope.
+   expect(await canvas.evaluate(el=>{
+    const box=el.getBoundingClientRect()
+    return el.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2))
+   })).toBe(true)
    previous=mode
    await sweeping.waitFor({state:'detached'})
    expect(await band.count()).toBe(0)
@@ -161,7 +168,7 @@ it('leans in, then reveals each palette through the Liquid Glass band and settle
   expect(await band.count()).toBe(0)
   expect(errors).toEqual([])
  }finally{await page.close()}
-})
+},30000)
 
 it('uses arrow/Home/End navigation, Enter selection, Escape return focus, and outside dismissal',async()=>{
  const {page,trigger,menu,errors}=await fixture({dark:true})
@@ -191,12 +198,27 @@ for(const dark of [false,true])for(const width of [1000,380])it(`matches the Arr
   await page.locator('[data-workbench-arrange-toggle]').click();await page.locator('[data-workbench-arrange-menu]').waitFor()
   const material=el=>{const s=getComputedStyle(el),r=el.getBoundingClientRect();return {background:s.backgroundColor,color:s.color,border:s.border,borderRadius:s.borderRadius,shadow:s.boxShadow,padding:s.padding,gap:s.gap,font:s.font,top:r.top,height:r.height}}
   const arrange=await page.locator('[data-workbench-arrange-menu]').evaluate(material)
-  const arrangeRow=await page.locator('[data-workbench-arrange-menu] [aria-checked=true]').evaluate(el=>{el.blur();const s=getComputedStyle(el);return {background:s.backgroundColor,padding:s.padding,gap:s.gap,height:el.getBoundingClientRect().height}})
+  const rowMaterial=el=>{
+   el.blur()
+   const s=getComputedStyle(el)
+   return {background:s.backgroundColor,padding:s.padding,gap:s.gap,height:el.getBoundingClientRect().height}
+  }
+  const selected=page.locator('[data-workbench-arrange-menu] [aria-checked=true]')
+  const arrangeRow=await selected.evaluate(rowMaterial)
+  // Arrange has a second line of help. Compare the single-line height
+  // without dropping the check that the help and its gap occupy real space.
+  const help=await selected.locator('.ew-arrange-label[data-arrange-description]').evaluate(el=>{
+   const after=getComputedStyle(el,'::after')
+   return {content:after.content,line:parseFloat(after.lineHeight),gap:parseFloat(getComputedStyle(el).rowGap)}
+  })
+  expect(help.content).toContain(await selected.getAttribute('aria-description'))
+  expect([help.line,help.gap]).toEqual([15,2])
   await page.keyboard.press('Escape');await trigger.click();await menu.waitFor()
   const theme=await menu.evaluate(material)
   for(const key of ['background','color','border','borderRadius','shadow','padding','gap','font'])expect(theme[key],key).toBe(arrange[key])
-  const row=await menu.locator('[aria-checked=true]').evaluate(el=>{el.blur();const s=getComputedStyle(el);return {background:s.backgroundColor,padding:s.padding,gap:s.gap,height:el.getBoundingClientRect().height}})
-  expect(row).toEqual(arrangeRow)
+  const row=await menu.locator('[aria-checked=true]').evaluate(rowMaterial)
+  expect(row).toEqual({...arrangeRow,height:arrangeRow.height-help.line-help.gap})
+  expect(row.height).toBeGreaterThanOrEqual(34)
   expect(row.background).toBe(dark?'rgba(255, 255, 255, 0.075)':'rgba(0, 0, 0, 0.055)')
   const placement=await menu.getByRole('menuitemradio',{checked:true}).evaluate(el=>{const box=el.getBoundingClientRect(),check=el.querySelector('.ew-arrange-check').getBoundingClientRect(),label=el.querySelector('.ew-arrange-label').getBoundingClientRect();return {right:box.right-check.right,afterLabel:check.left>=label.right,opacity:getComputedStyle(el.querySelector('.ew-arrange-check')).opacity}})
   expect(placement.right).toBe(8);expect(placement.afterLabel).toBe(true);expect(placement.opacity).toBe('1')

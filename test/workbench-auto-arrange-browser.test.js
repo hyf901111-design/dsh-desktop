@@ -524,7 +524,12 @@ it('fits a portable webpage at its current width and switches all board palettes
    expect(await child.getByLabel('人数').inputValue()).toBe('6')
   }
   const before=(await card.boundingBox()).height
-  await child.getByText('展开行程').click();await settled()
+  // Click once while the last palette is revealing. A frame press must
+  // finish the sweep as well as reaching the embedded form.
+  await child.getByText('展开行程').click()
+  expect(await child.locator('#more').isVisible()).toBe(true)
+  await expect.poll(()=>page.locator('[data-workbench-sweep-scope]').count(),{timeout:1000}).toBe(0)
+  await settled()
   expect((await card.boundingBox()).height).toBeGreaterThan(before+320)
   // A trusted wheel inside the selected opaque file frame must reach the
   // real grid, while a nested list that still has room keeps the same gesture.

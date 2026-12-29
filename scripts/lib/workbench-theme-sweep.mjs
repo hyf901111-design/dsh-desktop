@@ -84,6 +84,7 @@ export function startWorkbenchThemeSweep(board, mode, control, apply) {
     doc.removeEventListener('visibilitychange', interrupt)
     doc.removeEventListener('pointerdown', input, true)
     doc.removeEventListener('keydown', input, true)
+    view.removeEventListener('message', frameInput)
     board.removeEventListener('scroll', interrupt)
     canvas.removeEventListener('webglcontextlost', interrupt)
   }
@@ -96,6 +97,13 @@ export function startWorkbenchThemeSweep(board, mode, control, apply) {
     // The pictures are visual only. A fresh board or theme-menu action can
     // use the live controls immediately, even in the middle of a reveal.
     if (board.contains(event.target) || control?.contains(event.target) || event.target.closest?.('[data-workbench-theme-menu]')) interrupt()
+  }
+  function frameInput(event) {
+    // The sandbox forwards pointer presses, which cannot bubble to the board.
+    if (event.data?.type !== 'sherlock-content-pointer' || !event.source) return
+    for (const frame of board.querySelectorAll('iframe[data-research-html-artifact],iframe[data-research-workbench-webpage]')) {
+      if (frame.contentWindow === event.source) {interrupt(); return}
+    }
   }
   const tick = time => {
     if (stopped) return
@@ -136,10 +144,13 @@ export function startWorkbenchThemeSweep(board, mode, control, apply) {
   if (lean) scope.style.setProperty('--ew-theme-lean', 'url(#' + lean.id + ')')
   scope.append(canvas)
   if (lean) doc.body.append(lean.element)
-  // The new snapshot is live. Capture both layers before the lead-in and update
-  // the live canvas at the reference midpoint, leaving the old palette above it.
+  // Capture only the old board. Keeping the new board in a transition
+  // pseudo-element removes its controls (including iframes) from hit testing.
+  // The band stays live above the masked snapshot and the interactive board.
   try {
-    transition = scope.startViewTransition(() => {})
+    transition = scope.startViewTransition(() => {
+      if (!stopped) delete board.dataset.workbenchSweep
+    })
   } catch {
     stop()
     return
@@ -151,6 +162,7 @@ export function startWorkbenchThemeSweep(board, mode, control, apply) {
   doc.addEventListener('visibilitychange', interrupt)
   doc.addEventListener('pointerdown', input, true)
   doc.addEventListener('keydown', input, true)
+  view.addEventListener('message', frameInput)
   board.addEventListener('scroll', interrupt, {passive: true})
   canvas.addEventListener('webglcontextlost', interrupt)
   return stop
