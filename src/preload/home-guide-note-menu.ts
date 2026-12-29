@@ -14,7 +14,11 @@ export function createInlineNoteMenu(document:Document,options:InlineMenuOptions
  if(runId)host.dataset.homeGuideNoteMenu=runId
  else{host.dataset.noteSlashMenu='';host.setAttribute('aria-hidden','true')}
  host.dataset.eworkExpandedCommand='';host.setAttribute('popover','manual');host.style.cssText='position:fixed;inset:auto;margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:'+(runId?'auto':'none')
- const rawCss=noteMenuDocumentHtml.match(/<style>([\s\S]*?)<\/style>/)![1]!,css=rawCss.replace(/html,body/g,':scope').replace(/body\.dark/g,':scope.guide-menu-dark').replace(/body\.native-material/g,':scope.guide-native-material').replace(/\bbody\{/g,':scope{')
+ const rawCss=noteMenuDocumentHtml.match(/<style>([\s\S]*?)<\/style>/)![1]!
+ // Keep the highlight on the guide's expanded branch even if a panel
+ // opens under the stationary system pointer.
+ const menuCss=runId?rawCss.replace('a:hover,',''):rawCss
+ const css=menuCss.replace(/html,body/g,':scope').replace(/body\.dark/g,':scope.guide-menu-dark').replace(/body\.native-material/g,':scope.guide-native-material').replace(/\bbody\{/g,':scope{')
  let state:NoteMenuState|undefined,closed=false,revoked=false,rootScrollTop=0,childScrollTop=0
  const moved=(records:MutationRecord[])=>{if(runId&&(records.some(record=>record.oldValue!==runId)||document.documentElement.dataset.homeGuidePointerRun!==runId))revoked=true}
  const observer=runId?new win.MutationObserver(records=>{moved(records);if(revoked)dispose()}):undefined
@@ -34,6 +38,10 @@ export function createInlineNoteMenu(document:Document,options:InlineMenuOptions
  }
  host.addEventListener('pointerdown',event=>event.preventDefault())
  host.addEventListener('pointerover',event=>{
+  // Chromium emits trusted pointerover again when a submenu is repainted.
+  // During playback the guide dispatches its own hover after each cue.
+  // Real clicks still pass through to the normal handoff and command paths.
+  if(runId&&event.isTrusted)return
   const link=(event.target as HTMLElement).closest<HTMLAnchorElement>('a[href]')
   if(link?.hasAttribute('data-submenu'))route(link,true)
   else if(!runId&&link&&state?.submenu){

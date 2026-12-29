@@ -147,11 +147,18 @@ it('moves the real pointer over the original library submenu and clicks its quot
   await expect.poll(()=>page.evaluate(()=>window.menuFailure||window.menuPointerReady),{timeout:15000}).toBe('移动到市场行情，展开行情组件')
   expect(await page.locator('[data-home-guide-note-menu] .child-menu').count()).toBe(1)
   expect(await page.locator('[data-home-guide-note-menu] .grandchild-menu').count()).toBe(0)
+  // The system pointer can be sitting over another category when the
+  // menu opens or repaints. Only the guide has advanced to the market cue.
+  const other=page.locator('[data-home-guide-note-menu] .child-menu [data-note-menu-item^="component-library-information-"]')
+  await other.hover({timeout:3000})
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  expect(await page.locator('[data-home-guide-note-menu] .grandchild-menu').count()).toBe(0)
   await page.evaluate(()=>window.releaseMenuPointer())
   await expect.poll(()=>page.evaluate(()=>window.menuFailure||window.menuPointerReady),{timeout:15000}).toBe('在市场行情分类选择行情面板')
   const rootAfter=await page.locator('[data-home-guide-note-menu] .root-menu').boundingBox();expect(rootAfter).toEqual(rootBefore);const childBox=await page.locator('[data-home-guide-note-menu] .child-menu').boundingBox(),viewport=page.viewportSize();expect(childBox.x).toBeGreaterThanOrEqual(8);expect(childBox.y).toBeGreaterThanOrEqual(8);expect(childBox.x+childBox.width).toBeLessThanOrEqual(viewport.width-8);expect(childBox.y+childBox.height).toBeLessThanOrEqual(viewport.height-8)
   const quote=page.locator('[data-home-guide-note-menu] .grandchild-menu a[aria-label="行情面板"]')
   expect(await quote.count()).toBe(1)
+  expect(await other.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
   const destination=await quote.boundingBox()
   expect(destination.x+destination.width).toBeLessThanOrEqual(viewport.width)
   expect(destination.y+destination.height).toBeLessThanOrEqual(viewport.height)

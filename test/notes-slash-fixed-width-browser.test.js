@@ -26,6 +26,10 @@ for(const x of [20,700])it('keeps the real replay root and child single-column, 
   expect((await root.boundingBox()).width).toBe(264);expect(await rootList.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true)
   await parent.scrollIntoViewIfNeeded();const before=await root.boundingBox(),scroll=await rootList.evaluate(el=>el.scrollTop);expect(scroll).toBeGreaterThan(0)
   await page.evaluate(()=>window.fixedMenu.point('.root-menu a[data-submenu]','move'));await parent.hover()
+  // Real hover cannot race the scripted cue, including at the edge of
+  // the viewport. Send the guide's own hover once its move is complete.
+  expect(await page.locator('.child-menu').count()).toBe(0)
+  await parent.dispatchEvent('pointerover',{pointerType:'mouse'})
   const child=page.locator('.child-menu'),childList=child.locator(':scope>[role=listbox]');await child.waitFor()
   expect((await child.boundingBox()).width).toBe(260);expect(await root.boundingBox()).toEqual(before);expect(await rootList.evaluate(el=>el.scrollTop)).toBe(scroll)
   expect(await childList.evaluate(el=>el.scrollHeight>el.clientHeight)).toBe(true);expect(await child.locator('a').evaluateAll(rows=>new Set(rows.map(row=>row.getBoundingClientRect().left)).size)).toBe(1)

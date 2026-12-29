@@ -67,6 +67,20 @@ async function open(height:number,zoom:number,target:number,inline=false){
  return{page,menu,errors,root:()=>env.windows.find(w=>w.options.parent&&!w.destroyed),close:async()=>{menu.close();await page.close()}}
 }
 
+it('keeps real hover on the ordinary inline library outside guided playback',async()=>{
+ const f=await open(900,1,500,true)
+ try{
+  const menu=f.page.locator('[data-note-slash-menu]:popover-open')
+  await menu.locator('.root-menu [data-note-menu-item^="library-"]').hover()
+  const market=menu.locator('.child-menu [data-note-menu-item^="component-library-market-"]')
+  await market.hover()
+  await menu.locator('.grandchild-menu [data-note-menu-item^="builtin-quote-"]').waitFor()
+  expect(await market.getAttribute('aria-expanded')).toBe('true')
+  expect(await f.page.evaluate(()=>!!document.activeElement?.closest('.bn-editor'))).toBe(true)
+  expect(f.errors).toEqual([])
+ }finally{await f.close()}
+},15000)
+
 it('opens and selects the actual Linux slash menu in the editor document without moving its keyboard focus',async()=>{
  const f=await open(820,1,500,true)
  try{
@@ -103,9 +117,24 @@ for(const[height,zoom,target]of[[900,1.1,554],[820,1,500],[620,1,390]])it(`keeps
   await f.page.mouse.move(box!.x+box!.width/2,box!.y+box!.height/2);env.point={x:env.content.x+(box!.x+box!.width/2)*zoom!,y:env.content.y+(box!.y+box!.height/2)*zoom!}
   await expect.poll(()=>env.windows.filter(w=>w.options.parent&&!w.destroyed).length).toBe(2)
   expect(popup.getBounds()).toEqual(before);expect(await list.evaluate((el:HTMLElement)=>el.scrollTop)).toBe(scroll)
-  const child=env.windows.filter(w=>w.options.parent&&!w.destroyed).at(-1),childFrame=f.page.frame({name:child.id})
-  expect(await childFrame.getByRole('option',{name:'行情面板',exact:true}).count()+await childFrame.getByRole('option',{name:'Market panel',exact:true}).count()).toBe(1)
-  expect(child.getBounds().width).toBe(Math.ceil(260*zoom!));expect(child.getBounds().y).toBeGreaterThanOrEqual(env.content.y+8);expect(child.getBounds().y+child.getBounds().height).toBeLessThanOrEqual(env.content.y+height!-8)
+  const child=env.windows.filter(w=>w.options.parent&&!w.destroyed).at(-1)
+  const market=f.page.frameLocator('#'+child.id).locator('[data-note-menu-item^="component-library-market-"]')
+  await market.waitFor()
+  const category=await market.boundingBox()
+  expect(category).not.toBeNull()
+  await f.page.mouse.move(category!.x+category!.width/2,category!.y+category!.height/2)
+  env.point={x:env.content.x+(category!.x+category!.width/2)*zoom!,y:env.content.y+(category!.y+category!.height/2)*zoom!}
+  await expect.poll(()=>env.windows.filter(w=>w.options.parent&&!w.destroyed).length).toBe(3)
+  const leaf=env.windows.filter(w=>w.options.parent&&!w.destroyed).at(-1)
+  const quote=f.page.frameLocator('#'+leaf.id).getByRole('option',{name:/^(行情面板|Market panel)$/})
+  await quote.waitFor();expect(await quote.count()).toBe(1)
+  for(const [pane,width] of [[child,240],[leaf,222]] as const){
+   const rect=pane.getBounds()
+   expect(rect.width).toBe(Math.ceil(width*zoom!))
+   expect(rect.y).toBeGreaterThanOrEqual(env.content.y+8)
+   expect(rect.y+rect.height).toBeLessThanOrEqual(env.content.y+height!-8)
+  }
+  expect(popup.getBounds()).toEqual(before);expect(await list.evaluate((el:HTMLElement)=>el.scrollTop)).toBe(scroll)
   await f.page.keyboard.press('Escape');await expect.poll(()=>env.windows.filter(w=>w.options.parent&&!w.destroyed).length).toBe(0)
   expect(await f.page.locator('[data-id="above"] p').textContent()).toContain('Research note above the table.');expect(await f.page.locator('[data-id="below"] p').textContent()).toContain('Keep this paragraph below the table.');expect(f.errors).toEqual([])
  }finally{await f.close()}
