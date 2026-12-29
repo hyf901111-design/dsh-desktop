@@ -158,25 +158,37 @@ function ResearchGenerationGrid({ moving }) {
       for (let x = offset; x <= width; x += size) { ctx.moveTo(x + .5, 0); ctx.lineTo(x + .5, height) }
       for (let y = offset; y <= height; y += size) { ctx.moveTo(0, y + .5); ctx.lineTo(width, y + .5) }
       ctx.stroke()
-      canvas.dataset.gridPhase = offset.toFixed(2); canvas.dataset.gridReady = 'true'
+      canvas.dataset.gridPhase = offset.toFixed(2)
+      if (canvas.dataset.gridReady !== 'true') canvas.dataset.gridReady = 'true'
     }
+    // The observer supplies the initial box before paint, even for static
+    // placeholders. Avoid a synchronous layout and a second canvas allocation
+    // for every newly mounted card in a workbench batch.
     const layout = () => {
-      width = canvas.clientWidth; height = canvas.clientHeight
       if (!width || !height) return
       scale = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
-      canvas.width = Math.ceil(width * scale); canvas.height = Math.ceil(height * scale)
+      const w = Math.ceil(width * scale), h = Math.ceil(height * scale)
+      if (canvas.width !== w) canvas.width = w
+      if (canvas.height !== h) canvas.height = h
       const mode=canvas.closest('[data-ework-grid]')?.dataset.workbenchStyle;dark=mode?['dark','openterminal'].includes(mode):document.body.hasAttribute('data-ds-dark-theme');draw()
     }
     const stop = () => { if (frame) cancelAnimationFrame(frame); frame = 0; last = 0 }
     const tick = time => {
       frame = 0
-      if (!moving || !visible || !pageVisible) return
+      if (!moving || !visible || !pageVisible || !width || !height) return
       // .72px per 60Hz frame, normalized for high refresh rate displays.
       if (last) offset = (offset - speed * Math.min(50, time - last) / (1000 / 60)) % size
       last = time; phase.current = offset; draw(); frame = requestAnimationFrame(tick)
     }
     const start = () => { if (moving && visible && pageVisible && !frame) frame = requestAnimationFrame(tick) }
-    const resize = new ResizeObserver(layout), theme = new MutationObserver(layout)
+    const resize = new ResizeObserver(([entry]) => {
+      if (!entry) return
+      width = entry.contentRect.width
+      height = entry.contentRect.height
+      if (!width || !height) { stop(); return }
+      layout()
+      start()
+    }), theme = new MutationObserver(layout)
     const workbench=canvas.closest('[data-ework-grid]');workbench?.addEventListener('sherlock-workbench-style-change',layout)
     resize.observe(canvas); theme.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
     const intersection = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
@@ -189,7 +201,6 @@ function ResearchGenerationGrid({ moving }) {
     const leave = () => { hovered = null; if (!moving) draw() }
     surface.addEventListener('pointermove', hover); surface.addEventListener('pointerleave', leave)
     document.addEventListener('visibilitychange', visibility)
-    layout(); start()
     return () => { stop(); resize.disconnect(); theme.disconnect();workbench?.removeEventListener('sherlock-workbench-style-change',layout); intersection?.disconnect(); surface.removeEventListener('pointermove', hover); surface.removeEventListener('pointerleave', leave); document.removeEventListener('visibilitychange', visibility) }
   }, [moving])
   return (0, react_jsx_runtime.jsx)('canvas', { ref: element, className: 'odyssey-generation-shape-grid', 'aria-hidden': true, 'data-research-generation-grid': '', 'data-grid-moving': moving, 'data-grid-size': 34, 'data-grid-speed': .72 })

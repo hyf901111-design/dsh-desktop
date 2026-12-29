@@ -76,16 +76,28 @@ function odysseyCreationDeal(sessionId, plan, origin) {
     if (odysseyCreationIntents.get(sessionId)?.id === intent.id) odysseyCreationFinish(sessionId);
   };
   const scan = () => {
+    const present = new Set(animated), frames = [];
     for (const card of document.querySelectorAll('[data-research-artifact-card]')) {
       const id = card.getAttribute('data-research-artifact-card');
-      if (!ids.has(id) || animated.has(id) || typeof card.animate !== 'function') continue;
+      if (!ids.has(id) || present.has(id)) continue;
+      // Other tabs are mounted at zero size. They don't owe an entrance
+      // animation, and waiting for them holds the planner until its timeout.
+      if (card.closest('[data-board-tab-hidden]') || typeof card.animate !== 'function') {
+        present.add(id);
+        continue;
+      }
       const rect = card.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) continue;
-      animated.add(id);
-      card.animate(workbenchDealMotion(origin, rect, card.offsetWidth || rect.width),
-        {duration:560, easing:'cubic-bezier(.22, 1, .36, 1)', fill:'backwards'});
+      present.add(id);
+      frames.push({card, id, rect, width:card.offsetWidth || rect.width});
     }
-    if (animated.size === ids.size) {
+    // Read all the final rectangles before starting any transform.
+    for (const [index, {card, id, rect, width}] of frames.entries()) {
+      animated.add(id);
+      card.animate(workbenchDealMotion(origin, rect, width),
+        {duration:560, delay:Math.min(175, index * 35), easing:'cubic-bezier(.22, 1, .36, 1)', fill:'backwards'});
+    }
+    if (present.size === ids.size) {
       observer.disconnect(); clearTimeout(timer); timer = setTimeout(finish, 420);
     }
   };
@@ -431,8 +443,11 @@ export function patchResearchCreationProgress(source) {
   const waitForAllCards = 'if ([...ids].every(id => shown.has(id)))';
   if (source.includes(waitForAllCards)) source = replaceOnce(source, waitForAllCards,
     "if ([...ids].every(id => shown.has(id) || researchWorkspace.isWorkbenchPanelRemoved?.(plan.id,id)))");
-  source = source.replace('workbenchRevealAt: Date.now() + plan.panels.indexOf(p) * 500',
-    'workbenchRevealAt: Date.now() + plan.panels.indexOf(p) * 120')
+  // Waiting 120ms per node to mount delays the last paint acknowledgement
+  // by up to 3.48s. Mount every placeholder at once and stagger only the
+  // entry transforms above. A real paint is still required before dispatch.
+  source = source.replace(/workbenchRevealAt: Date\.now\(\) \+ plan\.panels\.indexOf\(p\) \* (?:500|120)\b/,
+    'workbenchRevealAt: 0')
   if (!source.includes('generationStartedAt: odysseyCreationIntents.get(sessionId)?.startedAt')) {
     const status = source.includes("p.taskId || p.pending ? 'queued'") ? "p.taskId || p.pending" : "p.taskId";
     const before = `generationStatus: p.preparedOutput ? 'completed' : ${status} ? 'queued' : 'failed', generationLastSeq: p.preparedOutput ? 1 : 0,`;

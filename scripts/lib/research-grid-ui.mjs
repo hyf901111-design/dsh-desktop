@@ -86,13 +86,25 @@ export function WorkbenchIcon({name}) {
 export function installWorkbenchTitle(el){
   const text=el.firstElementChild;let animation=null;
   const stop=()=>{animation?.cancel();animation=null};
-  const measure=()=>{el.dataset.overflow=String(text.scrollWidth>el.clientWidth+1);stop()};
+  // A new board can mount dozens of titles together. Consume the two box
+  // sizes after layout instead of forcing it once for every mounted title.
+  let titleWidth,copyWidth;
+  const measure=entries=>{
+    for(const {target,contentRect} of entries){
+      if(target===el)titleWidth=contentRect.width;
+      if(target===text)copyWidth=contentRect.width;
+    }
+    if(titleWidth===undefined||copyWidth===undefined)return;
+    const overflow=String(copyWidth>titleWidth+1);
+    if(el.dataset.overflow!==overflow)el.dataset.overflow=overflow;
+    stop();
+  };
   const start=()=>{stop();const distance=text.scrollWidth-el.clientWidth;if(distance<=1||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
     const travel=Math.max(1000,distance/30*1000),pause=900,total=travel*2+pause*2;
     animation=text.animate([{transform:'translateX(0)',offset:0},{transform:'translateX(0)',offset:pause/total},{transform:'translateX(-'+distance+'px)',offset:(pause+travel)/total},{transform:'translateX(-'+distance+'px)',offset:(pause*2+travel)/total},{transform:'translateX(0)',offset:1}],{duration:total,iterations:Infinity,easing:'linear'});
   };
-  const observer=new ResizeObserver(measure);observer.observe(el);observer.observe(text);measure();
-  el.addEventListener('mouseenter',start);el.addEventListener('mouseleave',stop);el.addEventListener('focus',start);el.addEventListener('blur',stop);document.fonts?.addEventListener('loadingdone',measure);
+  const observer=new ResizeObserver(measure);observer.observe(el);observer.observe(text);
+  el.addEventListener('mouseenter',start);el.addEventListener('mouseleave',stop);el.addEventListener('focus',start);el.addEventListener('blur',stop);
   return ()=>{stop();observer.disconnect();el.removeEventListener('mouseenter',start);el.removeEventListener('mouseleave',stop);el.removeEventListener('focus',start);el.removeEventListener('blur',stop);document.fonts?.removeEventListener('loadingdone',measure)};
 }
 export function WorkbenchTitle({title,systemTitle=false}){

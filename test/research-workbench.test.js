@@ -1,5 +1,5 @@
 import { Window } from 'happy-dom';
-import { patchFigmaFinalCanvas, patchWorkbenchPanelGuard } from '../scripts/lib/figma-canvas-client.mjs';
+import { patchWorkbenchPanelGuard } from '../scripts/lib/figma-canvas-client.mjs';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,11 +18,11 @@ function toolPanel(n) { const {height, ...p} = panel(n); return {...p, size: hei
 function fake() { const f = new Proxy(function () { }, { get: () => f, apply: () => f }); return f; }
 async function bundle() {
     let descriptor;const win=new Window();
-    runInNewContext(patchFigmaFinalCanvas(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')), { document:win.document, window: { __ModuleLoader__: { load: (d) => descriptor = d } }, URL, TextEncoder, TextDecoder, AbortController, setTimeout, clearTimeout });
+    runInNewContext(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8'), { document:win.document, window: Object.assign(win, { __ModuleLoader__: { load: (d) => descriptor = d } }), Event:win.Event, CustomEvent:win.CustomEvent, URL, TextEncoder, TextDecoder, AbortController, setTimeout, clearTimeout });
     return descriptor.factory(() => fake());
 }
 it('passes the actual on-screen canvas height through the packaged resize path', async () => {
-    const patched=patchFigmaFinalCanvas(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'));
+    const patched=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8');
     expect(patched).toContain('previous.visibleHeight!==visibleHeight');
     expect(patched).toContain('const next={width:bounds.width,height:bounds.height,visibleHeight,availableWidth}');
 });
@@ -572,13 +572,13 @@ describe('研究工作台', () => {
         const client = await bundle(), workspace = client.createResearchWorkspaceSession(store(), 'sizes');
         workspace.applyWorkbench({ id: 'sizes', panels: planned.map((p,i) => ({ ...p, nodeId: `s${i}`, taskId: `t${i}` })) });
         workspace.updateNodeGeometry('s0', { height: 3500, sizeMode: 'auto' });
-        // A tall automatic S card upgrades both axes to L; 320×456 is not a valid preset.
+        // A single measurement must not overwrite the planned sizes of a running workbench.
         expect(workspace.getSnapshot().artifacts[0]).toMatchObject({ width: 320, height: 220, sizeMode: 'auto' });
         const times = workspace.getSnapshot().artifacts.map(p => p.workbenchRevealAt);
-        expect(times[1]-times[0]).toBeGreaterThanOrEqual(120);
+        expect(times).toEqual([0,0,0,0]); // Animation must not hold up the mount receipt.
         workspace.organizeCanvas(new Map([['s0', {width: 720, height: 3500}]]));
         const nodes = workspace.getSnapshot().artifacts;
-        expect(nodes.map(n=>n.height)).toEqual([220,220,220,220]);
+        expect(nodes.map(n=>n.height)).toEqual(planned.map(p=>p.height));
         expect(nodes[0].containerPrompt).toBe(planned[0].prompt);
         expect(nodes.every(n=>n.width<=656&&n.height<=456)).toBe(true);
         workspace.updateNodeGeometry('s0', { width: 420, height: 3500, sizeMode: 'manual' });
