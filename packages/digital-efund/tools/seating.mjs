@@ -129,16 +129,13 @@ export function arrange(area, members) {
     const pin = pins.get(person.membershipId)
     if (pin) seat(person, pin.floor, pin.deskId, true)
   }
+  if (single) return result
   // Moving one person to an empty chair should not shift all subsequent
   // occupants. Preserve each automatic seat unless a pin displaced it.
   const displaced = []
   people.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   for (const [i, person] of people.entries()) {
     if (pins.has(person.membershipId)) continue
-    if (single && i >= capacity) {
-      displaced.push(person)
-      continue
-    }
     const floor = Math.floor(i / capacity) + 1
     const id = homes[i % capacity]
     if (occupied.has(floor + '/' + id) || counts.get(floor) >= capacity) displaced.push(person)
@@ -146,7 +143,6 @@ export function arrange(area, members) {
   }
   let floor = 1
   for (const person of displaced) {
-    if (single && counts.get(floor) >= capacity) break
     while (counts.get(floor) >= capacity) floor++
     seat(person, floor, homes.find(id => !occupied.has(floor + '/' + id)), false)
   }

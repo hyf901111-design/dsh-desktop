@@ -527,7 +527,10 @@ export class Office {
         ensure(isVenue(data.venue), '场景无效。')
         await this.refresh(data.venue)
         const current = this.directory.presence
-        if (!current?.allowed.includes(data.venue) || current.venue === data.venue) break
+        // Revision zero is the default location, not an actual visit. Announce
+        // the first visit even when the default venue is already the office.
+        if (!current?.allowed.includes(data.venue) ||
+          (current.venue === data.venue && (current.revision !== 0 || data.venue !== 'office'))) break
         try {
           await this.link.setPresence(data.venue, current.revision)
         } catch (error) {

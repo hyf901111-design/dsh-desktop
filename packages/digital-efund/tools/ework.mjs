@@ -42,11 +42,11 @@ function officeSeats(office, orgId, venue) {
     counts.set(floor, (counts.get(floor) ?? 0) + 1)
     taken.add(floor + '/' + deskId)
   }
-  if (office.waiting !== undefined) {
-    ensure(venue === 'office' && Array.isArray(office.waiting), invalid, 403)
-    for (const userId of office.waiting) {
+  if (office.visitors !== undefined) {
+    ensure(venue === 'office' && Array.isArray(office.visitors), invalid, 403)
+    for (const userId of office.visitors) {
       ensure(typeof userId === 'string' && idPattern.test(userId) && !seats.has(userId), invalid, 403)
-      seats.set(userId, { floor: 1, waiting: true })
+      seats.set(userId, { floor: 1, visiting: true })
     }
   }
   return seats
@@ -260,7 +260,8 @@ export class EWork {
     const directory = await this.#request(im + '/directory', undefined, undefined, false, venue)
     scope(directory, null, this.#account, venue)
     let profile
-    if (directory.assistantSync && (!directory.digitalOffice || directory.digitalOffice.seats.some(s => s.userId === this.#account))) {
+    if (directory.assistantSync && (!directory.digitalOffice || directory.digitalOffice.seats.some(s => s.userId === this.#account) ||
+      directory.digitalOffice.visitors?.includes(this.#account))) {
       try {
         const result = await this.#request(im + '/assistant-sync/profile/' + encodeURIComponent(primary))
         profile = result.value

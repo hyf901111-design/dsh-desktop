@@ -48,7 +48,7 @@ it('changes the managed roster and home positions with the live venue, leaving t
     {org:'same',area:'main'}, {org:'second',area:'other'}
   ] }
   const layouts = {
-    office: { layout:'efund-v1', seats:[{userId:'reader',floor:2,deskId:'director'},{userId:'u0',floor:1,deskId:'d32'}] },
+    office: { layout:'efund-v1', seats:[{userId:'u0',floor:1,deskId:'d32'}] },
     mcdonalds: { layout:'mcdonalds-v1', seats:[{userId:'u1',floor:2,deskId:'rail5'}] },
     theater: { layout:'theater-v1', seats:[{userId:'reader',floor:1,deskId:'cinema-2-2'},{userId:'u3',floor:1,deskId:'cinema-5-8'}] }
   }
@@ -71,9 +71,11 @@ it('changes the managed roster and home positions with the live venue, leaving t
     if (!headers.has('x-ework-digital-office')) return response
     expect(headers.get('x-ework-digital-office')).toBe('1')
     const venue = (headers.get('x-ework-digital-venue') ?? 'office') as keyof typeof layouts
+    if (venue === 'office') expect(headers.get('x-ework-fukai-single-floor')).toBe('1')
     visits.push(venue)
     return Response.json({...await response.json(),digitalOffice:{
       id:'main',name:'测试办公区',organizationId:'same',layout:layouts[venue].layout,presence,
+      ...(venue==='office' && presence.venue===venue ? {visitors:['reader']} : {}),
       seats: layouts[venue].seats.filter(s=>s.userId!=='reader'||presence.venue===venue),
     }})
   }
@@ -188,11 +190,9 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await avatar.waitFor()
     const face = await avatar.getAttribute('data-figure')
     const floors = scene.locator('#scene-floors')
-    expect(await floors.innerText()).toContain('2F')
-    await floors.getByRole('button',{name:'下一层'}).click()
-    expect(await floors.innerText()).toContain('1F')
+    expect(await floors.isVisible()).toBe(false)
     await go('office')
-    expect(await floors.innerText()).toContain('2F')
+    expect(await floors.isVisible()).toBe(false)
     expect(moves).toEqual(['office'])
     await side.getByRole('log',{name:'聊天记录'}).waitFor()
     expect(await side.locator('button,input,textarea,select,[contenteditable]').count()).toBe(0)

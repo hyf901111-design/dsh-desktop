@@ -105,6 +105,8 @@ try {
   await run("INSERT INTO digital_office_settings VALUES('ef',1,'test',?,unixepoch())",
     JSON.stringify([{id:'test',name:'指定席',mode:'selected',members:[membership.membership_id],seats:[]}]))
   assert.equal(calls.length,0)
+  assert.equal((await request()).status,403)
+  await run("INSERT INTO digital_office_presence VALUES('u1','office',1,unixepoch()),('u0','office',1,unixepoch())")
   assert.equal((await request()).status,200)
   assert.equal((await request({ownerId:'u0'},'u1')).status,200)
   assert.equal(calls.length,2)
@@ -154,11 +156,11 @@ try {
   console.log('ordinary speech: scene answer saved; zero room, reception, mailbox, task or history changes on either account')
   pending=()=>run("UPDATE yigoutong_assistant_sync SET revision=revision+1 WHERE user_id='u1'")
   assert.equal((await request()).status,403)
-  pending=()=>run("INSERT INTO digital_office_presence VALUES('u1','library',1,unixepoch())")
+  pending=()=>run("UPDATE digital_office_presence SET venue='library',revision=2 WHERE user_id='u1'")
   assert.equal((await request()).status,403)
   pending=undefined
   assert.equal((await request()).status,403)
-  await run("DELETE FROM digital_office_presence WHERE user_id='u1'")
+  await run("UPDATE digital_office_presence SET venue='office',revision=3 WHERE user_id='u1'")
   assert.deepEqual(await conversations(),before)
   console.log('authorization: wrong scene, disabled profile, foreign organization and in-flight changes blocked')
   const addressed=await post('@小岚 只回复我一句话')

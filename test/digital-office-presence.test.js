@@ -68,7 +68,12 @@ for (const venue of ['office','mcdonalds','theater']) {
     second[1].fixed = true
     second[1].deskId = plan.automaticDesks[3]
     const seats = combineSeats([...first,...second],venue)
-    expect(seats.length).toBe(2*floorCapacity-1)
+    if (venue === 'office') {
+      expect(seats).toEqual([
+        {userId:'a0',floor:1,deskId:first[0].deskId},
+        {userId:'both',floor:1,deskId:second[1].deskId},
+      ])
+    } else expect(seats.length).toBe(2*floorCapacity-1)
     expect(new Set(seats.map(s=>s.userId)).size).toBe(seats.length)
     expect(new Set(seats.map(s=>s.floor+'/'+s.deskId)).size).toBe(seats.length)
     expect(seats.filter(s=>s.floor===1)).toHaveLength(venue==='office' ? seats.length : floorCapacity)

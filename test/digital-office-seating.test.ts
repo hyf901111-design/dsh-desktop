@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { Floors } from '../packages/digital-efund/src/floors'
-import { capacity, floorOf, occupiedFloors, type Identity } from '../packages/digital-efund/src/identity'
-import { desks, homeDesks, meetingPlaces } from '../packages/digital-efund/src/layout'
+import { capacity, floorOf, occupiedFloors, onFloor, type Identity } from '../packages/digital-efund/src/identity'
+import { desks, homeDesks, meetingPlaces, visitorPlaces, clearance, distance, places } from '../packages/digital-efund/src/layout'
 import { findPath } from '../packages/digital-efund/src/routes'
 import { automaticDesks, deskIds, deskLabel, floorCapacity, officeRows } from '../packages/digital-efund/tools/seating.mjs'
 
@@ -106,3 +106,27 @@ it.each([18, 41])('keeps all %i colleagues on one floor, including meeting parti
   expect(life.meeting?.phase).toBe('complete')
   expect(life.workers.map(w => w.place.id)).toEqual(team.map(p => p.deskId))
 },15000)
+
+it('未指定工位的来访者站在可通行的公共区域，满员时自己仍可到访、聚焦', () => {
+  const floors = new Floors()
+  const pinned = deskIds.map(id => person(id,id,1))
+  const visitors = Array.from({length:visitorPlaces.length + 2}, (_,i) => ({
+    ...person('guest'+i,'',1),visiting:true,deskId:undefined,mine:i===visitorPlaces.length+1
+  }))
+  const visible = onFloor([...pinned,...visitors],1)
+  expect(visible.filter(p=>p.mine)).toHaveLength(1)
+  expect(visible.map(p=>p.deskId).filter(Boolean)).toEqual(deskIds)
+  floors.assign(visible,visitors.at(-1)!.id,new Set())
+  const guests = floors.visible.workers.slice(desks.length)
+  expect(guests.map(w=>w.place)).toEqual(visitorPlaces)
+  expect(guests.at(-1)!.focus).toBe(true)
+  for (const spot of visitorPlaces) {
+    expect(spot.kind).toBe('visit')
+    expect(spot.seat).toBe(0)
+    expect(clearance(spot.x,spot.z)).toBeGreaterThan(.42)
+    const other = visitorPlaces.filter(p=>p!==spot)
+    expect(Math.min(...other.map(p=>distance(p,spot)))).toBeGreaterThan(1.1)
+    expect(Math.min(...places.map(p=>distance(p,spot)))).toBeGreaterThan(.91)
+    expect(findPath(spot,meetingPlaces[0]!,other)).toBeTruthy()
+  }
+})

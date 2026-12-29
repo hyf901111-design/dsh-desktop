@@ -1,7 +1,7 @@
 import { seedOf, type Identity } from './identity'
 import { meetingCue, type Task } from './collaboration'
 import { OfficeLife } from './life'
-import { officePlan } from './layout'
+import { officePlan, visitorPlaces } from './layout'
 
 // Retain movement on visited floors while switching views. Only the visible
 // floor needs meshes. Simulate one hidden floor at a time in short steps,
@@ -15,11 +15,15 @@ export class Floors {
   visible = new OfficeLife([])
   constructor(private plan = officePlan) {}
   assign(people: Identity[], selected: string, busy: Set<string>, job?: Task) {
-    const key = JSON.stringify(people.map((p) => [p.id, p.floor, p.deskId]))
+    const key = JSON.stringify(people.map((p) => [p.id, p.floor, p.deskId, p.visiting]))
     let floor = this.floors.get(key)
     if (!floor) {
       // A previous venue can still be attached while a new one loads.
-      const assignments = people.map(p => p.deskId && this.plan.byId.get(p.deskId)?.kind === 'work' ? p.deskId : undefined)
+      let visitor = 0
+      const assignments = people.map(p => {
+        if (this.plan === officePlan && p.visiting) return visitorPlaces[visitor++]
+        return p.deskId && this.plan.byId.get(p.deskId)?.kind === 'work' ? p.deskId : undefined
+      })
       const life = new OfficeLife(people.map(p => seedOf(p.id)), this.plan, assignments)
       floor = { people, life, at: this.now }
     }

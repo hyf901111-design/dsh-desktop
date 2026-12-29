@@ -7,7 +7,7 @@ import { filterMembers, memberPicker, showSelection } from './member-picker'
 import { desktop } from './desktop'
 import { placeName, meetingZone, venueNames, type Presence, type VacantVenue, type Venue } from './venue-switch'
 import type { Feedback, MeetingControl } from './collaboration'
-import { floorOf, occupiedFloors, memberName, standIns, type Identity } from './identity'
+import { floorOf, onFloor, occupiedFloors, memberName, standIns, type Identity } from './identity'
 import { portrait } from './portraits'
 
 import {
@@ -276,7 +276,7 @@ export function mountChat(
   }
   function updateStage() {
     hint.hidden = true
-    const visible = roster().filter((person, i, people) => !person.waiting && floorOf(people, i) === floor)
+    const visible = onFloor(roster(), floor)
     const working = new Set<string>(state?.elsewhere)
     for (const j of state?.jobs ?? [])
       for (const part of j.parts)

@@ -110,6 +110,16 @@ add('call', 'window', 9.801, -4.72, 1.578)
 add('call', 'phone', -2.934, -7.112, -2.873)
 add('visit', 'visitor', -7.573, 3.917, -2.745)
 add('welcome', 'reception', -6.516, 2.358, -0.61)
+// Standing room in reception, by the reading area and along the aisles.
+// Separate from the bookable chairs and from destinations for coffee breaks.
+export const visitorPlaces: Place[] = ([
+  [-3.23, 3.07, -1.17], [-8.97, 3.75, 1.95], [-6.02, -0.21, 0.81], [0.78, 1.49, -0.784],
+  [-1.66, 3.93, -2.1], [-8.35, 2.35, 0.57], [-3, -2.67, 0.98], [-5.78, 4.015, 1],
+  [-1.95, 5.67, 2.01], [5.4, 6.02, -1.46], [4.74, 1.84, 0.49], [-5.97, -1.84, 0.68],
+  [8.75, -2.75, -1.5], [-3.94, 4.09, 2.1],
+] as const).map(([x, z, yaw], i) => ({
+  x, z, yaw, id: 'guest-' + i, kind: 'visit', seat: 0, turn: 0, door: { x, z },
+}))
 export const byId = new Map(places.map((p) => [p.id, p]))
 // Leave gaps within every row. Preserve each existing agent's desk as
 // the team grows, then fill the rear row, the window and the aisle seats.
