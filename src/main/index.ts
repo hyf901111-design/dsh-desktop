@@ -1939,7 +1939,9 @@ async function bootstrap(): Promise<void> {
   },sharedKnowledge:(current,id)=>!accountService?.authenticated||researchBoardsService?.isSharedSession(id)?{}:sharedKnowledgeCapabilityHandlers(knowledgeShared,knowledgeContent,current),knowledge:(current,id)=>researchBoardsService?.isSharedSession(id)?{}:knowledgeCapabilityHandlers(knowledge,knowledgeShared,knowledgeContent,knowledgeView,current,knowledgeSearch),get conversationComponents(){return conversationComponentsReady?conversationComponentsService:undefined},notes:()=>notesDocumentAdapter,owner:()=>integrationOwner()||'local',windowIdentity:()=>mainWindow,canWrite:canWriteSpreadsheet,canRead:sessionId=>{try{if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true}catch{return false}},scheduled:id=>isScheduledSession(id),send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('客户端窗口不可用。');mainWindow.webContents.send('client-capabilities:navigate',value)},canvasAvailable:id=>canvasActions.isAvailable(id),
     visibleCanvas:(chat,id,method,args,signal)=>canvasActions.executeVisible(chat,id,method,args,signal),
     canvas:(sessionId,method,args,signal)=>canvasActions.execute({sessionId,method,args},signal),window:clientWindowAction})
-  onServiceQuit(installClientCapabilityBinding({ipcMain,getWindow:()=>mainWindow,service:clientCapabilities}))
+  const closeCapabilityBinding = installClientCapabilityBinding({ipcMain,getWindow:()=>mainWindow,service:clientCapabilities})
+  onServiceQuit(closeCapabilityBinding.stop)
+  app.once('will-quit', closeCapabilityBinding)
 
   const researchPdfRenderer = new ResearchPdfRenderer()
   onServiceQuit(() => researchPdfRenderer.dispose())

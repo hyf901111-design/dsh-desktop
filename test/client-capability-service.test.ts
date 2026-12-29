@@ -64,6 +64,24 @@ it('rechecks trusted window IPC and does not accept model/UI target fields',()=>
  expect(()=>bind({sender:{},senderFrame:frame},{sessionId:'s',mode:'research',active:true})).toThrow('main')
  expect(()=>h.service.bind({sessionId:'s',mode:'research',active:true,nodeId:'other'})).toThrow('上下文')
 })
+it('keeps trusted shutdown IPC alive for late header events without allowing new bindings',()=>{
+ const h=harness(),handlers=new Map(),frame={processId:1,routingId:2},window={isDestroyed:()=>false,webContents:{mainFrame:frame}}
+ const event={sender:window.webContents,senderFrame:frame},request={sessionId:'s',mode:'research',active:true}
+ const dispose=vi.spyOn(h.service,'dispose')
+ const close=installClientCapabilityBinding({ipcMain:{removeHandler:(n:string)=>handlers.delete(n),handle:(n:string,fn:any)=>handlers.set(n,fn)},getWindow:()=>window,service:h.service})
+ expect(handlers.get('client-capabilities:bind')(event,request)).toEqual({ok:true})
+ close.stop()
+ expect(dispose).toHaveBeenCalledOnce()
+ expect(handlers.get('client-capabilities:bind')(event,request)).toEqual({ok:false})
+ expect(handlers.get('client-capabilities:bind')(event,{...request,active:false})).toEqual({ok:false})
+ expect(handlers.get('client-capabilities:navigation-prepare')(event,'late')).toBe(false)
+ expect(handlers.get('client-capabilities:navigation-result')(event,{id:'late',ok:true})).toBe(false)
+ expect(()=>handlers.get('client-capabilities:bind')({...event,sender:{}},request)).toThrow('main')
+ expect(h.service.currentVisibleContext()).toBeUndefined()
+ close()
+ expect(handlers.size).toBe(0)
+ expect(dispose).toHaveBeenCalledOnce()
+})
 it('keeps same-turn receipts beyond UI heartbeat intervals and refreshes a newly available canvas catalog',async()=>{
  const h=harness();h.noCanvas();await h.catalog();expect((await h.action('ui.zoom.in') as any).data.zoomLevel).toBe(.5)
  h.expire(600001);h.bind();h.o.canvasAvailable=()=>true

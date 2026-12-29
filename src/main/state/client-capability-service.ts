@@ -304,9 +304,24 @@ export class ClientCapabilityService{
  dispose(){this.binding?.controller.abort();for(const turn of this.turns.values())turn.notes?.dispose();this.binding=undefined;this.turns.clear();this.authorities.clear();this.handoffs.clear();this.messagingSessions.clear();this.navigation=undefined}
 }
 export function installClientCapabilityBinding(options:{ipcMain:any;getWindow():TrustedWindow|undefined;service:ClientCapabilityService}){
+ // The renderer may still unmount or refresh its header during the last
+ // save. Revoke the active turn immediately and keep a rejecting endpoint
+ // until the last window has actually closed.
+ let stopped=false
+ const stop=()=>{
+  if(stopped)return
+  stopped=true
+  options.service.dispose()
+ }
  options.ipcMain.removeHandler('client-capabilities:bind')
- registerTrustedMainWindowHandler(options.ipcMain,'client-capabilities:bind',options.getWindow,(_event,value)=>options.service.bind(value))
- registerTrustedMainWindowHandler(options.ipcMain,'client-capabilities:navigation-prepare',options.getWindow,(_event,id)=>options.service.prepareNavigation(id))
- registerTrustedMainWindowHandler(options.ipcMain,'client-capabilities:navigation-result',options.getWindow,(_event,value)=>options.service.acknowledgeNavigation(value))
- return()=>{options.ipcMain.removeHandler('client-capabilities:bind');options.ipcMain.removeHandler('client-capabilities:navigation-result');options.ipcMain.removeHandler('client-capabilities:navigation-prepare');options.service.dispose()}
+ registerTrustedMainWindowHandler(options.ipcMain,'client-capabilities:bind',options.getWindow,(_event,value)=>stopped?{ok:false}:options.service.bind(value))
+ registerTrustedMainWindowHandler(options.ipcMain,'client-capabilities:navigation-prepare',options.getWindow,(_event,id)=>!stopped&&options.service.prepareNavigation(id))
+ registerTrustedMainWindowHandler(options.ipcMain,'client-capabilities:navigation-result',options.getWindow,(_event,value)=>!stopped&&options.service.acknowledgeNavigation(value))
+ const close=()=>{
+  options.ipcMain.removeHandler('client-capabilities:bind')
+  options.ipcMain.removeHandler('client-capabilities:navigation-result')
+  options.ipcMain.removeHandler('client-capabilities:navigation-prepare')
+  stop()
+ }
+ return Object.assign(close,{stop})
 }
