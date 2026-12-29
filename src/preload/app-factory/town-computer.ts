@@ -129,7 +129,9 @@ export function mountTownComputers(
     }
     trip.claimed = true
     return {
-      stop: trip.level.stop,
+      stop: 'desk' in trip.level.stop
+        ? { ...trip.level.stop, park: trip.level.shot?.park }
+        : trip.level.stop,
       mount(scene: HTMLIFrameElement) {
         if (returning !== trip) return
         levels.pop()

@@ -8,6 +8,9 @@ export function checkFlight(win: Window & typeof globalThis, shot?: ComputerFlig
   if (!shot || !valid(shot.photo) || !Array.isArray(shot.frames) || shot.frames.length > 36 ||
       !shot.frames.every(valid) || !Number.isFinite(shot.aspect) || !Number.isFinite(shot.ratio) ||
       shot.aspect < .1 || shot.aspect > 10 || shot.ratio < .5 || shot.ratio > 4) return
+  if (shot.park && (!(shot.park.image instanceof win.Blob) || shot.park.image.type !== 'image/png' ||
+      !shot.park.image.size || shot.park.image.size > 2 * 1024 * 1024 || typeof shot.park.night !== 'boolean'))
+    delete shot.park
   return shot
 }
 
@@ -33,6 +36,13 @@ export function trimFlights(levels: { shot?: ComputerFlight }[]) {
     }
     if (bytes <= left) left -= bytes
     else shot.frames = []
+  }
+  // Give the visible rings and camera motion priority over the park cache.
+  for (let i = levels.length - 1; i >= 0; --i) {
+    const shot = levels[i]!.shot
+    if (!shot?.park) continue
+    if (shot.park.image.size > left) delete shot.park
+    else left -= shot.park.image.size
   }
 }
 

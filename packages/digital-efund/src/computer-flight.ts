@@ -1,7 +1,9 @@
 // Only the town's own WebGL canvas is sampled. No client UI, chat or user
 // desktop is captured. Store compressed frames, never a live rendering surface.
+export type ParkPhoto = { image: Blob; night: boolean }
 export type ComputerFlight = {
   photo: Blob
+  park?: ParkPhoto
   frames: Blob[]
   aspect: number
   ratio: number
@@ -10,7 +12,7 @@ export type ComputerFlight = {
 // Share the exact glass extents between the projection and the client bezel.
 export const glassFill = 0.79
 // Camera travel leaves room for the handoff to the live desktop.
-export const approachMs = 450
+export const approachMs = 425
 
 export function recordFlight(ratio: number, screenScale = 1) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')

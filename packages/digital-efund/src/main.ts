@@ -294,6 +294,7 @@ async function start() {
     if (room.isOpen) room.close()
     chat.hover(undefined, -1, -1)
     desks?.open(index, tour, computer, event)
+    if (computer.current) computer.rememberPark(park.photograph())
     request()
   }
   bind(
@@ -471,7 +472,7 @@ async function start() {
     const shadows = silhouette !== key || timeChanged || now - lastShadow > 88
     if (shadows) lastShadow = now
     key = silhouette
-    const backdrop = park.draw(tour.camera, venue, root.hasAttribute('data-night'), bufferWidth, bufferHeight, arrival?.progress)
+    const backdrop = park.draw(tour.camera, venue, root.hasAttribute('data-night'), bufferWidth, bufferHeight, arrival?.progress, atComputer)
     if (backdrop && world.cinema) backdrop.opacity *= 1 - world.cinema.darkness * 0.87
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows, backdrop)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
@@ -648,12 +649,15 @@ async function start() {
   if (returning === 'office') {
     const stop = await desktop?.returnStop
     if (signal.aborted) return
+    if (sameSession && stop && 'desk' in stop && stop.park) await park.restore(stop.park, signal)
+    if (signal.aborted) return
     if (sameSession && stop && 'desk' in stop && await home.resumeOffice()) {
-      if (sameSession) desks?.restore(stop, tour)
+      if (!sameSession || !desks?.restore(stop, tour)) park.invalidate()
       request()
       return
     }
     if (signal.aborted) return
+    park.invalidate()
     home.showMap()
     mapReady = home.decodeMap()
     request()

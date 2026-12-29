@@ -210,7 +210,8 @@ export async function buildOffice(surfaces = new Surfaces()) {
   const art = layer('茶水间月面图', pantryArt)
   const end = layer('迎宾绿植台', lobbyEnd)
   const entry = layer('入口磨砂玻璃', entrance)
-  const green = layer('苔藓墙', mossWall)
+  // Keep the original cutaway order while the entrance faces away.
+  const green = layer('苔藓墙', () => {})
   const alcove = layer('蓝色长凳木饰面', waitingBack)
   const collection = layer('阅读角书墙', library)
   const screen = layer('电视背景墙', loungeScreen)
@@ -260,6 +261,7 @@ export async function buildOffice(surfaces = new Surfaces()) {
     art.visible = eye || (!meeting && dz < -0.081 && hall)
     entry.visible = eye || dz < -0.31
     green.visible = eye || (dz < -0.09 && !frontRoom && !meeting)
+    if (green.visible && !green.children.length) green.add(Kit.build(green.name, surfaces, mossWall))
     alcove.visible = eye || (!meeting && dz > -0.058 && (wide || z > 1.29))
     collection.visible = eye || (!meeting && dz < -0.058 && hall)
     screen.visible = eye || (!meeting && dx < -0.046 && (wide || x < -1.05))

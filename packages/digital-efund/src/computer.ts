@@ -1,10 +1,10 @@
-import { recordFlight, type ComputerFlight } from './computer-flight'
+import { recordFlight, type ComputerFlight, type ParkPhoto } from './computer-flight'
 import type { Tour } from './camera'
 import { desktop } from './desktop'
 import { deskLabel } from '../tools/seating.mjs'
 import css from './computer.css?raw'
 
-export type OfficeStop = { desk: string; view: ReturnType<Tour['bookmark']> }
+export type OfficeStop = { desk: string; view: ReturnType<Tour['bookmark']>; park?: ParkPhoto }
 export type HomeStop = { lot: number; org?: string; focused?: boolean }
 export type Stop = { id: string; index: number } & (OfficeStop | HomeStop)
 export type Computer = ReturnType<typeof createComputer>
@@ -45,7 +45,7 @@ export function createComputer(signal: AbortSignal) {
   const locale = new MutationObserver(localize)
   locale.observe(root, { attributes: true, attributeFilter: ['lang', 'data-odyssey-locale'] })
   document.body.append(shield)
-  let flight: { stop: Stop; recorder: ReturnType<typeof recordFlight>; exit(): void; enter(shot?: ComputerFlight): void; sent: boolean } | undefined
+  let flight: { stop: Stop; recorder: ReturnType<typeof recordFlight>; exit(): void; enter(shot?: ComputerFlight): void; sent: boolean; park?: ParkPhoto } | undefined
   let timer = 0
   const dismiss = () => {
     if (!flight) return
@@ -108,13 +108,22 @@ export function createComputer(signal: AbortSignal) {
       if (!flight || flight.sent || ('desk' in flight.stop) !== (canvas.id === 'view')) return
       flight.recorder.capture(canvas)
     },
+    rememberPark(snapshot: Promise<ParkPhoto | undefined>) {
+      const active = flight
+      void snapshot.then(park => {
+        if (active && active === flight && !active.sent) active.park = park
+      }).catch(() => {})
+    },
     arrived() {
       if (!flight || flight.sent) return
       flight.sent = true
       timer = window.setTimeout(dismiss, 8000)
       const active = flight
       void active.recorder.finish().catch(() => undefined).then(shot => {
-        if (active === flight && !signal.aborted) active.enter(shot)
+        if (active === flight && !signal.aborted) {
+          if (shot && active.park) shot.park = active.park
+          active.enter(shot)
+        }
       })
     },
     dismiss,

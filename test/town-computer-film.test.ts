@@ -52,6 +52,21 @@ it('bounds the whole stack, favouring recent flights and keeping the endpoints o
   expect(used.reduce((n, blob) => n + blob.size, 0)).toBeLessThanOrEqual(12 * 1024 * 1024)
 })
 
+it('keeps office scenery within the same stack budget and drops invalid scenery independently', () => {
+  const image = new Blob([new Uint8Array(1024 * 1024)], { type: 'image/png' })
+  const levels = Array.from({ length: 12 }, () => ({
+    shot: { ...shot(), frames: [], park: { image, night: false } } as ComputerFlight,
+  }))
+  trimFlights(levels)
+  expect(levels[0]!.shot.park).toBeUndefined()
+  expect(levels.at(-1)!.shot.park?.image).toBe(image)
+  expect(levels.reduce((n, { shot }) => n + shot.photo.size + (shot.park?.image.size ?? 0), 0)).toBeLessThanOrEqual(12 * 1024 * 1024)
+  const bad = { ...shot(), park: { image: photo, night: true } }
+  const safe = checkFlight({ Blob } as Window & typeof globalThis, bad)
+  expect(safe?.park).toBeUndefined()
+  expect(safe?.photo).toBe(photo)
+})
+
 it('keeps the monitor in view when resizing and degrades safely for a bad photo', () => {
   const win = { innerWidth: 1200, innerHeight: 800, Blob } as Window & typeof globalThis
   const flight = shot()

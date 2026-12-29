@@ -108,8 +108,12 @@ export function officeComputers(
   }
   function restore(saved: Stop & OfficeStop, tour: Tour) {
     const target = targets[saved.index]
-    if (target?.desk === saved.desk && target.person?.id === saved.id) tour.restoreBookmark(saved.view)
-    else tour.landAt()
+    if (target?.desk === saved.desk && target.person?.id === saved.id) {
+      tour.restoreBookmark(saved.view)
+      return true
+    }
+    tour.landAt()
+    return false
   }
   function open(index: number, tour: Tour, computer: Computer, event: MouseEvent) {
     const target = targets[index]

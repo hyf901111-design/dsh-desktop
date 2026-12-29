@@ -393,6 +393,11 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await map.waitFor({ state: 'hidden' })
     expect(await depth()).toBeNull()
     expect(await scale()).toBe(1)
+    const backdrop = await scene.locator('html').evaluate(async () => {
+      const stop = await (window as any).digitalOffice.returnStop
+      return stop.park?.image?.type
+    })
+    expect(backdrop).toBe('image/png')
     expect(await exit.count()).toBe(0)
     expect(tab.frames().length).toBe(frames)
     expect(fixture.delivered).toEqual([])

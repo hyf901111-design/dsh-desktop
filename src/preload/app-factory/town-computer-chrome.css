@@ -93,7 +93,7 @@ html[data-town-zoom]::view-transition-new(root) {
   mix-blend-mode: normal;
   pointer-events: none;
   transform-origin: center;
-  animation: town-screen-in 205ms cubic-bezier(.21, .76, .22, 1) both;
+  animation: town-screen-in 175ms cubic-bezier(.21, .76, .22, 1) both;
 }
 html[data-town-zoom]::view-transition-old(root) {
   animation-name: town-screen-out;
