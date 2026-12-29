@@ -129,7 +129,7 @@ it('paints each bundled shortcut and its first hover with network requests block
       }
       return count
     }
-    const order = ['messaging', digitalEfundAppId, 'browser', 'knowledge', 'image-factory', 'plugin', 'scheduled', 'research', 'note', 'spreadsheet', 'presentation', 'odyssey-cyclops', 'odyssey-sirens', 'odyssey-ithaca', troyAppId, 'manage-apps', 'app-factory']
+    const order = ['messaging', digitalEfundAppId, 'browser', 'knowledge', 'image-factory', 'plugin', 'scheduled', 'research', 'note', 'spreadsheet', 'presentation', 'games', 'manage-apps', 'app-factory']
     expect(await nav.locator('[data-home-app]').evaluateAll(buttons => buttons.map(button => button.dataset.homeApp))).toEqual(order)
     const knowledge = nav.getByRole('button', { name: '知识库', exact: true })
     await knowledge.click()
@@ -152,6 +152,16 @@ it('paints each bundled shortcut and its first hover with network requests block
       await button.hover()
       expect(await tip.textContent(), app).toBe(await button.getAttribute('aria-label'))
       expect(await brightPixels(icon), app).toBeGreaterThanOrEqual(restingPixels)
+      if (app === 'games') {
+        expect(await icon.locator('b').count()).toBe(4)
+        await button.click()
+        const panel = page.getByRole('dialog', { name: '游戏', exact: true })
+        for (const id of ['odyssey-cyclops', 'odyssey-sirens', 'odyssey-ithaca', troyAppId]) {
+          expect(await brightPixels(panel.locator(`[data-game-app="${id}"] b`)), id).toBeGreaterThan(40)
+        }
+        await page.keyboard.press('Escape')
+        expect(await page.evaluate(() => window.openedHomeApp)).toBe('knowledge')
+      }
     }
   } finally {
     await page.close()
