@@ -67,9 +67,9 @@ export function place(el: HTMLElement, x: number, y: number) {
 export function viewLimits(w: number, h: number) {
   const minimum = max(w / (plan.width - 4), h / (plan.height - 12))
   const fit = max(minimum, min(w / 124, h / 113))
-  // Start closer to the plaza without giving up the full plot overview
-  // or the previous zoom range. The short axis keeps both bridges in view.
-  const entry = max(minimum, min(w / 92, h / 82))
+  // Frame the plaza between the office roof and the market on the south bank.
+  // Manual zoom still uses the wider residential overview as its reference.
+  const entry = max(minimum, min(w / 78, h / 70))
   return { entry, fit, min: max(minimum, fit * 0.76), max: fit * 2.85 }
 }
 export function bounded(x: number, y: number, unit: number, w: number, h: number) {

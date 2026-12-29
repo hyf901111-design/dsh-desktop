@@ -342,14 +342,15 @@ it('整片南岸共用同一投影，所有街道、院落和屋顶始终留在�
 
 it('首屏拉近中央广场且保留市场入口，缩回全景后所有住宅仍可访问', () => {
   for (const [w, h] of [
+    [1280, 830],
     [905, 831],
     [1333, 831],
     [970, 715],
     [1040, 720],
   ] as const) {
     const { fit, entry, min } = viewLimits(w, h)
-    expect(entry/fit).toBeGreaterThan(1.25)
-    expect(entry/fit).toBeLessThan(1.45)
+    expect(entry / fit).toBeGreaterThan(1.5)
+    expect(entry / fit).toBeLessThan(1.65)
     const start = townFraming(h, entry)
     const centre = bounded(start.x, start.y, entry, w, h)
     expect(Math.abs(centre.x)).toBeLessThan(w*.04)
