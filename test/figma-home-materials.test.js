@@ -34,6 +34,53 @@ async function setContent(page, html) {
   await page.addScriptTag({ content: shellRuntime })
 }
 
+it('keeps an offscreen slide measurement from restyling the whole workspace', async () => {
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  try {
+    await setContent(page, `<style>
+      /* The browser workspace can mount this rule alongside the desktop shell. */
+      .eb-root:has(>.eb-overlay-layer>*) { --eb-titlebar-region:no-drag }
+    </style><body>
+      <main class="pI_x6G_frame">
+        <div class="wSkVaW_root" data-odyssey-page="research"><header class="wSkVaW_header"></header></div>
+        <section>${'<div>内容</div>'.repeat(300)}</section>
+      </main>
+      <aside data-dsh-panel-host data-odyssey-panel-right="open"><div class="t8lSSG_panel"></div></aside>
+      <div id="measure" style="position:fixed;visibility:hidden;left:-10000px;width:1240px;contain:layout style paint"></div>
+    </body>`)
+    await page.evaluate(() => document.fonts.ready.then(() => document.body.offsetWidth))
+    const session = await page.context().newCDPSession(page)
+    const counts = []
+    session.on('Tracing.dataCollected', ({ value }) => {
+      for (const event of value) {
+        if (event.name === 'UpdateLayoutTree' && Number.isFinite(event.args?.elementCount)) counts.push(event.args.elementCount)
+      }
+    })
+    const complete = new Promise(resolve => session.once('Tracing.tracingComplete', resolve))
+    await session.send('Tracing.start', { categories: 'devtools.timeline', transferMode: 'ReportEvents' })
+    try {
+      const width = await page.evaluate(() => {
+        const host = document.getElementById('measure')
+        const child = document.createElement('div')
+        child.textContent = '幻灯片'
+        host.append(child)
+        const size = child.clientWidth
+        child.remove()
+        void host.clientWidth
+        return size
+      })
+      expect(width).toBe(1240)
+    } finally {
+      await session.send('Tracing.end')
+      await complete
+      await session.detach()
+    }
+    // Count elements, not milliseconds, so a slow machine has the same budget.
+    expect(counts.length).toBeGreaterThan(0)
+    expect(Math.max(...counts)).toBeLessThan(100)
+  } finally { await page.close() }
+})
+
 it('research header keeps its vertical fade at both edges and covers the top-right cutout', async () => {
   const page = await browser.newPage({ viewport: { width: 720, height: 160 }, deviceScaleFactor: 1 })
   try {

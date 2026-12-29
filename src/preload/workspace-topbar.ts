@@ -172,7 +172,10 @@ body button.workspace-session-add:is(:hover,:focus-visible){
 body button.workspace-session-add:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 body :is(.workspace-app-topbar,[data-srb-session-header]) > button.workspace-session-add{margin-inline-start:auto;order:4}
 body [data-srb-utilities] > button.workspace-session-add{order:-1}
-body:has([data-odyssey-panel-right="closed"]) .workspace-app-topbar:has(> .workspace-session-add){padding-inline-end:88px}
+body:has([data-odyssey-panel-right="closed"]) { --odyssey-right-closed:on; }
+@container style(--odyssey-right-closed:on) {
+  :root body .workspace-app-topbar:has(> .workspace-session-add){padding-inline-end:88px}
+}
 @container(max-width:480px){body button.workspace-session-add{width:28px;height:28px}}
 
 :is(.workspace-app-topbar,[data-srb-session-header]) .eb-workspace-controls :is(.eb-workspace-toggle,.eb-workspace-edit,[data-workspace-native-view]){
@@ -187,10 +190,13 @@ body:has([data-odyssey-panel-right="closed"]) .workspace-app-topbar:has(> .works
 html[data-workspace-tabs-switching] :is(.eb-workspace-tabs,.eb-workspace-toggle>i){transition:none}
 body .eb-workspace-edit{display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0!important;-webkit-app-region:no-drag}
 .eb-workspace-edit>i{width:16px;height:16px;background:currentColor;mask:url('${workspaceSettingsIcon.replaceAll("'", '%27')}') center/contain no-repeat}
-body:has(>.workspace-view-settings[open]){--odyssey-popup-window-drag:no-drag}
-body:has(>.workspace-view-settings[open]) > #dsh-desktop-drag-region{display:none}
-body:has(>.workspace-view-settings[open]) :is(.wSkVaW_header,.wSkVaW_titleRow,.workspace-app-topbar,.workspace-app-title,.workspace-app-title *){
-  -webkit-app-region:no-drag;
+body:has(>.workspace-view-settings[open]) { --odyssey-popup-window-drag:no-drag; --odyssey-view-settings:on; }
+@container style(--odyssey-view-settings:on) {
+  :root body > #dsh-desktop-drag-region{display:none}
+  :root body .eb-root > .workspace-app-topbar.eb-tabs,
+  :root body :is(.wSkVaW_header,.wSkVaW_titleRow,.workspace-app-topbar,.workspace-app-title,.workspace-app-title *){
+    -webkit-app-region:no-drag;
+  }
 }
 .workspace-view-settings{
   position:fixed;inset:0 auto auto 0;z-index:2147483000;margin:0;border:0;padding:0;
@@ -295,7 +301,7 @@ body{--workspace-editor-surface:#fff}
 .eb-root>.eb-tabs :is(.eb-app-label,.eb-app-label *){-webkit-app-region:var(--eb-titlebar-region,drag)}
 /* Let the top bar receive outside clicks while a menu is open. */
 .eb-root:has(>.eb-overlay-layer>*),
-body:has(.odyssey-workspace-search,.st-menu[data-sidebar-more],[data-browser-page-context-menu],dialog[data-explore-menu][open]) .eb-root{--eb-titlebar-region:no-drag}
+body:has(.odyssey-workspace-search,.st-menu[data-sidebar-more],[data-browser-page-context-menu],dialog[data-explore-menu][open]){--eb-titlebar-region:no-drag}
 .workspace-app-topbar.eb-tabs .eb-tab-scroll,.workspace-app-topbar.eb-tabs button,.workspace-app-topbar.eb-tabs .eb-tab{-webkit-app-region:no-drag}
 .workspace-app-topbar .eb-icon{display:inline-block;width:17px;height:17px;flex:none;background:currentColor;mask:var(--eb-icon) center/contain no-repeat;vertical-align:middle}
 .workspace-app-topbar .workspace-app-title>.eb-icon{width:var(--odyssey-app-title-icon-size);height:var(--odyssey-app-title-icon-size)}

@@ -182,8 +182,14 @@ export class SidebarUpdateControl {
   position:absolute; inset-inline-start:12px; top:50%; transform:translateY(-50%);
 }
 #${PANEL_ID}[data-collapsed=true] { z-index:1502; }
-body:has(.srb-bubble.ework-sidebar-notice) #${PANEL_ID}:not([data-phase=downloading]):not([data-phase=preparing]):not([data-phase=downloaded]):not([data-phase=installing]) { visibility:hidden; }
-body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=preparing],[data-phase=downloaded],[data-phase=installing])) .srb-bubble.ework-sidebar-notice { visibility:hidden; }
+body:has(.srb-bubble.ework-sidebar-notice) { --odyssey-sidebar-notice:on; }
+@container style(--odyssey-sidebar-notice:on) {
+  :root body #${PANEL_ID}:not([data-phase=downloading]):not([data-phase=preparing]):not([data-phase=downloaded]):not([data-phase=installing]) { visibility:hidden; }
+}
+body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=preparing],[data-phase=downloaded],[data-phase=installing])) { --odyssey-update-active:on; }
+@container style(--odyssey-update-active:on) {
+  :root body .srb-bubble.ework-sidebar-notice { visibility:hidden; }
+}
 #${PANEL_ID} .ework-update-summary { display:contents; }
 #${PANEL_ID} [hidden] { display:none!important; }
 #${PANEL_ID} .ework-update-notes { min-width:0; }

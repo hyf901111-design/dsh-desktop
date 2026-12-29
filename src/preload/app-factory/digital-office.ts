@@ -726,7 +726,10 @@ export function mountDigitalOffice(
   style.textContent = `
     [data-theater-drop] { background:#65cee342; -webkit-app-region:no-drag; }
     [data-theater-drop][data-over] { background:#64d6e674; }
-    body:has([data-theater-drop][data-over]) > .knowledge-pointer-drag-preview { opacity:0; }
+    body:has([data-theater-drop][data-over]) { --odyssey-theater-drop:on; }
+    @container style(--odyssey-theater-drop:on) {
+      :root body > .knowledge-pointer-drag-preview { opacity:0; }
+    }
     [data-theater-drop] span {
       pointer-events:none; white-space:nowrap; position:absolute; transform:translate(-50%,-50%);
       padding:8px 14px; color:#fff; font-size:13px; font-weight:550; border-radius:9px;

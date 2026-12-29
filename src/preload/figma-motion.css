@@ -85,9 +85,10 @@
   transition: max-width var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
 }
 
-:root[data-odyssey-motion-ready="true"]
-  body:has([data-odyssey-page="research"]) .wSkVaW_header {
-  transition: padding-right var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+@container style(--odyssey-research-page:on) {
+  :root[data-odyssey-motion-ready="true"] body .wSkVaW_header {
+    transition: padding-right var(--odyssey-motion-panel-duration) var(--odyssey-motion-panel-ease);
+  }
 }
 
 :root[data-odyssey-motion-ready="true"] .t8lSSG_toggleCluster {
