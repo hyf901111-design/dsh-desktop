@@ -2,6 +2,16 @@ import type { UpdateStatus } from '../shared/contracts'
 
 export type UpdateLocale = 'en' | 'zh'
 
+// Keep actual transfer phases on the main-process side. At the limit of a
+// local feed, both About and the sidebar must stop offering further actions.
+export function displayUpdateStatus(status: UpdateStatus): UpdateStatus {
+  if ((status.localUpdateMode === 'check-only' && status.phase === 'available') ||
+      (status.localUpdateMode && status.phase === 'downloaded')) {
+    return { ...status, phase: 'unsupported', message: 'local-test' }
+  }
+  return status
+}
+
 /** Legacy errors without a target version must never imply a download. */
 export function updateErrorStage(status: UpdateStatus): NonNullable<UpdateStatus['errorStage']> {
   return status.errorStage ?? (status.availableVersion ? 'download' : 'check')
@@ -132,6 +142,13 @@ export function updateMessage(status: UpdateStatus, locale: UpdateLocale): strin
     case 'updated':
       return zh ? `已更新至${version}，当前已是最新版本。` : `Updated to${version}. You are up to date.`
     case 'unsupported':
+      if (status.localUpdateMode === 'check-only') {
+        return zh ? `本地测试源发现版本${version}。本次仅检查版本，不下载或安装。`
+          : `Local version${version} found. This check does not download or install updates.`
+      }
+      if (status.localUpdateMode === 'download-only') {
+        return zh ? '本地测试文件已下载并通过校验，不会安装或重启。' : 'Local test file downloaded and verified. No installation or restart will take place.'
+      }
       if (status.message === 'local-test') return zh ? '本地测试版已关闭在线更新。' : 'Online updates are disabled for this local test build.'
       return zh ? '当前版本不支持自动更新' : 'Automatic updates are unavailable in this build'
     case 'error':

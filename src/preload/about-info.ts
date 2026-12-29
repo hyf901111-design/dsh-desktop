@@ -1,4 +1,4 @@
-import { updateErrorCopy, updateMessage, updateReleaseNoteBlocks } from './update-view'
+import { displayUpdateStatus, updateErrorCopy, updateMessage, updateReleaseNoteBlocks } from './update-view'
 export type SherlockAboutLocale = 'zh' | 'en'
 
 export type SherlockReleaseNote = {
@@ -2662,6 +2662,9 @@ export function createSherlockAboutBridge(
     getUpdateReleaseNotes: (notes: unknown) => updateReleaseNoteBlocks(notes, typeof locale === 'function' ? locale() : locale),
     getUpdateFeedback(status: UpdateStatus) {
       const language = typeof locale === 'function' ? locale() : locale
+      if (status.phase === 'unsupported' && status.localUpdateMode) {
+        return { message: updateMessage(status, language), label: language === 'zh' ? '已完成' : 'Complete' }
+      }
       if (status.phase === 'preparing' || status.phase === 'unsupported' && status.message === 'local-test') {
         return { message: updateMessage(status, language) }
       }
@@ -2670,10 +2673,12 @@ export function createSherlockAboutBridge(
         return { message: copy.description, label: copy.retryLabel }
       }
     },
-    getUpdateStatus: readUpdateStatus,
     ...actions,
-    checkForUpdates(): Promise<UpdateStatus> {
-      return checkForUpdates()
+    async getUpdateStatus() { return displayUpdateStatus(await readUpdateStatus()) },
+    async checkForUpdates() { return displayUpdateStatus(await checkForUpdates()) },
+    async downloadUpdate() { return displayUpdateStatus(await actions.downloadUpdate()) },
+    onUpdateStatusChanged(listener: (status: UpdateStatus) => void) {
+      return actions.onUpdateStatusChanged(status => listener(displayUpdateStatus(status)))
     }
   })
 }

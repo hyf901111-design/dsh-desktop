@@ -103,7 +103,11 @@ export async function initializeLocalUpdateChecks(input: LocalUpdateEnvironment,
   updateAccess = 'blocked'
   if (started || checkPromise) throw Error('Local update setup must precede update actions.')
   if (input.downloadRequested && !input.feedRequested) throw Error('Local download requires the explicit validated feed.')
-  if (!input.feedRequested && input.acceptanceOrigin) return
+  if (!input.feedRequested && input.acceptanceOrigin) {
+    // Keep the isolated IPC guard closed and mirror the local menu in About.
+    if (localTestBuild) status = reduceUpdateStatus(status, { type: 'unsupported', message: 'local-test' })
+    return
+  }
   const paths = await validateLocalUpdateEnvironment(input, temporaryDirectory)
   const application = {
     version: app.getVersion(), name: app.getName(), isPackaged: app.isPackaged,
@@ -137,6 +141,9 @@ export function onDesktopUpdateAvailable(observer: (version: string) => void): v
 }
 
 export function getUpdateStatus(): UpdateStatus {
+  if (updateAccess === 'check-only' || updateAccess === 'download-only') {
+    return { ...status, localUpdateMode: updateAccess }
+  }
   return { ...status }
 }
 

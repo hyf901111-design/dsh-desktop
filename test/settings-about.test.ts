@@ -399,6 +399,38 @@ describe('EWork Odyssey About settings', () => {
     expect(unsubscribe).toHaveBeenCalledOnce()
   })
 
+  it('applies local feed limits to initial state, manual checks, direct download results and events', async () => {
+    const { createSherlockAboutBridge } = await import('../src/preload/about-info')
+    const available: UpdateStatus = {
+      currentVersion: '2.1.2', availableVersion: '2.1.3', manual: true, phase: 'available', localUpdateMode: 'check-only'
+    }
+    const downloaded: UpdateStatus = { ...available, phase: 'downloaded', localUpdateMode: 'download-only' }
+    let receive!: (status: UpdateStatus) => void
+    const dispose = vi.fn()
+    const bridge = createSherlockAboutBridge(async () => available, async () => available, 'en', {
+      downloadUpdate: async () => downloaded, installUpdate: vi.fn(),
+      onUpdateStatusChanged: listener => { receive = listener; return dispose }
+    })
+    const first = await bridge.getUpdateStatus()
+    expect(first.phase).toBe('unsupported')
+    expect(bridge.getUpdateFeedback(first)?.message).toContain('does not download or install')
+    expect(await bridge.checkForUpdates()).toEqual(first)
+    const result = await bridge.downloadUpdate()
+    expect(result.phase).toBe('unsupported')
+    expect(bridge.getUpdateFeedback(result)?.message).toContain('No installation or restart')
+    const listener = vi.fn()
+    const close = bridge.onUpdateStatusChanged(listener)
+    receive(downloaded)
+    expect(listener).toHaveBeenCalledWith(result)
+    const real = { ...downloaded, localUpdateMode: undefined }
+    receive(real)
+    expect(listener).toHaveBeenLastCalledWith(real)
+    expect(available.phase).toBe('available')
+    expect(downloaded.phase).toBe('downloaded')
+    close()
+    expect(dispose).toHaveBeenCalledOnce()
+  })
+
   it('shows the same preparation, signature and local-build feedback in the patched settings bundle', async () => {
     const { createSherlockAboutBridge } = await import('../src/preload/about-info')
     const browserWindow = new Window({ url: 'https://sherlock.local/settings/about' })
@@ -423,6 +455,17 @@ describe('EWork Odyssey About settings', () => {
       expect(feedback().textContent).toBe('本地测试版已关闭在线更新。')
       expect(feedback().getAttribute('role')).toBe('status')
       expect(button().disabled).toBe(true)
+      for (const [localUpdateMode, phase, hint] of [
+        ['check-only', 'available', '仅检查版本'],
+        ['download-only', 'downloaded', '不会安装或重启']
+      ] as const) {
+        await act(async () => listener({ currentVersion: '2.1.2', availableVersion: '2.1.3', phase, manual: true, localUpdateMode }))
+        expect(button().disabled).toBe(true)
+        expect(feedback().textContent).toContain(hint)
+        expect(button().textContent).not.toContain('重启')
+        expect(host.querySelector('[data-about-install-update]')).toBeNull()
+        expect(host.querySelector('[data-about-download-update]')).toBeNull()
+      }
       for (const [errorStage, message, hint] of [
         ['check', 'Local update metadata HTTP 503', '更新服务暂时不可用'],
         ['download', 'aborted', '下载中断'],

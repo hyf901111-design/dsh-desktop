@@ -70,6 +70,7 @@ describe('isolated local update checks',()=>{
     },tmpdir(),true)
     await manager.checkForUpdates(true)
     expect(manager.getUpdateStatus().phase).toBe('available')
+    expect(manager.getUpdateStatus().localUpdateMode).toBe('check-only')
     expect(requests).toHaveLength(1)
     await expect(manager.installDownloadedUpdate()).rejects.toThrow(/检查|check/i)
     expect(fake.check).not.toHaveBeenCalled()
@@ -79,6 +80,13 @@ describe('isolated local update checks',()=>{
     await expect(manager.downloadAvailableUpdate()).rejects.toThrow(/local|隔离/i)
     await expect(manager.installDownloadedUpdate()).rejects.toThrow(/local|隔离/i)
     expect(fake.check).not.toHaveBeenCalled();expect(requests).toEqual([])
+  })
+  it('keeps About disabled in a local build with isolated accounts but no update feed',async()=>{
+    await manager.initializeLocalUpdateChecks({acceptanceOrigin:'http://127.0.0.1:8773',feed:'',feedRequested:false,userData,appData},tmpdir(),true)
+    expect(manager.getUpdateStatus()).toMatchObject({phase:'unsupported',message:'local-test'})
+    await expect(manager.checkForUpdates(true)).rejects.toThrow(/local/i)
+    expect(fake.check).not.toHaveBeenCalled()
+    expect(requests).toEqual([])
   })
   it('runs real delayed metadata through checking, available and existing trusted IPC, never installs',async()=>{
     response.delay=50;await initialize();const wc={mainFrame:{processId:1,routingId:1}};manager.registerUpdateHandlers(()=>({isDestroyed:()=>false,webContents:wc}))

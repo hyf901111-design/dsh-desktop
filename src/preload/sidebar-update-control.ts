@@ -1,5 +1,5 @@
 import type { UpdateStatus } from '../shared/contracts'
-import { PREPARE_HINT_MS, preparationElapsed, updateAction, updateErrorCopy, updateErrorStage, updateInstallCopy, updateMessage, updateReleaseNoteBlocks, updateTransferMessage, type UpdateLocale } from './update-view'
+import { PREPARE_HINT_MS, displayUpdateStatus, preparationElapsed, updateAction, updateErrorCopy, updateErrorStage, updateInstallCopy, updateMessage, updateReleaseNoteBlocks, updateTransferMessage, type UpdateLocale } from './update-view'
 import { installSidebarNoticeStyles, noticeIcon, positionSidebarNotice } from './sidebar-notice'
 
 const BUTTON_ID = 'sherlock-sidebar-update-button'
@@ -256,6 +256,7 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
   }
 
   render(status: UpdateStatus): void {
+    status = displayUpdateStatus(status)
     const previous = this.status
     if (this.downloadRequested && ['available', 'checking'].includes(status.phase)) {
       const target = status.phase === 'checking' ? previous : status
@@ -479,6 +480,9 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
   }
 
   private broadcast(status: UpdateStatus): void {
+    // The notification center persists releases between launches. Synthetic
+    // feed versions must not become real announcements on the next launch.
+    if (status.localUpdateMode) return
     const serialized = JSON.stringify(status)
     if (this.document.documentElement.dataset.eworkUpdateStatus === serialized) return
     this.document.documentElement.dataset.eworkUpdateStatus = serialized
