@@ -399,6 +399,12 @@ body[data-ds-dark-theme] .pages::-webkit-scrollbar-thumb:active {
 .slide-area > .canvas {
   background: var(--stage);
 }
+/* Keep text-node spaces identical when entering edit mode and showing a slide.
+   Office paragraphs with explicit white-space: pre still take precedence. */
+.deck-app .ProseMirror,
+.deck-app .ProseMirror-static p {
+  white-space: pre-wrap;
+}
 .notes {
   box-sizing: border-box;
   min-height: 38px;

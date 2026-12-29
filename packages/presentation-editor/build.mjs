@@ -134,6 +134,12 @@ edit('src/hooks/useImport.ts', [
   ["videoMode: 'blob'", "videoMode: 'base64'"],
   ["audioMode: 'blob'", "audioMode: 'base64'"]
 ])
+// Reopening an edited text box should preserve the spaces saved by the
+// editor. Keep the clipboard parser and the separate table schema untouched.
+edit('src/utils/prosemirror/index.ts', [
+  ['DOMParser.fromSchema(schema).parse(element as Element)',
+    'DOMParser.fromSchema(schema).parse(element as Element, { preserveWhitespace: true })']
+])
 // PowerPoint wrap="none" is imported as white-space: pre. ProseMirror
 // otherwise drops it when a shape enters the editable canvas, turning a
 // single byline into two lines and pushing the date into the footer.

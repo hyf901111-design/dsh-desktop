@@ -37,7 +37,8 @@ it('keeps the slide under the pointer when a title double click reveals formatti
       page.setDefaultTimeout(4000)
       const deck = blankDeck('双击检查')
       deck.slides[0]!.elements = [{ type: 'text', id: 'title', left: 44, top: 70, width: 420, height: 26,
-        rotate: 0, content: '<p style="font-size:16px">两日工单复盘</p>', defaultFontName: 'Arial', defaultColor: '#334455' }]
+        rotate: 0, content: width === 1080 ? '<p style="white-space:pre">两日工单复盘</p>' : '<p style="font-size:16px">两日工单复盘</p>',
+        defaultFontName: 'Arial', defaultColor: '#334455' }]
       const frame = await openDeck(page, deck)
       const title = frame.locator('.slide-area .viewport [data-pptx-node-id=title] .ProseMirror')
       await title.waitFor()
@@ -55,6 +56,13 @@ it('keeps the slide under the pointer when a title double click reveals formatti
       expect(after?.x).toBeCloseTo(before.x, 1)
       expect(await frame.locator('.slide-area .viewport .ProseMirror').count()).toBe(1)
       expect(await title.evaluate((el: HTMLElement) => el === document.activeElement)).toBe(true)
+      if (width === 750) {
+        await page.keyboard.press('End')
+        await page.keyboard.insertText('  复核')
+        await expect.poll(() => title.innerText()).toContain('  复核')
+      }
+      expect(await title.evaluate((el: HTMLElement) => getComputedStyle(el).whiteSpace)).toBe('pre-wrap')
+      if (width === 1080) expect(await title.locator('p').evaluate((el: HTMLElement) => getComputedStyle(el).whiteSpace)).toBe('pre')
       expect(await toolbar.evaluate((el: HTMLElement) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
       await toolbar.getByRole('button', { name: '填充颜色', exact: true }).click()
       await frame.locator('.format-swatches button[title="#C00000"]').click()
@@ -62,6 +70,17 @@ it('keeps the slide under the pointer when a title double click reveals formatti
         const value = JSON.parse(await page.locator('body').getAttribute('data-deck'))
         return value.slides[0].elements.map((el: any) => [el.id, el.fill])
       }).toEqual([['title', '#C00000']])
+      if (width === 750) {
+        const savedDeck = async () => JSON.parse(await page.locator('body').getAttribute('data-deck'))
+        await expect.poll(async () => (await savedDeck()).slides[0].elements[0].content, { timeout: 3000 }).toContain('  复核')
+        const saved = await savedDeck()
+        await page.unrouteAll()
+        const reopened = await openDeck(page, saved)
+        const text = reopened.locator('.slide-area .viewport [data-pptx-node-id=title] .ProseMirror')
+        await text.waitFor()
+        expect(await text.innerText()).toContain('  复核')
+        expect(await reopened.locator('.page-row .ProseMirror-static').first().innerText()).toContain('  复核')
+      }
       await page.close()
     }
   } finally {
