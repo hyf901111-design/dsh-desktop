@@ -38,12 +38,30 @@ export function updateErrorCopy(status: UpdateStatus, locale: UpdateLocale): { t
     else if (/\b50[0234]\b|service unavailable|bad gateway/i.test(message)) description = zh ? '更新服务暂时不可用，请稍后重试。' : 'The update service is temporarily unavailable. Please try again later.'
     return { title: zh ? '检查更新失败' : 'Update check failed', description, retryLabel: zh ? '重新检查' : 'Check again' }
   }
-  const checksum = /checksum|sha.?512|校验|signature/i.test(message)
-  return {
-    title: zh ? checksum ? '更新文件校验失败' : stage === 'install' ? '更新未完成' : '下载未完成' : 'Update failed',
-    description: message || (zh ? '更新失败，请重试。' : 'Update failed. Please retry.'),
-    retryLabel: stage === 'install' ? (zh ? '重试更新' : 'Retry update') : (zh ? '重新下载' : 'Retry download')
+  // Native errors can include file paths, signed URLs, and full digest pairs.
+  // Keep the original status for diagnostics, never interpolate it in the UI.
+  const installer = stage === 'install'
+  const checksum = /checksum|sha.?512|校验失败|hash mismatch/i.test(message)
+  const retryLabel = installer ? (zh ? '重试更新' : 'Retry update') : (zh ? '重新下载' : 'Retry download')
+  let title = installer ? (zh ? '更新未完成' : 'Update incomplete') : (zh ? '下载未完成' : 'Download incomplete')
+  let description = installer
+    ? (zh ? '更新未完成。请保存工作后重试。' : 'The update could not be installed. Save your work and try again.')
+    : (zh ? '下载未完成，请稍后重试。' : 'The update could not be downloaded. Please try again later.')
+  if (checksum) {
+    title = zh ? '更新文件校验失败' : 'Update verification failed'
+    description = zh ? '更新文件校验失败，已停止安装。请重新下载。' : 'File verification failed. Installation stopped. Download the update again.'
+  } else if (/ENOSPC|no space left|磁盘空间不足/i.test(message)) {
+    description = zh ? '磁盘空间不足，请腾出空间后重试。' : 'Free up disk space and try again.'
+  } else if (/EACCES|EPERM|permission denied|read-only file system/i.test(message)) {
+    description = zh ? '无法写入更新文件。请检查文件夹权限后重试。' : 'Unable to write the update files. Check folder permissions and try again.'
+  } else if (!installer && /aborted|socket hang up|ERR_INTERNET_DISCONNECTED|ENOTFOUND|ECONNREFUSED|ECONNRESET|offline|network|网络中断/i.test(message)) {
+    description = zh ? '下载中断。请检查网络连接后重试。' : 'The download was interrupted. Check your connection and try again.'
+  } else if (installer && /保存|persist(?:ence)? failed|failed to save/i.test(message)) {
+    description = zh ? '工作区尚未保存，已取消重启。请保存后重试。' : 'The workspace could not be saved. Restart was canceled. Save your work and try again.'
+  } else if (/安装器准备超时/.test(message)) {
+    description = zh ? '安装器准备超时' : 'Installer preparation timed out.'
   }
+  return { title, description, retryLabel }
 }
 
 export type UpdateAction =

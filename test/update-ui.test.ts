@@ -96,3 +96,27 @@ it('keeps timeout and signature guidance distinct without disclosing file paths'
   expect(updateMessage(signature, 'zh')).not.toContain('/Users/')
   expect(normalizeUpdateNotification({ ...signature, failureReason: 'unknown' })).not.toHaveProperty('failureReason')
 })
+
+it.each([
+  ['aborted', '下载中断', 'interrupted'],
+  ['ECONNRESET at https://updates.invalid/file', '下载中断', 'interrupted'],
+  ['sha512 checksum mismatch, expected AAAA, got BBBB', '校验失败', 'verification failed'],
+  ['ENOSPC /Users/private/update.zip', '磁盘空间不足', 'disk space'],
+  ['EACCES /Users/private/update.zip', '写入', 'write'],
+  ['unexpected failure in /Users/private', '下载未完成', 'could not be downloaded']
+])('provides safe, actionable download feedback for %s', (message, zh, en) => {
+  const failed: UpdateStatus = { ...downloading, phase: 'error', errorStage: 'download', message }
+  expect(updateMessage(failed, 'zh')).toContain(zh)
+  expect(updateMessage(failed, 'en')).toContain(en)
+  for (const language of ['zh', 'en'] as const) {
+    expect(updateMessage(failed, language)).not.toMatch(/private|invalid|AAAA|BBBB|aborted|ECONNRESET|ENOSPC|EACCES/)
+  }
+  expect(failed.message).toBe(message)
+})
+
+it('keeps restart failures distinct from download errors without exposing private paths', () => {
+  const failed: UpdateStatus = { ...downloading, phase: 'error', errorStage: 'install', message: 'Failed to save a note at /Users/private/draft' }
+  expect(updateMessage(failed, 'zh')).toContain('已取消重启')
+  expect(updateMessage(failed, 'en')).not.toContain('/Users/')
+  expect(updateMessage({ ...failed, message: 'aborted /Users/private' }, 'zh')).toBe('更新未完成。请保存工作后重试。')
+})

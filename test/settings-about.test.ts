@@ -423,6 +423,16 @@ describe('EWork Odyssey About settings', () => {
       expect(feedback().textContent).toBe('本地测试版已关闭在线更新。')
       expect(feedback().getAttribute('role')).toBe('status')
       expect(button().disabled).toBe(true)
+      for (const [errorStage, message, hint] of [
+        ['check', 'Local update metadata HTTP 503', '更新服务暂时不可用'],
+        ['download', 'aborted', '下载中断'],
+        ['download', 'sha512 checksum mismatch, expected AAAA, got BBBB', '校验失败']
+      ] as const) {
+        await act(async () => listener({ ...initial, phase: 'error', errorStage, message }))
+        expect(feedback().textContent).toContain(hint)
+        expect(feedback().textContent).not.toContain(message)
+        expect(button().disabled).toBe(false)
+      }
       await act(async () => listener({ ...initial, phase: 'preparing', prepareStage: 'verifying', prepareStartedAt: Date.now() - 40_000 }))
       expect(feedback().textContent).toContain('解压并验证应用签名')
       expect(feedback().textContent).toContain('已等待')

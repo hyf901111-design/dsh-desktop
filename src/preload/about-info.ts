@@ -2665,7 +2665,7 @@ export function createSherlockAboutBridge(
       if (status.phase === 'preparing' || status.phase === 'unsupported' && status.message === 'local-test') {
         return { message: updateMessage(status, language) }
       }
-      if (status.phase === 'error' && status.failureReason) {
+      if (status.phase === 'error') {
         const copy = updateErrorCopy(status, language)
         return { message: copy.description, label: copy.retryLabel }
       }
