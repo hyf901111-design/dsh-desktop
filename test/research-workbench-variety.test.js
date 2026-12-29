@@ -41,16 +41,22 @@ describe('complete simulated workbenches', () => {
     expect(panels[4].artifact.items.length).toBeGreaterThanOrEqual(5);
   });
 
-  it('keeps dashboard and Gantt content heights after the completed board is arranged', () => {
+  it('preserves the two dashboard rows, Gantt chart and monthly calendar when arranging the board', () => {
     const panels = prepared('research-operations-21m');
     const nodes = panels.map((panel,index) => ({...panel,id:`ops-${index}`,kind:'generated-container',
       sizeMode:'auto',containerSizePreset:panel.size,containerSpec:JSON.parse(acceptArtifactOutput(JSON.stringify(panel.artifact)))}));
     const arranged = researchBentoLayout(nodes,{width:1088,availableWidth:1088,height:850});
-    expect(panels[0].height).toBe(280);
+    // Six metrics form two rows below the header. The current monthly
+    // template reserves the full grid, unlike the compact legacy calendar.
+    expect(nodes[0].containerSpec.html.match(/class="research-metric"/g)).toHaveLength(6);
+    expect(nodes[5].containerSpec.html).toContain('data-sherlock-template="calendar"');
+    expect(panels[0].height).toBe(74 + 2 * 82);
     expect(panels[2].height).toBe(320);
-    expect(arranged.nodes[0].height).toBe(280);
-    expect(arranged.nodes[2].height).toBe(320);
-    expect(arranged.nodes[5].height).toBe(316);
+    expect(panels[5].height).toBe(424);
+    for(const i of [0,2,5])expect(arranged.nodes.find(n=>n.id===nodes[i].id).height).toBe(panels[i].height);
+    for(const [i,a] of arranged.nodes.entries())for(const b of arranged.nodes.slice(i+1)){
+      expect(a.x+a.width<=b.x||b.x+b.width<=a.x||a.y+a.height<=b.y||b.y+b.height<=a.y).toBe(true);
+    }
     expect(arranged.viewport.scale).toBeGreaterThanOrEqual(.68);
     expect(arranged.viewport.y).toBe(32);
     expect((arranged.nodes[3].y+arranged.nodes[3].height)*arranged.viewport.scale+arranged.viewport.y).toBeGreaterThan(850);
