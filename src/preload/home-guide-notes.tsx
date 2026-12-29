@@ -175,13 +175,19 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   for(let index=0;index<blocks.length;index++){
    await playing();if(fingerprint()!==expected)throw Error('演示笔记已被编辑，请重新播放。')
    const block=blocks[index]!
-   if(index>0){const previous=blocks[index-1]!;editor!.typeParagraphBreak(previous.id,previous.content,block.id);expected=fingerprint();await frame()}
-   else if(!editor!.snapshot().blocks.some(item=>item.id===block.id)){host.dataset.notesGuideCaretHidden='true';editor!.appendBlock({...block,content:''});expected=fingerprint();await frame()}
+   // Embedded replays without the native pointer bridge have an isolated
+   // editor. Use its block operations, never a native key or caret command.
+   if(useNative&&index>0){const previous=blocks[index-1]!;editor!.typeParagraphBreak(previous.id,previous.content,block.id);expected=fingerprint();await frame()}
+   else if(!editor!.snapshot().blocks.some(item=>item.id===block.id)){if(index===0)host.dataset.notesGuideCaretHidden='true';editor!.appendBlock({...block,content:''});expected=fingerprint();await frame()}
    const rendered=await until(()=>query<HTMLElement>('[data-id="'+block.id+'"] .bn-inline-content'));scrollTo(rendered,true)
    let previous:{top:number;left:number}|undefined,stable=0
    const box=await until(()=>{unchanged();const rect=rendered.getBoundingClientRect(),area=query<HTMLElement>('.en-document-scroll')!.getBoundingClientRect();if(rect.top<area.top+12||rect.bottom>area.bottom-12){stable=0;previous=undefined;return}stable=previous&&Math.abs(previous.top-rect.top)<1&&Math.abs(previous.left-rect.left)<1?stable+1:0;previous=rect;return stable>=2?rect:undefined})
-   if(index===0){host.dataset.notesGuideCaretHidden='true';editor!.prepareNative();const caret=editor!.paragraphStartPoint(block.id),anchor=document.createElement('span');anchor.setAttribute('aria-hidden','true');anchor.style.cssText='position:fixed;pointer-events:none;width:2px;height:2px;left:'+(caret.x-1)+'px;top:'+(caret.y-1)+'px';document.body.append(anchor)
+   if(useNative&&index===0){host.dataset.notesGuideCaretHidden='true';editor!.prepareNative();const caret=editor!.paragraphStartPoint(block.id),anchor=document.createElement('span');anchor.setAttribute('aria-hidden','true');anchor.style.cssText='position:fixed;pointer-events:none;width:2px;height:2px;left:'+(caret.x-1)+'px;top:'+(caret.y-1)+'px';document.body.append(anchor)
     try{await point(anchor,'在首行文字光标处落笔');await revealEmptyLine(rendered,block.id)}finally{anchor.remove()}}
+   else if(index===0){
+    await click(rendered,'在首行文字光标处落笔');unchanged()
+    host.dataset.notesGuideCaretHidden='false';focusText(block.id)
+   }
    const stride=reduced?block.content.length:block.type==='heading'?4:8
    for(let offset=stride;offset<block.content.length+stride;offset+=stride){
     await playing();if(fingerprint()!==expected)throw Error('演示笔记已被编辑，请重新播放。')

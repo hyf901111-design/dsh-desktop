@@ -105,7 +105,7 @@ it('scrolls each paragraph into view and acknowledges a pointer click at its sta
   expect(cues).toHaveLength(1);expect(cues.every(cue=>cue.connected&&cue.action==='click')).toBe(true);expect(errors).toEqual([])
  }finally{await context.close()}
 },20000)
-it.each([false,true])('preserves native placeholder and custom title ownership while writing the real note (%s)',async custom=>{
+it.each([false,true])('names a new native note on first edit while preserving a user title (%s)',async custom=>{
  const directory=mkdtempSync(join(tmpdir(),'home-guide-title-')),store=new NotesStore(directory),session=Session.create('real-guide-session'),engaged=[]
  session.append('session/title',{title:custom?'用户自己的笔记名':'新笔记',source:{kind:'user'}})
  const native={sessions:{get:()=>session},sessionTitle:{rename:(s,title)=>{s.append('session/title',{title,source:{kind:'user'}});return{title}}}}
@@ -115,7 +115,7 @@ it.each([false,true])('preserves native placeholder and custom title ownership w
   expect(engaged).toEqual([]);expect(session.events.findLast(event=>event.type==='session/title')?.data.title).toBe(custom?'用户自己的笔记名':'新笔记')
   await page.evaluate(()=>window.guide.runStep('write'))
   expect(engaged).toEqual([expect.objectContaining({title:HOME_NOTES_GUIDE_TITLE})])
-  expect(session.events.findLast(event=>event.type==='session/title').data.title).toBe(custom?'用户自己的笔记名':'新笔记')
+  expect(session.events.findLast(event=>event.type==='session/title').data.title).toBe(custom?'用户自己的笔记名':HOME_NOTES_GUIDE_TITLE)
   expect(await page.locator('.en-title').inputValue()).toBe(HOME_NOTES_GUIDE_TITLE)
   expect(await page.locator('.bn-editor').innerText()).toContain('环比增长174.57%');expect(errors).toEqual([])
  }finally{await context.close();rmSync(directory,{recursive:true,force:true})}
@@ -522,7 +522,7 @@ it('confirms a partial note even when navigation has already hidden the guide su
  const storage=async(method,input)=>{if(method==='load')return store.load('owner',input.sessionId);if(method==='save')return store.save('owner',input.sessionId,input.revision,input.content,input.clientId);if(method==='draft')store.draft('owner',input.sessionId,input.clientId,input.revision,input.content);return{ok:true}}
  const{context,page,errors}=await fixture(storage);try{
   await page.evaluate(()=>window.startPersistentGuide(true));await page.evaluate(()=>{window.partialWrite=window.guide.runStep('write').catch(error=>error.name)})
-  await expect.poll(()=>page.locator('.bn-editor').innerText(),{timeout:5000}).toContain('固定历史区间')
+  await expect.poll(()=>page.locator('.bn-editor').innerText(),{timeout:5000}).toContain(HOME_NOTES_GUIDE_BLOCKS[0].content.slice(0,16))
   await page.evaluate(()=>{window.guideGate=()=>new Promise(resolve=>window.resumeNoteGuide=resolve)});await page.waitForTimeout(130)
   await page.evaluate(async()=>{document.querySelector('#guide').style.display='none';await window.guide.flush();window.guide.dispose();window.resumeNoteGuide?.()})
   expect(await page.evaluate(()=>window.partialWrite)).toBe('AbortError');expect(store.load('owner','real-guide-session').saved.title).toBe(HOME_NOTES_GUIDE_TITLE);expect(store.load('owner','real-guide-session').draft).toBeUndefined();expect(errors).toEqual([])
@@ -538,7 +538,7 @@ it('aborts a partial stream without editor or challenge mutations after disposal
 it('pauses a streaming batch and cancels a paused gate without late content',async()=>{
  const{context,page,errors}=await fixture();try{
   await page.evaluate(()=>{window.streamPending=window.guide.runStep('write').catch(error=>error.name)})
-  await expect.poll(()=>page.locator('.bn-editor').innerText(),{timeout:5000}).toContain('固定历史区间')
+  await expect.poll(()=>page.locator('.bn-editor').innerText(),{timeout:5000}).toContain(HOME_NOTES_GUIDE_BLOCKS[0].content.slice(0,16))
   await page.evaluate(()=>{window.guideGate=()=>new Promise(resolve=>window.resumeNoteGuide=resolve)})
   await page.waitForTimeout(120);const paused=await page.locator('.bn-editor').innerText();await page.waitForTimeout(300)
   expect(await page.locator('.bn-editor').innerText()).toBe(paused)
