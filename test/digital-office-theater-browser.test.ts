@@ -115,9 +115,13 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       expect(roofs.filter(([lit]:boolean[])=>!lit)).toEqual(Array(3).fill([false,'1','1']))
     }
     const persisted = () => tab.evaluate(() => localStorage.getItem('ework.digital-efund.venue'))
-    const current = (title: string) =>
-      expect.poll(() => tab.locator('[data-digital-office="scene"]').getAttribute('title'), { timeout: 6000 })
+    const current = async (title: string) => {
+      await expect.poll(() => tab.locator('[data-digital-office="scene"]').getAttribute('title'), { timeout: 6000 })
         .toBe('易方达小镇 · ' + (title === '易方达小镇' ? '选择场景' : title))
+      // The frame title changes before the map has decoded its tiles and
+      // re-enabled keyboard input, even when reduced motion is enabled.
+      if (title === '易方达小镇') await scene.locator('#venue-home[open]:not([aria-busy])').waitFor()
+    }
     await home.waitFor()
     expect(await scene.locator('main').getAttribute('inert')).not.toBeNull()
     await current('易方达小镇')
@@ -147,12 +151,20 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     // The selector uses the current client theme even before the first
     // visit. Neither a theme change nor a preview persists a selection.
     const image = scene.locator('img[data-preview=theater]')
-    const artSize = () =>
+    // Blob URLs have the same length for day and night. Compare decoded
+    // pixels so a new URL for the same image cannot satisfy the theme check.
+    const artPixels = () =>
       image.evaluate(async (el: HTMLImageElement) => {
         await el.decode()
-        return el.src.length
+        const canvas = document.createElement('canvas')
+        canvas.width = canvas.height = 64
+        const context = canvas.getContext('2d')!
+        context.drawImage(el, 0, 0, 64, 64)
+        const pixels = context.getImageData(0, 0, 64, 64).data
+        if (!pixels.some((value, index) => index % 4 === 3 && value > 0)) throw Error('Theater preview is blank')
+        return canvas.toDataURL()
       })
-    const dark = await artSize()
+    const dark = await artPixels()
     const setTheme = async (theme: string) => {
       await tab.evaluate((value: string) => {
         document.documentElement.dataset.odysseyTheme = value
@@ -162,16 +174,31 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       expect(await chosen()).toBe('office')
     }
     await setTheme('light')
-    expect(await artSize()).not.toBe(dark)
+    expect(await artPixels()).not.toBe(dark)
     await shots('home-day')
     await setTheme('dark')
-    expect(await artSize()).toBe(dark)
+    expect(await artPixels()).toBe(dark)
     expect(await persisted()).toBeNull()
     expect(await view.getAttribute('data-venue')).toBe('office')
     await tab.emulateMedia({ reducedMotion: 'no-preference' })
+    await expect.poll(() => home.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)).toBe(false)
+    // A slow first 3D frame can occupy the whole transition between Playwright
+    // polls. Observe both edges in the scene before sending the pointer event.
+    const transition = await home.evaluateHandle((dialog: HTMLElement) => {
+      const changes: (string | null)[] = []
+      const observer = new MutationObserver(records => {
+        for (const record of records) changes.push(record.oldValue)
+      })
+      observer.observe(dialog, { attributeFilter: ['data-entering'], attributeOldValue: true })
+      return { observer, changes }
+    })
     await enter.click()
-    await scene.locator('#venue-home[data-entering]').waitFor({state:'attached'})
     await home.waitFor({state:'hidden'})
+    expect(await transition.evaluate(({ observer, changes }: { observer: MutationObserver; changes: (string | null)[] }) => {
+      observer.disconnect()
+      return changes
+    })).toEqual([null, ''])
+    await transition.dispose()
     await current('数字富凯')
     const owner = scene.locator('#owner-mark')
     await owner.waitFor()
