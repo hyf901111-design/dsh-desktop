@@ -103,6 +103,16 @@ export class Studio {
       scene.dispose()
     }
   }
+  // Hidden zones retain their models and 2D thumbnails, not a second
+  // full-size MSAA surface. The next paint restores the requested size.
+  park() {
+    if (!this.dimension) return
+    this.dimension = ''
+    this.renderer.setDrawingBufferSize(1, 1, 1)
+    const { shadow } = this.lights.sun
+    shadow.map?.dispose()
+    shadow.map = null
+  }
   dispose() {
     this.lights.dispose()
     this.finishes.dispose()

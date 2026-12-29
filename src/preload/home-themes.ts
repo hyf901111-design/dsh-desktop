@@ -1,4 +1,5 @@
 import { createCustomWallpaperSurface } from './custom-wallpaper-renderer'
+import { digitalEfundAppId } from '../shared/builtin-workspace-apps'
 import { wallpaperLightFilters } from './wallpaper-canvas'
 import { isCustomWallpaperId, type CustomWallpaper, type CustomWallpaperStorage } from '../shared/custom-home-wallpaper'
 import type {HomeThemeController, HomeThemePreview} from './home-theme-controls'
@@ -30,7 +31,7 @@ const PENDING_STORAGE_KEY = `${STORAGE_KEY}.pending-native`
 const mounted = new WeakMap<Document, () => void>()
 const controllers = new WeakMap<Document, HomeThemeController>()
 export function getHomeThemeController(doc: Document = document): HomeThemeController | undefined { return controllers.get(doc) }
-type Surface = { canvas: HTMLCanvasElement } & Pick<HomeThemeRenderer, 'resize' | 'render' | 'interact' | 'dispose'>
+type Surface = { canvas: HTMLCanvasElement; compactForTown?: boolean } & Pick<HomeThemeRenderer, 'resize' | 'render' | 'interact' | 'dispose'>
 
 /** The active wallpaper has one renderer shared between the homepage and authentication. */
 export function mountHomeThemes(
@@ -194,8 +195,13 @@ export function mountHomeThemes(
   const render = () => {
     if (surface?.render(elapsed, dark) === false) showStill()
   }
+  // Only the built-in field shaders have stateless, resolution-independent
+  // buffers. Resizing a simulation or a custom wallpaper can change its scene.
+  const fieldShader = () => background?.dataset.homeThemeFamily === 'open-shaders' &&
+    background.dataset.homeThemeId !== 'default'
   const resize = () => {
-    if (!surface || !host) return
+    if (!surface || !host || (surface.compactForTown && !visible)) return
+    surface.compactForTown = false
     const bounds = host.getBoundingClientRect()
     surface.resize(Math.max(1, bounds.width), Math.max(1, bounds.height))
     if (visible && !doc.hidden) render()
@@ -218,7 +224,8 @@ export function mountHomeThemes(
   const resume = () => {
     stop()
     if (!visible || !surface || doc.hidden) return
-    render()
+    if (surface.compactForTown) resize()
+    else render()
     if (surface && canAnimate()) {
       if (background) background.dataset.renderState = 'running'
       frame = win.requestAnimationFrame(tick)
@@ -437,13 +444,23 @@ export function mountHomeThemes(
       syncFrame = win.requestAnimationFrame(() => { syncFrame = 0; synchronize() })
     })
   }
-  const onSurfaceChange = () => {
+  const onSurfaceChange = (event: Event) => {
     if (background || doc.body.hasAttribute('data-workspace-surface')) synchronize()
     else scheduleSync()
+    // A town visit can leave Home mounted under the workspace. Keep its
+    // program and animation clock, but give the drawing buffers back to WebGL.
+    if (!visible && surface && !surface.compactForTown && doc.body.dataset.workspaceSurface === 'app-factory' &&
+        (event as CustomEvent).detail?.route === digitalEfundAppId && fieldShader()) {
+      surface.compactForTown = true
+      surface.resize(1, 1)
+    }
   }
   const changes = new win.MutationObserver(records => {
+    // Monitor scaling is a CSS transform and does not trigger ResizeObserver.
+    if (visible && fieldShader() && records.some(record => record.attributeName === 'data-town-depth')) resize()
     if (records.some(record => !background?.contains(record.target))) scheduleSync()
   })
+  changes.observe(doc.documentElement, { attributes: true, attributeFilter: ['data-town-depth'] })
   changes.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-odyssey-page', 'data-ds-dark-theme', 'data-workspace-surface', 'hidden', 'class', 'style', 'open'] })
   win.addEventListener('blur', onBlur); win.addEventListener('focus', onFocus)
   doc.addEventListener('visibilitychange', onVisibility)

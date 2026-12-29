@@ -1,5 +1,36 @@
 import * as T from 'three'
 
+// Keep the original camera, MSAA and pixel grid, but allocate one strip
+// of the atlas at a time. A four-pixel gutter keeps the 2x downsampling
+// filter away from the cut. Both town atlases use a 432px-high buffer.
+export function paintAtlas(renderer: T.WebGLRenderer, target: HTMLCanvasElement, sample: 1 | 2, draw: () => void) {
+  const canvas = renderer.domElement
+  const rows = Math.ceil(target.height / 4)
+  const gutter = sample === 2 ? 4 : 0
+  const width = target.width * sample
+  const height = (rows + gutter * 2) * sample
+  if (renderer.getPixelRatio() !== 1 || canvas.width < width || canvas.height !== height) {
+    // Three writes width first. Avoid briefly allocating the full atlas
+    // width at the old street's (possibly portrait) drawing-buffer height.
+    if (canvas.height > height && canvas.width < width) canvas.height = 1
+    renderer.setDrawingBufferSize(width, height, 1)
+  }
+  const ctx = target.getContext('2d')!
+  ctx.imageSmoothingQuality = 'high'
+  for (let y = 0; y < target.height; y += rows) {
+    const top = Math.max(0, Math.min(y - gutter, target.height - height / sample))
+    // GL measures from the bottom. Canvas and the map measure from the top.
+    renderer.setViewport(0, (top - target.height) * sample + height, width, target.height * sample)
+    draw()
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, y, target.width, rows)
+    ctx.clip()
+    ctx.drawImage(canvas, 0, 0, width, height, 0, top, target.width, height / sample)
+    ctx.restore()
+  }
+}
+
 type Finish = 'stone' | 'light' | 'glow' | 'shade'
 type Form =
   | 'block'

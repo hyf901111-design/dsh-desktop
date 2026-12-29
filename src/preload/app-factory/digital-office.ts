@@ -796,6 +796,9 @@ export function mountDigitalOffice(
   // Start directly at the verified destination. Do not wait for a painted
   // town map before providing the bookmark to the scene.
   let returnTo = computers?.takeReturn()
+  // Read the current roster while the returning house parses its scene.
+  // Only the first matching request of this mount may consume that read.
+  let returningHomes: { org?: string; revision: number; reply: Promise<OfficeReply> } | undefined
   const source = sceneDocument(pages)
   const vacant = returnTo?.previous ? undefined : computers?.takeVacant()
   const previous = returnTo?.previous ?? vacant?.frame
@@ -1376,8 +1379,12 @@ export function mountDigitalOffice(
         : action === 'notice-media' ? { action, id:data.data.id, revision:data.data.revision, index:data.data.index }
         : action === 'notice-screen' ? { action }
         : action === 'notices' ? { action, before: data.data.before } : { action, officeSession: scope, fromVenue }
+      const initialHomes = action === 'homes' ? returningHomes : undefined
+      if (action === 'homes') returningHomes = undefined
+      const prefetched = returnTo && initialHomes && !cached && initialHomes.revision === attempt &&
+        initialHomes.org === data.data.org ? initialHomes.reply : undefined
       let result: OfficeReply = available()
-        ? await request(query).catch(() => unavailable)
+        ? await (prefetched ?? request(query).catch(() => unavailable))
         : closed
       if (action === 'homes' && available() && order === homesRead) {
         if (result.status === 304 && cached?.stamp && cached === neighborhood)
@@ -1561,6 +1568,7 @@ export function mountDigitalOffice(
     const layer = opening
     const trip = returnTo
     returnTo = undefined
+    returningHomes = undefined
     trip?.presented(scene.frame)
     if (!layer) return
     opening = null
@@ -1582,6 +1590,10 @@ export function mountDigitalOffice(
     if (mounted || !sessionId || !active() || !container.clientWidth || !container.clientHeight) return
     mounted = true
     initial.disconnect()
+    if (returnTo && 'lot' in returnTo.stop) {
+      const { org } = returnTo.stop
+      returningHomes = { org, revision, reply: request({ action: 'homes', org }).catch(() => unavailable) }
+    }
     hidePane()
     const moved = vacant ? vacant.attach(container) : returnTo?.reattach(container, scene.frame)
     if (previous) {

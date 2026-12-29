@@ -135,16 +135,22 @@ export function createHills(
   function pictureKey(residents: Resident[], available: number[]) {
     return JSON.stringify([night, residents, available])
   }
-  function paint(residents: Resident[], available: number[] = [], active?: HillsStage) {
+  function paint(data?: TownHomes, active?: HillsStage) {
     if (!surfaces) return
+    const residents = data?.homes.filter(r => districtOf(r.lot) === preferredArea) ?? []
+    const available = offeredLots(data).filter(lot => districtOf(lot) === preferredArea)
     south.hidden = residents.length > 0 || !available.length
     button.toggleAttribute('data-vacant', available.length > 0)
     const key = pictureKey(residents, available)
-    if (picture === key && (parked || active)) return
+    const inPark = active && active.page < 0
+    if (picture === key && (parked || active)) {
+      outer.paint(data, night)
+      return
+    }
     release()
     try {
       const scene =
-        active ??
+        (inPark ? undefined : active) ??
         (parked = new HillsStage(
           document.createElement('canvas'),
           residents,
@@ -152,13 +158,13 @@ export function createHills(
           surfaces,
           reduced,
           locate,
-          true,
           preferredArea,
         ))
-      scene.aerial(image, !!active)
+      scene.aerial(image, scene === active, false, renderer => outer.paint(data, night, renderer))
       placeStore(scene)
       picture = key
       image.setAttribute('data-ready', '')
+      if (inPark) release()
     } catch (error) {
       erase()
       console.warn('住宅全景暂时无法显示', error)
@@ -180,11 +186,7 @@ export function createHills(
         preferredOrg = data?.organization?.id
       }
       preferredArea = Math.min(preferredArea, townPages(data) - 1)
-      paint(
-        data?.homes.filter((r) => districtOf(r.lot) === preferredArea) ?? [],
-        offeredLots(data).filter((lot) => districtOf(lot) === preferredArea),
-      )
-      outer.paint(data, night)
+      paint(data)
       timer = window.setTimeout(() => refreshOverview(true), interval)
     })()
   }
@@ -637,17 +639,8 @@ export function createHills(
   }
   function paintArea(current: HillsStage) {
     if (!homes) return
-    const inPark = current.page < 0
-    if (!inPark) preferredArea = current.page
-    const locals = homes.homes.filter(r => districtOf(r.lot) === preferredArea)
-    const empty = offeredLots(homes).filter(lot => districtOf(lot) === preferredArea)
-    if (!inPark) paint(locals, empty, current)
-    else if (picture !== pictureKey(locals, empty)) {
-      // Only the 2D atlas is needed behind an outer district.
-      paint(locals, empty)
-      release()
-    }
-    outer.paint(homes, night)
+    if (current.page >= 0) preferredArea = current.page
+    paint(homes, current)
   }
   function changeArea(index: number, keep = false, resume?: Stop & HomeStop) {
     if (!homes || !modal.open || !surfaces) return
@@ -676,7 +669,7 @@ export function createHills(
     stage = undefined
     sites.bind(controls.wrapper, homes, index)
     try {
-      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, !!resume, index)
+      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, index)
       if (reuse) stage.arrive(view().w, view().h)
       // Follow the exact garden that was clicked. The old projection is
       // usable only after the same organization and residents are verified.
@@ -695,7 +688,12 @@ export function createHills(
         if (!parcel || preferredOrg !== resume.org) throw Error('住宅位置已变化')
         if (!inPark) preferredArea = index
         stage.resumeHouse(parcel, !!resume.focused, homes.viewer ?? homes.homes.find(h => h.mine))
-      } else paintArea(stage)
+      } else {
+        // Allocate the street buffer only once, after any atlas work.
+        paintArea(stage)
+        const { w, h } = view()
+        stage.resize(w, h)
+      }
       if (old && (old.resident === undefined || same)) {
         stage.restore(old, reading, homes.viewer ?? homes.homes.find(h => h.mine))
         if (reading) readyShelf()
@@ -891,7 +889,7 @@ export function createHills(
     preferredOrg = undefined
     preferredArea = 0
     erase()
-    if (visible && !document.hidden) paint([])
+    if (visible && !document.hidden) paint()
   }
   function hide() {
     if (directMarket && modal.open && !visible) window.dispatchEvent(new Event('odyssey:town-market-closed'))

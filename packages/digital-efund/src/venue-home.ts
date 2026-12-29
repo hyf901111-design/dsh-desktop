@@ -121,7 +121,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       roof.className = 'venue-roof'
       // The permanent facade defines the hit area, including when the roof is transparent.
       image.onload = () => {
-        if (!button.style.getPropertyValue('--building')) silhouette(image, button)
+        if (image.naturalWidth && !button.style.getPropertyValue('--building')) silhouette(image, button)
       }
       button.append(image, roof)
       map.insertBefore(button, near)
@@ -142,6 +142,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       return [key, { button, image, roof, box }] as const
     }),
   )
+  const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
+  let decoded: Promise<void> | undefined
   let active: Venue = 'office',
     selected: Venue = 'office'
   let back = false,
@@ -214,17 +216,27 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     window.dispatchEvent(new Event('odyssey:town-market-closed'))
   }, { signal })
 
+  function decodeMap() {
+    return decoded ??= Promise.allSettled(layers.map(image => image.decode())).then(() => {})
+  }
+  function releaseMap() {
+    if (lastTheme === undefined) return
+    // Keep the layout for the rest of the camera flight, but drop all
+    // ten decoded images and stop the street once the map is transparent.
+    lastTheme = undefined
+    decoded = undefined
+    for (const image of layers) image.removeAttribute('src')
+    board.hide()
+    life?.hide()
+  }
   function updateTheme() {
-    if (!dialog.open || deferred) {
-      if (hills.active) hills.theme(townDark())
-      return
-    }
     const dark = townDark()
     if (lastTheme === dark) {
       hills.theme(dark)
       return
     }
     lastTheme = dark
+    decoded = undefined
     hills.theme(dark)
     life?.theme(dark)
     refreshStreet()
@@ -234,9 +246,19 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       image.src = buildings[key][dark ? 1 : 0]
       roof.src = roofs[key][dark ? 1 : 0]
     }
+    // Decode behind the room, including for reduced motion. A new theme or
+    // another departure invalidates the pending reveal.
+    if (dialog.style.visibility === 'hidden') {
+      const ready = decodeMap()
+      void ready.then(() => {
+        if (ready !== decoded) return
+        dialog.style.removeProperty('visibility')
+        focusControl(dialog)
+      })
+    }
   }
   function showMap() {
-    if (!dialog.open || signal.aborted) return
+    if (!dialog.open || signal.aborted || lastTheme !== undefined) return
     deferred = false
     dialog.inert = false
     updateTheme()
@@ -244,7 +266,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     board.show()
     hills.show()
   }
-  const theme = new MutationObserver(updateTheme)
+  const theme = new MutationObserver(() => {
+    if (lastTheme !== undefined) updateTheme()
+    else if (hills.active) hills.theme(townDark())
+  })
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-night', 'data-odyssey-theme'] })
 
   function select(key: Venue) {
@@ -318,10 +343,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   }
   function close() {
     deferred = false
-    board.hide()
+    releaseMap()
     fountain.hide()
     hills.hide()
-    life?.hide()
+    dialog.style.removeProperty('visibility')
     finishJourney()
     dialog.close()
     scene.inert = false
@@ -358,11 +383,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     const y = dy - travel * (dy + unit * (card.box.y + ratio * crop.y) * scale)
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
     dialog.style.opacity = String(opacity)
+    if (!returning && opacity === 0) releaseMap()
     if (!returning && t > 0.76) document.documentElement.toggleAttribute('data-arriving', true)
     if (returning && opacity === 1) card.button.removeAttribute('data-opening')
     return {
       crop,
-      rect: card.image.getBoundingClientRect(),
+      rect: card.button.getBoundingClientRect(),
       progress,
       returning,
     }
@@ -417,7 +443,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     (e) => {
       if (deferred || !dialog.open || visiting() || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
       e.stopImmediatePropagation()
-      if (busy || drag) return
+      if (busy || drag || dialog.style.visibility === 'hidden') return
       const direction: Record<string, Venue> = {
         ArrowLeft: 'library',
         ArrowRight: 'theater',
@@ -551,10 +577,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     },
     showMap,
     refreshStreet,
-    async decodeMap() {
-      const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
-      await Promise.allSettled(layers.map(image => image.decode()))
-    },
+    decodeMap,
     attachHills: hills.materials,
     resumeHouse: hills.resumeHouse,
     resumeOffice: () => accept('office', true, true),
@@ -562,7 +585,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       street = renderStreet
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
       life.theme(!!lastTheme)
-      if (dialog.open && !deferred) life.show(active)
+      if (lastTheme !== undefined) life.show(active)
       if (hills.active) life.pause(true)
     },
     members(people?: Identity[]) {
@@ -578,7 +601,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       scene.inert = true
       dialog.inert = deferMap
       dialog.open = true
-      focusControl(dialog)
+      if (returning && !deferMap) dialog.style.visibility = 'hidden'
+      else focusControl(dialog)
       select(current)
       measure()
       if (deferred) {

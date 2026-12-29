@@ -3,7 +3,7 @@ import { areaName, districtOf, outerLots } from '../tools/home-lots.mjs'
 import { place, plan } from './community'
 import { outline, pitch, pointAt, streetYaw, townPoint } from './hills-overview'
 import { plotFor, siteBoundary, residentialAreas } from './hills-plan'
-import { Avenue, streetFinishes } from './hills-kit'
+import { Avenue, paintAtlas, streetFinishes } from './hills-kit'
 import { districtLights, terrace } from './hills-park'
 import { gardenFromAbove, shell } from './hills-villas'
 import { homeDesign, houseZ } from './home-design'
@@ -70,7 +70,7 @@ function survey(node: HTMLButtonElement, area: (typeof outerLots)[number]) {
 
 // One atlas for the residential areas. Only render the visible roofs and
 // gardens, never build twelve street scenes or allocate twelve contexts.
-function roofs(homes: Resident[], night: boolean) {
+function roofs(homes: Resident[], night: boolean, shared?: T.WebGLRenderer) {
   const sheet = document.createElement('canvas')
   const width = 128,
     height = 96
@@ -80,8 +80,8 @@ function roofs(homes: Resident[], night: boolean) {
   sheet.style.width = (width * 100) / plan.width + '%'
   sheet.style.height = (height * 100) / plan.height + '%'
   place(sheet, 0, 0)
-  const canvas = document.createElement('canvas')
-  const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
+  const renderer = shared ?? new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
+  const shadows = renderer.shadowMap.enabled
   const finishes = streetFinishes()
   const models = new Avenue(night, finishes)
   const lights = districtLights(night, 128, new T.Vector3())
@@ -107,16 +107,20 @@ function roofs(homes: Resident[], night: boolean) {
       .set(Math.sin(streetYaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(streetYaw) * Math.cos(pitch))
       .multiplyScalar(320)
     camera.lookAt(0, 0, 0)
-    renderer.setSize(sheet.width, sheet.height, false)
-    renderer.render(scene, camera)
-    sheet.getContext('2d')!.drawImage(canvas, 0, 0)
+    // The main atlas has just finished on this same transparent surface.
+    // The outer roofs use directional lights without a second shadow map.
+    renderer.shadowMap.enabled = false
+    paintAtlas(renderer, sheet, 1, () => renderer.render(scene, camera))
     return sheet
   } finally {
     models.dispose()
     lights.dispose()
     finishes.dispose()
-    renderer.dispose()
-    renderer.forceContextLoss()
+    renderer.shadowMap.enabled = shadows
+    if (!shared) {
+      renderer.dispose()
+      renderer.forceContextLoss()
+    }
   }
 }
 
@@ -132,7 +136,7 @@ export function parkAddresses(map: HTMLElement, near: HTMLElement) {
     if (sheet) sheet.width = sheet.height = 1
     layer.replaceChildren()
   }
-  function paint(data: TownHomes | undefined, night: boolean) {
+  function paint(data: TownHomes | undefined, night: boolean, shared?: T.WebGLRenderer) {
     if (!data) return clear()
     const org = data.organization?.id
     const available = new Set(offeredLots(data))
@@ -163,7 +167,7 @@ export function parkAddresses(map: HTMLElement, near: HTMLElement) {
     }
     if (residents.length) {
       try {
-        fragment.append(roofs(residents, night))
+        fragment.append(roofs(residents, night, shared))
       } catch (error) {
         console.warn('住宅远景暂时无法显示', error)
       }

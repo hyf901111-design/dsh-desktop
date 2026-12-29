@@ -46,6 +46,10 @@
   z-index: 0;
   left: 50%;
   top: 50%;
+  /* Keep the composited map during the short camera dissolve. Re-rasterizing
+     it for every intermediate scale leaves hundreds of MB of idle tiles.
+     Manual zoom still resizes the layout and paints at the new resolution. */
+  will-change: transform;
   transform-origin: center;
   translate: -50% -50%;
 }

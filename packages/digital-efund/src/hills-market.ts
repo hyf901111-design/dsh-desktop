@@ -170,6 +170,8 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     hall.hidden = !!id
     compare.hidden = id !== 'expand'
     display.hidden = !id || id === 'expand'
+    if (hall.hidden) gallery?.park()
+    if (display.hidden) booth?.park()
     leave.disabled = false
     modal.scrollTop = 0
     leave.title = id ? '返回市场' : actions.returnLabel()

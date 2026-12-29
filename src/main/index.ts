@@ -3276,6 +3276,20 @@ async function bootstrap(): Promise<void> {
 const initializeAppData = configureAppIdentity()
 configureApplicationLocale()
 
+// On Apple silicon the Graphite tile cache, transfer buffers and WebGL
+// attachments can coexist across several map / desktop transitions.
+// Raster ordinary page tiles straight into shared surfaces. Keep Metal
+// compositing and WebGL enabled, including the town's MSAA and HDR passes.
+// These process-wide switches must be set before Chromium starts the GPU.
+if (process.platform === 'darwin' && process.arch === 'arm64' &&
+    !app.commandLine.hasSwitch('enable-gpu-rasterization') &&
+    !app.commandLine.hasSwitch('disable-zero-copy') &&
+    !app.commandLine.hasSwitch('enable-skia-graphite')) {
+  app.commandLine.appendSwitch('disable-gpu-rasterization')
+  app.commandLine.appendSwitch('enable-zero-copy')
+  app.commandLine.appendSwitch('disable-skia-graphite')
+}
+
 const upgradeSwitch = beginLinuxUpgradeSwitch(app, dialog, harnessLocale)
 if (upgradeSwitch) {
   void upgradeSwitch.finally(() => app.quit())

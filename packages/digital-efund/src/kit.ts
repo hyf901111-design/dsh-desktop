@@ -31,43 +31,64 @@ export { random } from './random'
 // One mesh per finish and cutaway layer. Baking local frames here lets small props
 // share a draw call even when the furniture they belong to faces different ways.
 class Batch {
-  positions: number[] = []
-  normals: number[] = []
-  colors: number[] = []
-  uv: number[] = []
-  indices: number[] = []
+  private parts: { shape: T.BufferGeometry; matrix: T.Matrix4; tint: number; gain: number }[] = []
+  private vertices = 0
+  private indices = 0
 
   append(shape: T.BufferGeometry, matrix: T.Matrix4, tint: number, gain: number) {
-    const { position, normal, uv } = shape.attributes
-    const start = this.positions.length / 3
-    const rgb = new T.Color(tint).multiplyScalar(gain)
-    const norm = new T.Matrix3().getNormalMatrix(matrix)
-    const v = new T.Vector3()
-    for (let i = 0; i < position.count; i++) {
-      v.fromBufferAttribute(position, i).applyMatrix4(matrix)
-      this.positions.push(v.x, v.y, v.z)
-      v.fromBufferAttribute(normal, i).applyNormalMatrix(norm)
-      this.normals.push(v.x, v.y, v.z)
-      this.colors.push(rgb.r, rgb.g, rgb.b)
-      this.uv.push(uv.getX(i), uv.getY(i))
-    }
-    if (shape.index) {
-      for (const idx of shape.index.array) this.indices.push(start + idx)
-    } else {
-      for (let i = 0; i < position.count; i++) this.indices.push(start + i)
-    }
+    // Kit supplies a fresh world matrix. The shape's local vertices are
+    // shared until this layer finishes assembling in the same call.
+    this.parts.push({ shape, matrix, tint, gain })
+    this.vertices += shape.attributes.position.count
+    this.indices += shape.index?.count ?? shape.attributes.position.count
   }
 
   finish(surface: Surface) {
+    const positions = new Float32Array(this.vertices * 3)
+    const normals = new Float32Array(this.vertices * 3)
+    const colors = new Float32Array(this.vertices * 3)
+    const uvs = new Float32Array(this.vertices * 2)
+    // WebGL reserves index 65535 for primitive restart.
+    const indices = this.vertices > 65535 ? new Uint32Array(this.indices) : new Uint16Array(this.indices)
+    const norm = new T.Matrix3()
+    const v = new T.Vector3()
+    const rgb = new T.Color()
+    let vertex = 0, index = 0
+    for (const { shape, matrix, tint, gain } of this.parts) {
+      const { position, normal, uv } = shape.attributes
+      const start = vertex
+      rgb.setHex(tint).multiplyScalar(gain)
+      norm.getNormalMatrix(matrix)
+      for (let i = 0; i < position.count; i++, vertex++) {
+        const offset = vertex * 3
+        v.fromBufferAttribute(position, i).applyMatrix4(matrix)
+        positions[offset] = v.x
+        positions[offset + 1] = v.y
+        positions[offset + 2] = v.z
+        v.fromBufferAttribute(normal, i).applyNormalMatrix(norm)
+        normals[offset] = v.x
+        normals[offset + 1] = v.y
+        normals[offset + 2] = v.z
+        colors[offset] = rgb.r
+        colors[offset + 1] = rgb.g
+        colors[offset + 2] = rgb.b
+        uvs[vertex * 2] = uv.getX(i)
+        uvs[vertex * 2 + 1] = uv.getY(i)
+      }
+      if (shape.index) {
+        const data = shape.index.array
+        for (let i = 0; i < data.length; i++) indices[index++] = start + data[i]
+      } else {
+        for (let i = start; i < vertex; i++) indices[index++] = i
+      }
+    }
+    this.parts.length = 0
     const geometry = new T.BufferGeometry()
-    for (const [key, source, size] of [
-      ['position', this.positions, 3],
-      ['normal', this.normals, 3],
-      ['color', this.colors, 3],
-      ['uv', this.uv, 2],
-    ] as const)
-      geometry.setAttribute(key, new T.Float32BufferAttribute(source, size))
-    geometry.setIndex(this.indices)
+    geometry.setAttribute('position', new T.BufferAttribute(positions, 3))
+    geometry.setAttribute('normal', new T.BufferAttribute(normals, 3))
+    geometry.setAttribute('color', new T.BufferAttribute(colors, 3))
+    geometry.setAttribute('uv', new T.BufferAttribute(uvs, 2))
+    geometry.setIndex(new T.BufferAttribute(indices, 1))
     const mesh = new T.Mesh(geometry, surface)
     mesh.castShadow = !surface.transparent && surface instanceof T.MeshStandardMaterial
     mesh.receiveShadow = surface instanceof T.MeshStandardMaterial

@@ -3,7 +3,7 @@ import { approachMs } from './computer-flight'
 import { scenePixelRatio } from './desktop'
 import type { Resident, TownAvatar } from './resident'
 import { district, districtLights, terrace, type Parcel } from './hills-park'
-import { Avenue, streetFinishes } from './hills-kit'
+import { Avenue, paintAtlas, streetFinishes } from './hills-kit'
 import { areaFraming, streetYaw, pitch, valley, valleyFlight, overviewFrame } from './hills-overview'
 import type { MapView } from './town-camera'
 import { marketHall } from './hills-hall'
@@ -202,7 +202,7 @@ export class HillsStage {
   private current: Shot
   private w = 1
   private h = 1
-  private dpr = 1
+  private dpr = 0
   constructor(
     canvas: HTMLCanvasElement,
     homes: Resident[],
@@ -210,7 +210,6 @@ export class HillsStage {
     private surfaces: Surfaces,
     private reduced: MediaQueryList,
     private redraw: (rendered: HTMLCanvasElement) => void,
-    deferDraw = false,
     readonly page = 0,
   ) {
     this.renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
@@ -225,7 +224,6 @@ export class HillsStage {
     this.w = canvas.clientWidth || 1
     this.h = canvas.clientHeight || 1
     this.current = this.street = page < 0 ? areaShot(page, this.w, this.h) : mapShot(this.parcels, this.w / this.h)
-    if (!deferDraw) this.resize(this.w, this.h, true)
   }
   get canvas() {
     return this.renderer.domElement
@@ -564,7 +562,7 @@ export class HillsStage {
       if (!overview && canvas.isConnected) this.draw()
     }
   }
-  aerial(target: HTMLCanvasElement, restore: boolean, reuse = false) {
+  aerial(target: HTMLCanvasElement, restore: boolean, reuse = false, roofs?: (renderer: T.WebGLRenderer) => void) {
     if (this.house) return
     if (!restore) {
       this.flight = undefined
@@ -585,14 +583,11 @@ export class HillsStage {
     }
     target.width = this.w / 2
     target.height = this.h / 2
-    this.renderer.setDrawingBufferSize(this.w, this.h, 1)
     this.shadowSpan = 0
     try {
       this.renderer.setClearAlpha(0)
-      this.draw()
-      const context = target.getContext('2d')!
-      context.imageSmoothingQuality = 'high'
-      context.drawImage(this.canvas, 0, 0, target.width, target.height)
+      paintAtlas(this.renderer, target, 2, () => this.draw())
+      roofs?.(this.renderer)
     } finally {
       this.renderer.setClearAlpha(1)
       this.shadowSpan = 0

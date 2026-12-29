@@ -12,7 +12,7 @@ export type ComputerFlight = {
 // Share the exact glass extents between the projection and the client bezel.
 export const glassFill = 0.79
 // Camera travel leaves room for the handoff to the live desktop.
-export const approachMs = 425
+export const approachMs = 385
 
 export function recordFlight(ratio: number, screenScale = 1) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')

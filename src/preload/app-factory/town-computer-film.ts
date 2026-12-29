@@ -201,7 +201,10 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
     }
     if (ready && (reduced.matches || progress === 1 || !frames.length || !paint)) {
       if (reduced.matches) return finish()
-      fading = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 80, fill: 'forwards' })
+      // The live scene may have missed the end of the flight under load.
+      // Fade as soon as it is painted, keeping at least two 60 Hz frames.
+      const fade = Math.max(34, Math.min(80, 945 - elapsed))
+      fading = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fade, fill: 'forwards' })
       fading.onfinish = fading.oncancel = finish
     } else if (progress < 1 || !aligned) frame = win.requestAnimationFrame(tick)
     else frame = 0
