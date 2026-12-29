@@ -340,6 +340,10 @@ function patchInlineReferenceInteractions(source) {
   return source.slice(0, start) + input + source.slice(end)
 }
 export function patchFigmaInlineReferences(source) {
+  // Older installations still carry the truncated 827-character rc.7
+  // font from patch-package. Repair only its known name-table fragment.
+  source = source.replace(/(font-family:DshChipCellLarge;src:url\(data:font\/ttf;base64,)([A-Za-z0-9+/=]{827})(?=\))/g,
+    (_, prefix, font) => prefix + font.replace('AgAHAAsAwABBAk', 'AgAHAAsAAwABBAk'))
   // The projected textarea already owns the native insertion point, including
   // references and IME. The old backdrop caret would draw a second cursor.
   const oldCaret = 'const visibleCaretOffset = !locked && !machineBusy && inputCaretOffset !== null ? Math.max(0, Math.min(inputCaretOffset, draft.length)) : null;';
