@@ -41,3 +41,32 @@
 - Papers and open source · Filter papers by author and schedule checks. Repository tracking identifies unavailable projects. npm trends and totals use the same date range.
 - Siren online mode · On Mac, switch to online single-utterance mode to combine tab changes, filters and searches. Siren checks the current page and available options and allows time for pauses, corrections and cancellations.
 - Voice editing · Siren handles selected cards, duplicate names and sizing commands more precisely. Before saving table changes, it checks row and column targets, numbers, units, percentages and the direction of each change.
+
+## 发布验证
+
+- macOS Apple Silicon、Windows Dev x64、Linux x64 和 ARM64 均从提交 `a73816431f5e0e1a43183445846a1f37c452f597` 构建。客户端关于页和五个更新源的中英文说明均为 18 项，已核对内容一致。
+- 13 个发布文件的摘要与构建记录相符。195 项发布检查通过。另有 2,067 项相关测试通过，7 项需要额外样本的测试跳过。
+- 用隔离配置验证中英文界面、消息与联系人。四种构建都用已看过介绍的 2.1.0 配置检查了中文和英文界面。2.1.1 首次进入主界面时播放小镇介绍视频，进入地图可见四个场景、住宅用地和市场，重启后不再自动弹出。Mac 另用同一份隔离配置分别启动 2.1.0 和 2.1.1 各两次，确认旧版已读记录保留，每版仅首次显示。新装、跨版本和上次启动中断的场景也已验证。在「设置 → 关于」可以重看介绍，关闭后自动返回关于页。另测旧设置迁移及与 DSH Desktop 并存。模型调用使用隔离测试服务。
+- 在 Mac 安装包中完成选地、取消、重新确认、五阶段建造和入户。修复了快速移入顶栏后仍显示地块或屋顶预览的问题，也修复了语音编辑将“保留其他字段”等限定条件误判为撤销的问题。
+- 联机测试覆盖无固定座位入场、主持交接、观众同步和跨组织隔离。在隔离服务中验证了地块冲突、积分、房屋布置同步、调房、荣誉授权与撤回，以及共享书房的访问控制。
+- 线上通过 14 项服务探测和 33 项接口特征检查。使用线上页面资源和只读数据核对管理后台的四个场景、剧院排期、公告、住宅、知识库及员工荣誉。
+- Mac 两个更新通道均已核验签名。按本次发布要求跳过 Apple 公证。官网 DMG 与本地签名包逐字节一致。本机 Gatekeeper 因缺少公证拒绝了带隔离标记的 DMG 和其中的应用，未绕过系统限制。启动测试使用本地签名包。Windows Dev 安装器和程序未签署 Authenticode，更新清单已通过 Ed25519 验签。Windows 使用独立预览通道，Linux 使用 AppImage。
+- 已核对[下载页](https://updates.evanarts.com/download/ework-odyssey)和安装说明的中英文版本，并检查 16 条资源路径的文件大小、缓存、摘要和分段响应。[Homebrew Cask](https://github.com/awake-ai-lab/homebrew-tap/commit/c3539961f31bfa14de8a9ab9a91bd216a07a1493) 已同步到 2.1.1，DMG 的 SHA-256 为 `0e276cb7ba55afbde2c806bc6201695a4bc02979ea1a19394836deb92f4c1e9a`。
+
+## 差分更新
+
+统一了未改动的编辑器文件的打包属性。与调整前的 2.1.1 候选包相比，最终包还更新了首次启动引导，Mac 标准和兼容通道的差分下载量分别减少 14.91 和 14.83 MiB。下表从已发布的旧包出发，通过公网单段 Range 请求重建新包。七条路径均通过 SHA-512 和逐字节比较，未做整包覆盖升级。Linux 索引内嵌于 AppImage，比例按含新索引的流量计算。
+
+| 2.1.0 → 2.1.1 | 增量数据 MiB | 含新索引 MiB | 含新旧索引 MiB | 完整包 MiB | 含新索引占比 | 单段请求数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mac 标准通道 | 35.63 | 36.53 | 37.42 | 896.12 | 4.08% | 257 |
+| Mac 兼容通道 | 47.84 | 48.80 | 49.76 | 978.07 | 4.99% | 262 |
+| Linux x64 | 25.91 | 26.82 | 26.82 | 879.62 | 3.05% | 61 |
+| Linux ARM64 | 24.87 | 25.77 | 25.77 | 866.91 | 2.97% | 46 |
+| Windows Dev x64 | 51.00 | 51.80 | 52.60 | 804.57 | 6.44% | 54 |
+| Windows Dev x64（从 2.0.6） | 74.13 | 74.93 | 75.71 | 804.57 | 9.31% | 52 |
+| Windows Dev x64（从 2.0.1） | 76.84 | 77.64 | 78.42 | 804.57 | 9.65% | 73 |
+
+另用 2.0.5、2.0.6 和 2.1.0 的正式归档在本地复测了五个更新通道。15 条路径均通过 SHA-512 校验。由 2.0.5 或 2.0.6 跨版本升级时，含新索引的下载量为 49.05 至 75.73 MiB。
+
+已归档 2.1.0 的四个独立下载包和 2.0.6 的 Windows Dev 预览安装器，保留 2.1.0 的 Windows Dev 预览安装器、原有的 12 个 Mac ZIP 和 199 个差分索引。归档后复测了 Windows Dev 从 2.0.6 到 2.1.1 的差分更新。
