@@ -9,6 +9,7 @@ import { workshopSite } from './hills-plan'
 import { homeLevels, type HomeLevel } from '../../../src/shared/town-points'
 import { place, plan } from './community'
 import { desktop } from './desktop'
+import { figureButton } from './hills-people'
 import { HillsStage } from './hills-stage'
 import { hillControls } from './hills-controls'
 import type { Parcel } from './hills-park'
@@ -460,6 +461,15 @@ export function createHills(
     },
   })
 
+  const self = figureButton('hills-self', () => {
+    if (!stage || reading || returning || refreshing || stage.moving) return
+    stage.toggleSelf(menu)
+    menu()
+  })
+  // The native bridge validates the actual click against the open house and
+  // its organization, just as it does for the study button.
+  const host = figureButton('hills-host')
+  modal.append(self.button, host.button)
   controls.arrange.onclick = () => openEditor(false)
   controls.awards.onclick = () => openEditor(true)
 
@@ -477,6 +487,9 @@ export function createHills(
     locate()
   }
   function locate() {
+    const people = !reading && !returning && !refreshing ? stage?.people() : undefined
+    self.place(people?.self, people?.focused)
+    host.place(desktop?.openPeer && homes?.organization ? people?.peer : undefined, false, stage?.currentParcel?.home.owner)
     if (!stage) return
     const frame = view()
     const { w, h } = frame
@@ -624,7 +637,7 @@ export function createHills(
       }
       outer.paint(homes, night)
       if (keep && old && (!old.currentParcel || same)) {
-        stage.restore(old, reading)
+        stage.restore(old, reading, homes.viewer ?? homes.homes.find(h => h.mine))
         if (reading) readyShelf()
       }
       returning = false
@@ -767,6 +780,7 @@ export function createHills(
         if (arrange && p.home.mine && stage?.currentParcel === p) openEditor(false)
       },
       revealed,
+      homes.viewer ?? homes.homes.find(h => h.mine),
     )
     menu()
   }

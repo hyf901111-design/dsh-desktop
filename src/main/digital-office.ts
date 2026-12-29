@@ -1,4 +1,5 @@
 import { askTownGuard, buildTownHome, decorateTownHome, furnishTownHome, readTownHomes, upgradeHome } from './town-homes'
+import { readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import { requestTalks } from './theater-talks'
 import { limitedResponse } from './messaging/attachments'
 import { matchesMediaHeader, maxNoticeBytes, maxNoticeFiles, validMediaId, validPlayback } from '../../packages/digital-efund/tools/notice-media.mjs'
@@ -165,7 +166,7 @@ type Session = {
 export function createDigitalOffice(
   account: Account,
   profile: () => string | null,
-  primaryAppearance?: (accountId: string) => unknown,
+  primaryAvatar?: (accountId: string) => { character: string; appearance?: unknown } | undefined,
   storage?: () => DigitalOfficeStore,
   syncUploads?: () => Promise<void>,
 ) {
@@ -271,7 +272,17 @@ export function createDigitalOffice(
           if (action === 'decorate-home') return await decorateTownHome(account,input,current)
           if (action === 'homes' && !input.stamp) await syncUploads?.()
           if (!current()) throw loggedOut()
-          return await readTownHomes(account,input,current)
+          const result = await readTownHomes(account,input,current)
+          // Visiting a home or the market does not move the account into a
+          // staffed venue. Project just this device's authenticated twin.
+          if (action === 'homes' && (result.status === 200 || result.status === 304) && current()) {
+            const avatar = primaryAvatar?.(id)
+            if (avatar) {
+              const appearance = readAppearance(avatar.appearance)
+              result.body.viewer = { id, character: avatar.character, ...(appearance && { appearance }) }
+            }
+          }
+          return result
         }
         if (action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
           const generation = account.generation
@@ -356,7 +367,7 @@ export function createDigitalOffice(
             db.write(owner,org,scope,current,input.draft,{version:office.version,agents:office.directory.agents})
           return {status:200,body:{}}
         }
-        if (primaryAppearance) office.setLocalAppearance(id, primaryAppearance(id))
+        if (primaryAvatar) office.setLocalAppearance(id, primaryAvatar(id)?.appearance)
         const body = opening || changedVenue ? {
           ...office.snapshot(), session:'client',
           ...(db && scope && { rows:input.nativeSidebar === true ? db.sidebar(owner,org,current) : db.list(owner,org,current),

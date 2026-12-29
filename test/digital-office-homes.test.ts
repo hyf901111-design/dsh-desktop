@@ -28,7 +28,9 @@ it('limits home and study calls to the current account and a single validated or
     expect((await f.request({action:'homes'})).body.homes).toEqual([
       {id:'u3',owner:'同事',name:'同事的数字分身',character:'helen',lot:102,mine:false}
     ])
-    expect((await f.request({action:'homes',org:'second'})).status).toBe(200)
+    const map = await f.request({action:'homes',org:'second',viewer:{id:'u3'}})
+    expect(map.status).toBe(200)
+    expect(map.body.viewer).toEqual({id:'reader',character:'athena'})
     expect((await f.request({action:'study-catalog',org:'second',resident:'u3'})).body).toEqual({mine:false,shares:[share]})
     expect((await f.request({action:'study-catalog',org:'second',resident:'reader'})).body).toEqual({mine:true,shares:[]})
     expect(paths).toEqual(['/digital-office/homes','/digital-office/homes?org=second',
@@ -48,7 +50,9 @@ it('discards an inconsistent map and an old response during a change of account'
   try {
     expect((await f.request({action:'homes'})).status).toBe(502)
     body = {organizations:[],homes:[]}
-    expect((await f.request({action:'homes'})).body).toEqual(body)
+    expect((await f.request({action:'homes'})).body).toEqual({
+      organizations: [], homes: [], viewer: {id:'reader',character:'athena'},
+    })
     body={organizations:[],homes:[{...occupant,lot:1}]}
     expect((await f.request({action:'homes'})).status).toBe(502)
     body={organizations:[],homes:[{...occupant,id:'reader',lot:1,blueprint:1}]}
@@ -168,7 +172,7 @@ it('只缓存当前组织刚核验的住宅，访客只能收到陈列中的荣�
       expect(JSON.stringify(guarded)).not.toContain(award.title)
     }
     body = { ...plan, homes: [row] }
-    expect((await get({stamp})).status).toBe(304)
+    expect(await get({stamp})).toMatchObject({status:304,body:{viewer:{id:'reader',character:'athena'}}})
     expect((await get({stamp:'"invalid"'})).status).toBe(400)
     expect((await get({stamp:'"'+'f'.repeat(64)+'"'})).status).toBe(502)
     for(const patch of [{honorWall:'yes'},{awards:undefined},{floor:undefined},{look:{style:'cedar'}},{floor:{...floor,pieces:[]}}]){

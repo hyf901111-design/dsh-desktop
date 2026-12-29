@@ -79,6 +79,10 @@ const home=()=>host.current()?.surface==='app-factory'
 const office=async data=>{
   window.officeActions.push(data.action)
   if(data.action==='community')return {status:200,body:{visitors:people.slice(1)}}
+  if(data.action==='homes')return {status:200,body:{
+    viewer:{id:self.id,character:people[0].character},
+    organization:snapshot.directory.organization,organizations:[snapshot.directory.organization],
+    homes:[{...people[1],lot:2,level:1}]}}
   const venue=data.venue || localStorage.getItem('ework.digital-efund.venue') || 'office'
   return {status:200,body:{venue,selfId:self.id,me:self.name,session:'room',organization:'易方达',
     // On initial load neither map contact has a seat in the preloaded room.
@@ -329,6 +333,47 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
     await scene.getByRole('button', { name: '返回小镇' }).click()
     await left.waitFor()
     expect(await sidebar.isVisible()).toBe(false)
+    // The guest has no house or desk here. The host and the viewer
+    // must both be visible, with distinct actions after the pane resizes.
+    const map = scene.locator('#town-hills')
+    await map.press('Enter')
+    const hills = scene.locator('#hills-view[open][data-ready]')
+    await hills.locator('.hill-pins button[aria-label*="林知夏"]').click()
+    const resident = hills.getByRole('button', { name: '与林知夏的分身对话' })
+    const guest = hills.locator('#hills-self')
+    await resident.waitFor()
+    await guest.waitFor()
+    await capture('home-visit')
+    await resident.evaluate((el: HTMLButtonElement) => el.click())
+    await guest.click()
+    await hills.locator('#hills-self[aria-pressed=true]').waitFor()
+    expect(await sidebar.isVisible()).toBe(false)
+    await guest.click()
+    await hills.locator('#hills-self[aria-pressed=false]').waitFor()
+    const study = hills.locator('#hills-study')
+    await study.evaluate((el: HTMLElement) => { el.dataset.org = 'other' })
+    await resident.click()
+    await study.evaluate((el: HTMLElement) => { el.dataset.org = 'org' })
+    expect(await sidebar.isVisible()).toBe(false)
+    await resident.click()
+    await field.waitFor()
+    expect(await sidebar.isVisible()).toBe(true)
+    expect(await field.inputValue()).toBe('个人草稿')
+    await capture('home-conversation')
+    await guest.click()
+    await hills.locator('#hills-self[aria-pressed=true]').waitFor()
+    expect(await field.inputValue()).toBe('个人草稿')
+    await guest.click()
+    await hills.locator('#hills-self[aria-pressed=false]').waitFor()
+    await dock.getByRole('button', { name: '关闭对话' }).click()
+    await sidebar.waitFor({ state: 'hidden' })
+    await resident.press('Enter')
+    await field.waitFor()
+    await dock.getByRole('button', { name: '关闭对话' }).click()
+    await hills.locator('#hills-return').click()
+    await hills.locator('.hill-pins button').first().waitFor()
+    await hills.locator('#hills-return').click()
+    await hills.waitFor({ state: 'hidden' })
     const checks = await page.evaluate(() => ({
       sends: (window as any).actions.filter((a: any) => a.action === 'send').map((a: any) => a.conversationId),
       first: (window as any).actions.find((a: any) => a.action === 'open-contact-assistant'),
@@ -345,4 +390,4 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
   } finally {
     await browser.close()
   }
-}, 90000)
+}, 130000)

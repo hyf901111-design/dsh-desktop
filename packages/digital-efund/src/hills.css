@@ -331,6 +331,9 @@
   font-weight: 650;
   min-height: 28px;
 }
+#hills-view:has(#hills-self[aria-pressed='true']:not([hidden])) :is(#hills-study, #hills-awards) {
+  display: none;
+}
 #hills-view[data-checking] > :not(.hill-nav),
 #hills-view[data-checking] .hill-nav > :not(#hills-return) {
   visibility: hidden;
@@ -900,4 +903,39 @@
 
 #hills-view[data-shopping] :is(.hill-pins, .hill-nav, .hill-zoom, .hill-note, .hill-sites, #hills-market-pin) {
   visibility: hidden;
+}
+
+/* Click the projected person directly. Only show a caption on hover/focus. */
+:is(#hills-view, #hills-market) button.town-figure:enabled {
+  position: absolute;
+  translate: -50% -50%;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+:is(#hills-view, #hills-market) button.town-figure[hidden] {
+  display: none;
+}
+:is(#hills-view, #hills-market) button.town-figure:is(:hover, :focus-visible)::after {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + 5px);
+  padding: 6px 12px;
+  color: white;
+  background: #14202de8;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 4px 12px #09152329;
+  border-radius: var(--town-pill);
+  font: 550 13px/1.4 var(--ui-font, sans-serif);
+  max-width: min(260px, 62vw);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
 }

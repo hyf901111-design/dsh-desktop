@@ -950,7 +950,7 @@ const factoryProfile = () => {
   return owner === null ? null : createHash('sha256').update(owner).digest('hex')
 }
 function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews,
-  messaging: Pick<ReturnType<typeof registerMessaging>['service'], 'primaryAppearance' | 'primaryVoice' | 'refreshAnnouncements'>,
+  messaging: Pick<ReturnType<typeof registerMessaging>['service'], 'primaryTownAvatar' | 'primaryVoice' | 'refreshAnnouncements'>,
   knowledge: KnowledgeStore): void {
   const userData = app.getPath('userData')
   const wallpapers = new CustomHomeWallpaperStore(userData)
@@ -1013,7 +1013,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
         return voice ? { voice, readAloud: audio.readAloud } : null
       } catch { return null }
     }, null)
-  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, id => messaging.primaryAppearance(id), factoryProjects.officeStore, () => knowledge.syncTownUploads())
+  const digitalOffice = accountService && createDigitalOffice(accountService, factoryProfile, id => messaging.primaryTownAvatar(id), factoryProjects.officeStore, () => knowledge.syncTownUploads())
   app.once('will-quit', () => digitalOffice?.dispose())
   ipcMain.removeAllListeners('digital-office:theater')
   ipcMain.on('digital-office:theater', (event, value:{owner?:unknown;session?:unknown}) => {

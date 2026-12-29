@@ -9,7 +9,8 @@ import { furniture } from './hills-placement'
 import { roomStructure } from './hills-interior'
 import { homeDesign, interiorDesign } from './home-design'
 import { Kit } from './kit'
-import type { Resident } from './resident'
+import type { Resident, TownAvatar } from './resident'
+import { figureButton, townFigure } from './hills-people'
 import type { Surfaces } from './surfaces'
 
 // Each name is a keyboard target. Its hit area follows the display on the
@@ -40,8 +41,16 @@ export function showHall(
     button.onclick = () => enter(c.id)
     return { button, label, ...c }
   })
+  let actor: ReturnType<typeof townFigure> | undefined
+  let appearance = ''
+  let focus = 0, focused = false
+  const self = figureButton('market-self', () => {
+    if (closing || progress !== 1 || frame || !actor) return
+    focused = !focused
+    start()
+  })
   parent.before(park)
-  parent.replaceChildren(canvas, ...signs.map((s) => s.button))
+  parent.replaceChildren(canvas, ...signs.map((s) => s.button), self.button)
   let studio: Studio | undefined, model: Preview | undefined, garden: Preview | undefined
   let progress = arriving && !trip.reduced.matches ? 0 : 1
   let last = 0, frame = 0
@@ -54,13 +63,25 @@ export function showHall(
     const available = Math.max(216, h - header - footer - 8)
     const scale = Math.min(w / (compact ? 17.95 : 19.8), available / (compact ? 13.7 : 12.9))
     const shot = marketFlight(progress, trip.origin(), { x: 0, y: (header - footer) / 2, pixels: scale }, compact)
+    // Zoom and pan from the current lens. The foreground and the park
+    // behind it must move together even as the right sidebar resizes.
+    const t = focus * focus * (3 - 2 * focus)
+    const offset = actor && t ? actor.center().sub(new Vector3(...model.focus!)).multiplyScalar(t) : undefined
+    if (offset) {
+      shot.pixels *= (Math.min(w / 5.1, available / 4.75) / scale) ** t
+      shot.pitch += (0.374 - shot.pitch) * t
+      shot.controls *= 1 - t
+    }
+    actor?.update(trip.reduced.matches ? 0 : progress * 1.23 + focus * 0.63)
     trip.track(shot)
-    modal.style.setProperty('--hall-tools', String(shot.controls))
+    modal.style.setProperty('--hall-tools', String(progress === 1 ? 1 : shot.controls))
+    parent.toggleAttribute('data-focused', focus > 0 || focused)
     modal.style.setProperty('--garden', String(shot.park))
     canvas.style.opacity = String(shot.hall)
-    if (shot.park > 0) studio.paint(park, garden, shot.yaw, shot.pitch, 1, undefined, shot)
+    if (shot.park > 0) studio.paint(park, garden, shot.yaw, shot.pitch, 1, offset, shot)
     if (!shot.hall) return
-    studio.paint(canvas, model, shot.yaw, shot.pitch, 1, undefined, shot)
+    studio.paint(canvas, model, shot.yaw, shot.pitch, 1, offset, shot)
+    self.place(progress === 1 && !closing ? actor?.bounds(studio.camera, w, h) : undefined, focused)
     if (!shot.controls) return
     const point = (x: number, y: number, z: number) => {
       const p = new Vector3(x, y, z).project(studio!.camera)
@@ -80,10 +101,12 @@ export function showHall(
     frame = 0
     const delta = last ? Math.max(0, Math.min(68, now - last)) : 0
     last = now
-    progress = trip.reduced.matches || document.hidden ? Number(!closing)
+    const snap = trip.reduced.matches || document.hidden
+    focus = snap ? Number(focused) : Math.min(1, Math.max(0, focus + delta / (focused ? 630 : -630)))
+    if (!focus) progress = snap ? Number(!closing)
       : Math.min(1, Math.max(0, progress + delta / (closing ? -810 : 1230)))
     draw()
-    if (closing ? progress > 0 : progress < 1) frame = requestAnimationFrame(animate)
+    if (focus !== Number(focused) || (closing ? progress > 0 : progress < 1)) frame = requestAnimationFrame(animate)
     else {
       parent.inert = false
       modal.removeAttribute('data-travelling')
@@ -92,7 +115,7 @@ export function showHall(
   }
   function start() {
     parent.inert = true
-    modal.toggleAttribute('data-travelling', true)
+    modal.toggleAttribute('data-travelling', progress !== 1 || !!closing)
     if (!frame) {
       last = 0
       frame = requestAnimationFrame(animate)
@@ -118,9 +141,24 @@ export function showHall(
     console.warn('市场暂时使用柜台列表', e)
   }
   return {
+    viewer(person?: TownAvatar) {
+      const key = person ? JSON.stringify([person.id, person.character, person.appearance]) : ''
+      if (!studio || !model || !garden || closing || appearance === key) return
+      appearance = key
+      actor?.dispose()
+      // The front aisle is clear of both the signs and their display cases.
+      actor = person ? townFigure(person, -2.67, 3.71, 0.48) : undefined
+      if (actor) model.root.add(actor.mesh)
+      else {
+        focused = false
+        focus = 0
+      }
+      if (!frame && !parent.hidden) draw()
+    },
     retreat(done: () => void) {
       if (closing) return
       if (!model || !garden || !studio || trip.reduced.matches || document.hidden || !progress) return done()
+      focused = false
       closing = done
       start()
     },
@@ -128,6 +166,9 @@ export function showHall(
       cancelAnimationFrame(frame)
       observer.disconnect()
       trip.track()
+      actor?.dispose()
+      actor = undefined
+      parent.removeAttribute('data-focused')
       garden?.dispose()
       model?.dispose()
       studio?.dispose()

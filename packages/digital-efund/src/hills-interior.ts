@@ -11,8 +11,8 @@ import { wallShelf } from './library-shelf'
 import { shelfInset, shelfMiddle } from './hills-bookcase'
 import { bedroom, dining, kitchen, lamp, lounge, music, study, windows } from './hills-furniture'
 import type { Surfaces } from './surfaces'
-import { model } from './figure'
-import { animate } from './motion'
+import { townFigure } from './hills-people'
+import type { TownAvatar } from './resident'
 
 const { sin, cos } = Math
 const linen = 0xfff3d8,
@@ -138,15 +138,22 @@ export function roomStructure(
   })
 }
 
-export function interior(parcel: Parcel, s: Surfaces, night: boolean) {
+export function interior(parcel: Parcel, s: Surfaces, night: boolean, viewer?: TownAvatar) {
   const { home, plot, center } = parcel
   const d = interiorDesign(parcel.design, !!home.interior)
   const structure = roomStructure(d, s, night, home.interior, home.awards)
-  const host = model(home)
-  host.actor.pose.z = d.depth / 2 - (d.level === 1 ? 1.315 : d.level === 2 ? 1.875 : 2.478)
-  if (home.interior) host.actor.pose.z = d.depth * 0.302
-  host.actor.pose.yaw = -d.living * 0.142
-  structure.add(host.rig.mesh)
+  const visiting = viewer && !home.mine && viewer.id !== home.id
+  // Default layouts leave a wide foyer. A furnished plan only guarantees
+  // the two central columns in its last four rows, so stand in tandem there.
+  const aisle = !!home.interior
+  const entry = d.depth / 2 - (d.level === 1 ? 1.315 : d.level === 2 ? 1.875 : 2.478)
+  const side = d.living * (aisle ? 0.068 : 0.505)
+  const host = townFigure(home.mine && viewer?.id === home.id ? viewer : home,
+    visiting ? side : 0, aisle ? d.depth * (visiting ? 0.239 : 0.302) : entry - (visiting ? 0.26 : 0),
+    -d.living * (visiting ? 0.58 : 0.142))
+  const guest = visiting ? townFigure(viewer, -side, aisle ? d.depth * 0.435 : entry + 0.516, d.living * 0.878) : undefined
+  structure.add(host.mesh)
+  if (guest) structure.add(guest.mesh)
   structure.position.copy(center)
   structure.rotation.y = plot.yaw
   structure.scale.setScalar(houseScale)
@@ -159,16 +166,21 @@ export function interior(parcel: Parcel, s: Surfaces, night: boolean) {
   const cabinet = home.interior?.pieces.find((p) => p.kind === 'cabinet')
   const bay = cabinet && placement(cabinet, d)
   const showcase = bay && structure.localToWorld(new T.Vector3(bay.x, 2.653 * bay.scale, bay.z))
-  const animateOwner = (t: number) => animate(host.rig, host.style, host.actor, t)
-  animateOwner(0)
+  const animateOwner = (t: number) => {
+    host.update(t)
+    guest?.update(t)
+  }
   return {
     structure,
     focus,
     shelfYaw,
     showcase,
     design: d,
+    self: home.mine ? host : guest,
+    peer: home.mine ? undefined : host,
     animateOwner,
     dispose() {
+      guest?.dispose()
       host.dispose()
       disposeScene(structure)
     },

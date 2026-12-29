@@ -304,9 +304,11 @@ export class MessagingService {
     }) : []
   }
 
-  primaryAppearance(accountId: string) {
+  primaryTownAvatar(accountId: string) {
     const session = this.ensureSession()
-    return session?.accountId === accountId ? session.store.athenaProfile().appearance : undefined
+    if (session?.accountId !== accountId) return
+    const { character, appearance } = session.store.athenaProfile()
+    return { character, appearance }
   }
 
   primaryVoice(accountId: string, change?: TwinVoice): TwinVoice | undefined {

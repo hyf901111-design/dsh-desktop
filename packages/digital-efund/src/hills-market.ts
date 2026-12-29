@@ -290,6 +290,7 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     if (owner && (owner.id !== next?.id || owner.lot !== next.lot)) return closeMarket()
     owner = next
     homes = data
+    gallery?.viewer(data.viewer ?? owner)
     const { wallet } = data
     text('.hm-balance strong', wallet?.balance.toLocaleString('zh-CN') ?? '—')
     modal.toggleAttribute('data-busy', busy)
