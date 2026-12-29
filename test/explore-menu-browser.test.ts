@@ -727,6 +727,15 @@ const gameApps = [
   ['伊萨卡之战', 'odyssey-ithaca'], ['保卫特洛伊', troyAppId]
 ] as const
 
+function gameFolderEdges(root:HTMLElement) {
+  return [root,...root.querySelectorAll('.odyssey-games-icon, section, [data-game-app], [data-game-app] > div')]
+    .filter(node => {
+      const style = getComputedStyle(node)
+      return style.boxShadow !== 'none' || style.textShadow !== 'none' || style.filter.includes('drop-shadow(') ||
+        style.borderWidth !== '0px' || style.outlineStyle !== 'none'
+    }).map(node => node.className || node.tagName)
+}
+
 it('pages the live application grid with the wheel, dots and keyboard and opens the selected destinations', async () => {
   const f=await fixture({width:1200,height:850,dark:true,reduced:true})
   const page=f.page, panel=page.locator('#odyssey-explore-apps'), tiles=panel.locator('[data-explore-app]')
@@ -742,9 +751,24 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     const folder = page.locator('[data-game-folder-panel="explore"]')
     for (const [name, app] of gameApps) {
       await selectApps()
-      await panel.getByRole('button',{name:'游戏',exact:true}).click()
-      if (app === 'odyssey-cyclops') await page.screenshot({path:evidence+'/explore-games.png'})
-      await folder.getByRole('button',{name,exact:true}).click()
+      const launcher = panel.getByRole('button',{name:'游戏',exact:true})
+      if (app === 'odyssey-cyclops') {
+        expect(await launcher.evaluate(gameFolderEdges)).toEqual([])
+        const background = (node:HTMLElement) => getComputedStyle(node).backgroundColor
+        const resting = await launcher.evaluate(background)
+        await launcher.hover()
+        await expect.poll(()=>launcher.evaluate(background)).not.toBe(resting)
+        expect(await launcher.evaluate(gameFolderEdges)).toEqual([])
+      }
+      await launcher.click()
+      const tile = folder.getByRole('button',{name,exact:true})
+      if (app === 'odyssey-cyclops') {
+        await page.screenshot({path:evidence+'/explore-games.png'})
+        await tile.hover()
+        expect(await folder.evaluate(gameFolderEdges)).toEqual([])
+        expect(await tile.evaluate((node:HTMLElement)=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+      }
+      await tile.click()
       await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe(app)
       await uiExpect(folder).toHaveCount(0)
     }
@@ -832,6 +856,8 @@ it('keeps the game folder and keyboard focus on the current nested desktop acros
       .toEqual(gameApps.map(([, id]) => id))
     await page.keyboard.press('ArrowRight')
     await uiExpect(games.nth(1)).toBeFocused()
+    expect(await folder.evaluate(gameFolderEdges)).toEqual([])
+    expect(await games.nth(1).evaluate((node:HTMLElement)=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
     await page.screenshot({path:evidence+'/explore-games-nested.png'})
     await page.setViewportSize({width:650,height:510})
     await uiExpect(page.locator('#odyssey-explore-apps')).toHaveAttribute('data-apps-page','2')
@@ -850,6 +876,8 @@ it('keeps the game folder and keyboard focus on the current nested desktop acros
     await page.keyboard.press('Escape')
     await uiExpect(folder).toHaveCount(0)
     await uiExpect(launcher).toBeFocused()
+    expect(await launcher.evaluate(gameFolderEdges)).toEqual([])
+    expect(await launcher.evaluate((node:HTMLElement)=>node.matches(':focus-visible'))).toBe(true)
     await page.keyboard.press('ArrowRight')
     await uiExpect(page.locator('[data-explore-app="manage-apps"]')).toBeFocused()
     await page.keyboard.press('ArrowLeft')

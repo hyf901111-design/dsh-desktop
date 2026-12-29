@@ -153,6 +153,7 @@ it('paints each bundled shortcut and its first hover with network requests block
       expect(await tip.textContent(), app).toBe(await button.getAttribute('aria-label'))
       expect(await brightPixels(icon), app).toBeGreaterThanOrEqual(restingPixels)
       if (app === 'games') {
+        expect(await tip.evaluate(el => getComputedStyle(el).boxShadow)).toBe('none')
         expect(await icon.locator('b').count()).toBe(4)
         await button.click()
         const panel = page.getByRole('dialog', { name: '游戏', exact: true })

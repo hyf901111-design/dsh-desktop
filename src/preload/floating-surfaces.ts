@@ -93,6 +93,7 @@ ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after'
     const homeApp = el.matches(homeAppTrigger)
     if (homeApp && (el.closest('[inert]') || doc.body.hasAttribute('data-navigation-editing'))) return
     bubble.toggleAttribute('data-home-app-tooltip', homeApp)
+    bubble.toggleAttribute('data-game-folder-tooltip', homeApp && el.hasAttribute('data-game-folder'))
     const command = el.matches(commandTrigger)
     bubble.toggleAttribute('data-command-tooltip', command)
     bubble.toggleAttribute('data-ui-preserve', truncated || command || el.matches(contactAssistantTrigger))

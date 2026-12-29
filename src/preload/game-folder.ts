@@ -121,7 +121,6 @@ export function createGameFolder(doc: Document, open: (app: HomeApp) => void, su
     button.setAttribute('aria-label', label)
     dialog.setAttribute('aria-label', label)
     caption.textContent = heading.textContent = label
-    if (surface === 'explore') button.title = label
     const focused = (doc.activeElement as HTMLElement | null)?.dataset.gameApp
     icon.replaceChildren()
     grid.replaceChildren()

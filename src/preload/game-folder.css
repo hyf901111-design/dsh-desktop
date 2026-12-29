@@ -1,3 +1,17 @@
+[data-home-app-shortcuts] button[data-game-folder],
+.odyssey-explore .odyssey-apps-page button[data-game-folder],
+dialog[data-game-folder-panel],
+dialog[data-game-folder-panel] button,
+[data-odyssey-floating-tooltip][data-home-app-tooltip][data-game-folder-tooltip] {
+  box-shadow:none;
+  text-shadow:none;
+  outline:none;
+  border:0;
+}
+[data-home-app-shortcuts] button[data-game-folder]:focus-visible {
+  outline:none;
+  background:color-mix(in srgb,currentColor 13%,transparent);
+}
 [data-game-folder] > .odyssey-games-icon {
   display:grid;
   grid-template:repeat(2,1fr) / repeat(2,1fr);
@@ -9,7 +23,6 @@
   padding:4px;
   border-radius:9px;
   background:linear-gradient(145deg, rgb(124 141 167 / .16), rgb(124 141 167 / .24));
-  box-shadow:inset 0 0 0 1px rgb(81 96 122 / .09), inset 0 1px rgb(255 255 255 / .42);
   backdrop-filter:blur(8px);
   mask:none;
   opacity:1;
@@ -27,8 +40,7 @@
 dialog[data-game-folder-panel] {
   --game-glass:linear-gradient(145deg, rgb(255 255 255 / .79), rgb(245 248 253 / .62));
   --game-key:linear-gradient(160deg, #fffe, #ffffff9c);
-  --game-edge:rgb(255 255 255 / .68);
-  --game-shadow:rgb(20 34 58 / .15);
+  --game-highlight:rgb(47 92 153 / .12);
   position:fixed;
   inset:0;
   margin:0;
@@ -41,22 +53,26 @@ dialog[data-game-folder-panel] {
   overflow:hidden;
   color:#212831;
   background:rgb(23 31 45 / .13);
-  backdrop-filter:blur(5px);
   font-family:var(--odyssey-font-ui, 'PingFang SC', system-ui, sans-serif);
   user-select:none;
   -webkit-app-region:no-drag;
 }
 dialog[data-game-folder-panel]::backdrop { background:transparent; }
+dialog[data-game-folder-panel]::before {
+  content:'';
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  backdrop-filter:blur(6px);
+}
 html[data-town-depth] dialog[data-game-folder-panel] { scale:var(--town-scale, 1); }
 :is(html[data-odyssey-theme=dark], body[data-ds-dark-theme]) [data-game-folder] > .odyssey-games-icon {
   background:linear-gradient(145deg, #ffffff36, #ffffff1f);
-  box-shadow:inset 0 0 0 1px #ffffff18, inset 0 1px #ffffff21;
 }
 :is(html[data-odyssey-theme=dark], body[data-ds-dark-theme]) dialog[data-game-folder-panel] {
   --game-glass:linear-gradient(145deg, rgb(69 75 85 / .83), rgb(45 48 57 / .72));
   --game-key:linear-gradient(155deg, #ffffff29, #ffffff14);
-  --game-edge:rgb(255 255 255 / .14);
-  --game-shadow:rgb(0 0 0 / .32);
+  --game-highlight:rgb(255 255 255 / .13);
   color:#fafbff;
   background:rgb(5 7 14 / .25);
 }
@@ -71,8 +87,6 @@ html[data-town-depth] dialog[data-game-folder-panel] { scale:var(--town-scale, 1
   border-radius:36px;
   background:var(--game-glass);
   backdrop-filter:blur(32px) saturate(150%);
-  box-shadow:0 16px 48px var(--game-shadow), 0 3px 10px rgb(0 0 0 / .06),
-    inset 0 0 0 1px var(--game-edge), inset 0 1px var(--game-edge);
   text-align:center;
 }
 [data-game-folder-panel][lang=en] > section { width:min(344px, 100vw - 24px); }
@@ -104,11 +118,8 @@ html[data-town-depth] dialog[data-game-folder-panel] { scale:var(--town-scale, 1
   text-wrap:balance;
   -webkit-app-region:no-drag;
 }
-.odyssey-games-grid button:focus-visible { outline:none; }
-.odyssey-games-grid button:focus-visible > div {
-  outline:2px solid var(--ds-focus-ring, #578cf5);
-  outline-offset:3px;
-}
+.odyssey-games-grid button:is(:hover,:focus-visible) { background-color:var(--game-highlight); }
+.odyssey-games-grid button:focus-visible { font-weight:600; }
 .odyssey-games-grid button > div {
   display:grid;
   place-items:center;
@@ -116,13 +127,11 @@ html[data-town-depth] dialog[data-game-folder-panel] { scale:var(--town-scale, 1
   height:58px;
   border-radius:16px;
   background:var(--game-key);
-  box-shadow:inset 0 0 0 1px var(--game-edge), 0 2px 5px rgb(16 27 43 / .08);
-  transition:transform 160ms ease, box-shadow 160ms ease;
+  transition:transform 160ms ease;
 }
 .odyssey-games-grid b { width:36px; height:36px; }
 .odyssey-games-grid button:is(:hover,:focus-visible) > div {
   transform:translateY(-2px) scale(1.05);
-  box-shadow:inset 0 0 0 1px var(--game-edge), 0 5px 12px var(--game-shadow);
 }
 .odyssey-games-grid button:active > div { transform:scale(.94); }
 @media (prefers-reduced-motion:no-preference) {
