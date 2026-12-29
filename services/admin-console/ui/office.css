@@ -19,7 +19,7 @@
 .office-bar,.office-map-bar,.office-line {justify-content:space-between}
 .office-bar,.office-tools {flex-wrap:wrap}
 .office-bar {margin:0 0 16px}
-.office-bar select,.office-map-bar select {
+.office-bar select,.office-map-bar select,.office-destination select {
   min-height:32px;border:1px solid var(--border);border-radius:8px;padding:5px 9px;
   font-size:12px;max-width:240px;background-color:var(--control);cursor:pointer;
 }
@@ -65,6 +65,9 @@
 .office-detail small {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .office-help {font-size:12px;line-height:20px}
 .office-detail .office-help {margin:2px 0 0}
+.office-destination {display:flex;align-items:center;gap:12px;font-size:13px;margin:4px 0}
+.office-destination select {flex:1;min-width:0;color:var(--office-selected)}
+.office-hint {max-width:100%;overflow-wrap:anywhere}
 .office-inspector .search {flex:none}
 .office-inspector .search input {width:100%;min-width:0;font-size:12px}
 .office-results {padding:0 3px}

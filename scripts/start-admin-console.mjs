@@ -13,7 +13,10 @@ if(local){
   const localDb=await mf.getD1Database('ACCOUNTS_DB')
   db={townMedia:await mf.getR2Bucket('TOWN_MEDIA'),prepare:sql=>localDb.prepare(sql),batch:statements=>localDb.batch(statements),exec:sql=>localDb.exec(sql),environment:'local',label:'本地验证数据'}
   const migrations=['0001_accounts.sql','0002_research_boards.sql','0003_admin_console.sql','0005_ai_quota.sql','0006_ai_quota_controls.sql','0007_feedback_images.sql','0008_feedback_session_logs.sql','0009_account_client_versions.sql','0010_yigoutong.sql','0011_user_display_name.sql','0016_yigoutong_multiple_organizations.sql','0018_invite_display_names.sql','0026_yigoutong_assistant_sync.sql','0041_digital_office.sql','0042_digital_office_presence.sql','0043_digital_office_library.sql',
-    '0044_digital_office_notices.sql', '0045_digital_office_talks.sql', '0046_town_notice_media.sql', '0055_theater_membership.sql']
+    '0044_digital_office_notices.sql', '0045_digital_office_talks.sql', '0046_town_notice_media.sql',
+    '0047_town_homes.sql','0048_town_points.sql','0049_town_guide.sql','0050_town_construction.sql',
+    '0051_residential_areas.sql','0052_town_decor.sql','0053_town_interiors.sql','0054_town_honor_walls.sql',
+    '0055_theater_membership.sql']
   for(const name of migrations){
     const sql=await readFile(new URL(`../services/accounts/migrations/${name}`,import.meta.url),'utf8')
     await db.exec(sql.replace(/^--.*$/gm,'').replaceAll('\n',' '))

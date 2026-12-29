@@ -102,6 +102,7 @@ export function TownHomes({organization,onClose,onToast}) {
   const page=overview ? 0 : Math.min(district,count-1)
   const local=page<0 ? residentialAreas[-page-1] : undefined
   const streets=local ?? hillside
+  const lotOf=plot=>local ? plot.lot : page*districtSize+plot.lot
   const roads=React.useMemo(()=>roadLines(streets.paths),[streets])
   const frame=React.useMemo(()=>local && localPlan(local),[local])
   function moveTo(n){go(n);aim(undefined)}
@@ -110,9 +111,9 @@ export function TownHomes({organization,onClose,onToast}) {
   const other=occupants.get(target)
   const matches=homes.filter(h=>(h.owner+' '+address(h.lot)).toLowerCase().includes(query.trim().toLowerCase()))
   useLayoutEffect(()=>{
-    const place=plan.current?.querySelector('[data-state=selected]')
+    const place=plan.current?.querySelector(target ? '[data-state=target]' : '[data-state=selected]')
     if(place) place.scrollIntoView?.({block:'nearest',inline:'nearest'})
-  },[choice,page,zoom,current?.lot])
+  },[choice,page,zoom,current?.lot,target])
   const loading=busy||result.loading||!!result.error
   function reset(){
     if(lock.current)return
@@ -186,7 +187,7 @@ export function TownHomes({organization,onClose,onToast}) {
               </g>
             </svg>}
             {!overview&&streets.plots.map(plot=>{
-              const lot=local ? plot.lot : page*districtSize+plot.lot
+              const lot=lotOf(plot)
               const home=occupants.get(lot)
               const name=address(lot)+' · '+(home?.owner||'空地')+(home?.private?'（仅本人）':'')
               return <button type="button" key={lot} title={name} aria-label={name}
@@ -212,7 +213,13 @@ export function TownHomes({organization,onClose,onToast}) {
       </div>}
       {error&&<p role="alert">{error}</p>}
       <div className="homes-tools">
-        <span>{current?current.owner+' · '+address(current.lot)+(target?(other?' ⇄ '+other.owner+' · ':' → ')+address(target):' · 请选择目的地'):'先选住户，再点空地搬迁或点另一户互换'}</span>
+        <span>{current?current.owner+' · '+address(current.lot)+(target?(other?' ⇄ '+other.owner+' · ':' → ')+address(target):overview?' · 请选择住宅用地':' · 请选择目的地'):'先选住户，再点空地搬迁或点另一户互换'}</span>
+        {current&&!overview&&<select aria-label="选择目标门牌" disabled={loading} value={target??''}
+          onChange={e=>aim(Number(e.target.value)||undefined)}>
+          <option value="">选择目标门牌</option>
+          {streets.plots.map(lotOf).filter(lot=>lot!==current.lot).sort((a,b)=>address(a).localeCompare(address(b),'zh-CN',{numeric:true})).map(lot=>
+            <option key={lot} value={lot}>{address(lot)} · {occupants.get(lot)?.owner||'空地'}</option>)}
+        </select>}
         {current&&<Button disabled={busy} onClick={()=>focus(undefined)}>取消</Button>}
         <Button className="primary" loading={busy} disabled={loading||!current||!target} onClick={save}>{other?'确认互换':'保存位置'}</Button>
       </div>
