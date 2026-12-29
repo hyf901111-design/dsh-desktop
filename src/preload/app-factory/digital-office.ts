@@ -803,6 +803,10 @@ export function mountDigitalOffice(
   const vacant = returnTo?.previous ? undefined : computers?.takeVacant()
   const previous = returnTo?.previous ?? vacant?.frame
   const scene = sandbox(doc, source.html, false, () => {
+    // On a busy machine the sandbox process itself can take longer than
+    // the fallback. Never remove the wordmark over an empty document.
+    // Once loaded, reveal a failed WebGL startup's own error if needed.
+    if (opening) revealTimeout = win.setTimeout(revealTown, 15000)
     if (returnTo) scene.port.postMessage({ computerReturn: returnTo.stop, revision })
     reconcileLobbyPanel()
     mountTab()
@@ -1603,12 +1607,11 @@ export function mountDigitalOffice(
       })
     }
     if (opening) {
-      // The return flight already covers the frame. Chromium throttles an
-      // opacity-zero cross-process frame, including its first WebGL paint.
-      if (!returnTo) scene.frame.style.opacity = '0'
+      // The map signals readiness after its first WebGL animation frame.
+      // Keep even a reused cross-process frame eligible to paint while the
+      // wordmark is up. A return flight already covers the whole frame.
+      if (!returnTo) scene.frame.style.opacity = '0.01'
       if (!moved) container.prepend(scene.frame)
-      // A failed document must not hide its own error behind the wordmark.
-      revealTimeout = win.setTimeout(revealTown, 15000)
     } else if (!moved) container.replaceChildren(scene.frame)
     returnTo?.mount(scene.frame)
   }

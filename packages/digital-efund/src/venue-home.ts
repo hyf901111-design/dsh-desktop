@@ -221,11 +221,13 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   }
   function releaseMap() {
     if (lastTheme === undefined) return
-    // Keep the layout for the rest of the camera flight, but drop all
-    // ten decoded images and stop the street once the map is transparent.
+    // The lens still needs the building rect until landing, but the map
+    // no longer contributes pixels. Retire its tiles and roof canvases now.
     lastTheme = undefined
     decoded = undefined
+    map.style.visibility = 'hidden'
     for (const image of layers) image.removeAttribute('src')
+    hills.hide()
     board.hide()
     life?.hide()
   }
@@ -236,6 +238,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       return
     }
     lastTheme = dark
+    map.style.removeProperty('visibility')
     decoded = undefined
     hills.theme(dark)
     life?.theme(dark)
@@ -344,8 +347,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   function close() {
     deferred = false
     releaseMap()
+    // A direct house return can open the hillside without a map.
+    if (hills.active) hills.hide()
     fountain.hide()
-    hills.hide()
     dialog.style.removeProperty('visibility')
     finishJourney()
     dialog.close()

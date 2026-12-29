@@ -67,9 +67,8 @@ function open() {
   if (previous && document.body.moveBefore) {
     window.reusedFrame = previous === pane.querySelector('iframe[data-digital-office=scene]')
   }
-  if (document.documentElement.hasAttribute('data-town-pulling') &&
-      pane.querySelector('[data-digital-office=scene]')?.style.opacity === '0')
-    throw Error('Do not throttle the scene behind the return flight')
+  if (pane.querySelector('[data-digital-office=scene]')?.style.opacity === '0')
+    throw Error('Do not throttle the first map paint or return flight')
 }
 const computers = mountTownComputers(document, ()=>'reader', async () => open())
 window.sharedPages = () => computers.installedPages === pages
@@ -188,6 +187,15 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     const map = scene.locator('#venue-home[open]:not([aria-busy])')
     const exit = tab.locator('#town-computer-exit')
     const launch = tab.locator('#launch-town')
+    async function expectMapPresented() {
+      await tab.locator('[data-town-opening]').waitFor({state:'detached', timeout:8000})
+      const frame = tab.locator('iframe[data-digital-office=scene]')
+      expect(await frame.evaluate((el: Element) => getComputedStyle(el).opacity)).toBe('1')
+      expect(await scene.locator('#view[data-ready]').count()).toBe(1)
+      expect(await scene.locator('#community-map img').evaluateAll((images: HTMLImageElement[]) =>
+        images.length >= 10 && images.every(image => image.complete && image.naturalWidth > 0))).toBe(true)
+    }
+    await expectMapPresented()
     const depth = () => tab.locator('html').getAttribute('data-town-depth')
     const scale = () => scene.locator('html').evaluate(() => (window as any).digitalOffice.screenScale)
     expect(await scale()).toBe(1)
@@ -332,6 +340,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await checkMonitor('office', 1)
     await tab.locator('main textarea').fill('保留工作区草稿')
     await launch.click()
+    await expectMapPresented()
     await map.waitFor()
     expect(await tab.evaluate(() => !('moveBefore' in document.body) || (window as any).reusedEmpty)).toBe(true)
     const surface = tab.locator('body > [data-workspace-surface]')
