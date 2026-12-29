@@ -43,6 +43,7 @@ home.dataset.odysseyPage = 'home'
 home.innerHTML = '<button id="launch-town"><svg width="20" height="20"><circle cx="10" cy="10" r="8"/></svg><span>易方达小镇</span></button><textarea></textarea>'
 let office, pages
 function open() {
+  const previous = pane.querySelector('iframe[data-digital-office=scene]')
   office?.dispose()
   document.body.dataset.workspaceSurface = 'app-factory'
   center.replaceChildren()
@@ -52,6 +53,9 @@ function open() {
   pane.replaceChildren(opening)
   office = mountDigitalOffice(pane,pages,()=>true,window.officeRequest,undefined,
     { topbar:rail, mount:()=>({theme(){},dispose(){}}) },undefined,undefined,computers)
+  if (previous && document.body.moveBefore) {
+    window.reusedFrame = previous === pane.querySelector('iframe[data-digital-office=scene]')
+  }
   if (document.documentElement.hasAttribute('data-town-pulling') &&
       pane.querySelector('[data-digital-office=scene]')?.style.opacity === '0')
     throw Error('Do not throttle the scene behind the return flight')
@@ -385,6 +389,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await map.waitFor({ state: 'hidden' })
     await desk.waitFor()
     await leave('office', 2)
+    expect(await tab.evaluate(() => !('moveBefore' in document.body) || (window as any).reusedFrame)).toBe(true)
     expect(await tab.evaluate(() => (window as any).sharedPages())).toBe(false)
     expect(await tab.evaluate(() => (window as any).urls.size)).toBe(0)
     expect(await tab.evaluate(() => document.documentElement.style.getPropertyValue('--town-scale'))).toBe('')

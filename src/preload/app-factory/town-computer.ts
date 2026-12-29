@@ -9,6 +9,20 @@ export type TownComputerStop = { id: string; index: number } & (
 )
 
 type Level = { stop: TownComputerStop; label: string; profile: string; pages: OfficePages; shot?: ComputerFlight }
+type Transfer = { host: HTMLElement; frame: HTMLIFrameElement }
+
+// Preserve the browsing context only across a direct room-to-room switch.
+// On older engines a normal frame replacement is still correct.
+function moveFrame(parent: HTMLElement, frame: HTMLIFrameElement) {
+  const target = parent as HTMLElement & { moveBefore?(node: Node, before: Node | null): void }
+  if (!target.moveBefore || !frame.isConnected || !parent.isConnected) return false
+  try {
+    target.moveBefore(frame, parent.firstChild)
+    return true
+  } catch {
+    return false
+  }
+}
 
 // Go through the same save, selection and teardown path as a click on Home.
 // The old scene is disposed during this call. No frame or client is parked.
@@ -66,7 +80,7 @@ export function mountTownComputers(
   const levels: Level[] = []
   const chrome = townComputerChrome(doc, leave)
   let operation: AbortController | undefined
-  let returning: { level: Level; claimed: boolean; flight: ReturnType<typeof chrome.pullBack> } | undefined
+  let returning: { level: Level; claimed: boolean; flight: ReturnType<typeof chrome.pullBack>; transfer?: Transfer } | undefined
   let timer = 0
 
   function refresh(image?: HTMLImageElement) {
@@ -76,10 +90,27 @@ export function mountTownComputers(
   }
   function cancel() {
     win.clearTimeout(timer)
+    returning?.transfer?.host.remove()
     returning = undefined
     chrome.clearFlight()
     operation?.abort()
     operation = undefined
+  }
+  // Chromium can keep a discarded subframe process for several seconds.
+  // When stepping straight back through multiple rooms, reuse its frame for
+  // the next srcdoc navigation. No room is kept while using a computer.
+  function handoff(frame: HTMLIFrameElement) {
+    const trip = returning
+    if (!trip || trip.claimed || trip.transfer || trip.level.profile !== profile()) return false
+    const host = doc.createElement('div')
+    host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:-1'
+    doc.body.append(host)
+    if (!moveFrame(host, frame)) {
+      host.remove()
+      return false
+    }
+    trip.transfer = { host, frame }
+    return true
   }
   function reset() {
     cancel()
@@ -129,6 +160,14 @@ export function mountTownComputers(
     }
     trip.claimed = true
     return {
+      previous: trip.transfer?.frame,
+      reattach(parent: HTMLElement, frame: HTMLIFrameElement) {
+        if (returning !== trip || trip.transfer?.frame !== frame) return false
+        const moved = moveFrame(parent, frame)
+        trip.transfer.host.remove()
+        trip.transfer = undefined
+        return moved
+      },
       stop: 'desk' in trip.level.stop
         ? { ...trip.level.stop, park: trip.level.shot?.park }
         : trip.level.stop,
@@ -156,13 +195,14 @@ export function mountTownComputers(
       const popping = returning?.claimed && returning.level === levels.at(-1)
       return framing(win, undefined, levels.length - (popping ? 1 : 0)).scale
     },
-    // Reuse only the installed source for this trip. Each visit still gets
-    // its own sandbox and port. Popping the last level drops the reference.
+    // Each visit has a new sandbox document and port. Popping the last
+    // level releases the shared copy of the installed source.
     get installedPages() {
       const first = levels[0]
       return first && first.profile === profile() ? first.pages : undefined
     },
     enter,
+    handoff,
     takeReturn,
     reset,
     dispose() {

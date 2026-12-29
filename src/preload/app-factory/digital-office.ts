@@ -387,10 +387,10 @@ const restricted =
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
 
-function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false, canUseComputer = false, returning?: 'office' | 'home', screenScale = 1) {
+function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false, canUseComputer = false, returning?: 'office' | 'home', screenScale = 1, previous?: HTMLIFrameElement) {
   const win = doc.defaultView!
   const nonce = win.crypto.randomUUID()
-  const frame = doc.createElement('iframe')
+  const frame = previous ?? doc.createElement('iframe')
   const { port1, port2 } = new win.MessageChannel()
   frame.sandbox.add('allow-scripts')
   frame.referrerPolicy = 'no-referrer'
@@ -406,7 +406,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
-  frame.srcdoc = source.replace(
+  let page = source.replace(
     '<head>',
     () =>
       '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '"><script>' + boot + '</script>',
@@ -422,9 +422,15 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     ready = true
     loaded()
   }
-  frame.addEventListener('load', onLoad)
+  function load() {
+    frame.addEventListener('load', onLoad)
+    frame.srcdoc = page
+    page = ''
+  }
+  if (!previous) load()
   return {
     frame,
+    load,
     port: port1,
     setAppearance(next: Theme) {
       const nextLocale = language()
@@ -437,11 +443,12 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     get ready() {
       return ready
     },
-    dispose() {
+    dispose(handoff?: (frame: HTMLIFrameElement) => boolean) {
       frame.removeEventListener('load', onLoad)
       port1.onmessage = null
       port1.close()
       if (!ready) port2.close()
+      if (ready && handoff?.(frame)) return
       frame.remove()
       // Drop the large document even if a pending reply still holds the
       // frame. Removing srcdoc while connected would start a navigation.
@@ -752,7 +759,7 @@ export function mountDigitalOffice(
     reconcileLobbyPanel()
     mountTab()
   }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers,
-  returnTo && ('desk' in returnTo.stop ? 'office' : 'home'), computers?.sceneScale)
+  returnTo && ('desk' in returnTo.stop ? 'office' : 'home'), computers?.sceneScale, returnTo?.previous)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
@@ -1530,14 +1537,21 @@ export function mountDigitalOffice(
     mounted = true
     initial.disconnect()
     hidePane()
+    const moved = returnTo?.reattach(container, scene.frame)
+    if (returnTo?.previous) {
+      if (!moved || doc.hidden) scene.load()
+      else win.requestAnimationFrame(() => {
+        if (!disposed && scene.frame.isConnected) scene.load()
+      })
+    }
     if (opening) {
       // The return flight already covers the frame. Chromium throttles an
       // opacity-zero cross-process frame, including its first WebGL paint.
       if (!returnTo) scene.frame.style.opacity = '0'
-      container.prepend(scene.frame)
+      if (!moved) container.prepend(scene.frame)
       // A failed document must not hide its own error behind the wordmark.
       revealTimeout = win.setTimeout(revealTown, 15000)
-    } else container.replaceChildren(scene.frame)
+    } else if (!moved) container.replaceChildren(scene.frame)
     returnTo?.mount(scene.frame)
   }
   initial.observe(container)
@@ -1572,7 +1586,7 @@ export function mountDigitalOffice(
       voice.dispose()
       disconnectStage()
       projection?.dispose()
-      scene.dispose()
+      scene.dispose(computers?.handoff)
       style.remove()
     },
   }
