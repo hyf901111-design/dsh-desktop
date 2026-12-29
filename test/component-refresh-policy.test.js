@@ -70,6 +70,30 @@ it('recognizes explicit manual intent without treating quoted examples or mixed 
   expect(args.panels[0].prompt).toBe('获取行情');
 });
 
+it('distinguishes pausing the timer from discarding on-demand refresh', async () => {
+  const {componentBindingRequested} = await import('../packages/dsh-research-task-runtime/component-source-binding.js');
+  const args = {panels:[{title:'外汇看板',prompt:'取汇率'}]};
+  for (const [request, manual] of [
+    ['暂停自动刷新。',true],['请先暂停定时更新',true],['pause automatic refresh',true],['pause updates',true],
+    ['不要自动刷新',false],['停用自动更新',false],['暂停自动刷新，禁止手动刷新。',false],
+    ['暂停自动刷新，不允许手动刷新。',false],['暂停自动刷新，只看一次。',false],
+    ['暂停自动刷新，保留固定快照。',false],['pause automatic refresh, no manual refresh',false],
+  ]) {
+    const result=preserveWorkbenchRefreshPreference(args,request);
+    const prompt=result.panels[0].prompt;
+    expect(requestedComponentRefreshInterval(prompt),request).toBe(0);
+    expect(componentBindingRequested(prompt),request).toBe(manual);
+    expect(preserveWorkbenchRefreshPreference(result,request)).toEqual(result);
+  }
+  for (const text of ['请不要暂停自动刷新','暂停自动刷新吗？','“暂停自动刷新”是示例','> 暂停定时更新','do not pause automatic refresh']) {
+    expect(preserveWorkbenchRefreshPreference(args,text),text).toBe(args);
+  }
+  const other={title:'能源看板',prompt:'取能源数据'};
+  const scoped=preserveWorkbenchRefreshPreference({panels:[...args.panels,other]},'「外汇看板」暂停自动刷新。');
+  expect(componentBindingRequested(scoped.panels[0].prompt)).toBe(true);
+  expect(scoped.panels[1]).toBe(other);
+});
+
 it('carries the direct human manual setting through a planner omission and an idempotent retry', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'sherlock-refresh-policy-'));
   let tool;
