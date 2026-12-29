@@ -1478,15 +1478,16 @@ export function mountDigitalOffice(
       panel.removeAttribute('data-office-direct')
       // A tab replacement may clone stale DOM without its React bindings.
       panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office], :scope > .im-community-chat, :scope > #hills-guard').forEach(el => el.remove())
+      // The draft belongs to the workspace even while the transcript is hidden.
+      composer = settings?.composer?.(panel, editGroup)
+      publishHistory()
     }
     // The welcome portraits have their own WebGL context. Wait for the
     // first visible tab, then keep its document and draft across toggles.
     if (!right && tab.dataset.researchActive !== 'false' && doc.body.dataset.odysseyGlobalRightOpen !== 'false' &&
         !tab.closest('[hidden], [aria-hidden=true], [inert]')) {
       right = sandbox(doc, pages.conversation, true, publishHistory)
-      tab.append(right.frame)
-      composer = settings?.composer?.(tab, editGroup)
-      publishHistory()
+      tab.prepend(right.frame)
     }
     syncDirect()
   }
