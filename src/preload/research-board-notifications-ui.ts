@@ -923,7 +923,9 @@ export function mountResearchBoardNotifications(
       aggregate.push(...queue)
       queue = []
     }
-    const n = queue.shift()
+    // A startup summary can be waiting for the sidebar while newer invitations
+    // arrive. Show the summary first so closing a newer bubble cannot erase it.
+    const n = aggregate.length ? undefined : queue.shift()
     if (!n && !aggregate.length) {
       burst = 0
       return
@@ -1102,7 +1104,8 @@ export function mountResearchBoardNotifications(
     if (disposed || next.eventSeq < lastSeq) return
     lastSeq = next.eventSeq
     const id = next.account.user?.userId ?? ''
-    if (id !== account) {
+    const changedAccount = id !== account
+    if (changedAccount) {
       closeBubble(false)
       feedbackAttachmentDialog?.close()
       feedbackAttachmentDialog = undefined
@@ -1130,10 +1133,25 @@ export function mountResearchBoardNotifications(
     }
     state = next
     loadFailed = false
-    const fresh = next.notifications.notifications.filter(
-      (n) =>
-        pending(n) && (shown.get(n.notificationId) ?? -1) < n.eventVersion
+    const outstanding = new Map(next.notifications.notifications.filter(pending).map(n => [n.notificationId, n]))
+    const currentItems = (items: Notification[]) => items.flatMap(n => outstanding.get(n.notificationId) ?? [])
+    queue = currentItems(queue)
+    aggregate = currentItems(aggregate)
+    if (bubble && !activeNotification) {
+      if (!aggregate.length) closeBubble(false)
+      else {
+        const title = bubble.querySelector('strong')
+        const text = `还有 ${aggregate.length} 条协作邀请`
+        if (title && title.textContent !== text) title.textContent = text
+      }
+    }
+    const queued = new Set([...queue, ...aggregate].map(n => n.notificationId))
+    const fresh = [...outstanding.values()].filter(n =>
+      !queued.has(n.notificationId) && (shown.get(n.notificationId) ?? -1) < n.eventVersion
     )
+    // Keep a single invitation actionable. A backlog discovered on sign-in
+    // should use one reminder and is persisted only after it becomes visible.
+    const summarize = changedAccount && fresh.length > 1
     for (const n of fresh) {
       if (
         activeNotification?.invitation?.invitationId &&
@@ -1142,24 +1160,10 @@ export function mountResearchBoardNotifications(
       ) {
         continue
       }
-      if (
-        ![...queue, ...aggregate].some(
-          (q) =>
-            q.notificationId === n.notificationId &&
-            q.eventVersion === n.eventVersion
-        )
-      ) {
-        queue.push(n)
-      }
+      if (summarize) aggregate.push(n)
+      else queue.push(n)
     }
     persist()
-    queue = queue
-      .map((n) =>
-        next.notifications.notifications.find(
-          (current) => current.notificationId === n.notificationId
-        )!
-      )
-      .filter((n) => n && pending(n))
     reconcileActiveBubble()
     reconcile()
     renderPanel()
