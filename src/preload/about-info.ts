@@ -1082,11 +1082,6 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
     },
     { version: '0.9.5', date: '2026-09-09', title: '模式与交互优化', items: ['修复顶部模式按钮点击与子代理入口位置', '切换空白会话时同步顶部和输入区的模式状态', '中文界面下斜杠命令菜单名称和说明完整汉化'] },
     {
-      version: '0.9.5',
-      date: '2026-09-09',
-      items: ["修复顶部模式按钮点击与子代理入口位置", "切换空白会话时同步顶部和输入区的模式状态", "中文界面下斜杠命令菜单名称和说明完整汉化"]
-    },
-    {
       version: '0.9.4',
       title: '研究与文件体验',
       date: '2026-09-09',
@@ -2373,11 +2368,6 @@ const releaseNotes: Record<SherlockAboutLocale, SherlockReleaseNote[]> = {
       items: ["Added research board collaboration, member permissions and shared conversations with a compact permission menu","Persisted and synchronized component interactions, retaining their state in personal copies","Automatically copied canvas materials into associated folders and created missing project directories for shared and restored boards","Fixed shared file synchronization failures that could make research boards temporarily unavailable","Placed newly created and pasted components in front across saves and collaboration; unified borderless frames and header spacing","Unified tool details and generated-file previews in global sidebar tabs and fixed file lists and historical preview links","Completed Chinese and English localization and language switching, improving English tabs, button sizing and concise sign-in text","Balanced conversation margins and clarified disabled mode selectors during execution","Hid composer selectors after messages and improved project binding for boards with materials","Improved component generation recovery, matrix layouts and completed-board arrangement while retaining genuine missing-data notices","Refined sign-in and registration, light-theme menus, notifications, component actions and title-bar dragging","Strengthened grayscale home animation with 50% faster flow and 30% greater local deformation"]
     },
     { version: '0.9.5', date: '2026-09-09', title: 'Mode and interaction improvements', items: ['Fixed the top mode buttons and the subagent entry position', 'Synchronized header and composer modes when switching blank sessions', 'Completed Chinese names and descriptions in the slash-command menu'] },
-    {
-      version: '0.9.5',
-      date: '2026-09-09',
-      items: ["Fix top mode button interaction and subagent menu placement", "Keep header and composer modes in sync when switching empty sessions", "Localize slash command names and descriptions in the Chinese interface"]
-    },
     {
       version: '0.9.4',
       date: '2026-09-09',

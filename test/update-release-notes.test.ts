@@ -73,6 +73,21 @@ it.each([
   }
 })
 
+it('lists the same releases in both languages without repeating the three 0.9.5 fixes', async () => {
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  const zh = buildSherlockAboutInfo(version, 'zh').releaseNotes
+  const en = buildSherlockAboutInfo(version, 'en').releaseNotes
+  expect(en.map(({ version, date }) => [version, date])).toEqual(
+    zh.map(({ version, date }) => [version, date])
+  )
+  for (const releases of [zh, en]) {
+    const fixes = releases.filter(note => note.version === '0.9.5')
+    expect(fixes).toHaveLength(1)
+    expect(fixes[0]?.items).toHaveLength(3)
+    expect(fixes[0]?.title?.trim()).toBeTruthy()
+  }
+})
+
 it.each(['zh', 'en'] as const)('ships the current package version in %s About history', async locale => {
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   const current = buildSherlockAboutInfo(version, locale).releaseNotes[0]
