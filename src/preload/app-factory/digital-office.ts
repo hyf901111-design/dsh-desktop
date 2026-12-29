@@ -8,6 +8,7 @@ import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import type { CommunityChat } from '../messaging/community-chat'
 import { mountTownPoints } from './town-points'
+import type { TownComputerStop } from './town-computer'
 import { mountGuard } from './town-guard'
 import { OfficeVoice } from './digital-office-voice'
 import { theaterNarration } from './theater-narration'
@@ -33,7 +34,7 @@ export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOff
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean) {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean, canUseComputer: boolean) {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -56,7 +57,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     else queued.push(data)
   }
   if (!conversation) window.addEventListener('odyssey:town-market-closed', () => send({ marketClosed: true, revision }))
-  if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true }), { once: true })
+  if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true, revision }), { once: true })
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
     if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library') send({ venueReady: venue })
@@ -150,6 +151,14 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       if (data === 'scene-pointer-left') {
         trackingPointer = false
         window.dispatchEvent(new Event('odyssey:scene-pointer-left'))
+        return
+      }
+      if (canUseComputer && data?.revision === revision && data.computerReturn) {
+        window.dispatchEvent(new CustomEvent('odyssey:computer-return', { detail: data.computerReturn }))
+        return
+      }
+      if (canUseComputer && data?.revision === revision && data.computerCancel === true) {
+        window.dispatchEvent(new Event('odyssey:computer-cancel'))
         return
       }
       if (data?.townMarket === true && data.revision === revision) {
@@ -319,6 +328,28 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   // A map drag captures the pointer on the dialog. Use the original press
   // to identify the visitor, never the element under the release position.
   const handled = new WeakSet<Event>()
+  // Bind a single real tap to its original screen before the camera moves.
+  // The renderer spends this one-shot gesture only if the flight finishes.
+  const computer = canUseComputer ? (event: MouseEvent, stop: object, ratio: number) => {
+    if (!(event instanceof MouseEvent) || !event.isTrusted || handled.has(event) || event.button !== 0 ||
+        !(event.target instanceof Element) || !event.target.isConnected || !Number.isFinite(ratio) || ratio <= 0) return
+    const button = event.type === 'click' && event.target.closest<HTMLButtonElement>('button:enabled:not([hidden])')
+    if ('desk' in stop) {
+      if (document.documentElement.dataset.odysseyVenue !== 'office' || document.querySelector('#venue-home[open]')) return
+      const tap = event instanceof PointerEvent && event.type === 'pointerup' && event.isPrimary &&
+        event.target.matches('canvas#view')
+      if (!tap && !(button && button.matches('#office-computers button[data-desk]') && button.dataset.desk === stop.desk)) return
+    } else if (!button || !button.matches('#hills-view[open][data-level="house"]:not([data-checking]) button[data-computer]') ||
+        !('index' in stop) || button.dataset.computer !== String(stop.index)) return
+    handled.add(event)
+    const captured = structuredClone({ computerEnter: stop, ratio, revision })
+    let used = false
+    return () => {
+      if (used || captured.revision !== revision) return
+      used = true
+      send(captured)
+    }
+  } : undefined
   const openPeer = canChat ? (event: MouseEvent | KeyboardEvent, scenePeer?: string) => {
     if (!event.isTrusted || handled.has(event) || !(event.target instanceof Element)) return
     if (scenePeer) {
@@ -340,7 +371,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     send({ chatWith: peer.dataset.peer, revision })
   } : undefined
   if (!conversation) Object.defineProperty(window, 'digitalOffice', {
-    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, showPane: () => send('show') }),
+    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, showPane: () => send('show') }),
   })
 }
 
@@ -350,7 +381,7 @@ const restricted =
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
 
-function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false) {
+function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false, canUseComputer = false) {
   const win = doc.defaultView!
   const nonce = win.crypto.randomUUID()
   const frame = doc.createElement('iframe')
@@ -363,7 +394,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints})`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints},${canUseComputer})`
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
@@ -593,6 +624,10 @@ export function mountDigitalOffice(
   settings?: OfficeControls & { topbar: HTMLElement },
   theater?: TheaterService,
   library?: LibraryMount,
+  computers?: {
+    enter(stop: TownComputerStop, label: string, screen: DOMRect): Promise<boolean>
+    resume(): TownComputerStop | undefined
+  },
 ) {
   const doc = container.ownerDocument,
     win = doc.defaultView!
@@ -699,7 +734,7 @@ export function mountDigitalOffice(
   const scene = sandbox(doc, pages.html, false, () => {
     reconcileLobbyPanel()
     mountTab()
-  }, !!theater, !!theater?.connect, !!settings?.direct, !!settings)
+  }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
@@ -939,6 +974,29 @@ export function mountDigitalOffice(
     stopTrackingPointer()
     scene.port.postMessage('scene-pointer-left')
   }
+  async function enterComputer(stop: TownComputerStop, ratio: number) {
+    if (!computers || !active() || !sessionId || !scene.ready || !stop || typeof stop !== 'object' ||
+        !Number.isSafeInteger(stop.index) || stop.index < 0 || !stop.id || typeof stop.id !== 'string' ||
+        !Number.isFinite(ratio) || ratio <= 0) return false
+    // Resolve the label from the latest verified roster. An avatar may have
+    // moved, lost its assignment or left the organization during the flight.
+    let person: Identity | undefined
+    if ('desk' in stop) {
+      if ('lot' in stop || typeof stop.desk !== 'string' || !stop.desk || entered !== 'office' ||
+          lastSnapshot?.venue !== entered || !Array.isArray(lastSnapshot.agents)) return false
+      person = lastSnapshot.agents.find(p => !p.visiting && p.id === stop.id && p.deskId === stop.desk)
+    } else {
+      if (entered || study || guard || !neighborhood || neighborhood.organization?.id !== stop.org) return false
+      person = neighborhood.homes.find(p => p.id === stop.id && p.lot === stop.lot)
+    }
+    if (!person) return false
+    const box = scene.frame.getBoundingClientRect()
+    if (!box.width || !box.height) return false
+    const height = 0.88 * Math.min(box.height, box.width / ratio)
+    const width = height * ratio
+    const screen = new win.DOMRect(box.left + (box.width - width) / 2, box.top + (box.height - height) / 2, width, height)
+    return computers.enter(stop, person.owner || person.name, screen)
+  }
   scene.port.onmessage = async ({ data }) => {
     if (data?.scenePointer === true) {
       if (disposed) return
@@ -948,7 +1006,19 @@ export function mountDigitalOffice(
       return
     }
     if (data?.townPresented === true) {
-      if (active()) revealTown()
+      if (active()) {
+        revealTown()
+        if (scene.ready && data.revision === revision) {
+          const stop = computers?.resume()
+          if (stop) scene.port.postMessage({ computerReturn: stop, revision })
+        }
+      }
+      return
+    }
+    if (data?.computerEnter) {
+      const turn = data.revision
+      if (turn === revision && !await enterComputer(data.computerEnter, data.ratio).catch(() => false) &&
+          !disposed && turn === revision) scene.port.postMessage({ computerCancel: true, revision })
       return
     }
     if (data === 'show') {

@@ -6,6 +6,24 @@ export const TAU = PI * 2
 export const sides = [-1, 1]
 export type XYZ = [number, number, number]
 export type Surface = T.Material
+export type Monitor = { desk: string; matrix: T.Matrix4 }
+
+export function monitors(layer: T.Object3D): Monitor[] {
+  return layer.userData.monitors ?? []
+}
+
+export function screenPose(matrix: T.Matrix4) {
+  const normal = new T.Vector3().setFromMatrixColumn(matrix, 2).normalize()
+  const size = new T.Vector3().setFromMatrixScale(matrix)
+  return {
+    center: new T.Vector3().setFromMatrixPosition(matrix),
+    normal,
+    yaw: Math.atan2(normal.x, normal.z),
+    pitch: Math.asin(normal.y),
+    ratio: size.x / size.y,
+    span: (aspect: number) => Math.max(size.y, size.x / aspect) / 0.88,
+  }
+}
 
 export { random } from './random'
 
@@ -239,6 +257,15 @@ export class Kit {
   ) {
     const geo = cached(`ring/${r}/${thickness}`, () => new T.TorusGeometry(r, thickness, 6, 32).rotateX(PI / 2))
     this.shape(geo, new T.Matrix4().setPosition(x, y, z), color, surface, gain)
+  }
+
+  // Preserve the screen plane before the geometry is batched by finish.
+  // Both the hit target and the final camera pose use this exact transform.
+  monitor(desk: string, y: number, z: number, w: number, h: number, material = this.surfaces.computer, gain = 1) {
+    const matrix = this.transform.clone().multiply(new T.Matrix4().makeScale(w, h, 1).setPosition(0, y, z))
+    const screens: Monitor[] = this.layer.userData.monitors ??= []
+    screens.push({ desk, matrix })
+    this.face(0, y, z, w, h, material, 0xffffff, gain)
   }
 
   face(

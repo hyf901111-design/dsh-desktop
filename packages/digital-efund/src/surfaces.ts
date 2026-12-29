@@ -255,6 +255,19 @@ export class Surfaces {
     0.41,
     1,
   )
+  // One idle texture shared across the room. Never render the viewer's
+  // real conversations into the 3D scene.
+  computer = new T.MeshBasicMaterial({ map: paintTexture(480, 270, p => {
+    const glow = p.createRadialGradient(240, 220, 0, 240, 172, 277)
+    glow.addColorStop(0, '#284966')
+    glow.addColorStop(1, '#0c1523')
+    p.fillStyle = glow
+    p.fillRect(0, 0, 480, 270)
+    p.fillStyle = '#f9fbff'
+    p.textAlign = 'center'
+    p.font = '600 31px system-ui'
+    p.fillText('EWork Odyssey', 240, 145)
+  }, false) })
   screens = [lit(board(0)), lit(board(1)), lit(board(2)), lit(paintTexture(192, 108, harbour)), lit(board(3))]
   print = pbr(0.86, 0, paintTexture(192, 128, harbour))
   carpet = carpet()

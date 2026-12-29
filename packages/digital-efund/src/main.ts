@@ -18,6 +18,8 @@ import type { StageLayout } from './actors'
 import { areas, focus, Tour, type Area } from './camera'
 import { createRenderer } from './render'
 import { daylight, lighting } from './lighting'
+import { createComputer } from './computer'
+import { officeComputers } from './office-computers'
 import { createVenueHome } from './venue-home'
 import { bind } from './controls'
 import { mountChat } from './chat'
@@ -56,7 +58,15 @@ async function start() {
   const { signal } = abort
   let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
   if (!desktop) root.toggleAttribute('data-night', daylight(new Date()).night >= 0.5)
-  const home = createVenueHome(reduce, signal)
+  let desks: ReturnType<typeof officeComputers> | undefined
+  const computer = createComputer(signal, async stop => {
+    if ('lot' in stop) home.resumeHouse(stop)
+    else if (await home.resumeOffice()) {
+      desks?.restore(stop, tour)
+      request()
+    }
+  })
+  const home = createVenueHome(reduce, signal, computer)
   // Keep explicit camera and rehearsal links direct. The application opens
   // on the community map, with the last confirmed venue selected.
   const direct = !desktop && /^#(area=|look=|connect$|meeting$|rehearsal$)/.test(location.hash)
@@ -86,6 +96,9 @@ async function start() {
       world = { ...level, light: lighting(level.scene, surfaces, venue === 'mcdonalds') }
     }
     if (venue !== 'theater') world.section = townShell(world.scene, venue, surfaces)
+    if (venue === 'office' && desktop?.computer) {
+      desks = officeComputers(world.scene, surfaces, openDesk)
+    }
     cache.set(venue, world)
     return world
   }
@@ -137,6 +150,10 @@ async function start() {
   chat = mountChat(
     (state) => {
       home.members(state.people)
+      desks?.assign(state.visible)
+      const seat = computer.current
+      if (seat && 'desk' in seat && !state.visible.some(p => !p.visiting && p.id === seat.id && p.deskId === seat.desk))
+        computer.dismiss()
       room.setState(state)
     },
     signal,
@@ -232,6 +249,13 @@ async function start() {
     readAtDesk(open, turn, slot)
   }, {signal})
   window.addEventListener('odyssey:office-session', () => readAtDesk(false), {signal})
+  function openDesk(index: number, event: MouseEvent) {
+    if (venue !== 'office' || home.visible || switching || room.preview || computer.current) return
+    if (room.isOpen) room.close()
+    chat.hover(undefined, -1, -1)
+    desks?.open(index, tour, computer, event)
+    request()
+  }
   bind(
     canvas,
     tour,
@@ -242,8 +266,13 @@ async function start() {
     },
     (x, y, select, tap) => {
       if (tour.travelling) return false
-      const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
+      const hit = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
+      const person = hit?.person
       if (tour.visit.anchored) return false
+      if (venue === 'office' && !room.preview && desks?.pick(x, y, tap, hit?.foreground)) {
+        chat.hover(undefined, -1, -1)
+        return true
+      }
       if (person?.mine && !room.preview) {
         if (select) {
           chat.hover(undefined, -1, -1)
@@ -370,6 +399,9 @@ async function start() {
     staff.advance(steps)
     const view = tour.update(now, arrival, tour.following ? staff.ownerAnchor : undefined)
     reflectFollow()
+    const atComputer = tour.visit.kind === 'computer'
+    desks?.place(venue === 'office' && !home.visible && !room.preview && !tour.travelling && !atComputer
+      ? tour.camera : undefined, bufferWidth, bufferHeight)
     const projection = tour.travelling ? 'moving' : view.eye ? 'inside' : 'overview'
     if (canvas.dataset.projection !== projection) canvas.dataset.projection = projection
     const date = new Date()
@@ -415,6 +447,8 @@ async function start() {
       if (home.visible) home.refreshStreet()
       if (mapReady) void mapReady.then(() => requestAnimationFrame(revealTown))
     }
+    if (atComputer && !tour.travelling && computer.current && !computer.ready) computer.arrived()
+    if (atComputer && computer.ready) return
     if (view.moving) request()
     else if (!paused) loop()
   }

@@ -1,5 +1,6 @@
 import type { WebGLRenderer, PerspectiveCamera } from 'three'
 import { streetCamera, type StreetFrame } from './town-camera'
+import type { Computer } from './computer'
 import { createHills } from './hills'
 import { createTownFountain } from './town-fountain'
 import type { Surfaces } from './surfaces'
@@ -76,7 +77,7 @@ function silhouette(img: HTMLImageElement, button: HTMLButtonElement) {
 
 // The map can open a visitor's chat in the client. It never sees that
 // conversation's messages and never posts anything to a room.
-export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
+export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, computer: Computer) {
   const style = document.createElement('style')
   style.textContent = css
   document.head.append(style)
@@ -178,7 +179,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   }
   const board = createTownBoard(map, near, reduced, signal, mapView, showStreet)
   const fountain = createTownFountain(map, near, reduced, signal, mapView, showStreet)
-  const hills = createHills(map, near, reduced, signal, mapView, paused => life?.pause(paused))
+  const hills = createHills(map, near, reduced, signal, mapView, paused => life?.pause(paused), computer)
   const fixtures = [board, fountain, hills]
   const fixtureAt = (node?: HTMLElement) => fixtures.find(prop => prop.button === node)
   const visiting = () => board.active || fountain.active || hills.active
@@ -355,7 +356,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       returning,
     }
   }
-  async function accept(key: Venue, resuming = false) {
+  async function accept(key: Venue, resuming = false, computerReturn = false) {
     if (busy || drag || visiting() || !dialog.open || signal.aborted) return
     busy = true
     error.hidden = true
@@ -377,7 +378,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       }
       if (entered) {
         if (signal.aborted || !dialog.open) return
+        if (computerReturn) {
+          finishEntry()
+          return true
+        }
         if (reduced.matches || document.hidden) return finishEntry()
+        hills.depart()
         journey = { key, duration: resuming ? 1050 : 1290, returning: false }
         dialog.setAttribute('data-entering', '')
         return
@@ -534,6 +540,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
       await Promise.allSettled(layers.map(image => image.decode()))
     },
+    resumeHouse: hills.resumeHouse,
+    resumeOffice: () => accept('office', true, true),
     attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderStreet: NonNullable<typeof street>) {
       hills.materials(surfaces)
       street = renderStreet

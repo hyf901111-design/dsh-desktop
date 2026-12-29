@@ -111,7 +111,7 @@ export function study(k: Kit, room: Room, d: HomeDesign) {
   for (const side of sides) desk.box(0.926 * side, 0.418, 0, 0.111, 0.786, 0.787, d.trim, s.wood)
   desk.box(0, 0.827, 0, 2.359, 0.136, 0.989, d.wood, s.wood)
   desk.box(0, 0.907, 0, 1.303, 0.024, 0.653, d.cloth, s.fabric)
-  laptop(desk.at(-0.054, 0.931, 0, PI))
+  laptop(desk.at(-0.054, 0.931, 0, PI), 'home')
   stack(desk.at(0.774, 0.901, 0.181), 3)
   cup(desk.at(-0.765, 0.894, 0.202))
   lamp(desk.at(-0.874, 0.895, -0.275, 0, 0.721), 0.618)

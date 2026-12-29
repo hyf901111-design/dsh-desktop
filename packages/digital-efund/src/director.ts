@@ -59,7 +59,7 @@ export function directorSuite(k: Kit) {
   pc.round(0, 0.016, 0, 0.318, 0.027, 0.207, 0.012, 0x92918d, s.metal)
   pc.box(0, 0.185, -0.048, 0.093, 0.344, 0.078, 0x8d8b89, s.metal)
   pc.round(0, 0.364, 0, 0.806, 0.484, 0.062, 0.028, 0x353535)
-  pc.face(0, 0.38, 0.032, 0.766, 0.419, s.screens[0])
+  pc.monitor(director.id, 0.38, 0.032, 0.766, 0.419, s.screens[0])
   stack(f.at(-0.808, 0.813, -0.076, 0.065), 3)
   cup(f.at(0.716, 0.813, -0.181), paper, true, false)
   plant(f.at(0.902, 0.816, 0.224, 0.226, 0.263), 3, 0x484546)

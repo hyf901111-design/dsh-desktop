@@ -8,6 +8,7 @@ import { marketHall } from './hills-hall'
 import { hallDepth, hallWidth, marketLayer } from './hills-workshop'
 import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-plan'
 import { buildSeconds, construction, constructionPhase } from './hills-construction'
+import { monitors, screenPose } from './kit'
 import { interior } from './hills-interior'
 import { shell, garden } from './hills-villas'
 import { houseScale, houseZ, type HomeDesign } from './home-design'
@@ -27,6 +28,7 @@ type Shot = {
   pitch: number
   indoors: number
   reading: number
+  computer?: number
 }
 type Flight = {
   start: Shot
@@ -240,10 +242,32 @@ export class HillsStage {
   get span() {
     return this.current.span
   }
+  private monitor?: number
+  computers() {
+    const layer = this.house?.inside.structure
+    if (!layer) return []
+    return monitors(layer).map(({ matrix }) => {
+      const pose = screenPose(new T.Matrix4().multiplyMatrices(layer.matrixWorld, matrix))
+      const height = this.h / this.current.span * new T.Vector3().setFromMatrixScale(matrix).y * houseScale
+      return { ...pose, ...this.project(pose.center), width: height * pose.ratio, height }
+    })
+  }
+  computer(index: number | undefined, done: () => void, restore = false) {
+    if (!this.house) return
+    this.monitor = index
+    this.fly(this.insideShot(), restore ? 0 : 870, done)
+  }
   private insideShot(reading = false): Shot {
     const { inside, parcel } = this.house!
     const { plot, center } = parcel
     const { design } = inside
+    if (this.monitor !== undefined) {
+      const screen = this.computers()[this.monitor]
+      if (screen) return {
+        center: screen.center, yaw: screen.yaw, pitch: screen.pitch,
+        span: screen.span(this.w / this.h), indoors: 1, reading: 0, computer: 1,
+      }
+    }
     if (reading) {
       const row = shelfLayout(4, this.w, this.h).row
       return {
@@ -283,7 +307,7 @@ export class HillsStage {
     if (!this.frame) this.frame = requestAnimationFrame(this.tick)
   }
   private fly(end: Shot, duration: number, done?: () => void) {
-    const arc = scenicArc(this.current, end)
+    const arc = duration ? scenicArc(this.current, end) : undefined
     this.flight = {
       start: this.current,
       end,
@@ -322,6 +346,7 @@ export class HillsStage {
         pitch: lerp(a.pitch, b.pitch, amount),
         indoors: lerp(a.indoors, b.indoors, amount),
         reading: lerp(a.reading, b.reading, amount),
+        computer: lerp(a.computer ?? 0, b.computer ?? 0, amount),
       }
       if (t >= 1) {
         this.current = b
@@ -360,7 +385,7 @@ export class HillsStage {
     this.draw()
     if (!this.site && (f || !this.house)) this.redraw()
     completed?.done?.()
-    if (this.flight || this.site || (this.house && !this.reduced.matches && shot.reading < 1)) this.invalidate()
+    if (this.flight || this.site || (this.house && !this.reduced.matches && shot.reading < 1 && !shot.computer)) this.invalidate()
   }
   private draw() {
     const { camera, renderer, current: p } = this
@@ -386,7 +411,10 @@ export class HillsStage {
     // of the valley must never cut through the cover of a book.
     const close = smoothstep(p.reading, 0.15, 0.93)
     const nearRoom = lerp(far, max(p.span * 1.1, 9), smoothstep(p.indoors, 0.41, 1))
-    lens.near = max(0.045, distance - lerp(nearRoom, 0.412, close))
+    // Isolate the laptop as the camera swings around its lid. A chair,
+    // wall or visitor behind the desk must not obscure the screen.
+    const clearance = lerp(nearRoom, 0.12 * houseScale, smoothstep(p.computer ?? 0, .18, .85))
+    lens.near = max(0.045, distance - lerp(clearance, 0.412, close))
     lens.far = distance + lerp(far, 2.4, close)
     lens.updateProjectionMatrix()
     this.shadows()
@@ -788,6 +816,7 @@ export class HillsStage {
   }
   private clearRoom() {
     if (!this.house) return
+    this.monitor = undefined
     this.house.dispose()
     this.focused = false
     this.house = undefined

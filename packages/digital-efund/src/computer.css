@@ -1,0 +1,47 @@
+#computer-flight,
+#computer-flight::backdrop {
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  cursor: progress;
+}
+:root[data-computer] :is(#town-back, main > :not(canvas), #hills-view > :not(.hill-canvas)) {
+  visibility: hidden;
+}
+#office-computers button,
+#hills-view button[data-computer] {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 18px;
+  min-height: 16px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 3px;
+  color: white;
+}
+#office-computers button {
+  pointer-events: none;
+}
+#office-computers button:is([data-lit], :focus-visible),
+#hills-view button[data-computer]:is(:hover, :focus-visible) {
+  outline: 2px solid #c2f5ff;
+  outline-offset: 1px;
+  box-shadow: 0 0 10px 2px #4cbcfc;
+}
+#office-computers button:is([data-lit], :focus-visible)::after,
+#hills-view button[data-computer]:is(:hover, :focus-visible)::after {
+  content: '奥德赛';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  transform: translateX(-50%);
+  background: #1c2530e8;
+  color: #fff;
+  border-radius: 16px;
+  padding: 6px 10px;
+  font: 550 12px/1.2 system-ui;
+  white-space: nowrap;
+  pointer-events: none;
+}

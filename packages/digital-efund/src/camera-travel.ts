@@ -5,7 +5,8 @@ import { canopyAt, pavilion, programSign, screen } from './theater-plan'
 import { seatLens } from './seat-lens'
 import type { OfficeCamera } from './visit'
 
-export type Viewpoint = 'overview' | 'walk' | 'seat' | 'lectern' | 'catalog' | 'shelf' | 'program'
+export type Viewpoint = 'overview' | 'walk' | 'seat' | 'lectern' | 'catalog' | 'shelf' | 'program' | 'computer'
+export const computerDistance = 0.44
 type Frame = {
   kind: Viewpoint
   aim: T.Vector3
@@ -32,6 +33,7 @@ function read(camera: OfficeCamera, kind: Viewpoint, focus: number): Frame {
   if (!parallel) {
     if (kind === 'seat') distance = Math.max(2, (camera.position.z - screen.z) * -forward.z +
       (screen.x - camera.position.x) * forward.x)
+    else if (kind === 'computer') distance = computerDistance
     else if (kind === 'catalog') distance = ledger.distance
     else if (kind === 'shelf') distance = shelfDistance
     else if (kind === 'program') distance = programSign.distance
@@ -93,7 +95,14 @@ function between(a: Frame, b: Frame, u: number, aspect: number): Frame {
     f.aim.set(p.x - Math.sin(f.yaw) * base, p.y - Math.sin(f.pitch) * distance, p.z - Math.cos(f.yaw) * base)
   } else {
     // Approach through the open roof of the cutaway before lowering to eye level.
-    if (a.kind === 'shelf' || b.kind === 'shelf') {
+    if (a.kind === 'computer' || b.kind === 'computer') {
+      // Centre the desk before lowering the lens between the seated
+      // operator and the screen. Reverse the same path on the way out.
+      const toward = b.kind === 'computer'
+      const along = toward ? 1 - (1 - u) ** 4 : u ** 4
+      f.aim.lerpVectors(a.aim, b.aim, along)
+      f.pitch += Math.min(.84, 1.44 - f.pitch) * (1 - (1 - arc) ** 2)
+    } else if (a.kind === 'shelf' || b.kind === 'shelf') {
       // Come down *between* the two banks. Finish the horizontal approach
       // early and keep looking down until the eye clears the next shelf.
       const toShelf = b.kind === 'shelf'
