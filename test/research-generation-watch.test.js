@@ -117,6 +117,12 @@ describe('任务检查切板恢复', () => {
       expect(createSourceFile('client.js',upgraded,ScriptTarget.Latest,false,ScriptKind.JS).parseDiagnostics).toHaveLength(0)
     }
     const hookStart=patched.indexOf('/* SHERLOCK_GENERATION_WATCH_RECOVERY_V13 */'),hookEnd=patched.indexOf('}, [sessionId, workspace, selectionGeneration?.inspect]);',hookStart)
+    // This hook used to keep an out-of-date publisher when reinstalling
+    // over the same marker. A stale timestamp leaves all static cards pending.
+    const hook=patched.slice(hookStart,hookEnd)
+    expect(hook).toContain('const completedAt=node.generationCompletedAt')
+    const sameVersion=patched.slice(0,hookStart)+hook.replace('const completedAt=node.generationCompletedAt','const completedAt=undefined')+patched.slice(hookEnd)
+    expect(patchResearchGenerationWatch(sameVersion)).toBe(patched)
     const staleHook=patched.slice(hookStart,hookEnd).replace('RECOVERY_V13','RECOVERY_V4').replace("cacheKey='__sherlockWorkbenchGenerationV1'","cacheKey='STALE_V4_INLINE_PUBLISHER'")
     const currentV4=patched.slice(0,hookStart)+staleHook+patched.slice(hookEnd)
     expect(currentV4).toContain('STALE_V4_INLINE_PUBLISHER')
@@ -131,7 +137,7 @@ describe('任务检查切板恢复', () => {
     expect(patched).toContain('postResearchTask(RESEARCH_TASK_INSPECT_PATH, request, options?.signal)')
     expect(patched).toContain("status='partial'")
     expect(() => patchResearchGenerationWatch('unknown native lifecycle')).toThrow('无法定位')
-  },15000) // Three passes over the full 13 MB production bundle exceed 5 s on a cold run.
+  },30000) // Parse the full client once for every installed watch format.
   it('publishes actual canvas completion for a settled parent and marks the snapshot inactive on leaving',async()=>{
     vi.useFakeTimers();const pending=deferred(),f=setup(()=>pending.promise)
     f.snapshot.artifacts[0].workbenchId='plan'
