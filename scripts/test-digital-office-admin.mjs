@@ -10,7 +10,7 @@ import {Miniflare, convertV4MiniflareOptions} from 'miniflare'
 import {hash, passwordHash} from '../services/accounts/auth.js'
 import {EWork, scope} from '../packages/digital-efund/tools/ework.mjs'
 import {Office} from '../packages/digital-efund/tools/tasks.mjs'
-import {arrange, deskIds, floorCapacity} from '../packages/digital-efund/tools/seating.mjs'
+import {arrange, deskIds, legacyRoomLimit} from '../packages/digital-efund/tools/seating.mjs'
 
 const origin = 'https://admin.test'
 const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
@@ -276,9 +276,14 @@ try {
   assert.equal(wire.digitalOffice.visitors.length,20)
   assert.deepEqual(wire.digitalOffice.seats,[])
   const legacySeats = (await read('u0',true,false)).digitalOffice.seats
-  assert.equal(legacySeats.filter(s=>s.floor===1).length,floorCapacity)
-  assert.deepEqual(legacySeats.map(s=>s.userId),wire.digitalOffice.visitors)
-  assert.equal(new Set(legacySeats.map(s=>s.floor+'/'+s.deskId)).size,20)
+  assert.equal(legacySeats.filter(s=>s.floor===1).length,legacyRoomLimit)
+  assert.equal(legacySeats.length,legacyRoomLimit)
+  assert.deepEqual(legacySeats.map(s=>s.userId),wire.digitalOffice.visitors.slice(0,legacyRoomLimit))
+  assert.equal(new Set(legacySeats.map(s=>s.deskId)).size,legacyRoomLimit)
+  const lastGuest=wire.digitalOffice.visitors.at(-1)
+  const lastView=(await read(lastGuest,true,false)).digitalOffice.seats
+  assert.equal(lastView.length,legacyRoomLimit)
+  assert.ok(lastView.every(s=>s.floor===1) && lastView.some(s=>s.userId===lastGuest))
   assert.deepEqual(wire.digitalOffice,(await read('u2')).digitalOffice)
   await run('DELETE FROM digital_office_presence')
   const presenceUrl = 'https://local.test/v1/messaging/digital-office/presence'
@@ -405,6 +410,22 @@ try {
     assert.ok(ids((await dual.roster(venue)).agents).includes('u23'))
     assert.ok(!ids((await outsideTown.roster(venue)).agents).includes('u23'))
   }
+  // Drive the same native Office session through two different auditoriums
+  // without an intervening venue. Both presence and refresh must carry the choice.
+  const linkRooms = new EWork(transport('u0'))
+  const switched = new Office(linkRooms, await linkRooms.attach('u0','library'))
+  for (const id of ['u1','u23']) await move(id,'theater',locationRevision)
+  locationRevision++
+  for (const theaterOrg of ['ef','private','ef']) {
+    await switched.command({action:'enter-venue',venue:'theater',theaterOrg})
+    for (const refresh of [false,true]) {
+      if (refresh) await switched.command({action:'refresh'})
+      const view=switched.snapshot()
+      assert.equal(view.presence.theaterOrg,theaterOrg)
+      assert.deepEqual(ids(view.agents),['u0',theaterOrg==='ef'?'u1':'u23'])
+    }
+  }
+  await switched.close()
   await move('u23','office',locationRevision)
   assert.deepEqual(ids((await resident.roster('office')).agents),['u23'])
   assert.ok(!ids((await dual.roster('library')).agents).includes('u23'))
@@ -536,6 +557,8 @@ try {
     {seats:[pin(guests[0],'table1a')]},{seats:[pin(guests[0],'cinema-6-0')]},{seats:[pin(guests[0],'cinema-2-2'),pin(guests[1],'cinema-2-2')]},
     {id:null},{name:'其他办公区'},{mode:'inherit',members:[member(1)],seats:[]}
   ]) await expect(saveVenue('theater',{...movie,...override}),400)
+  for (const [venue,room,id] of [['theater',movie,'cinema-0-0'],['mcdonalds',meal,'rail0']])
+    await expect(saveVenue(venue,{...room,seats:[pin(0,id,2)]}),400)
   await expect(saveVenue('theater',movie,5,{activate:true}),400)
   await expect(saveVenue('invalid',movie),400)
   await expect(saveVenue('constructor',movie),400)
@@ -687,6 +710,7 @@ try {
   for (const seats of [[pin(3,'cinema-2-2')],[pin(3,'reading-c7')],[pin(3,'reading-a2'),pin(4,'reading-a2')]])
     await expect(saveLibrary({seats}),400)
   await expect(saveLibrary({layout:'theater-v1'}),400)
+  await expect(saveLibrary({seats:[pin(3,'reading-a1',2)]}),400)
   await expect(saveLibrary({}))
   await expect(saveLibrary({}),409)
   assert.deepEqual((await expect(call())).areas[0].seats,original.areas[0].seats)

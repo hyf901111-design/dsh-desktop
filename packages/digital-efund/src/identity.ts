@@ -1,29 +1,9 @@
 import { readAppearance, type Appearance } from '../tools/appearance.mjs'
-import { homeDesks, meetingPlaces, visitorPlaces } from './layout'
 
 export type Identity = { id: string; name: string; character: string; owner: string; mine: boolean; appearance?: Appearance; deskId?: string; floor?: number; visiting?: boolean }
 // Names are locked to the display name. Two owners can still share one.
 // Keep the label stable while the member list is filtered or reordered.
 export { memberName } from '../tools/address.mjs'
-// Only unmanaged legacy rosters need a fallback page size. Managed offices supply explicit desks.
-export const capacity = Math.min(homeDesks.length, meetingPlaces.length)
-export function floorOf(people: Identity[], index: number) {
-  return people[index]?.floor ?? Math.floor(index / capacity) + 1
-}
-// All visitors remain available to chat. If every standing spot is full,
-// always keep the local visitor in view without displacing a reserved desk.
-export function onFloor(people: Identity[], floor: number) {
-  const here = people.filter((_, i) => floorOf(people, i) === floor)
-  const guests = here.filter(p => p.visiting)
-  if (guests.length <= visitorPlaces.length) return here
-  const shown = guests.slice(0, visitorPlaces.length)
-  const self = guests.find(p => p.mine)
-  if (self && !shown.includes(self)) shown[shown.length - 1] = self
-  return here.filter(p => !p.visiting || shown.includes(p))
-}
-export function occupiedFloors(people: Identity[]) {
-  return [...new Set(people.map((_, i) => floorOf(people, i)))].sort((a, b) => a - b)
-}
 // The offline rehearsal has its own 12 scripted parts. Never invent extra
 // participants or omit an actual colleague to match that cast.
 export const standIns: Identity[] = Array.from({ length: 12 }, (_, i) => ({

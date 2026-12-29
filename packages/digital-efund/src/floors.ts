@@ -1,7 +1,29 @@
 import { seedOf, type Identity } from './identity'
 import { meetingCue, type Task } from './collaboration'
 import { OfficeLife } from './life'
-import { officePlan, visitorPlaces } from './layout'
+import { officePlan } from './layout'
+import { theaterPlan } from './theater-plan'
+import { libraryPlan } from './library-plan'
+import { restaurantPlan } from './restaurant-plan'
+import type { Venue } from './venue-switch'
+
+const rooms = {office:officePlan, theater:theaterPlan, library:libraryPlan, mcdonalds:restaurantPlan}
+
+// Chat keeps the complete roster. Bound only the rendered figures, independently
+// for actual seats and standing positions. Always keep the local owner in view.
+export function visiblePeople(people: Identity[], venue: Venue) {
+  const plan = rooms[venue]
+  const seats: Identity[] = [], visitors: Identity[] = []
+  for (const p of people) {
+    const group = p.visiting ? visitors : seats
+    const limit = p.visiting ? plan.visitorPlaces.length : plan.homeDesks.length
+    if (group.length < limit) group.push(p)
+    else if (p.mine && limit) group[limit - 1] = p
+  }
+  if (people.length === seats.length + visitors.length) return people
+  const visible = new Set([...seats, ...visitors])
+  return people.filter(p => visible.has(p))
+}
 
 // Retain movement on visited floors while switching views. Only the visible
 // floor needs meshes. Simulate one hidden floor at a time in short steps,
@@ -15,13 +37,13 @@ export class Floors {
   visible = new OfficeLife([])
   constructor(private plan = officePlan) {}
   assign(people: Identity[], selected: string, busy: Set<string>, job?: Task) {
-    const key = JSON.stringify(people.map((p) => [p.id, p.floor, p.deskId, p.visiting]))
+    const key = JSON.stringify(people.map((p) => [p.id, p.deskId, p.visiting]))
     let floor = this.floors.get(key)
     if (!floor) {
       // A previous venue can still be attached while a new one loads.
       let visitor = 0
       const assignments = people.map(p => {
-        if (this.plan === officePlan && p.visiting) return visitorPlaces[visitor++]
+        if (p.visiting) return this.plan.visitorPlaces[visitor++]
         return p.deskId && this.plan.byId.get(p.deskId)?.kind === 'work' ? p.deskId : undefined
       })
       const life = new OfficeLife(people.map(p => seedOf(p.id)), this.plan, assignments)

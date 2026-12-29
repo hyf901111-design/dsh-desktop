@@ -1,9 +1,10 @@
+import { seatOrder, venuePlans } from '../tools/seating.mjs'
 import {
   boardroom,
   conference,
   meetingPlaces,
   windowBench,
-  obstacleDistance,
+  obstacleDistance, standingSpots,
   type Block,
   type Place,
   type FloorPlan,
@@ -102,25 +103,7 @@ stop('queue', 2.994, -1.488, 3.45, 'visit', 'pickup')
 
 export const restaurantChairs = furniture
 const byId = new Map(places.map((p) => [p.id, p]))
-const homeDesks = [
-  'table3a',
-  'booth0b',
-  'rail0',
-  'table5b',
-  'table0a',
-  'table7a',
-  'booth2a',
-  'table1b',
-  'rail4',
-  'table4a',
-  'table2b',
-  'booth1b',
-  'table6b',
-  'table3b',
-  'rail2',
-  'booth2b',
-  'table2a',
-].map((id) => byId.get(id)!)
+const homeDesks = seatOrder(venuePlans.mcdonalds).map(id => byId.get(id)!)
 const arrival: Record<number, string> = {
   1: 'm0',
   2: 'order1',
@@ -132,6 +115,10 @@ const arrival: Record<number, string> = {
 }
 export const restaurantPlan: FloorPlan = {
   homeDesks,
+  visitorPlaces: standingSpots([
+    [1.8, 7.6, -.8], [-3, 7.3, .85], [6, -1.9, 2.36], [-4.1, -2.5, 2.2],
+    [1.7, 5.1, -.75], [-2.9, 2.6, 2.55], [3.5, 7.4, -1.5], [.6, -1.9, 3.1],
+  ]),
   places,
   byId,
   initial: homeDesks.map((place, i) => arrival[i] ?? place.id),

@@ -84,7 +84,7 @@ npm run admin
 
 后台发布的排期展示在所选剧院前台。成员在前台预约时，系统以登录用户为主讲人，只提醒预约人和点选的剧院成员。调整场次沿用原收件人，取消后释放时段。预约不改变主持权限。开通前将 `0045_digital_office_talks.sql` 应用到共享账号库，再更新消息服务和管理台。
 
-在「易方达小镇」先选场景，再选办公区和楼层。每个办公区都包含以下四个场景。每层最多显示 17 位主智能体，保留全员到会的容量，多出的成员会排到后续楼层。
+在「易方达小镇」选择场景和办公区。下列场景均为单层，座位表只显示手动固定的座位和空位。人员到访不会新增楼层。
 
 | 场景 | 可安排位置 |
 | --- | --- |
@@ -103,9 +103,9 @@ npm run admin
 
 #### 场景接入
 
-共享账号 D1 依次使用 `0041_digital_office.sql`、`0042_digital_office_presence.sql` 和 `0043_digital_office_library.sql`。已有 0042 的库只需执行 0043，迁移仅扩展场景取值并原样保留在场信息。同一办公区内，数字富凯（`office`）是顶层配置，其他场景保存在 `areas[].scenes[venue]`。缺少的场景默认没有固定座位。各场景共享办公区修订号，管理端每次只提交当前场景。后端保留未编辑的场景，拒绝过期修订和跨场景位置。原有名单字段仅为兼容旧数据保留。
+共享账号 D1 依次使用 `0041_digital_office.sql`、`0042_digital_office_presence.sql` 和 `0043_digital_office_library.sql`。剧院还需应用 `0055_theater_membership.sql`，用于记录入场时选定的组织成员身份。历史记录未指明组织时，多组织账号需要重新确认入场。同一办公区内，数字富凯（`office`）是顶层配置，其他场景保存在 `areas[].scenes[venue]`。缺少的场景默认没有固定座位。各场景共享办公区修订号，管理端每次只提交当前场景。后端保留未编辑的场景，拒绝过期修订和跨场景位置。原有名单字段仅为兼容旧数据保留。
 
-管理台 `POST /api/digital-office` 的 `venue` 支持 `office`、`mcdonalds`、`theater` 和 `library`，默认 `office`。只有数字富凯可以新建、改名和启用办公区。客户端通过 `GET /v1/messaging/directory` 发送 `x-ework-digital-office: 1` 和可选的 `x-ework-digital-venue`。支持图书馆的客户端同时发送 `x-ework-digital-library: 1`。未带场景名时读取数字富凯。支持单层工位的客户端附带 `x-ework-fukai-single-floor: 1`，分别接收已在场的固定工位和访客列表。2.1.1 及更早的客户端继续使用每组最多 17 个临时显示位置的旧格式。图书馆有两张六人阅览桌和六个窗边座位，每层最多 17 位分身。借阅文件由本机知识库核验共享权限，排座不授予文件访问权。普通通讯录不接收座位数据。客户端需要配套版本才会按场景请求，不向旧客户端强制下发。
+管理台 `POST /api/digital-office` 的 `venue` 支持 `office`、`mcdonalds`、`theater` 和 `library`，默认 `office`。只有数字富凯可以新建、改名和启用办公区。客户端通过 `GET /v1/messaging/directory` 发送 `x-ework-digital-office: 1` 和可选的 `x-ework-digital-venue`。支持图书馆的客户端同时发送 `x-ework-digital-library: 1`。未带场景名时读取数字富凯。支持完整单层场景的客户端发送 `x-ework-single-level: 1`，分别接收在场座位和访客列表。2.1.1 及更早版本单次最多显示 17 位，保留本人的位置。剧院通过 `x-ework-organization` 传入选中的组织。服务端核对双方当前成员身份和在场记录。旧版多组织账号未在名单请求中指明剧院时，只返回本人。借阅文件由本机知识库核验共享权限，排座不授予文件访问权。普通通讯录不接收座位数据。客户端需要配套版本才会按场景请求，不向旧客户端强制下发。
 
 增加新场景时，在 `packages/digital-efund/tools/seating.mjs` 登记与场景首页一致的名称、版本化布局、可选位置和默认位置。前端用真实场景位置投影顶视图，复用 SeatMap 和编辑器。同步扩展客户端场景选择与座位测试。座位 ID 和默认顺序必须与三维场景一致，保留位不可选。改变现有 ID 时需兼容已保存的座位。
 

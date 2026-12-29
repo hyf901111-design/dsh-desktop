@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react'
 import {api, time, useResource} from './api'
 import {Button, Confirm, Feedback, Header, Icon, Modal} from './components'
-import {areaForVenue, deskLabel, emptyArea, maxFloor, venuePlans} from '../../../packages/digital-efund/tools/seating.mjs'
+import {areaForVenue, deskLabel, emptyArea, venuePlans} from '../../../packages/digital-efund/tools/seating.mjs'
 import {profileSVG} from '../../../packages/digital-efund/src/identity'
 import {OfficePlan} from './OfficePlan'
 import {DiningPlan, TheaterPlan} from './VenuePlan'
@@ -45,10 +45,8 @@ function AreaName({area, areas, close, submit}) {
 
 function Editor({data, area, edit, onToast, venue}) {
   const {Plan,seat:unit,title} = drawings[venue]
-  const single = venue === 'office'
-  const capacity = venuePlans[venue].automaticDesks.length
-  const locationOf = seat => (single ? '' : seat.floor + 'F · ') + deskLabel(seat.deskId)
-  const [floor, setFloor] = useState(1)
+  const capacity = venuePlans[venue].deskIds.length
+  const locationOf = seat => deskLabel(seat.deskId)
   const [zoom, setZoom] = useState(false)
   const [desk, setDesk] = useState(null)
   const [pending, setPending] = useState(null)
@@ -59,32 +57,29 @@ function Editor({data, area, edit, onToast, venue}) {
   const byMember = new Map(seats.map(s => [s.memberId, s]))
   const eligible = data.members.filter(m => m.available)
   const members = new Map(eligible.map(m => [m.membershipId, m]))
-  const current = seats.filter(s => s.floor === floor)
-  const seat = current.find(s => s.deskId === desk)
+  const seat = seats.find(s => s.deskId === desk)
   const owner = members.get(seat?.memberId)
   const person = members.get(pending)
   const selected = owner || person
-  const last = seats.reduce((n, s) => Math.max(n, s.floor), 1)
   const term = query.trim().toLowerCase()
   const candidates = eligible.filter(m => {
     const place = byMember.get(m.membershipId)
     return [m.name, m.displayName, m.username, m.id, place ? locationOf(place) : '未指定' + unit]
       .some(value => value?.toLowerCase().includes(term))
   })
-  const full = current.length >= capacity
+  const full = seats.length >= capacity
   function clear() {
     setDesk(null)
     setPending(null)
   }
   function assign(memberId, target) {
     const previous = byMember.get(memberId)
-    const occupant = current.find(s => s.deskId === target)
+    const occupant = seats.find(s => s.deskId === target)
     if (!members.has(memberId) || occupant?.memberId === memberId) return
     if (occupant && !previous) return onToast('此处已有固定成员，请选择空位')
-    if (full && !occupant && previous?.floor !== floor) return onToast('本层已满，请选择其他楼层')
     const pins = seats.filter(s => s.memberId !== memberId && s.memberId !== occupant?.memberId)
-    pins.push({memberId, deskId:target, floor})
-    if (occupant) pins.push({memberId:occupant.memberId, deskId:previous.deskId, floor:previous.floor})
+    pins.push({memberId, deskId:target, floor:1})
+    if (occupant) pins.push({memberId:occupant.memberId, deskId:previous.deskId, floor:1})
     edit({...area, seats:pins})
     setDesk(target)
     setPending(null)
@@ -101,16 +96,10 @@ function Editor({data, area, edit, onToast, venue}) {
         <div className="office-tools">
           <h2>{title}</h2>
           <button className="office-link office-zoom" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? '看全图' : '放大'}</button>
-          {!single && <select aria-label="楼层" value={floor} onChange={e => {setFloor(Number(e.target.value)); setDesk(null)}}>
-            {Array.from({length:Math.max(last,floor)}, (_, i) => <option value={i+1} key={i}>第 {i+1} 层</option>)}
-            {Math.max(last,floor) < maxFloor && <option value={Math.max(last,floor)+1}>＋ 添加楼层</option>}
-          </select>}
         </div>
-        <span className="secondary">{single
-          ? <>已固定 {current.length} / {capacity} · 空位 {capacity-current.length}</>
-          : <>本层已固定 {current.length} / {capacity} · 共 {seats.length} 位</>}</span>
+        <span className="secondary">已固定 {seats.length} / {capacity} · 空位 {capacity-seats.length}</span>
       </div>
-      <Plan zoom={zoom} seats={current} members={members} selected={desk} onPick={pick}/>
+      <Plan zoom={zoom} seats={seats} members={members} selected={desk} onPick={pick}/>
       <div className="office-legend">
         <span><i data-kind="fixed"/>固定</span><span><i/>空位</span>
         <span className="office-hint">{person ? '请为' + (person.displayName || person.username) + '点选空位'
@@ -120,7 +109,7 @@ function Editor({data, area, edit, onToast, venue}) {
     <section className="panel office-inspector">
       <div className="office-detail" aria-live="polite">
         <div className="office-line">
-          <h2>{desk ? locationOf({floor,deskId:desk}) + ' ' + unit : person ? '选择空位' : '固定' + unit}</h2>
+          <h2>{desk ? deskLabel(desk) + ' ' + unit : person ? '选择空位' : '固定' + unit}</h2>
           {(desk || person) && <button className="office-link" onClick={clear}>取消选择</button>}
         </div>
         {selected && <div className="office-line office-owner">
@@ -137,7 +126,7 @@ function Editor({data, area, edit, onToast, venue}) {
         <p className="office-help">{person ? '在图上选择一个空位，点「保存配置」后生效。'
           : !desk ? '先点图上的空位，再选择成员。也可以先从名单选人，再点空位。'
           : owner ? '可与其他已固定的成员互换位置。取消固定后，此处将恢复为空位。'
-          : full ? '本层已满，可移动本层已有的成员。' : '从下方选择成员，将其固定在这里。'}</p>
+          : full ? '当前已满，可互换已固定的座位。' : '从下方选择成员，将其固定在这里。'}</p>
       </div>
       <p className="office-help">排座不限制入场、联机或上台演示。</p>
       <label className="search"><Icon name="search" size={16}/>
@@ -154,17 +143,16 @@ function Editor({data, area, edit, onToast, venue}) {
           const id = m.membershipId
           const place = byMember.get(id)
           const here = id === seat?.memberId || id === pending
-          const blocked = desk && !seat && full && place?.floor !== floor
+          const blocked = full && !place
           const action = here ? seat ? '已固定' : '已选中'
-            : !desk ? place ? '定位' : '选位'
+            : blocked ? '已满' : !desk ? place ? '定位' : '选位'
             : seat ? place ? '互换' : '选空位'
-            : blocked ? '本层已满' : place ? '移至此处' : '固定在此'
+            : place ? '移至此处' : '固定在此'
           return <button className="office-row" key={id} aria-label={action + ' ' + m.username} data-here={here}
             disabled={!!blocked || here} onClick={() => {
               if (desk && (!seat || place)) assign(id,desk)
               else if (place) {
                 setPending(null)
-                setFloor(place.floor)
                 setDesk(place.deskId)
               } else {
                 setPending(id)

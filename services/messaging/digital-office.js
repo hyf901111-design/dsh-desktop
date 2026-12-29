@@ -1,6 +1,6 @@
 import { playback, noticeMediaResponse } from '../../packages/digital-efund/tools/notice-media.mjs'
 import {
-  arrange, areaForVenue, efundOrganization, emptyArea, floorCapacity, isVenue, venuePlans,
+  arrange, areaForVenue, efundOrganization, emptyArea, legacyRoomLimit, isVenue, seatOrder, venuePlans,
 } from '../../packages/digital-efund/tools/seating.mjs'
 import { primaryName, readAppearance, readVoice } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
@@ -165,52 +165,48 @@ export async function setOfficePresence(db, userId, venue, revision, theaterOrg)
   return me && me.revision !== revision ? 'stale' : 'denied'
 }
 
-// Merge independent floor plans without moving an unconflicted fixed desk.
-// Preserve the primary plan on ties and never claim a reserved scene position.
+// Prefer reservations across the viewer's direct memberships. Never assign
+// the same person twice or put a new desk in a second, synthetic room.
 export function combineSeats(candidates, venue) {
-  const homes = venuePlans[venue].automaticDesks
-  const single = venue === 'office'
-  const occupied = new Set(), counts = new Map(), placed = new Map()
-  const free = (floor, id) => !occupied.has(floor + '/' + id) && (counts.get(floor) ?? 0) < homes.length
-  function place(userId, floor, deskId) {
-    occupied.add(floor + '/' + deskId)
-    counts.set(floor, (counts.get(floor) ?? 0) + 1)
-    placed.set(userId, { userId, floor, deskId })
+  const homes = seatOrder(venuePlans[venue])
+  const occupied = new Set(), placed = new Map()
+  function place(userId, deskId) {
+    if (!homes.includes(deskId) || occupied.has(deskId) || placed.has(userId)) return
+    occupied.add(deskId)
+    placed.set(userId, { userId, floor:1, deskId })
   }
-  for (const fixed of single ? [true] : [true, false]) {
-    for (const seat of candidates) {
-      const { userId, deskId } = seat
-      const floor = single ? 1 : seat.floor
-      if (seat.fixed === fixed && !placed.has(userId) && free(floor, deskId)) place(userId, floor, deskId)
+  for (const seat of candidates) if (seat.fixed) place(seat.userId,seat.deskId)
+  if (venue !== 'office') {
+    for (const seat of candidates) if (!seat.fixed) place(seat.userId,seat.deskId)
+    const free = homes.filter(id => !occupied.has(id))
+    for (const { userId } of candidates) {
+      if (!free.length) break
+      if (!placed.has(userId)) place(userId,free.shift())
     }
-  }
-  // If two organisations reserve the same desk, the other person visits.
-  if (single) return [...placed.values()]
-  let floor = 1
-  for (const { userId } of candidates) {
-    if (placed.has(userId)) continue
-    while (counts.get(floor) >= homes.length) floor++
-    place(userId, floor, homes.find(id => free(floor, id)))
   }
   return [...placed.values()]
 }
 
-// Through 2.1.1, desktop rejects the entire directory if any group exceeds
-// the 17 meeting places. Paginate only that wire response, after filtering
-// by presence. Never persist the page number or change a real desk ID.
-export function legacyOfficePages(office) {
+// 2.1.1 and earlier reject a room containing more than 17 poses. Project a
+// single compatible view that always includes the local user if present.
+// This is only a visual limit. Never write these positions to the seat plan.
+export function legacyVenueSeats(office, venue, self) {
   const { seats, visitors = [] } = office
-  const pages = seats.map((seat, i) => ({ ...seat, floor: 1 + Math.floor(i / floorCapacity) }))
-  // Older clients require a pose for each visitor. Use a free position
-  // within the wire page only, never a saved seat or a membership grant.
-  const taken = new Set(pages.map(s => s.floor + '/' + s.deskId))
+  const poses = [...seats]
+  const taken = new Set(seats.map(s => s.deskId))
+  const free = seatOrder(venuePlans[venue]).filter(id => !taken.has(id))
   for (const userId of visitors) {
-    const floor = 1 + Math.floor(pages.length / floorCapacity)
-    const deskId = venuePlans.office.automaticDesks.find(id => !taken.has(floor + '/' + id))
-    taken.add(floor + '/' + deskId)
-    pages.push({ userId, floor, deskId })
+    if (!free.length) break
+    poses.push({ userId, floor:1, deskId:free.shift() })
   }
-  office.seats = pages
+  const shown = poses.slice(0, legacyRoomLimit)
+  if (!shown.some(s => s.userId === self)) {
+    const mine = poses.find(s => s.userId === self)
+    // A full house has no spare seat. The last temporary pose stays local.
+    if (mine || visitors.includes(self))
+      shown[shown.length - 1] = mine ?? { ...shown.at(-1), userId:self }
+  }
+  office.seats = shown
   delete office.visitors
 }
 
@@ -257,21 +253,19 @@ export async function applyOfficeDirectory(db, directory, venue = 'office', thea
   const office = ordered[0]?.office ?? emptyArea('private', '个人空间')
   const allowed = Object.keys(venuePlans)
   const candidates = ordered.flatMap(group =>
-    arrange(areaForVenue(group.office, venue), group.members).filter(seat => group.present.has(seat.userId)))
+    arrange(areaForVenue(group.office, venue), group.members.filter(m => group.present.has(m.id))))
   const alone = !ordered.length && me.available && me.venue === venue
   if (alone && venue !== 'office')
     candidates.push({ userId: self, floor: 1, deskId: venuePlans[venue].automaticDesks[0], fixed: false })
   const seats = combineSeats(candidates, venue)
   const visible = new Set(seats.map(s => s.userId))
   const visitors = []
-  if (venue === 'office') {
-    const present = new Set(ordered.flatMap(group => [...group.present]))
-    if (alone) present.add(self)
-    for (const id of present) {
-      if (visible.has(id)) continue
-      visible.add(id)
-      visitors.push(id)
-    }
+  const present = new Set(ordered.flatMap(group => [...group.present]))
+  if (alone) present.add(self)
+  for (const id of present) {
+    if (visible.has(id)) continue
+    visible.add(id)
+    visitors.push(id)
   }
   directory.contacts = directory.contacts.filter(c => visible.has(c.id))
   directory.externalContacts = []

@@ -69,7 +69,10 @@ it.each([
     expect(container.textContent).toContain('排座不限制入场')
     expect(container.querySelectorAll('.office-people button')).toHaveLength(2)
     expect(container.querySelector('.office-people').textContent).not.toContain('成员3')
-    expect(container.textContent).not.toMatch(/固定本层|自动安排/)
+    expect(container.textContent).not.toMatch(/楼层|固定本层|自动安排|[0-9]F ·/)
+    expect(container.querySelector('[aria-label="楼层"]')).toBeNull()
+    const capacity = {'餐厅':28,'方达剧院':53,'图书馆':18}[venue]
+    expect(container.textContent).toContain('已固定 0 / ' + capacity + ' · 空位 ' + capacity)
     expect(container.querySelectorAll('.office-desk:not([data-kind=empty])')).toHaveLength(0)
     React.act(()=>container.querySelector('[aria-label="选位 成员1"]').click())
     React.act(()=>container.querySelector('.office-desk[data-kind=empty]').dispatchEvent(new MouseEvent('click',{bubbles:true})))

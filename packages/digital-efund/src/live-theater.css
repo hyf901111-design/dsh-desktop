@@ -79,13 +79,6 @@
 #request-lectern p { color:var(--glass-muted); margin:6px 0 18px; }
 #cinema[data-reading] #on-air { max-width:calc(100% - var(--town-next) - 13px); }
 #cinema[data-reading]:has(#leave-lectern:not([hidden])) #on-air { max-width:calc(100% - var(--town-next) - 132px); }
-/* The office's floor switcher also occupies the top left in a full house. */
-body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors {
-  left:13px; top:56px;
-}
-body:has(#cinema:not([hidden]) #lectern-offer:not([hidden])) #scene-floors,
-body:has(#cinema:not([hidden]) #live-audience:not([hidden])) #scene-floors,
-body:has(#cinema:not([hidden]) #on-air-name:is(:hover,:focus-visible)) #scene-floors { visibility:hidden; }
 @media (max-width:800px) {
   #cinema:not([data-reading]) #on-air {
     top:55px; left:var(--town-inset); max-width:calc(100% - 2 * var(--town-inset));
@@ -96,7 +89,6 @@ body:has(#cinema:not([hidden]) #on-air-name:is(:hover,:focus-visible)) #scene-fl
   }
   #cinema:has(#seat-map:not([hidden])) :is(#on-air,#live-audience) { visibility:hidden; }
   #cinema:not([data-reading]) #cinema-status { top:100px; }
-  body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors { top:100px; left:var(--town-inset); }
 }
 @media (max-width:490px) {
   #cinema[data-reading] #theater-live #on-air { top:55px; left:8px; max-width:calc(100% - 16px); }

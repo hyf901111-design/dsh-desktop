@@ -1,14 +1,13 @@
 import { expect, it } from 'vitest'
 import { OfficeLife } from '../packages/digital-efund/src/life'
-import { capacity } from '../packages/digital-efund/src/identity'
 import { officePlan } from '../packages/digital-efund/src/layout'
 import { restaurantPlan } from '../packages/digital-efund/src/restaurant-plan'
 import { findPath } from '../packages/digital-efund/src/routes'
 
 it('maps every dining seat, kiosk and service point to a reachable aisle in the selected venue', () => {
   const plan = restaurantPlan
-  expect(plan.homeDesks.length).toBe(capacity)
-  expect(new Set(plan.initial).size).toBe(capacity)
+  expect(plan.homeDesks.length).toBe(28)
+  expect(new Set(plan.initial).size).toBe(28)
   expect(plan.byId.size).toBe(plan.places.length)
   for (const p of plan.places) {
     expect(plan.clearance(p.door.x, p.door.z), p.id).toBeGreaterThan(0.27)

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { combineSeats } from '../services/messaging/digital-office.js'
-import { floorCapacity, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
+import { arrange, singleLevelPins, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
 import { scope } from '../packages/digital-efund/tools/ework.mjs'
 import { Office } from '../packages/digital-efund/tools/tasks.mjs'
 
@@ -59,10 +59,28 @@ it('accepts an already completed move but never overwrites a newer visit from an
   }
 })
 
-for (const venue of ['office','mcdonalds','theater']) {
+for (const venue of ['office','mcdonalds','theater','library']) {
+  it('projects old ' + venue + ' pins consistently when a first-floor occupant leaves', () => {
+    const plan = venuePlans[venue]
+    const seat = plan.deskIds[0]
+    const area = {layout:plan.layout, seats:[
+      {memberId:'old', floor:2, deskId:seat}, {memberId:'fixed', floor:1, deskId:seat},
+      {memberId:'other', floor:3, deskId:plan.deskIds[1]},
+    ]}
+    const pins = singleLevelPins(area.seats, plan)
+    expect(pins.map(s=>s.floor)).toEqual([1,1,1])
+    expect(new Set(pins.map(s=>s.deskId)).size).toBe(3)
+    expect(pins.find(s=>s.memberId==='fixed').deskId).toBe(seat)
+    const guests = area.seats.map(s=>({membershipId:s.memberId, id:s.memberId, available:true}))
+    const desk = members => arrange(area,members).find(s=>s.memberId==='old').deskId
+    expect(desk(guests)).toBe(desk([guests[0]]))
+    expect(desk(guests)).not.toBe(seat)
+    expect(area.seats[0].floor).toBe(2)
+  })
+
   it('merges shared groups without duplicate people or overlapping reserved seats in ' + venue, () => {
     const plan = venuePlans[venue]
-    const group = (name) => plan.automaticDesks.slice(0,floorCapacity).map((deskId, i) =>
+    const group = (name) => plan.automaticDesks.slice(0,17).map((deskId, i) =>
       ({ userId: i === 1 ? 'both' : name+i, floor:1, deskId, fixed:i === 0 }))
     const first = group('a'), second = group('b')
     second[1].fixed = true
@@ -73,10 +91,10 @@ for (const venue of ['office','mcdonalds','theater']) {
         {userId:'a0',floor:1,deskId:first[0].deskId},
         {userId:'both',floor:1,deskId:second[1].deskId},
       ])
-    } else expect(seats.length).toBe(2*floorCapacity-1)
+    } else expect(seats.length).toBe(Math.min(first.length+second.length-1, plan.deskIds.length))
     expect(new Set(seats.map(s=>s.userId)).size).toBe(seats.length)
     expect(new Set(seats.map(s=>s.floor+'/'+s.deskId)).size).toBe(seats.length)
-    expect(seats.filter(s=>s.floor===1)).toHaveLength(venue==='office' ? seats.length : floorCapacity)
+    expect(seats.every(s=>s.floor===1)).toBe(true)
     expect(seats.find(s=>s.userId==='a0')).toMatchObject({floor:1,deskId:first[0].deskId})
     expect(seats.find(s=>s.userId==='both')).toMatchObject({floor:1,deskId:second[1].deskId})
     expect(seats.every(s=>plan.deskIds.includes(s.deskId))).toBe(true)

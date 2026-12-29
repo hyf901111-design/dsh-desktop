@@ -144,32 +144,6 @@ noscript {
   padding: 9px 13px;
   overflow-wrap: anywhere;
 }
-#scene-floors {
-  position: fixed;
-  top: 13px;
-  left: var(--town-next);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  color: var(--glass-text);
-  background: var(--glass);
-  backdrop-filter: blur(20px) saturate(130%);
-  border-radius: var(--town-pill);
-  box-shadow: inset 0 0 0 1px var(--glass-rim), 0 2px 8px #0001;
-  font: 550 13px/1 var(--ui-font);
-  padding: 3px;
-}
-:root[data-odyssey-venue='library'] #scene-floors { left: auto; right: 16px; }
-:root[data-venue-home] #scene-floors, body:has(#dock[hidden], #cinema[data-eye]) #scene-floors { display: none }
-#scene-floors button {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--town-pill);
-}
-#scene-floors button:disabled { cursor: default; opacity:.36; }
-#scene-floors button:enabled:hover { background: var(--compose-hover); }
-#scene-floors svg { width: 15px; fill: currentColor; }
-#scene-floors span { min-width: 24px; text-align: center; font-variant-numeric:tabular-nums; }
 #quick-notice button { margin-left: 6px; font-weight: 600; text-decoration: underline; }
 #quick-notice {
   width: fit-content;

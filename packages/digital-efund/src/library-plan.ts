@@ -1,7 +1,7 @@
 import { displayStand, information, stacks } from './library-targets'
-import { venuePlans } from '../tools/seating.mjs'
+import { seatOrder, venuePlans } from '../tools/seating.mjs'
 import {
-  boardroom, conference, meetingPlaces, obstacleDistance, windowBench,
+  boardroom, conference, meetingPlaces, obstacleDistance, standingSpots, windowBench,
   type Block, type FloorPlan, type Place,
 } from './layout'
 
@@ -55,9 +55,14 @@ const browsing = stacks.slice(0, 4).map((bank, i): Place => {
 })
 const places = [...meetingPlaces, ...readingSeats, readingNook, ...browsing]
 const byId = new Map(places.map(p => [p.id, p]))
+const initial = seatOrder(venuePlans.library)
 export const libraryPlan: FloorPlan = {
   places, byId,
-  homeDesks: venuePlans.library.automaticDesks.map(id => byId.get(id)!),
-  initial: [...venuePlans.library.automaticDesks],
+  homeDesks: initial.map(id => byId.get(id)!),
+  initial,
+  visitorPlaces: standingSpots([
+    [-2.7, -2.7, -1.5], [-2.2, 6.6, -.8], [6.2, 6.7, -2.3], [-2.6, 0, -1.65],
+    [6.5, .1, 1.52], [8.2, 8.4, 2.9], [-2.7, 2.8, -1.35], [3.1, 6.9, 2.75],
+  ]),
   clearance(x, z) { return obstacleDistance(x, z, blocks, rounds) },
 }

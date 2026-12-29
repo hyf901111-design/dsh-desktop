@@ -32,18 +32,16 @@ function officeSeats(office, orgId, venue) {
   const plan = venuePlans[venue]
   ensure(office?.organizationId === orgId && office.layout === plan.layout && Array.isArray(office.seats) &&
     typeof office.id === 'string' && idPattern.test(office.id) && clean(office.name), invalid, 403)
-  const seats = new Map(), taken = new Set(), counts = new Map()
+  const seats = new Map(), taken = new Set()
   for (const seat of office.seats) {
     const { userId, floor, deskId } = seat ?? {}
     ensure(typeof userId === 'string' && idPattern.test(userId) && !seats.has(userId) &&
-      Number.isSafeInteger(floor) && floor > 0 && (venue !== 'office' || floor === 1) && plan.deskIds.includes(deskId) &&
-      !taken.has(floor + '/' + deskId) && (counts.get(floor) ?? 0) < plan.automaticDesks.length, invalid, 403)
+      floor === 1 && plan.deskIds.includes(deskId) && !taken.has(deskId), invalid, 403)
     seats.set(userId, { floor, deskId })
-    counts.set(floor, (counts.get(floor) ?? 0) + 1)
-    taken.add(floor + '/' + deskId)
+    taken.add(deskId)
   }
   if (office.visitors !== undefined) {
-    ensure(venue === 'office' && Array.isArray(office.visitors), invalid, 403)
+    ensure(Array.isArray(office.visitors), invalid, 403)
     for (const userId of office.visitors) {
       ensure(typeof userId === 'string' && idPattern.test(userId) && !seats.has(userId), invalid, 403)
       seats.set(userId, { floor: 1, visiting: true })
@@ -187,6 +185,7 @@ export class EWork {
     if (path === im + '/directory' && venue !== undefined) {
       headers['x-ework-digital-office'] = '1'
       headers['x-ework-digital-library'] = '1'
+      headers['x-ework-single-level'] = '1'
       if (venue === 'office') headers['x-ework-fukai-single-floor'] = '1'
       else headers['x-ework-digital-venue'] = venue
     }

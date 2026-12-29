@@ -44,12 +44,13 @@ it('changes the managed roster and home positions with the live venue, leaving t
   const f = officeFixture([], undefined, undefined, true)
   const transport = f.account.messagingRequest.bind(f.account)
   const visits: string[] = [], moves: string[] = []
-  const presence = { venue:'theater', revision:0, allowed:['office','theater'], theaters:[
+  let auditorium = '易方达'
+  const presence = { venue:'theater', theaterOrg: undefined as string | undefined, revision:0, allowed:['office','theater'], theaters:[
     {org:'same',area:'main'}, {org:'second',area:'other'}
   ] }
   const layouts = {
     office: { layout:'efund-v1', seats:[{userId:'u0',floor:1,deskId:'d32'}] },
-    mcdonalds: { layout:'mcdonalds-v1', seats:[{userId:'u1',floor:2,deskId:'rail5'}] },
+    mcdonalds: { layout:'mcdonalds-v1', seats:[{userId:'u1',floor:1,deskId:'rail5'}] },
     theater: { layout:'theater-v1', seats:[{userId:'reader',floor:1,deskId:'cinema-2-2'},{userId:'u3',floor:1,deskId:'cinema-5-8'}] }
   }
   f.account.messagingRequest = async (path, init) => {
@@ -61,6 +62,8 @@ it('changes the managed roster and home positions with the live venue, leaving t
       if (body.revision !== presence.revision)
         return Response.json({ error:{ code:'OFFICE_PRESENCE_CHANGED' } },{status:409})
       moves.push(body.venue)
+      presence.theaterOrg = new Headers(init.headers).get('x-ework-organization') ?? undefined
+      expect(presence.theaterOrg).toBe(body.venue === 'theater' ? (auditorium === '易方达' ? 'same' : 'second') : undefined)
       presence.venue = body.venue
       presence.revision++
       return Response.json({venue:presence.venue, revision:presence.revision})
@@ -72,9 +75,11 @@ it('changes the managed roster and home positions with the live venue, leaving t
     expect(headers.get('x-ework-digital-office')).toBe('1')
     const venue = (headers.get('x-ework-digital-venue') ?? 'office') as keyof typeof layouts
     if (venue === 'office') expect(headers.get('x-ework-fukai-single-floor')).toBe('1')
+    expect(headers.get('x-ework-single-level')).toBe('1')
     visits.push(venue)
     return Response.json({...await response.json(),digitalOffice:{
       id:'main',name:'测试办公区',organizationId:'same',layout:layouts[venue].layout,presence,
+      theaterOrg: headers.get('x-ework-organization') ?? undefined,
       ...(venue==='office' && presence.venue===venue ? {visitors:['reader']} : {}),
       seats: layouts[venue].seats.filter(s=>s.userId!=='reader'||presence.venue===venue),
     }})
@@ -140,19 +145,20 @@ it('changes the managed roster and home positions with the live venue, leaving t
           expect(moves).toEqual(before)
           await preview.click()
         }
-        await choices.getByRole('button',{name:'第二组织'}).click()
+        await choices.getByRole('button',{name:auditorium}).click()
       }
       await home.waitFor({state:'hidden'})
       await back.waitFor()
+      expect(await scene.locator('#scene-floors').count()).toBe(0)
       expect(await back.innerText()).toBe('返回小镇')
       expect(await tab.locator('header .od-venue-home').count()).toBe(0)
       expect(await back.evaluate((el: HTMLElement) => {
         const { x, y, right, bottom } = el.getBoundingClientRect()
-        const clear = [...document.querySelectorAll('#scene-floors, #on-air, #cinema-bar')].every(control => {
+        const clear = [...document.querySelectorAll('#on-air, #cinema-bar')].every(control => {
           const box = control.getBoundingClientRect()
           return !box.width || box.left >= right || box.top >= bottom
         })
-        const pills = [el, ...document.querySelectorAll('#scene-floors, #cinema-bar, #cinema-bar > button, #on-air')]
+        const pills = [el, ...document.querySelectorAll('#cinema-bar, #cinema-bar > button, #on-air')]
           .every(button => {
             const height = button.getBoundingClientRect().height
             return !height || parseFloat(getComputedStyle(button).borderTopLeftRadius) >= height / 2
@@ -190,9 +196,9 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await avatar.waitFor()
     const face = await avatar.getAttribute('data-figure')
     const floors = scene.locator('#scene-floors')
-    expect(await floors.isVisible()).toBe(false)
+    expect(await floors.count()).toBe(0)
     await go('office')
-    expect(await floors.isVisible()).toBe(false)
+    expect(await floors.count()).toBe(0)
     expect(moves).toEqual(['office'])
     await side.getByRole('log',{name:'聊天记录'}).waitFor()
     expect(await side.locator('button,input,textarea,select,[contenteditable]').count()).toBe(0)
@@ -251,10 +257,10 @@ it('changes the managed roster and home positions with the live venue, leaving t
     expect(moves).toEqual(['office','theater','office','office'])
     const teamDraft = scene.locator('#message')
     await teamDraft.fill('测试保留的草稿')
-    layouts.theater.seats = layouts.theater.seats.filter(s => s.userId === 'reader')
-    presence.allowed = ['office']
+    // An authorized organization with no active twin can still present.
+    auditorium = '第二组织'
+    layouts.theater.seats = []
     await go('theater')
-    const hint = scene.locator('#cinema-status')
     const guide = scene.locator('#cinema-guide')
     expect(await scene.locator('#composer').isVisible()).toBe(false)
     expect(await guide.count()).toBe(0)
@@ -282,16 +288,22 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await teamDraft.waitFor()
     expect(await teamDraft.inputValue()).toBe('测试保留的草稿')
     expect(await guide.isVisible()).toBe(false)
-    presence.allowed = ['office']
-    await go('theater')
-    await scene.locator('#chairs').click()
-    await hint.waitFor()
-    expect(await hint.innerText()).toBe('场景连接已变化，请返回小镇重新进入。')
-    expect(await side.locator('body').innerText()).not.toContain('直接发消息')
-    expect(await side.locator('#room-feed').innerText()).toBe('')
-    expect(moves).toEqual(['office','theater','office','office'])
+    expect(moves).toEqual(['office','theater','office','office','theater','office'])
     expect(f.delivered).toEqual([])
     expect(errors).toEqual([])
+    // If the server no longer confirms membership, keep the map open
+    // instead of mounting any cast or restoring the last auditorium.
+    presence.allowed = ['office']
+    await back.click()
+    await home.waitFor()
+    await home.getByRole('button', {name:'进入方达剧院', exact:true}).click()
+    await scene.locator('#theater-choice').getByRole('button',{name:auditorium}).click()
+    await home.locator('#venue-error').waitFor()
+    expect(await home.isVisible()).toBe(true)
+    expect(await scene.locator('#view').getAttribute('data-venue')).toBe('office')
+    expect(await side.locator('#room-feed').innerText()).toBe('')
+    expect(moves).toEqual(['office','theater','office','office','theater','office'])
+    expect(errors).toEqual([expect.stringContaining('所属组织已更新，请重新进入剧院。')])
   } catch (error) {
     console.error({visits, errors, scene:await scene.locator('#view').getAttribute('data-venue',{timeout:2000}).catch(()=>null)})
     throw error

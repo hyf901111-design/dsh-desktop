@@ -2,7 +2,7 @@ import { furnishHome, decorateHome, inventory } from './town-decor.js'
 import { townGuard } from './town-guard.js'
 import { townTransaction, wallet } from './town-points.js'
 import { townHomes, studyShares, buildHome } from './town-homes.js'
-import { applyOfficeDirectory, isVenue, legacyOfficePages, setOfficePresence, townNotices, townPoster } from './digital-office.js'
+import { applyOfficeDirectory, isVenue, legacyVenueSeats, setOfficePresence, townNotices, townPoster } from './digital-office.js'
 import { officeReply } from './office-reply.js'
 import { markTalks, schedule, talkInbox } from './theater-talks.js'
 import { primaryName, outfitCount } from '../../packages/digital-efund/tools/appearance.mjs'
@@ -707,9 +707,9 @@ export async function handleMessaging(request, env, ctx) {
         const theaterOrg = request.headers.get('x-ework-organization')
         if (!await applyOfficeDirectory(db, directory, venue, theaterOrg))
           return authError('OFFICE_VENUE_UNAVAILABLE', 403)
-        if (venue === 'office' && request.headers.get('x-ework-fukai-single-floor') !== '1') {
-          legacyOfficePages(directory.digitalOffice)
-        }
+        const fullRoom = request.headers.get('x-ework-single-level') === '1' ||
+          (venue === 'office' && request.headers.get('x-ework-fukai-single-floor') === '1')
+        if (!fullRoom) legacyVenueSeats(directory.digitalOffice,venue,user.id)
         if (venue !== 'library' && request.headers.get('x-ework-digital-library') !== '1') {
           // Three-venue clients reject the whole roster on unknown enum values.
           // Their presence check only distinguishes "here" from "elsewhere".

@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest'
-import { Floors } from '../packages/digital-efund/src/floors'
+import { Floors, visiblePeople } from '../packages/digital-efund/src/floors'
 import { restaurantPlan } from '../packages/digital-efund/src/restaurant-plan'
 import { libraryPlan } from '../packages/digital-efund/src/library-plan'
 import { auditorium, centralSeat, theaterPlan } from '../packages/digital-efund/src/theater-plan'
-import { deskLabel, floorCapacity, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
+import { deskLabel, seatOrder, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
 
 it('uses every dining seat, without treating the counter, terrace or discussion area as home seats', () => {
   const plan = venuePlans.mcdonalds
@@ -19,10 +19,31 @@ it('keeps the cinema entry and the central viewer seat free', () => {
 })
 
 for (const [venue, scene] of [['mcdonalds', restaurantPlan], ['theater', theaterPlan], ['library', libraryPlan]] as const) {
+  it('fits every seat and the owner in a full ' + venue + ' without paging', () => {
+    const residents = venuePlans[venue].deskIds.map(deskId =>
+      ({id:deskId, deskId, name:'成员', owner:'成员', character:'athena', mine:false}))
+    const guests = Array.from({length:scene.visitorPlaces.length + 2}, (_, i) =>
+      ({id:'guest-'+i, name:'访客', owner:'访客', character:'athena', visiting:true, mine:i === scene.visitorPlaces.length + 1}))
+    const all = [...residents, ...guests]
+    const shown = visiblePeople(all, venue)
+    expect(shown).toHaveLength(residents.length + scene.visitorPlaces.length)
+    expect(shown).toContain(guests.at(-1))
+    expect(all.length).toBe(shown.length + 2)
+    const floors = new Floors(scene)
+    floors.assign(shown, '', new Set())
+    const spots = floors.visible.workers.map(w => w.place)
+    expect(new Set(spots).size).toBe(shown.length)
+    expect(spots).not.toContain(centralSeat)
+    for (const p of scene.visitorPlaces) {
+      expect(scene.clearance(p.x,p.z),p.id).toBeGreaterThan(.32)
+      for (const q of spots) if (q !== p)
+        expect(Math.hypot(q.x-p.x,q.z-p.z), p.id + ' / ' + q.id).toBeGreaterThan(.9)
+    }
+  })
   it('matches the 3D plan, home seats and seat names for ' + venue, () => {
     const plan = venuePlans[venue]
-    expect(plan.automaticDesks).toHaveLength(floorCapacity)
-    expect(plan.automaticDesks).toEqual(scene.homeDesks.map(p => p.id))
+    expect(scene.homeDesks).toHaveLength(plan.deskIds.length)
+    expect(seatOrder(plan)).toEqual(scene.homeDesks.map(p => p.id))
     expect(new Set(plan.deskIds.map(deskLabel)).size).toBe(plan.deskIds.length)
     for (const id of plan.deskIds) {
       const floors = new Floors(scene)
