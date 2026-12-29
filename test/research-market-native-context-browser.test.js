@@ -13,8 +13,8 @@ import {installDefaultWebLinks} from '../scripts/lib/default-web-links-client.mj
 // Frozen observed data and synthetic long note, in a fresh isolated headless
 // page. No installed app, CDP, network, model call or source retrieval.
 const observed=JSON.parse(readFileSync(new URL('./fixtures/workbench-native-valuation-observed.json',import.meta.url),'utf8'))
-// This production-retained HTML is byte-identical to the observed persisted
-// 79,846-character artifact (verified independently in the round1 report).
+// Replay the observed records with the current template CSS and runtime.
+// Check the retained payload and controls independently of stylesheet length.
 // Recreate the persisted pre-collapsible-note envelope. New long-note artifacts
 // intentionally retain their richer iframe composition instead of projecting.
 const legacyArtifact=model=>{const artifact=renderMarketArtifact(model);return {...artifact,html:artifact.html.replace('<details class="market-methodology"><summary>完整口径与说明</summary><span>','<span>').replace('</span></details><span>','</span><span>')}}
@@ -46,7 +46,13 @@ it.each([[420,'light'],[420,'dark'],[1100,'light'],[1100,'dark']])('preserves na
   await page.addScriptTag({content:bundle})
   expect(await page.locator('[data-research-artifact-card]').evaluate(el=>getComputedStyle(el).getPropertyValue('--research-completed-surface').trim())).toBe(theme==='dark'?'#11161c':'#ffffff')
   const actual=await page.evaluate(html=>window.renderNative(html),persistedObserved.html)
-  expect(persistedObserved.html).toHaveLength(79846)
+  expect(persistedObserved.html).toContain('aria-label="搜索行情" placeholder="代码 / 名称 / 关键字"')
+  expect(persistedObserved.html).not.toContain('<details class="market-methodology">')
+  const retained = await page.evaluate(html => {
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    return JSON.parse(doc.querySelector('script#sherlock-template-data[type="application/json"]').textContent)
+  },persistedObserved.html)
+  expect(retained).toEqual({templateId:'market.table',version:'21m-20260923-v1',data:observed})
   expect(actual.columns).toEqual(observed.columns)
   expect(actual.rows.map(row=>row.map(cell=>cell.text))).toEqual(observed.rows)
   expect(await page.locator('.terminal-native-context-lines').textContent()).toBe(observed.asOf+observed.note)
@@ -67,13 +73,14 @@ it.each([[420,'light'],[420,'dark'],[1100,'light'],[1100,'dark']])('preserves na
   const disclosure=context.locator('summary')
   const chevron=()=>disclosure.evaluate(el=>{
    const style=getComputedStyle(el,'::before')
-   return {border:style.borderRightWidth,transform:style.transform,marker:getComputedStyle(el).listStyleType}
+   return {mask:style.maskImage,width:style.width,height:style.height,transform:style.transform,marker:getComputedStyle(el).listStyleType}
   })
   const closedChevron=await chevron()
-  expect(closedChevron).toMatchObject({border:'1px',marker:'none'})
+  expect(closedChevron).toMatchObject({width:'12px',height:'12px',marker:'none'})
+  expect(closedChevron.mask).toContain('data:image/svg+xml')
   await disclosure.click()
   expect(await context.locator('.terminal-native-context-lines').isVisible()).toBe(true)
-  expect((await chevron()).transform).not.toBe(closedChevron.transform)
+  await expect.poll(async()=>(await chevron()).transform).not.toBe(closedChevron.transform)
   expect(await page.locator('#sherlock-template-data').count()).toBe(0)
   expect(await page.locator('script').count()).toBe(2) // Only fixture and installers, never artifact scripts.
   expect(await page.locator('tbody tr:first-child td').nth(1).evaluate(el=>getComputedStyle(el).color)).toBe(theme==='dark'?'rgb(225, 232, 240)':'rgb(27, 39, 52)')

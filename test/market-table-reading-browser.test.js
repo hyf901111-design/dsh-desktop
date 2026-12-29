@@ -1,3 +1,4 @@
+import {createRequire} from 'node:module'
 import {afterAll,beforeAll,expect,it} from 'vitest'
 import {readFileSync} from 'node:fs'
 import vm from 'node:vm'
@@ -15,8 +16,9 @@ import {WORKBENCH_PRESENTATION_CSS} from '../packages/dsh-research-task-runtime/
 // model, client connection or saved canvas mutation is needed to replay it.
 const globalObserved=JSON.parse(readFileSync(new URL('./fixtures/workbench-three-quote-table-20261023.json',import.meta.url),'utf8'))
 const observed=globalObserved
-const ui=readFileSync(new URL('../scripts/lib/research-grid-ui.mjs',import.meta.url),'utf8')
-const measured=vm.runInNewContext('('+ui.slice(ui.indexOf('export function workbenchMeasuredDimensions('),ui.indexOf('export function measureWorkbenchContents(')).replace(/^export /u,'')+')',{researchOptimalDimensions,researchMarketDimensions,researchCandleTemplate:()=>false})
+// Use the same untransformed functions as the production serializer.
+const {workbenchMeasuredDimensions,workbenchCanvasZoom,workbenchNativeTableFit,workbenchNativeTableDimensions}=createRequire(import.meta.url)('../scripts/lib/research-grid-ui.mjs')
+const measured=vm.runInNewContext('('+workbenchMeasuredDimensions.toString()+')',{researchOptimalDimensions,researchMarketDimensions,researchCandleTemplate:()=>false})
 let browser,nativeDependencies
 beforeAll(async()=>{
  const pw=await import(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js')
@@ -123,7 +125,7 @@ it('pages long sandbox tables without losing records, original links or full bod
 
 const nativePresentation=WORKBENCH_PRESENTATION_CSS.replaceAll(':root[data-sherlock-theme="dark"]','__DARK__').replaceAll(':root','__ROOT__').replace(/\bhtml\b|\bbody\b/g,'body [data-ework-grid] .rScV5Q_containerContent').replaceAll('__DARK__','body[data-ds-dark-theme] [data-ework-grid] .rScV5Q_containerContent').replaceAll('__ROOT__','body [data-ework-grid] .rScV5Q_containerContent')
 const nativeCss=componentSourceCss+readFileSync(new URL('../scripts/lib/research-grid-workbench.css',import.meta.url),'utf8')+nativePresentation+researchMarketNativeTableCss+readFileSync(new URL('../scripts/lib/workbench-style.css',import.meta.url),'utf8')
-const nativeMeasure=ui.slice(ui.indexOf('export function workbenchNativeTableFit('),ui.indexOf('export function workbenchMeasuredDimensions(')).replace(/^export /gmu,'')
+const nativeMeasure=[workbenchCanvasZoom,workbenchNativeTableFit,workbenchNativeTableDimensions].map(fn=>fn.toString()).join('\n')
 it.each([['light',3],['dark',3],['enterprise',3],['openterminal',3],['dark',20]])('fits actual host-native rows, full asOf/note and selected row after default sizing and Arrange in %s with %i rows',async(mode,count)=>{
  const observed=count===3?globalObserved:{...globalObserved,rows:Array.from({length:count},(_,i)=>[String(i),...globalObserved.rows[i%3].slice(1)]),note:'完整来源记录。'}
  const spec=renderMarketArtifact(observed),win=new Window(),data=parseResearchMarketNativeTable(spec.html,win.document);win.happyDOM.abort()
@@ -237,3 +239,34 @@ it.each(['light','dark','enterprise','openterminal'])('pages actual host-native 
   await page.screenshot({path:'/tmp/ework-live-rail/pagination-native-'+mode+'.png'})
  }finally{await page.close()}
 },20000)
+
+it('selects exactly one duplicate label and keeps tiny and nearby rates distinguishable and searchable',async()=>{
+ const model={...observed,columns:['品类','变动率','批次'],rows:[
+  ['样本甲','0.00041%','第一期'],['样本甲','1.236%','第二期'],['样本乙','1.239%','第三期'],['样本丙','12.347%','第四期']
+ ]}
+ const win=new Window()
+ const data=parseResearchMarketNativeTable(renderMarketArtifact(model).html,win.document)
+ win.happyDOM.abort()
+ const page=await browser.newPage()
+ try{
+  await page.setContent('<main></main>')
+  await page.addScriptTag({content:nativeDependencies})
+  await page.addScriptTag({content:'window.react=nativeDeps.react;window.react_jsx_runtime=nativeDeps.jsx;window.NativeTable=('+ResearchMarketNativeTable.toString()+')'})
+  await page.evaluate(data=>nativeDeps.flushSync(()=>nativeDeps.createRoot(document.querySelector('main')).render(react.createElement(NativeTable,{data}))),data)
+  const rows=page.locator('tbody tr'),selected=page.locator('tbody tr[aria-selected=true]'),detail=page.locator('.terminal-native-readout')
+  await rows.nth(1).click()
+  expect(await selected.count()).toBe(1)
+  expect(await detail.innerText()).toContain('第二期')
+  expect(await detail.innerText()).toContain('1.236%')
+  await rows.first().press('Enter')
+  expect(await detail.innerText()).toContain('第一期')
+  expect(await rows.locator('td:nth-child(2)').allTextContents()).toEqual(['0.00041%','1.236%','1.239%','12.35%'])
+  await page.getByRole('button',{name:'按变动率排序'}).click()
+  expect(await selected.count()).toBe(0)
+  for(const value of ['12.35%', '12.347%']){
+   await page.getByRole('searchbox').fill(value)
+   expect(await rows.count()).toBe(1)
+   expect(await rows.first().innerText()).toContain('第四期')
+  }
+ }finally{await page.close()}
+})

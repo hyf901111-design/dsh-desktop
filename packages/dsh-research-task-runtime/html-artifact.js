@@ -630,13 +630,17 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           // viewport. Arrange must not turn that padding into extra rows.
           const natural=Number(wrap.dataset.readerNatural);
           const fitted=natural>0&&natural<=44&&wrap.style.getPropertyValue('--reader-row-height');
+          // Selection installs the horizontal control on the next frame.
+          // Include its 12px gutter before the first size report, and count
+          // the margin only once after installWorkbenchScrollbars applies it.
+          const wrapStyle=getComputedStyle(wrap);
+          const horizontal=wrap.scrollWidth>wrap.clientWidth+1&&['auto','scroll','overlay'].includes(wrapStyle.overflowX);
+          const gutter=horizontal?Math.max(0,12-pixels(wrapStyle.marginBottom)):0;
           // Hidden source tables contribute no border, scrollbar or margins.
           let height=insets(document.body)+(!visible(wrap)?0:(table.querySelector('thead')?.getBoundingClientRect().height||0)
-            +(fitted?rows.length*natural:rows.reduce((sum,row)=>sum+row.getBoundingClientRect().height,0))+insets(wrap)+margins(wrap)
-            // Only a space-consuming scrollbar belongs to the measured
-            // height. Workbench scrollbars are normally hidden by the host.
-            +(table.scrollWidth>wrap.clientWidth+1?Math.max(0,wrap.offsetHeight-wrap.clientHeight
-              -pixels(getComputedStyle(wrap).borderTopWidth)-pixels(getComputedStyle(wrap).borderBottomWidth)):0));
+            +(fitted?rows.length*natural:rows.reduce((sum,row)=>sum+row.getBoundingClientRect().height,0))+insets(wrap)+margins(wrap)+gutter
+            +(horizontal?Math.max(0,wrap.offsetHeight-wrap.clientHeight
+              -pixels(wrapStyle.borderTopWidth)-pixels(wrapStyle.borderBottomWidth)):0));
           for(const element of Array.from(document.body.children).filter(visible)) {
             if(element===wrap)continue;
             if(element.matches('script,style'))continue;
