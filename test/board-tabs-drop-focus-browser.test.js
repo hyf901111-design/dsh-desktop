@@ -40,6 +40,39 @@ beforeAll(async()=>{
  browser=await (pw.chromium||pw.default.chromium).launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
 afterAll(async()=>browser?.close())
+it('uses observed widths for a batch of cards without a forced read on each mount',async()=>{
+ const {observeResearchComponentWidth,researchComponentWidthClass}=createRequire(import.meta.url)('../scripts/lib/figma-canvas-client.mjs')
+ const page=await browser.newPage({viewport:{width:1100,height:800}})
+ try{
+  await page.addScriptTag({content:researchComponentWidthClass.toString()+'\n'+observeResearchComponentWidth.toString()})
+  const resize=width=>page.evaluate(async width=>{
+   for(const el of document.querySelectorAll('.card'))el.style.width=width+'px'
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
+   return [window.reads,window.widths.length,[...new Set(window.widths.slice(-10))]]
+  },width)
+  await page.evaluate(()=>{
+   window.widths=[];window.reads=0;window.cleanups=[]
+   for(let i=0;i<10;i++){
+    const el=document.createElement('div')
+    el.className='card'
+    el.style.cssText='width:0;height:8px'
+    document.body.append(el)
+    Object.defineProperty(el,'clientWidth',{get(){window.reads++;return 0}})
+    window.cleanups.push(observeResearchComponentWidth(el,value=>window.widths.push(value)))
+   }
+  })
+  expect(await resize(479.25)).toEqual([0,10,['narrow']])
+  expect(await resize(479.5)).toEqual([0,20,['medium']])
+  expect(await resize(759)).toEqual([0,20,['medium']])
+  expect(await resize(0)).toEqual([0,20,['medium']])
+  expect(await resize(760)).toEqual([0,30,['wide']])
+  await page.evaluate(()=>{for(const stop of window.cleanups)stop()})
+  expect(await resize(300)).toEqual([0,30,['wide']])
+  const fallback=[]
+  observeResearchComponentWidth({clientWidth:380,ownerDocument:{defaultView:{}}},value=>fallback.push(value))
+  expect(fallback).toEqual(['narrow'])
+ }finally{await page.close()}
+})
 async function fixture(){
  const page=await browser.newPage({viewport:{width:1100,height:800},reducedMotion:'reduce'}),errors=[]
  page.on('pageerror',error=>{errors.push(error.message);console.error(error.stack)})

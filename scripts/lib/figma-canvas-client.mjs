@@ -771,13 +771,37 @@ function ResearchMindMap({nodeId,text,detail='standard',onNodeLabelCommit,readOn
 `;
 
 
+export function researchComponentWidthClass(width) {
+  return width < 480 ? 'narrow' : width < 760 ? 'medium' : 'wide';
+}
+export function observeResearchComponentWidth(element, publish) {
+  const Observer = element.ownerDocument.defaultView?.ResizeObserver;
+  let previous;
+  // The flex wrapper has no padding. Use its observed content width and
+  // mirror clientWidth rounding without forcing layout for every new card.
+  const update = entries => {
+    const width = Math.round(entries?.[0]?.contentRect?.width ?? element.clientWidth);
+    if (!(width > 0)) return;
+    const next = researchComponentWidthClass(width);
+    if (next !== previous) {
+      previous = next;
+      publish(next);
+    }
+  };
+  if (!Observer) { update(); return; }
+  const observer = new Observer(update);
+  observer.observe(element);
+  return () => observer.disconnect();
+}
 const responsiveSource = `function ResearchContainerContent(props) {
   const {node}=props,ref=(0,react.useRef)(null);
-  const [width,setWidth]=(0,react.useState)(node.width??656);
-  (0,react.useLayoutEffect)(()=>{const element=ref.current;if(!element)return;const update=()=>{if(element.clientWidth>0)setWidth(element.clientWidth);};const Observer=element.ownerDocument.defaultView?.ResizeObserver,observer=Observer?new Observer(update):null;observer?.observe(element);update();return()=>observer?.disconnect();},[node.id]);
-  return (0,react_jsx_runtime.jsx)('div',{ref,className:'odyssey-component-content','data-component-summary':false,'data-component-width':width<480?'narrow':width<760?'medium':'wide',children:
+  const [widthClass,setWidthClass]=(0,react.useState)(()=>researchComponentWidthClass(node.width??656));
+  (0,react.useLayoutEffect)(()=>{if(ref.current)return observeResearchComponentWidth(ref.current,setWidthClass);},[node.id]);
+  return (0,react_jsx_runtime.jsx)('div',{ref,className:'odyssey-component-content','data-component-summary':false,'data-component-width':widthClass,children:
     (0,react_jsx_runtime.jsx)('div',{className:'odyssey-component-primary',children:(0,react_jsx_runtime.jsx)(ResearchContainerBody,props)})});
 }
+${researchComponentWidthClass.toString()}
+${observeResearchComponentWidth.toString()}
 ${parseResearchMarketNativeTable.toString()}
 const researchMarketNativeTableCache = new WeakMap();
 function researchMarketTableForSpec(spec) {
