@@ -211,7 +211,21 @@ it('changes the managed roster and home positions with the live venue, leaving t
     }
     await check('u0','D03',['u1'])
     const marker = scene.locator('#owner-mark')
-    await marker.waitFor()
+    const follow = scene.locator('#speaker-avatar')
+    const toggleSelf = async (focused: boolean) => {
+      await marker.waitFor()
+      const pin = await marker.boundingBox()
+      // The mark floats half a world unit above the head. At close range
+      // that distance grows together with the character.
+      await tab.mouse.click(pin.x + pin.width / 2, pin.y + pin.height + (focused ? 20 : 66))
+      await scene.locator('#speaker-avatar[aria-pressed="' + focused + '"]').waitFor({timeout:3500})
+    }
+    await scene.locator('#message').fill('点击分身时保留草稿')
+    await toggleSelf(true)
+    await toggleSelf(false)
+    await follow.click()
+    await toggleSelf(false)
+    expect(await scene.locator('#message').inputValue()).toBe('点击分身时保留草稿')
     await go('mcdonalds')
     expect(await avatar.count()).toBe(0)
     expect(await scene.locator('#composer').isVisible()).toBe(false)
@@ -220,7 +234,9 @@ it('changes the managed roster and home positions with the live venue, leaving t
     expect(moves).toEqual(['office'])
     await go('theater')
     await check('u3','6排9座',['u1','u0'])
-    await marker.waitFor()
+    await toggleSelf(true)
+    await follow.click()
+    expect(await follow.getAttribute('aria-pressed')).toBe('false')
     expect(moves).toEqual(['office','theater'])
     await go('office')
     await check('u0','D03',['u1','u3'])

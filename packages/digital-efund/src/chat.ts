@@ -1390,7 +1390,7 @@ export function mountChat(
       if (!desktop) return select(person.id)
       // A character tap opens a private thread. Only explicit mentions in
       // the shared composer address somebody in the scene.
-      if (person.mine) return quick?.focus()
+      if (person.mine) return
       if (desktop.openPeer && tap) desktop.openPeer(tap, person.id)
       else desktop.showPane()
     },

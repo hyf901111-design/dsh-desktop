@@ -154,7 +154,7 @@ async function start() {
   portrait.addEventListener('pointerdown', event => {
     if (document.activeElement?.id === 'message') event.preventDefault()
   }, { signal })
-  portrait.addEventListener('click', () => {
+  const toggleOwner = () => {
     if (home.visible || switching) return
     if (tour.following) tour.endFollow()
     else {
@@ -164,7 +164,8 @@ async function start() {
       if (owner) tour.follow(owner)
     }
     reflectFollow()
-  }, { signal })
+  }
+  portrait.addEventListener('click', toggleOwner, { signal })
   const setupTheater = () => {
     if (!world.cinema) return
     theater ??= mountTheater(
@@ -243,6 +244,13 @@ async function start() {
       if (tour.travelling) return false
       const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
       if (tour.visit.anchored) return false
+      if (person?.mine && !room.preview) {
+        if (select) {
+          chat.hover(undefined, -1, -1)
+          toggleOwner()
+        } else chat.hover(person, x, y)
+        return true
+      }
       if (world.bookWall && shelf && shelf(tour.camera, person || home.visible ? -1 : x, y, select, world.bookWall.visible)) {
         if (select && room.isOpen) room.close()
         chat.hover(undefined, -1, -1)
