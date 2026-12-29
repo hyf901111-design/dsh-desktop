@@ -272,7 +272,11 @@ export class Surfaces {
   print = pbr(0.86, 0, paintTexture(192, 128, harbour))
   carpet = carpet()
   tile = pbr(0.6, 0.013, paintTexture(384, 384, finish.limestone, false))
-  livingWall = pbr(0.96, 0, paintTexture(1024, 576, finish.moss, false))
+  // Only the office entrance needs the procedurally painted moss wall.
+  private moss?: T.MeshStandardMaterial
+  get livingWall() {
+    return (this.moss ??= pbr(0.96, 0, paintTexture(1024, 576, finish.moss, false)))
+  }
   lacquer = pbr(0.34, 0.07)
   numbers = cutout(paintTexture(864, 544, finish.stencil, false))
   perforated = cutout(paintTexture(256, 256, finish.perforated, false))

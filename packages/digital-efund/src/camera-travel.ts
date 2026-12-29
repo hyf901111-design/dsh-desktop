@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { approachMs } from './computer-flight'
 import { ledger } from './library-targets'
 import { shelfDistance } from './library-shelf'
 import { canopyAt, pavilion, programSign, screen } from './theater-plan'
@@ -55,6 +56,7 @@ function origin(f: Frame, r = f.height / (2 * f.slope)) {
 
 function duration(from: Frame, to: Frame) {
   const angle = Math.abs(turn(from.yaw, to.yaw))
+  if (to.kind === 'computer') return approachMs + Math.min(30, angle * 18)
   if (from.kind === 'seat' && to.kind === 'seat')
     return 510 + Math.min(570, origin(from).distanceTo(origin(to)) * 48)
   const stage = from.kind === 'lectern' || to.kind === 'lectern'

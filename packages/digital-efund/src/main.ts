@@ -22,7 +22,7 @@ import { createComputer } from './computer'
 import { officeComputers } from './office-computers'
 import { createVenueHome } from './venue-home'
 import { bind } from './controls'
-import { mountChat } from './chat'
+import { mountChat, type OfficeState } from './chat'
 import { makeStaff } from './actors'
 import { Room } from './room'
 import { pointsAtRoom } from './meeting-display'
@@ -39,16 +39,7 @@ function notice(text: string) {
 }
 
 async function start() {
-  const context = canvas.getContext('webgl2', {
-    alpha: false,
-    antialias: false,
-    stencil: false,
-    powerPreference: 'high-performance',
-  })
-  if (!context) {
-    document.getElementById('dock')!.hidden = true
-    return notice('请开启浏览器的 WebGL 2 硬件加速后重新打开。')
-  }
+  let context: WebGL2RenderingContext | null = null
   // Only assemble the requested venue. Keep the shared avatar rigs, renderer,
   // message ports and draft controls alive for the entire document lifetime.
   const root = document.documentElement
@@ -60,9 +51,12 @@ async function start() {
   window.addEventListener('pagehide', (event) => {
     if (event.persisted) return
     abort.abort()
-    if (!context.isContextLost()) context.getExtension('WEBGL_lose_context')?.loseContext()
+    if (context && !context.isContextLost()) context.getExtension('WEBGL_lose_context')?.loseContext()
   }, { signal })
   const returning = desktop?.returning
+  let sameSession = true
+  if (returning)
+    window.addEventListener('odyssey:office-session', () => { sameSession = false }, { once: true, signal })
   if (returning === 'office') root.dataset.odysseyVenue = 'office'
   let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
   if (!desktop) root.toggleAttribute('data-night', daylight(new Date()).night >= 0.5)
@@ -75,9 +69,57 @@ async function start() {
   if (!direct) home.show(venue, false, !!returning)
   // Decode the map alongside the first 3D frame, without waiting for the roster or chat.
   let mapReady = desktop && !returning ? home.decodeMap() : undefined
+  // On return, attach while the venue loads. A house also needs private
+  // chat even when there is no public venue to receive its roster yet.
+  let room: Room
+  let pendingState: OfficeState | undefined
+  function applyState(state: OfficeState) {
+    if (!room) {
+      pendingState = state
+      return
+    }
+    home.members(state.people)
+    desks?.assign(state.visible)
+    const seat = computer.current
+    if (seat && 'desk' in seat && !state.visible.some(p => !p.visiting && p.id === seat.id && p.deskId === seat.desk))
+      computer.dismiss()
+    room.setState(state)
+  }
+  const connectChat = () => mountChat(applyState, signal, id => room?.open(id), venue)
+  const returnChat = returning ? connectChat() : undefined
   const surfaces = new Surfaces()
   await surfaces.load()
   if (signal.aborted) return
+  if (returning === 'home') {
+    const stop = await desktop?.returnStop
+    if (signal.aborted) return
+    home.attachHills(surfaces)
+    // The house owns its renderer. Wait for the actual exit before allocating
+    // the main drawing buffer, park, office model and staff.
+    let leave!: () => void
+    const left = new Promise<void>(resolve => { leave = resolve })
+    const restored = sameSession && stop && 'lot' in stop && await home.resumeHouse(stop, leave)
+    if (signal.aborted) return
+    if (restored) {
+      status.hidden = true
+      requestAnimationFrame(revealTown)
+      await left
+      if (signal.aborted) return
+    }
+    home.showMap()
+    if (!restored) mapReady = home.decodeMap()
+  }
+  context = canvas.getContext('webgl2', {
+    alpha: false,
+    antialias: false,
+    stencil: false,
+    powerPreference: 'high-performance',
+  })
+  if (!context) {
+    abort.abort()
+    document.getElementById('dock')!.hidden = true
+    return notice('请开启浏览器的 WebGL 2 硬件加速后重新打开。')
+  }
   type World = Awaited<ReturnType<typeof buildOffice>> & {
     light: ReturnType<typeof lighting>
     layout?: StageLayout
@@ -115,6 +157,7 @@ async function start() {
   }
   const renderer = createRenderer(canvas, world.steam, venue)
   const park = createParkView(renderer.gl, surfaces)
+  if (returning !== 'home') home.attachHills(surfaces)
   home.attachPark(renderer.gl, surfaces, park.street)
   const display = new T.Group()
   world.north.add(display)
@@ -137,7 +180,7 @@ async function start() {
   const tour = new Tour(request, reduce)
   const staff = makeStaff(world.scene, surfaces, !!desktop, world.layout)
   let chat: ReturnType<typeof mountChat>
-  const room = new Room(
+  room = new Room(
     tour,
     staff,
     display,
@@ -152,19 +195,11 @@ async function start() {
       }
     },
   )
-  chat = mountChat(
-    (state) => {
-      home.members(state.people)
-      desks?.assign(state.visible)
-      const seat = computer.current
-      if (seat && 'desk' in seat && !state.visible.some(p => !p.visiting && p.id === seat.id && p.deskId === seat.desk))
-        computer.dismiss()
-      room.setState(state)
-    },
-    signal,
-    (id) => room.open(id),
-    venue,
-  )
+  chat = returnChat ?? connectChat()
+  if (pendingState) {
+    applyState(pendingState)
+    pendingState = undefined
+  }
   let theater: ReturnType<typeof mountTheater> | undefined
   const portrait = document.getElementById('speaker-avatar') as HTMLButtonElement
   const reflectFollow = () => {
@@ -383,8 +418,7 @@ async function start() {
 
   function paint(now: number) {
     frame = 0
-    // A returning house owns its own renderer. Keep the hidden venue and
-    // park off the GPU until the user actually leaves the house.
+    // Hold the first office paint until the restored desk is confirmed.
     if (home.deferred) return
     if (!bufferWidth || !bufferHeight) {
       resize()
@@ -611,20 +645,12 @@ async function start() {
     },
     { once: true },
   )
-  if (returning) {
+  if (returning === 'office') {
     const stop = await desktop?.returnStop
     if (signal.aborted) return
-    if (returning === 'office' && stop && 'desk' in stop && await home.resumeOffice()) {
-      desks?.restore(stop, tour)
+    if (sameSession && stop && 'desk' in stop && await home.resumeOffice()) {
+      if (sameSession) desks?.restore(stop, tour)
       request()
-      return
-    }
-    if (returning === 'home' && stop && 'lot' in stop && await home.resumeHouse(stop, () => {
-      home.showMap()
-      request()
-    })) {
-      status.hidden = true
-      requestAnimationFrame(revealTown)
       return
     }
     if (signal.aborted) return

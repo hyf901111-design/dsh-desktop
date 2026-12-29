@@ -93,7 +93,7 @@ html[data-town-zoom]::view-transition-new(root) {
   mix-blend-mode: normal;
   pointer-events: none;
   transform-origin: center;
-  animation: town-screen-in 470ms cubic-bezier(.21, .76, .22, 1) both;
+  animation: town-screen-in 205ms cubic-bezier(.21, .76, .22, 1) both;
 }
 html[data-town-zoom]::view-transition-old(root) {
   animation-name: town-screen-out;
@@ -108,19 +108,12 @@ html[data-town-zoom]::view-transition-old(root) {
   100% { opacity: 0; }
 }
 
-/* Pin the old surroundings over the zoom. Only the next desk and the
-   workspace inside the previous monitor participate in the camera move. */
-html[data-town-nesting] #town-computer-bezel { view-transition-name: town-rims; }
-html[data-town-nesting]::view-transition-group(town-rims),
-html[data-town-nesting]::view-transition-image-pair(town-rims),
-html[data-town-nesting]::view-transition-old(town-rims) {
-  z-index: 2;
+/* Keep the existing rims and exit button in the old root. Zoom the next
+   desk inside its parent's glass without capturing a separate bezel pair. */
+html[data-town-nesting]::view-transition-old(root) {
   animation: none;
-  mix-blend-mode: normal;
-  pointer-events: none;
+  opacity: 1;
 }
-html[data-town-nesting]::view-transition-new(town-rims) {
+html[data-town-nesting]::view-transition-new(root) {
   clip-path: inset(var(--town-parent));
-  mix-blend-mode: normal;
-  animation: town-screen-in 470ms cubic-bezier(.21, .76, .22, 1) both;
 }

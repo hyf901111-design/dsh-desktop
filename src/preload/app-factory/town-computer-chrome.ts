@@ -71,15 +71,15 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   async function enter(screen: DOMRect, view: ComputerFlight | undefined, navigate: (image: HTMLImageElement) => Promise<boolean>): Promise<boolean> {
     if (disposed || entering) return false
     entering = true
-    let navigation: Promise<boolean> | undefined
     const image = new win.Image()
-    const commit = () => navigation ??= Promise.resolve().then(() => !disposed && navigate(image))
     let timer = 0
     try {
-      if (view) {
-        image.src = win.URL.createObjectURL(view.photo)
-        await image.decode().catch(() => {})
-      }
+      // Decode while the browser captures the old screen. Navigation draws
+      // the desk into the shared canvas once, so wait for the image there.
+      if (view) image.src = win.URL.createObjectURL(view.photo)
+      const decoded = view ? image.decode().catch(() => {}) : Promise.resolve()
+      let navigation: Promise<boolean> | undefined
+      const commit = () => navigation ??= decoded.then(() => !disposed && navigate(image))
       const { left, top, width, height } = screen
       const vw = win.innerWidth, vh = win.innerHeight
       if (doc.hidden || reduced.matches || !doc.startViewTransition ||

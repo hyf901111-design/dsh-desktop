@@ -72,9 +72,12 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   Object.assign(canvas.style, { width: photoWidth + 'px', height: photoHeight + 'px' })
   const parent = framing(win, undefined, depth - 1)
   layer.style.clipPath = 'inset(' + parent.y + 'px ' + parent.x + 'px)'
+  const frames = reduced.matches || !paint ? [] : shot?.frames ?? []
   const still = new win.Image()
   if (shot) {
-    still.src = win.URL.createObjectURL(shot.photo)
+    // Cover the first decode with the same small frame. The full-resolution
+    // photograph is only needed if there is no motion to play.
+    still.src = win.URL.createObjectURL(frames.at(-1) ?? shot.photo)
     layer.append(still)
   }
   function releaseStill() {
@@ -93,17 +96,17 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   let target: HTMLIFrameElement | undefined
   let landing: Animation | undefined
   let fading: Animation | undefined
-  const frames = reduced.matches ? [] : shot?.frames ?? []
-  const duration = reduced.matches ? 0 : 930
+  const duration = reduced.matches ? 0 : 630
   const queue = new Map<number, ImageBitmap | null>()
-  let shown = frames.length
+  let shown = frames.length, decoding = 0
   function decode(index: number) {
-    if (index < 0 || queue.has(index) || index >= shown) return
+    if (index < 0 || queue.has(index) || index >= shown || decoding >= 3) return
+    decoding++
     queue.set(index, null)
     win.createImageBitmap(frames[index]!).then(image => {
       if (ended || index >= shown || !queue.has(index)) image.close()
       else queue.set(index, image)
-    }).catch(() => {})
+    }).catch(() => {}).finally(() => { decoding-- })
   }
   function finish() {
     if (ended) return
@@ -133,17 +136,17 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   function tick() {
     if (ended) return
     const elapsed = win.performance.now() - start
-    const progress = !duration || reduced.matches ? 1 : Math.min(1, Math.max(0, (elapsed - 90) / duration))
+    const progress = !duration || reduced.matches ? 1 : Math.min(1, elapsed / duration)
     if (frames.length && !reduced.matches && paint) {
       const index = Math.round((1 - progress) * (frames.length - 1))
       for (const [i, image] of queue) {
-        if (i > index + 2) {
+        if (i > index + 1) {
           image?.close()
           queue.delete(i)
         }
       }
       for (let i = index; i >= index - 2; i--) decode(i)
-      for (let i = index; i <= index + 2; i++) {
+      for (let i = index; i <= index + 1; i++) {
         const image = queue.get(i)
         if (!image || i >= shown) continue
         paint.transferFromImageBitmap(image)
@@ -155,13 +158,13 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
     }
     if (target && !landing && target.clientWidth && target.clientHeight) {
       const end = fromScene(win, target.getBoundingClientRect(), shot, depth)
-      const options = { duration: reduced.matches ? 0 : 400, easing: 'cubic-bezier(.24,.68,.22,1)', fill: 'forwards' as const }
+      const options = { duration: reduced.matches ? 0 : 300, easing: 'cubic-bezier(.24,.68,.22,1)', fill: 'forwards' as const }
       landing = canvas.animate([{ transform: 'none' }, { transform: end }], options)
       if (still.isConnected) still.animate([{ transform: 'none' }, { transform: end }], options)
     }
     if (ready && (reduced.matches || progress === 1 || !frames.length || !paint)) {
       if (reduced.matches) return finish()
-      fading = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 135, fill: 'forwards' })
+      fading = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 80, fill: 'forwards' })
       fading.onfinish = fading.oncancel = finish
     } else if (progress < 1 || !landing) frame = win.requestAnimationFrame(tick)
     else frame = 0

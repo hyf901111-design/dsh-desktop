@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { approachMs } from './computer-flight'
+import { scenePixelRatio } from './desktop'
 import type { Resident, TownAvatar } from './resident'
 import { district, districtLights, terrace, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
@@ -259,7 +261,7 @@ export class HillsStage {
   computer(index: number | undefined, done: () => void, restore = false) {
     if (!this.house) return
     this.monitor = index
-    this.fly(this.insideShot(), restore ? 0 : 870, done)
+    this.fly(this.insideShot(), restore ? 0 : approachMs, done)
   }
   private insideShot(reading = false): Shot {
     const { inside, parcel } = this.house!
@@ -448,7 +450,7 @@ export class HillsStage {
   }
   resize(w: number, h: number, first = false) {
     if (!w || !h) return
-    const dpr = min(window.devicePixelRatio || 1, 2, 2688 / max(w, h))
+    const dpr = min(scenePixelRatio(), 2, 2688 / max(w, h))
     if (!first && this.w === w && this.h === h && this.dpr === dpr) return
     if (!first && this.page < 0 && !this.house && !this.flight && this.current === this.street) {
       const previous = areaShot(this.page, this.w, this.h)

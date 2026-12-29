@@ -35,7 +35,7 @@ export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOff
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialLocale: 'zh' | 'en', initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean, canUseComputer: boolean, returning?: 'office' | 'home') {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialLocale: 'zh' | 'en', initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean, canUseComputer: boolean, returning: 'office' | 'home' | undefined, screenScale: number) {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -377,7 +377,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     send({ chatWith: peer.dataset.peer, revision })
   } : undefined
   if (!conversation) Object.defineProperty(window, 'digitalOffice', {
-    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, returning, returnStop, showPane: () => send('show') }),
+    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, returning, returnStop, screenScale, showPane: () => send('show') }),
   })
 }
 
@@ -387,7 +387,7 @@ const restricted =
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
 
-function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false, canUseComputer = false, returning?: 'office' | 'home') {
+function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false, canUseComputer = false, returning?: 'office' | 'home', screenScale = 1) {
   const win = doc.defaultView!
   const nonce = win.crypto.randomUUID()
   const frame = doc.createElement('iframe')
@@ -402,7 +402,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   const language = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'
   let locale = language()
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${locale}","${returning ? 'office' : preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints},${canUseComputer},${JSON.stringify(returning)})`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${locale}","${returning ? 'office' : preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints},${canUseComputer},${JSON.stringify(returning)},${screenScale})`
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
@@ -751,7 +751,8 @@ export function mountDigitalOffice(
     if (returnTo) scene.port.postMessage({ computerReturn: returnTo.stop, revision })
     reconcileLobbyPanel()
     mountTab()
-  }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers, returnTo && ('desk' in returnTo.stop ? 'office' : 'home'))
+  }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers,
+  returnTo && ('desk' in returnTo.stop ? 'office' : 'home'), computers?.sceneScale)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
@@ -1468,18 +1469,23 @@ export function mountDigitalOffice(
       doc.querySelector<HTMLElement>(conversationRoot + '[data-research-active="true"]') ??
       doc.querySelector<HTMLElement>(conversationRoot)
     if (!tab) return detach()
-    if (tab !== panel || !right?.frame.isConnected) {
+    if (tab !== panel || (right && !right.frame.isConnected)) {
       detach()
       panel = tab
       tabSize.observe(tab)
-      right = sandbox(doc, pages.conversation, true, publishHistory)
       panel.setAttribute('data-office-conversation', '')
       panel.removeAttribute('data-office-guard')
       panel.removeAttribute('data-office-direct')
       // A tab replacement may clone stale DOM without its React bindings.
       panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office], :scope > .im-community-chat, :scope > #hills-guard').forEach(el => el.remove())
-      panel.append(right.frame)
-      composer = settings?.composer?.(panel, editGroup)
+    }
+    // The welcome portraits have their own WebGL context. Wait for the
+    // first visible tab, then keep its document and draft across toggles.
+    if (!right && tab.dataset.researchActive !== 'false' && doc.body.dataset.odysseyGlobalRightOpen !== 'false' &&
+        !tab.closest('[hidden], [aria-hidden=true], [inert]')) {
+      right = sandbox(doc, pages.conversation, true, publishHistory)
+      tab.append(right.frame)
+      composer = settings?.composer?.(tab, editGroup)
       publishHistory()
     }
     syncDirect()
@@ -1492,7 +1498,7 @@ export function mountDigitalOffice(
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['data-research-active', 'hidden', 'aria-hidden', 'inert'],
+    attributeFilter: ['data-research-active', 'data-odyssey-global-right-open', 'hidden', 'aria-hidden', 'inert'],
   })
   doc.head.append(style)
   let opening = container.querySelector<HTMLElement>(':scope > [data-town-opening]')

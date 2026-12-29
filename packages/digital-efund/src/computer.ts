@@ -99,7 +99,7 @@ export function createComputer(signal: AbortSignal) {
       if (flight) return false
       const enter = desktop?.computer?.(event, stop, ratio)
       if (!enter) return false
-      flight = { stop, enter, exit, recorder: recordFlight(ratio), sent: false }
+      flight = { stop, enter, exit, recorder: recordFlight(ratio, desktop?.screenScale), sent: false }
       root.dataset.computer = 'lot' in stop ? 'home' : 'office'
       shield.showModal()
       return true

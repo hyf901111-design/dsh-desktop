@@ -555,10 +555,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
       await Promise.allSettled(layers.map(image => image.decode()))
     },
+    attachHills: hills.materials,
     resumeHouse: hills.resumeHouse,
     resumeOffice: () => accept('office', true, true),
     attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderStreet: NonNullable<typeof street>) {
-      hills.materials(surfaces)
       street = renderStreet
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
       life.theme(!!lastTheme)

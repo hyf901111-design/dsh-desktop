@@ -1,4 +1,4 @@
-import { checkFlight, trimFlights } from './town-computer-film'
+import { checkFlight, framing, trimFlights } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import type { OfficePages } from '../../shared/digital-office'
 import { townComputerChrome } from './town-computer-chrome'
@@ -149,6 +149,11 @@ export function mountTownComputers(
     }
   }
   return {
+    // The replacement sandbox is created before mount() pops its level.
+    get sceneScale() {
+      const popping = returning?.claimed && returning.level === levels.at(-1)
+      return framing(win, undefined, levels.length - (popping ? 1 : 0)).scale
+    },
     // Reuse only the installed source for this trip. Each visit still gets
     // its own sandbox and port. Popping the last level drops the reference.
     get installedPages() {

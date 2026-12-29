@@ -3,6 +3,7 @@ import * as T from 'three'
 import plan from '../assets/venues/community.json'
 import type { Venue } from './venue-switch'
 import { air } from './air'
+import { scenePixelRatio } from './desktop'
 import { pavilion } from './theater-plan'
 
 // Film curve, two-scale bloom and ordered colour quantisation adapted from the
@@ -245,7 +246,7 @@ export function createRenderer(
       uniforms.theater.value = venue === 'theater'
     },
     resize(w: number, h: number) {
-      const dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(4200000 / (w * h)))
+      const dpr = Math.min(scenePixelRatio(), 2, Math.sqrt(4200000 / (w * h)))
       viewport.set(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)))
       gl.setSize(viewport.x, viewport.y, false)
       ambient.plate.setSize(viewport.x, viewport.y)
