@@ -140,6 +140,26 @@ describe('模拟工作台结构化生成', () => {
     } finally { await dispose(); await rm(dir, { recursive: true, force: true }) }
   },10000)
 
+  it.each([
+    ['K线图', 'candlestick'], ['散点图', 'scatter'], ['价格折线图', 'trend'],
+    ['主要指标卡', 'metrics'], ['基金指标卡', 'fund-kpi']
+  ])('keeps the compatible market simulator for %s when the original request is present', (title, variant) => {
+    const plan = { requestId: 'market-sim', title: '行情', dataMode: 'simulated', originalRequest: '请创建模拟行情工作台。' }
+    const panel = { title, type: 'market', size: 'large', prompt: 'variant: ' + variant }
+    const planned = validateWorkbench({ ...plan, panels: [panel] }).panels[0]
+    expect(planned.type).toBe('market')
+    const prepared = generateSimulatedPanel(planned, plan.title)
+    expect(validateWorkbench({ ...plan, panels: [prepared] }).panels[0].artifact).toMatchObject({ type: 'market', variant, version: 1 })
+  })
+
+  it('still requires data for an explicit chart or an incompatible market declaration', () => {
+    const plan = { requestId: 'strict-sim', title: '行情', dataMode: 'simulated', originalRequest: '创建模拟行情工作台。' }
+    const panel = { title: 'K线图', type: 'chart', size: 'large', prompt: 'chart.candlestick' }
+    for (const entry of [panel, { ...panel, type: 'market', prompt: 'variant: metrics' }]) {
+      expect(() => validateWorkbench({ ...plan, panels: [entry] })).toThrow('需要与需求匹配的模拟图表数据')
+    }
+  })
+
   it('prepares a lightweight simulated plan locally, including OHLC, without panel agents', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'planned-workbench-'))
     let tool, handler
@@ -151,7 +171,11 @@ describe('模拟工作台结构化生成', () => {
         { title: '行情指标', prompt: 'variant: metrics；模拟价格、成交额和涨跌幅', type: 'market', size: 'medium' },
         { title: '日 K 线', prompt: 'variant: candlestick；模拟 OHLC 与成交量', type: 'market', size: 'large' }
       ] }
-      const exec = { agent: { session: { id: 'research-1' } }, signal: new AbortController().signal }
+      const session = { id: 'research-1', header: {}, events: [{
+        type: 'user/message', data: { id: 'human', source: { kind: 'user' },
+          content: [{ type: 'text', text: '请创建模拟行情工作台，放入行情指标和日 K 线。' }] }
+      }] }
+      const exec = { agent: { session }, signal: new AbortController().signal }
       expect(validateWorkbench({ ...args, generationMode: undefined }).panels).toHaveLength(2)
       expect(() => validateWorkbench({ ...args, panels: [{ ...args.panels[0], artifact: {} }, args.panels[1]] })).toThrow(/不提交 artifact/)
       const result = await tool.execute(args, exec)

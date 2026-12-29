@@ -908,7 +908,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             const { artifact, ...metadata } = p;
             p = metadata;
         }
-        p = preserveRequestedNativePresentation(p, value.originalRequest);
+        p = preserveRequestedNativePresentation(p, value.originalRequest, isSimulated);
         if(!isSimulated&&p.type==='news'&&p.artifact===undefined&&p.publicData===undefined&&p.profile===undefined&&p.requests===undefined&&retrospectiveNewsRecords(p,value.originalRequest))
             p={...p,type:'market',prompt:`market.table；variant: table；${p.prompt}`};
         if(p.type==='kpi'&&p.artifact!==undefined)p={...p,artifact:normalizeKpiItemUnits(p.artifact)};
