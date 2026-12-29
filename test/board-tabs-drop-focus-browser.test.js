@@ -459,6 +459,12 @@ it('wide native diagrams fit the card to their reflowed content and pull the nex
   await expect.poll(()=>map.getAttribute('data-research-mind-map-layout')).toBe('wide')
   await expect.poll(()=>card.evaluate(el=>el.getBoundingClientRect().height)).toBeLessThan(800)
   expect(await map.locator('[data-research-mind-map-node]').count()).toBe(19)
+  const positions=()=>map.locator('[data-research-mind-map-depth="1"]').evaluateAll(nodes=>{
+   const boxes=nodes.map(el=>el.getBoundingClientRect())
+   return {columns:new Set(boxes.map(b=>Math.round(b.x))).size,rows:new Set(boxes.map(b=>Math.round(b.y))).size}
+  })
+  const full=await positions()
+  expect(full.columns).toBeGreaterThan(2)
   const note=card.locator('summary').filter({hasText:/^说明$/}),height=()=>card.evaluate(el=>el.getBoundingClientRect().height)
   const closed=await height()
   const gap=await page.locator(`[data-research-node-id="${second}"]`).evaluate((el,id)=>el.getBoundingClientRect().top-document.querySelector('[data-research-node-id="'+id+'"]').getBoundingClientRect().bottom,first)
@@ -467,10 +473,23 @@ it('wide native diagrams fit the card to their reflowed content and pull the nex
   expect(await height()).toBeLessThan(closed+180)
   await note.click();await expect.poll(height).toBe(closed)
   await page.locator('#host').evaluate(el=>{el.style.width='800px'})
-  await expect.poll(()=>map.getAttribute('data-research-mind-map-layout')).toBe('compact')
+  // Medium widths now wrap whole branches into multiple readable columns.
+  // Verify the reflow and edges, not just the layout name.
+  await expect.poll(async()=>(await positions()).columns).toBeLessThan(full.columns)
+  expect((await positions()).columns).toBeGreaterThan(1)
+  expect((await positions()).rows).toBeGreaterThan(full.rows)
+  expect(await map.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+  await expect.poll(async()=>((await map.locator('[data-research-mind-map-edges] path').getAttribute('d'))?.match(/M/g)??[]).length).toBe(18)
+  if(evidence){await mkdir(evidence,{recursive:true});await page.screenshot({path:join(evidence,'diagram-wrapped.png')})}
+  await page.locator('#host').evaluate(el=>{el.style.width='460px'})
+  await expect.poll(()=>map.getAttribute('data-research-mind-map-layout')).toBe('stacked')
+  expect((await positions()).columns).toBe(1)
   expect(await map.locator('[data-research-mind-map-node]').count()).toBe(19)
+  expect(await map.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+  if(evidence)await page.screenshot({path:join(evidence,'diagram-stacked.png')})
   await page.locator('#host').evaluate(el=>{el.style.width='1660px'})
   await expect.poll(()=>map.getAttribute('data-research-mind-map-layout')).toBe('wide')
+  await expect.poll(positions).toEqual(full)
   await expect.poll(height).toBe(closed)
   await page.evaluate(first=>{const w=fixture.workspace;w.applyWorkbenchCells(w.getWorkbenchVisibleCells().map(c=>c.id===first?{...c,h:c.h+8}:c),true)},first)
   await expect.poll(height).toBeGreaterThan(closed+200)

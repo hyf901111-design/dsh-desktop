@@ -15,7 +15,8 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
   let width=0,cells=[],initialized=false,previous=new Map(),nodesById=new Map(),forced=false,legacyRows=false
   const planning=new Map()
   // Responsive content floors belong to this viewport, not the shared document.
-  // An explicit resize overrides them until the viewport changes again.
+  // A manually framed mind map scrolls within its saved span even when
+  // its branches reflow at a new viewport width.
   const contentHeights=new Map(),contentOverrides=new Set()
   let toolbarLimit=0
   const durableCells=()=>cells.filter(c=>!planning.has(c.id))
@@ -266,7 +267,16 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
     planningNodes:(projectWidth=width||1000)=>grid.project([...planning.values()],visibleCells(projectWidth),projectWidth),
     projectPreview:(nodes,projectWidth)=>grid.project(nodes,visibleCells(projectWidth),projectWidth),
     document(snapshot,canonicalWidth=1000){if(!width)return {files:snapshot.files,artifacts:snapshot.artifacts};const nodes=grid.project([...snapshot.files,...snapshot.artifacts],cells,canonicalWidth),byId=new Map(nodes.map(n=>[n.id,n]));return {files:snapshot.files.map(n=>byId.get(n.id)),artifacts:snapshot.artifacts.map(n=>byId.get(n.id))}},
-    enable(nextWidth){if(width===nextWidth)return false;width=nextWidth;contentHeights.clear();if(!shared)contentOverrides.clear();forced=true;return true},
+    enable(nextWidth){
+      if(width===nextWidth)return false
+      width=nextWidth
+      contentHeights.clear()
+      if(!shared)for(const id of contentOverrides){
+        if(nodesById.get(id)?.containerSpec?.type!=='mind-map')contentOverrides.delete(id)
+      }
+      forced=true
+      return true
+    },
     toolbarLimit(height){
       if(!Number.isFinite(height)||height<0||height===toolbarLimit)return false
       toolbarLimit=height
@@ -278,6 +288,12 @@ export function createWorkbenchGridState(storage,sessionId,shared=false) {
       const node=nodesById.get(id),kind=node?.containerSpec?.html?.match(/<body\b[^>]*data-sherlock-market="([a-z-]+)"/)?.[1],trustedTemplate=/<body\b[^>]*data-sherlock-template="(?:calendar|kpi|timeline)"|<body data-research-kind="chart" data-chart-template="(?:line|bar|horizontal|step|dumbbell|lollipop|stackedArea|stackedBar|percentBar|area)"/.test(node?.containerSpec?.html||'')
       if(value.fileAuthorizationId?(node?.authorizationId!==value.fileAuthorizationId||!node?.name?.toLowerCase().endsWith('.workbench.html')):value.native?(!node?.containerSpec||node.containerSpec.type==='html'||value.contentKey!==JSON.stringify(node.containerSpec)):(node?.containerSpec?.type!=='html'||value.html!==node.containerSpec.html))return false
       const old=contentHeights.get(id)
+      // A wide map reports the entire tree as its intrinsic height. Opening
+      // a note in a manually sized map should only add the revealed lines.
+      if(value.native&&value.layoutFit&&value.disclosureOpen&&contentOverrides.has(id)&&
+         node.containerSpec.type==='mind-map'&&Number.isFinite(value.extraHeight)){
+        value={...value,layoutFit:false,height:value.extraHeight}
+      }
       // A native disclosure adds flow to the already-fitted content baseline,
       // never to the obsolete generation frame. Closing restores that baseline.
       if(value.native&&!value.layoutFit&&Number.isFinite(value.extraHeight)&&old?.layoutFit&&!contentOverrides.has(id)){

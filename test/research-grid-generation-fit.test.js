@@ -50,6 +50,33 @@ it('keeps an auto-fitted native baseline through disclosure open and close inste
  expect(state.document(snap)).toEqual(saved)
 })
 
+it('keeps a resized mind map in its own scroll area and reserves just the newly opened note across width changes',()=>{
+ const state=createWorkbenchGridState(null,'mind-map-disclosure')
+ state.enable(1060)
+ const spec={version:1,type:'mind-map',content:'# 职责\n- 甲\n- 乙',note:'两行\n说明'}
+ let snap=state.reconcile({files:[],artifacts:[{id:'map',kind:'generated-container',containerSpec:spec,width:960,height:780,generationStatus:'completed'}],viewport:{y:0}})
+ const render=()=>{snap=state.reconcile(snap);return snap.artifacts[0].height}
+ const fit=(open,full)=>{
+  state.contentHeight('map',{native:true,contentKey:JSON.stringify(spec),width:snap.artifacts[0].width,height:full,extraHeight:open?66:0,disclosureOpen:open,layoutFit:true})
+  return render()
+ }
+ state.set(state.get().map(cell=>({...cell,h:18})))
+ const closed=render(),saved=state.get()
+ for(const width of [1060,920,1060]){
+  state.enable(width)
+  const base=render()
+  const expanded=fit(true,2400)
+  expect(expanded-base).toBeGreaterThanOrEqual(66)
+  expect(expanded-base).toBeLessThan(66+createResearchGrid().metrics(width).rowStep)
+  expect(fit(true,2400)).toBe(expanded)
+  expect(fit(false,2334)).toBe(base)
+ }
+ expect(render()).toBe(closed)
+ expect(state.get()).toEqual(saved)
+ state.clearContentOverrides()
+ expect(fit(false,910)).toBeGreaterThanOrEqual(910)
+})
+
 it('holds automatic workbench heights only until the rest of the same plan settles',()=>{
  const state=createWorkbenchGridState(null,'completion-batch');state.enable(1000)
  const spec={version:1,type:'chart',title:'进度',labels:['A'],series:[{name:'值',values:[1]}]}
