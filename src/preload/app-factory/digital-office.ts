@@ -797,12 +797,14 @@ export function mountDigitalOffice(
   // town map before providing the bookmark to the scene.
   let returnTo = computers?.takeReturn()
   const source = sceneDocument(pages)
+  const vacant = returnTo?.previous ? undefined : computers?.takeVacant()
+  const previous = returnTo?.previous ?? vacant?.frame
   const scene = sandbox(doc, source.html, false, () => {
     if (returnTo) scene.port.postMessage({ computerReturn: returnTo.stop, revision })
     reconcileLobbyPanel()
     mountTab()
   }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers,
-  returnTo && ('desk' in returnTo.stop ? 'office' : 'home'), computers?.sceneScale, returnTo?.previous)
+  returnTo && ('desk' in returnTo.stop ? 'office' : 'home'), computers?.sceneScale, previous)
   if (source.files) scene.port.postMessage({ townMedia: source.files })
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
@@ -1581,8 +1583,8 @@ export function mountDigitalOffice(
     mounted = true
     initial.disconnect()
     hidePane()
-    const moved = returnTo?.reattach(container, scene.frame)
-    if (returnTo?.previous) {
+    const moved = vacant ? vacant.attach(container) : returnTo?.reattach(container, scene.frame)
+    if (previous) {
       if (!moved || doc.hidden) scene.load()
       else win.requestAnimationFrame(() => {
         if (!disposed && scene.frame.isConnected) scene.load()
@@ -1631,6 +1633,7 @@ export function mountDigitalOffice(
       disconnectStage()
       projection?.dispose()
       scene.dispose(computers?.handoff)
+      vacant?.release()
       style.remove()
     },
   }

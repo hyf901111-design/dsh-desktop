@@ -18,7 +18,7 @@ type Level = {
 }
 type Transfer = { host: HTMLElement; frame: HTMLIFrameElement }
 
-// Preserve the browsing context only across a direct room-to-room switch.
+// Preserve the browsing context across adjacent visits, never its document.
 // On older engines a normal frame replacement is still correct.
 function moveFrame(parent: HTMLElement, frame: HTMLIFrameElement) {
   const target = parent as HTMLElement & { moveBefore?(node: Node, before: Node | null): void }
@@ -32,7 +32,7 @@ function moveFrame(parent: HTMLElement, frame: HTMLIFrameElement) {
 }
 
 // Go through the same save, selection and teardown path as a click on Home.
-// The old scene is disposed during this call. No frame or client is parked.
+// The old scene is disposed during this call, including its message port.
 function showHome(doc: Document, signal: AbortSignal) {
   const win = doc.defaultView!
   const rail = doc.querySelector('[data-dsh-sidebar-root]')
@@ -87,6 +87,8 @@ export function mountTownComputers(
   const levels: Level[] = []
   const chrome = townComputerChrome(doc, leave)
   let operation: AbortController | undefined
+  let entering: string | undefined
+  let vacant: (Transfer & { owner: string; ready: boolean; timer: number }) | undefined
   let returning: { level: Level; claimed: boolean; flight: ReturnType<typeof chrome.pullBack>; transfer?: Transfer } | undefined
   let timer = 0
 
@@ -96,6 +98,8 @@ export function mountTownComputers(
     else chrome.hide()
   }
   function cancel() {
+    entering = undefined
+    clearVacant()
     win.clearTimeout(timer)
     returning?.transfer?.host.remove()
     returning = undefined
@@ -103,20 +107,57 @@ export function mountTownComputers(
     operation?.abort()
     operation = undefined
   }
-  // Chromium can keep a discarded subframe process for several seconds.
-  // When stepping straight back through multiple rooms, reuse its frame for
-  // the next srcdoc navigation. No room is kept while using a computer.
+  function clearVacant() {
+    if (!vacant) return
+    win.clearTimeout(vacant.timer)
+    vacant.host.remove()
+    vacant = undefined
+  }
+  // Chromium can retain a detached renderer for several seconds. On quick
+  // re-entry reuse one empty sandbox, instead of overlapping two renderers.
+  // Only a completed, blank navigation is eligible. The next document always
+  // gets a fresh nonce, port and state, including on a direct return.
+  function takeVacant() {
+    const slot = vacant
+    if (!slot) return
+    if (!slot.ready || !slot.frame.isConnected || slot.owner !== profile() || slot.frame.srcdoc !== '') {
+      clearVacant()
+      return
+    }
+    win.clearTimeout(slot.timer)
+    vacant = undefined
+    return {
+      frame: slot.frame,
+      release: () => slot.host.remove(),
+      attach(parent: HTMLElement) {
+        const moved = moveFrame(parent, slot.frame)
+        slot.host.remove()
+        return moved
+      },
+    }
+  }
   function handoff(frame: HTMLIFrameElement) {
     const trip = returning
-    if (!trip || trip.claimed || trip.transfer || trip.level.profile !== profile()) return false
+    const owner = profile()
+    if (!owner || (trip ? trip.claimed || trip.transfer || trip.level.profile !== owner : entering !== owner)) return false
     const host = doc.createElement('div')
     host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:-1'
+    if (!trip) host.hidden = true
     doc.body.append(host)
     if (!moveFrame(host, frame)) {
       host.remove()
       return false
     }
-    trip.transfer = { host, frame }
+    if (trip) trip.transfer = { host, frame }
+    else {
+      clearVacant()
+      const slot = { host, frame, owner, ready: false, timer: win.setTimeout(clearVacant, 3500) }
+      vacant = slot
+      delete frame.dataset.digitalOffice
+      frame.removeAttribute('title')
+      frame.addEventListener('load', () => { slot.ready = true }, { once: true })
+      frame.srcdoc = ''
+    }
     return true
   }
   function reset() {
@@ -132,6 +173,7 @@ export function mountTownComputers(
       const shot = checkFlight(win, pictures)
       const frame = rememberFrame(win, screen)
       return await chrome.enter(screen, shot, async image => {
+        entering = owner
         if (owner !== profile() || !(await showHome(doc, task.signal)) || task.signal.aborted || owner !== profile())
           return false
         levels.push({ stop, label, profile: owner, pages, shot, frame })
@@ -140,7 +182,10 @@ export function mountTownComputers(
         return true
       })
     } finally {
-      if (operation === task) operation = undefined
+      if (operation === task) {
+        entering = undefined
+        operation = undefined
+      }
     }
   }
   async function leave() {
@@ -214,6 +259,7 @@ export function mountTownComputers(
     },
     enter,
     handoff,
+    takeVacant,
     takeReturn,
     reset,
     dispose() {

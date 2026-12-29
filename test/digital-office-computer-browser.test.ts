@@ -62,6 +62,8 @@ function open() {
   pane.replaceChildren(opening)
   office = mountDigitalOffice(pane,pages,()=>true,window.officeRequest,undefined,
     { topbar:rail, mount:()=>({theme(){},dispose(){}}) },undefined,undefined,computers)
+  if (window.emptyFrame && document.body.moveBefore)
+    window.reusedEmpty = window.emptyFrame === pane.querySelector('iframe[data-digital-office=scene]')
   if (previous && document.body.moveBefore) {
     window.reusedFrame = previous === pane.querySelector('iframe[data-digital-office=scene]')
   }
@@ -88,7 +90,9 @@ rail.addEventListener('sherlock:sidebar-show-home',event=>{
   event.preventDefault()
   const old = [...document.querySelectorAll('iframe[data-digital-office]')]
   office.dispose()
-  window.disposed = old.length > 0 && old.every(el => !el.isConnected && !el.hasAttribute('srcdoc'))
+  window.emptyFrame = old.find(el => el.isConnected)
+  window.disposed = old.length > 0 && old.every(el => el.isConnected ?
+    el.parentElement.hidden && el.srcdoc === '' && !el.dataset.digitalOffice : !el.hasAttribute('srcdoc'))
   office = undefined
   delete document.body.dataset.workspaceSurface
   pane.replaceChildren()
@@ -204,7 +208,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     // DOM removal is synchronous. A cross-process frame can send its
     // detach event after the workspace has already become interactive.
     expect(await tab.locator('iframe[data-digital-office]').count()).toBe(0)
-    await expect.poll(() => tab.frames().length).toBe(1)
+    // A blank sandbox expires even if the user stays in the desktop.
+    await expect.poll(() => tab.frames().length, { timeout: 7000 }).toBe(1)
     expect(await depth()).toBe('1')
     expect(await tab.evaluate(() => (window as any).disposed && (window as any).sharedPages())).toBe(true)
     await exit.click()
@@ -328,6 +333,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await tab.locator('main textarea').fill('保留工作区草稿')
     await launch.click()
     await map.waitFor()
+    expect(await tab.evaluate(() => !('moveBefore' in document.body) || (window as any).reusedEmpty)).toBe(true)
     const surface = tab.locator('body > [data-workspace-surface]')
     const pane = (await surface.boundingBox())!
     expect(pane.width).toBeCloseTo(1040 * .828, 1)
@@ -380,7 +386,13 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await depth()).toBe('2')
     expect(await exit.getAttribute('title')).toContain('第 2 层')
     expect(await tab.locator('main textarea').inputValue()).toBe('保留工作区草稿')
-    expect(tab.frames().length).toBe(1)
+    expect(await tab.locator('iframe[data-digital-office]').count()).toBe(0)
+    if (await tab.evaluate(() => 'moveBefore' in document.body)) {
+      await expect.poll(() => tab.frames().length).toBe(2)
+      const blank = tab.frames().find((f: { parentFrame(): unknown }) => f.parentFrame())!
+      await expect.poll(() => blank.evaluate(() => !('digitalOffice' in window) &&
+        document.body?.childElementCount === 0 && document.scripts.length === 0)).toBe(true)
+    } else expect(tab.frames().length).toBe(1)
     await tab.evaluate(() => {
       document.documentElement.dataset.odysseyTheme = 'light'
     })
