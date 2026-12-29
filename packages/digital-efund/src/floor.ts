@@ -237,7 +237,13 @@ export async function buildOffice(surfaces = new Surfaces()) {
   // extinguish the skylight when moving to the eye-level walk-through.
   ceiling.traverse((o) => (o.castShadow = false))
   const layers = scene.children.slice()
-  function cutaway(view: View) {
+  // During a desk flight the lens descends below ceiling height and the
+  // cutaway closes. Don't paint the 25,500-tuft wall on that frame if
+  // even its outer contour and lights are outside the lens.
+  const mossBounds = new T.Box3(new T.Vector3(-6.2, -.1, 4.5), new T.Vector3(-.6, 3.2, 5))
+  const frustum = new T.Frustum()
+  const projection = new T.Matrix4()
+  function cutaway(view: View, deskCamera?: T.Camera) {
     const { x, z, yaw, meeting, eye = false, height } = view
     const dx = Math.sin(yaw),
       dz = Math.cos(yaw),
@@ -261,6 +267,10 @@ export async function buildOffice(surfaces = new Surfaces()) {
     art.visible = eye || (!meeting && dz < -0.081 && hall)
     entry.visible = eye || dz < -0.31
     green.visible = eye || (dz < -0.09 && !frontRoom && !meeting)
+    if (green.visible && !green.children.length && deskCamera) {
+      projection.multiplyMatrices(deskCamera.projectionMatrix, deskCamera.matrixWorldInverse)
+      green.visible = frustum.setFromProjectionMatrix(projection).intersectsBox(mossBounds)
+    }
     if (green.visible && !green.children.length) green.add(Kit.build(green.name, surfaces, mossWall))
     alcove.visible = eye || (!meeting && dz > -0.058 && (wide || z > 1.29))
     collection.visible = eye || (!meeting && dz < -0.058 && hall)

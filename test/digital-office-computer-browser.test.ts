@@ -31,7 +31,13 @@ pane.style.cssText = 'display:flex;position:fixed;top:48px;left:0;width:calc(100
 document.body.append(pane)
 const home = document.createElement('div')
 window.flights = 0
+window.approaches = 0
 new MutationObserver(() => {
+  const photo = document.querySelector('#town-computer-approach img')
+  if (photo && !photo.dataset.moving && photo.getAnimations().length) {
+    photo.dataset.moving = 'true'
+    window.approaches++
+  }
   const film = document.querySelector('#town-computer-film canvas:only-child')
   if (film && !film.dataset.playing) {
     film.dataset.playing = 'true'
@@ -43,6 +49,9 @@ home.dataset.odysseyPage = 'home'
 home.innerHTML = '<button id="launch-town"><svg width="20" height="20"><circle cx="10" cy="10" r="8"/></svg><span>易方达小镇</span></button><textarea></textarea>'
 let office, pages
 function open() {
+  if (document.documentElement.hasAttribute('data-town-pulling') &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    window.earlyPull = !!document.querySelector('#town-computer-film canvas')?.getAnimations().length
   const previous = pane.querySelector('iframe[data-digital-office=scene]')
   office?.dispose()
   document.body.dataset.workspaceSurface = 'app-factory'
@@ -165,6 +174,12 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await tab.addScriptTag({ content: host.outputFiles[0]!.text })
     await tab.evaluate((p: unknown) => (window as any).attach(p), pages)
     await scene.locator('#town-hills canvas[data-ready]').first().waitFor()
+    const source = await tab.locator('iframe[data-digital-office=scene]').evaluate((el: HTMLIFrameElement) =>
+      ({ size: el.srcdoc.length, embedded: el.srcdoc.includes('data:video/webm;base64,') }))
+    expect(source.embedded).toBe(false)
+    expect(source.size).toBeLessThan(pages.html.length / 2)
+    const roomPixels = () => scene.locator('#view').evaluate((el: HTMLCanvasElement) => el.width * el.height)
+    expect(await roomPixels()).toBeLessThan(100000)
     const frames = tab.frames().length
     const map = scene.locator('#venue-home[open]:not([aria-busy])')
     const exit = tab.locator('#town-computer-exit')
@@ -176,6 +191,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await map.waitFor({ state: 'hidden' })
     const desk = scene.locator('main button[data-desk=d7]').last()
     await desk.waitFor()
+    expect(await roomPixels()).toBeGreaterThan(500000)
     expect(await scene.locator('main button[data-desk=d2]').count()).toBe(0)
     const peer = scene.locator('main button[data-desk=d32]').first()
     await peer.evaluate((element: HTMLButtonElement) => element.click())
@@ -212,6 +228,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     let outer: { width: number; height: number }
     async function checkMonitor(place: string, count: number) {
       await tab.locator('html:not([data-town-zoom]) #town-computer-room canvas').waitFor()
+      expect(await tab.locator('#town-computer-approach').count()).toBe(0)
+      expect(await tab.evaluate(() => (window as any).approaches)).toBe(count)
       expect(await rings.count()).toBe(count)
       const bounds = (await tab.locator('#root').boundingBox())!
       const glass = (await rings.last().boundingBox())!
@@ -261,6 +279,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     async function leave(place: string, number: number) {
       await exit.click()
       await tab.waitForFunction((n: number) => (window as any).flights === n, number)
+      expect(await tab.evaluate(() => (window as any).earlyPull)).toBe(true)
       if (process.env.OFFICE_CAPTURE) {
         await tab.waitForTimeout(420)
         await tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, place + '-flight.png') })
@@ -334,6 +353,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await tab.mouse.click(entrance.x, entrance.y)
     const screens = scene.locator('#hills-view button[data-computer]')
     await screens.first().waitFor()
+    expect(await roomPixels()).toBeLessThan(100000)
+    expect(await scene.locator('#community-map').isVisible()).toBe(false)
     expect(await screens.count()).toBe(4)
     const laptop = await scenePoint(screens.last())
     await tab.mouse.move(laptop.x, laptop.y)

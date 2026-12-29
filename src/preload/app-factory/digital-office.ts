@@ -139,11 +139,28 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }, true)
   let restore: ((stop?: TownComputerStop) => void) | undefined
   const returnStop = returning && new Promise<TownComputerStop | undefined>(resolve => { restore = resolve })
+  let supply: ((media: Record<string, string | Blob>) => void) | undefined
+  const media = !conversation && new Promise<Record<string, string | Blob>>(resolve => { supply = resolve })
   function receive(event: MessageEvent) {
     if (!event.isTrusted || event.source !== parent || event.data !== nonce || event.ports.length !== 1) return
     window.removeEventListener('message', receive)
     host = event.ports[0]!
     host.onmessage = ({ data }) => {
+      if (supply && data?.townMedia) {
+        // A sandbox has an opaque origin. Create its URLs here so images
+        // remain safe to read back in canvas and WebGL.
+        const files: Record<string, string | Blob> = {}
+        for (const [key, blob] of Object.entries(data.townMedia)) {
+          if (blob instanceof Blob) files[key] = blob.type === 'video/webm' ? blob : URL.createObjectURL(blob)
+        }
+        window.addEventListener('pagehide', event => {
+          if (!event.persisted) for (const url of Object.values(files))
+            if (typeof url === 'string') URL.revokeObjectURL(url)
+        })
+        supply(files)
+        supply = undefined
+        return
+      }
       if (data?.theme === 'light' || data?.theme === 'dark') {
         if (data.locale === 'zh' || data.locale === 'en') document.documentElement.dataset.odysseyLocale = data.locale
         applyTheme(data.theme)
@@ -377,7 +394,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     send({ chatWith: peer.dataset.peer, revision })
   } : undefined
   if (!conversation) Object.defineProperty(window, 'digitalOffice', {
-    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, returning, returnStop, screenScale, showPane: () => send('show') }),
+    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, returning, returnStop, screenScale, media, showPane: () => send('show') }),
   })
 }
 
@@ -386,6 +403,31 @@ const restricted =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'"
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
+
+// Never put the map atlases and mascot video in every iframe's srcdoc.
+// Only the installed pages are accepted here. A trip owns one set of Blobs
+// and each fresh sandbox gets references through its private MessagePort.
+const documents = new WeakMap<OfficePages, { html: string; files: Record<string, Blob> }>()
+function sceneDocument(pages: OfficePages) {
+  const cached = documents.get(pages)
+  if (cached) return cached
+  const marker = '<script type="application/json" id="town-media">'
+  const start = pages.html.indexOf(marker)
+  if (start < 0) return { html: pages.html, files: undefined }
+  const end = pages.html.indexOf('</script>', start)
+  const files: Record<string, Blob> = {}
+  const manifest: Record<string, string> = JSON.parse(pages.html.slice(start + marker.length, end))
+  for (const [key, url] of Object.entries(manifest)) {
+    const type = url.slice(5, url.indexOf(';'))
+    const bytes = atob(url.slice(url.indexOf(',') + 1))
+    const binary = new Uint8Array(bytes.length)
+    for (let i = 0; i < bytes.length; ++i) binary[i] = bytes.charCodeAt(i)
+    files[key] = new Blob([binary], { type })
+  }
+  const doc = { html: pages.html.slice(0, start) + pages.html.slice(end + '</script>'.length), files }
+  documents.set(pages, doc)
+  return doc
+}
 
 function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false, canUseComputer = false, returning?: 'office' | 'home', screenScale = 1, previous?: HTMLIFrameElement) {
   const win = doc.defaultView!
@@ -754,12 +796,14 @@ export function mountDigitalOffice(
   // Start directly at the verified destination. Do not wait for a painted
   // town map before providing the bookmark to the scene.
   let returnTo = computers?.takeReturn()
-  const scene = sandbox(doc, pages.html, false, () => {
+  const source = sceneDocument(pages)
+  const scene = sandbox(doc, source.html, false, () => {
     if (returnTo) scene.port.postMessage({ computerReturn: returnTo.stop, revision })
     reconcileLobbyPanel()
     mountTab()
   }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers,
   returnTo && ('desk' in returnTo.stop ? 'office' : 'home'), computers?.sceneScale, returnTo?.previous)
+  if (source.files) scene.port.postMessage({ townMedia: source.files })
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined

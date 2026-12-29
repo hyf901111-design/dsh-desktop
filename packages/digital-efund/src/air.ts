@@ -4,25 +4,7 @@ import { random } from './kit'
 
 // Depth-aware wisps above hot cups.
 export function air(viewport: T.Vector2, depth: T.Texture, sources: T.Vector3[]) {
-  const plate = new T.WebGLRenderTarget(1, 1, { depthBuffer: false, stencilBuffer: false })
   const scene = new T.Scene()
-  const background = new T.Mesh(
-    new T.PlaneGeometry(2, 2),
-    new T.ShaderMaterial({
-      uniforms: { picture: { value: plate.texture } },
-      depthWrite: false,
-      depthTest: false,
-      vertexShader: `
-      varying vec2 tex;
-      void main() { tex=uv; gl_Position=vec4(position.xy,0.,1.); }`,
-      fragmentShader: `
-      varying vec2 tex;
-      uniform sampler2D picture;
-      void main() { gl_FragColor=texture2D(picture,tex); }`,
-    }),
-  )
-  background.frustumCulled = false
-  scene.add(background)
   const positions: number[] = [],
     drift: number[] = []
   const r = random(391)
@@ -78,18 +60,13 @@ export function air(viewport: T.Vector2, depth: T.Texture, sources: T.Vector3[])
   dust.frustumCulled = false
   scene.add(dust)
   return {
-    plate,
     show(gl: T.WebGLRenderer, cam: OfficeCamera, now: number) {
       uniforms.t.value = (now % 3600000) * 0.001
       uniforms.scale.value =
         cam instanceof T.PerspectiveCamera ? viewport.y * 0.15 : viewport.y / (cam.top - cam.bottom)
-      gl.setRenderTarget(null)
       gl.render(scene, cam)
     },
     dispose() {
-      plate.dispose()
-      background.geometry.dispose()
-      background.material.dispose()
       geometry.dispose()
       material.dispose()
     },

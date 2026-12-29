@@ -61,7 +61,13 @@ export function framing(win: Pick<Window, 'innerWidth' | 'innerHeight'>, shot?: 
   return { x, y, width, height, scale, photoWidth, photoHeight }
 }
 
-export function fromScene(win: Window, box: DOMRect, shot?: ComputerFlight, depth = 1) {
+type ScreenBox = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
+export function rememberFrame(win: Pick<Window, 'innerWidth' | 'innerHeight'>, box: ScreenBox) {
+  const { innerWidth: w, innerHeight: h } = win
+  if (!w || !h || !box.width || !box.height) return
+  return { left: box.left / w, top: box.top / h, width: box.width / w, height: box.height / h }
+}
+export function fromScene(win: Window, box: ScreenBox, shot?: ComputerFlight, depth = 1) {
   const { photoWidth, photoHeight } = framing(win, shot, depth)
   return 'translate(' + (box.left + (box.width - win.innerWidth) / 2) + 'px,' +
     (box.top + (box.height - win.innerHeight) / 2) + 'px) scale(' +
@@ -71,7 +77,7 @@ export function fromScene(win: Window, box: DOMRect, shot?: ComputerFlight, dept
 // Decode a small sliding window of the real approach in reverse. The town
 // starts rebuilding at the same time, under the moving picture. No second
 // WebGL context, timer or decoder runs while the computer is in use.
-export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth: number, reduced: MediaQueryList, done: () => void) {
+export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth: number, reduced: MediaQueryList, done: () => void, previous?: ScreenBox) {
   const win = doc.defaultView!
   const layer = doc.createElement('div')
   layer.id = 'town-computer-film'
@@ -105,10 +111,33 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   let ended = false, ready = false, frame = 0, fallback = 0
   let target: HTMLIFrameElement | undefined
   let landing: Animation | undefined
+  let cover: Animation | undefined
   let fading: Animation | undefined
   const duration = reduced.matches ? 0 : 630
   const queue = new Map<number, ImageBitmap | null>()
-  let shown = frames.length, decoding = 0
+  // The last frame is already in the cover. Don't decode it again.
+  let shown = frames.length - 1, decoding = 0
+  let aligned = false
+  let destination: string | undefined
+  function land(box: ScreenBox) {
+    const end = fromScene(win, box, shot, depth)
+    if (destination === end) return
+    destination = end
+    // Commit the first transform to the compositor before workspace
+    // navigation. Reconcile a resized window / changed sidebar in flight.
+    const startAt = landing ? win.getComputedStyle(canvas).transform : 'none'
+    const remaining = landing ? Math.max(80, 300 - (win.performance.now() - start)) : 300
+    landing?.cancel()
+    cover?.cancel()
+    const frames = [{ transform: startAt }, { transform: end }]
+    const options = { duration: reduced.matches ? 0 : remaining, easing: 'cubic-bezier(.24,.68,.22,1)', fill: 'forwards' as const }
+    landing = canvas.animate(frames, options)
+    if (still.isConnected) cover = still.animate(frames, options)
+  }
+  if (previous && shot && !reduced.matches) land({
+    left: previous.left * win.innerWidth, top: previous.top * win.innerHeight,
+    width: previous.width * win.innerWidth, height: previous.height * win.innerHeight,
+  })
   function decode(index: number) {
     if (index < 0 || queue.has(index) || index >= shown || decoding >= 3) return
     decoding++
@@ -166,27 +195,36 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
         break
       }
     }
-    if (target && !landing && target.clientWidth && target.clientHeight) {
-      const end = fromScene(win, target.getBoundingClientRect(), shot, depth)
-      const options = { duration: reduced.matches ? 0 : 300, easing: 'cubic-bezier(.24,.68,.22,1)', fill: 'forwards' as const }
-      landing = canvas.animate([{ transform: 'none' }, { transform: end }], options)
-      if (still.isConnected) still.animate([{ transform: 'none' }, { transform: end }], options)
+    if (target && !aligned && target.clientWidth && target.clientHeight) {
+      land(target.getBoundingClientRect())
+      aligned = true
     }
     if (ready && (reduced.matches || progress === 1 || !frames.length || !paint)) {
       if (reduced.matches) return finish()
       fading = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 80, fill: 'forwards' })
       fading.onfinish = fading.oncancel = finish
-    } else if (progress < 1 || !landing) frame = win.requestAnimationFrame(tick)
+    } else if (progress < 1 || !aligned) frame = win.requestAnimationFrame(tick)
     else frame = 0
   }
   // Start decoding before app navigation begins work on the main thread.
   if (paint && frames.length) {
-    decode(frames.length - 1)
     decode(frames.length - 2)
+    decode(frames.length - 3)
   }
   reduced.addEventListener('change', skip)
   frame = win.requestAnimationFrame(tick)
   return {
+    // Let the browser submit the cover and transform before starting the
+    // potentially expensive navigation. A suspended window must not block it.
+    firstPaint: !landing || doc.hidden ? undefined : new Promise<void>(resolve => {
+      const raf = win.requestAnimationFrame(() => win.setTimeout(next, 0))
+      const deadline = win.setTimeout(next, 32)
+      function next() {
+        win.cancelAnimationFrame(raf)
+        win.clearTimeout(deadline)
+        resolve()
+      }
+    }),
     mount(scene: HTMLIFrameElement) { target = scene },
     present(scene: HTMLIFrameElement) {
       if (ended || ready) return

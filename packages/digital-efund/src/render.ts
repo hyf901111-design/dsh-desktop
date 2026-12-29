@@ -241,15 +241,13 @@ export function createRenderer(
     changeFloor(sources: T.Vector3[], venue: Venue) {
       ambient.dispose()
       ambient = air(viewport, world.depthTexture!, sources)
-      ambient.plate.setSize(viewport.x, viewport.y)
       uniforms.office.value = venue === 'office'
       uniforms.theater.value = venue === 'theater'
     },
     resize(w: number, h: number) {
       const dpr = Math.min(scenePixelRatio(), 2, Math.sqrt(4200000 / (w * h)))
       viewport.set(Math.max(1, Math.floor(w * dpr)), Math.max(1, Math.floor(h * dpr)))
-      gl.setSize(viewport.x, viewport.y, false)
-      ambient.plate.setSize(viewport.x, viewport.y)
+      if (canvas.width !== viewport.x || canvas.height !== viewport.y) gl.setSize(viewport.x, viewport.y, false)
       const ratio = Math.min(dpr, Math.max(0.83, dpr * 0.625), Math.sqrt(1160000 / (w * h)), 1640 / w)
       resolution.set(Math.max(8, Math.round(w * ratio)), Math.max(8, Math.round(h * ratio)))
       pixel.set(1 / resolution.x, 1 / resolution.y)
@@ -291,20 +289,22 @@ export function createRenderer(
       soften(a, b, a, 1.3)
       soften(a, d, c, 1.6)
       soften(c, d, c, 2.45)
-      draw(compose, ambient.plate)
     },
     present(camera: OfficeCamera, now: number, film?: T.Mesh<T.PlaneGeometry, T.ShaderMaterial>) {
-      ambient.show(gl, camera, now)
-      if (film) {
-        film.material.uniforms.depth.value = world.depthTexture
-        film.material.uniforms.size.value = viewport
-        const autoClear = gl.autoClear
-        gl.autoClear = false
-        try {
+      // Both overlays sample the room depth directly. Compose into the
+      // canvas once and keep its color intact while drawing them in order.
+      draw(compose, null)
+      const autoClear = gl.autoClear
+      gl.autoClear = false
+      try {
+        ambient.show(gl, camera, now)
+        if (film) {
+          film.material.uniforms.depth.value = world.depthTexture
+          film.material.uniforms.size.value = viewport
           gl.render(film, camera)
-        } finally {
-          gl.autoClear = autoClear
         }
+      } finally {
+        gl.autoClear = autoClear
       }
     },
     dispose() {

@@ -128,6 +128,8 @@ export function parkAddresses(map: HTMLElement, near: HTMLElement) {
   let picture = ''
   function clear() {
     picture = ''
+    const sheet = layer.querySelector<HTMLCanvasElement>('canvas.park-roofs')
+    if (sheet) sheet.width = sheet.height = 1
     layer.replaceChildren()
   }
   function paint(data: TownHomes | undefined, night: boolean) {

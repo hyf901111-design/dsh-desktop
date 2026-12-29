@@ -230,6 +230,12 @@ export class HillsStage {
   get canvas() {
     return this.renderer.domElement
   }
+  get width() {
+    return this.w
+  }
+  get height() {
+    return this.h
+  }
   get lens() {
     return this.park.lens
   }
@@ -393,8 +399,8 @@ export class HillsStage {
     completed?.done?.()
     if (this.flight || this.site || (this.house && !this.reduced.matches && shot.reading < 1 && !shot.computer)) this.invalidate()
   }
-  private draw() {
-    const { camera, renderer, current: p } = this
+  private projectCamera() {
+    const { camera, current: p } = this
     const wide = (p.span * this.w) / this.h
     // Shift continuously from the map lens to a reader's perspective.
     // The sheet of interactive covers never changes its projected width.
@@ -423,8 +429,12 @@ export class HillsStage {
     lens.near = max(0.045, distance - lerp(clearance, 0.412, close))
     lens.far = distance + lerp(far, 2.4, close)
     lens.updateProjectionMatrix()
+    return lens
+  }
+  private draw() {
+    const lens = this.projectCamera()
     this.shadows()
-    renderer.render(this.scene, lens)
+    this.renderer.render(this.scene, lens)
   }
   private shadows() {
     const {
@@ -471,6 +481,15 @@ export class HillsStage {
     }
     this.draw()
   }
+  // The 2D atlas now owns the pixels. Preserve the lens for hit testing
+  // and the scene for the next flight, but not its MSAA or shadow targets.
+  private parkBuffers() {
+    this.renderer.setDrawingBufferSize(1, 1, 1)
+    const { shadow } = this.lights.sun
+    shadow.map?.dispose()
+    shadow.map = null
+    this.shadowSpan = 0
+  }
   // Render only the neighbourhood of the house, in the unmodified map
   // projection. The resident, garden and room use their real world positions.
   // No pan or zoom is applied, and no file or conversation is requested.
@@ -482,13 +501,15 @@ export class HillsStage {
     // On the town map a pixel is a 2×2 block in the WebGL buffer. Align
     // the cut to that grid, otherwise fixed objects shift by half a pixel.
     const sample = overview ? 2 : 1
-    const size = sample * Math.ceil(((p === 'market' ? 32 : 22.8) * canvas.height) / (sample * this.span))
+    const width = overview ? this.w : canvas.width
+    const height = overview ? this.h : canvas.height
+    const size = sample * Math.ceil(((p === 'market' ? 32 : 22.8) * height) / (sample * this.span))
     const x = sample * Math.round((xy.x * dpr - size / 2) / sample)
     const y = sample * Math.round((xy.y * dpr - size / 2) / sample)
     const left = max(x, 0),
       top = max(y, 0)
-    const w = min(canvas.width, x + size) - left
-    const h = min(canvas.height, y + size) - top
+    const w = min(width, x + size) - left
+    const h = min(height, y + size) - top
     if (w <= 0 || h <= 0) return false
     if (overview) {
       layer.width = overview.width
@@ -509,10 +530,17 @@ export class HillsStage {
     this.scene.add(opened.root)
     this.park.roof(p === 'market' ? marketLayer : p.home.lot)
     try {
-      if (overview) renderer.setClearAlpha(0)
+      if (overview) {
+        // Keep the full map projection, translated into a patch-sized
+        // buffer. The GL viewport origin is at the bottom left.
+        renderer.setClearAlpha(0)
+        renderer.setDrawingBufferSize(w, h, 1)
+        renderer.setViewport(-left, top + h - height, width, height)
+      } else {
+        renderer.setScissor(left / dpr, (height - top - h) / dpr, w / dpr, h / dpr)
+        renderer.setScissorTest(true)
+      }
       if ('update' in opened) opened.update(1, 0, this.current.yaw)
-      renderer.setScissor(left / dpr, (canvas.height - top - h) / dpr, w / dpr, h / dpr)
-      renderer.setScissorTest(true)
       this.shadowSpan = 0
       this.draw()
       const ctx = layer.getContext('2d')!
@@ -522,19 +550,21 @@ export class HillsStage {
         ctx.drawImage(overview, 0, 0)
         ctx.clearRect(left / 2, top / 2, w / 2, h / 2)
         ctx.imageSmoothingQuality = 'high'
-        ctx.drawImage(canvas, left, top, w, h, left / 2, top / 2, w / 2, h / 2)
+        ctx.drawImage(canvas, left / 2, top / 2, w / 2, h / 2)
       } else ctx.drawImage(canvas, left, top, w, h, left - x, top - y, w, h)
       return true
     } finally {
-      renderer.setScissorTest(false)
-      if (overview) renderer.setClearAlpha(1)
+      if (overview) {
+        renderer.setClearAlpha(1)
+        this.parkBuffers()
+      } else renderer.setScissorTest(false)
       this.park.roof()
       opened.dispose()
       this.shadowSpan = 0
-      if (canvas.isConnected) this.draw()
+      if (!overview && canvas.isConnected) this.draw()
     }
   }
-  aerial(target: HTMLCanvasElement, restore: boolean) {
+  aerial(target: HTMLCanvasElement, restore: boolean, reuse = false) {
     if (this.house) return
     if (!restore) {
       this.flight = undefined
@@ -546,10 +576,16 @@ export class HillsStage {
     this.current = { ...this.street, center: new T.Vector3(center.x, center.y, center.z), span }
     this.w = valley.width * 26
     this.h = valley.height * 26
+    this.park.setOverview(true)
+    if (reuse && !restore && target.width === this.w / 2 && target.height === this.h / 2) {
+      // Return to the same verified atlas. Only the picking camera changed.
+      this.projectCamera().updateMatrixWorld()
+      this.parkBuffers()
+      return
+    }
     target.width = this.w / 2
     target.height = this.h / 2
     this.renderer.setDrawingBufferSize(this.w, this.h, 1)
-    this.park.setOverview(true)
     this.shadowSpan = 0
     try {
       this.renderer.setClearAlpha(0)
@@ -564,7 +600,7 @@ export class HillsStage {
         this.park.setOverview(false)
         this.current = current
         this.resize(w, h, true)
-      }
+      } else this.parkBuffers()
     }
   }
   // The overview and the full-size view use the same GPU objects. Reuse
@@ -868,9 +904,12 @@ export class HillsStage {
     this.placeInside(p, false, focused, viewer)
     this.resize(this.w, this.h, true)
   }
-  restore(from: HillsStage, reading: boolean, viewer?: TownAvatar) {
+  bookmark() {
+    return { page: this.page, street: this.street, resident: this.currentParcel?.home.id, focused: this.focused }
+  }
+  restore(from: ReturnType<HillsStage['bookmark']>, reading: boolean, viewer?: TownAvatar) {
     if (this.page === from.page) this.street = this.current = from.street
-    const same = this.parcels.find((p) => p.home.id === from.currentParcel?.home.id)
+    const same = this.parcels.find((p) => p.home.id === from.resident)
     if (same) this.placeInside(same, reading, from.focused, viewer)
     this.draw()
   }

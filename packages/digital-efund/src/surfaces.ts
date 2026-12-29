@@ -232,7 +232,7 @@ export class Surfaces {
   fabric = pbr(0.96, 0, paintTexture(96, 96, weave))
   stone = pbr(0.42, 0.03, paintTexture(128, 128, marble))
   metal = pbr(0.31, 0.45)
-  foliage = pbr(0.69, 0)
+  foliage = Object.assign(pbr(0.69, 0), { side: T.DoubleSide })
   light = lit()
   frost = transparent(null, 0.61, 2)
   glass = transparent(null, 0.098, 2)
@@ -278,10 +278,14 @@ export class Surfaces {
     return (this.moss ??= pbr(0.96, 0, paintTexture(1024, 576, finish.moss, false)))
   }
   lacquer = pbr(0.34, 0.07)
-  numbers = cutout(paintTexture(864, 544, finish.stencil, false))
-  perforated = cutout(paintTexture(256, 256, finish.perforated, false))
-  mesh = cutout(paintTexture(512, 100, finish.steelMesh, false))
-  door = transparent(paintTexture(256, 512, finish.lobbyGlass, false), 0.92, 4)
+  private stencil?: ReturnType<typeof cutout>
+  private holes?: ReturnType<typeof cutout>
+  private grille?: ReturnType<typeof cutout>
+  private lobby?: ReturnType<typeof transparent>
+  get numbers() { return this.stencil ??= cutout(paintTexture(864, 544, finish.stencil, false)) }
+  get perforated() { return this.holes ??= cutout(paintTexture(256, 256, finish.perforated, false)) }
+  get mesh() { return this.grille ??= cutout(paintTexture(512, 100, finish.steelMesh, false)) }
+  get door() { return this.lobby ??= transparent(paintTexture(256, 512, finish.lobbyGlass, false), 0.92, 4) }
   landscape = pbr(0.8, 0, paintTexture(240, 280, finish.mountain))
   moon = pbr(0.82, 0, paintTexture(240, 280, finish.moon))
   headlines = lit(paintTexture(420, 236, finish.headlines, false))
@@ -326,6 +330,5 @@ export class Surfaces {
       },
       false,
     )
-    this.foliage.side = T.DoubleSide
   }
 }

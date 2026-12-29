@@ -497,8 +497,10 @@ export function createHills(
     const screen = stage.computers()[index]
     if (!screen) return
     const stop = { id: person.id, lot: person.lot, org: homes?.organization?.id, index, focused: stage.people()?.focused }
-    if (computer.open(event, stop, screen.ratio, () => stage?.computer(undefined, menu)))
+    if (computer.open(event, stop, screen.ratio, () => stage?.computer(undefined, menu))) {
+      locateComputers()
       stage.computer(index, computer.arrived)
+    }
   }
   function locateComputers() {
     const screens = desktop?.computer && !reading && !returning && !refreshing && !stage?.moving && !computer.current ? stage?.computerOutlines() ?? [] : []
@@ -521,7 +523,10 @@ export function createHills(
   }
   function locate(rendered?: HTMLCanvasElement) {
     // Only the renderer's callback still owns a valid WebGL back buffer.
-    if (stage && rendered === stage.canvas && computer.current && 'lot' in computer.current) computer.capture(stage.canvas)
+    if (computer.current && 'lot' in computer.current) {
+      if (stage && rendered === stage.canvas) computer.capture(stage.canvas)
+      return
+    }
     locateComputers()
     const people = !reading && !returning && !refreshing ? stage?.people() : undefined
     self.place(people?.self, people?.focused)
@@ -636,7 +641,12 @@ export function createHills(
     if (!inPark) preferredArea = current.page
     const locals = homes.homes.filter(r => districtOf(r.lot) === preferredArea)
     const empty = offeredLots(homes).filter(lot => districtOf(lot) === preferredArea)
-    if (!inPark || picture !== pictureKey(locals, empty)) paint(locals, empty, inPark ? undefined : current)
+    if (!inPark) paint(locals, empty, current)
+    else if (picture !== pictureKey(locals, empty)) {
+      // Only the 2D atlas is needed behind an outer district.
+      paint(locals, empty)
+      release()
+    }
     outer.paint(homes, night)
   }
   function changeArea(index: number, keep = false, resume?: Stop & HomeStop) {
@@ -644,8 +654,8 @@ export function createHills(
     area = index
     const inPark = index < 0
     const residents = homes.homes.filter((r) => districtOf(r.lot) === index)
-    const old = stage
-    const same = keep && old?.currentParcel && !returning && residents.some((r) => r.id === old.currentParcel?.home.id)
+    const old = keep && stage?.bookmark()
+    const same = old && old.resident !== undefined && !returning && residents.some((r) => r.id === old.resident)
     const stop = computer.current
     const screen = stop && 'lot' in stop ? stop : undefined
     if (!same) loseStudy()
@@ -660,6 +670,10 @@ export function createHills(
     canvas.setAttribute('aria-label', '住宅地图，可拖动或滚轮缩放')
     sites.close()
     controls.wrapper.replaceChildren(canvas)
+    // Keep only the view while switching districts. Release the detached
+    // renderer before allocating a new one, including during roster updates.
+    stage?.dispose()
+    stage = undefined
     sites.bind(controls.wrapper, homes, index)
     try {
       stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, !!resume, index)
@@ -682,7 +696,7 @@ export function createHills(
         if (!inPark) preferredArea = index
         stage.resumeHouse(parcel, !!resume.focused, homes.viewer ?? homes.homes.find(h => h.mine))
       } else paintArea(stage)
-      if (keep && old && (!old.currentParcel || same)) {
+      if (old && (old.resident === undefined || same)) {
         stage.restore(old, reading, homes.viewer ?? homes.homes.find(h => h.mine))
         if (reading) readyShelf()
       }
@@ -716,7 +730,7 @@ export function createHills(
         )
       } else controls.message()
     } catch (error) {
-      if (stage !== old) stage?.dispose()
+      stage?.dispose()
       stage = undefined
       if (screen) computer.dismiss()
       loseStudy()
@@ -724,12 +738,11 @@ export function createHills(
       controls.show()
       console.warn('住宅视图未能加载', error)
       controls.message('住宅视图暂时无法打开', () => changeArea(index))
-    } finally {
-      old?.dispose()
     }
     pose()
   }
   function clear() {
+    map.hidden = false
     if (computer.current && 'lot' in computer.current) computer.dismiss()
     editor.exit()
     sites.close()
@@ -855,7 +868,10 @@ export function createHills(
       y: mapSize.dy,
       zoom: 1,
     }
-    map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
+    // Once the last part of the mask has opened, the opaque street covers
+    // the entire atlas. Stop compositing it at the street's magnification.
+    map.hidden = !!stage && phase >= 0.9
+    map.style.transform = map.hidden ? 'none' : 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
     const opacity = ease(clamp((phase - 0.409) / 0.432))
     map.style.setProperty('--park-lots', String(1 - opacity))
     // Hide map annotations before the street zoom magnifies their text.
@@ -905,8 +921,17 @@ export function createHills(
       // No second town, cutaway, or WebGL context remains alive.
       parked = stage
       stage = undefined
-      parked.aerial(image, false)
-      placeStore(parked)
+      const page = parked.page
+      const key = pictureKey(parked.parcels.map(p => p.home), offeredLots(homes).filter(lot => districtOf(lot) === page))
+      try {
+        parked.aerial(image, false, picture === key)
+        placeStore(parked)
+        picture = key
+        image.setAttribute('data-ready', '')
+      } catch (error) {
+        erase()
+        console.warn('住宅全景暂时无法显示', error)
+      }
     }
     clear()
     phase = 0
@@ -1167,6 +1192,7 @@ export function createHills(
       visible = false
       window.clearTimeout(timer)
       revision++
+      release()
     },
     hide() {
       visible = false

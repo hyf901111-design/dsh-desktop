@@ -88,8 +88,6 @@ async function start() {
   const connectChat = () => mountChat(applyState, signal, id => room?.open(id), venue)
   const returnChat = returning ? connectChat() : undefined
   const surfaces = new Surfaces()
-  await surfaces.load()
-  if (signal.aborted) return
   if (returning === 'home') {
     const stop = await desktop?.returnStop
     if (signal.aborted) return
@@ -109,6 +107,10 @@ async function start() {
     home.showMap()
     if (!restored) mapReady = home.decodeMap()
   }
+  // The hillside has no office signage. Only decode and paint it when
+  // opening the map or a public building, never on a direct house return.
+  await surfaces.load()
+  if (signal.aborted) return
   context = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
@@ -157,8 +159,20 @@ async function start() {
   }
   const renderer = createRenderer(canvas, world.steam, venue)
   const park = createParkView(renderer.gl, surfaces)
+  let bufferWidth = 0, bufferHeight = 0
   if (returning !== 'home') home.attachHills(surfaces)
-  home.attachPark(renderer.gl, surfaces, park.street)
+  // Pedestrians share the context, but draw into their own small atlas.
+  // The full-size drawing buffer is only needed for a street or a room.
+  let viewportPending = true
+  function prepareViewport() {
+    if (!viewportPending || !bufferWidth || !bufferHeight) return
+    renderer.resize(bufferWidth, bufferHeight)
+    viewportPending = false
+  }
+  home.attachPark(renderer.gl, surfaces, (...args) => {
+    prepareViewport()
+    park.street(...args)
+  })
   const display = new T.Group()
   world.north.add(display)
   let frame = 0,
@@ -349,15 +363,13 @@ async function start() {
     },
     signal,
   )
-  let bufferWidth = 0,
-    bufferHeight = 0
   const resize = (force = false) => {
     const { clientWidth: w, clientHeight: h } = canvas
     if (lost || !w || !h) return
     if (!force && w === bufferWidth && h === bufferHeight) return
     bufferWidth = w
     bufferHeight = h
-    renderer.resize(w, h)
+    viewportPending = true
     tour.resize(w, h)
     home.refreshStreet()
   }
@@ -417,6 +429,14 @@ async function start() {
     { signal },
   )
 
+  function presentFirstView() {
+    status.hidden = true
+    if (canvas.dataset.ready) return
+    canvas.dataset.ready = 'true'
+    if (home.visible) home.refreshStreet()
+    if (mapReady) void mapReady.then(() => requestAnimationFrame(revealTown))
+    else if (returning === 'office') requestAnimationFrame(revealTown)
+  }
   function paint(now: number) {
     frame = 0
     // Hold the first office paint until the restored desk is confirmed.
@@ -427,7 +447,9 @@ async function start() {
     }
     const arrival = home.arrival(now)
     if (!home.visible && pendingDesk) readAtDesk(true, pendingDesk.turn, pendingDesk.slot)
-    const browsing = home.visible && !arrival && !!canvas.dataset.ready
+    // The opaque map is already a complete view. Do not upload a hidden
+    // district, room, shadow maps and post-processing targets behind it.
+    const browsing = home.visible && !arrival
     if (!redraw && last && now - last < (browsing ? 110 : 1000 / 30 - 1)) {
       loop()
       return
@@ -458,15 +480,17 @@ async function start() {
       clock = stamp
     }
     world.update?.(elapsed, tour.speaking)
-    const walls = projection + '|' + world.cutaway(view)
+    const walls = projection + '|' + world.cutaway(view, atComputer ? tour.camera : undefined)
     const progress = staff.update(elapsed, view.yaw, view.eye ? view : undefined)
     room.update(progress, steps)
     // Keep live assignments moving while browsing, but don't redraw a
     // hidden WebGL viewport or run an idle lobby at the full frame rate.
     if (browsing) {
+      presentFirstView()
       if (!paused && staff.life.meeting) loop()
       return
     }
+    prepareViewport()
     if (world.cinema) theater?.follow()
     const silhouette = walls + '|' + (world.section?.(view, root.hasAttribute('data-night'), arrival?.progress) ?? 0)
     const shadows = silhouette !== key || timeChanged || now - lastShadow > 88
@@ -485,13 +509,7 @@ async function start() {
       home.presented()
       request()
     }
-    status.hidden = true
-    if (!canvas.dataset.ready) {
-      canvas.dataset.ready = 'true'
-      if (home.visible) home.refreshStreet()
-      if (mapReady) void mapReady.then(() => requestAnimationFrame(revealTown))
-      else if (returning === 'office') requestAnimationFrame(revealTown)
-    }
+    presentFirstView()
     if (atComputer && !tour.travelling && computer.current && !computer.ready) computer.arrived()
     if (atComputer && computer.ready) return
     if (view.moving) request()

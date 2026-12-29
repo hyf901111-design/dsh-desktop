@@ -1,5 +1,5 @@
 import { computerRings } from './town-computer-rings'
-import { framing, fromScene, pullBack } from './town-computer-film'
+import { framing, fromScene, pullBack, type rememberFrame } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import viewport from './town-computer-viewport.css?raw'
 import styles from './town-computer-chrome.css?raw'
@@ -28,7 +28,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   let shot: ComputerFlight | undefined
   let film: ReturnType<typeof pullBack> | undefined
   let disposed = false, entering = false
-  let transition: ViewTransition | undefined
+  let cancelApproach: (() => void) | undefined
   let owner = '', depth = 0
   exit.onclick = event => {
     if (event.isTrusted && !disposed && !entering && !film && depth && !event.button && event.detail <= 1) leave()
@@ -67,55 +67,61 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     locale.disconnect()
   }
 
-  const skip = () => transition?.skipTransition()
   async function enter(screen: DOMRect, view: ComputerFlight | undefined, navigate: (image: HTMLImageElement) => Promise<boolean>): Promise<boolean> {
     if (disposed || entering) return false
     entering = true
     const image = new win.Image()
+    const layer = doc.createElement('div')
     let timer = 0
+    const skip = () => {
+      image.getAnimations().forEach(animation => animation.cancel())
+      layer.remove()
+    }
     try {
-      // Decode while the browser captures the old screen. Navigation draws
-      // the desk into the shared canvas once, so wait for the image there.
-      if (view) image.src = win.URL.createObjectURL(view.photo)
-      const decoded = view ? image.decode().catch(() => {}) : Promise.resolve()
-      let navigation: Promise<boolean> | undefined
-      const commit = () => navigation ??= decoded.then(() => !disposed && navigate(image))
+      if (view) {
+        image.src = win.URL.createObjectURL(view.photo)
+        await image.decode().catch(() => {})
+      }
+      if (disposed) return false
       const { left, top, width, height } = screen
-      const vw = win.innerWidth, vh = win.innerHeight
-      if (doc.hidden || reduced.matches || !doc.startViewTransition ||
-          ![left, top, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || !vw || !vh)
-        return await commit()
-      if (depth) {
-        const parent = framing(win, undefined, depth)
-        html.style.setProperty('--town-parent', parent.y + 'px ' + parent.x + 'px')
-        html.setAttribute('data-town-nesting', '')
-      }
-      html.style.setProperty('--town-screen-from', fromScene(win, screen, view, depth + 1))
+      if (doc.hidden || reduced.matches || !view || !image.naturalWidth ||
+          ![left, top, width, height].every(Number.isFinite) || width <= 0 || height <= 0 ||
+          !win.innerWidth || !win.innerHeight)
+        return await navigate(image)
+      // The final WebGL photo already matches the visible scene. Expand
+      // just that image inside the parent glass. The compositor can keep
+      // moving it while Home mounts, without two whole-window snapshots.
+      const parent = framing(win, undefined, depth)
+      const desk = framing(win, view, depth + 1)
+      layer.id = 'town-computer-approach'
+      layer.setAttribute('aria-hidden', 'true')
+      layer.style.clipPath = 'inset(' + parent.y + 'px ' + parent.x + 'px)'
+      Object.assign(image.style, { width: desk.photoWidth + 'px', height: desk.photoHeight + 'px' })
+      layer.append(image)
+      doc.body.append(layer)
       html.setAttribute('data-town-zoom', '')
-      try {
-        transition = doc.startViewTransition(async () => {
-          // Don't freeze rendering when an existing workspace save takes time.
-          timer = win.setTimeout(skip, 650)
-          if (!await commit()) skip()
-          win.clearTimeout(timer)
-        })
-        reduced.addEventListener('change', skip)
-        doc.addEventListener('visibilitychange', skip)
-        await transition.ready.catch(() => {})
-        await transition.finished.catch(() => {})
-      } catch {
-        skip()
-      }
-      return await commit()
+      cancelApproach = skip
+      reduced.addEventListener('change', skip)
+      doc.addEventListener('visibilitychange', skip)
+      timer = win.setTimeout(skip, 650)
+      const zoom = image.animate([{ transform: fromScene(win, screen, view, depth + 1) }, { transform: 'none' }],
+        { duration: 175, easing: 'cubic-bezier(.21,.76,.22,1)', fill: 'both' })
+      const moved = zoom.finished.catch(() => {})
+      // At the steep end of the ease the photo covers the previous UI.
+      // Start navigation underneath it, preserving the real save path.
+      await new Promise<void>(resolve => win.setTimeout(resolve, 80))
+      if (disposed || !await navigate(image)) return false
+      await moved
+      if (layer.isConnected && !doc.hidden && !reduced.matches)
+        await image.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 80, fill: 'forwards' }).finished.catch(() => {})
+      return true
     } finally {
       win.clearTimeout(timer)
       reduced.removeEventListener('change', skip)
       doc.removeEventListener('visibilitychange', skip)
-      html.removeAttribute('data-town-nesting')
-      html.style.removeProperty('--town-parent')
       html.removeAttribute('data-town-zoom')
-      html.style.removeProperty('--town-screen-from')
-      transition = undefined
+      cancelApproach = undefined
+      skip()
       if (image.src) {
         win.URL.revokeObjectURL(image.src)
         image.removeAttribute('src')
@@ -125,9 +131,9 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   }
   return {
     show, hide, enter,
-    pullBack() {
+    pullBack(previous: ReturnType<typeof rememberFrame>) {
       film?.finish()
-      film = pullBack(doc, shot, depth, reduced, () => { film = undefined })
+      film = pullBack(doc, shot, depth, reduced, () => { film = undefined }, previous)
       return film
     },
     clearFlight() {
@@ -136,7 +142,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     },
     dispose() {
       disposed = true
-      skip()
+      cancelApproach?.()
       film?.finish()
       hide()
       style.remove()

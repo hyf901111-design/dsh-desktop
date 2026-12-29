@@ -1,4 +1,4 @@
-#town-computer-bezel, #town-computer-film {
+#town-computer-bezel, #town-computer-film, #town-computer-approach {
   position: fixed;
   inset: 0;
   overflow: hidden;
@@ -17,7 +17,7 @@
     var(--x) var(--y),var(--r) var(--y),var(--r) var(--b),var(--x) var(--b),var(--x) var(--y));
 }
 #town-computer-room canvas { width: 100%; height: 100%; }
-#town-computer-room canvas, #town-computer-film > :is(img,canvas) {
+#town-computer-room canvas, :is(#town-computer-film, #town-computer-approach) > :is(img,canvas) {
   position: absolute;
   max-width: none;
   max-height: none;
@@ -34,13 +34,13 @@
   border-radius: 9px;
   box-shadow: inset 0 0 0 1px #fff2, 0 0 0 4px #10151c, 0 0 0 5px #29313b;
 }
-#town-computer-film {
+#town-computer-approach, #town-computer-film {
   background: transparent;
   z-index: 2147483501;
   pointer-events: auto;
   -webkit-app-region: no-drag;
-  animation: town-return 95ms ease-out;
 }
+#town-computer-film { animation: town-return 95ms ease-out; }
 html[data-town-pulling] [data-town-opening] { visibility: hidden; }
 @keyframes town-return { from { opacity: 0 } }
 @media (prefers-reduced-motion: reduce) {
@@ -83,37 +83,3 @@ html:not([data-native-fullscreen]) #town-computer-exit[data-mac] { left: 84px; }
 #town-computer-exit:hover { border-color: currentColor; }
 #town-computer-exit:focus-visible { outline: 2px solid var(--odyssey-active, #477ef3); outline-offset: 2px; }
 #town-computer-exit svg { width: 14px; height: 14px; flex: none; }
-
-html[data-town-zoom]::view-transition-group(root),
-html[data-town-zoom]::view-transition-image-pair(root) {
-  animation: none;
-}
-html[data-town-zoom]::view-transition-old(root),
-html[data-town-zoom]::view-transition-new(root) {
-  mix-blend-mode: normal;
-  pointer-events: none;
-  transform-origin: center;
-  animation: town-screen-in 175ms cubic-bezier(.21, .76, .22, 1) both;
-}
-html[data-town-zoom]::view-transition-old(root) {
-  animation-name: town-screen-out;
-  animation-timing-function: ease-out;
-}
-@keyframes town-screen-in {
-  from { transform: var(--town-screen-from); opacity: .55; }
-  to { transform: none; opacity: 1; }
-}
-@keyframes town-screen-out {
-  0%, 58% { opacity: 1; }
-  100% { opacity: 0; }
-}
-
-/* Keep the existing rims and exit button in the old root. Zoom the next
-   desk inside its parent's glass without capturing a separate bezel pair. */
-html[data-town-nesting]::view-transition-old(root) {
-  animation: none;
-  opacity: 1;
-}
-html[data-town-nesting]::view-transition-new(root) {
-  clip-path: inset(var(--town-parent));
-}

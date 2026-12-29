@@ -1,4 +1,4 @@
-import { checkFlight, framing, trimFlights } from './town-computer-film'
+import { checkFlight, framing, rememberFrame, trimFlights } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import type { OfficePages } from '../../shared/digital-office'
 import { townComputerChrome } from './town-computer-chrome'
@@ -8,7 +8,14 @@ export type TownComputerStop = { id: string; index: number } & (
   | { lot: number; org?: string; focused?: boolean }
 )
 
-type Level = { stop: TownComputerStop; label: string; profile: string; pages: OfficePages; shot?: ComputerFlight }
+type Level = {
+  stop: TownComputerStop
+  label: string
+  profile: string
+  pages: OfficePages
+  shot?: ComputerFlight
+  frame: ReturnType<typeof rememberFrame>
+}
 type Transfer = { host: HTMLElement; frame: HTMLIFrameElement }
 
 // Preserve the browsing context only across a direct room-to-room switch.
@@ -123,10 +130,11 @@ export function mountTownComputers(
     const task = (operation = new win.AbortController())
     try {
       const shot = checkFlight(win, pictures)
+      const frame = rememberFrame(win, screen)
       return await chrome.enter(screen, shot, async image => {
         if (owner !== profile() || !(await showHome(doc, task.signal)) || task.signal.aborted || owner !== profile())
           return false
-        levels.push({ stop, label, profile: owner, pages, shot })
+        levels.push({ stop, label, profile: owner, pages, shot, frame })
         trimFlights(levels)
         refresh(image)
         return true
@@ -140,9 +148,12 @@ export function mountTownComputers(
     if (!top || operation) return
     if (top.profile !== profile()) return reset()
     const task = (operation = new win.AbortController())
-    returning = { level: top, claimed: false, flight: chrome.pullBack() }
+    returning = { level: top, claimed: false, flight: chrome.pullBack(top.frame) }
     timer = win.setTimeout(cancel, 15000)
     try {
+      if (returning.flight.firstPaint) await returning.flight.firstPaint
+      if (task.signal.aborted) return
+      if (top.profile !== profile()) return reset()
       // Normal app navigation flushes notes, presentations and sheets first.
       await openTown(task.signal)
     } catch {
