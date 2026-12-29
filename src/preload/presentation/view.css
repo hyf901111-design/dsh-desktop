@@ -45,9 +45,11 @@ body[data-ework-presentation-session]
   [data-input-scroll] > .uV2eYG_grow {
   min-height: inherit;
 }
+/* Anchor :has() to the input. A universal ancestor here also tracks the
+   document root and keeps invalidating the shell after the deck closes. */
 body[data-ework-presentation-session]
   [data-research-composer-host]
-  :has(> [data-input-backdrop] [data-reference-source='presentation-reference'])
+  .uV2eYG_grow:has(> [data-input-backdrop] [data-reference-source='presentation-reference'])
   textarea::placeholder {
   color: transparent;
 }

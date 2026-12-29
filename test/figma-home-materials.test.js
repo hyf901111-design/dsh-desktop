@@ -34,20 +34,46 @@ async function setContent(page, html) {
   await page.addScriptTag({ content: shellRuntime })
 }
 
-it('keeps an offscreen slide measurement from restyling the whole workspace', async () => {
+it.each(['research', 'presentation', 'spreadsheet-after-presentation'])('keeps an offscreen slide measurement from restyling the whole %s workspace', async view => {
   const page = await browser.newPage({ reducedMotion: 'reduce' })
   try {
+    const presentation = view !== 'research'
     await setContent(page, `<style>
       /* The browser workspace can mount this rule alongside the desktop shell. */
       .eb-root:has(>.eb-overlay-layer>*) { --eb-titlebar-region:no-drag }
-    </style><body>
+      ${presentation ? await readFile('src/preload/presentation/view.css', 'utf8') : ''}
+    </style><body ${presentation ? 'data-ework-presentation-session="deck"' : ''}>
       <main class="pI_x6G_frame">
-        <div class="wSkVaW_root" data-odyssey-page="research"><header class="wSkVaW_header"></header></div>
+        <div class="wSkVaW_root" data-odyssey-page="${presentation ? 'presentation' : 'research'}"><header class="wSkVaW_header"></header></div>
         <section>${'<div>内容</div>'.repeat(300)}</section>
       </main>
-      <aside data-dsh-panel-host data-odyssey-panel-right="open"><div class="t8lSSG_panel"></div></aside>
+      <aside data-dsh-panel-host data-odyssey-panel-right="open"><div class="t8lSSG_panel">
+        ${presentation ? `<div data-research-composer-host><div data-input-scroll><div class="uV2eYG_grow">
+          <div data-input-backdrop></div><textarea placeholder="请输入"></textarea>
+        </div></div></div>` : ''}
+      </div></aside>
       <div id="measure" style="position:fixed;visibility:hidden;left:-10000px;width:1240px;contain:layout style paint"></div>
     </body>`)
+    if (presentation) {
+      const colors = await page.evaluate(switchBack => {
+        const field = document.querySelector('textarea')
+        const backdrop = document.querySelector('[data-input-backdrop]')
+        const placeholder = () => getComputedStyle(field, '::placeholder').color
+        const before = placeholder()
+        backdrop.innerHTML = '<span data-reference-source="presentation-reference">第一页</span>'
+        const selected = placeholder()
+        backdrop.replaceChildren()
+        const after = placeholder()
+        if (switchBack) {
+          delete document.body.dataset.eworkPresentationSession
+          document.querySelector('[data-odyssey-page]').dataset.odysseyPage = 'spreadsheet'
+        }
+        return { before, selected, after }
+      }, view === 'spreadsheet-after-presentation')
+      expect(colors.selected).toBe('rgba(0, 0, 0, 0)')
+      expect(colors.before).not.toBe(colors.selected)
+      expect(colors.after).toBe(colors.before)
+    }
     await page.evaluate(() => document.fonts.ready.then(() => document.body.offsetWidth))
     const session = await page.context().newCDPSession(page)
     const counts = []
