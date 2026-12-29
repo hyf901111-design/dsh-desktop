@@ -1,12 +1,15 @@
 import {afterAll,beforeAll,expect,it} from 'vitest'
 import {readFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
+import {esbuildRawSource} from './helpers/esbuild-raw-source.mjs'
 const repo=process.cwd(),require=createRequire(import.meta.url),{build}=require('esbuild')
+// Keep the Node-only patch pipeline outside the browser, as in the packaged client.
+const {createNotesActivityStore}=require('../scripts/lib/notes-activity.mjs')
 let browser,script,css
 beforeAll(async()=>{
  const output=await build({stdin:{resolveDir:repo,loader:'tsx',contents:`
 import React from 'react';import {createRoot} from 'react-dom/client';import {NotesApp} from './src/preload/notes/editor';
-import '@blocknote/mantine/style.css';import './src/preload/notes/style.css';import {createNotesActivityStore} from './scripts/lib/notes-activity.mjs';window.noteActivity=createNotesActivityStore(document);
+import '@blocknote/mantine/style.css';import './src/preload/notes/style.css';window.noteActivity=(${createNotesActivityStore.toString()})(document);
 window.calls=[];window.receipts=[];window.reviewJobs=[];window.saved=null;window.effects=[];window.failCreate=false;window.stageEffects=[];window.saveAttempts=0;const pending=new Map(),dataPending=new Map();let dataSequence=0,dataRevision=1,dataEnabled=true,dataInterval=1;
 window.autoRefresh=async(nodeId)=>{
  const send=(method,args)=>new Promise((resolve,reject)=>{const requestId='automatic-'+(++dataSequence);dataPending.set(requestId,{resolve,reject});document.dispatchEvent(new CustomEvent('sherlock:notes-component-data-action',{detail:{requestId,sessionId:'composed',method,args,selectedIds:[nodeId],expiresAt:Date.now()+35000}}))});
@@ -45,19 +48,41 @@ window.externalGeneration='harness:external-fixture';let externalSequence=0;
 window.externalInvoke=(action,args={})=>new Promise((resolve,reject)=>{const requestId='external-'+(++externalSequence),context=window.externalContext||{documentId:window.externalReady.documentId,owner:'alice',sessionId:'composed',mode:'notes',editable:true,selectedBlockIds:[],selectedParagraphIds:[]};pending.set(requestId,{resolve:result=>{if(action==='context.acquire')window.externalContext={...context,...result.context};resolve(result)},reject});document.dispatchEvent(new CustomEvent('sherlock:notes-capability-action',{detail:{requestId,generationId:window.externalGeneration,sessionId:'composed',context,action,args}}))});
 window.acquireExternal=()=>window.externalInvoke('context.acquire');
 window.mountNotes=()=>{window.root=createRoot(document.querySelector('#notes'));window.root.render(<NotesApp sessionId='composed' bridge={bridge} dark={false} navigate={()=>{}}/>)};window.mountNotes();
-`},bundle:true,platform:'browser',format:'iife',write:false,outfile:'fixture.js',conditions:['browser','import','style'],define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff':'dataurl','.woff2':'dataurl','.svg':'dataurl'},plugins:[{name:'expose-editor',setup(b){b.onLoad({filter:/preload\/notes\/editor\.tsx$/},async a=>({contents:(await readFile(a.path,'utf8')).replace('  const slashMenu = useMemo','  window.noteEditor=editor;window.noteChallenge=challenge; const slashMenu = useMemo'),loader:'tsx'}))}},{name:'svg',setup(b){b.onResolve({filter:/\.svg\?inline$/},a=>({path:require('node:path').resolve(a.resolveDir,a.path.slice(0,-7)),namespace:'svg'}));b.onLoad({filter:/.*/,namespace:'svg'},async a=>({contents:'export default '+JSON.stringify('data:image/svg+xml;base64,'+Buffer.from(await readFile(a.path)).toString('base64')),loader:'js'}))}}]})
+`},bundle:true,platform:'browser',format:'iife',write:false,outfile:'fixture.js',conditions:['browser','import','style'],define:{'process.env.NODE_ENV':'"production"'},loader:{'.woff':'dataurl','.woff2':'dataurl','.svg':'dataurl'},plugins:[esbuildRawSource(),{name:'expose-editor',setup(b){b.onLoad({filter:/preload\/notes\/editor\.tsx$/},async a=>({contents:(await readFile(a.path,'utf8')).replace('  const slashMenu = useMemo','  window.noteEditor=editor;window.noteChallenge=challenge; const slashMenu = useMemo'),loader:'tsx'}))}},{name:'svg',setup(b){b.onResolve({filter:/\.svg\?inline$/},a=>({path:require('node:path').resolve(a.resolveDir,a.path.slice(0,-7)),namespace:'svg'}));b.onLoad({filter:/.*/,namespace:'svg'},async a=>({contents:'export default '+JSON.stringify('data:image/svg+xml;base64,'+Buffer.from(await readFile(a.path)).toString('base64')),loader:'js'}))}}]})
  script=output.outputFiles.find(f=>f.path.endsWith('.js')).text;css=output.outputFiles.find(f=>f.path.endsWith('.css')).text
  const pw=await import(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js');browser=await (pw.default||pw).chromium.launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
 afterAll(async()=>browser?.close())
 async function fixture(){const context=await browser.newContext({viewport:{width:1100,height:900}}),page=await context.newPage(),errors=[];page.setDefaultTimeout(3500);page.on('pageerror',e=>errors.push(e.message));await page.route('http://127.0.0.1/note-capability',route=>route.fulfill({contentType:'text/html',body:'<body><section class="en-root" style="left:10px;right:10px"><div id="notes" class="en-editor-host"></div></section></body>'}));await page.goto('http://127.0.0.1/note-capability');await page.addStyleTag({content:css});await page.addScriptTag({content:script});await page.locator('.en-title').waitFor();await page.evaluate(()=>window.noteEditor.replaceBlocks(window.noteEditor.document,[{id:'p',type:'paragraph',content:[{type:'text',text:'保留我的富文本正文',styles:{bold:true}}]}]));return{context,page,errors}}
-it('routes creation through the generic composer and waits before persistent theme and export',async()=>{
+it.each([false,true])('waits for confirmation before styling or exporting a new note component (source bound: %s)',async verified=>{
  const {context,page,errors}=await fixture()
  try{
-  await page.evaluate(()=>{window.verified=true;document.dispatchEvent(new CustomEvent('sherlock:notes-submit',{detail:{sessionId:'composed',prompt:'创建一个表格组件，然后设置易方达主题，隐藏顶栏并导出 PDF。',images:[]}}))})
-  await page.waitForFunction(()=>typeof window.completeCard==='function');expect(await page.evaluate(()=>window.ordinaryInput.mode)).toBe('write');expect(await page.evaluate(()=>window.effects)).toEqual([])
-  await page.evaluate(()=>window.completeCard());await page.waitForFunction(()=>window.receipts.length===3)
-  const result=await page.evaluate(()=>({receipts:window.receipts,saved:window.saved,effects:window.effects}));expect(result.receipts.map(r=>r.status)).toEqual(['succeeded','succeeded','succeeded']);expect(result.effects).toHaveLength(1);expect(result.saved.blocks[0].content[0]).toMatchObject({text:'保留我的富文本正文',styles:{bold:true}})
+  await page.evaluate(verified=>{
+   window.verified=verified
+   window.capabilityCommands=[['notes.components.create',{prompt:'创建展示42的表格'}],['notes.export',{format:'pdf'}]]
+   document.dispatchEvent(new CustomEvent('sherlock:notes-submit',{detail:{sessionId:'composed',prompt:'创建一个表格组件，然后导出 PDF。',images:[]}}))
+  },verified)
+  await page.waitForFunction(()=>typeof window.completeCard==='function')
+  expect(await page.evaluate(()=>window.ordinaryInput.mode)).toBe('write')
+  await page.evaluate(()=>window.completeCard())
+  const apply=page.getByRole('button',{name:'应用修改',exact:true})
+  await apply.waitFor()
+  const pending=await page.evaluate(()=>({receipts:window.receipts,blocks:window.noteEditor.document,effects:window.effects,requestId:window.ordinaryInput.requestId}))
+  expect(pending.receipts[0]).toMatchObject({status:'succeeded',data:{pendingPreview:true,actionId:pending.requestId}})
+  expect(pending.receipts[1]).toMatchObject({status:'pending',message:expect.stringContaining('应用修改')})
+  expect(pending.blocks.some(b=>b.type==='research')).toBe(false)
+  expect(pending.effects).toEqual([])
+  expect(await page.evaluate(()=>window.calls.some(c=>c.method==='component-data'&&c.input.action==='bind-generated'))).toBe(false)
+  await apply.click()
+  await page.waitForFunction(()=>window.saved?.blocks.some(b=>b.type==='research'))
+  await apply.waitFor({state:'hidden'})
+  expect(await page.evaluate(()=>window.calls.some(c=>c.method==='component-data'&&c.input.action==='bind-generated'))).toBe(verified)
+  await page.evaluate(()=>{
+   window.capabilityCommands=[['notes.components.style',{scope:'note',theme:'enterprise',titleBar:false,frame:false}],['notes.export',{format:'pdf'}]]
+   document.dispatchEvent(new CustomEvent('sherlock:notes-submit',{detail:{sessionId:'composed',prompt:'设置易方达主题，隐藏顶栏和外框并导出 PDF。',images:[]}}))
+  })
+  await page.waitForFunction(()=>window.receipts.length===4)
+  const result=await page.evaluate(()=>({receipts:window.receipts,saved:window.saved,effects:window.effects}));expect(result.receipts.map(r=>r.status)).toEqual(['succeeded','pending','succeeded','succeeded']);expect(result.effects).toHaveLength(1);expect(result.effects[0].content.blocks).toEqual(result.saved.blocks);expect(result.saved.blocks[0].content[0]).toMatchObject({text:'保留我的富文本正文',styles:{bold:true}})
   const research=result.saved.blocks.find(b=>b.type==='research');expect(JSON.parse(research.props.payload)).toMatchObject({notePresentation:{theme:'enterprise',titleBar:false,frame:false},containerSpec:{rows:[[42]]}})
   await expect.poll(()=>page.locator('[data-note-titlebar=hidden]>.en-research-header').isHidden()).toBe(true);expect(await page.locator('[data-note-presentation]').getAttribute('data-workbench-style')).toBe('enterprise')
   const original=await page.evaluate(()=>{window.originalEditor=window.noteEditor;return JSON.stringify(window.noteEditor.document)})
@@ -67,6 +92,14 @@ it('routes creation through the generic composer and waits before persistent the
    const card=page.locator('[data-id="'+research.id+'"]'),guard=card.locator('.en-component-scroll-guard')
    await expect.poll(()=>card.locator('.en-component-scroll-guard,.en-component-presentation-controls').count()).toBeGreaterThan(0)
    if(await guard.count())await guard.click()
+   if(verified){
+    // Bound native components use the common Research menu and resize handles.
+    await card.locator('.en-native-component[data-selected=true]').waitFor()
+    expect(await card.locator('.en-component-presentation-controls').count()).toBe(0)
+    expect(await page.evaluate(()=>window.originalEditor===window.noteEditor)).toBe(true)
+    expect(await page.evaluate(()=>JSON.stringify(window.noteEditor.document))).toBe(original)
+    continue
+   }
    const controls=card.locator('.en-component-presentation-controls')
    await expect.poll(()=>controls.locator('summary').getAttribute('aria-label')).toBe(locale==='en'?'Component style':'组件样式')
    if(await controls.getAttribute('open')===null)await controls.locator('summary').click()
@@ -77,6 +110,7 @@ it('routes creation through the generic composer and waits before persistent the
    expect(await page.evaluate(()=>window.originalEditor===window.noteEditor)).toBe(true)
    expect(await page.evaluate(()=>JSON.stringify(window.noteEditor.document))).toBe(original)
   }
+  if(verified){expect(errors).toEqual([]);return}
   const frame=page.getByRole('checkbox',{name:'Show component frame'}),readFrame=()=>page.evaluate(()=>JSON.parse(window.saved.blocks.find(b=>b.type==='research').props.payload).notePresentation.frame)
   await frame.check();await expect.poll(readFrame).toBe(true)
   await expect.poll(()=>page.locator('[data-note-frame=visible]').evaluate(el=>getComputedStyle(el).borderTopWidth)).toBe('1px')
@@ -85,12 +119,12 @@ it('routes creation through the generic composer and waits before persistent the
   expect(errors).toEqual([])
  }catch(error){console.log('CAPABILITY DEBUG',await page.evaluate(()=>({calls:window.calls,receipts:window.receipts,body:document.body.innerText})),errors);throw error}finally{await context.close()}
 },15000)
-it('keeps a requested clarification in the component and does not export it as a completed result',async()=>{
+it('relays a requested clarification without changing the note or exporting an incomplete result',async()=>{
  const {context,page,errors}=await fixture()
- try{await page.evaluate(()=>{window.failCreate=true;document.dispatchEvent(new CustomEvent('sherlock:notes-submit',{detail:{sessionId:'composed',prompt:'创建表格并导出PDF',images:[]}}))});await page.waitForFunction(()=>typeof window.completeCard==='function');await page.evaluate(()=>window.completeCard());await page.waitForFunction(()=>window.receipts.length===1);expect(await page.evaluate(()=>window.receipts[0].status)).toBe('pending');expect(await page.evaluate(()=>window.effects)).toEqual([]);expect(await page.locator('.en-document').innerText()).toContain('保留我的富文本正文');expect(errors).toEqual([])}finally{await context.close()}
+ try{await page.evaluate(()=>{window.failCreate=true;document.dispatchEvent(new CustomEvent('sherlock:notes-submit',{detail:{sessionId:'composed',prompt:'创建表格并导出PDF',images:[]}}))});await page.waitForFunction(()=>typeof window.completeCard==='function');await page.evaluate(()=>window.completeCard());await page.waitForFunction(()=>window.receipts.length===1);expect(await page.evaluate(()=>window.receipts[0])).toMatchObject({status:'pending',message:expect.stringContaining('请提供数据。')});expect(await page.evaluate(()=>window.effects)).toEqual([]);expect(await page.evaluate(()=>window.noteEditor.document.some(b=>b.type==='research'))).toBe(false);expect(await page.locator('.en-document').innerText()).toContain('保留我的富文本正文');expect(errors).toEqual([])}finally{await context.close()}
 },15000)
 
-it('keeps actual receipt progress bound to the active request without clearing live model reasoning',async()=>{
+it('keeps actual receipt progress bound to the active request without revealing private reasoning',async()=>{
  const {context,page,errors}=await fixture()
  try{
   await page.evaluate(()=>{
@@ -107,7 +141,8 @@ it('keeps actual receipt progress bound to the active request without clearing l
    send({sessionId:'composed',requestId:'stale-request',reasoning:'不属于当前请求',capabilityProgress:[]})
    return window.noteActivity.snapshot('composed').find(row=>row.requestId===requestId)
   })
-  expect(row).toMatchObject({phase:'generating',stage:'thinking',reasoning:'实际说明仍在生成',capabilityProgress:[{capability:'notes.blocks.align',status:'succeeded',effect:{state:'saved',kind:'alignment'}}]})
+  expect(row).not.toHaveProperty('reasoning')
+  expect(row).toMatchObject({phase:'generating',stage:'thinking',capabilityProgress:[{capability:'notes.blocks.align',status:'succeeded',effect:{state:'saved',kind:'alignment'}}]})
   expect(await page.evaluate(()=>window.noteActivity.snapshot('another-note'))).toEqual([])
   await page.evaluate(()=>window.finishOrdinaryFinal())
   await expect.poll(()=>page.evaluate(()=>window.noteActivity.snapshot('composed')[0]?.phase)).toBe('replied')
@@ -121,12 +156,19 @@ it('keeps actual receipt progress bound to the active request without clearing l
 it.each(['conflict','exception'])('retains only applied creation after a real editor %s save failure and cancellation',async(saveFailure)=>{
  const {context,page,errors}=await fixture()
  try{
-  await page.evaluate(saveFailure=>{window.saveFailure=saveFailure;window.verified=true;document.dispatchEvent(new CustomEvent('sherlock:notes-submit',{detail:{sessionId:'composed',prompt:'创建表格并导出PDF',images:[]}}))},saveFailure)
+  // The external editor lease writes directly. The right composer instead
+  // requires confirmation before it can save a new component.
+  await page.evaluate(async saveFailure=>{
+   await window.acquireExternal()
+   window.saveFailure=saveFailure
+   window.verified=true
+   window.externalInvoke('notes.components.create',{prompt:'创建展示42的表格',requestContext:{sourceInstruction:'创建展示42的表格',context:{scope:'note',components:[]},images:[]}}).then(value=>window.receipts.push(value))
+  },saveFailure)
   await page.waitForFunction(()=>typeof window.completeCard==='function');await page.evaluate(()=>window.completeCard())
   // The first, inner save has failed. Hold the outer save until cancellation,
   // exercising the real editor queue and both callers of its persistence API.
   await page.waitForFunction(()=>typeof window.completeSave==='function')
-  await page.evaluate(()=>{document.dispatchEvent(new CustomEvent('sherlock:notes-capability-action',{detail:{sessionId:'composed',requestId:'cap-1',cancel:true}}));window.completeSave()})
+  await page.evaluate(()=>{document.dispatchEvent(new CustomEvent('sherlock:notes-capability-action',{detail:{sessionId:'composed',requestId:'external-2',cancel:true}}));window.completeSave()})
   await page.waitForFunction(()=>window.receipts.length===1)
   const result=await page.evaluate(()=>({receipt:window.receipts[0],stages:window.stageEffects,saved:window.saved,blocks:window.noteEditor.document,exports:window.effects,calls:window.calls}))
   expect(result.saved).toBeNull();expect(result.exports).toEqual([])

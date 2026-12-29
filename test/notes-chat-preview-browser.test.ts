@@ -167,7 +167,7 @@ it.each(['plain-answer','text-envelope','read-then-conversation','read-then-plai
   expect(await f.page.locator('[data-note-preview-state], .en-space-ai').count()).toBe(0)
   expect(await body(f.page)).toEqual(before)
   // Flush any normal draft save, then compare the stable document, not timestamps.
-  await f.page.keyboard.press('Meta+s');expect(f.store.load('fixture','native-fixture').saved.blocks).toEqual(before)
+  await f.page.keyboard.press('Meta+s');await expect.poll(()=>f.store.load('fixture','native-fixture').saved.blocks).toEqual(before)
   expect(f.errors).toEqual([])
  }finally{await f.close()}
 },15000)
@@ -472,13 +472,18 @@ it.each([['component','解释这张图表，只回答，不修改笔记。','gua
   return kind==='component'?{kind:'component',wireToken,artifact:candidate}:{kind:'capabilities',wireToken,completion:'complete',calls:[{requestId:'unexpected-readonly-card',capability:'notes.components.create',arguments:{prompt:'仅使用演示数据甲1乙2生成折线图，不联网。'}}]}
  });try{
   await f.page.evaluate(()=>(window as any).useNativeModel=true);const before=await body(f.page)
+  // The stored fixture has compact paragraph strings. BlockNote expands
+  // them on load. A read-only turn must preserve each representation.
+  const stored=f.store.load('fixture','native-fixture').saved.blocks
   await submit(f.page,prompt)
   await expect.poll(()=>f.history().at(-1)?.phase).toBe('replied')
   expect(f.history().at(-1)?.result).toMatchObject({kind:'conversation',markdown:answer})
   expect(f.modelRequests).toHaveLength(2)
   for(const request of f.modelRequests){const payload=JSON.parse(request.messages[0].content[0].text);expect(payload.clientCapabilities.every((capability:any)=>['notes.blocks.read','notes.components.inspect','canvas.inspect'].includes(capability.id))).toBe(true)}
   expect(await f.page.locator('[data-note-preview-state], .en-space-ai').count()).toBe(0)
-  expect(await body(f.page)).toEqual(before);await f.page.keyboard.press('Meta+s');expect(f.store.load('fixture','native-fixture').saved.blocks).toEqual(before)
+  expect(await body(f.page)).toEqual(before)
+  await f.page.keyboard.press('Meta+s')
+  expect(f.store.load('fixture','native-fixture').saved.blocks).toEqual(stored)
   expect(f.errors).toEqual([])
   if(process.env.SHERLOCK_READONLY_NOTE_AUDIT_DIR){const directory=process.env.SHERLOCK_READONLY_NOTE_AUDIT_DIR;writeFileSync(resolve(directory,'readonly-host-green-'+scenario+'-'+kind+'.json'),JSON.stringify({kind,prompt,scenario,conversationOnly:sidebarNoteConversationOnly({entryPoint:'composer',mode:'write',prompt}),history:f.history(),modelCalls:f.modelRequests.length,readyCards:await f.page.locator('[data-note-preview-state=ready]').count(),bodyUnchanged:JSON.stringify(await body(f.page))===JSON.stringify(before),pageErrors:f.errors},null,2));await f.page.screenshot({path:resolve(directory,'readonly-host-green-'+scenario+'-'+kind+'.png')})}
  }finally{await f.close()}

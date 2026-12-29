@@ -384,6 +384,7 @@ export const NOTE_ENGLISH = {
   "本次笔记修改已确认并应用。": "The note changes were confirmed and applied.",
   "本次笔记修改已放弃，未应用到正文。": "The note changes were discarded and were not applied.",
   "应用修改": "Apply changes",
+  "笔记建议尚未写入正文。请先点击“应用修改”，再继续排版或导出。": "The proposed changes are still in preview. Click “Apply changes” before formatting or exporting the note.",
   "本次修改已应用，以下为修改预览。": "Changes applied. The change preview is shown below.",
   "已放弃建议": "Suggestion discarded",
   "生成失败": "Generation failed",

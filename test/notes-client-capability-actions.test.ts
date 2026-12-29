@@ -52,3 +52,19 @@ it('journals placeholder, generated and saved creation effects when cancelled af
  expect(result).toMatchObject({status:'cancelled',blockId:'created',effect:{state:'saved',blockId:'created'}})
  expect(saved[0].blocks[0].id).toBe('created');expect(effects.map(e=>e.state)).toEqual(['placeholder','applied','saved'])
 })
+
+it.each(['notes.components.style','notes.components.layout','notes.blocks.align','notes.export'])('defers %s while a preview is waiting for confirmation',async action=>{
+ const content={title:'已有笔记',yjs:'',blocks:[{id:'old',type:'research',props:{payload:'{"id":"old"}'}}]}
+ const context={documentId:'doc',sessionId:'note',selectedBlockIds:[]}
+ const unexpected=()=>{throw Error('等待预览确认时不能修改或导出旧正文')}
+ const handler=module!.createNoteCapabilityActions({
+  editor:{document:content.blocks,getBlock:()=>content.blocks[0],updateBlock:unexpected},snapshot:()=>content,current:()=>true,
+  generationId:()=> 'draft',documentId:'doc',selectedBlockIds:()=>[],persist:unexpected,exportNote:unexpected,settle:unexpected,
+  componentPreview:()=>({pending:true,blocks:content.blocks,stage:unexpected})
+ })
+ try{
+  const receipt=await handler({action,context,sessionId:'note',generationId:'draft',requestId:'after-preview',args:{scope:'note',theme:'dark'}})
+  expect(receipt).toMatchObject({status:'pending',message:expect.stringContaining('应用修改')})
+  expect(receipt).not.toHaveProperty('effect')
+ }finally{handler.dispose()}
+})

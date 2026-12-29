@@ -542,6 +542,9 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
           composerChildren.current.add(childId)
           const result=await props.bridge.request('generate',{sessionId:props.sessionId,requestId:childId,entryPoint:'component',mode:'component',prompt:args.prompt,title:context.title||'',markdown:context.markdown||'',selection:context.selection||'',context:context.context||{scope:'none',components:[]},images:context.images||[]}).finally(()=>composerChildren.current.delete(childId))
           if(!current()||composerPlans.current!==candidate)throw Error('笔记预览请求已取消。')
+          if(result?.kind==='conversation'&&typeof result.markdown==='string'&&result.markdown.trim()){
+            return{status:'pending',message:result.markdown.trim()}
+          }
           if(result?.kind!=='component')throw Error('组件未返回可预览内容。')
           candidate.components.push(result)
           return{status:'succeeded',data:{pendingPreview:true,actionId:candidate.requestId},message:'组件建议已准备，等待用户确认；笔记正文尚未修改。'}
@@ -587,7 +590,7 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
       ...sharedActions,initialFingerprint:()=>capabilityFingerprint.current,generationId:()=>request.current,
       current:input=>current()||live&&backgroundPreview(input?.generationId)&&
         (input.action==='notes.blocks.read'||input.previewOnly===true&&['notes.blocks.apply','notes.blocks.undo'].includes(input.action)),
-      componentPreview:generationId=>{const state=composerPlans.current;if(!state||state.requestId!==generationId||inlineRequest.current||generatingBlock.current)return;return{blocks:state.projected??editor.document,stage:(plan:NativeNotePreviewPlan)=>{if(composerPlans.current!==state||request.current!==generationId)throw Error('笔记预览请求已变化。');state.plans.push(plan);state.projected=plan.blocks;setDocumentWriting(true)}}},
+      componentPreview:generationId=>{const state=composerPlans.current;if(!state||state.requestId!==generationId||inlineRequest.current||generatingBlock.current)return;return{pending:state.plans.length>0||state.components.length>0,blocks:state.projected??editor.document,stage:(plan:NativeNotePreviewPlan)=>{if(composerPlans.current!==state||request.current!==generationId)throw Error('笔记预览请求已变化。');state.plans.push(plan);state.projected=plan.blocks;setDocumentWriting(true)}}},
       anchoredCreate:(generationId:string)=>{const inline=inlineRequest.current;if(!inline||inline.requestId!==generationId)return false;noteInlineAnchorBlock(editor,inline.anchor,client.current);return true}
     })
     const external=createExternalNoteCapabilityLease({sessionId:props.sessionId,documentId:client.current,current,busy:()=>!!request.current||exportPending.current||!!importing.current.size||noteResearchBlocks(editor.document).some(block=>inlineComponents.isGenerating(block.id)&&![...capabilityCards.current.values()].includes(block.id)),snapshot,
