@@ -53,7 +53,7 @@ function runStartup({
       setPath: (name: string, value: string) => { paths[name] = value },
       getVersion: () => '1.8.5',
       requestSingleInstanceLock: () => { events.push('lock'); expect(paths.userData).toBe('/tmp/app-data/sherlock-desktop'); return ownsLock },
-      quit, on: listeners.on.bind(listeners),
+      quit, on: listeners.on.bind(listeners), once: listeners.once.bind(listeners),
       whenReady: () => ({
         then: (callback: () => Promise<void>) => ({
           catch: (handleError: (error: unknown) => Promise<void>) => {
