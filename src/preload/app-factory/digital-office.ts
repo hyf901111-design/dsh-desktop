@@ -1512,8 +1512,9 @@ export function mountDigitalOffice(
     initial.disconnect()
     hidePane()
     if (opening) {
-      // Leave the native workspace visible behind the logo while layers decode.
-      scene.frame.style.opacity = '0'
+      // The return flight already covers the frame. Chromium throttles an
+      // opacity-zero cross-process frame, including its first WebGL paint.
+      if (!returnTo) scene.frame.style.opacity = '0'
       container.prepend(scene.frame)
       // A failed document must not hide its own error behind the wordmark.
       revealTimeout = win.setTimeout(revealTown, 15000)

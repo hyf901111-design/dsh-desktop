@@ -35,9 +35,14 @@ let office, pages
 function open() {
   office?.dispose()
   document.body.dataset.workspaceSurface = 'app-factory'
-  pane.replaceChildren()
+  const opening = document.createElement('div')
+  opening.dataset.townOpening = ''
+  pane.replaceChildren(opening)
   office = mountDigitalOffice(pane,pages,()=>true,window.officeRequest,undefined,
     { topbar:rail, mount:()=>({theme(){},dispose(){}}) },undefined,undefined,computers)
+  if (document.documentElement.hasAttribute('data-town-pulling') &&
+      pane.querySelector('[data-digital-office=scene]')?.style.opacity === '0')
+    throw Error('Do not throttle the scene behind the return flight')
 }
 const computers = mountTownComputers(document, ()=>'reader', async () => open())
 home.querySelector('button').onclick = open

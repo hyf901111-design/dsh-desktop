@@ -142,6 +142,11 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, photo:
     } else if (progress < 1 || !landing) frame = win.requestAnimationFrame(tick)
     else frame = 0
   }
+  // Start decoding before app navigation begins work on the main thread.
+  if (paint && frames.length) {
+    decode(frames.length - 1)
+    decode(frames.length - 2)
+  }
   reduced.addEventListener('change', skip)
   frame = win.requestAnimationFrame(tick)
   return {
