@@ -9,6 +9,20 @@ export type HomeStop = { lot: number; org?: string; focused?: boolean }
 export type Stop = { id: string; index: number } & (OfficeStop | HomeStop)
 export type Computer = ReturnType<typeof createComputer>
 
+// With reduced motion the final desk JPEG and the scenery PNG can finish
+// on consecutive tasks. A stalled GPU must never hold up the handoff.
+async function readBackdrop(snapshot: Promise<ParkPhoto | undefined>) {
+  let timer: number | undefined
+  try {
+    return await Promise.race([
+      snapshot,
+      new Promise<undefined>(resolve => { timer = window.setTimeout(() => resolve(undefined), 32) }),
+    ])
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
 function english() {
   const root = document.documentElement
   return /^en(?:-|$)/i.test(root.dataset.odysseyLocale || root.lang)
@@ -45,7 +59,7 @@ export function createComputer(signal: AbortSignal) {
   const locale = new MutationObserver(localize)
   locale.observe(root, { attributes: true, attributeFilter: ['lang', 'data-odyssey-locale'] })
   document.body.append(shield)
-  let flight: { stop: Stop; recorder: ReturnType<typeof recordFlight>; exit(): void; enter(shot?: ComputerFlight): void; sent: boolean; park?: ParkPhoto } | undefined
+  let flight: { stop: Stop; recorder: ReturnType<typeof recordFlight>; exit(): void; enter(shot?: ComputerFlight): void; sent: boolean; park?: Promise<ParkPhoto | undefined> } | undefined
   let timer = 0
   const dismiss = () => {
     if (!flight) return
@@ -109,21 +123,21 @@ export function createComputer(signal: AbortSignal) {
       flight.recorder.capture(canvas)
     },
     rememberPark(snapshot: Promise<ParkPhoto | undefined>) {
-      const active = flight
-      void snapshot.then(park => {
-        if (active && active === flight && !active.sent) active.park = park
-      }).catch(() => {})
+      const pending = snapshot.catch(() => undefined)
+      if (flight && !flight.sent) flight.park = pending
     },
     arrived() {
       if (!flight || flight.sent) return
       flight.sent = true
       timer = window.setTimeout(dismiss, 8000)
       const active = flight
-      void active.recorder.finish().catch(() => undefined).then(shot => {
-        if (active === flight && !signal.aborted) {
-          if (shot && active.park) shot.park = active.park
-          active.enter(shot)
+      void active.recorder.finish().catch(() => undefined).then(async shot => {
+        if (active !== flight || signal.aborted) return
+        if (shot && active.park) {
+          const park = await readBackdrop(active.park)
+          if (park) shot.park = park
         }
+        if (active === flight && !signal.aborted) active.enter(shot)
       })
     },
     dismiss,
