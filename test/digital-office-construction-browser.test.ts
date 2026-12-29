@@ -199,7 +199,10 @@ async function exercise(park: boolean) {
       expect(claims).toEqual([])
       await place.click()
       await hills.getByText('001–120 号', { exact: true }).click()
-    } else await town.click()
+    } else {
+      // The closer plaza camera can put the residential canvas centre below the viewport.
+      await town.press('Enter')
+    }
     await hills.waitFor()
     await lot(2).waitFor()
     await capture('empty')
@@ -324,7 +327,7 @@ async function exercise(park: boolean) {
       expect(await vacant.count()).toBe(0)
       await own.click()
     } else {
-      await town.click()
+      await town.press('Enter')
       await own.click()
     }
     const study = hills.locator('#hills-study')

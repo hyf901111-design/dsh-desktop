@@ -7,10 +7,18 @@ import { displayModels } from './hills-models'
 import type { MarketTrip } from './market-flight'
 import { counters, type Counter } from './hills-hall'
 import { showHall, showroom } from './hills-showroom'
-import { coin, close, rotate, back, check, home } from './town-glyphs'
+import { coin, close, rotate, back, home } from './town-glyphs'
 import styles from './hills-market.css?raw'
 
 const names = ['一', '二', '三']
+const categories: Record<Counter, string> = {
+  yard: '庭院',
+  style: '建筑',
+  roof: '屋顶',
+  room: '软装',
+  expand: '扩建',
+  furniture: '家具',
+}
 type Callbacks = {
   trip: MarketTrip
   returnLabel: () => string
@@ -26,22 +34,21 @@ type Callbacks = {
 export function createMarket(signal: AbortSignal, actions: Callbacks) {
   const modal = document.createElement('dialog')
   modal.id = 'hills-market'
-  modal.setAttribute('aria-labelledby', 'hills-market-title')
   const style = document.createElement('style')
   style.textContent = styles
   document.head.append(style)
   modal.innerHTML = `
     <header>
       <button type="button" class="hm-back">${back}<span></span></button>
-      <h2 id="hills-market-title">市场</h2>
+      <div class="hm-categories" role="group" aria-label="商品分类" hidden></div>
       <div class="hm-balance" title="我的社区积分">${coin}<strong></strong> 积分</div>
       <button type="button" class="hm-close" title="关闭市场" aria-label="关闭市场">${close}</button>
     </header>
     <section class="hm-hall" aria-label="市场大厅"></section>
     <section class="hm-display" hidden>
       <div class="hm-desk">
-        <div class="hm-rotate">${rotate} 拖动旋转</div>
-        <div class="hm-caption"><strong></strong><span></span></div>
+        <div class="hm-rotate">${rotate}</div>
+        <div class="hm-caption"></div>
       </div>
       <div class="hm-options" role="group" aria-label="挑选商品"></div>
     </section>
@@ -62,13 +69,10 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
           )
           .join('')}
       </div>
-      <div class="hm-rotate">${rotate} 拖动旋转</div>
+      <div class="hm-rotate">${rotate}</div>
     </section>
     <footer>
-      <div class="hm-info">
-        <div class="hm-result" role="status"></div>
-        <div class="hm-rule"></div>
-      </div>
+      <div class="hm-result" role="status"></div>
       <div class="hm-actions">
         <button type="button" id="hills-go-home">${home}<span></span></button>
         <button type="button" id="hills-upgrade" hidden disabled></button>
@@ -84,6 +88,20 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
   const buy = get<HTMLButtonElement>('#hills-decorate')
   const visit = get<HTMLButtonElement>('#hills-go-home')
   const leave = get<HTMLButtonElement>('.hm-back')
+  const nav = get('.hm-categories')
+  const tabs = counters.map(({ id, name }) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.dataset.category = id
+    button.textContent = categories[id]
+    button.title = name
+    button.setAttribute('aria-label', name)
+    button.onclick = () => {
+      if (zone !== id) openZone(id)
+    }
+    nav.append(button)
+    return { id, button }
+  })
   const hall = get('.hm-hall'),
     display = get('.hm-display'),
     compare = get('.hm-models')
@@ -135,7 +153,6 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     busy = false
     text('.hm-balance strong', '')
     text('.hm-result', '')
-    text('.hm-rule', '')
   }
   function retreat() {
     if (!modal.open || busy) return
@@ -155,8 +172,15 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     display.hidden = !id || id === 'expand'
     leave.disabled = false
     modal.scrollTop = 0
-    text('.hm-back span', id ? '返回市场' : actions.returnLabel())
-    text('h2', counters.find((c) => c.id === id)?.name ?? '市场')
+    leave.title = id ? '返回市场' : actions.returnLabel()
+    leave.setAttribute('aria-label', leave.title)
+    text('.hm-back span', id ? '' : leave.title)
+    modal.setAttribute('aria-label', counters.find((c) => c.id === id)?.name ?? '市场')
+    nav.hidden = !id
+    get('.hm-close').hidden = !id
+    // Reuse the same home action in the hall and at checkout.
+    if (!id) get('header').append(visit)
+    else if (!previous) get('.hm-actions').prepend(visit)
     if (!id) {
       dark = actions.night()
       gallery ??= showHall(hall, surfaces, dark, openZone, actions.trip, arriving)
@@ -167,7 +191,8 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
         const button = document.createElement('button')
         button.type = 'button'
         button.dataset.sku = item.sku
-        button.innerHTML = '<i></i><b></b><small></small><span>' + check + '</span>'
+        button.innerHTML = '<i></i><b></b><small></small>'
+        button.title = item.hint
         button.querySelector('i')!.style.backgroundColor = item.color
         button.querySelector('b')!.textContent = item.name
         button.onclick = () => {
@@ -182,8 +207,8 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
       }
     }
     update(homes)
-    const focus = previous && !id ? hall.querySelector<HTMLButtonElement>('[data-counter="' + previous + '"]') : leave
-    if (id || previous) focus?.focus({ preventScroll: true })
+    if (id) get('.hm-categories [aria-pressed="true"]').focus({ preventScroll: true })
+    else if (previous) get('[data-counter="' + previous + '"]').focus({ preventScroll: true })
   }
   function equipped(item: HomeItem) {
     return (
@@ -231,15 +256,11 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     upgrade.disabled = busy || gap > 0 || upgrade.hidden
     if (next && owner && wallet) {
       upgrade.dataset.level = String(next.level)
-      upgrade.textContent = busy ? '升级中…' : next.cost + ' 积分升级至' + names[next.level - 1] + '级'
+      upgrade.textContent = busy ? '升级中…' : '升级至' + names[next.level - 1] + '级 · ' + next.cost + ' 积分'
     } else delete upgrade.dataset.level
-    if (!owner) return '选好地块后，从一级住宅开始'
+    if (!owner) return ''
     if (!wallet) return '暂时无法读取积分'
-    if (!next) return '山景别墅已是最高等级'
-    if (!gap) return '可以升级为' + next.name
-    return wallet.today >= dailyUploads
-      ? '今日积分已领满，明天再来吧'
-      : '再上传 ' + Math.ceil(gap / uploadPoints) + ' 份新文档可升级为' + next.name
+    return gap ? '还差 ' + gap + ' 积分' : ''
   }
   function product(data: TownHomes, item: HomeItem) {
     const { closet, wallet, organization } = data
@@ -257,12 +278,11 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
           : '使用中'
         : cost
           ? cost + ' 积分'
-          : entry.cost && closet?.owned.includes(entry.sku)
+          : entry.cost && (closet?.owned.includes(entry.sku) || closet?.starter === entry.sku)
             ? '已拥有'
             : '免费'
     }
-    text('.hm-caption strong', item.name)
-    text('.hm-caption span', item.hint)
+    text('.hm-caption', item.hint)
     booth?.show(owner, item)
     buy.hidden = !owner || !closet || !wallet || current
     buy.disabled = busy || buy.hidden || !enough
@@ -275,14 +295,11 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
         price: String(price),
         version: String(closet.version),
       })
-    buy.textContent = busy ? '处理中…' : price ? price + ' 积分' + (furniture ? '解锁' : '购买并使用') : '免费使用'
-    if (!owner) return '建房后可以在这里搭配自己的家'
+    buy.textContent = busy ? '处理中…' : price ? (furniture ? '解锁' : '购买并使用') + ' · ' + price + ' 积分' : '免费使用'
+    if (!owner) return ''
     if (!closet || !wallet) return '暂时无法读取已购商品'
-    if (current) return furniture ? '已解锁，回家后可自由摆放' : '家中正在使用' + item.name
     if (!enough) return '还差 ' + (price - wallet.balance) + ' 积分'
-    if (item.slot === 'style' && !closet.starter) return '首款住宅风格免费，保留已有布置'
-    if (furniture) return '解锁后，在家中「布置房间」里摆放'
-    return price ? '购买后可随时换回已拥有的款式' : '换用已拥有的款式不消耗积分'
+    return item.slot === 'style' && !closet.starter ? '首款免费' : ''
   }
   function update(data?: TownHomes) {
     if (!modal.open || !data) return
@@ -293,21 +310,21 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     gallery?.viewer(data.viewer ?? owner)
     const { wallet } = data
     text('.hm-balance strong', wallet?.balance.toLocaleString('zh-CN') ?? '—')
+    get('.hm-balance').title = wallet
+      ? `知识库上传新文档每份 +${uploadPoints} 积分，同一内容只计一次 · 今日 ${wallet.today}/${dailyUploads} 份`
+      : '我的社区积分'
     modal.toggleAttribute('data-busy', busy)
     leave.disabled = busy
+    for (const { id, button } of tabs) {
+      button.disabled = busy
+      button.setAttribute('aria-pressed', String(id === zone))
+    }
     visit.hidden = !actions.canVisit() || (!owner && !data.vacantLots?.length)
     visit.disabled = busy
     modal.toggleAttribute('data-owner', !!owner)
-    text('#hills-go-home span', !owner ? '选地建房' : zone === 'furniture' ? '回家布置' : '回家看看')
-    const result = zone === 'expand' ? levels(data) : selected ? product(data, selected) : '点击柜台挑选商品'
-    text('.hm-result', busy ? (zone === 'expand' ? '正在升级住宅…' : '正在更新住宅…') : message || result)
-    text(
-      '.hm-rule',
-      '知识库上传新文档每份 +' +
-        uploadPoints +
-        ' 积分，同一内容只计一次' +
-        (wallet ? ' · 今日 ' + wallet.today + '/' + dailyUploads + ' 份' : ''),
-    )
+    text('#hills-go-home span', !owner ? '选地建房' : zone === 'furniture' ? '回家布置' : '回家')
+    const result = zone === 'expand' ? levels(data) : selected ? product(data, selected) : ''
+    text('.hm-result', busy ? '' : message || result)
   }
   visit.onclick = () => {
     if (busy || visit.hidden) return
@@ -345,7 +362,7 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
     message =
       ok || equipped(item)
         ? item.slot === 'furniture'
-          ? '已解锁' + item.name + '，可回家摆放'
+          ? '已解锁' + item.name
           : '已换用' + item.name
         : '未确认本次变更，请核对积分和已有款式'
     update(homes)
@@ -392,6 +409,7 @@ export function createMarket(signal: AbortSignal, actions: Callbacks) {
   return {
     open(data?: TownHomes) {
       if (modal.open || signal.aborted) return
+      modal.setAttribute('aria-label', '市场')
       homes = data
       owner = data?.homes.find((h) => h.mine)
       if (!data) {

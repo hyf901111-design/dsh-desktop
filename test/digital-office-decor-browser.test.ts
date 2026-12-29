@@ -148,10 +148,26 @@ it('在市场试搭和购买，另一位住户在地图和房间中看到变更�
       ['room', 'linen', 20],
       ['furniture', 'concert', 20],
     ] as const) {
-      await market.locator('[data-counter=' + slot + ']').click()
+      // Enter one stall, then compare other categories directly without leaving the preview.
+      if (slot === 'style') await market.locator('[data-counter=style]').click()
+      const category = market.locator('[data-category=' + slot + ']')
+      if (slot !== 'style') await category.click()
+      expect(await category.getAttribute('aria-pressed')).toBe('true')
       await market.locator('.hm-options [data-sku=' + sku + ']').click()
       await market.locator('.hm-desk canvas').press('ArrowRight')
+      expect(await market.locator('.hm-result').innerText()).toBe('')
       expect(await buy.getAttribute('data-price')).toBe(String(cost))
+      expect(await buy.innerText()).toContain(cost + ' 积分')
+      if (slot === 'style') {
+        if (process.env.OFFICE_CAPTURE)
+          await first.tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, 'market-preview.png') })
+        await first.tab.setViewportSize({ width: 725, height: 760 })
+        expect(await market.evaluate((el: HTMLElement) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+        expect(await market.locator('[data-category]:visible').count()).toBe(6)
+        if (process.env.OFFICE_CAPTURE)
+          await first.tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, 'market-preview-small.png') })
+        await first.tab.setViewportSize({ width: 1380, height: 840 })
+      }
       await buy.evaluate((b: HTMLButtonElement) => b.click())
       expect(orders).not.toContain(sku)
       await buy.dblclick()
@@ -164,11 +180,16 @@ it('在市场试搭和购买，另一位住户在地图和房间中看到变更�
         await expect.poll(async () => (await mapImage()) !== latest, { timeout: 18000, interval: 520 }).toBe(true)
         latest = await mapImage()
       }
-      if (slot !== 'furniture') await market.locator('.hm-back').click()
+      if (slot === 'roof') {
+        await market.locator('.hm-back').click()
+        await market.locator('[data-counter=roof]').click()
+        expect(await market.locator('.hm-options [data-sku=slate]').getAttribute('aria-pressed')).toBe('true')
+        expect(await buy.isVisible()).toBe(false)
+      }
     }
     expect(orders).toEqual(['timber', 'slate', 'pergola', 'linen', 'concert'])
     expect(wallet.balance).toBe(0)
-    await peer.town.click()
+    await peer.town.press('Enter')
     await peer.hills.locator('.hill-pins button[aria-label*="演练用户"]').click()
     await peer.hills.locator('#hills-study').waitFor()
     expect(await peer.hills.locator('#hills-arrange').isVisible()).toBe(false)
