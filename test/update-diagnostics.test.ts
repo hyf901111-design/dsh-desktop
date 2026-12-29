@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { recordUpdateDiagnostic } from '../src/main/update/update-diagnostics'
+import { recordUpdateDiagnostic, updateLogCategory } from '../src/main/update/update-diagnostics'
 import type { UpdateStatus } from '../src/shared/contracts'
 
 let directory: string
@@ -13,6 +13,15 @@ afterEach(async () => {
 })
 
 const base: UpdateStatus = { currentVersion: '2.0.6', availableVersion: '2.1.2', phase: 'downloading', manual: false }
+it('limits updater console diagnostics to known codes, HTTP status and fixed categories', () => {
+  expect(updateLogCategory(Error('Local update metadata HTTP 503 from /private'))).toBe('HTTP 503')
+  expect(updateLogCategory('aborted /private')).toBe('interrupted')
+  expect(updateLogCategory('ERR_UPDATER_INVALID_SIGNATURE /private')).toBe('ERR_UPDATER_INVALID_SIGNATURE')
+  expect(updateLogCategory('sha512 checksum mismatch, expected AAAA, got BBBB')).toBe('checksum')
+  expect(updateLogCategory('response body /private')).toBe('unknown')
+  expect(updateLogCategory({ toString() { throw Error('do not stringify unknown objects') } })).toBe('unknown')
+})
+
 async function entries(count: number) {
   return vi.waitFor(async () => {
     const output = await readFile(join(directory, 'update.jsonl'), 'utf8')

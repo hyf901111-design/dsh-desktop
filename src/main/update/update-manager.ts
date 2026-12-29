@@ -13,7 +13,7 @@ import { readPreviewUpdateConfig } from '../../../scripts/lib/windows-preview-up
 import { WindowsPreviewProvider } from './windows-preview-provider'
 import { WindowsPreviewUpdater } from './windows-preview-updater'
 import { installMacUpdateTransfer, cancelMacUpdateTransfer, type MacTransferProgress } from './mac-download'
-import { recordUpdateDiagnostic } from './update-diagnostics'
+import { recordUpdateDiagnostic, updateLogCategory } from './update-diagnostics'
 import { isSignatureRejection, readRejectedPackage, rememberRejectedPackage, updatePackageId } from './update-failure'
 import type { UpdateStatus } from '../../shared/contracts'
 import {
@@ -86,7 +86,7 @@ export async function initializeWindowsPreviewUpdates(): Promise<boolean> {
     autoUpdater = previewUpdater
     windowsPreviewConfigured = true
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[updater] Invalid Windows preview update configuration', error)
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[updater] Invalid Windows preview update configuration', updateLogCategory(error))
   }
   return windowsPreviewConfigured
 }
@@ -123,7 +123,7 @@ export async function initializeLocalUpdateChecks(input: LocalUpdateEnvironment,
   }
   configureUpdater(true)
   updateAccess = input.downloadRequested ? 'download-only' : 'check-only'
-  console.info('[updater] isolated local update mode', updateAccess, paths.feed)
+  console.info('[updater] isolated local update mode', updateAccess)
 }
 
 function assertUpdateAccess(installation = false): void {
@@ -186,7 +186,7 @@ export function startUpdateManager(): void {
     return
   }
 
-  void repairRenamedMacDock().catch(error => console.warn('[updater] Dock migration deferred', error))
+  void repairRenamedMacDock().catch(error => console.warn('[updater] Dock migration deferred', updateLogCategory(error)))
   configureUpdater()
   rejectedPackage = readRejectedPackage(app.getPath('userData'))
   try { diagnosticDirectory = app.getPath('logs') } catch { /* Diagnostics are optional. */ }
@@ -472,7 +472,7 @@ export function stopUpdateManager(): Promise<void> {
     powerMonitor.removeListener('resume', checkAfterActivity)
     powerMonitor.removeListener('unlock-screen', checkAfterActivity)
   }
-  return localDownloadUpdater?.dispose().catch(error => console.warn('[updater] isolated cache cleanup refused', error)) ?? Promise.resolve()
+  return localDownloadUpdater?.dispose().catch(error => console.warn('[updater] isolated cache cleanup refused', updateLogCategory(error))) ?? Promise.resolve()
 }
 
 function configureUpdater(localCheckOnly = false): void {
@@ -488,11 +488,13 @@ function configureUpdater(localCheckOnly = false): void {
   // Do not hand an archive to Squirrel before the final freshness check.
   if (!localCheckOnly) autoUpdater.autoInstallOnAppQuit = false
   autoUpdater.allowPrerelease = false
+  // State transitions are already logged by broadcast(). Do not duplicate
+  // third-party verbose messages, especially those containing signed URLs.
   autoUpdater.logger = {
-    info: (...args: unknown[]) => console.info('[updater]', ...args),
-    warn: (...args: unknown[]) => console.warn('[updater]', ...args),
-    error: (...args: unknown[]) => console.error('[updater]', ...args),
-    debug: (...args: unknown[]) => console.debug('[updater]', ...args)
+    info: () => {},
+    warn: (message: unknown) => console.warn('[updater]', updateLogCategory(message)),
+    error: (message: unknown) => console.error('[updater]', updateLogCategory(message)),
+    debug: () => {}
   }
 
   autoUpdater.on('checking-for-update', () => {

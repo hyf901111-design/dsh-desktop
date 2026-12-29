@@ -8,6 +8,23 @@ const phases = new Set([
 ])
 const safeCode = /\b(?:ERR_UPDATER_INVALID_SIGNATURE|errSecCSReqFailed|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENOSPC|EACCES|EPERM|ERR_INTERNET_DISCONNECTED|ERR_NAME_NOT_RESOLVED)\b/
 
+// electron-updater forwards response bodies, temporary archive URLs and
+// NSError objects to its logger. Only emit known categories, never the inputs.
+export function updateLogCategory(value: unknown): string {
+  const message = typeof value === 'string' ? value : value instanceof Error ? value.message : ''
+  if (typeof message !== 'string') return 'unknown'
+  const code = safeCode.exec(message)?.[0]
+  if (code) return code
+  if (/checksum|sha.?512|hash mismatch|校验失败/i.test(message)) return 'checksum'
+  if (/signature|签名/i.test(message)) return 'signature'
+  if (/timed?\s*out|超时/i.test(message)) return 'timeout'
+  if (/aborted|socket hang up|disconnected/i.test(message)) return 'interrupted'
+  if (/range.unsupported|不支持差分Range/i.test(message)) return 'range-unsupported'
+  if (/cache|缓存/i.test(message)) return 'cache'
+  const status = /\bHTTP(?:\/\d(?:\.\d)?)?\s+([45]\d\d)\b/i.exec(message)
+  return status ? `HTTP ${status[1]}` : 'unknown'
+}
+
 function version(value?: string): string | undefined {
   return typeof value === 'string' && /^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(value) ? value : undefined
 }
