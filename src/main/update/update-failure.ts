@@ -6,7 +6,14 @@ import type { UpdateInfo } from 'builder-util-runtime'
 // The same version may be republished with a corrected archive. Compare the
 // published checksums, not the download URL (which may have a short-lived token).
 export function updatePackageId(info: UpdateInfo, currentVersion: string): string {
-  const hashes = info.files?.map(file => file.sha512).filter(Boolean).sort()
+  // MacUpdater installs a ZIP. Our standard feed also lists the manual DMG,
+  // which can change independently. Keep the original full fingerprint for
+  // ambiguous multi-architecture feeds and manifests without a ZIP digest.
+  const archives = process.platform === 'darwin'
+    ? info.files?.filter(file => typeof file.url === 'string' && /\.zip$/i.test(file.url.split(/[?#]/, 1)[0] ?? ''))
+    : undefined
+  const files = archives?.length === 1 && archives[0]?.sha512 ? archives : info.files
+  const hashes = files?.map(file => file.sha512).filter(Boolean).sort()
   return createHash('sha256')
     .update(JSON.stringify([process.execPath, currentVersion, info.version, hashes?.length ? hashes : info.sha512]))
     .digest('hex')

@@ -317,6 +317,47 @@ it('remembers a rejected archive across relaunches and retries a corrected build
   await vi.waitFor(() => expect(manager.getUpdateStatus().phase).toBe('downloaded'))
 })
 
+it('does not unpack a rejected Mac ZIP again when only the companion DMG changes', async () => {
+  const digest = (byte: number) => Buffer.alloc(64, byte).toString('base64')
+  const zip = { url: '../../releases/v1.3.3/mac-arm64.zip', sha512: digest(1) }
+  const dmg = { url: '../../releases/v1.3.3/mac-arm64.dmg', sha512: digest(2) }
+  const feed = { version: host.latest, files: [zip, dmg] }
+  host.updater.checkForUpdates.mockImplementation(async () => host.updater.emit('update-available', feed))
+  host.updater.downloadUpdate.mockImplementation(async () => host.updater.emit('update-downloaded', feed))
+  await preparing()
+  host.native.emit('error', rejectedSignature())
+  await manager.downloadAvailableUpdate()
+
+  dmg.sha512 = digest(3)
+  zip.url = 'https://updates.invalid/latest/mac-arm64.zip?download=2'
+  feed.files.reverse()
+  await manager.checkForUpdates(true)
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', failureReason: 'signature' })
+  expect(host.updater.downloadUpdate).toHaveBeenCalledOnce()
+  expect(host.native.checkForUpdates).toHaveBeenCalledOnce()
+
+  zip.sha512 = digest(4)
+  await manager.checkForUpdates()
+  await vi.waitFor(() => expect(host.native.checkForUpdates).toHaveBeenCalledTimes(2))
+  expect(host.updater.downloadUpdate).toHaveBeenCalledTimes(2)
+  host.native.emit('update-downloaded')
+  await vi.waitFor(() => expect(manager.getUpdateStatus().phase).toBe('downloaded'))
+  expect(host.native.quitAndInstall).not.toHaveBeenCalled()
+})
+
+it('keeps both ZIP digests in the identity of an ambiguous multi-architecture feed', async () => {
+  const { updatePackageId } = await import('../src/main/update/update-failure')
+  const id = (intel: number, arm: number) => updatePackageId({
+    version: host.latest, releaseDate: '2026-12-29', path: 'app.zip', sha512: '',
+    files: [
+      { url: 'mac-arm64.zip', sha512: Buffer.alloc(64, arm).toString('base64') },
+      { url: 'mac-x64.zip', sha512: Buffer.alloc(64, intel).toString('base64') }
+    ]
+  }, '1.3.2')
+  expect(id(1, 2)).not.toBe(id(3, 2))
+  expect(id(1, 2)).not.toBe(id(1, 3))
+})
+
 it('recovers from a late signature rejection without blaming the newer pending release', async () => {
   vi.useFakeTimers()
   await manager.checkForUpdates()
