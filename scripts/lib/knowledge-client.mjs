@@ -400,6 +400,7 @@ export function installKnowledgeSidebar({service,document:doc=document}) {
   const type=event.type.replace('odyssey:open-','odyssey-')
   if(!service.getTab?.(type))return
   const target=scope()
+  doc.dispatchEvent(new win.Event('sherlock:panel-game-opening'))
   service.openTab({type,meta:{sherlockPanel:'right'}},target)
   service.setPanelState?.({open:true},target)
   revealNativeToggle()

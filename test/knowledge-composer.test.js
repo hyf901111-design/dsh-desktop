@@ -309,6 +309,8 @@ it('reactivates an existing recent file in a collapsed compact panel on each exp
 it('opens the single game tab in the current right panel from a draft or an existing session', async () => {
   const window = new Window(), { document } = window
   let sessionId
+  const opening=vi.fn()
+  document.addEventListener('sherlock:panel-game-opening',opening)
   const service = {
     registerTab: () => () => {}, getSnapshot: () => ({ sessionId }),
     getTab: type => ['odyssey-cyclops', 'odyssey-sirens', 'odyssey-ithaca'].includes(type) && { single: true },
@@ -334,6 +336,9 @@ it('opens the single game tab in the current right panel from a draft or an exis
     expect(open('sirens')).toBe(true)
     expect(open('ithaca')).toBe(true)
     expect(service.openTab).toHaveBeenCalledTimes(6)
+    expect(opening).toHaveBeenCalledTimes(6)
+    for(const [index,time] of opening.mock.invocationCallOrder.entries())
+      expect(time).toBeLessThan(service.openTab.mock.invocationCallOrder[index])
   } finally { await window.happyDOM.abort() }
 })
 

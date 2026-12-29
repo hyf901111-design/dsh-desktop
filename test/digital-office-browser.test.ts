@@ -287,6 +287,23 @@ it('shares one conversation and group draft between the trusted composer and the
     expect(await scene.locator('#community-map img').evaluateAll((images: HTMLImageElement[]) =>
       images.length >= 10 && images.every(image => image.complete && image.naturalWidth > 0))).toBe(true)
     await capture('town-ready')
+    // The map should dismiss a stale restored panel, but let the user open
+    // a game deliberately without leaving the town or changing its session.
+    expect(await page.evaluate(() => {
+      let hidden = 0
+      const hide = () => { hidden++ }
+      const publish = () => window.dispatchEvent(new Event('sherlock:global-right-panel-state'))
+      document.addEventListener('sherlock:app-factory-hide-chat', hide)
+      document.body.dataset.odysseyGlobalRightOpen = 'true'
+      publish()
+      const restored = hidden
+      document.dispatchEvent(new Event('sherlock:panel-game-opening'))
+      publish()
+      document.removeEventListener('sherlock:app-factory-hide-chat', hide)
+      delete document.body.dataset.odysseyGlobalRightOpen
+      return [restored,hidden]
+    })).toEqual([1,1])
+
     const rail = page.locator('[data-dsh-sidebar-root]')
     const expanded = () => rail.getAttribute('data-dsh-sidebar-wide')
     await expect.poll(expanded).toBe('false')

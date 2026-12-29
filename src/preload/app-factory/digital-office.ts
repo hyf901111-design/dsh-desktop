@@ -950,12 +950,18 @@ export function mountDigitalOffice(
     if (!entered && !lobbyPanelRequested && doc.body.dataset.odysseyGlobalRightOpen === 'true' &&
         doc.body.dataset.appFactoryChatSession === sessionId) hidePane()
   }
+  // The Explore menu and navigation shortcuts open game tabs directly,
+  // without clicking the global panel toggle.
+  function panelGameOpening() {
+    if (active() && !entered) lobbyPanelRequested = true
+  }
   function panelToggle(event: MouseEvent) {
     if (active() && !entered && event.target instanceof win.Element &&
         event.target.closest('[data-odyssey-panel-entry="right"][aria-expanded="false"]')) lobbyPanelRequested = true
   }
   win.addEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
   doc.addEventListener('click', panelToggle, true)
+  doc.addEventListener('sherlock:panel-game-opening', panelGameOpening)
   const show = () => {
     if (!active() || !sessionId) return
     lobbyPanelRequested = true
@@ -1527,6 +1533,7 @@ export function mountDigitalOffice(
       opening?.remove()
       win.removeEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
       doc.removeEventListener('click', panelToggle, true)
+      doc.removeEventListener('sherlock:panel-game-opening', panelGameOpening)
       stopTrackingPointer()
       initial.disconnect()
       observer.disconnect()
