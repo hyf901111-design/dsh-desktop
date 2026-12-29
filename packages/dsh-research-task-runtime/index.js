@@ -1173,13 +1173,17 @@ function timestamp(value, fallback) {
 // The client appends this presentation-only line to both automatic and manual
 // frames. Remove only that complete known wrapper when matching an unchanged
 // source recipe; changed business instructions must still use the normal path.
-function sourceRetryPrompt(prompt) {
+function sourceRetryPrompt(prompt, allowLegacyAutoFrame = false) {
   const suffix = '按给定边界重排完整可视化内容，必要时允许内部滚动；不得缩小字形或隐藏有效内容。遵循已有设计合同：业务标题13px/20px、指标23px/26px、内容内边距12px，数字英文DINPro、中文Noto Sans SC。组件交互控件使用黑白灰，保留图表与业务状态色。'
-  if (!prompt.endsWith(suffix)) return prompt
-  const newline = prompt.lastIndexOf('\n'), bounds = prompt.slice(newline + 1, -suffix.length)
+  const fullFrame = prompt.endsWith(suffix)
+  // Short automatic frames only existed on legacy cards. They must never
+  // restore a saved data source, deferred plan, or trusted host context.
+  if (!fullFrame && !allowLegacyAutoFrame) return prompt
+  const newline = prompt.lastIndexOf('\n'), bounds = prompt.slice(newline + 1, fullFrame ? -suffix.length : undefined)
   if (newline < 0) return prompt
   const auto = bounds.match(/^组件初始尺寸 ([\d.]+)×([\d.]+)px；自动布局按内容密度选择规格。$/u)
   if (auto && auto.slice(1).every(value => Number.isFinite(Number(value)) && Number(value) > 0)) return prompt.slice(0, newline)
+  if (!fullFrame) return prompt
   const manual = bounds.match(/^用户手动框 frameBounds (\{[^\n]+\})px 是唯一尺寸依据；生成、重试、停止与完成均不得修改边界。$/u)
   if (manual) {
     try {
@@ -1472,16 +1476,19 @@ export class ResearchTaskRuntime {
     // Older workbench cards saved the panel content prompt, while their first
     // task carried the full format and visual contract. Restore only a complete
     // unchanged saved requirement; matching its first line would discard edits.
-    if (request.kind === 'container' && !changedWorkbenchRequirement && !deferredHistory && !workbenchPanelFormat(sourceRetryPrompt(request.prompt))) {
-      const requirement = sourceRetryPrompt(request.prompt)
-      const firstLine = requirement.split('\n')[0].trim()
-      if (firstLine.length >= 16) {
-        const original = [...this.tasks.values()].find(task => task.kind === 'container' &&
+    if (request.kind === 'container' && !hostContext && !changedWorkbenchRequirement && !deferredHistory &&
+        !/^工作台：[^\n]+\n本面板：/u.test(request.prompt)) {
+      const requirement = sourceRetryPrompt(request.prompt, true)
+      if (requirement.split('\n')[0].trim().length >= 16) {
+        const original = [...this.tasks.values()].reverse().find(task =>
+          task.kind === 'container' && terminalState(task.state) && !task.hostContext && !task.publicData &&
           task.parentSessionId === request.parentSessionId && task.canvasNodeId === request.canvasNodeId &&
-          workbenchPanelFormat(task.prompt) && task.prompt.includes(requirement.trim()))
+          /^工作台：[^\n]+\n本面板：[^\n]+\n/u.test(task.prompt) && workbenchPanelFormat(task.prompt) &&
+          workbenchPanelIntent(task.prompt).replace(/^本面板：[^\n]+\n/u, '') === requirement)
         if (original) {
           const geometry = request.prompt.slice(requirement.length), scoped = workbenchPanelScope(original.prompt)
-          request = Object.freeze({ ...request, prompt: scoped ? scoped.contract + geometry + scoped.scope : original.prompt + geometry })
+          const contract = sourceRetryPrompt(scoped?.contract ?? original.prompt, true)
+          request = Object.freeze({ ...request, prompt: contract + geometry + (scoped?.scope ?? '') })
         }
       }
     }

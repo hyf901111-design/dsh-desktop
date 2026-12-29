@@ -13,9 +13,9 @@ const runtimeModule = () => import('../packages/dsh-research-task-runtime/index.
 
 function expectContentFirstInstructions(prompt) {
   expect(prompt).toMatch(/理解需求[\s\S]*收集与处理内容[\s\S]*可视化交付/u)
-  expect(prompt).toMatch(/完整内容模型[\s\S]*搜索[\s\S]*排序[\s\S]*分页[\s\S]*计数/u)
+  expect(prompt).toContain('搜索、排序、分页和计数共用完整内容模型')
   expect(prompt).toMatch(/不能删减记录、正文或功能/u)
-  expect(prompt).toMatch(/不得[^\n]*样例[^\n]*缺失值[^\n]*真实业务数据/u)
+  expect(prompt).toContain('样例和缺失值不能充当真实数据')
   expect(prompt).toContain('component_presentation_schema')
   expect(prompt).toMatch(/submit_component_data[^\n]*content/u)
 }
@@ -300,6 +300,28 @@ it.each([false, true])('preserves edited workbench requirements while restoring 
     await launches.waitForStarts(1)
     expect(storage.snapshot().tasks.find(item => item.taskId === task.taskId).prompt).toBe(edited ? requirement : original)
   } finally { await runtime.dispose() }
+})
+
+it.each(['legacy','truncated','truncated-plain','bad-frame','foreign-session','foreign-card','updated-frame'])('limits legacy retry recovery to exact same-card instructions (%s)',async mode=>{
+ const {ResearchTaskRuntime}=await runtimeModule()
+ const first='请在指标面板中保留所有共同口径，逐个注明来源。'
+ const saved=first+'\n仅根据三条原始记录计算。'
+ const request=containerRequest('legacy-retry')
+ const frame='\n组件初始尺寸 320×220px；自动布局按内容密度选择规格。'
+ const latest='\n组件初始尺寸 640.5×388px；自动布局按内容密度选择规格。'
+ const contract='工作台：审查\n本面板：证据清单\n'+saved+'\n仅生成本面板，优先使用 html 类型。'
+ const stored={...request,prompt:contract+(mode==='updated-frame'?frame:''),taskId:'original',state:'failed',createdAt:1,completedAt:2,lastSeq:0,events:[]}
+ if(mode==='foreign-session')stored.parentSessionId='other-session'
+ if(mode==='foreign-card')stored.canvasNodeId='other-card'
+ const input=mode==='truncated-plain'?first:(mode==='truncated'?first:saved)+(mode==='bad-frame'?frame.replace('320','0'):latest)
+ const adapter=deferredTaskAdapter(),storage=memoryTaskStorage({version:1,tasks:[stored]})
+ const runtime=new ResearchTaskRuntime({adapter:adapter.adapter,storage,createId:sequentialTaskIds()})
+ try{
+  await runtime.restore()
+  const task=await runtime.start({...request,prompt:input})
+  await adapter.waitForStarts(1)
+  expect(storage.snapshot().tasks.find(t=>t.taskId===task.taskId).prompt).toBe(['legacy','updated-frame'].includes(mode)?contract+latest:input)
+ }finally{await runtime.dispose()}
 })
 
 it.each(['manual','auto','scoped'])('restores the exact native table contract on a %s retry while retaining the new frame geometry',async mode=>{
