@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest'
 import {JSDOM} from 'jsdom'
 import {financialRevenueDataIssue,renderFinancialRevenue,FINANCIAL_REVENUE_FIELDS,revenueSeriesColor} from '../packages/dsh-research-task-runtime/financial-revenue.js'
-import {WORKBENCH_EARLY_PLAN} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
+import {simulatedWorkbenchPlan} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
 import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
 import {readTemplateModel,templateFor} from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import {marketVariant,workbenchDesignTemplate} from '../packages/dsh-research-task-runtime/workbench-design-contract.js'
@@ -17,7 +17,7 @@ describe('source revenue segment templates',()=>{
  it.each(revenueFixtures)('retains the independent $variant data contract and latest Figma source',data=>{
   expect(financialRevenueDataIssue(data)).toBeNull();const spec=JSON.parse(acceptArtifactOutput(JSON.stringify(data)));expect(readTemplateModel(spec).data).toEqual(data)
   expect(templateFor(data).figma).toMatch(/^1917:/);expect(templateFor(data).interactions.length).toBeGreaterThan(4);const design=workbenchDesignTemplate({type:'market',artifact:data});expect(researchMarketDimensions({containerSpec:spec})).toEqual({width:980,height:410});expect(design.minWidth).toBe(480)
-  expect(WORKBENCH_EARLY_PLAN).toContain(FINANCIAL_REVENUE_FIELDS[data.variant]);expect(spec.html).toContain(data.asOf)
+  expect(simulatedWorkbenchPlan('market.'+data.variant)).toContain(FINANCIAL_REVENUE_FIELDS[data.variant]);expect(spec.html).toContain(data.asOf)
  })
  it('rejects malformed combinations, invalid disclosure dates and unstated unknowns',()=>{
   const d=geography.datasets[0]
