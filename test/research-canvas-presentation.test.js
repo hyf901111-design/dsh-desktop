@@ -1,4 +1,4 @@
-import {readFileSync} from 'node:fs'
+import {researchCreationClient} from './fixtures/research-creation-client.mjs'
 import {createRequire} from 'node:module'
 import {Script} from 'node:vm'
 import {beforeAll,it,expect} from 'vitest'
@@ -11,31 +11,12 @@ const require=createRequire(import.meta.url)
 // These patchers serialize their imported functions into the production bundle.
 // Load them natively so Vitest's SSR import aliases do not enter that bundle.
 const {patchCanvasActionsClient}=require('../scripts/lib/canvas-actions-client.mjs')
-const {stripHomeGuideNative}=require('../scripts/lib/home-guide-native.mjs')
-const {stripHomeGuidePresentationNative}=require('../scripts/lib/home-guide-presentation-native.mjs')
-const {stripHomeWorkbenchClient}=require('../scripts/lib/home-workbench-client.mjs')
-const {stripHomeGuideWorkbenchNative}=require('../scripts/lib/home-guide-workbench-native.mjs')
-const {stripMessageEditClient}=require('../scripts/lib/message-edit.mjs')
-const {stripBoardTabsClient}=require('../scripts/lib/board-tabs-client.mjs')
-const {stripSidebarNewNoteConversation}=require('../scripts/lib/sidebar-new-note.mjs')
-const {stripConversationLiveActivity}=require('../scripts/lib/conversation-live-activity.mjs')
-const {stripPptxAnnotationInput}=require('../scripts/lib/pptx-annotation-native.mjs')
-const {stripPptxAnnotationMessages}=require('../scripts/lib/pptx-annotation-message.mjs')
-const {stripPlainSlashInput}=require('../scripts/lib/plain-slash-input.mjs')
-const {stripComposerVoice}=require('../scripts/lib/composer-voice.mjs')
-const {stripConversationSubmission}=require('../scripts/lib/conversation-submission.mjs')
-const {stripConversationResponseProgress}=require('../scripts/lib/conversation-response-progress.mjs')
-const {stripConversationHistoryClient}=require('../scripts/lib/conversation-history-page.mjs')
-const {patchResearchGridWorkbench,restoreResearchGridWorkbench}=require('../scripts/lib/research-grid-workbench.mjs')
-// Transform and compile the immutable 15 MB bundle once; VM globals and storage
+const {patchResearchGridWorkbench}=require('../scripts/lib/research-grid-workbench.mjs')
+// Transform and compile the immutable bundle once; VM globals and storage
 // remain isolated per test. Concurrent integration checks need a setup budget.
 let compiled
 beforeAll(()=>{
- const original=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
- const unTabbed=stripBoardTabsClient(stripComposerVoice(stripConversationLiveActivity(stripMessageEditClient(original))))
- const submitted=stripConversationResponseProgress(stripConversationSubmission(stripConversationHistoryClient(unTabbed)))
- const outer=stripSidebarNewNoteConversation(stripPlainSlashInput(submitted))
- const restored=restoreResearchGridWorkbench([stripPptxAnnotationMessages,stripPptxAnnotationInput,stripHomeGuideWorkbenchNative,stripHomeWorkbenchClient,stripHomeGuidePresentationNative,stripHomeGuideNative].reduce((text,strip)=>strip(text),outer))
+ const restored=researchCreationClient()
  const source=patchResearchGridWorkbench(patchCanvasActionsClient(restored))
  expect(patchResearchGridWorkbench(source)).toBe(source)
  compiled=new Script(source)
@@ -44,7 +25,7 @@ async function fixture(){
  const win=new Window();let descriptor
  win.__ModuleLoader__={load:d=>descriptor=d}
  const fake=new Proxy(function(){},{get:(_t,key)=>key===Symbol.toPrimitive?()=> '':fake,apply:()=>fake,construct:()=>fake})
- compiled.runInNewContext({window:win,document:win.document,crypto,Event,AbortController,TextEncoder,TextDecoder,setTimeout,clearTimeout})
+ compiled.runInNewContext({window:win,document:win.document,crypto,Event:win.Event,CustomEvent:win.CustomEvent,AbortController,TextEncoder,TextDecoder,setTimeout,clearTimeout})
  const bundle=descriptor.factory(id=>id==='react'||id==='react/jsx-runtime'?require(id):fake)
  const saved=new Map();let fail=false
  const storage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>{if(fail&&key.includes('presentation'))return false;saved.set(key,value);return true}}
