@@ -1,5 +1,6 @@
 import { checkFlight, trimFlights } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
+import type { OfficePages } from '../../shared/digital-office'
 import { townComputerChrome } from './town-computer-chrome'
 
 export type TownComputerStop = { id: string; index: number } & (
@@ -7,7 +8,7 @@ export type TownComputerStop = { id: string; index: number } & (
   | { lot: number; org?: string; focused?: boolean }
 )
 
-type Level = { stop: TownComputerStop; label: string; profile: string; shot?: ComputerFlight }
+type Level = { stop: TownComputerStop; label: string; profile: string; pages: OfficePages; shot?: ComputerFlight }
 
 // Go through the same save, selection and teardown path as a click on Home.
 // The old scene is disposed during this call. No frame or client is parked.
@@ -85,7 +86,7 @@ export function mountTownComputers(
     levels.length = 0
     chrome.hide()
   }
-  async function enter(stop: TownComputerStop, label: string, screen: DOMRect, pictures?: ComputerFlight) {
+  async function enter(stop: TownComputerStop, label: string, screen: DOMRect, pages: OfficePages, pictures?: ComputerFlight) {
     const owner = profile()
     if (!owner || operation) return false
     const task = (operation = new win.AbortController())
@@ -94,7 +95,7 @@ export function mountTownComputers(
       return await chrome.enter(screen, shot, async image => {
         if (owner !== profile() || !(await showHome(doc, task.signal)) || task.signal.aborted || owner !== profile())
           return false
-        levels.push({ stop, label, profile: owner, shot })
+        levels.push({ stop, label, profile: owner, pages, shot })
         trimFlights(levels)
         refresh(image)
         return true
@@ -148,6 +149,12 @@ export function mountTownComputers(
     }
   }
   return {
+    // Reuse only the installed source for this trip. Each visit still gets
+    // its own sandbox and port. Popping the last level drops the reference.
+    get installedPages() {
+      const first = levels[0]
+      return first && first.profile === profile() ? first.pages : undefined
+    },
     enter,
     takeReturn,
     reset,

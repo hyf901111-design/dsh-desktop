@@ -77,12 +77,19 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
     still.src = win.URL.createObjectURL(shot.photo)
     layer.append(still)
   }
+  function releaseStill() {
+    if (!still.hasAttribute('src')) return
+    still.remove()
+    win.URL.revokeObjectURL(still.src)
+    still.removeAttribute('src')
+    still.getAnimations().forEach(animation => animation.cancel())
+  }
   still.style.cssText = canvas.style.cssText
   layer.append(canvas)
   doc.body.append(layer)
   doc.documentElement.toggleAttribute('data-town-pulling', true)
   const start = win.performance.now()
-  let ended = false, ready = false, frame = 0
+  let ended = false, ready = false, frame = 0, fallback = 0
   let target: HTMLIFrameElement | undefined
   let landing: Animation | undefined
   let fading: Animation | undefined
@@ -94,7 +101,7 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
     if (index < 0 || queue.has(index) || index >= shown) return
     queue.set(index, null)
     win.createImageBitmap(frames[index]!).then(image => {
-      if (ended || index >= shown) image.close()
+      if (ended || index >= shown || !queue.has(index)) image.close()
       else queue.set(index, image)
     }).catch(() => {})
   }
@@ -102,12 +109,20 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
     if (ended) return
     ended = true
     win.cancelAnimationFrame(frame)
+    win.clearTimeout(fallback)
     queue.forEach(image => image?.close())
     queue.clear()
     landing?.cancel()
-    fading?.cancel()
-    if (still.src) win.URL.revokeObjectURL(still.src)
+    if (fading) {
+      fading.onfinish = fading.oncancel = null
+      fading.cancel()
+    }
+    releaseStill()
+    target = undefined
     layer.remove()
+    // The displayed bitmap is no longer in the queue. Release its backing
+    // store even if a pending decoder or navigation still holds this closure.
+    paint?.transferFromImageBitmap(null)
     doc.documentElement.removeAttribute('data-town-pulling')
     reduced.removeEventListener('change', skip)
     done()
@@ -134,7 +149,7 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
         paint.transferFromImageBitmap(image)
         queue.delete(i)
         shown = i
-        still.remove()
+        releaseStill()
         break
       }
     }
@@ -142,12 +157,12 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
       const end = fromScene(win, target.getBoundingClientRect(), shot, depth)
       const options = { duration: reduced.matches ? 0 : 400, easing: 'cubic-bezier(.24,.68,.22,1)', fill: 'forwards' as const }
       landing = canvas.animate([{ transform: 'none' }, { transform: end }], options)
-      still.animate([{ transform: 'none' }, { transform: end }], options)
+      if (still.isConnected) still.animate([{ transform: 'none' }, { transform: end }], options)
     }
     if (ready && (reduced.matches || progress === 1 || !frames.length || !paint)) {
       if (reduced.matches) return finish()
       fading = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 135, fill: 'forwards' })
-      fading.onfinish = finish
+      fading.onfinish = fading.oncancel = finish
     } else if (progress < 1 || !landing) frame = win.requestAnimationFrame(tick)
     else frame = 0
   }
@@ -161,9 +176,12 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   return {
     mount(scene: HTMLIFrameElement) { target = scene },
     present(scene: HTMLIFrameElement) {
+      if (ended || ready) return
       target = scene
       ready = true
-      if (!frame && !ended) frame = win.requestAnimationFrame(tick)
+      // A backgrounded window can suspend rAF after the scene is ready.
+      fallback = win.setTimeout(finish, 1800)
+      if (!frame) frame = win.requestAnimationFrame(tick)
     },
     finish,
   }

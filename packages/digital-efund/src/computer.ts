@@ -50,6 +50,7 @@ export function createComputer(signal: AbortSignal) {
   const dismiss = () => {
     if (!flight) return
     const { exit } = flight
+    flight.recorder.release()
     flight = undefined
     window.clearTimeout(timer)
     shield.close()
@@ -78,6 +79,8 @@ export function createComputer(signal: AbortSignal) {
     'abort',
     () => {
       window.clearTimeout(timer)
+      flight?.recorder.release()
+      flight = undefined
       locale.disconnect()
       shield.remove()
       style.remove()

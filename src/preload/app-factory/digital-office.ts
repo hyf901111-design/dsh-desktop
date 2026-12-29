@@ -412,7 +412,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
       '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '"><script>' + boot + '</script>',
   )
   let ready = false
-  frame.addEventListener('load', () => {
+  function onLoad() {
     if (!frame.isConnected || !frame.contentWindow) return
     if (ready) {
       port1.close()
@@ -421,7 +421,8 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     frame.contentWindow.postMessage(nonce, '*', [port2])
     ready = true
     loaded()
-  })
+  }
+  frame.addEventListener('load', onLoad)
   return {
     frame,
     port: port1,
@@ -437,9 +438,14 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
       return ready
     },
     dispose() {
+      frame.removeEventListener('load', onLoad)
+      port1.onmessage = null
       port1.close()
       if (!ready) port2.close()
       frame.remove()
+      // Drop the large document even if a pending reply still holds the
+      // frame. Removing srcdoc while connected would start a navigation.
+      frame.removeAttribute('srcdoc')
     },
   }
 }
@@ -1009,7 +1015,7 @@ export function mountDigitalOffice(
     if (!person) return false
     const box = scene.frame.getBoundingClientRect()
     if (!box.width || !box.height) return false
-    return computers.enter(stop, person.owner || person.name, box, shot)
+    return computers.enter(stop, person.owner || person.name, box, pages, shot)
   }
   scene.port.onmessage = async ({ data }) => {
     if (data?.scenePointer === true) {

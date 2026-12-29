@@ -69,8 +69,12 @@ function aim(camera: T.OrthographicCamera, y: number, height: number, ratio = 1)
 
 let thumbnails: ReturnType<typeof studio> | undefined
 let idle: ReturnType<typeof setTimeout> | undefined
+function leaving(event: PageTransitionEvent) {
+  if (!event.persisted) release()
+}
 function release() {
   clearTimeout(idle)
+  window.removeEventListener('pagehide', leaving)
   thumbnails?.renderer.dispose()
   thumbnails?.renderer.forceContextLoss()
   thumbnails = undefined
@@ -98,7 +102,11 @@ const portraitFrames: [number, number][] = [
 // replay the loop when the list is visible, without running the 3D model.
 export function renderThumbnail(person: Person, view: View) {
   if (thumbnails?.renderer.getContext().isContextLost()) release()
-  const { renderer, scene, camera } = (thumbnails ??= studio(document.createElement('canvas')))
+  if (!thumbnails) {
+    thumbnails = studio(document.createElement('canvas'))
+    window.addEventListener('pagehide', leaving)
+  }
+  const { renderer, scene, camera } = thumbnails
   clearTimeout(idle)
   idle = setTimeout(release, 45000)
   const count = view === 'loop' ? 6 : 1

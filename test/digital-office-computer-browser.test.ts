@@ -57,10 +57,25 @@ function open() {
     throw Error('Do not throttle the scene behind the return flight')
 }
 const computers = mountTownComputers(document, ()=>'reader', async () => open())
+window.sharedPages = () => computers.installedPages === pages
+window.urls = new Set()
+const allocate = URL.createObjectURL.bind(URL)
+const revoke = URL.revokeObjectURL.bind(URL)
+URL.createObjectURL = blob => {
+  const url = allocate(blob)
+  window.urls.add(url)
+  return url
+}
+URL.revokeObjectURL = url => {
+  window.urls.delete(url)
+  revoke(url)
+}
 home.querySelector('button').onclick = open
 rail.addEventListener('sherlock:sidebar-show-home',event=>{
   event.preventDefault()
+  const old = [...document.querySelectorAll('iframe[data-digital-office]')]
   office.dispose()
+  window.disposed = old.length > 0 && old.every(el => !el.isConnected && !el.hasAttribute('srcdoc'))
   office = undefined
   delete document.body.dataset.workspaceSurface
   pane.replaceChildren()
@@ -166,6 +181,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await exit.getAttribute('title')).not.toContain('private context')
     expect(tab.frames().length).toBe(1)
     expect(await depth()).toBe('1')
+    expect(await tab.evaluate(() => (window as any).disposed && (window as any).sharedPages())).toBe(true)
     await exit.click()
     await desk.waitFor()
     expect(await depth()).toBeNull()
@@ -173,6 +189,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     const film = tab.locator('#town-computer-film')
     await film.waitFor({ state: 'detached' })
     expect(await tab.evaluate(() => (window as any).flights)).toBe(0)
+    expect(await tab.evaluate(() => (window as any).sharedPages())).toBe(false)
     await tab.emulateMedia({ reducedMotion: 'no-preference' })
     const rings = tab.locator('#town-computer-room [data-town-monitor]')
     const rim = async () => tab.locator('#town-computer-room canvas').evaluate((canvas: HTMLCanvasElement) => {
@@ -340,6 +357,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await scene.locator('html[data-odyssey-theme=light] #town-hills canvas[data-ready]').first().waitFor()
     expect(tab.frames().length).toBe(frames)
     await leave('home', 1)
+    expect(await tab.evaluate(() => (window as any).sharedPages())).toBe(true)
     expect(await rings.count()).toBe(1)
     expect(await rings.first().boundingBox()).toEqual(outer!)
     expect(await rim()).toBe(first!)
@@ -347,6 +365,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await depth()).toBe('1')
     expect(await screens.count()).toBe(4)
     await leave('office', 2)
+    expect(await tab.evaluate(() => (window as any).sharedPages())).toBe(false)
+    expect(await tab.evaluate(() => (window as any).urls.size)).toBe(0)
     expect(await tab.evaluate(() => document.documentElement.style.getPropertyValue('--town-scale'))).toBe('')
     expect(await tab.evaluate(() => document.documentElement.style.getPropertyValue('--town-rim'))).toBe('')
     await desk.waitFor()
@@ -355,6 +375,15 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await exit.count()).toBe(0)
     expect(tab.frames().length).toBe(frames)
     expect(fixture.delivered).toEqual([])
+    // A cached page must keep its renderer. Permanent departure drops
+    // the context even if a detached frame is still reachable from JS.
+    expect(await scene.locator('canvas#view').evaluate((canvas: HTMLCanvasElement) => {
+      const gl = canvas.getContext('webgl2')!
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
+      const retained = !gl.isContextLost()
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }))
+      return [retained, gl.isContextLost()]
+    })).toEqual([true, true])
     expect(errors).toEqual([])
   } finally {
     fixture.service.dispose()

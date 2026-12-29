@@ -39,14 +39,13 @@ function notice(text: string) {
 }
 
 async function start() {
-  if (
-    !canvas.getContext('webgl2', {
-      alpha: false,
-      antialias: false,
-      stencil: false,
-      powerPreference: 'high-performance',
-    })
-  ) {
+  const context = canvas.getContext('webgl2', {
+    alpha: false,
+    antialias: false,
+    stencil: false,
+    powerPreference: 'high-performance',
+  })
+  if (!context) {
     document.getElementById('dock')!.hidden = true
     return notice('请开启浏览器的 WebGL 2 硬件加速后重新打开。')
   }
@@ -56,6 +55,13 @@ async function start() {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   const abort = new AbortController()
   const { signal } = abort
+  // An iframe can leave while its assets are still loading. Release the
+  // drawing buffers on permanent teardown, never on a tab hide or BFCache.
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) return
+    abort.abort()
+    if (!context.isContextLost()) context.getExtension('WEBGL_lose_context')?.loseContext()
+  }, { signal })
   const returning = desktop?.returning
   if (returning === 'office') root.dataset.odysseyVenue = 'office'
   let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
@@ -71,6 +77,7 @@ async function start() {
   let mapReady = desktop && !returning ? home.decodeMap() : undefined
   const surfaces = new Surfaces()
   await surfaces.load()
+  if (signal.aborted) return
   type World = Awaited<ReturnType<typeof buildOffice>> & {
     light: ReturnType<typeof lighting>
     layout?: StageLayout
@@ -99,10 +106,12 @@ async function start() {
     return world
   }
   let world = await load(venue)
+  if (signal.aborted) return
   // A choice can arrive over the client port while the first model is loading.
   if (desktop && venue !== toVenue(root.dataset.odysseyVenue)) {
     venue = toVenue(root.dataset.odysseyVenue)
     world = await load(venue)
+    if (signal.aborted) return
   }
   const renderer = createRenderer(canvas, world.steam, venue)
   const park = createParkView(renderer.gl, surfaces)
@@ -573,11 +582,9 @@ async function start() {
     },
     { signal },
   )
-  window.addEventListener(
-    'pagehide',
-    (event) => {
-      if (event.persisted) return
-      abort.abort()
+  signal.addEventListener(
+    'abort',
+    () => {
       clearInterval(timer)
       cancelAnimationFrame(frame)
       const materials = new Set<T.Material>()
@@ -602,7 +609,7 @@ async function start() {
       park.dispose()
       renderer.dispose()
     },
-    { signal },
+    { once: true },
   )
   if (returning) {
     const stop = await desktop?.returnStop

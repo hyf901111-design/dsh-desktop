@@ -1009,7 +1009,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   async function loadPublished(owner:string,id:string,listing?:ReturnType<typeof getFactoryApp>) {
     if (id === digitalEfundAppId) {
       const app = getFactoryApp(digitalEfundAppId)!
-      const pages = await projects.readOffice()
+      const pages = computers?.installedPages ?? await projects.readOffice()
       const office = { ...app, owner, html: pages.html, hideBackButton: true, board: emptyFactoryBoard(), revision: 0, updatedAt: 0 }
       installedOffices.set(office, pages)
       return office

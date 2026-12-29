@@ -116,7 +116,10 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       html.removeAttribute('data-town-zoom')
       html.style.removeProperty('--town-screen-from')
       transition = undefined
-      if (image.src) win.URL.revokeObjectURL(image.src)
+      if (image.src) {
+        win.URL.revokeObjectURL(image.src)
+        image.removeAttribute('src')
+      }
       entering = false
     }
   }

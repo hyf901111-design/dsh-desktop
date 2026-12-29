@@ -18,6 +18,12 @@ export function recordFlight(ratio: number) {
   let last = -Infinity
   let source: HTMLCanvasElement | undefined
 
+  function release() {
+    source = undefined
+    frames.length = 0
+    scratch.width = scratch.height = 1
+  }
+
   function encode(canvas: HTMLCanvasElement, width: number, quality: number) {
     const scale = Math.min(1, width / Math.max(canvas.width, canvas.height))
     const w = Math.max(1, Math.round(scale * canvas.width))
@@ -37,6 +43,7 @@ export function recordFlight(ratio: number) {
     return Promise.resolve(null)
   }
   return {
+    release,
     capture(canvas: HTMLCanvasElement) {
       source = canvas
       const now = performance.now()
@@ -45,13 +52,19 @@ export function recordFlight(ratio: number) {
       frames.push(encode(canvas, 1024, 0.81))
     },
     async finish(): Promise<ComputerFlight | undefined> {
-      if (!source?.width || !source.height) return
+      if (!source?.width || !source.height) {
+        release()
+        return
+      }
       const aspect = source.width / source.height
-      const photo = await encode(source, 2048, 0.93)
-      scratch.width = scratch.height = 1
-      source = undefined
+      // toBlob snapshots synchronously. Only the encoders need to survive
+      // while we wait for their compressed output.
+      const pending = encode(source, 2048, 0.93)
+      const recorded = Promise.all(frames)
+      release()
+      const photo = await pending
       if (!photo) return
-      const images = (await Promise.all(frames)).filter((b): b is Blob => !!b)
+      const images = (await recorded).filter((b): b is Blob => !!b)
       return { photo, frames: images, aspect, ratio }
     },
   }

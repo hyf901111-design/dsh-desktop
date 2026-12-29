@@ -458,8 +458,9 @@ export class HillsStage {
     this.dpr = dpr
     this.w = w
     this.h = h
-    this.renderer.setPixelRatio(dpr)
-    this.renderer.setSize(w, h, false)
+    // Setting the ratio separately first reallocates the old aerial buffer
+    // at the new density, just before we replace it with the smaller room.
+    this.renderer.setDrawingBufferSize(w, h, dpr)
     if (this.house) {
       if (this.flight?.end.indoors === 1) {
         this.flight.end = this.insideShot(!!this.flight.end.reading)
@@ -545,8 +546,7 @@ export class HillsStage {
     this.h = valley.height * 26
     target.width = this.w / 2
     target.height = this.h / 2
-    this.renderer.setPixelRatio(1)
-    this.renderer.setSize(this.w, this.h, false)
+    this.renderer.setDrawingBufferSize(this.w, this.h, 1)
     this.park.setOverview(true)
     this.shadowSpan = 0
     try {
