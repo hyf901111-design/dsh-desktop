@@ -1,3 +1,6 @@
+import { framing, fromScene, pullBack } from './town-computer-film'
+import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
+import viewport from './town-computer-viewport.css?raw'
 import styles from './town-computer-chrome.css?raw'
 
 // Keep the real client, its body portals and native views in viewport coordinates.
@@ -7,7 +10,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   const html = doc.documentElement
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
   const style = doc.createElement('style')
-  style.textContent = styles
+  style.textContent = viewport + styles
   doc.head.append(style)
   const bezel = doc.createElement('div')
   bezel.id = 'town-computer-bezel'
@@ -18,8 +21,13 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M13.5 8h-11m4.75-4.75L2.5 8l4.75 4.75"/>
     </svg><span></span><bdi></bdi><small></small>`
-  bezel.append(exit)
-  let disposed = false, entering = false, frame = 0
+  const room = doc.createElement('div')
+  room.id = 'town-computer-room'
+  bezel.append(room, exit)
+  let photo = new win.Image()
+  let shot: ComputerFlight | undefined
+  let film: ReturnType<typeof pullBack> | undefined
+  let disposed = false, entering = false
   let transition: ViewTransition | undefined
   let owner = '', depth = 0
   exit.onclick = event => {
@@ -37,100 +45,72 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     exit.setAttribute('aria-label', exit.title)
   }
 
-  // The center of the drag strip can be occupied by workspace tabs. Fit the
-  // button into a gap in the live toolbar without moving any of its controls.
   function position() {
-    frame = 0
-    if (!depth || disposed) return
-    const middle = win.innerWidth / 2
-    const blocks: { left: number; right: number }[] = []
-    for (const node of doc.querySelectorAll<HTMLElement>(
-      'button, a[href], input, select, textarea, [role=button], [role=tab], [role=slider], [role=separator], [contenteditable=true], iframe',
-    )) {
-      if (node === exit) continue
-      const rect = node.getBoundingClientRect()
-      if (rect.top >= 42 || rect.bottom <= 9 || !rect.width || !rect.height || !node.checkVisibility({ visibilityProperty: true })) continue
-      blocks.push({ left: Math.min(rect.left - 5, win.innerWidth - 46), right: rect.right + 5 })
-    }
-    blocks.sort((a, b) => a.left - b.left)
-    let edge = 80, best = Infinity, center = middle, width = 32
-    const preferred = html.dataset.odysseyLocale === 'en' ? 272 : 222
-    for (const block of [...blocks, { left: win.innerWidth - 46, right: win.innerWidth }]) {
-      const size = Math.min(preferred, block.left - edge)
-      if (size >= 32) {
-        const x = Math.max(edge + size / 2, Math.min(middle, block.left - size / 2))
-        const score = Math.abs(x - middle) + (preferred - size) * 0.65
-        if (score < best) {
-          best = score
-          width = size
-          center = x
-        }
-      }
-      edge = Math.max(edge, block.right)
-    }
-    exit.style.left = center + 'px'
-    exit.style.maxWidth = width + 'px'
-    exit.toggleAttribute('data-compact', width < preferred * 0.72)
-    exit.toggleAttribute('data-icon', width < (html.dataset.odysseyLocale === 'en' ? 152 : 114))
+    const { x, y, photoWidth, photoHeight } = framing(win, shot)
+    html.style.setProperty('--town-screen-x', x + 'px')
+    html.style.setProperty('--town-screen-y', y + 'px')
+    photo.style.width = photoWidth + 'px'
+    photo.style.height = photoHeight + 'px'
   }
-  function schedule() {
-    if (depth && !frame) frame = win.requestAnimationFrame(position)
-  }
-  const locale = new win.MutationObserver(() => { localize(); schedule() })
-  const headers = new win.MutationObserver(records => {
-    if (records.some(({ target }) => target instanceof win.Element &&
-      target.closest('header, .workspace-app-topbar, .t8lSSG_tabBar, [data-srb-session-header]'))) schedule()
-  })
-  const resize = new win.ResizeObserver(schedule)
+  const locale = new win.MutationObserver(localize)
 
-  function show(label: string, level: number) {
+  function release() {
+    if (photo.src) win.URL.revokeObjectURL(photo.src)
+    photo.remove()
+    photo.removeAttribute('src')
+    shot = undefined
+  }
+  function show(label: string, level: number, view?: ComputerFlight, image?: HTMLImageElement) {
     if (disposed) return
     owner = label.trim()
     depth = level
+    if (view !== shot || image) {
+      release()
+      shot = view
+      photo = image ?? new win.Image()
+      if (!photo.src && shot) photo.src = win.URL.createObjectURL(shot.photo)
+      if (photo.src) room.append(photo)
+    }
     html.dataset.townDepth = String(depth)
     localize()
     if (!bezel.isConnected) {
       doc.body.append(bezel)
       locale.observe(html, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
-      headers.observe(doc.body, { subtree: true, childList: true })
-      resize.observe(html)
-      const center = doc.querySelector('.pI_x6G_centerCol')
-      if (center) resize.observe(center)
-      doc.addEventListener('sherlock:workspace-surface-change', schedule)
-      doc.addEventListener('sherlock:history-session-selected', schedule)
-      win.addEventListener('resize', schedule)
+      win.addEventListener('resize', position)
     }
-    schedule()
+    position()
   }
   function hide() {
     depth = 0
     owner = ''
+    release()
     delete html.dataset.townDepth
+    html.style.removeProperty('--town-screen-x')
+    html.style.removeProperty('--town-screen-y')
     bezel.remove()
     locale.disconnect()
-    headers.disconnect()
-    resize.disconnect()
-    doc.removeEventListener('sherlock:workspace-surface-change', schedule)
-    doc.removeEventListener('sherlock:history-session-selected', schedule)
-    win.removeEventListener('resize', schedule)
-    win.cancelAnimationFrame(frame)
-    frame = 0
+    win.removeEventListener('resize', position)
   }
 
   const skip = () => transition?.skipTransition()
-  async function enter(screen: DOMRect, navigate: () => Promise<boolean>): Promise<boolean> {
+  async function enter(screen: DOMRect, view: ComputerFlight | undefined, navigate: (image: HTMLImageElement) => Promise<boolean>): Promise<boolean> {
     if (disposed || entering) return false
     entering = true
     let navigation: Promise<boolean> | undefined
-    const commit = () => navigation ??= Promise.resolve().then(() => !disposed && navigate())
+    const image = new win.Image()
+    const commit = () => navigation ??= Promise.resolve().then(() => !disposed && navigate(image))
     let timer = 0
     try {
+      if (view) {
+        image.src = win.URL.createObjectURL(view.photo)
+        await image.decode().catch(() => {})
+      }
       const { left, top, width, height } = screen
       const vw = win.innerWidth, vh = win.innerHeight
       if (doc.hidden || reduced.matches || !doc.startViewTransition ||
           ![left, top, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || !vw || !vh)
         return await commit()
-      html.style.setProperty('--town-screen-from', `translate(${left}px, ${top}px) scale(${width / vw}, ${height / vh})`)
+      html.style.setProperty('--town-screen-from', fromScene(win, screen, view))
       html.setAttribute('data-town-zoom', '')
       try {
         transition = doc.startViewTransition(async () => {
@@ -154,14 +134,25 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       html.removeAttribute('data-town-zoom')
       html.style.removeProperty('--town-screen-from')
       transition = undefined
+      if (image !== photo && image.src) win.URL.revokeObjectURL(image.src)
       entering = false
     }
   }
   return {
     show, hide, enter,
+    pullBack() {
+      film?.finish()
+      film = pullBack(doc, shot, photo, reduced, () => { film = undefined })
+      return film
+    },
+    clearFlight() {
+      film?.finish()
+      film = undefined
+    },
     dispose() {
       disposed = true
       skip()
+      film?.finish()
       hide()
       style.remove()
     },

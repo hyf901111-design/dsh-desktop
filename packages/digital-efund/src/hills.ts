@@ -73,7 +73,7 @@ export function createHills(
     store.style.width = (19.22 * scene.lens.scale * 100) / plan.width + '%'
     store.hidden = false
   }
-  let homeStop: (Stop & HomeStop) | undefined
+  let restoreMap: (() => void) | undefined
   let directMarket = false
   let returningHome: { person: Resident; arrange: boolean } | undefined
   const modal = document.createElement('dialog')
@@ -495,7 +495,7 @@ export function createHills(
     if (!person || !stage || stage.moving || reading || leaving || returning || refreshing || computer.current) return
     const screen = stage.computers()[index]
     if (!screen) return
-    const stop = { id: person.id, lot: person.lot, org: homes?.organization?.id, index }
+    const stop = { id: person.id, lot: person.lot, org: homes?.organization?.id, index, focused: stage.people()?.focused }
     if (computer.open(event, stop, screen.ratio, () => stage?.computer(undefined, menu)))
       stage.computer(index, computer.arrived)
   }
@@ -519,7 +519,9 @@ export function createHills(
       })
     })
   }
-  function locate() {
+  function locate(rendered?: HTMLCanvasElement) {
+    // Only the renderer's callback still owns a valid WebGL back buffer.
+    if (stage && rendered === stage.canvas && computer.current && 'lot' in computer.current) computer.capture(stage.canvas)
     locateComputers()
     const people = !reading && !returning && !refreshing ? stage?.people() : undefined
     self.place(people?.self, people?.focused)
@@ -628,7 +630,16 @@ export function createHills(
     reading = false
     window.dispatchEvent(new Event('odyssey:leave-study'))
   }
-  function changeArea(index: number, keep = false) {
+  function paintArea(current: HillsStage) {
+    if (!homes) return
+    const inPark = current.page < 0
+    if (!inPark) preferredArea = current.page
+    const locals = homes.homes.filter(r => districtOf(r.lot) === preferredArea)
+    const empty = offeredLots(homes).filter(lot => districtOf(lot) === preferredArea)
+    if (!inPark || picture !== pictureKey(locals, empty)) paint(locals, empty, inPark ? undefined : current)
+    outer.paint(homes, night)
+  }
+  function changeArea(index: number, keep = false, resume?: Stop & HomeStop) {
     if (!homes || !modal.open || !surfaces) return
     area = index
     const inPark = index < 0
@@ -651,7 +662,7 @@ export function createHills(
     controls.wrapper.replaceChildren(canvas)
     sites.bind(controls.wrapper, homes, index)
     try {
-      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, false, index)
+      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, !!resume, index)
       if (reuse) stage.arrive(view().w, view().h)
       // Follow the exact garden that was clicked. The old projection is
       // usable only after the same organization and residents are verified.
@@ -663,15 +674,14 @@ export function createHills(
         picture = ''
       }
       preferredOrg = homes.organization?.id
-      if (inPark) {
-        const locals = homes.homes.filter((r) => districtOf(r.lot) === preferredArea)
-        const empty = offers.filter((lot) => districtOf(lot) === preferredArea)
-        if (picture !== pictureKey(locals, empty)) paint(locals, empty)
-      } else {
-        preferredArea = index
-        paint(residents, available, stage)
-      }
-      outer.paint(homes, night)
+      if (resume) {
+        // The client is already playing the flight back. Render the room at
+        // its original lens, without first painting a street or an atlas.
+        const parcel = stage.parcels.find(p => p.home.id === resume.id && p.home.lot === resume.lot)
+        if (!parcel || preferredOrg !== resume.org) throw Error('住宅位置已变化')
+        if (!inPark) preferredArea = index
+        stage.resumeHouse(parcel, !!resume.focused, homes.viewer ?? homes.homes.find(h => h.mine))
+      } else paintArea(stage)
       if (keep && old && (!old.currentParcel || same)) {
         stage.restore(old, reading, homes.viewer ?? homes.homes.find(h => h.mine))
         if (reading) readyShelf()
@@ -743,7 +753,7 @@ export function createHills(
     if (!modal.open || document.hidden || leaving || signal.aborted) return
     timer = window.setTimeout(() => void load(homes?.organization?.id, true, true), interval)
   }
-  async function load(org?: string, poll = false, conditional = false) {
+  async function load(org?: string, poll = false, conditional = false, resume?: Stop & HomeStop) {
     if (!modal.open || signal.aborted || leaving) return
     const order = ++revision
     pending = true
@@ -767,6 +777,8 @@ export function createHills(
     refreshing = pending = false
     editor.suspend(false)
     modal.removeAttribute('data-checking')
+    if (resume && (!next || next.organization?.id !== resume.org ||
+        !next.homes.some(h => h.id === resume.id && h.lot === resume.lot))) return
     if (next) {
       const same = !!homes && homes.organization?.id === next.organization?.id
       const changed = !homes || JSON.stringify(homes) !== JSON.stringify(next)
@@ -789,7 +801,7 @@ export function createHills(
         const follow = same && next.homes.find((h) => h.id === visiting)
         // The map identifies a neighbourhood, never a preapproved parcel.
         if (requested && requested.org !== next.organization?.id) requested = undefined
-        const nextPage = requested
+        const nextPage = resume ? districtOf(resume.lot) : requested
           ? requested.page
           : follow
             ? districtOf(follow.lot)
@@ -799,7 +811,7 @@ export function createHills(
                 ? Math.min(preferredArea, townPages(next) - 1)
                 : defaultPage(next)
         if (!surfaces) area = nextPage
-        else changeArea(nextPage, same)
+        else changeArea(nextPage, same, resume)
       }
     } else {
       invalidateRoster()
@@ -869,7 +881,7 @@ export function createHills(
     if (directMarket && modal.open && !visible) window.dispatchEvent(new Event('odyssey:town-market-closed'))
     const fromPark = directMarket || (stage?.page ?? 0) < 0
     directMarket = false
-    returningHome = homeStop = undefined
+    returningHome = undefined
     modal.removeAttribute('data-store')
     requested = undefined
     revision++
@@ -901,7 +913,10 @@ export function createHills(
     pose()
     modal.close()
     pause(false)
-    if (visible && !signal.aborted) timer = window.setTimeout(() => refreshOverview(!fromPark), fromPark ? 0 : interval)
+    if (restoreMap) {
+      restoreMap()
+      restoreMap = undefined
+    } else if (visible && !signal.aborted) timer = window.setTimeout(() => refreshOverview(!fromPark), fromPark ? 0 : interval)
   }
   function tick(now: number) {
     const delta = Math.min(90, now - last)
@@ -917,12 +932,6 @@ export function createHills(
     else {
       modal.setAttribute('data-ready', '')
       requested = undefined
-      if (homeStop) {
-        const stop = homeStop
-        homeStop = undefined
-        const person = homes?.homes.find(h => h.id === stop.id && h.lot === stop.lot)
-        if (person && homes?.organization?.id === stop.org) visit(person)
-      }
       const target = returningHome
       returningHome = undefined
       if (target && homes?.homes.some((h) => h.mine && h.id === target.person.id)) visit(target.person, target.arrange)
@@ -942,6 +951,11 @@ export function createHills(
       stage.exit(() => {
         returning = false
         menu()
+        if (restoreMap) {
+          restoreMap()
+          restoreMap = undefined
+          if (stage) paintArea(stage)
+        }
       })
       menu()
       return
@@ -1187,10 +1201,23 @@ export function createHills(
       else market.lobby()
       return market.active
     },
-    resumeHouse(stop: Stop & HomeStop) {
-      if (modal.open || !visible) return
-      homeStop = stop
-      open()
+    async resumeHouse(stop: Stop & HomeStop, onBack: () => void) {
+      if (modal.open || signal.aborted || !surfaces) return false
+      visible = true
+      phase = 1
+      modal.showModal()
+      pause(true)
+      await load(stop.org, false, false, stop)
+      const resident = stage?.currentParcel?.home
+      if (!modal.open || leaving || signal.aborted || homes?.organization?.id !== stop.org ||
+          resident?.id !== stop.id || resident.lot !== stop.lot) {
+        hide()
+        return false
+      }
+      restoreMap = onBack
+      modal.setAttribute('data-ready', '')
+      controls.leave.focus({ preventScroll: true })
+      return true
     },
     open,
   }
@@ -1211,6 +1238,6 @@ export function createHills(
     controls.leave.focus({ preventScroll: true })
     last = performance.now()
     frame = requestAnimationFrame(tick)
-    void load(homeStop?.org ?? preferredOrg)
+    void load(preferredOrg)
   }
 }

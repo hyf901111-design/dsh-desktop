@@ -1,0 +1,40 @@
+/* Keep viewport coordinates for body portals, native browser views and the
+   window controls. AppFrame observes its own width and reflows the sidebar. */
+html[data-town-depth] #root {
+  position: fixed;
+  inset: var(--town-screen-y) var(--town-screen-x);
+  width: auto !important;
+  height: auto !important;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 !important;
+  transition: none !important;
+}
+
+/* Settings lives in the sidebar. The normal frame blur establishes its fixed
+   containing block, but macOS removes that blur in native fullscreen. */
+html[data-town-depth] #root [data-dsh-frame] {
+  height: 100%;
+  contain: layout;
+}
+
+/* Better Sidebar checks for a viewport-sized host. Inset only its children
+   and clip their slide animations at the monitor edges. */
+html[data-town-depth] [data-dsh-panel-host] {
+  clip-path: inset(var(--town-screen-y) var(--town-screen-x));
+}
+html[data-town-depth] [data-dsh-panel-host] > :is(.t8lSSG_toggleCluster, .t8lSSG_panel) {
+  margin-top: var(--town-screen-y);
+  margin-right: var(--town-screen-x);
+}
+html[data-town-depth] [data-dsh-panel-host] > .t8lSSG_panel {
+  margin-bottom: var(--town-screen-y);
+  max-width: calc(100vw - 2 * var(--town-screen-x) - 20px);
+}
+
+/* The terminal already measures its left edge from the center column. */
+html[data-town-depth] [data-dsh-panel-host] > .t8lSSG_bottomPanel {
+  margin-right: var(--town-screen-x);
+  margin-bottom: var(--town-screen-y);
+  max-height: calc(100vh - 2 * var(--town-screen-y) - 44px);
+}

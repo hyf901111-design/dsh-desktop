@@ -1,11 +1,13 @@
+import { checkFlight, trimFlights } from './town-computer-film'
+import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import { townComputerChrome } from './town-computer-chrome'
 
 export type TownComputerStop = { id: string; index: number } & (
   | { desk: string; view: unknown }
-  | { lot: number; org?: string }
+  | { lot: number; org?: string; focused?: boolean }
 )
 
-type Level = { stop: TownComputerStop; label: string; profile: string }
+type Level = { stop: TownComputerStop; label: string; profile: string; shot?: ComputerFlight }
 
 // Go through the same save, selection and teardown path as a click on Home.
 // The old scene is disposed during this call. No frame or client is parked.
@@ -63,17 +65,18 @@ export function mountTownComputers(
   const levels: Level[] = []
   const chrome = townComputerChrome(doc, leave)
   let operation: AbortController | undefined
-  let returning: Level | undefined
+  let returning: { level: Level; claimed: boolean; flight: ReturnType<typeof chrome.pullBack> } | undefined
   let timer = 0
 
-  function refresh() {
+  function refresh(image?: HTMLImageElement) {
     const top = levels.at(-1)
-    if (top) chrome.show(top.label, levels.length)
+    if (top) chrome.show(top.label, levels.length, top.shot, image)
     else chrome.hide()
   }
   function cancel() {
     win.clearTimeout(timer)
     returning = undefined
+    chrome.clearFlight()
     operation?.abort()
     operation = undefined
   }
@@ -82,16 +85,18 @@ export function mountTownComputers(
     levels.length = 0
     chrome.hide()
   }
-  async function enter(stop: TownComputerStop, label: string, screen: DOMRect) {
+  async function enter(stop: TownComputerStop, label: string, screen: DOMRect, pictures?: ComputerFlight) {
     const owner = profile()
     if (!owner || operation) return false
     const task = (operation = new win.AbortController())
     try {
-      return await chrome.enter(screen, async () => {
+      const shot = checkFlight(win, pictures)
+      return await chrome.enter(screen, shot, async image => {
         if (owner !== profile() || !(await showHome(doc, task.signal)) || task.signal.aborted || owner !== profile())
           return false
-        levels.push({ stop, label, profile: owner })
-        refresh()
+        levels.push({ stop, label, profile: owner, shot })
+        trimFlights(levels)
+        refresh(image)
         return true
       })
     } finally {
@@ -103,8 +108,8 @@ export function mountTownComputers(
     if (!top || operation) return
     if (top.profile !== profile()) return reset()
     const task = (operation = new win.AbortController())
-    returning = top
-    timer = win.setTimeout(cancel, 30000)
+    returning = { level: top, claimed: false, flight: chrome.pullBack() }
+    timer = win.setTimeout(cancel, 15000)
     try {
       // Normal app navigation flushes notes, presentations and sheets first.
       await openTown(task.signal)
@@ -112,21 +117,39 @@ export function mountTownComputers(
       if (operation === task) cancel()
     }
   }
-  function resume(): TownComputerStop | undefined {
-    if (!returning || returning !== levels.at(-1)) return
-    if (returning.profile !== profile()) {
+  // Only a fresh mount initiated by Exit may claim the bookmark. A normal
+  // launch from Home, even inside a computer, always opens the town map.
+  function takeReturn() {
+    const trip = returning
+    if (!trip || trip.claimed || trip.level !== levels.at(-1)) return
+    if (trip.level.profile !== profile()) {
       reset()
       return
     }
-    const { stop } = returning
-    levels.pop()
-    cancel()
-    refresh()
-    return stop
+    trip.claimed = true
+    return {
+      stop: trip.level.stop,
+      mount(scene: HTMLIFrameElement) {
+        if (returning !== trip) return
+        levels.pop()
+        refresh()
+        trip.flight.mount(scene)
+      },
+      presented(scene: HTMLIFrameElement) {
+        if (returning !== trip) return
+        win.clearTimeout(timer)
+        returning = undefined
+        operation = undefined
+        trip.flight.present(scene)
+      },
+      cancel() {
+        if (returning === trip) cancel()
+      },
+    }
   }
   return {
     enter,
-    resume,
+    takeReturn,
     reset,
     dispose() {
       reset()

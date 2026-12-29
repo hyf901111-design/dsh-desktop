@@ -206,8 +206,8 @@ export class HillsStage {
     private night: boolean,
     private surfaces: Surfaces,
     private reduced: MediaQueryList,
-    private redraw: () => void,
-    aerial = false,
+    private redraw: (rendered: HTMLCanvasElement) => void,
+    deferDraw = false,
     readonly page = 0,
   ) {
     this.renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
@@ -222,7 +222,7 @@ export class HillsStage {
     this.w = canvas.clientWidth || 1
     this.h = canvas.clientHeight || 1
     this.current = this.street = page < 0 ? areaShot(page, this.w, this.h) : mapShot(this.parcels, this.w / this.h)
-    if (!aerial) this.resize(this.w, this.h, true)
+    if (!deferDraw) this.resize(this.w, this.h, true)
   }
   get canvas() {
     return this.renderer.domElement
@@ -383,7 +383,7 @@ export class HillsStage {
       this.house.inside.animateOwner(this.reduced.matches ? 0 : time / 1000)
     }
     this.draw()
-    if (!this.site && (f || !this.house)) this.redraw()
+    if (!this.site && (f || !this.house)) this.redraw(this.canvas)
     completed?.done?.()
     if (this.flight || this.site || (this.house && !this.reduced.matches && shot.reading < 1 && !shot.computer)) this.invalidate()
   }
@@ -729,7 +729,7 @@ export class HillsStage {
     this.current = this.street
     this.shadowSpan = 0
     this.draw()
-    this.redraw()
+    this.redraw(this.canvas)
     done()
   }
   /**
@@ -847,20 +847,25 @@ export class HillsStage {
       done()
     })
   }
+  private placeInside(p: Parcel, reading: boolean, focused: boolean, viewer?: TownAvatar) {
+    this.house = cutaway(p, this.night, this.surfaces, viewer)
+    this.focused = !reading && focused && !!this.house.inside.self
+    this.park.roof(p.home.lot)
+    this.scene.add(this.house.root)
+    this.current = this.insideShot(reading)
+    this.house.update(1, this.current.reading, this.current.yaw)
+    this.lights.sky.intensity = 1.96
+    this.house.inside.animateOwner(0)
+    if (!this.current.reading && !this.reduced.matches) this.invalidate()
+  }
+  resumeHouse(p: Parcel, focused: boolean, viewer?: TownAvatar) {
+    this.placeInside(p, false, focused, viewer)
+    this.resize(this.w, this.h, true)
+  }
   restore(from: HillsStage, reading: boolean, viewer?: TownAvatar) {
     if (this.page === from.page) this.street = this.current = from.street
     const same = this.parcels.find((p) => p.home.id === from.currentParcel?.home.id)
-    if (same) {
-      this.house = cutaway(same, this.night, this.surfaces, viewer)
-      this.focused = !reading && from.focused && !!this.house.inside.self
-      this.park.roof(same.home.lot)
-      this.scene.add(this.house.root)
-      this.current = this.insideShot(reading)
-      this.house.update(1, this.current.reading, this.current.yaw)
-      this.lights.sky.intensity = 1.96
-      this.house.inside.animateOwner(0)
-      if (!this.current.reading && !this.reduced.matches) this.invalidate()
-    }
+    if (same) this.placeInside(same, reading, from.focused, viewer)
     this.draw()
   }
   dispose() {

@@ -1,15 +1,16 @@
+import { recordFlight, type ComputerFlight } from './computer-flight'
 import type { Tour } from './camera'
 import { desktop } from './desktop'
 import css from './computer.css?raw'
 
 export type OfficeStop = { desk: string; view: ReturnType<Tour['bookmark']> }
-export type HomeStop = { lot: number; org?: string }
+export type HomeStop = { lot: number; org?: string; focused?: boolean }
 export type Stop = { id: string; index: number } & (OfficeStop | HomeStop)
 export type Computer = ReturnType<typeof createComputer>
 
 // The sandbox can animate the camera, but the signed-in workspace is owned
 // by the host. Authorize the handoff at the original click, before the flight.
-export function createComputer(signal: AbortSignal, resume: (stop: Stop) => void) {
+export function createComputer(signal: AbortSignal) {
   const style = document.createElement('style')
   style.textContent = css
   document.head.append(style)
@@ -18,7 +19,7 @@ export function createComputer(signal: AbortSignal, resume: (stop: Stop) => void
   shield.id = 'computer-flight'
   shield.setAttribute('aria-label', '正在打开 EWork Odyssey')
   document.body.append(shield)
-  let flight: { stop: Stop; exit(): void; enter(): void; sent: boolean } | undefined
+  let flight: { stop: Stop; recorder: ReturnType<typeof recordFlight>; exit(): void; enter(shot?: ComputerFlight): void; sent: boolean } | undefined
   let timer = 0
   const dismiss = () => {
     if (!flight) return
@@ -45,7 +46,6 @@ export function createComputer(signal: AbortSignal, resume: (stop: Stop) => void
     },
     { signal, capture: true },
   )
-  window.addEventListener('odyssey:computer-return', (e) => resume((e as CustomEvent<Stop>).detail), { signal })
   for (const name of ['odyssey:office-session', 'odyssey:computer-cancel', 'odyssey:town-market'])
     window.addEventListener(name, dismiss, { signal })
   signal.addEventListener(
@@ -69,16 +69,23 @@ export function createComputer(signal: AbortSignal, resume: (stop: Stop) => void
       if (flight) return false
       const enter = desktop?.computer?.(event, stop, ratio)
       if (!enter) return false
-      flight = { stop, enter, exit, sent: false }
+      flight = { stop, enter, exit, recorder: recordFlight(ratio), sent: false }
       root.dataset.computer = 'lot' in stop ? 'home' : 'office'
       shield.showModal()
       return true
+    },
+    capture(canvas: HTMLCanvasElement) {
+      if (!flight || flight.sent || ('desk' in flight.stop) !== (canvas.id === 'view')) return
+      flight.recorder.capture(canvas)
     },
     arrived() {
       if (!flight || flight.sent) return
       flight.sent = true
       timer = window.setTimeout(dismiss, 8000)
-      flight.enter()
+      const active = flight
+      void active.recorder.finish().catch(() => undefined).then(shot => {
+        if (active === flight && !signal.aborted) active.enter(shot)
+      })
     },
     dismiss,
   }

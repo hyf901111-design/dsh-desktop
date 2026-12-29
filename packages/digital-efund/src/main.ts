@@ -56,23 +56,19 @@ async function start() {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   const abort = new AbortController()
   const { signal } = abort
+  const returning = desktop?.returning
+  if (returning === 'office') root.dataset.odysseyVenue = 'office'
   let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
   if (!desktop) root.toggleAttribute('data-night', daylight(new Date()).night >= 0.5)
   let desks: ReturnType<typeof officeComputers> | undefined
-  const computer = createComputer(signal, async stop => {
-    if ('lot' in stop) home.resumeHouse(stop)
-    else if (await home.resumeOffice()) {
-      desks?.restore(stop, tour)
-      request()
-    }
-  })
+  const computer = createComputer(signal)
   const home = createVenueHome(reduce, signal, computer)
   // Keep explicit camera and rehearsal links direct. The application opens
   // on the community map, with the last confirmed venue selected.
   const direct = !desktop && /^#(area=|look=|connect$|meeting$|rehearsal$)/.test(location.hash)
-  if (!direct) home.show(venue)
+  if (!direct) home.show(venue, false, !!returning)
   // Decode the map alongside the first 3D frame, without waiting for the roster or chat.
-  const mapReady = desktop && home.decodeMap()
+  let mapReady = desktop && !returning ? home.decodeMap() : undefined
   const surfaces = new Surfaces()
   await surfaces.load()
   type World = Awaited<ReturnType<typeof buildOffice>> & {
@@ -378,6 +374,9 @@ async function start() {
 
   function paint(now: number) {
     frame = 0
+    // A returning house owns its own renderer. Keep the hidden venue and
+    // park off the GPU until the user actually leaves the house.
+    if (home.deferred) return
     if (!bufferWidth || !bufferHeight) {
       resize()
       if (!bufferWidth || !bufferHeight) return
@@ -433,6 +432,7 @@ async function start() {
     if (backdrop && world.cinema) backdrop.opacity *= 1 - world.cinema.darkness * 0.87
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows, backdrop)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
+    if (computer.current && 'desk' in computer.current) computer.capture(canvas)
     if (waitingForDesk !== undefined && !tour.travelling && tour.visit.anchored) {
       window.dispatchEvent(new CustomEvent('odyssey:reading-ready', {detail:waitingForDesk}))
       waitingForDesk = undefined
@@ -446,6 +446,7 @@ async function start() {
       canvas.dataset.ready = 'true'
       if (home.visible) home.refreshStreet()
       if (mapReady) void mapReady.then(() => requestAnimationFrame(revealTown))
+      else if (returning === 'office') requestAnimationFrame(revealTown)
     }
     if (atComputer && !tour.travelling && computer.current && !computer.ready) computer.arrived()
     if (atComputer && computer.ready) return
@@ -603,6 +604,27 @@ async function start() {
     },
     { signal },
   )
+  if (returning) {
+    const stop = await desktop?.returnStop
+    if (signal.aborted) return
+    if (returning === 'office' && stop && 'desk' in stop && await home.resumeOffice()) {
+      desks?.restore(stop, tour)
+      request()
+      return
+    }
+    if (returning === 'home' && stop && 'lot' in stop && await home.resumeHouse(stop, () => {
+      home.showMap()
+      request()
+    })) {
+      status.hidden = true
+      requestAnimationFrame(revealTown)
+      return
+    }
+    if (signal.aborted) return
+    home.showMap()
+    mapReady = home.decodeMap()
+    request()
+  }
 }
 start().catch((error) => {
   console.error(error)

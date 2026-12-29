@@ -1,3 +1,4 @@
+import { glassFill } from './computer-flight'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 
@@ -21,7 +22,7 @@ export function screenPose(matrix: T.Matrix4) {
     yaw: Math.atan2(normal.x, normal.z),
     pitch: Math.asin(normal.y),
     ratio: size.x / size.y,
-    span: (aspect: number) => Math.max(size.y, size.x / aspect) / 0.88,
+    span: (aspect: number) => Math.max(size.y, size.x / aspect) / glassFill,
   }
 }
 

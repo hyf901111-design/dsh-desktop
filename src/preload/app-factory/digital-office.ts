@@ -8,7 +8,8 @@ import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import type { CommunityChat } from '../messaging/community-chat'
 import { mountTownPoints } from './town-points'
-import type { TownComputerStop } from './town-computer'
+import type { TownComputerStop, mountTownComputers } from './town-computer'
+import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import { mountGuard } from './town-guard'
 import { OfficeVoice } from './digital-office-voice'
 import { theaterNarration } from './theater-narration'
@@ -34,7 +35,7 @@ export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOff
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean, canUseComputer: boolean) {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean, canUseComputer: boolean, returning?: 'office' | 'home') {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -135,6 +136,8 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     else if (event.target.matches('#meeting-actions #opinion') && !document.querySelector('#mentions:not([hidden])'))
       authorize('feedback')
   }, true)
+  let restore: ((stop?: TownComputerStop) => void) | undefined
+  const returnStop = returning && new Promise<TownComputerStop | undefined>(resolve => { restore = resolve })
   function receive(event: MessageEvent) {
     if (!event.isTrusted || event.source !== parent || event.data !== nonce || event.ports.length !== 1) return
     window.removeEventListener('message', receive)
@@ -153,8 +156,9 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         window.dispatchEvent(new Event('odyssey:scene-pointer-left'))
         return
       }
-      if (canUseComputer && data?.revision === revision && data.computerReturn) {
-        window.dispatchEvent(new CustomEvent('odyssey:computer-return', { detail: data.computerReturn }))
+      if (restore && data?.computerReturn) {
+        restore(data.revision === revision ? data.computerReturn : undefined)
+        restore = undefined
         return
       }
       if (canUseComputer && data?.revision === revision && data.computerCancel === true) {
@@ -344,10 +348,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     handled.add(event)
     const captured = structuredClone({ computerEnter: stop, ratio, revision })
     let used = false
-    return () => {
+    return (shot?: ComputerFlight) => {
       if (used || captured.revision !== revision) return
       used = true
-      send(captured)
+      send({ ...captured, shot })
     }
   } : undefined
   const openPeer = canChat ? (event: MouseEvent | KeyboardEvent, scenePeer?: string) => {
@@ -371,7 +375,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     send({ chatWith: peer.dataset.peer, revision })
   } : undefined
   if (!conversation) Object.defineProperty(window, 'digitalOffice', {
-    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, showPane: () => send('show') }),
+    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, returning, returnStop, showPane: () => send('show') }),
   })
 }
 
@@ -381,7 +385,7 @@ const restricted =
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
 
-function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false, canUseComputer = false) {
+function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false, canUseComputer = false, returning?: 'office' | 'home') {
   const win = doc.defaultView!
   const nonce = win.crypto.randomUUID()
   const frame = doc.createElement('iframe')
@@ -394,7 +398,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints},${canUseComputer})`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${returning ? 'office' : preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints},${canUseComputer},${JSON.stringify(returning)})`
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
@@ -624,10 +628,7 @@ export function mountDigitalOffice(
   settings?: OfficeControls & { topbar: HTMLElement },
   theater?: TheaterService,
   library?: LibraryMount,
-  computers?: {
-    enter(stop: TownComputerStop, label: string, screen: DOMRect): Promise<boolean>
-    resume(): TownComputerStop | undefined
-  },
+  computers?: ReturnType<typeof mountTownComputers>,
 ) {
   const doc = container.ownerDocument,
     win = doc.defaultView!
@@ -731,10 +732,14 @@ export function mountDigitalOffice(
     scene.port.postMessage({ groupEdit: { text, version, submit }, revision })
     renderComposer()
   }
+  // Start directly at the verified destination. Do not wait for a painted
+  // town map before providing the bookmark to the scene.
+  let returnTo = computers?.takeReturn()
   const scene = sandbox(doc, pages.html, false, () => {
+    if (returnTo) scene.port.postMessage({ computerReturn: returnTo.stop, revision })
     reconcileLobbyPanel()
     mountTab()
-  }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers)
+  }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers, returnTo && ('desk' in returnTo.stop ? 'office' : 'home'))
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
@@ -980,7 +985,7 @@ export function mountDigitalOffice(
     stopTrackingPointer()
     scene.port.postMessage('scene-pointer-left')
   }
-  async function enterComputer(stop: TownComputerStop, ratio: number) {
+  async function enterComputer(stop: TownComputerStop, ratio: number, shot?: ComputerFlight) {
     if (!computers || !active() || !sessionId || !scene.ready || !stop || typeof stop !== 'object' ||
         !Number.isSafeInteger(stop.index) || stop.index < 0 || !stop.id || typeof stop.id !== 'string' ||
         !Number.isFinite(ratio) || ratio <= 0) return false
@@ -998,10 +1003,7 @@ export function mountDigitalOffice(
     if (!person) return false
     const box = scene.frame.getBoundingClientRect()
     if (!box.width || !box.height) return false
-    const height = 0.88 * Math.min(box.height, box.width / ratio)
-    const width = height * ratio
-    const screen = new win.DOMRect(box.left + (box.width - width) / 2, box.top + (box.height - height) / 2, width, height)
-    return computers.enter(stop, person.owner || person.name, screen)
+    return computers.enter(stop, person.owner || person.name, box, shot)
   }
   scene.port.onmessage = async ({ data }) => {
     if (data?.scenePointer === true) {
@@ -1012,18 +1014,12 @@ export function mountDigitalOffice(
       return
     }
     if (data?.townPresented === true) {
-      if (active()) {
-        revealTown()
-        if (scene.ready && data.revision === revision) {
-          const stop = computers?.resume()
-          if (stop) scene.port.postMessage({ computerReturn: stop, revision })
-        }
-      }
+      if (active()) revealTown()
       return
     }
     if (data?.computerEnter) {
       const turn = data.revision
-      if (turn === revision && !await enterComputer(data.computerEnter, data.ratio).catch(() => false) &&
+      if (turn === revision && !await enterComputer(data.computerEnter, data.ratio, data.shot).catch(() => false) &&
           !disposed && turn === revision) scene.port.postMessage({ computerCancel: true, revision })
       return
     }
@@ -1491,12 +1487,15 @@ export function mountDigitalOffice(
   let revealTimeout = 0
   function revealTown() {
     const layer = opening
+    const trip = returnTo
+    returnTo = undefined
+    trip?.presented(scene.frame)
     if (!layer) return
     opening = null
     win.clearTimeout(revealTimeout)
     layer.style.pointerEvents = 'none'
     scene.frame.style.removeProperty('opacity')
-    if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove()
+    if (trip || win.matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove()
     scene.frame.animate([{opacity: 0}, {opacity: 1}], { duration: 320, easing: 'ease-out' })
     const exit = layer.animate([{opacity: 1}, {opacity: 0}], {
       duration: 320, easing: 'cubic-bezier(.3,0,.25,1)', fill: 'forwards',
@@ -1519,6 +1518,7 @@ export function mountDigitalOffice(
       // A failed document must not hide its own error behind the wordmark.
       revealTimeout = win.setTimeout(revealTown, 15000)
     } else container.replaceChildren(scene.frame)
+    returnTo?.mount(scene.frame)
   }
   initial.observe(container)
   mountScene()
@@ -1529,6 +1529,7 @@ export function mountDigitalOffice(
     dispose() {
       if (disposed) return
       disposed = true
+      returnTo?.cancel()
       win.clearTimeout(revealTimeout)
       opening?.remove()
       win.removeEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)

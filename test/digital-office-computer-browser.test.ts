@@ -15,7 +15,19 @@ const rail = document.querySelector('header')
 rail.dataset.dshSidebarRoot = ''
 const pane = document.querySelector('main')
 pane.className = 'pI_x6G_centerCol'
+const root = document.createElement('div')
+root.id = 'root'
+root.style.background = '#30343a'
 const home = document.createElement('div')
+root.append(home)
+window.flights = 0
+new MutationObserver(() => {
+  const film = document.querySelector('#town-computer-film canvas:only-child')
+  if (film && !film.dataset.playing) {
+    film.dataset.playing = 'true'
+    window.flights++
+  }
+}).observe(document.body, {subtree:true, childList:true})
 home.className = 'wSkVaW_root'
 home.dataset.odysseyPage = 'home'
 home.innerHTML = '<button id="launch-town">易方达小镇</button><textarea></textarea>'
@@ -34,7 +46,7 @@ rail.addEventListener('sherlock:sidebar-show-home',event=>{
   office.dispose()
   office = undefined
   delete document.body.dataset.workspaceSurface
-  pane.replaceChildren(home)
+  pane.replaceChildren(root)
 })
 window.attach=value=>{ pages=value; open() }
 `
@@ -138,6 +150,34 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await desk.waitFor()
     expect(await depth()).toBeNull()
 
+    const film = tab.locator('#town-computer-film')
+    await film.waitFor({ state: 'detached' })
+    expect(await tab.evaluate(() => (window as any).flights)).toBe(0)
+    await tab.emulateMedia({ reducedMotion: 'no-preference' })
+    async function checkMonitor(place: string) {
+      const photo = tab.locator('html:not([data-town-zoom]) #town-computer-room img')
+      await photo.waitFor()
+      expect(await photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(600)
+      const bounds = (await tab.locator('#root').boundingBox())!
+      expect(bounds.x).toBeGreaterThan(40)
+      expect(bounds.y).toBeGreaterThan(40)
+      expect(bounds.width).toBeGreaterThan(900)
+      expect(bounds.height).toBeGreaterThan(620)
+      if (process.env.OFFICE_CAPTURE)
+        await tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, place + '-computer.png') })
+    }
+    async function leave(place: string, number: number) {
+      await exit.click()
+      await tab.waitForFunction((n: number) => (window as any).flights === n, number)
+      if (process.env.OFFICE_CAPTURE) {
+        await tab.waitForTimeout(420)
+        await tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, place + '-flight.png') })
+      }
+      await film.waitFor({ state: 'detached' })
+      if (process.env.OFFICE_CAPTURE)
+        await tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, place + '-back.png') })
+    }
+
     // The real canvas receives pointer input, including drags starting on glass.
     const moveToScreen = async () => {
       const rect = (await desk.boundingBox())!
@@ -156,6 +196,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await tab.mouse.up()
     await launch.waitFor()
     expect(await exit.textContent()).toContain('演练用户')
+    await checkMonitor('office')
     await tab.locator('main textarea').fill('保留工作区草稿')
     await launch.click()
     await map.waitFor()
@@ -167,6 +208,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await screens.count()).toBe(4)
     await screens.last().click()
     await launch.waitFor()
+    await checkMonitor('home')
     expect(await depth()).toBe('2')
     expect(await tab.locator('main textarea').inputValue()).toBe('保留工作区草稿')
     expect(tab.frames().length).toBe(1)
@@ -176,12 +218,13 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await launch.click()
     await scene.locator('html[data-odyssey-theme=light] #town-hills canvas[data-ready]').first().waitFor()
     expect(tab.frames().length).toBe(frames)
-    await exit.click()
+    await leave('home', 1)
     await screens.first().waitFor()
     expect(await depth()).toBe('1')
     expect(await screens.count()).toBe(4)
-    await exit.click()
+    await leave('office', 2)
     await desk.waitFor()
+    await map.waitFor({ state: 'hidden' })
     expect(await depth()).toBeNull()
     expect(await exit.count()).toBe(0)
     expect(tab.frames().length).toBe(frames)

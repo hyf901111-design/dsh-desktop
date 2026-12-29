@@ -146,6 +146,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     selected: Venue = 'office'
   let back = false,
     busy = false
+  let deferred = false
   let commit: ((venue: Venue, resume: boolean) => Promise<boolean | undefined>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
   let journey: { key: Venue; duration: number; returning: boolean; began?: number } | undefined
@@ -214,7 +215,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   }, { signal })
 
   function updateTheme() {
-    if (!dialog.open) {
+    if (!dialog.open || deferred) {
       if (hills.active) hills.theme(townDark())
       return
     }
@@ -233,6 +234,15 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       image.src = buildings[key][dark ? 1 : 0]
       roof.src = roofs[key][dark ? 1 : 0]
     }
+  }
+  function showMap() {
+    if (!dialog.open || signal.aborted) return
+    deferred = false
+    dialog.inert = false
+    updateTheme()
+    life?.show(active)
+    board.show()
+    hills.show()
   }
   const theme = new MutationObserver(updateTheme)
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-night', 'data-odyssey-theme'] })
@@ -307,6 +317,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     dialog.removeAttribute('data-returning')
   }
   function close() {
+    deferred = false
     board.hide()
     fountain.hide()
     hills.hide()
@@ -357,7 +368,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     }
   }
   async function accept(key: Venue, resuming = false, computerReturn = false) {
-    if (busy || drag || visiting() || !dialog.open || signal.aborted) return
+    if ((deferred && !computerReturn) || busy || drag || visiting() || !dialog.open || signal.aborted) return
     busy = true
     error.hidden = true
     select(key)
@@ -404,7 +415,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   window.addEventListener(
     'keydown',
     (e) => {
-      if (!dialog.open || visiting() || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
+      if (deferred || !dialog.open || visiting() || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
       e.stopImmediatePropagation()
       if (busy || drag) return
       const direction: Record<string, Venue> = {
@@ -535,6 +546,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     get visible() {
       return dialog.open
     },
+    get deferred() {
+      return deferred
+    },
+    showMap,
     refreshStreet,
     async decodeMap() {
       const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
@@ -547,24 +562,30 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       street = renderStreet
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
       life.theme(!!lastTheme)
-      if (dialog.open) life.show(active)
+      if (dialog.open && !deferred) life.show(active)
       if (hills.active) life.pause(true)
     },
     members(people?: Identity[]) {
       life?.members(people)
     },
-    show(current: Venue, returning = false) {
+    show(current: Venue, returning = false, deferMap = false) {
       if (dialog.open) return
       active = current
       back = returning
+      deferred = deferMap
       error.hidden = true
       document.documentElement.setAttribute('data-venue-home', '')
       scene.inert = true
+      dialog.inert = deferMap
       dialog.open = true
       focusControl(dialog)
-      updateTheme()
       select(current)
       measure()
+      if (deferred) {
+        hills.theme(townDark())
+        return
+      }
+      showMap()
       if (returning && !reduced.matches && !document.hidden && document.querySelector('#view[data-ready]')) {
         busy = true
         dialog.style.opacity = '0'
@@ -573,9 +594,6 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
         cards.get(current)!.button.setAttribute('data-opening', '')
         journey = { key: current, duration: 1190, returning: true }
       }
-      life?.show(current)
-      board.show()
-      hills.show()
     },
     connect(onEnter: NonNullable<typeof commit>) {
       commit = onEnter
