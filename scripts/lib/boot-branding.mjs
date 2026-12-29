@@ -25,7 +25,14 @@ export function patchBootBranding(source, file = 'AppRoot') {
       result = result.slice(0, start) + replacement + result.slice(start + original.length)
     }
   }
-  return result
+  // Give the preload a stable, constant-time lookup for the loader's own
+  // diagnostic panel. Ordinary workspace text may quote its entire title.
+  const failurePanel = /(className:\s*([\w$]+)\.failed,\s*)(?:id:"ework-plugin-boot-failure",)?(?=children:\s*\[\s*[\w$.]+\("div",\s*\{\s*className:\s*\2\.failedTitle,\s*children:\s*"Failed to load plugins")/g
+  const panels = [...result.matchAll(failurePanel)]
+  if (panels.length !== 1) {
+    throw new Error('Expected one boot failure panel in ' + file + ', found ' + panels.length)
+  }
+  return result.replace(failurePanel, '$1id:"ework-plugin-boot-failure",')
 }
 
 export async function installBootBranding(projectRoot) {
