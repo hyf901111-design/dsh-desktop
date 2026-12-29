@@ -55,7 +55,11 @@ function patchResearchVoiceShortcut(source) {
     .replace('title: recording ? "完成语音输入（按 Fn 或松开长按）" : "重新录音"', 'title: recording ? bridge?.shortcut ? workbenchText("完成语音输入") + " · " + bridge.shortcut : "完成语音输入（按 Fn 或松开长按）" : "重新录音"')
     .replace('status === "authorizing" ? "等待麦克风权限" :', 'status === "authorizing" ? (bridge?.shortcut ? workbenchText("正在连接麦克风") : "等待麦克风权限") :')
     .replace('title: status === "authorizing" ? "请在系统提示中允许麦克风与语音识别权限" : undefined', 'title: status === "authorizing" && !bridge?.shortcut ? "请在系统提示中允许麦克风与语音识别权限" : undefined')
-    .replace('当前客户端暂不支持语音，请使用 macOS 本地客户端。', '当前客户端暂不支持语音，请使用 macOS 或 Linux 桌面客户端。')
+    // Older bundles carry the prompt in the canvas and two serialized
+    // dictionaries. Migrate all copies together, including partially updated builds.
+    .replaceAll('当前客户端暂不支持语音，请使用 macOS 本地客户端。', '当前客户端暂不支持语音输入。')
+    .replaceAll('当前客户端暂不支持语音，请使用 macOS 或 Linux 桌面客户端。', '当前客户端暂不支持语音输入。')
+    .replaceAll('Voice input requires the local macOS client.', 'Voice input is unavailable in this client.')
 }
 
 export function patchCanvasCreationTools(source) {

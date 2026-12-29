@@ -2,6 +2,13 @@ import {expect,it} from 'vitest'
 import {noteUiText} from '../packages/dsh-research-task-runtime/notes-locale.js'
 import {translateUiCopy} from '../src/preload/ui-localization'
 
+it('translates the current voice fallback and legacy platform-specific notices',()=>{
+ const message='Voice input is unavailable in this client.'
+ for(const text of ['当前客户端暂不支持语音输入。','当前客户端暂不支持语音，请使用 macOS 本地客户端。','当前客户端暂不支持语音输入，请使用 macOS 或 Linux 桌面客户端。']){
+  expect(translateUiCopy(text)).toBe(message)
+ }
+})
+
 it('localizes account identity chrome and the four component theme actions without rewriting authored content',()=>{
  expect(translateUiCopy('用户 ID：1915049228')).toBe('User ID: 1915049228')
  expect(translateUiCopy('复制用户 ID')).toBe('Copy user ID')

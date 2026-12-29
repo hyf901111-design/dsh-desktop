@@ -99,7 +99,7 @@ export const WORKBENCH_ENGLISH={
 "正在填写结构化组件数据":"Filling component data",
 "正在分析需求，规划内容与资料来源":"Analyzing requirements and planning content and sources",
 "语音识别未能完成，请重试。":"Voice recognition could not finish. Please retry.",
-"当前客户端暂不支持语音，请使用 macOS 本地客户端。":"Voice input requires the local macOS client.",
+"当前客户端暂不支持语音输入。":"Voice input is unavailable in this client.",
 "无法开始录音，请重试。":"Recording could not start. Please retry.",
 "语音识别失败，请重试。":"Voice recognition failed. Please retry.",
 "修改组件名称":"Rename component",

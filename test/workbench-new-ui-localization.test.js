@@ -14,6 +14,7 @@ let current
 afterEach(async()=>{await current?.dispose();current=undefined})
 
 it('translates recently added component menu, refresh and source status copy',()=>{
+ expect(workbenchText('当前客户端暂不支持语音输入。','en')).toBe('Voice input is unavailable in this client.')
  for(const [zh,en] of [
   ['刷新状态待确认','Refresh status unknown'],['暂时无法读取更新设置，请重新打开客户端。','Refresh settings are unavailable. Reopen the desktop app.'],
   ['已检查 · 数据无变化','Checked · Data unchanged'],['正在更新数据…','Updating data…'],
