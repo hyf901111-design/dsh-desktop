@@ -657,7 +657,7 @@ describe('bundled Sherlock plugin profile', () => {
   })
   it.runIf(process.platform !== 'win32')('repairs a relocated legacy launcher once and preserves edited profiles', async () => {
     const root = await temporaryDirectory('sherlock-legacy-plugin')
-    const original = await makeBundledProfile(root)
+    const original = await makeBundledProfile(path.join(root, 'original app'))
     const oldEntry = path.join(original, 'modules/dsh-file-drop/index.js')
     const link = '.bin/attach'
     const relative = '../dsh-file-drop/index.js'
@@ -671,6 +671,13 @@ describe('bundled Sherlock plugin profile', () => {
     await unlink(launcher)
     await symlink(oldEntry, launcher)
     expect((await installBundledPluginProfile(options)).installed).toBe(false)
+
+    // macOS can expose the same installation via /var and /private/var.
+    const alias = path.join(root, 'alias')
+    await symlink(path.dirname(original), alias, 'dir')
+    const sameApp = path.join(alias, path.basename(original))
+    expect((await installBundledPluginProfile({ ...options, bundledProfilePath: sameApp })).installed).toBe(false)
+    expect(existsSync(path.join(userDataPath, 'harness/profile-sync-backups'))).toBe(false)
 
     const moved = path.join(root, 'new install', path.basename(original))
     await mkdir(path.dirname(moved))

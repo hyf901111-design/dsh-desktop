@@ -146,7 +146,13 @@ function hasRelocatedLaunchers(source: string, target: string): boolean {
     if (!path.isAbsolute(destination)) return false
     const expected = path.resolve(bundled, readlinkSync(path.join(bundled, entry.name)))
     const suffix = path.join(path.sep, path.basename(source), path.relative(source, expected))
-    return destination !== expected && destination.endsWith(suffix)
+    if (destination === expected || !destination.endsWith(suffix)) return false
+    // A symlink in the path to the app can give the same file two names.
+    // Only follow a legacy link after recognizing a shipped launcher.
+    const previous = statSync(launcher, { throwIfNoEntry: false })
+    if (!previous) return true
+    const current = statSync(expected, { throwIfNoEntry: false })
+    return !current || previous.dev !== current.dev || previous.ino !== current.ino
   })
 }
 
