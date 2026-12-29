@@ -12,7 +12,7 @@ function runtime(html, { standalone = false, systemDark = false, configure } = {
   // default layer for its token/geometry checks; the raw-output regression below
   // verifies actual layer placement, and browser acceptance covers the cascade.
   const firstStyle = window.document.head.querySelector('style')
-  const defaultLayer = firstStyle?.textContent.match(/^@layer sherlock-component-defaults\{([\s\S]*)\}$/)
+  const defaultLayer = firstStyle?.textContent.match(/^(?:@layer sherlock-terminal;)?@layer sherlock-component-defaults\{([\s\S]*)\}$/)
   if (defaultLayer) firstStyle.textContent = defaultLayer[1]
   const messages = []
   const frame = window.document.getElementById('preview')
@@ -28,7 +28,8 @@ function runtime(html, { standalone = false, systemDark = false, configure } = {
   const context = vm.createContext({
     window, document: window.document, parent, Blob: window.Blob, crypto: window.crypto, setInterval: vi.fn(), clearInterval: vi.fn(), setTimeout: vi.fn(), clearTimeout: vi.fn(),
     trustedTypes: { isHTML: () => true }, matchMedia: () => media,
-    MutationObserver: window.MutationObserver, MouseEvent: window.MouseEvent, Event: window.Event, location: window.location, navigator: window.navigator, CustomEvent: window.CustomEvent, getComputedStyle: window.getComputedStyle.bind(window),
+    requestAnimationFrame: window.requestAnimationFrame.bind(window), cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+    ResizeObserver: window.ResizeObserver, MutationObserver: window.MutationObserver, MouseEvent: window.MouseEvent, Event: window.Event, location: window.location, navigator: window.navigator, CustomEvent: window.CustomEvent, getComputedStyle: window.getComputedStyle.bind(window),
     addEventListener: window.addEventListener.bind(window),
     removeEventListener: window.removeEventListener.bind(window)
   })
@@ -73,8 +74,12 @@ describe('offline HTML component theme runtime', () => {
     const html = '<p>黄金多因子 123ABC</p>'
     const preview = buildResearchHtmlPreview(html, '字体', 'light', { notoFont: 'runtime' })
     expect(Buffer.byteLength(preview)).toBeLessThan(201_000)
-    expect(preview).not.toContain('data:font/woff2;base64,')
-    expect(buildResearchHtmlPreview(html)).toContain('data:font/woff2;base64,')
+    // Only the three Latin subsets are inline. The large CJK face is
+    // supplied by the host on demand and remains embedded in exports.
+    expect(preview.match(/data:font\/woff2;base64,/g)).toHaveLength(3)
+    const noto = /@font-face\{font-family:"Noto Sans SC";[^}]*data:font\/woff2;base64,/
+    expect(runtime(preview).childHtml()).not.toMatch(noto)
+    expect(runtime(buildResearchHtmlPreview(html)).childHtml()).toMatch(noto)
     expect(researchComponentTypographyCss('html', { notoFont: 'local' })).toContain('url("/fonts/NotoSansSC.woff2")')
     const outer = runtime(preview)
     for (const document of [preview, outer.childHtml()]) {
@@ -230,7 +235,7 @@ describe('offline HTML component theme runtime', () => {
     const userHtml = '<style>@layer custom{:root{--sherlock-surface:pink;--sherlock-chart-1:purple}.research-card{border-radius:18px;box-shadow:0 3px 8px red;color:purple}}</style><div class="research-card">用户样式</div>'
     const innerHtml = runtime(buildResearchHtmlPreview(userHtml, '分层自定义', 'dark')).childHtml()
     const defaultStyle = innerHtml.match(/<style>([\s\S]*?)<\/style>/)?.[1]
-    expect(defaultStyle).toMatch(/^@layer sherlock-component-defaults\{/)
+    expect(defaultStyle).toMatch(/^@layer sherlock-terminal;@layer sherlock-component-defaults\{/)
     expect(defaultStyle).toMatch(/\}\s*\}$/)
     expect(defaultStyle).toContain('--sherlock-surface:')
     expect(defaultStyle).toContain(':where(button')
