@@ -481,16 +481,22 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
       await playing(ticket)
       if (ticket.resource.workspace.persist() !== true) throw Error('示例看板保存失败，当前内容仍保留，请重试。')
     }
-    const syncSmartPlayback = ticket => {
-      const pending = ticket.smartPending, workspace = ticket.resource.workspace
-      if (!pending) return
-      const current = workspace.getSnapshot(), node = current.artifacts.find(node => node.id === pending.nodeId)
+    const pendingSmartNode = ticket => {
+      const pending = ticket.smartPending
+      if (!pending || ticket.resource.owner !== ticket || ticket.controller.signal.aborted) return
+      const node = ticket.resource.workspace.getSnapshot().artifacts.find(node => node.id === pending.nodeId)
       // This lease covers only the actor's prepared task, before a real task ID
       // is returned. User edits still revoke it through the complete revision.
       if (!node || node.generationTaskId || node.containerPrompt !== pending.prompt || !['queued','running'].includes(node.generationStatus) || JSON.stringify(node) !== pending.revision) return
+      return node
+    }
+    const syncSmartPlayback = ticket => {
+      const node = pendingSmartNode(ticket)
+      if (!node) return
       const status = ticket.playing ? 'running' : 'queued'
       if (node.generationStatus === status) return
-      workspace.setArtifacts(current.artifacts.map(value => value.id === node.id ? {...value, generationStatus: status} : value))
+      const pending = ticket.smartPending, workspace = ticket.resource.workspace
+      workspace.setArtifacts(workspace.getSnapshot().artifacts.map(value => value.id === node.id ? {...value, generationStatus: status} : value))
       pending.revision = JSON.stringify(workspace.getSnapshot().artifacts.find(value => value.id === node.id))
     }
     const release = ticket => {
@@ -537,7 +543,16 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
         const recoveredSmart=resource.workspace.getSnapshot().artifacts.find(node=>node.workbenchId==='home-guide:'+sessionId&&node.workbenchIndex===6&&node.kind==='generated-container')
         if(recoveredSmart)ticket.nodes.smart=recoveredSmart.id
         ticket.selectionGeneration={
-          inspect:inspectResearchTask,cancel:cancelResearchTask,
+          async inspect(request, signal) {
+            // The prepared sample has no backend task to inspect until hydration.
+            // Let the regular watcher recover any other node or a replaced task.
+            if (!signal?.aborted && request.parentSessionId === resource.id && request.taskId === undefined &&
+                request.canvasNodeId === ticket.smartPending?.nodeId && pendingSmartNode(ticket)) {
+              return { pending: true, canvasNodeId: request.canvasNodeId }
+            }
+            return inspectResearchTask(request, signal)
+          },
+          cancel:cancelResearchTask,
           async generate(request){
             const workspace=resource.workspace
             const pendingNode=()=>{

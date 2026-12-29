@@ -100,10 +100,11 @@ afterAll(() => browser?.close())
 async function fixture({nativeLayout=false,width=1460,height=960,guideTop=70,guideBottom=70,deviceScaleFactor=1,reducedMotion='reduce',diskEntries=[],workspaceItems,guideKind,accountOwner,initialDraft,seedGuideRegistration,guideSurface=true,deferRegistration=false,smartMode='ready'}={}) {
   const page = await browser.newPage({ viewport: { width: 1460, height: 960 }, deviceScaleFactor, reducedMotion }), errors = [], external = []
   page.on('pageerror', error => errors.push(error.stack||error.message))
-  const smartRequests=[];let releaseSmart;const smartGate=new Promise(resolve=>releaseSmart=resolve)
+  const smartRequests=[], inspections=[];let releaseSmart;const smartGate=new Promise(resolve=>releaseSmart=resolve)
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     if (url.origin !== 'https://guide.local') { external.push(route.request().url()); return route.abort() }
+    if (url.pathname === '/sherlock/research-tasks/inspect') inspections.push(route.request().postDataJSON())
     if(url.pathname===HOME_BOARD_SMART_PATH){
       const input=route.request().postDataJSON();smartRequests.push(input)
       if(smartMode==='deferred')await smartGate
@@ -122,7 +123,7 @@ async function fixture({nativeLayout=false,width=1460,height=960,guideTop=70,gui
   await page.waitForSelector('textarea', { timeout: 3000 }).catch(error=>{throw Error(JSON.stringify(errors)+' '+error.message)})
   await page.evaluate(() => { window.guideProbe.originalInput = document.querySelector('textarea'); window.guideProbe.originalRoot = document.querySelector('.wSkVaW_root'); document.querySelector('[data-srb-session-header]')?.setAttribute('data-ework-notes-session', 'guide-browser-session') })
   expect(errors).toEqual([])
-  return { page, errors, external, smartRequests, releaseSmart }
+  return { page, errors, external, smartRequests, releaseSmart, inspections }
 }
 
 async function command(page, name, overrides = {}, replyTimeout = name==='board-add'?40000:name==='board-link'?20000:8000) {
@@ -515,7 +516,7 @@ it.each([{width:1460,height:1000},{width:1080,height:900,compact:true}])('genera
 },45000)
 
 it.each(['no-preference','reduce'])('uses native running grid motion and pause/resume for the smart demo with %s',async reducedMotion=>{
- const{page,errors,smartRequests,releaseSmart}=await fixture({nativeLayout:true,reducedMotion,smartMode:'deferred'})
+ const{page,errors,smartRequests,releaseSmart,inspections}=await fixture({nativeLayout:true,reducedMotion,smartMode:'deferred'})
  try{
   await page.evaluate(()=>{document.documentElement.dataset.homeGuidePointerRun='guide-browser-run';window.addEventListener('sherlock:home-guide-cue',event=>{const d=event.detail;if(d.requestId)window.guideProbe.ackCue(d)})})
   for(const step of ['mount-board','board-calendar','board-smart-container'])await succeeds(page,step)
@@ -536,6 +537,7 @@ it.each(['no-preference','reduce'])('uses native running grid motion and pause/r
   if(reducedMotion==='reduce')expect(afterResume.phase).toBe(resumed.phase);else expect(afterResume.phase).not.toBe(resumed.phase)
   await writeFile(evidence+'/board-smart-motion-'+reducedMotion+'.json',JSON.stringify({before,during,paused,resumed,afterResume},null,2))
   releaseSmart();expect(await pending).toMatchObject({ok:true});expect(errors).toEqual([])
+  expect(inspections.filter(r=>r.canvasNodeId===smartRequests[0].canvasNodeId)).toEqual([])
  }finally{releaseSmart();await page.close()}
 },25000)
 it('arranges the first three components natively and paints new feeds directly in their third row',async()=>{
@@ -560,7 +562,7 @@ it('arranges the first three components natively and paints new feeds directly i
 },20000)
 
 it.each(['paused','deleted','moved','disposed'])('guards a native prepared smart response when %s during the request',async outcome=>{
- const{page,errors,smartRequests,releaseSmart}=await fixture({nativeLayout:true,smartMode:'deferred'})
+ const{page,errors,smartRequests,releaseSmart,inspections}=await fixture({nativeLayout:true,smartMode:'deferred'})
  try{
   await page.evaluate(()=>{document.documentElement.dataset.homeGuidePointerRun='guide-browser-run';window.addEventListener('sherlock:home-guide-cue',event=>{const d=JSON.parse(JSON.stringify(event.detail));if(d.requestId)window.guideProbe.ackCue(d)})})
   for(const step of ['mount-board','board-indices','board-watchlist','board-quote','board-news','board-announcements','board-calendar','board-arrange','board-link','board-add','board-smart-container'])await succeeds(page,step)
@@ -586,6 +588,10 @@ it.each(['paused','deleted','moved','disposed'])('guards a native prepared smart
     }
    }
   },{outcome,targetId})
+  if (outcome==='moved') {
+    // User changes revoke the local lease even before the sample reply arrives.
+    await expect.poll(()=>inspections.some(r=>r.canvasNodeId===targetId),{timeout:3000}).toBe(true)
+  }
   releaseSmart()
   if(outcome==='paused'){
    await page.waitForTimeout(180)
