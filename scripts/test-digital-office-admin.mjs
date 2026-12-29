@@ -78,10 +78,10 @@ try {
   }
   // Migrate a populated table, including the revision used to arbitrate
   // entry from two open clients. Do not change the ordinary default venue.
-  await run("INSERT INTO digital_office_presence VALUES ('u0','office',3,110),('u1','theater',4,114),('u2','mcdonalds',5,120)")
-  const locations = async () => (await db.prepare('SELECT * FROM digital_office_presence ORDER BY user_id').all()).results
+  await run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) VALUES ('u0','office',3,110),('u1','theater',4,114),('u2','mcdonalds',5,120)")
+  const locations = async () => (await db.prepare('SELECT user_id, venue, revision, updated_at FROM digital_office_presence ORDER BY user_id').all()).results
   const old = await locations()
-  await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','library',1,121)"))
+  await assert.rejects(run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) VALUES ('u3','library',1,121)"))
   await apply('0043_digital_office_library.sql')
   await apply('0044_digital_office_notices.sql')
   await apply('0045_digital_office_talks.sql')
@@ -98,12 +98,13 @@ try {
   await apply('0052_town_decor.sql')
   await apply('0053_town_interiors.sql')
   await apply('0054_town_honor_walls.sql')
+  await apply('0055_theater_membership.sql')
   assert.deepEqual(await db.prepare("SELECT lot,built_at FROM digital_town_private_homes WHERE owner_id='u0'").first(), {lot:1200012,built_at:1234})
   await run("DELETE FROM digital_town_private_homes WHERE owner_id='u0'")
   assert.deepEqual(await locations(),old)
-  await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','invalid',1,121)"))
-  await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('missing','library',1,121)"))
-  await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','library',0,121)"))
+  await assert.rejects(run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) VALUES ('u3','invalid',1,121)"))
+  await assert.rejects(run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) VALUES ('missing','library',1,121)"))
+  await assert.rejects(run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) VALUES ('u3','library',0,121)"))
   await run("DELETE FROM digital_office_presence")
   const transport = id => (url,init) => {
     assert.ok(init.method==='GET'||(init.method==='POST'&&/\/(?:cloud-knowledge|digital-office\/(?:presence|credits|upgrade|guard|build|decor|floor))$/.test(url)))
@@ -264,7 +265,7 @@ try {
   assert.equal(entry.snapshot().agents[0].visiting,true)
   assert.deepEqual(occupantIds((await read('u1')).digitalOffice),['u0','u1'])
   await entry.close()
-  const visitTeam="INSERT OR IGNORE INTO digital_office_presence SELECT id,'office',1,unixepoch() FROM users WHERE disabled=0"
+  const visitTeam="INSERT OR IGNORE INTO digital_office_presence(user_id,venue,revision,updated_at) SELECT id,'office',1,unixepoch() FROM users WHERE disabled=0"
   await run(visitTeam)
   const wire = await read('u0')
   assert.equal(wire.assistantVoice,true)
@@ -281,8 +282,16 @@ try {
   assert.deepEqual(wire.digitalOffice,(await read('u2')).digitalOffice)
   await run('DELETE FROM digital_office_presence')
   const presenceUrl = 'https://local.test/v1/messaging/digital-office/presence'
-  const move = async (id,venue,revision=0,status=200,extra={}) => {
-    const reply = await transport(id)(presenceUrl,{method:'POST',headers:{'content-type':'application/json'},
+  const theaterHeaders = org => org ? {'x-ework-organization':org} : {}
+  const auditorium = async (id,org,status=200) => {
+    const response = await transport(id)('https://local.test/v1/messaging/directory',{
+      method:'GET',headers:{'x-ework-digital-office':'1','x-ework-digital-venue':'theater',...theaterHeaders(org)}
+    })
+    assert.equal(response.status,status)
+    return response.json()
+  }
+  const move = async (id,venue,revision=0,status=200,extra={},org) => {
+    const reply = await transport(id)(presenceUrl,{method:'POST',headers:{'content-type':'application/json',...theaterHeaders(org)},
       body:JSON.stringify({venue,revision,...extra})})
     assert.equal(reply.status,status)
     return reply.json()
@@ -365,6 +374,33 @@ try {
     if (locationRevision) assert.deepEqual(ids((await resident.roster(venue)).agents),['u23'])
     for (const id of ['u0','u1']) await move(id,venue,locationRevision)
     locationRevision++
+    if (venue==='theater') {
+      // The legacy multi-org client gives no selection. Do not infer the
+      // user's room from the office anchor or merge their contacts.
+      assert.deepEqual(ids((await resident.roster(venue)).agents),['u23'])
+      assert.deepEqual(ids((await dual.roster(venue)).agents),['u0'])
+      assert.deepEqual(ids((await outsideTown.roster(venue)).agents),['u1'])
+      await auditorium('u1','private',403)
+      await move('u1','theater',locationRevision,403,{},'private')
+      for(const org of ['ef','private','ef']) {
+        await move('u0',venue,locationRevision,200,{},org)
+        const active=await auditorium('u0',org)
+        const peer=org==='ef'?'u1':'u23'
+        assert.equal(active.digitalOffice.theaterOrg,org)
+        assert.equal(active.digitalOffice.presence.theaterOrg,org)
+        assert.deepEqual(occupantIds(active.digitalOffice),['u0',peer])
+        assert.deepEqual(active.contacts.map(c=>c.id),[peer])
+        assert.deepEqual(active.contactAssistants.map(a=>a.ownerId),[peer])
+        assert.deepEqual(occupantIds((await auditorium('u0')).digitalOffice),['u0'])
+        assert.deepEqual(ids((await resident.roster(venue)).agents),org==='private'?['u0','u23']:['u23'])
+        assert.deepEqual(ids((await outsideTown.roster(venue)).agents),org==='ef'?['u0','u1']:['u1'])
+        // Keep matching optimistic revisions across the three independent accounts.
+        for (const id of ['u1','u23']) await move(id,venue,locationRevision)
+        locationRevision++
+      }
+      console.log('剧院双向隔离验证通过，多组织切换、旧版未选择、无工位入场及非成员拒绝。')
+      continue
+    }
     assert.deepEqual(ids((await resident.roster(venue)).agents),['u0','u23'])
     assert.ok(ids((await dual.roster(venue)).agents).includes('u23'))
     assert.ok(!ids((await outsideTown.roster(venue)).agents).includes('u23'))
@@ -416,7 +452,7 @@ try {
   await run("DELETE FROM digital_office_presence WHERE user_id='u19'")
   assert.ok(flexible.agents.some(a=>a.mine))
   // Move the rest of the team to lunch for the three-person draft checks.
-  await run("INSERT INTO digital_office_presence SELECT id,'mcdonalds',1,unixepoch() FROM users WHERE id NOT IN ('u0','u1','u2')")
+  await run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) SELECT id,'mcdonalds',1,unixepoch() FROM users WHERE id NOT IN ('u0','u1','u2')")
   const link=new EWork(transport('u0'))
   const engine=new Office(link,await link.attach('u0'))
   const before=engine.snapshot()
@@ -441,7 +477,7 @@ try {
   assert.ok(ordinary.contactAssistants.some(a=>a.ownerId==='u4'))
   const bad={...restricted,digitalOffice:{...restricted.digitalOffice,seats:[{},{}]}}
   assert.throws(()=>scope(bad,null,'u0'),/配置无效/)
-  await run("INSERT INTO digital_office_presence SELECT id,'office',1,unixepoch() FROM users WHERE id IN ('u0','u1','u2')")
+  await run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) SELECT id,'office',1,unixepoch() FROM users WHERE id IN ('u0','u1','u2')")
   await expect(save({...office,seats:[pin(1,'d3')]},1))
   await engine.refresh()
   assert.equal(engine.snapshot().version,before.version)
@@ -517,7 +553,7 @@ try {
   await move(viewers[0],'theater')
   await move(viewers[1],'theater',0,409)
   const unpinned = (await sceneRead('theater',viewers[1])).presence
-  assert.deepEqual({...unpinned,allowed:unpinned.allowed.toSorted()},{venue:'theater',revision:1,allowed:legacyVenues})
+  assert.deepEqual({...unpinned,allowed:unpinned.allowed.toSorted()},{venue:'theater',revision:1,allowed:legacyVenues,theaterOrg:'ef'})
   assert.deepEqual((await sceneRead('office',viewers[1])).presence.allowed.toSorted(),legacyVenues)
   const cinema = await sceneRead('theater')
   const theaterInbox = await checkTalks({mf,call,expect,tokens,area:cinema.id,db})
@@ -610,14 +646,14 @@ try {
   assert.deepEqual(watching.agents.map(a=>a.id).sort(),['u0','u23'])
   const pending = watch.draft({target:'u0',text:'仅验证收件人',mode:'same',version:watching.version}).plan
   for(const [index,scene] of ['theater','mcdonalds'].entries()) {
-    await move('u0',scene,3+index)
+    await move('u0',scene,3+index,200,{},scene==='theater'?'ef':undefined)
     if (!index) await assert.rejects(watch.command({action:'send',id:pending.id}),e=>e.status===409)
     const admin=await expect(call(otherPath))
-    assert.equal(admin.members.find(m=>m.id==='u0').presenceVenue,scene)
+    assert.equal(admin.members.find(m=>m.id==='u0').presenceVenue,scene==='theater'?null:scene)
     assert.equal(admin.revision,1)
     for(const viewed of ['office','mcdonalds','theater','library']) {
       const neighbors=occupantIds(await sceneRead(viewed,'u23'))
-      assert.equal(neighbors.includes('u0'),scene===viewed)
+      assert.equal(neighbors.includes('u0'),scene===viewed && scene!=='theater')
       assert.ok(neighbors.every(id=>id==='u0'||id==='u23'))
       const efOnly=occupantIds(await sceneRead(viewed,viewers[0]))
       assert.equal(efOnly.includes('u0'),scene===viewed)
@@ -631,8 +667,9 @@ try {
   assert.deepEqual(outcomes.map(r=>r.status).sort(),[200,409])
   const won = outcomes[0].status===200?'theater':'mcdonalds'
   assert.equal((await sceneRead('office','u23')).presence.venue,won)
-  const union=occupantIds(await sceneRead('theater','u0'))
-  assert.deepEqual(union,won==='theater'?[...viewers,'u23']:viewers)
+  assert.deepEqual(occupantIds(await sceneRead('theater','u0')),[])
+  assert.deepEqual(occupantIds((await auditorium('u0','ef')).digitalOffice),viewers)
+  assert.deepEqual(occupantIds((await auditorium('u0','other')).digitalOffice),won==='theater'?['u23']:[])
   await run("DELETE FROM yigoutong_org_assignments WHERE user_id='u23'")
   const alone=await new EWork(transport('u23')).attach('u23',won)
   assert.deepEqual(alone.organizationIds,[])
@@ -653,7 +690,7 @@ try {
   await expect(saveLibrary({}))
   await expect(saveLibrary({}),409)
   assert.deepEqual((await expect(call())).areas[0].seats,original.areas[0].seats)
-  assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
+  assert.deepEqual((await auditorium('u0','ef')).digitalOffice.seats,cinema.seats)
   await move('u5','library')
   assert.deepEqual(occupantIds(await sceneRead('library','u3')),['u5'])
   await move('u5','office',1)

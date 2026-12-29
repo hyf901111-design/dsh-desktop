@@ -39,7 +39,7 @@ export async function theaterFixture() {
     const root = 'services/accounts/migrations/'
     for (const file of (await readdir(root)).sort()) {
       const n = parseInt(file, 10)
-      if (n <= 4 || (n >= 10 && n <= 37 && n !== 18) || (n >= 41 && n <= 43))
+      if (n <= 4 || (n >= 10 && n <= 37 && n !== 18) || (n >= 41 && n <= 43) || n === 55)
         await db.exec((await readFile(root + file, 'utf8')).replace(/^--.*$/gm, '').replaceAll('\n', ' '))
     }
     const run = (sql, ...args) =>
@@ -79,7 +79,7 @@ export async function theaterFixture() {
         id,
         JSON.stringify({ groupMentionEnabled: id !== 'u5', character: 'athena', name: '测试' }),
       )
-      await run('INSERT INTO digital_office_presence VALUES(?,?,1,unixepoch())', id, id === 'u4' ? 'office' : 'theater')
+      await run('INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) VALUES(?,?,1,unixepoch())', id, id === 'u4' ? 'office' : 'theater')
     }
     const headers = (user, org = 'hall', area = 'main') => ({
       ...(sessions.has(user) && { authorization: 'Bearer ' + sessions.get(user) }),

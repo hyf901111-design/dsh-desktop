@@ -5,12 +5,20 @@ import {
 import { primaryName, readAppearance, readVoice } from '../../packages/digital-efund/tools/appearance.mjs'
 import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
 
+// A theater visit belongs to exactly one membership. Old unbound visits
+// can be resolved only when the account has a single possible organization.
+const theaterMember = `CASE WHEN p.venue='theater' THEN coalesce(
+  p.theater_member, p.theater_legacy_member,
+  (SELECT min(a.membership_id) FROM yigoutong_org_assignments a WHERE a.user_id=p.user_id HAVING count(*)=1)
+) END`
+
 // Do not return profile text, memory, tools or the model to either caller.
 export const officeCandidates = `
   SELECT u.id, m.membership_id AS membershipId, u.username, u.display_name AS displayName,
     CASE WHEN u.disabled THEN 'disabled' WHEN profile.payload IS NULL THEN 'missing'
       WHEN NOT (${contactAssistantEnabled}) THEN 'closed' ELSE 'available' END AS status,
-    CASE WHEN u.disabled=0 AND ${contactAssistantEnabled} THEN p.venue END AS presenceVenue,
+    CASE WHEN u.disabled=0 AND ${contactAssistantEnabled}
+      AND (p.venue<>'theater' OR ${theaterMember}=m.membership_id) THEN p.venue END AS presenceVenue,
     json_extract(profile.payload,'$.character') AS character,
     CASE WHEN u.disabled=0 AND ${contactAssistantEnabled} AND json_type(profile.payload,'$.appearance')='object'
       THEN json_extract(profile.payload,'$.appearance') END AS appearanceJson
@@ -81,14 +89,14 @@ const activeAreas = `
   WHERE mine.user_id=?1 ORDER BY mine.organization_id`
 const publicProfile = `profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'`
 const myPresence = `
-  SELECT coalesce(p.venue,'office') AS venue, coalesce(p.revision,0) AS revision,
+  SELECT coalesce(p.venue,'office') AS venue, coalesce(p.revision,0) AS revision, ${theaterMember} AS theaterMember,
     (${contactAssistantEnabled}) AS available
   FROM users u LEFT JOIN digital_office_presence p ON p.user_id=u.id
   LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND ${publicProfile}
   WHERE u.id=?1 AND u.disabled=0`
 const peers = `
   SELECT m.organization_id AS orgId, m.membership_id AS membershipId, u.id, 1 AS available,
-    p.venue AS venue, json_extract(profile.payload,'$.voice') AS voice
+    p.venue AS venue, ${theaterMember} AS theaterMember, json_extract(profile.payload,'$.voice') AS voice
   FROM yigoutong_org_assignments mine
   JOIN yigoutong_org_assignments m ON m.organization_id=mine.organization_id
   JOIN users u ON u.id=m.user_id AND u.disabled=0
@@ -105,7 +113,7 @@ function activeOffice(row) {
 
 // Resolve the pair in one read. Two independent grants (or an existing
 // contact room) must never substitute for a shared, active venue grant.
-export async function officeSpeaker(db, self, owner, venue) {
+export async function officeSpeaker(db, self, owner, venue, theaterOrg) {
   if (self === owner) return
   const { results } = await db.prepare(`
     SELECT mine.*, peer.membership_id AS peerId, me.revision AS myLocation,
@@ -119,7 +127,10 @@ export async function officeSpeaker(db, self, owner, venue) {
     JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND ${publicProfile}
     LEFT JOIN digital_office_presence p ON p.user_id=u.id
     WHERE coalesce(p.venue,'office')=?3 AND ${contactAssistantEnabled}
-    ORDER BY mine.orgId`).bind(self,owner,venue).all()
+      AND (?3<>'theater' OR (me.theaterMember=mine.membershipId AND ${theaterMember}=peer.membership_id
+        AND (mine.orgId=?4 OR (?4 IS NULL AND NOT EXISTS (
+          SELECT 1 FROM yigoutong_org_assignments alt WHERE alt.user_id=?1 AND alt.organization_id<>mine.orgId)))))
+    ORDER BY mine.orgId`).bind(self,owner,venue,theaterOrg ?? null).all()
   for (const row of results) {
     if (venue === 'office' && !row.peerLocation && !activeOffice(row).residents.has(row.peerId)) continue
     const [persona, model, skillIds, instructionSkills] = JSON.parse(row.settings)
@@ -133,18 +144,25 @@ export async function officeSpeaker(db, self, owner, venue) {
 
 // Entering a scene is independent of seating and of the owner's choice
 // to make their assistant visible. Only enabled profiles populate peers.
-export async function setOfficePresence(db, userId, venue, revision) {
+export async function setOfficePresence(db, userId, venue, revision, theaterOrg) {
   const changed = await db.prepare(`
-    INSERT INTO digital_office_presence(user_id,venue,revision,updated_at)
-    SELECT u.id,?2,?3+1,unixepoch() FROM users u
-    WHERE u.id=?1 AND u.disabled=0
+    INSERT INTO digital_office_presence(user_id,venue,revision,updated_at,theater_member)
+    SELECT u.id,?2,?3+1,unixepoch(),
+      CASE WHEN ?2='theater' THEN (
+        SELECT min(m.membership_id) FROM yigoutong_org_assignments m
+        WHERE m.user_id=u.id AND (?4 IS NULL OR m.organization_id=?4) HAVING count(*)=1
+      ) END
+    FROM users u WHERE u.id=?1 AND u.disabled=0
+      AND (?4 IS NULL OR (?2='theater' AND EXISTS (
+        SELECT 1 FROM yigoutong_org_assignments m WHERE m.user_id=u.id AND m.organization_id=?4)))
       AND (?3=0 OR EXISTS (SELECT 1 FROM digital_office_presence WHERE user_id=u.id AND revision=?3))
-    ON CONFLICT(user_id) DO UPDATE SET venue=excluded.venue,revision=excluded.revision,updated_at=excluded.updated_at
+    ON CONFLICT(user_id) DO UPDATE SET venue=excluded.venue,revision=excluded.revision,updated_at=excluded.updated_at,
+      theater_member=excluded.theater_member,theater_legacy_member=NULL
       WHERE digital_office_presence.revision=?3
-    RETURNING revision`).bind(userId, venue, revision).first()
+    RETURNING revision`).bind(userId, venue, revision, theaterOrg ?? null).first()
   if (changed) return 'saved'
   const me = await db.prepare(myPresence).bind(userId).first()
-  return me ? 'stale' : 'denied'
+  return me && me.revision !== revision ? 'stale' : 'denied'
 }
 
 // Merge independent floor plans without moving an unconflicted fixed desk.
@@ -198,7 +216,7 @@ export function legacyOfficePages(office) {
 
 // A membership is never transitive. Preserve independently fixed positions
 // in directly shared organisations. Visiting does not allocate a workstation.
-export async function applyOfficeDirectory(db, directory, venue = 'office') {
+export async function applyOfficeDirectory(db, directory, venue = 'office', theaterOrg) {
   const self = directory.self.id
   const [mine, areas, people] = await db.batch([
     db.prepare(myPresence).bind(self),
@@ -211,11 +229,20 @@ export async function applyOfficeDirectory(db, directory, venue = 'office') {
   const anchor = efundOrganization(orgs) ?? orgs[0]
   const groups = new Map(areas.results.map(row => [row.orgId, activeOffice(row)]))
   if (orgs.length !== groups.size || !orgs.every(org => groups.has(org.id))) throw Error('Organization changed')
+  if (theaterOrg != null && (venue !== 'theater' || !groups.has(theaterOrg))) return false
+  const selected = venue === 'theater' ? theaterOrg ?? (groups.size === 1 ? anchor.id : undefined) : undefined
+  const currentRoom = venue === 'theater' && [...groups.values()].find(group => group.membershipId === me.theaterMember)
   const contacts = new Map(directory.contacts.map(c => [c.id, c.organizationIds ?? (orgs.length === 1 ? [anchor.id] : [])]))
   const assistants = new Set(directory.contactAssistants?.filter(a => !a.unavailable).map(a => a.ownerId))
   const voices = new Map()
   for (const person of people.results) {
     const group = groups.get(person.orgId)
+    if (venue === 'theater') {
+      // A 2.1.1 multi-org request doesn't say which auditorium is on screen.
+      // Never guess from an earlier connection or expose the union of rooms.
+      if (person.id !== self && (!selected || person.membershipId !== person.theaterMember)) continue
+      if (selected ? selected !== person.orgId : person.orgId !== anchor?.id) continue
+    }
     group.members.push(person)
     // A missing presence used to put every account in the office permanently.
     // Only fixed residents default there. Other users appear on explicit entry.
@@ -256,9 +283,12 @@ export async function applyOfficeDirectory(db, directory, venue = 'office') {
   directory.digitalOffice = {
     id: office.id, name: office.name, organizationId: anchor?.id ?? null, layout: venuePlans[venue].layout, seats,
     ...(visitors.length > 0 && { visitors }),
+    ...(selected && { theaterOrg: selected }),
     presence: { venue: me.venue, revision: me.revision, allowed,
+      ...(currentRoom && { theaterOrg: currentRoom.orgId }),
       ...(ordered.length>1 && { theaters:ordered.map(group=>({
         org:group.orgId, name:orgs.find(o=>o.id===group.orgId).name, area:group.office.id
       })) }) },
   }
+  return true
 }

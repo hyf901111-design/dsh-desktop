@@ -692,7 +692,9 @@ export async function handleMessaging(request, env, ctx) {
         const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `office-presence:${user.id}` })
         if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
       }
-      const status = await setOfficePresence(db, user.id, venue, revision)
+      const theaterOrg = request.headers.get('x-ework-organization')
+      requireRequest(theaterOrg === null || (venue === 'theater' && /^[\w-]{1,128}$/.test(theaterOrg)))
+      const status = await setOfficePresence(db, user.id, venue, revision, theaterOrg)
       if (status === 'denied') return authError('OFFICE_VENUE_UNAVAILABLE', 403)
       if (status === 'stale') return authError('OFFICE_PRESENCE_CHANGED', 409)
       return json({ venue, revision: revision + 1 })
@@ -702,7 +704,9 @@ export async function handleMessaging(request, env, ctx) {
       if (request.headers.get('x-ework-digital-office') === '1') {
         const venue = request.headers.get('x-ework-digital-venue') ?? 'office'
         requireRequest(isVenue(venue))
-        await applyOfficeDirectory(db, directory, venue)
+        const theaterOrg = request.headers.get('x-ework-organization')
+        if (!await applyOfficeDirectory(db, directory, venue, theaterOrg))
+          return authError('OFFICE_VENUE_UNAVAILABLE', 403)
         if (venue === 'office' && request.headers.get('x-ework-fukai-single-floor') !== '1') {
           legacyOfficePages(directory.digitalOffice)
         }
@@ -780,7 +784,7 @@ export async function handleMessaging(request, env, ctx) {
           ownerId !== user.id && isVenue(venue) && ['same','meeting','split'].includes(mode) &&
           typeof text === 'string' && text.trim().length > 0 && text.length <= MAX_TEXT_LENGTH)
         if (!env.HOSTED_GROUP_AI) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
-        const answer = await officeReply(env,user,body)
+        const answer = await officeReply(env,user,body,request.headers.get('x-ework-organization'))
         return answer ? json({id,text:answer}) : authError('OFFICE_SPEAKER_UNAVAILABLE', 403)
       }
       case '/contacts/assistant-chat': {

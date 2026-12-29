@@ -5,8 +5,8 @@ import { officeSpeaker } from './digital-office.js'
 // One text turn for a selected scene speaker. There is deliberately no
 // room, inbox, conversation lookup, task queue, tool dispatch or delivery.
 // Quota and request idempotency belong to the signed-in speaker's caller.
-export async function officeReply(env, user, {id,ownerId,venue,mode,text}) {
-  const resolve = () => officeSpeaker(env.ACCOUNTS_DB,user.id,ownerId,venue)
+export async function officeReply(env, user, {id,ownerId,venue,mode,text}, theaterOrg) {
+  const resolve = () => officeSpeaker(env.ACCOUNTS_DB,user.id,ownerId,venue,theaterOrg)
   const speaker = await resolve()
   if (!speaker) return
   const {name,profile} = speaker
