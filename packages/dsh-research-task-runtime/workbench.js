@@ -129,7 +129,9 @@ export function archivedTableReadings(plan,tasks) {
             if(spec?.type!=='html'||!rebuildsReading(spec))continue;
             const {reading}=readTemplateModel(spec);
             if(!reading)continue;
-            readings.push({nodeId,taskId,title:spec.title,reading,sha256:createHash('sha256').update(spec.html).digest('hex')});
+            const legacySha256=task.legacyReadingReceipt?.sha256;
+            readings.push({nodeId,taskId,title:spec.title,reading,sha256:createHash('sha256').update(spec.html).digest('hex'),
+                ...(legacySha256?{legacySha256}:{})});
         } catch { /* Artifacts without a retained model are left alone. */ }
     }
     return {id:plan.id,readings};

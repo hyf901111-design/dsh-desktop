@@ -122,7 +122,7 @@ import { registerWorkbench, captureSharedWorkbenchPlan } from './workbench.js'
 import { acceptArtifactOutput, restoreHostTemplateArtifact, retainedTableData, rebuildsReading, artifactReadableFallback, extractArtifactObjects, restoreArtifactStringQuotes, restoreDeclaredArtifactType, restoreDeclaredChartVariant, workbenchMarketVariantIssue, workbenchMarketRecencyIssue } from './artifact-output.js'
 import { parseResearchContainerSpec } from './artifact-validator.js'
 import { INTERACTIVE_ARTIFACT_PROMPT } from './interactive-artifact.js'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
@@ -1067,6 +1067,7 @@ function panelDeliveryScope(artifact, prompt, hostContext, documentEvidence, vie
 function taskDocument(task) {
   return {
     ...taskDelivery(task),
+    ...(task.legacyReadingReceipt ? { legacyReadingReceipt: task.legacyReadingReceipt } : {}),
     ...(task.newsCoverage?{newsCoverage:task.newsCoverage}:{}),
     ...(task.kind === 'create' && task.resolvedSources ? { resolvedSources: task.resolvedSources } : {}),
     ...(task.hostContext ? {hostContext:task.hostContext} : {}),
@@ -1205,6 +1206,30 @@ function sourceRetryPrompt(prompt, allowLegacyAutoFrame = false) {
   return prompt
 }
 
+// An upgrade can change the renderer while the private canvas still holds the
+// old HTML. Keep only a digest of that exact view with the validated reading
+// attached. The runtime continues to serve the newly rendered output.
+function legacyReadingReceipt(task, stored) {
+  const current = JSON.parse(task.finalOutput)
+  const model = readTemplateModel(current)
+  if (!model?.reading) return
+  const digest = text => createHash('sha256').update(text).digest('hex')
+  const source = digest(JSON.stringify([
+    task.parentSessionId, task.canvasNodeId, task.taskId, current.title, current.version, model
+  ]))
+  const saved = stored.legacyReadingReceipt
+  if (saved?.source === source && typeof saved.sha256 === 'string' && /^[a-f0-9]{64}$/.test(saved.sha256)) {
+    return { source, sha256: saved.sha256 }
+  }
+  let previous
+  try { previous = JSON.parse(stored.finalOutput) } catch { return }
+  if (previous?.type !== 'html' || previous.title !== current.title || previous.version !== current.version) return
+  const original = readTemplateModel(previous)
+  if (!original || original.reading !== undefined || !isDeepStrictEqual({ ...original, reading: model.reading }, model)) return
+  const html = JSON.parse(composeOutput(stored.finalOutput, model.reading)).html
+  if (html !== previous.html && html !== current.html) return { source, sha256: digest(html) }
+}
+
 function restoredTask(raw, now) {
   const stored = record(raw, 'INVALID_STORAGE', '任务存储无效')
   const request = validateResearchTaskStart({
@@ -1271,6 +1296,10 @@ function restoredTask(raw, now) {
         const composed = composeOutput(task.finalOutput, reading)
         restoredReading = composed !== task.finalOutput && composed !== stored.finalOutput
         task.finalOutput = composed
+        if (restoredReading || stored.legacyReadingReceipt) {
+          const receipt = legacyReadingReceipt(task, stored)
+          if (receipt) task.legacyReadingReceipt = receipt
+        }
       }
     } catch (error) {
       if (!(error instanceof ResearchTaskError)) throw error
