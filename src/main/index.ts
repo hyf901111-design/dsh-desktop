@@ -1632,7 +1632,8 @@ async function bootstrap(): Promise<void> {
     canRead: sessionId => { try { if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true }catch{return false} }
   })
   const disposeCanvasActions = registerCanvasActionHandlers({ipcMain,getMainWindow:()=>mainWindow,bridge:canvasActions})
-  onServiceQuit(disposeCanvasActions)
+  onServiceQuit(disposeCanvasActions.stop)
+  app.once('will-quit', disposeCanvasActions)
   const noteComponentActions = new CanvasActionBridge({
     send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('笔记窗口不可用。');mainWindow.webContents.send('notes:component-data-action',{...(value as object),owner:integrationOwner()||'local'})},
     canRead:sessionId=>canReadNoteSession(sessionId)
@@ -2817,14 +2818,16 @@ async function bootstrap(): Promise<void> {
     },
     writeFile:researchCanvasExportFileOperations().writeFile
   }
-  onServiceQuit(installNotesService({ ipcMain, assertAccess:id=>officeSessions.assert(id,'note'), getWindow: () => mainWindow, onDocumentAdapter:adapter=>{notesDocumentAdapter=adapter},
+  const closeNotes = installNotesService({ ipcMain, assertAccess:id=>officeSessions.assert(id,'note'), getWindow: () => mainWindow, onDocumentAdapter:adapter=>{notesDocumentAdapter=adapter},
     root: join(app.getPath('userData'), 'workspace-notes'), owner: () => integrationOwner() || 'local',
     runtimeUrl: () => runtime?.snapshot().url, clipboard: () => researchClipboardService,
     canRead:canReadNoteSession,canWrite:sessionId=>!researchBoardsService?.isSharedSession(sessionId),canvasAvailable:sessionId=>canvasActions.isAvailable(sessionId),inspectCanvas:(sessionId,signal,args)=>canvasActions.execute({sessionId,method:'inspect',args:args??{}},signal),resetZoom:()=>executeDesktopMenuCommand('zoom-reset'),windowAction:clientWindowAction,nativeMenu:noteNativeMenu,library:()=>noteComponentLibrary,
     componentData:{request:(sessionId,args,control)=>{if(!noteComponentDataService)throw Error('组件数据刷新服务暂不可用。');return noteComponentDataService.request(sessionId,args,control)},visible:(sessionId,active)=>noteComponentDataService?.engine.setVisible(sessionId,active),reply:value=>noteComponentActions.respond(value)},
     captureSources:(sessionId,sources)=>{if(!researchContextBridge)throw Error('笔记资料服务暂不可用。');return researchContextBridge.captureSources(sessionId,sources)},
     files:noteFiles,exportFiles:componentExportFiles,documentContent:knowledgeContent
-  }))
+  })
+  onServiceQuit(closeNotes.stop)
+  app.once('will-quit', closeNotes)
   try {
     integrationService = await IntegrationService.open({
       root: join(app.getPath('userData'), 'integrations'), encryption: safeStorage,

@@ -41,7 +41,7 @@ export function installNotesService(options: {
   runtimeUrl(): string | undefined; clipboard(): ResearchCanvasClipboard | undefined; canRead(sessionId: string): boolean; canWrite?(sessionId:string):boolean; canvasAvailable?(sessionId:string):boolean; inspectCanvas?(sessionId:string,signal:AbortSignal,args?:{ids?:string[]}):Promise<unknown>; resetZoom?():Promise<void>;windowAction?(action:string,args:any):Promise<unknown>; nativeMenu?: NotesNativeMenu; files?:NoteFiles; library?():ComponentLibraryStore|undefined;captureSources?(sessionId:string,sources:ResearchContextSource[]):{captureId:string;totalSources:number};componentData?:{request(sessionId:string,args:any,control?:{signal?:AbortSignal;guardId?:string}):Promise<any>;visible(sessionId:string,active:boolean):void;reply(value:any):void}
   exportFiles?:Pick<ResearchCanvasExportDependencies,'showSaveDialog'|'writeFile'>;
   documentContent?: KnowledgeContent;
-}): () => void {
+}) {
   const store = new NotesStore(options.root), active = new Map<string, AbortController>(), rpc = harnessRpc(options.runtimeUrl)
   const capabilityBridge=new NotesCapabilityBridge(value=>{const window=options.getWindow();if(!window||window.isDestroyed())throw Error('笔记窗口不可用。');(window.webContents as any).send('notes:capability-action',value)})
   const documentAdapter=new NotesDocumentCapabilityAdapter({owner:options.owner,window:options.getWindow,canRead:options.canRead,canWrite:sessionId=>options.canWrite?.(sessionId)??true,bridge:capabilityBridge,componentData:!!options.componentData,notify:value=>{const window=options.getWindow();if(window&&!window.isDestroyed())(window.webContents as any).send('notes:capability-action',value)},prepare:(context,sessionId,signal,current)=>prepareNoteReferences(context,{sessionId,owner:options.owner(),files:options.files,captureSources:options.captureSources,signal,current})})
@@ -51,11 +51,21 @@ export function installNotesService(options: {
   const capabilityResults=new Map<string,{fingerprint:string;result:any}>()
   const generations=new Map<string,{owner:string;sessionId:string;cardLocal:boolean}>()
   const challenges=new Map<string,{owner:string;sessionId:string;controller:AbortController}>()
+  let stopped = false
   registerTrustedMainWindowHandler(options.ipcMain, 'notes:request', options.getWindow, async (_event, method: string, input: any) => {
+    // Editors can unmount while the main process is flushing other documents.
+    // Ignore late presence and cancellation signals without reviving their jobs.
+    if (stopped) {
+      if (method === 'capability-ready') return {ok:false, editable:false}
+      if (['component-data-visible','component-data-reply','component-data-capability-cancel',
+           'capability-reply','stop','challenge-stop','menu-close','menu-sync'].includes(method)) return {ok:false}
+      if (method !== 'save' && method !== 'draft') throw Error('客户端正在退出，无法开始新的笔记操作。')
+    }
     if (!input || typeof input.sessionId !== 'string' || input.sessionId.length > 256 || !options.canRead(input.sessionId)) throw Error('笔记会话不可用。')
     options.assertAccess?.(input.sessionId)
     const owner = options.owner(), session = input.sessionId
     if (method !== 'load' && method !== 'conversation-load' && method !== 'stop' && input.owner !== owner) throw Error('账号已变化，请重新打开笔记。')
+    if (stopped && options.canWrite?.(session) === false) throw Error('笔记会话不可写。')
     switch (method) {
       case 'component-menu-capabilities':
       case 'component-copy':
@@ -346,5 +356,23 @@ export function installNotesService(options: {
       default: throw Error('不支持的笔记操作。')
     }
   })
-  return () => { documentAdapter.dispose();capabilityBridge.dispose();for(const job of dataJobs.values())job.controller.abort();dataJobs.clear();options.nativeMenu?.close(); active.forEach(c => c.abort()); active.clear();generations.clear();for(const job of challenges.values())job.controller.abort();challenges.clear(); options.ipcMain.removeHandler('notes:request') }
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    documentAdapter.dispose()
+    capabilityBridge.dispose()
+    for (const job of dataJobs.values()) job.controller.abort()
+    dataJobs.clear()
+    options.nativeMenu?.close()
+    active.forEach(c => c.abort())
+    active.clear()
+    generations.clear()
+    for (const job of challenges.values()) job.controller.abort()
+    challenges.clear()
+  }
+  const close = () => {
+    stop()
+    options.ipcMain.removeHandler('notes:request')
+  }
+  return Object.assign(close, {stop})
 }

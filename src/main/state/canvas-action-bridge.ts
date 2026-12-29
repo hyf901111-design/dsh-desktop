@@ -84,8 +84,24 @@ export class CanvasActionBridge {
   }
   dispose():void {this.stopped=true;this.bindings.clear();for(const p of this.pending.values()){clearTimeout(p.timer);p.cleanup();p.reject(Error('画布服务已停止。'))}this.pending.clear()}
 }
-export function registerCanvasActionHandlers(options:{ipcMain:{removeHandler(channel:string):void;handle(channel:string,handler:(event:TrustedWindowEvent,value:any)=>unknown):unknown};getMainWindow():TrustedWindow|undefined;bridge:CanvasActionBridge}):()=>void {
+export function registerCanvasActionHandlers(options:{ipcMain:{removeHandler(channel:string):void;handle(channel:string,handler:(event:TrustedWindowEvent,value:any)=>unknown):unknown};getMainWindow():TrustedWindow|undefined;bridge:CanvasActionBridge}) {
   const channels=['research:canvas-actions:bind','research:canvas-actions:reply']
-  for(const channel of channels){options.ipcMain.removeHandler(channel);registerTrustedMainWindowHandler(options.ipcMain,channel,options.getMainWindow,(_event,value:any)=>channel.endsWith(':bind')?options.bridge.bind(value):options.bridge.respond(value))}
-  return ()=>{for(const channel of channels)options.ipcMain.removeHandler(channel);options.bridge.dispose()}
+  let stopped = false
+  for (const channel of channels) {
+    options.ipcMain.removeHandler(channel)
+    registerTrustedMainWindowHandler(options.ipcMain, channel, options.getMainWindow, (_event, value) => {
+      if (stopped) return {ok:false}
+      return channel.endsWith(':bind') ? options.bridge.bind(value) : options.bridge.respond(value)
+    })
+  }
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    options.bridge.dispose()
+  }
+  const close = () => {
+    stop()
+    for (const channel of channels) options.ipcMain.removeHandler(channel)
+  }
+  return Object.assign(close, {stop})
 }
