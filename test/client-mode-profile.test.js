@@ -533,3 +533,24 @@ it('leaves permanent deletion and menu removal to the native confirmation dialog
   }
   expect(names(route('conversation','把应用改成深色，发布新版本并放进右边栏').wire)).toContain('Bash')
 })
+
+it.each([
+ '读取 Sheet1 的 A1:E3，在 A4 写合计、B4 用公式求 A2 到 A3 的和，不改动其它内容。写完复读。',
+ '请在B4写入=SUM(A2:A3)。','把 $B$5 填成 0','在 Sheet2!C10 写入文字。','Write the total to B4.',
+ '撤销刚才的修改。','Undo the last change.'
+])('routes explicit workbook edits and undo without requiring the word spreadsheet: %s',text=>{
+ const {turn,wire}=route('spreadsheet',text),method=/撤销|undo/iu.test(text)?'spreadsheet.undo':'spreadsheet.apply'
+ expect(names(wire)).toContain('client_action')
+ expect(wire.tools.find(t=>t.name==='client_action').parameters.properties.capability.enum).toContain(method)
+ expect(disallowedModeTool(turn,'client_action',{capability:method})).toBeUndefined()
+})
+it.each(['A2的值是多少？','B4填的是什么？','你刚才写入 B4 的是什么？','看下 C4 的值。','请只读 A1:B3，不要修改。','帮我看看 Sheet1','Read B4 without editing.','查询 Sheet1!A1:E3。'])('keeps a coordinate question read-only: %s',text=>{
+ const {turn,wire}=route('spreadsheet',text)
+ expect(wire.tools.find(t=>t.name==='client_action')?.parameters.properties.capability.enum).toEqual(['spreadsheet.inspect'])
+ expect(disallowedModeTool(turn,'client_action',{capability:'spreadsheet.apply'})).toBeTruthy()
+})
+it.each(['A4纸的尺寸是多少？','帮我看看春天的照片','如何把 A4 改成 0？','不要写入 A4。','Do not write to B4.','不要撤销刚才的修改。','请在 A4 写合计，先别动手。','如果写入 A4，目前表格会怎样？','如果在 A4 写入 3 会发生什么？'])('does not infer a sheet edit from a discussion, paper size, or refusal: %s',text=>{
+ const {turn,wire}=route('spreadsheet',text)
+ expect(wire.tools.find(t=>t.name==='client_action')?.parameters.properties.capability.enum??[]).not.toContain('spreadsheet.apply')
+ expect(disallowedModeTool(turn,'client_action',{capability:'spreadsheet.apply'})).toBeTruthy()
+})

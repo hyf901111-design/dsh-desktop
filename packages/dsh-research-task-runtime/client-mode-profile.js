@@ -229,6 +229,28 @@ function workspaceFlowTargets(mode, text, clauses) {
   )).map(([target]) => target)
 }
 
+// In the sheet composer a cell address can be the entire object of the
+// instruction. Only consider the user's own clauses, never a reference chip,
+// a previous tool result or the surrounding runtime snapshot.
+const sheetAddress = /(?<![a-z0-9_])(?:sheet[1-9]\d*|\$?[a-z]{1,3}\$?[1-9]\d{0,6})(?![a-z0-9_]|\.\d|\s*(?:纸|打印|尺寸|大小|格式纸))/iu
+const sheetQuestion = /(?:是?多少|是什么|有数吗)|检查|核对|查询|查一下|看下|求和|计算|对照|\b(?:value|sum|total|calculate)\b/iu
+const sheetWrite = /(?:写(?!的|法|了|什么)|填(?:成|为|入|上|充)?|清空|用公式|\b(?:set|fill|clear|put)\b)/iu
+const sheetUndo = /^(?:请|帮我|麻烦|再|直接|\s)*(?:撤销|回退)(?:你|刚才|刚刚|上|最后|前|一|的|这|次|步|个|修改|更改|操作|写入|\s)*$|^(?:please\s+)?undo(?:\s+(?:the|your|last|previous|change|edit|operation|step))*\.?$/iu
+const noSheetWrite = /(?:填的|刚才写|之前写|写了|写过|[填写]什么|是什么|不要|不得|禁止|先不|别|无需|不用|请勿|只读|只看|如果|假设|是否|举例)|\b(?:what if|whether|suppose|do not|don't|never|without|read[- ]only)\b/iu
+function worksheetIntent(clauses) {
+  let read = false, edit = false
+  const lastLimit = clauses.findLastIndex(part =>
+    (explicitlyReadOnly.test(part) || /只读|仅查看|(?:暂不|先不|别|禁止)(?:动手|修改|写入|保存)/u.test(part)) &&
+    !/(?:原有|已有|原来|现有|其他|其它|别的).{0,8}(?:列|行|单元格|区域|内容|格式)/u.test(part))
+  for (const [index,part] of clauses.entries()) {
+    const addressed = sheetAddress.test(part)
+    if (addressed && (nativeRead.test(part) || sheetQuestion.test(part))) read = true
+    if (index <= lastLimit || advice.test(part) || denied.test(part) || noSheetWrite.test(part)) continue
+    if (sheetUndo.test(part) || addressed && (nativeEdit.test(part) || sheetWrite.test(part))) edit = true
+  }
+  return {read,edit}
+}
+
 function describeTurn(mode, text, factory, videoRevision, attachedImage = false) {
   if (mode==='image' && factory?.operation==='inspect')
     return {mode,text,factory,image:false,readOnly:true,simple:true,workspaceTargets:[]}
@@ -278,7 +300,9 @@ function describeTurn(mode, text, factory, videoRevision, attachedImage = false)
     !/(?:原有|已有|原来|现有|其他|其它).{0,8}(?:页|备注|内容|格式)/u.test(part)) : -1
   const presentationAppend = mode === 'presentation' && clauses.some((part,index) =>
     index > lastWriteLimit && appendSlide.test(part) && !noAppend.test(part) && !advice.test(part) && !/(?:如果|假设|是否|考虑|\b(?:what if|whether)\b)/iu.test(part))
-  const coherentWrites = presentationAppend || clauses.some(part => nativeEdit.test(part) && !advice.test(part) && !denied.test(part) && !explicitlyReadOnly.test(part))
+  const sheet = mode === 'spreadsheet' ? worksheetIntent(clauses) : undefined
+  const coherentWrites = presentationAppend || sheet?.edit || clauses.some(part =>
+    !(sheet && sheetAddress.test(part)) && nativeEdit.test(part) && !advice.test(part) && !denied.test(part) && !explicitlyReadOnly.test(part))
   const readOnly = discussionAt >= 0 && !image || !coherentWrites && (advice.test(text) || explicitlyReadOnly.test(text))
   const workspaceTargets = image || video ? [] : workspaceFlowTargets(mode, actionable, clauses)
   const crossWorkspace = workspaceTargets.length > 0
@@ -291,9 +315,9 @@ function describeTurn(mode, text, factory, videoRevision, attachedImage = false)
     && (offline || !requestsWebLookup(actionable.replace(/(?:search|look up)/giu,'')))
   const requestedSurface = /看板|工作台|组件|卡片|仪表盘|表格|图表|原型|页面|画布|\b(?:dashboard|workbench|component|widget|chart|table|prototype|canvas)\b/iu.test(actionable)
   const create = requestedSurface && !readOnly && !image && !video && !promptRequest ? classifyResearchCreationRequest(text) : null
-  const appRead = localSearch || nativeSubject.test(text) && nativeRead.test(text)
+  const appRead = localSearch || sheet?.read || nativeSubject.test(text) && nativeRead.test(text)
   const worksheetRequest = mode === 'spreadsheet' && /(?:[\p{Script=Han}]{1,10}(?:统计表|分析表|明细表|工资表|清单表|台账)|工资表|数据分析任务|\bpayroll\b)/iu.test(text)
-  const appEdit = !readOnly && coherentWrites && (presentationAppend || worksheetRequest || nativeSubject.test(text) || ['presentation','spreadsheet','notes','knowledge'].includes(mode) && /(?:字[号体]|第.{1,6}[页行列]|颜色|单元格|标题|备注|行高|列宽|公式)/u.test(text))
+  const appEdit = !readOnly && coherentWrites && (presentationAppend || sheet?.edit || worksheetRequest || nativeSubject.test(text) || ['presentation','spreadsheet','notes','knowledge'].includes(mode) && /(?:字[号体]|第.{1,6}[页行列]|颜色|单元格|标题|备注|行高|列宽|公式)/u.test(text))
   // A filename can identify a local document without the generic words “current” or “knowledge base”.
   // Keep this fallback confined to Markdown; a read with a reference to a past save grants no write.
   let namedMarkdown
