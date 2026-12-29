@@ -340,9 +340,14 @@ const RESEARCH_HTML_PROFILE_PUNCTUATION_RUNTIME = String.raw`function researchPr
   }
 }`
 
-// This listener is installed before artifact scripts. The only font input is
-// the fixed bundled Noto binary, supplied by this exact parent; no URL is accepted.
-// FontFace(ArrayBuffer) works inside opaque sandboxes without extending font-src.
+// Six signs from build/fonts/NotoSansSC.woff2 (SIL OFL). Retain the variable
+// outlines so the 400 instance rounds identically. Regenerate with
+// scripts/prepare-workbench-punctuation.py. A second FontFace over the same
+// full buffer otherwise decompresses the entire CJK font again in every card.
+const RESEARCH_PROFILE_PUNCTUATION_WOFF2 = 'd09GMgABAAAAAAUoABYAAAAAC8AAAAS6AAIBBgAAAAAAAAAAAAAAAAAAAAAAAAAAGYIKG4MyHEI/SFZBUjkGYD9TVEFUHCcqAFwvJBEICoE4gRkwgTIBNgIkAxwLEAAEIAWGdAcgDAcXJBgQGxQKKJ6HMbhNO8TdVBbz4CuToUTwZMdXve7xn4V0pCIhksPb6BACDgmM/7V0b1OqpclPS2i1u83lX0nZzextKF0yHolGWJzBOAaeJ2/vj3BEQUJpUHcLomSAAUAQaJyu/wkGR/5xv9L/5+3O6i5YNC5YkKUvZmKFVWIl6I6nrUA0NV+FH+4dlWiS2M0ttQ1Qh/ZlD/rz9kkKoXcC+NoRYqqtttk7Q259MBVMbYbLmNqlCpBrUknkDmkVpiRAUpitQ49vFcgKvfFafMrDo04XzRt6JoZLFCaLHX+kW+Ca7d8mdNroqqrK32PCDHGqDl0LrC0B55Dz3Ro0fmcgnEmgF5hMCDazBAnBZzMIYbTtPEJMRwc53rmjc2IwUCIkWaE87vCKBTU2frpzsItNTjfY0Xe9HkRsBQKEQCiUerP57n0IhEa4SDlU//fS80MlS62B1UyJyIgajSF+SLDIkrC0FQYHbtDigr3T+fv/XqDVZwUCY8FsApVg9XczCPQSduHFiWEvCoRkyGgUK6Hpy6MbqrOJpT2DIRiCIRjCDVkQiQEmqua0YOrNtftt+Nt+UOT3HCVOuiztB3aU/n3iECPZGtJIAiADwObzyiGWUB2fTxwuobgk5oKANCe9h7kSQmgEJgJIZxzrWxEIEJonPAHGymw8UUNv0fLP1f6sZvjbzBKQkDFRVGCimO3AaI2kMlevfoN+5o8foH318JE3vO41u773i4DMC4wVESaCBmMARfg9Yr4AohViGIwBNRiNEkvBOgAKAAHWviAJY/cVXYz0CHtnX+n4vXv2zAPFKMfeD97qnFse6C576LY49/aHfzr7w+fmPvfRoo/g+A+tOPbDAqnbJ33y2PxJrzxm4UKPz/X34tR9uGXKMRcQc5unHu2WBWfJQkmwGFCbqt2gGRsT3kOjxDnac8/XpY+FuopEFlf/pf8O2OfmKvHhxqts/OEP+LE05BRZ1Robpo0/sSkW4fmqC1/f1/+5+a85c/46Pwaf9tkP+2FiR5GjIEl5zLo/PZW5mx8jkKK66smRWw4ds9FvTc5fwrt3LLwePn9y8UrSw25p+zwalQSC4pL/P2SwtbJPGwLR1fb5R/kltRZlK325QquRvlfGdQK1sQTw3Fb1lsuiaHE1Ay2s4YuWjPY8LVvFb3PhSSudkI6zoo2K+XEqbbS1ynLqOKn0dFaEPr3cQ7t4KUc3MmLIsDH9cBYjhpFlRVoBI118llUzY9CgO+odIC9/zwEOrWpQtz7kTsDykRMsxIxbrIhs0BSLHJCqGMk7pdUZDpY3YN0lzSgjRwzNFahg5Eid4rDqJCugKSeYp65CMllKoRpAL9xGqJOvi25ghCHdVh+c5dMx4IRvkWG/5AHDhk0Ba5VUxrmWi93jbLpxjjBh/NQho874AuFqyFcg7LLu8MujlX6jKgIOpoQrKJ+BoYjYQKts4Bynb9tDDtUwlb91Lw/SV36+6LCcayZ8pdU1mMLSLbmWdqnAt/JuG2R157JjTdyaQWfHFI6LQg4jUGOFBrCsrxigGZ5BhzbsxdYPlDMgKZfY4GV6sSgw3BrI9TwQw4V3FFeKscSv//fkLx0xnmwuCAAQ+UvyiTEx7ewXyG9xHQAA'
+
+// Install before artifact scripts. The parent may supply only the fixed
+// Noto binary. The punctuation data URL is compiled in, never read from IPC.
 const RESEARCH_HTML_INNER_FONT_RUNTIME = String.raw`function researchHtmlInnerFontRuntime() {
   const Font = FontFace
   const readBlob = Blob.prototype.arrayBuffer
@@ -395,7 +400,7 @@ const RESEARCH_HTML_INNER_FONT_RUNTIME = String.raw`function researchHtmlInnerFo
     const attempt = generation
     readBlob.call(data.blob).then((bytes) => {
       const faces = [new Font('Noto Sans SC', bytes, { style: 'normal', weight: '100 900', display: 'swap' }),
-        new Font('EWork Profile Punctuation', bytes, ${JSON.stringify(RESEARCH_PROFILE_PUNCTUATION_DESCRIPTOR)})]
+        new Font('EWork Profile Punctuation', 'url(data:font/woff2;base64,${RESEARCH_PROFILE_PUNCTUATION_WOFF2})', ${JSON.stringify(RESEARCH_PROFILE_PUNCTUATION_DESCRIPTOR)})]
       return Promise.all(faces.map(face => face.load())).then(() => {
         if (attempt !== generation) return
         faces.forEach(addFont)

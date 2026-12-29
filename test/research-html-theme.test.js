@@ -74,11 +74,19 @@ describe('offline HTML component theme runtime', () => {
     const html = '<p>黄金多因子 123ABC</p>'
     const preview = buildResearchHtmlPreview(html, '字体', 'light', { notoFont: 'runtime' })
     expect(Buffer.byteLength(preview)).toBeLessThan(201_000)
-    // Only the three Latin subsets are inline. The large CJK face is
-    // supplied by the host on demand and remains embedded in exports.
-    expect(preview.match(/data:font\/woff2;base64,/g)).toHaveLength(3)
+    // Three DIN faces plus the small sign/separator subset. The full CJK
+    // font is supplied by the host and should only be decoded once.
+    expect(preview.match(/data:font\/woff2;base64,/g)).toHaveLength(4)
+    const sandbox = runtime(preview).childHtml()
+    expect(sandbox).toContain("new Font('Noto Sans SC', bytes,")
+    expect(sandbox).not.toContain("new Font('EWork Profile Punctuation', bytes,")
+    const data = sandbox.match(/new Font\('EWork Profile Punctuation', 'url\(data:font\/woff2;base64,([\w+/=]+)\)'/)
+    expect(data).not.toBeNull()
+    const subset = Buffer.from(data[1], 'base64')
+    expect(subset.toString('ascii', 0, 4)).toBe('wOF2')
+    expect(subset.length).toBeLessThan(1600)
     const noto = /@font-face\{font-family:"Noto Sans SC";[^}]*data:font\/woff2;base64,/
-    expect(runtime(preview).childHtml()).not.toMatch(noto)
+    expect(sandbox).not.toMatch(noto)
     expect(runtime(buildResearchHtmlPreview(html)).childHtml()).toMatch(noto)
     expect(researchComponentTypographyCss('html', { notoFont: 'local' })).toContain('url("/fonts/NotoSansSC.woff2")')
     const outer = runtime(preview)

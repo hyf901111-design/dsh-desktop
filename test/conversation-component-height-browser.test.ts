@@ -49,6 +49,30 @@ async function fixture(artifact:any,width=680,{delayFont=false}={}){
 const bodyHeight=async(f:any)=>(await f.page.locator('.ew-conversation-component-body').boundingBox())!.height
 async function capture(f:any,name:string){if(evidence){await mkdir(evidence,{recursive:true});await f.page.screenshot({path:join(evidence,name+'.png'),fullPage:true});await writeFile(join(evidence,name+'.json'),JSON.stringify({height:await bodyHeight(f),view:f.view(),requests:f.requests,errors:f.errors},null,2))}}
 
+it('loads profile punctuation offline with the original Noto Regular glyph widths',async()=>{
+ const f=await fixture(html('<main data-sherlock-profile="fund72-kpi"><div class="research-metrics"><div class="research-metric"><div class="research-metric-label">变化</div><div class="research-metric-value"><span data-sherlock-numeric>+1 / −2 · 3-4%</span></div></div></div></main>'))
+ try{
+  await f.frame.locator('html[data-sherlock-font-status="loaded"]').waitFor({state:'attached'})
+  const metrics=await f.frame.locator('[data-sherlock-numeric]').first().evaluate(async (el:HTMLElement)=>{
+   const signs=' +-/·−'
+   const aliases=await document.fonts.load('400 20px "EWork Profile Punctuation"',signs)
+   const context=document.createElement('canvas').getContext('2d')!
+   const widths=(name:string)=>[11,14,20,28].flatMap(size=>{
+    context.font='400 '+size+'px "'+name+'"'
+    return [...signs].map(sign=>context.measureText(sign).width)
+   })
+   return {family:getComputedStyle(el).fontFamily,loaded:aliases.map(f=>f.status),
+    alias:widths('EWork Profile Punctuation'),original:widths('Noto Sans SC')}
+  })
+  // The workbench overrides the profile's default stack on spans. Verify
+  // that the alias remains independently usable by other profile content.
+  expect(metrics.family).toContain('Noto Sans SC')
+  expect(metrics.loaded).toEqual(['loaded'])
+  expect(metrics.alias).toEqual(metrics.original)
+  expect(f.errors).toEqual([])
+ }finally{await f.close()}
+},15000)
+
 it.each([680,320])('fits a short HTML paragraph instead of reserving a default canvas at %ipx',async width=>{
  const f=await fixture(html('<p>一条简洁的内容说明。</p>'),width);try{
   await f.frame.getByText('一条简洁的内容说明。',{exact:true}).waitFor()
