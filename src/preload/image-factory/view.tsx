@@ -2,6 +2,7 @@ import { formatDesktopShortcut, primaryShortcutModifier } from '../../shared/key
 import { mountWorkspaceKnowledgeDrop } from '../knowledge/office-drop'
 import { canOpenKnowledgeImage } from '../../shared/knowledge-library'
 import { canvasLayoutIntent, startsNewImage } from '../../../packages/dsh-research-task-runtime/image-canvas-intent.js'
+import { imagePosterTemplate } from '../../../packages/dsh-research-task-runtime/image-poster-guide-copy.js'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import type { WorkspaceSurfaceHost } from '../workspace-surface-host'
@@ -18,7 +19,7 @@ import { imageFactoryFontFaces } from './fonts'
 import { LiveLayerHighlight, useLiveLayerHighlights } from './live-layer-highlights'
 import { galleryArtwork, ImageFactoryGallery } from './gallery'
 import { galleryExamples, type GalleryExample } from './gallery-examples'
-import { displacedTemplatePositions, galleryPhotoPlacement, galleryTemplateLayers } from './gallery-layout'
+import { displacedTemplatePositions, galleryPhotoPlacement, galleryTemplateLayers, originalGalleryReference } from './gallery-layout'
 import { duplicateLayers, groupLayers, isEditableLayer, layerUnitId, removeLayerUnits, resizeCanvas, scaleGroup, transformLayers, translateLayers, ungroupLayers,
   type EditableLayer } from './layer-groups'
 import { iconSource } from './icons'
@@ -1301,9 +1302,14 @@ function Editor({ doc, bridge, workspace, close, revealConversation, t, guideTem
           }
           if (blob.size > byteLimit) throw Error(t('图片过大，请缩小后再去背景。', 'The image is too large. Resize it before removing its background.'))
           reference = { data: await blobData(doc, blob), mediaType: blob.type }
-        } else reference = image && !inspect
-          ? await referenceData(doc, projected ?? image.raster, edit && { frame: edit.frame, size: outputSize })
-          : undefined
+        } else if (image && !inspect) {
+          // The local poster guide already has the original JPEG. Avoid a large
+          // PNG round trip while the guide is moving the pointer and typing.
+          if (wholeCanvas && !uploaded && !image.frame && !image.rotation && !image.paintedRegions?.length &&
+              requestedScope === sessionId && guideTemplateTarget(imagePosterTemplate) === sessionId)
+            reference = originalGalleryReference(image, galleryArtwork(imagePosterTemplate))
+          reference ??= await referenceData(doc, projected ?? image.raster, edit && { frame: edit.frame, size: outputSize })
+        }
         const canvasPreview = wholeCanvas ? await chatCanvasPreview(doc, base) : undefined
         if ((job && active.current.get(id) !== job) || !mounted.current || doc.body.dataset.workspaceSurface !== 'image-factory' ||
             !ownsScope() || editingShownScene && (workspace.getSnapshot().scene !== base || shownScene.current !== base))

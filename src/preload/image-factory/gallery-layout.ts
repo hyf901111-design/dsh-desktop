@@ -1,7 +1,7 @@
 import type { BrandArtworkId, BrandOverlay, TextLayer } from '../../shared/image-factory-canvas'
 import { brandArtwork, brandColors as c } from './brand-artwork'
 import { galleryExamples, type GalleryExample } from './gallery-examples'
-import type { ImageScene } from './layers'
+import type { ImageLayer, ImageScene } from './layers'
 import { templateTextLayer } from './template-text'
 import { drawMarketingLayout } from './marketing-layout'
 import type { Size } from './raster'
@@ -16,6 +16,18 @@ export function galleryPhotoPlacement(id: string) {
   if (id === 'research-desk') return { x: 0, y: -.15, width: 1, height: 1, fill: '#ffffff' }
 }
 
+// Compare against the bundled asset and return only its bytes. A canvas name
+// or a matching byte count cannot distinguish a replacement or a local edit.
+export function originalGalleryReference(photo: Pick<ImageLayer, 'mediaType' | 'data'>, source: string | undefined) {
+  const prefix = 'data:image/jpeg;base64,'
+  if (photo.mediaType !== 'image/jpeg' || !source?.startsWith(prefix)) return
+  const data = source.slice(prefix.length)
+  if (!data || data.length !== 4 * Math.ceil(photo.data.length / 3)) return
+  const original = atob(data)
+  if (original.length !== photo.data.length || photo.data.some((byte, index) => byte !== original.charCodeAt(index))) return
+  return { data, mediaType: 'image/jpeg' as const }
+}
+
 // Only suggest the original anchors when the actual artwork, layer order,
 // copy and styling are intact and the full-bleed photo has slipped off canvas.
 // A matching title alone is not evidence that this is still the same poster.
@@ -26,10 +38,7 @@ export function displacedTemplatePositions(scene: ImageScene, artwork: (id: stri
       photo.frame?.width !== 1 || photo.frame.height !== 1 || !(photo.frame.x || photo.frame.y)) return
   const example = galleryExamples.find(item => item.title.includes(scene.title))
   if (!example || galleryPhotoPlacement(example.id)) return
-  const source = artwork(example.id)
-  if (!source?.startsWith('data:image/jpeg;base64,')) return
-  const original = atob(source.slice(source.indexOf(',') + 1))
-  if (original.length !== photo.data.length || photo.data.some((byte, index) => byte !== original.charCodeAt(index))) return
+  if (!originalGalleryReference(photo, artwork(example.id))) return
   const expected = galleryTemplateLayers(example, scene, (zh, en) => example.title[0] === scene.title ? zh : en, () => '')
   if (layers.length !== expected.length) return
   const positions = [{ x: 0, y: 0 }]
