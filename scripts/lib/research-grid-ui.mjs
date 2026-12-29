@@ -1180,6 +1180,13 @@ export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,s
       const card=frame.closest('[data-research-node-id]'),id=card?.getAttribute('data-research-node-id'),snapshot=workspace.getSnapshot()
       const node=snapshot.artifacts.find(n=>n.id===id)??snapshot.files.find(n=>n.id===id)
       const pageKey=frame.hasAttribute('data-research-workbench-webpage')&&workbenchWebpageKey(node)
+      // The page may have changed since the sandbox measured its body. A
+      // hidden frame has no reliable chrome or plot size. Its report is
+      // deduplicated at the source, so request a fresh one on the next reveal.
+      if(card?.hasAttribute('data-board-tab-hidden')&&frame.hasAttribute('data-research-html-artifact')){
+        frame.setAttribute('data-workbench-fit-pending','')
+        return
+      }
       if(pageKey){
         if(event.origin!=='null'||Object.keys(data).length!==3||Math.abs(frame.clientWidth-data.width)>2||card.hasAttribute('open'))return
       }else if(node?.containerSpec?.type!=='html'||data.width>2400)return

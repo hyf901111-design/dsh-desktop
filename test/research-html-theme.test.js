@@ -527,6 +527,25 @@ it.each(['intrinsicMetrics','intrinsicTable'])('内容实测标记 %s 跨沙盒�
  expect(outer.parentMessages).toHaveLength(before)
 })
 
+it('只允许所属窗口在页签恢复时请求重新测量一次，同一回报继续去重',()=>{
+ const outer=runtime(buildResearchHtmlPreview('<p>内容</p>','内容','light',{workbench:true}))
+ const child=outer.frame.contentWindow,report={type:'sherlock-workbench-content-size',width:450,height:340,intrinsicMetrics:true}
+ const request={type:'sherlock-workbench-remeasure'}
+ outer.send(report,child)
+ const count=outer.messages.length
+ outer.send(request,{})
+ outer.send(request,child)
+ outer.send({...request,height:200})
+ outer.send(report,child)
+ expect(outer.parentMessages).toHaveLength(1)
+ expect(outer.messages).toHaveLength(count)
+ outer.send(request)
+ expect(outer.messages.at(-1)).toEqual({data:request,origin:'*'})
+ outer.send(report,child)
+ outer.send(report,child)
+ expect(outer.parentMessages.map(m=>m.data)).toEqual([report,report])
+})
+
 it('只有已测量表格可请求为工具栏留白，展开详情时保留原高度',()=>{
  const outer=runtime(buildResearchHtmlPreview('<p>内容</p>','内容','light',{workbench:true}))
  const report={type:'sherlock-workbench-content-size',width:740,height:640,intrinsicTable:true,scrollableRows:true}

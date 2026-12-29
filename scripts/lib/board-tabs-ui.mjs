@@ -16,7 +16,16 @@ export function BoardTabsLayer({rootRef,workspace,sessionId,snapshot,readOnly}) 
   const root=rootRef.current;if(!root)return
   const sync=()=>{
    const page=workspace.getVisibleBoardSnapshot(),visible=new Set([...page.files,...page.artifacts,...workspace.getWorkbenchPlanningNodes()].map(n=>n.id))
-   for(const card of root.querySelectorAll('[data-research-node-id]')){const hidden=Boolean(boardTabsNode(workspace.getSnapshot())&&!visible.has(card.getAttribute('data-research-node-id')));card.toggleAttribute('data-board-tab-hidden',hidden);card.inert=hidden}
+   for(const card of root.querySelectorAll('[data-research-node-id]')){
+    const hidden=Boolean(boardTabsNode(workspace.getSnapshot())&&!visible.has(card.getAttribute('data-research-node-id')))
+    const revealed=!hidden&&card.hasAttribute('data-board-tab-hidden')
+    card.toggleAttribute('data-board-tab-hidden',hidden)
+    card.inert=hidden
+    if(revealed)for(const frame of card.querySelectorAll('iframe[data-research-html-artifact][data-workbench-fit-pending]')){
+     frame.removeAttribute('data-workbench-fit-pending')
+     frame.contentWindow?.postMessage({type:'sherlock-workbench-remeasure'},'*')
+    }
+   }
   }
   sync()
   // Async card hosts can mount after this parent's layout effect. Reconcile

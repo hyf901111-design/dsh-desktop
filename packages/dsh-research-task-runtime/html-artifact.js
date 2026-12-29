@@ -935,7 +935,13 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
     }
     addEventListener('resize', schedule)
     document.addEventListener('load', schedule, true)
+    const remeasure = ({source, data}) => {
+      if (source !== parent || data?.type !== 'sherlock-workbench-remeasure' || Array.isArray(data) || Object.keys(data).length !== 1) return
+      previousIntrinsic = ''
+      schedule()
+    }
     if (workbench) {
+      addEventListener('message', remeasure)
       document.addEventListener('toggle', schedule, true)
       addEventListener('sherlock-presentation-change', schedule)
     }
@@ -946,6 +952,7 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
       if (pending !== undefined) clearTimeout(pending)
       observer?.disconnect()
       removeEventListener('resize', schedule)
+      removeEventListener('message', remeasure)
       document.removeEventListener('load', schedule, true)
       document.removeEventListener('toggle', schedule, true)
       removeEventListener('sherlock-presentation-change', schedule)
@@ -1198,6 +1205,11 @@ const RESEARCH_HTML_OUTER_THEME_RUNTIME = String.raw`function researchHtmlOuterT
   }
   addEventListener('message', (event) => {
     const exportData=event.data
+    if (!standalone && event.source === parent && exportData?.type === 'sherlock-workbench-remeasure' && !Array.isArray(exportData) && Object.keys(exportData).length === 1) {
+      previousIntrinsicSize = ''
+      frame.contentWindow?.postMessage({type:'sherlock-workbench-remeasure'}, '*')
+      return
+    }
     if(!standalone&&event.source===parent&&validWorkbenchLocaleMessage(exportData)){workbenchLocale=exportData;frame.contentWindow?.postMessage(exportData,'*');return}
     if(!standalone&&event.source===parent&&validWorkbenchStyleMessage(exportData)){workbenchStyle=exportData;frame.contentWindow?.postMessage(exportData,'*');return}
     if(!standalone&&event.source===parent&&exportData?.type==='sherlock-workbench-export'&&Object.keys(exportData).length===2&&typeof exportData.id==='string'&&/^export-[a-z0-9-]{1,80}$/.test(exportData.id)){frame.contentWindow?.postMessage(exportData,'*');return}

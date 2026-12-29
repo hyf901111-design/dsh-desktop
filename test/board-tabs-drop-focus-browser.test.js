@@ -218,6 +218,75 @@ it('the vertical list scrolls only after its tabs exceed the viewport, including
  }finally{await page.close()}
 },15000)
 
+it('remeasures a card whose only size report arrived while another board tab was visible',async()=>{
+ const {page,first,second,source,target,errors}=await fixture()
+ try{
+  // Hold the real two-frame sandbox report until the user has left this page.
+  // A hidden iframe can still report its previous width, but a zero body height.
+  await page.evaluate(({first,second,target})=>{
+   const w=fixture.workspace
+   w.moveToBoardTab([second],target)
+   const card=()=>document.querySelector('[data-research-node-id="'+first+'"]')
+   const html='<html><body data-sherlock-template="kpi" style="height:341px!important"><div class="indicator-grid"><div class="indicator-tile">季度统计</div></div></body></html>'
+   window.held=[]
+   window.reports=[]
+   window.hold=event=>{
+    if(!['sherlock-content-size','sherlock-workbench-content-size'].includes(event.data?.type)||event.source!==card()?.querySelector('iframe')?.contentWindow)return
+    event.stopImmediatePropagation()
+    if(event.data.type==='sherlock-workbench-content-size')window.held.push(event.data)
+   }
+   window.addEventListener('message',window.hold,true)
+   w.setArtifacts(w.getSnapshot().artifacts.map(n=>n.id===first?{...n,kind:'generated-container',title:'季度统计',generationStatus:'completed',containerSpec:{version:1,type:'html',title:'季度统计',html}}:n))
+  },{first,second,target})
+  await page.waitForFunction(()=>window.held.some(v=>v.intrinsicMetrics&&v.height===341),null,{timeout:5500})
+  const select=id=>page.locator('[data-board-tab="'+id+'"]').click({timeout:3000})
+  const card=page.locator('[data-research-node-id="'+first+'"]')
+  // A provisional measurement from the previous paint is still on the grid.
+  // The next report should replace it even if it arrives after the tab click.
+  await page.evaluate(first=>{
+   const w=fixture.workspace,n=w.getSnapshot().artifacts.find(n=>n.id===first)
+   w.setWorkbenchContentHeight(first,{html:n.containerSpec.html,width:n.width,height:240,layoutFit:true})
+  },first)
+  await expect.poll(async()=>(await card.boundingBox()).height).toBeLessThan(300)
+  await select(target)
+  await page.waitForFunction(id=>document.querySelector('[data-research-node-id="'+id+'"]').hasAttribute('data-board-tab-hidden'),first)
+  const current=page.locator('[data-research-node-id="'+second+'"]')
+  const before=await current.boundingBox()
+  await page.evaluate(first=>{
+   const frame=document.querySelector('[data-research-node-id="'+first+'"] iframe')
+   window.removeEventListener('message',window.hold,true)
+   window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,data:window.held.at(-1)}))
+   window.addEventListener('message',event=>{
+    if(event.data?.type==='sherlock-workbench-content-size'&&event.source===frame.contentWindow)window.reports.push(event.data)
+   })
+  },first)
+  expect(await current.boundingBox()).toEqual(before)
+  await select(source)
+  await expect.poll(async()=>page.evaluate(()=>window.reports.some(r=>r.intrinsicMetrics&&r.height===341)),{timeout:4000}).toBe(true)
+  await expect.poll(async()=>(await card.boundingBox()).height).toBeGreaterThanOrEqual(399)
+  const fitted=(await card.boundingBox()).height
+  expect(fitted).toBeLessThan(440)
+  await select(target);await select(source)
+  expect((await card.boundingBox()).height).toBe(fitted)
+  await page.evaluate(first=>{
+   const w=fixture.workspace
+   w.applyWorkbenchCells(w.getWorkbenchVisibleCells().map(c=>c.id===first?{...c,h:c.h+6}:c),true)
+  },first)
+  const manual=(await card.boundingBox()).height
+  expect(manual).toBeGreaterThan(fitted)
+  await select(target)
+  await page.evaluate(first=>{
+   const frame=document.querySelector('[data-research-node-id="'+first+'"] iframe')
+   window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,data:window.held.at(-1)}))
+   window.reports=[]
+  },first)
+  await select(source)
+  await page.waitForFunction(()=>window.reports.some(r=>r.intrinsicMetrics&&r.height===341),null,{timeout:4000})
+  expect((await card.boundingBox()).height).toBe(manual)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+},22000)
+
 it('selected HTML cards scroll the canvas outside a scrollable region and grow around expanded details',async()=>{
  const {page,first,second,errors}=await fixture()
  try{
