@@ -94,6 +94,26 @@ struct CommandAudio {
     if (frameSquares >= soft * soft * std::max<size_t>(inFrame, 1)) return 0;
     return last;
   }
+  // A signed-in single phrase can send the first clause for finishing
+  // while listening for a continuation. These markers are sample offsets,
+  // not wall-clock timers. Any new sound invalidates the previous marker.
+  size_t onlinePause() const {
+    // A brief opening has a longer end guard. Use some of it to
+    // avoid splitting a page from its next instruction. Only actual
+    // voiced frames earn the earlier upload finish for long phrases.
+    const double tentative = last - first < rate * 1.20 ? .56 :
+                             voiced >= rate * 3.0 ? .28 :
+                             voiced >= rate * 2.0 ? .32 : .50;
+    return quiet() >= tentative ? quietAfterSample() : 0;
+  }
+  bool onlineEnded() const {
+    if (!onlinePause()) return false;
+    // A short opening may be followed by a correction or a veto. The
+    // faster release requires actual speech, not time spent in a pause.
+    const double hold = last - first < rate * 1.20 ? 1.20 :
+                        voiced >= rate * 2.0 ? .78 : .86;
+    return quiet() >= hold;
+  }
   bool eligible() const {
     return last && voiced >= rate*.10 && total-first+rate*.32 < ring.size();
   }

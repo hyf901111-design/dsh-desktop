@@ -10,6 +10,7 @@ import { basename, dirname, extname, join } from 'node:path'
 export async function copyResearchFile(source: string, directory: string, options?: {
   name?: string
   signal?: AbortSignal
+  onChunk?: (chunk: Uint8Array) => void
   progress?: (progress: KnowledgeImportProgress) => void
 }): Promise<string> {
   options?.signal?.throwIfAborted()
@@ -23,13 +24,14 @@ export async function copyResearchFile(source: string, directory: string, option
   if (dirname(original) === root && options?.name === undefined) return original
   const temporary = join(root, '.research-import-' + randomUUID())
   try {
-    if (options?.progress || options?.signal) {
+    if (options?.progress || options?.signal || options?.onChunk) {
       let copied = 0
       options.progress?.({ copied, total: before.size })
       const track = new Transform({
         transform(chunk: Buffer, _encoding, callback) {
           copied += chunk.byteLength
           try {
+            options.onChunk?.(chunk)
             options.progress?.({ copied, total: before.size })
             callback(null, chunk)
           } catch (error) { callback(error as Error) }

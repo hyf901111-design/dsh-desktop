@@ -1,3 +1,4 @@
+import { publicWaitMessage, publicWaitSeconds } from './public-data-wait.js'
 import { isDeepStrictEqual } from 'node:util'
 import { componentDiscoveryToolNames, emptyDataProFinanceResult } from './component-source-binding.js'
 
@@ -86,8 +87,25 @@ export function workbenchSourceProgress(request) {
   const pending = new Map(), directoryReads = new Map(), emptySearches = new Map(), unsupportedTushare = new Set()
   const failedRawFamilies = new Set(), rawReads = new Set()
   const failedDataPro = new Map()
+  const waits = new Map()
+  const remaining = source => {
+    const until = waits.get(source)?.until
+    if(!until)return 0
+    const seconds = Math.ceil((until-Date.now())/1000)
+    if(seconds>0)return seconds
+    waits.delete(source)
+    return 0
+  }
   let directoryTools = new Set(), latestDataProIssue = ''
   return {
+    waitGuidance() {
+      const items=[]
+      for(const source of waits.keys()){
+        const seconds=remaining(source)
+        if(seconds)items.push(source+' 至少等待 '+seconds+' 秒')
+      }
+      if(items.length)return '【本轮公开数据源限流】'+items.join('、')+'。不要重复读取、改参数碰运气或改查同源网页。继续处理不受影响的部分。已核验的结果仍可复用。用户指定唯一来源时保留来源与更新要求，如实说明尚缺数据和等待时间，不能用旧值或其他来源冒充。'
+    },
     guidance() {
       return missingTushareGuidance([...unsupportedTushare]) + latestDataProIssue
     },
@@ -111,6 +129,18 @@ export function workbenchSourceProgress(request) {
         if (pending.size < 128) pending.set(callId, {name, directory:true, tushareCatalog, key})
         return
       }
+      if(name==='public_data_query'&&args?.operation==='query'&&typeof args.source==='string'&&/^[a-z][a-z0-9-]{0,63}$/u.test(args.source)){
+        const source=args.source
+        const seconds=remaining(source)
+        // A different request may already have a valid cached receipt.
+        // Only suppress the failed query itself; the provider still enforces
+        // its own cooldown for cache misses across all requests.
+        const key=args.parameters_json??'{}'
+        if(typeof key!=='string'||key.length>5000)return
+        if(seconds&&waits.get(source)?.key===key)return publicWaitMessage(seconds)
+        if(callId && pending.size<128)pending.set(callId,{name,source,key})
+        return
+      }
       if (name !== 'web_fetch') return
       const url = httpUrl(args?.url)
       const family = rawQuoteFamily(url)
@@ -131,6 +161,17 @@ export function workbenchSourceProgress(request) {
       const result = message?.source?.kind === 'tool' && message.content?.find(block => block.type === 'tool-result' && block.toolCallId === id)
       if (!result) return
       const body = (result.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('\n')
+      if(call.source){
+        if(result.isError===true && result.content?.length===1){
+          const seconds=publicWaitSeconds(body)
+          if(seconds&&waits.size<32){
+            const at=Number.isFinite(event.time)?Math.min(Date.now(),event.time):Date.now()
+            const until=at+seconds*1000
+            if(until>Date.now())waits.set(call.source,{key:call.key,until})
+          }
+        }else if(!result.isError&&!result.error&&waits.get(call.source)?.key===call.key)waits.delete(call.source)
+        return
+      }
       if (call.query!==undefined) {
         let value
         try { value=JSON.parse(body.replace(/^Error:\s*/u,'')) } catch { return }
@@ -178,7 +219,7 @@ export function workbenchStructuredSourceGuidance(tools, request) {
     tools.some(tool => tool.name === 'public_data_query') && /(?:19|20)\d{2}\s*年/u.test(request) && /按月|月度|逐月|每月|月末|月线/u.test(request) && /指数|上证|沪深|创业板指|中证|深证/u.test(request) ?
       '若来源允许，已结束公历年沪深指数月度涨跌与明细可直接交付：panel.publicData.profile 分别为 index-monthly-returns（chart）与 index-monthly-table（table）。每卡 requests 含 1–4 个同年份的 tencent-history 请求，每项 parameters_json 只含 symbol（交易所小写前缀及6位指数代码）与 monthlyYear（年份数字）。宿主取得上年末基准和完整月末数据，固定复盘不刷新。当前点位另用可刷新的 builtin-indices。指定其他来源时不替换。' : '',
     tools.some(tool => tool.name === 'public_data_query') && /世界银行|世行|\b(?:World Bank|WDI)\b/iu.test(request) ?
-      '世界银行完整历史年份可直接调用 research_workbench_create。根据需要提交 world-bank-trend（chart 多国走势）、world-bank-gap（chart 每年两两差，最多5国）和 world-bank-table（table 原始明细）。每卡 publicData 只填 profile 和 requests:[{source:"world-bank",parameters_json:参数的JSON字符串}]。同一查询只取一次，省略预查和逐行抄写。参数为 country（三字代码，以英文分号连接）、indicator、start 和 end（年份数字），最多100年、600个国家年度观测，宿主按每批不超过100项拆分取数并核对版本。支持实际GDP年增速 NY.GDP.MKTP.KD.ZG、名义GDP NY.GDP.MKTP.CD、人均GDP NY.GDP.PCAP.CD、总人口 SP.POP.TOTL、粗出生率（每千人）SP.DYN.CBRT.IN、通胀 FP.CPI.TOTL.ZG、失业率 SL.UEM.TOTL.ZS、港口集装箱吞吐量 IS.SHP.GOOD.TU（TEU）、航空客运 IS.AIR.PSGR（按承运人注册地）、航空货运周转量 IS.AIR.GOOD.MT.K1、铁路运营里程 IS.RRS.TOTL.KM。仅适合已结束年份的固定复盘，不适用滚动跟踪。其他指标按实际来源查询。' : '',
+      '世界银行完整历史年份可直接调用 research_workbench_create。根据需要提交 world-bank-trend（chart 多国走势）、world-bank-gap（chart 每年两两差，最多5国）和 world-bank-table（table 原始明细）。每卡 publicData 只填 profile 和 requests:[{source:"world-bank",parameters_json:参数的JSON字符串}]。同一查询只取一次，省略预查和逐行抄写。参数为 country（三字代码，以英文分号连接）、indicator、start 和 end（年份数字），最多100年、600个国家年度观测，宿主按每批不超过100项拆分取数并核对版本。支持实际GDP年增速 NY.GDP.MKTP.KD.ZG、名义GDP NY.GDP.MKTP.CD、人均GDP NY.GDP.PCAP.CD、总人口 SP.POP.TOTL、65岁及以上人口占比 SP.POP.65UP.TO.ZS、城镇人口占比 SP.URB.TOTL.IN.ZS（两项均为总人口的百分比，跨年差值用百分点）、粗出生率（每千人）SP.DYN.CBRT.IN、通胀 FP.CPI.TOTL.ZG、失业率 SL.UEM.TOTL.ZS、港口集装箱吞吐量 IS.SHP.GOOD.TU（TEU）、航空客运 IS.AIR.PSGR（按承运人注册地）、航空货运周转量 IS.AIR.GOOD.MT.K1、铁路运营里程 IS.RRS.TOTL.KM。仅适合已结束年份的固定复盘，不适用滚动跟踪。其他指标按实际来源查询。' : '',
     tools.some(tool => tool.name === 'public_data_query') && /欧元(?:兑|对)?人民币|EUR\s*\/?\s*CNY|欧元/iu.test(request) && /美元|USD/iu.test(request) && /人民币|CNY/iu.test(request)
       ? '若需欧洲央行欧元、美元兑人民币日参考汇率及滚动波动，直接调用 research_workbench_create。现值、区间振幅及未年化日波动率用 type:"kpi",publicData:{profile:"ecb-cny-summary",window:"1m"}；比较涨跌并核对原始日汇率用 type:"chart",publicData:{profile:"ecb-cny-comparison",window:"1m"}。日历窗口支持 7d/14d/30d/1m/60d/2m/mtd。1m 滚动一个月，mtd 从本月首个公布日起算。指定公布日数则省略 window，用 observations 填最近几次同日报价。外币面额各填 amounts，欧元原始报价本身不算换算目标。省略 requests，宿主按同一公布日换算，每日更新。无需预查或另算。指定中间价、盘中价、固定历史区间或其他来源时不用此口径。'
       : tools.some(tool => tool.name === 'public_data_query') && /美元(?:兑|对)人民币|USD\s*\/?\s*CNY/iu.test(request) ? '美元兑人民币日参考汇率：如果该口径满足需求和来源约束，直接调用 research_workbench_create 提交一张 type:"chart"、publicData:{"profile":"ecb-usd-cny"} 的面板，宿主用 public_data_query 的 ecb-fx 读取 USD 和 CNY、按同一公布日计算交叉汇率，在同一卡展示走势和明细并按日滚动刷新。一次提交即可；省略预查、脚本计算、逐行抄写和额外概览卡。只有用户需要中间价、盘中价格或指定其他来源时才另查对应口径。' : '',

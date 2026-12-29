@@ -17,12 +17,17 @@ it('admits microphone permission only for the current shell frame and one live c
   expect(canGrantComposerMicrophone('https://example.invalid', origin, true, true, ['audio'])).toBe(false)
 })
 
-async function socketFixture(allow: boolean) {
+async function socketFixture(allow: boolean, interrupt?: 'stall' | 'stall-both' | 'reset' | 'always') {
   const server = createServer()
   const sockets = new WebSocketServer({ noServer: true })
   const headers = vi.fn()
   server.on('upgrade', (request, socket, head) => {
     headers(request.headers)
+    if (interrupt === 'always' || (interrupt === 'reset' && headers.mock.calls.length === 1)) return socket.destroy()
+    if (interrupt === 'stall-both' || (interrupt === 'stall' && headers.mock.calls.length === 1)) {
+      cleanup.push(() => socket.destroy())
+      return
+    }
     if (!allow) { socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return }
     sockets.handleUpgrade(request, socket, head, connection => { sockets.emit('connection', connection) })
   })
@@ -33,6 +38,116 @@ async function socketFixture(allow: boolean) {
   if (!address || typeof address === 'string') throw Error('No test listener')
   return { sockets, headers, url: 'http://127.0.0.1:' + address.port }
 }
+
+it.each(['reset','stall'] as const)('recovers one unopened online command socket on %s and uploads its buffered audio once',async interrupt=>{
+  const server=await socketFixture(true,interrupt)
+  const current=vi.fn(()=>true)
+  const sent: Array<string | Buffer>=[]
+  server.sockets.on('connection',socket=>socket.on('message',(payload,binary)=>{
+    sent.push(binary?Buffer.from(payload as Buffer):payload.toString())
+    if(!binary)socket.send(JSON.stringify({type:'final',text:'打开首页'}))
+  }))
+  const stream=new HostedCommandStream((signal,receive)=>connectHostedComposerVoice({
+    origin:server.url,authorization:'Bearer test',signal,receive,retryOpening:current
+  }))
+  const data=new Uint8Array([2,7,1,8,2,8])
+  stream.write(data)
+  stream.finish()
+  await expect(stream.result).resolves.toBe('打开首页')
+  expect(server.headers).toHaveBeenCalledTimes(2)
+  expect(current).toHaveBeenCalledOnce()
+  expect(sent).toEqual([Buffer.from(data),'finish'])
+},8000)
+
+it('reserves a full second handshake window even if the first upgrade stalls', async () => {
+  const server = await socketFixture(true, 'stall')
+  const current = vi.fn(() => true)
+  const owner = new AbortController()
+  // The transport still uses real loopback sockets. Advance only the
+  // application timer, independently of Node's socket inactivity timer.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  try {
+    const stalled = new Promise<void>(resolve => server.headers.mockImplementationOnce(() => resolve()))
+    const opening = connectHostedComposerVoice({
+      origin: server.url, authorization: 'Bearer test', signal: owner.signal, receive: vi.fn(), retryOpening: current
+    })
+    await stalled
+    await vi.advanceTimersByTimeAsync(2199)
+    expect(current).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(current).toHaveBeenCalledOnce()
+    const connection = await opening
+    expect(connection).toBeDefined()
+    expect(server.headers).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(3000)
+    // Expiring the opening timer cannot tear down an accepted socket.
+    expect(() => connection!.write(new Uint8Array([1, 2]))).not.toThrow()
+    connection!.close()
+  } finally {
+    owner.abort()
+    vi.useRealTimers()
+  }
+})
+
+it('spends at most one shared deadline on two unanswered online upgrades', async () => {
+  const server=await socketFixture(true,'stall-both')
+  const owner=new AbortController(), receive=vi.fn(), active=vi.fn(()=>true)
+  vi.useFakeTimers({toFake:['setTimeout','clearTimeout','performance']})
+  try{
+    const first=new Promise<void>(resolve=>server.headers.mockImplementationOnce(()=>resolve()))
+    const next=new Promise<void>(resolve=>server.headers.mockImplementationOnce(()=>resolve()))
+    const done=vi.fn()
+    const opening=connectHostedComposerVoice({
+      origin:server.url,authorization:'Bearer test',signal:owner.signal,receive,retryOpening:active
+    }).then(done)
+    await first
+    await vi.advanceTimersByTimeAsync(2200)
+    await next
+    await vi.advanceTimersByTimeAsync(2599)
+    expect(done).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    await opening
+    expect(done).toHaveBeenCalledExactlyOnceWith(undefined)
+    expect(active).toHaveBeenCalledOnce()
+    expect(server.headers).toHaveBeenCalledTimes(2)
+    expect(receive).not.toHaveBeenCalled()
+  } finally {
+    owner.abort()
+    vi.useRealTimers()
+  }
+})
+
+it('stops at two failed handshakes, one stale window, or a refusal and never recovers a connected socket',async()=>{
+  for(const test of ['always','stale','refused','closed','ordinary'] as const){
+    const server=await socketFixture(test!=='refused',test==='always'?'always':test==='stale'||test==='ordinary'?'reset':undefined)
+    const current=vi.fn(()=>test!=='stale')
+    const received=vi.fn()
+    server.sockets.on('connection',socket=>socket.on('message',()=>socket.terminate()))
+    const voice=await connectHostedComposerVoice({
+      origin:server.url,authorization:'Bearer test',signal:new AbortController().signal,
+      receive:received,retryOpening:test==='ordinary'?undefined:current
+    })
+    if(test==='closed'){
+      expect(voice).toBeDefined()
+      voice!.write(new Uint8Array([9,2]))
+      await vi.waitFor(()=>expect(received).toHaveBeenCalledWith(expect.objectContaining({type:'error'})))
+    }else expect(voice).toBeUndefined()
+    expect(server.headers,test).toHaveBeenCalledTimes(test==='always'?2:1)
+    expect(current,test).toHaveBeenCalledTimes(test==='always'||test==='stale'?1:0)
+  }
+})
+
+it('does not retry a stalled handshake after the voice session ends',async()=>{
+  const server=await socketFixture(true,'stall')
+  const owner=new AbortController(),current=vi.fn(()=>true)
+  const opening=connectHostedComposerVoice({origin:server.url,authorization:'Bearer test',
+    signal:owner.signal,receive:vi.fn(),retryOpening:current})
+  await vi.waitFor(()=>expect(server.headers).toHaveBeenCalledOnce())
+  owner.abort()
+  await expect(opening).resolves.toBeUndefined()
+  expect(server.headers).toHaveBeenCalledOnce()
+  expect(current).not.toHaveBeenCalled()
+})
 
 it('handles cloud partial, finish and final messages over a real authenticated socket', async () => {
   const server = await socketFixture(true)

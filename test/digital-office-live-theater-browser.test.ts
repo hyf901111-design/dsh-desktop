@@ -133,6 +133,14 @@ function profile(user: (typeof users)[number]) {
   const request = f.account.messagingRequest.bind(f.account)
   const bookings: { action: string; title: string; startsAt: number; endsAt: number; recipients: string[] }[] = []
   f.account.messagingRequest = async (path, init) => {
+    if (path === '/digital-office/homes' || path === '/digital-office/homes?org=hall') {
+      const organization = { id: 'hall', name: '易方达' }
+      return Response.json({
+        organization,
+        organizations: [organization],
+        homes: users.map(({ id, name }, i) => ({ id, owner: name, lot: i + 1, character: i ? 'zeus' : 'helen' })),
+      })
+    }
     if (path === '/digital-office/notices?screen=1') return Response.json({ id: null })
     if (path === '/digital-office/notices') return Response.json({ items: [], after: null })
     if (path === '/digital-office/talks/members')
@@ -248,6 +256,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
   )
   const client = await build({
     stdin: { contents: boot, resolveDir: process.cwd() },
+    loader: { '.css': 'text' },
     bundle: true,
     write: false,
     format: 'iife',
@@ -377,7 +386,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
       await deck()
       await page(1)
     }
-    const back = () => tab.getByRole('button', { name: '返回大厅' }).click()
+    const back = () => scene.getByRole('button', { name: '返回小镇' }).click()
     const reads = () => tab.evaluate(() => (window as any).reads)
     return { f, role, page, tab, scene, media, shot, pick, back, reads, stats, bookings }
   }
@@ -668,9 +677,21 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
       scenes: { theater: { mode: 'selected', members: [], seats: [] } },
     }
     await local.run("INSERT INTO digital_office_settings VALUES('hall',1,'main',?,unixepoch())", JSON.stringify([area]))
+    // Empty seat plans leave both clients online and the lectern usable.
+    for (const client of [a, b]) {
+      await client.scene.locator('#community-map button[data-venue=theater]').click()
+      await client.role('ready')
+    }
+    await a.media.click()
+    await a.role('host')
+    await b.role('audience')
+    await a.back()
+    await b.role('ready')
+    await b.back()
+    await local.run("UPDATE digital_office_presence SET venue='office' WHERE user_id='u0'")
     await local.run("UPDATE sessions SET expires_at=unixepoch()-1 WHERE user_id='u1'")
     for (const [client, label, hint] of [
-      [a, '暂无联机权限', '核对剧院名单'],
+      [a, '联机已断开', '确认当前组织'],
       [b, '登录已失效', '重新登录'],
     ] as const) {
       await client.scene.locator('#community-map button[data-venue=theater]').click()
@@ -684,6 +705,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
       await client.shot('blocked-entry')
       await client.back()
     }
+    await local.run("UPDATE digital_office_presence SET venue='theater' WHERE user_id='u0'")
     area.scenes.theater.mode = 'inherit'
     await local.run(
       "UPDATE digital_office_settings SET revision=2, areas=? WHERE organization_id='hall'",

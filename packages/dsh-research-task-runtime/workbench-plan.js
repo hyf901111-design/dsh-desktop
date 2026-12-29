@@ -28,7 +28,8 @@ import { marketVariant, workbenchDesignTemplate } from './workbench-design-contr
 import { expandSimulatedWorkbenchPreset } from './simulated-workbench-presets.js';
 import { expandLiveWorkbenchPreset } from './live-workbench-presets.js';
 import { isDeepStrictEqual } from 'node:util';
-import { PUBLIC_DATA_PROFILES, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative } from './workbench-public-data.js';
+import { indexStudy } from './workbench-index-history.js'
+import { PUBLIC_DATA_PROFILES, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType, publicDataHistoryTaskRequirement, publicDataQuoteTaskRequirement, publicDataPanelVariant, publicDataQuoteSpec, publicDataNativeAlternative, turnoverTable } from './workbench-public-data.js';
 import {journalDateKind} from './workbench-journals.js';
 import {financialWidgetSpec,financialWidgetPlanSpec,financialWidgetDefaults,FINANCIAL_WIDGET_GUIDANCE} from './financial-widget-contract.js';
 import {validateWorkbenchDatasets,simulatedDatasetMetadata,validateDatasetView,parseDatasetViewArtifact,compileDatasetHierarchy,compileDatasetChart,selectableYearChart,compileSharedDatasetCard,datasetViewDataIssue,resolveWorkbenchPanelLabels,DATASET_VIEW_GUIDANCE} from './dataset-view-contract.js';
@@ -56,10 +57,17 @@ const scopeNumber=value=>{
     for(const char of value.replaceAll('两','二')){if(units[char]){total+=(current||1)*units[char];current=0;}else current=digits.indexOf(char);}
     return total+current;
 };
+// A rolling feed may contain fewer observations than its retention limit.
+// A panel sometimes repeats this cap as "最近 N 条" without the original
+// "只保留". Only inherit it for the same domain and record count.
+const limitPrefix=/(?:只|仅|最多|至多)\s*(?:保留|留|显示|展示|取|列出)\s*最[近新]\s*$/u;
+const recentPrefix=/(?:^|[（(,，：:、。;；\s])最[近新]\s*$/u;
+const limitRow=(unit,tail)=>unit==='条'&&/^(?:(?:地震|震中|事件)?(?:数据|记录|条目|事件|信息)?)(?:[\s，,、。.!！；;:)：）]|$)/u.test(tail);
+const seismicFeed=/\bUSGS\b|震中|地震/iu;
 // Count business objects, never card count, a page size, a budget or a quoted
 // example. An exact requested count is a coverage floor: extra source records
 // stay available instead of being deleted merely to match a display number.
-export function workbenchQuantityDeclarations(text='') {
+export function workbenchQuantityDeclarations(text='',{retained,inherited}={}) {
     const request=text.replace(/```[\s\S]*?```|`[^`]*`|“[^”]*”|「[^」]*」|"[^"\n]*"|^\s*>[^\n]*/gmu,'');
     const pattern=/(?<![A-Za-z\d.])(?:(?:至少|不少于|最少|不低于)\s*)?(\d+|[一二两三四五六七八九十百千]+)\s*(只|家|个|项|条|篇|款|组|位)\s*([\p{L}\p{N}_-]{0,16})/gu;
     return [...maskTimeWindows(request).matchAll(pattern)].flatMap(match=>{
@@ -67,6 +75,13 @@ export function workbenchQuantityDeclarations(text='') {
         if(/(?:每页|前|最多|至多|不超过|不多于|上限(?:为)?|约|大约|例如|比如|无需|不需要|不要|不必|不要求|第)\s*$/u.test(prefix)||/\d\s*[-–—~至]\s*$/u.test(prefix)||/^\s*(?:以内|以下|\/\s*页|每页)/u.test(suffix))return [];
         if(match[2]==='个'&&/^(?:都|均|全部|分别)(?:只)?(?:直接)?(?:用|使用|调用|挂载)(?:现成|已有|原生|内置|组件库(?:里|中)?的)*\s*(?:组件|卡片?|面板)/u.test(match[3]+suffix))return [];
         const expected=scopeNumber(match[1]);
+        if(match[0].startsWith(match[1])&&limitRow(match[2],match[3]+suffix)){
+            if(limitPrefix.test(prefix)){
+                if(seismicFeed.test(request))retained?.add(expected);
+                return [];
+            }
+            if(inherited?.has(expected)&&recentPrefix.test(prefix)&&seismicFeed.test(request))return [];
+        }
         const identifierRange=match[2]==='只'?quantityIdentifierRange(match[3]+suffix):undefined;
         const entity=identifierRange??match[3].split(/以及|并且|用于|组成|构成|分别|生成|创建|展示|包含|保留|(?:中|里)(?:筛选|剔除|排除|只|仅)|[和及并的都每按做]/u)[0].replace(/^(?:完整|真实|模拟|虚构|不同|独立|原始|具体|实际|待办)+/u,'');
         if(isDecimalPrecisionScope(match[2],entity)||isActionScope(match[2],match[3])||!entity&&/\d\s*(?:亿|万)?(?:元)?\s*[/／]\s*$/u.test(prefix))return [];
@@ -190,11 +205,12 @@ export function journalCoverageIssue(task,data){
 }
 
 export function workbenchScopeDeficits(plan) {
-    const original=workbenchQuantityDeclarations(plan.originalRequest).filter(scope=>!scope.periodCalculationInput),deficits=[];
+    const retained=new Set();
+    const original=workbenchQuantityDeclarations(plan.originalRequest,{retained}).filter(scope=>!scope.periodCalculationInput),deficits=[];
     for(const entry of plan.panels){
         if(!entry.artifact)continue;
         const panel={...entry,artifact:componentDeliveryModel(entry.artifact)};
-        const local=workbenchQuantityDeclarations(panel.prompt).filter(scope=>!scope.periodCalculationInput),data=panelScopeData(panel),all=panelScopeData(panel,false);
+        const local=workbenchQuantityDeclarations(panel.prompt,{inherited:retained}).filter(scope=>!scope.periodCalculationInput),data=panelScopeData(panel),all=panelScopeData(panel,false);
         const labels=(all?.columns??[]).map(column=>typeof column==='string'?column:column.label??column.key??'');
         const target=panel.title+'\n'+panel.prompt+'\n'+labels.join('\n');
         const verifiedFunds=verifiesFundManagerGroups(data,panel.prompt,plan.sharedEvidence)||verifiedFundComparisonOverview(data,plan.sharedEvidence);
@@ -926,8 +942,9 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             if (isSimulated || p.artifact !== undefined) throw Error('免费源直通面板不能混用模拟数据或静态artifact。');
             if (p.intervalMinutes !== undefined && p.publicData?.intervalMinutes !== undefined && p.intervalMinutes !== p.publicData.intervalMinutes)
                 throw Error('面板与免费源刷新频率冲突，请只填写一个一致的值。');
-            const candidate=p.intervalMinutes === undefined ? p.publicData : { ...p.publicData, intervalMinutes: p.intervalMinutes };
-            const sourceType=p.type==='table'&&candidate?.profile==='quotes-table'?'market':p.type;
+            const proposed=p.intervalMinutes === undefined ? p.publicData : { ...p.publicData, intervalMinutes: p.intervalMinutes };
+            const sourceType=p.type==='table'&&proposed?.profile==='quotes-table'?'market':p.type;
+            const candidate=turnoverTable(proposed,sourceType,p.title+'\n'+p.prompt,value.originalRequest,explicitTableLayout)??proposed;
             const nativeAlternative = publicDataNativeAlternative(p, candidate, value.originalRequest);
             if (nativeAlternative) {
                 const {publicData,intervalMinutes,...planned}=p;
@@ -946,6 +963,12 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
                     p={...planned,...(quoteTask?{type:quoteTask.type}:newsTask?{type:newsTaskType}:historyTask?{type:'chart'}:{}),prompt};
                 }else{
                     const publicData = validatePublicDataPanel(candidate, sourceType,{strictParameters:true});
+                    // A hand-written plan cannot add fallback authority
+                    // to a request pinned to a named source.
+                    if(publicData.alternateIndex && (typeof value.originalRequest!=='string'||
+                       /腾讯|Tencent/iu.test(value.originalRequest+p.title)||
+                       !indexStudy(value.originalRequest,{...publicData,profile:'index-monthly-returns'})))
+                        delete publicData.alternateIndex;
                     if(publicData.profile==='journal-latest' && publicData.requests[0].source==='crossref' && JSON.parse(publicData.requests[0].parameters_json).dateField!=='online'){
                         const local=p.title+' '+p.prompt;
                         const subject=value.originalRequest;

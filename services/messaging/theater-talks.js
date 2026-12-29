@@ -1,7 +1,4 @@
 import { admit } from '../theater/admission.js'
-import { areaForVenue, withOfficeMembers } from '../../packages/digital-efund/tools/seating.mjs'
-import { contactAssistantEnabled, primaryAssistant } from './contact-assistants.js'
-
 const positive = (value) => Number.isSafeInteger(value) && value > 0
 const minute = (value) => positive(value) && value < 253402300800 && value % 60 === 0
 const line = (s, n) =>
@@ -24,9 +21,7 @@ export const samePlan = `coalesce((SELECT revision FROM digital_office_settings 
 // different scene. Never expose the roster's private membership identifiers.
 const candidates = `FROM yigoutong_org_assignments m
   JOIN users u ON u.id=m.user_id AND u.disabled=0
-  JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND profile.kind='profile'
-    AND profile.assistant_id=? AND ${contactAssistantEnabled}
-  WHERE m.organization_id=? AND (? IS NULL OR m.membership_id IN (SELECT value FROM json_each(?)))`
+  WHERE m.organization_id=?`
 
 // No implicit distribution list. Only the booker and explicitly selected
 // people get receipts, in the same transaction as the successful reservation.
@@ -44,26 +39,7 @@ function deliverTalk(db, change, people) {
 export async function talkInbox(db, id) {
   // Check the *current* roster even for receipts created before a transfer,
   // removal, or move to another active office. Never trust a cached room.
-  const grants = await db
-    .prepare(
-      `SELECT m.organization_id AS org, m.membership_id AS member,
-      coalesce(s.current_area,'main') AS area, coalesce(s.revision,0) AS revision, s.areas
-    FROM yigoutong_org_assignments m LEFT JOIN digital_office_settings s ON s.organization_id=m.organization_id
-    WHERE m.user_id=?1 AND EXISTS (SELECT 1 FROM digital_office_talk_inbox WHERE user_id=?1)`,
-    )
-    .bind(id)
-    .all()
-  const allowed = []
-  for (const { org, member, area, areas, revision } of grants.results) {
-    if (areas) {
-      const office = JSON.parse(areas).find((a) => a.id === area)
-      if (!office) continue
-      const theater = withOfficeMembers(areaForVenue(office, 'theater'), office)
-      if (theater.mode !== 'all' && !theater.members.includes(member)) continue
-    }
-    allowed.push([org, area, member, revision])
-  }
-  if (!allowed.length) return []
+  // Match the original membership and the active area, not an old seat list.
   const { results } = await db
     .prepare(
       `SELECT t.id, t.title, t.speaker, t.starts_at AS startsAt, t.ends_at AS endsAt,
@@ -73,13 +49,10 @@ export async function talkInbox(db, id) {
     JOIN yigoutong_organizations o ON o.id=t.organization_id
     LEFT JOIN digital_office_settings s ON s.organization_id=t.organization_id
     JOIN yigoutong_org_assignments m ON m.user_id=i.user_id AND m.membership_id=i.membership_id AND m.organization_id=t.organization_id
-    JOIN yigoutong_assistant_sync profile ON profile.user_id=i.user_id AND profile.kind='profile'
-      AND profile.assistant_id=? AND ${contactAssistantEnabled}
-    WHERE i.user_id=? AND (t.organization_id,t.area_id,i.membership_id,coalesce(s.revision,0)) IN
-      (SELECT json_extract(value,'$[0]'),json_extract(value,'$[1]'),json_extract(value,'$[2]'),json_extract(value,'$[3]') FROM json_each(?))
+    WHERE i.user_id=? AND t.area_id=coalesce(s.current_area,'main')
     ORDER BY t.updated_at DESC,t.id DESC LIMIT 100`,
     )
-    .bind(primaryAssistant, id, JSON.stringify(allowed))
+    .bind(id)
     .all()
   return results.map((row) => ({ ...row, unread: !!row.unread }))
 }
@@ -111,8 +84,7 @@ export async function schedule(db, request, user, input, { requireRequest: check
   check(valid(org) && valid(area))
   const seat = await admit(db, { id: user.id, session: user.session_hash, org, area })
   if (!seat) return authError('THEATER_UNAVAILABLE', 403)
-  const allowed = seat.members === null ? null : JSON.stringify(seat.members)
-  const roster = [primaryAssistant, org, allowed, allowed]
+  const roster = [org]
   if (members) {
     const { results } = await db
       .prepare(
@@ -142,10 +114,8 @@ export async function schedule(db, request, user, input, { requireRequest: check
   const { action, operationId, id, revision, title, startsAt, endsAt, recipients } = input
   const owner = `EXISTS (SELECT 1 FROM yigoutong_org_assignments m
     JOIN digital_office_presence p ON p.user_id=m.user_id AND p.revision=? AND p.venue='theater'
-    JOIN yigoutong_assistant_sync profile ON profile.user_id=m.user_id AND profile.kind='profile'
-      AND profile.assistant_id=? AND ${contactAssistantEnabled}
     WHERE m.user_id=? AND m.membership_id=? AND m.organization_id=?) AND ${samePlan}`
-  const guard = [seat.presence, primaryAssistant, user.id, seat.member, org, org, seat.revision]
+  const guard = [seat.presence, user.id, seat.member, org, org, seat.revision]
   const change = crypto.randomUUID()
   if (action === 'withdraw') {
     check(positive(id) && positive(revision) && Object.keys(input).length === 3)

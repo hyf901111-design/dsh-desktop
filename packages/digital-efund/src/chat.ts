@@ -1,3 +1,4 @@
+import { chooseTheater } from './theater-choice'
 import { broadcastId, mentions } from '../tools/address.mjs'
 import { reportBody, reviewNote } from './report'
 import { arrow } from './compose'
@@ -99,7 +100,7 @@ function meetingRow(task: Task) {
   return `<button class="task-row" type="button" data-meeting="${esc(task.id)}">
     <span class="task-name">${esc(task.text)}</span>
     <small>${time} · ${mode} · ${progress}${task.parts.length ? ' · ' + count + '/' + task.parts.length + ' 已回复' : ''}</small>
-    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M5 2l7 6-7 6Z"/></svg>
   </button>`
 }
 function taskHtml(task: Task) {
@@ -1198,9 +1199,8 @@ export function mountChat(
     const life = generation
     refreshing = true
     try {
-      // The map uses Fukai's public figures. Keep polling tasks without
-      // reloading the room we left. enterVenue checks its roster on entry.
-      const onMap = state && venue !== 'office' && document.documentElement.hasAttribute('data-venue-home')
+      // The square refreshes its own organization directory. Entry reloads the venue.
+      const onMap = state && document.documentElement.hasAttribute('data-venue-home')
       const result = await call(refresh && !onMap ? { action: 'refresh', venue } : { action: 'status', changed: state?.changed })
       if (!result.unchanged) {
         const version = state?.version
@@ -1229,7 +1229,10 @@ export function mountChat(
       // roster. A failed load must never reveal the previous venue's cast.
       entering = true
       try {
-        const result = await call({ action: 'enter-venue', venue: next })
+        const rooms = next === 'theater' ? state.presence?.theaters : undefined
+        const theaterOrg = rooms && await chooseTheater(rooms, signal)
+        if (rooms && !theaterOrg) return false
+        const result = await call({ action: 'enter-venue', venue: next, ...(theaterOrg && { theaterOrg }) })
         if (!result.agents || (result.area?.venue ?? result.venue) !== next) throw Error('场景名单未更新。')
         if (next !== venue) {
           // Replace the conversation atomically. Rendering a signed-out
@@ -1351,8 +1354,8 @@ export function mountChat(
         const placement = state.presence
         if (!placement) return
         if (!placement.allowed.includes(venue))
-          return `「${venueNames[venue]}」暂未开放给你的分身，请联系管理员。`
-        if (placement.venue !== venue) return `请返回大厅，重新进入「${venueNames[venue]}」后再入座。`
+          return '场景连接已变化，请返回小镇重新进入。'
+        if (placement.venue !== venue) return `请返回小镇，重新进入「${venueNames[venue]}」后再入座。`
         return '当前未找到你的分身，请重新进入场景。'
       }
       floor = floorOf(state.agents, index)

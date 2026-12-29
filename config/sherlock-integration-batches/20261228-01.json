@@ -1,0 +1,165 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261228-01",
+  "branch": "codex/integration/20261228-01",
+  "baseMainCommit": "02fa2dc26b7b55a11acc4fd8e75f25dbbea5b023",
+  "expectedMainCommit": "02fa2dc26b7b55a11acc4fd8e75f25dbbea5b023",
+  "createdAt": "2026-12-28T01:43:50.039Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "阻止旧页面接收未确认的后续搜索，核对停顿后的口头改选和清空范围",
+        "branch": "codex/feat/siren-board-20261228",
+        "baseCommit": "17c39937d83d9da495315b93094f8124d57863f5",
+        "tipCommit": "75d6425d3591dbdf0e2487545348d1b0e06eac81",
+        "commits": [
+          {
+            "commit": "e17ddd8c04734ebe8860a321ee917db50b7c8b5a",
+            "parents": [
+              "17c39937d83d9da495315b93094f8124d57863f5"
+            ],
+            "subject": "跨页续说先核对选项所属列表，拦住上一步未确认时落到旧页面的搜索"
+          },
+          {
+            "commit": "75d6425d3591dbdf0e2487545348d1b0e06eac81",
+            "parents": [
+              "e17ddd8c04734ebe8860a321ee917db50b7c8b5a"
+            ],
+            "subject": "在线语音按完整选项处理停顿和当场改口，确认目标分类后只清空搜索框"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/main/quick-command/online-control.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/quick-command/online-selector.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/quick-command/result-context.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/quick-command-interface.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "git",
+              "diff",
+              "--check",
+              "17c39937d83d9da495315b93094f8124d57863f5",
+              "HEAD"
+            ],
+            "outcome": "passed",
+            "summary": "检查本次语音控制改动",
+            "verifiedCommit": "75d6425d3591dbdf0e2487545348d1b0e06eac81",
+            "completedAt": "2026-12-28T16:33:15Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "--testTimeout=72000",
+              "test/quick-command-interface.test.ts",
+              "-t",
+              "checks the complete selector across|requires an explicit destination or two|checks the full named selector|requires a literal two-option|grounds spoken endings|rejects an unresolved clause|checks both word orders|resolves a spoken field|requires a complete directed page|recognizes an explicit replacement|limits time-qualified corrections|recognizes a fully restated selector|keeps online repairs|composes complete online page|executes an online phrase|checks every addressed action|requires an independent positive selection|binds a spoken restart|verifies both controls|grounds named selectors|checks the current view before|keeps spoken sentence particles separate|blocks reports of completed searches|only trims a spoken classifier|rejects a page change|keeps explicit paired sidebar|resolves complete spoken selector clauses|supports a bounded|retains task status|keeps literal list searches|can count all tasks|corroborates a spoken keyword|uses the complete spoken destination|keeps spoken sentence particles separate|composes complete online page|checks the complete selector across|keeps an online lookup ending|pairs a direct list search|binds a spoken destination|grounds a scoped search|ties a spoken follow-up|protects a new online recording until|keeps a detached search|keeps the actual list distinct|stops a bare search|resolves complete spoken selector clauses|uses the complete spoken destination|checks every addressed action|rejects an unresolved clause|checks two exact spoken choices|keeps courtesy phrases outside|applies the selected .* option and clears only its query|binds a spoken restart|keeps online repairs on one literal selector|changes only the chosen category|checks a spoken destination before a search|declines an ambiguous selector"
+            ],
+            "outcome": "passed",
+            "summary": "验证在线语音续说的指令所属页面、改选、清除范围和不执行的边界",
+            "verifiedCommit": "75d6425d3591dbdf0e2487545348d1b0e06eac81",
+            "completedAt": "2026-12-28T16:33:33Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "主进程类型检查通过",
+            "verifiedCommit": "75d6425d3591dbdf0e2487545348d1b0e06eac81",
+            "completedAt": "2026-12-28T16:33:59Z",
+            "timeoutMs": 300000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "经浏览器界面检查，插件中心切换分类后只清空指定的搜索框，原稿不动。核对目标未确认时上一页的搜索词及选项保持原样。"
+        },
+        "acceptanceCriteria": [
+          "发生跨页续说时，目标列表未确认，下一句搜索不写入旧页面。",
+          "仅接受当前选择器中可见的、明确的两项改选。拒绝反问、撤回和跨范围修改。",
+          "清掉搜索框里的字时保留已选分类、任务范围和草稿。"
+        ],
+        "risks": [
+          "在线识别错字和隐含的上下文仍可能引起未命中。随机口语由在线合成，Skydive 未进入收音状态。"
+        ],
+        "generatedAt": "2026-12-28T16:34:12.711Z"
+      },
+      "merged": {
+        "mergeCommit": "945c1051cec101b96c08d98bdf359c583030e2f4",
+        "verificationCommit": "945c1051cec101b96c08d98bdf359c583030e2f4",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--no-file-parallelism",
+              "test/free-data-sources.test.js",
+              "test/workbench-population-intent.test.js",
+              "test/workbench-bindings.test.js",
+              "test/workbench-reference-clock.test.js",
+              "test/workbench-refresh-scope.test.js",
+              "test/workbench-surface-intent.test.js",
+              "-t",
+              "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --no-file-parallelism test/free-data-sources.test.js test/workbench-population-intent.test.js test/workbench-bindings.test.js test/workbench-reference-clock.test.js test/workbench-refresh-scope.test.js test/workbench-surface-intent.test.js -t limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request",
+            "verifiedCommit": "945c1051cec101b96c08d98bdf359c583030e2f4",
+            "completedAt": "2026-12-28T16:34:43.651Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-28T16:34:43.651Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--no-file-parallelism",
+        "test/free-data-sources.test.js",
+        "test/workbench-population-intent.test.js",
+        "test/workbench-bindings.test.js",
+        "test/workbench-reference-clock.test.js",
+        "test/workbench-refresh-scope.test.js",
+        "test/workbench-surface-intent.test.js",
+        "-t",
+        "limits the Sina index|uniform secondary calendar|repeated index year|USGS window distinct|linked magnitude and depth|population share independently|different age group|TARGET closures|recognises a publication schedule|linked map brief|softened request"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

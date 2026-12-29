@@ -3,6 +3,7 @@ import framing from '../assets/venues/framing.json'
 import type { Venue } from './venue-switch'
 
 export { plan }
+export type MapView = { dx: number; dy: number; w: number; h: number; unit: number }
 // One pedestrian per uninterrupted stretch. The painted streets continue
 // through intersections and into the landscaping, the walking lanes don't.
 // Indices address equal-distance samples of the original street splines.
@@ -46,13 +47,15 @@ export function building(key: Venue) {
   const dx = 'centerX' in site ? site.centerX : 0
   const dz = center - 1.8
   return {
-    order: depth(foot.y),
+    // The translucent neighbourhood canvas extends to the bridge. Keep the
+    // restaurant's exact silhouette clickable above that canvas (z=8001).
+    order: key === 'mcdonalds' ? 8002 : depth(foot.y),
     x: foot.x + (crop.x - dx * cos(crop.yaw) + dz * sin(crop.yaw)) * scale,
     y: foot.y - (crop.y + (3.51 + rise) * cos(pitch) + (dx * sin(crop.yaw) + dz * cos(crop.yaw)) * sin(pitch)) * scale,
     width: crop.width * scale,
   }
 }
-// Actors in a lane behind a building pass behind its roof as well.
+// Back-to-front order within a layer. The height atlas handles street occlusion.
 export const depth = (y: number) => 4000 + Math.round(100 * y)
 export function place(el: HTMLElement, x: number, y: number) {
   el.style.left = 50 + (x * 100) / plan.width + '%'
@@ -62,13 +65,19 @@ export function place(el: HTMLElement, x: number, y: number) {
 // Preserve a little overscan at every edge, including on very tall panes.
 // Keep at least part of the central neighbourhood in reach at high zoom.
 export function viewLimits(w: number, h: number) {
-  const minimum = max(w / (plan.width - 12), h / (plan.height - 12))
-  const fit = max(minimum, min(w / 78, h / 62))
+  const minimum = max(w / (plan.width - 4), h / (plan.height - 12))
+  const fit = max(minimum, min(w / 124, h / 113))
   return { fit, min: max(minimum, fit * 0.76), max: fit * 2.85 }
 }
 export function bounded(x: number, y: number, unit: number, w: number, h: number) {
   const limit = (v: number, maxDistance: number) => max(-maxDistance, min(maxDistance, v))
   const edge = (size: number, viewport: number, maxPan: number) =>
     max(0, min(maxPan * unit, (size * unit - viewport) / 2 - 3))
-  return { x: limit(x, edge(plan.width, w, 31)), y: limit(y, edge(plan.height, h, 25)) }
+  return { x: limit(x, edge(plan.width, w, 31)), y: max(-edge(plan.height, h, 53), min(y, edge(plan.height, h, 27))) }
+}
+
+// Leave room above the northernmost gables and below the last southern
+// terraces. On a short or narrow viewport, centre on the public buildings.
+export function townFraming(h: number, unit: number) {
+  return { x: 4 * unit, y: -min(13.7 * unit, max(0, h / 2 - 40.65 * unit)) }
 }

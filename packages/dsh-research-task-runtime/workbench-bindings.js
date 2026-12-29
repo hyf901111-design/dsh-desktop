@@ -1,25 +1,28 @@
-import {eventSourceText,requestsEventMap,mapDepthCeiling} from './depth-layers.js'
+import {eventSourceText,eventWindow,requestsEventMap,mapDepthCeiling} from './depth-layers.js'
+import {normalizeDataPulls} from './component-refresh-policy.js'
 import { observedFundClose } from './workbench-fund-close.js'
 import {fundNavScope,fundNavPages} from './workbench-fund-nav.js'
 import { quoteGuide, publicDataGuide, componentGuide } from './workbench-planning-receipts.js'
 import { isDeepStrictEqual } from 'node:util'
-import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualEndpoints, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
+import {cleanComposition, readingGuidance, requestsWindow, pairedPeriods, panelComposition, annualRangeRanking, annualBasis, annualBasisYear, annualEndpoints, endpointMagnitude, repeatedAnnualComparison, endLevelOrder, annualExtremes, widestAnnualSpread, firstAnnualTarget, quotePosition} from './workbench-composition.js'
 import {repositoryWords} from './workbench-repository-metrics.js'
 import {conditionIntent} from './workbench-condition-intent.js'
+import { indexCalendar, indexStudy } from './workbench-index-history.js'
 import { namedFinancialIndices } from './financial-index-catalog.js'
 import { financialCryptoPair, financialCryptoCodes } from './financial-crypto-catalog.js'
 import { namedEconomies, economyLabel } from './workbench-economies.js'
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
-import { panelTimeScope } from './workbench-refresh-scope.js'
+import { panelTimeScope, marketHoursRequested } from './workbench-refresh-scope.js'
 import { worldBankWindow, worldBankBatches } from './workbench-world-bank.js'
 import { equitySelectionScope, observedEquities, closeWindow, closeStudyOnly } from './workbench-equity-selection.js'
-import { ecbLabels, namedEcbAmounts, allowEcbReference, dailyReferenceRequest } from './workbench-ecb-currencies.js'
+import { ecbLabels, namedEcbAmounts, allowEcbReference, dailyReferenceRequest, referenceSpending } from './workbench-ecb-currencies.js'
 import { annualMovement, coversAnnualComparison, incomeReadHint, incomeViews, incomeWindow, incomeRangeReader, pendingIncomeCodes, continueSharedIncome } from './workbench-income.js'
+import {dailyInstruction} from './workbench-daily-check.js'
 import { validIssn, journalDateKind, journalLimit, journalScope, journalBrowsingScope, namedJournal, journalHint, journalLookup, journalTitleProbe, publicationProbe } from './workbench-journals.js'
 import { measurementOffer, measurementInterval, projectHint, projectDiscovery, coversPushComparison, observedProjectTransfer, projectLookup, projectNameSearch, correctedProject } from './workbench-measurement-intent.js'
-import { priceReference, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
-import { measurementPanel, measurementProjection } from './workbench-measurements.js'
-import { financialPageScope, coversCurrentPrices, expandReportGroup, reportGroupSize } from './workbench-financial-pages.js'
+import { publishedPriceRank, priceReference, pricePairReading, openingMoveText, coversPriceSubjects } from './workbench-price-reference.js'
+import { mainlandTradeSymbol, measurementPanel, measurementProjection } from './workbench-measurements.js'
+import { financialPageScope, fiscalSnapshot, turnoverReading, coversCurrentPrices, expandReportGroup, reportGroupSize } from './workbench-financial-pages.js'
 
 // A menu of *individual* capabilities, never a completed dashboard. The model
 // owns composition, titles, order, tabs and any work outside the menu. No URL,
@@ -30,7 +33,17 @@ function sourceView(id,description,config={}){
  return {id,type,description,publicData:{profile:id,...config}}
 }
 
+// Consume the denominator with the share it belongs to. A separate
+// total elsewhere in the request is a second series, not this measure.
+const populationShare='(?:占总人口的?(?:比重|比例|百分比|份额)?|在总人口中(?:所占)?的?(?:比重|比例|占比)|占比|比重|比例)'
+const olderShare=new RegExp('(?:(?<![0-9])(?:65|六十五)(?:周?岁(?:及|或|和)?以上|\\+)人口的?'+populationShare+
+ '|population ages 65 and above *\\(% of total population\\)|\\bSP\\.POP\\.65UP\\.TO\\.ZS\\b)','iu')
+const urbanShare=new RegExp('(?:城[市镇]化率|城[市镇]人口的?'+populationShare+
+ '|urban population *\\(% of total population\\)|\\bSP\\.URB\\.TOTL\\.IN\\.ZS\\b)','iu')
+
+const householdConsumption=/(?:居民|住户|家庭)(?:和|与|及)?(?:为住户服务的非营利机构)?(?:的)?最终消费支出(?:的)?(?:占|在)\s*(?:GDP|国内生产总值)\s*(?:中)?(?:的)?(?:比重|比例|占比|份额|百分比)|households and NPISHs final consumption expenditure \(% of GDP\)|\bNE\.CON\.PRVT\.ZS\b/iu
 const macroConcepts=[
+ ['NE.CON.PRVT.ZS','住户及为住户服务的非营利机构最终消费支出占 GDP 比重（%）',householdConsumption],
  ['NY.GDP.MKTP.KD.ZG','实际 GDP 年增速',/(?:实际|不变价)?\s*(?:GDP|国内生产总值)\s*(?:年度?|的)?\s*(?:增速|增长率|增长速度|增长|growth)/iu],
  ['NY.GDP.MKTP.CD','名义 GDP（美元）',/(?:名义|当年价|现价|nominal)\s*(?:GDP|国内生产总值)/iu],
  ['NY.GDP.PCAP.CD','人均 GDP（美元）',/人均\s*(?:GDP|国内生产总值)|GDP per capita/iu],
@@ -42,7 +55,9 @@ const macroConcepts=[
  ['IS.AIR.PSGR','航空载客量（按承运人注册地，人次）',/航空(?:运输)?(?:载客量|客运量)|air transport,?\s*passengers carried|\bIS\.AIR\.PSGR\b/iu],
  ['IS.AIR.GOOD.MT.K1','航空货运周转量（百万吨公里）',/航空货(?:物运输|运)周转量|\bIS\.AIR\.GOOD\.MT\.K1\b/iu],
  ['IS.RRS.TOTL.KM','铁路运营线路长度（公里）',/铁路(?:营业|运营)里程|铁路(?:运营)?线路长度|rail lines.{0,10}route-km|\bIS\.RRS\.TOTL\.KM\b/iu],
- ['SP.POP.TOTL','总人口',/总人口|人口总数|人口总量|total population/iu]
+ ['SP.POP.65UP.TO.ZS','65 岁及以上人口占比（%）',olderShare],
+ ['SP.URB.TOTL.IN.ZS','城镇人口占比（%）',urbanShare],
+ ['SP.POP.TOTL','总人口',/总人口|人口总数|人口总量|total population|\bSP\.POP\.TOTL\b/iu]
 ]
 function annualViews(text){
  if(!/世界银行|世行|world bank|WDI\b/iu.test(text) ||
@@ -65,10 +80,20 @@ function annualViews(text){
  // Weight and weight × distance describe different series. Resolve a
  // colloquial freight label only when its own unit identifies the latter.
  text=text.replace(/航空(?:货物运输|货运)量\s*(?=\(\s*(?:单位\s*[:为]?\s*)?百万吨[·⋅・]?\s*公里\s*\)|[,、]?\s*单位(?:是|为|[:])?\s*百万吨[·⋅・]?\s*公里(?![每/]))/gu,'航空货运周转量')
- const concepts=macroConcepts.filter(([, ,re])=>re.test(text))
+ const metricText=text.replace(/(?<=[\d\p{Script=Han}＋+])\s+(?=[\p{Script=Han}＋+])/gu,'')
+ const remainder=metricText.replace(new RegExp(olderShare,'giu'),'').replace(new RegExp(urbanShare,'giu'),'')
+ const concepts=macroConcepts.filter(([code, ,re])=>{
+   if(re===olderShare||re===urbanShare)return re.test(metricText)
+   return re.test(code==='SP.POP.TOTL'?remainder:text)
+ })
  if(!countries.length || concepts.length!==1 ||
     concepts[0][0]==='NY.GDP.MKTP.KD.ZG' && /名义|人均|nominal|per capita/iu.test(text))return []
  const [[indicator,measure]]=concepts
+ const absolute=annualBasis(text,{indicator,start,end})?.rest
+ // An age band, fraction or subgroup without a known WDI series must
+ // not turn into a successful-looking chart of the full population.
+ if((indicator.startsWith('SP.POP.')||indicator==='SP.URB.TOTL.IN.ZS')&&
+    /岁|老龄化|老年|儿童|未成年|青少年|抚养|性别|男[性女]|女性|城[市镇]人口|农村人口|乡村人口|劳动力|人口密度|户籍|常住人口|人口增速|生育率|出生率|死亡率|占总人口|总人口中|人口占|占人口|人口总[数量]中|占比|比重|比例|of total population|population (?:growth|under|over|aged?)|aged? \d|by sex/iu.test(absolute??remainder))return []
  // Never silently replace an explicitly different WDI series, a
  // national subcategory, a flow on a route, or a derived quantity.
  if([...text.matchAll(/\b[A-Z]{2}(?:\.[A-Z0-9]{1,8}){2,7}\b/giu)].some(m=>m[0].toUpperCase()!==indicator))return []
@@ -77,8 +102,10 @@ function annualViews(text){
  if(indicator==='IS.AIR.GOOD.MT.K1'&&
     /吨|按重量|货物运输量|换算/u.test(text.replace(/(?<![十百千万亿\d])百万吨[·⋅・]?\s*公里(?!\s*[每/])/gu,'')))return []
  if(indicator.startsWith('IS.')&&
-    /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(text))return []
+    /机场|港区|吞吐能力|港口货物|吨位|净重|万箱|自然箱|集装箱数|出口量|进口量|仅限|国际航|国内航|出发地|到达地|始发|客座率|高铁|高速铁路|复线|轨道长度|电气化|铁路密度|货运量|旅客周转量|人均|平均|增速|增长率|同比|百分之|百分比|占比|比重|%/u.test(absolute??text))return []
  // Electricity generation and final energy consumption have different denominators.
+ if(indicator==='NE.CON.PRVT.ZS'&&
+    /人均|家庭户|剔除|不含|不包括|排除|仅(?:限)?(?:居民|住户|家庭)|政府|名义|增长率|增速|总额|不变价|现价|美元|per capita|excluding|government|constant prices/iu.test(text))return []
  if(indicator==='EG.ELC.RNEW.ZS'&&
     /装机|能耗|消费|用电量|一次能源|终端能源|总能源|非水|不含水|剔除水|风电|光伏|核电|千瓦时|度电|亿度|人均发电|(?:G|M|T)Wh|consumption|capacity|excluding hydro/iu.test(text))return []
  if(indicator==='FP.CPI.TOTL.ZG'&&
@@ -118,6 +145,16 @@ function ecbPeriod(text){
 }
 
 function ecbViews(text){
+ // "After close" may describe the update schedule. It must never
+ // authorize a closing price, intraday quote or other market feed.
+ const spending=/(?:欧洲央行|欧洲中央银行|\bECB\b)/iu.test(text)&&referenceSpending(text,namedEcbAmounts(text))
+ if(spending){
+  text=text.replace(/每(?:个)?工作日收盘后(?=(?:自动)?(?:更新|刷新))/gu,'每个工作日')
+  // A single exact 30-day window can be restated colloquially as
+  // "过去一个月每笔…". Preserve that precise length and label.
+  if(/(?:最近|近|过去)\s*(?:30|三十)\s*(?:自然日|天)/u.test(text))
+   text=text.replace(/过去一个月(?=每[一笔]|各笔|逐笔)/u,'该区间')
+ }
  // The series already uses the first published rate for the full
  // requested period. A drag must never silently rebase those percentages.
  if(requestsWindow(text)&&/相对(?:于)?(?:期初|起点|首日|首个公布日)|较期初/u.test(text))
@@ -134,6 +171,13 @@ function ecbViews(text){
  const config={...period,...(legacy&&!dailyReferenceRequest(text)?{}:{amounts})}
  const risk=/风险|波动|标准差|振幅|最高|最低|volatility/iu.test(text)
  if(risk&&period.observations!==undefined&&period.observations<3)return []
+ // In “安排行程” the two characters 排行 do not request a ranking.
+ const brief=text.replaceAll('安排行程','行程安排')
+ if(spending&&!risk&&!extraDelivery.test(brief)&&!explicitCards.test(text)&&!separateReadings(text)&&
+    !/独立|分开|多张|两张|并[排列]|排序|排行|对冲|热力|分组|汇率曲线|分析|原因|摘要|建议|风险|图解|复盘|单[独列]|输入|修改|编辑|选择币种|[分页]签|另[加做列放]|按[周月]|分摊|金额可调|下载|发送|推送/u.test(brief)){
+  const focus=spending==='total'?'逐笔金额和合计预算':'每笔金额'
+  return [sourceView('ecb-cny-comparison',note+focus+'、相对期初增减的人民币金额、汇率走势和原始参考汇率',config)]
+ }
  const hub=risk?sourceView('ecb-cny-summary',note+'最新值、区间及日对数收益率波动',config):
   sourceView('ecb-cny-conversion',note+'最新折合金额及较期初的元数和百分比变化',{...period,amounts})
  return [hub,sourceView('ecb-cny-comparison',note+'相对期初涨跌幅和逐日换算明细，图中百分比以首个公布日为零',config)]
@@ -165,7 +209,7 @@ function priceViews(text,symbols,venue){
 }
 
 function indexViews(text,live){
- const symbols=namedFinancialIndices(text)
+ const symbols=namedFinancialIndices(text.replace(/(?<=\p{Script=Han})((?:19|20)\d{2})\s*年/gu,' $1年'))
  if(!symbols.length||symbols.length>12||/基金|ETF|联接|期货|期权|估值|成分股|股息率|市盈率|市净率|成交占比|换手率|总市值|市值加权|股指衍生|市占率/iu.test(text))return []
  const names=symbols.map(s=>s.name).join('/')
  const views=[]
@@ -174,15 +218,19 @@ function indexViews(text,live){
    {symbols,dataSource:'backup',refreshEnabled:true,refreshMinutes:1}))
   if(symbols.every(s=>['SH','SZ'].includes(s.market)))views.push(...priceViews(text,symbols,'沪深行情'))
  }
- const years=[...text.matchAll(/(?:^|[^\d])((?:19|20)\d{2})\s*(?:年|(?!\d))/gu)]
- if(years.length!==1||!/(?:每个?月|逐月|月度|各月|月末|按月|月涨跌|月收益|monthly|month.end)/iu.test(text)||
-    /(?:同比|月均|月初|最高点|最低点|月内|[上下]半年|[一二三四五六七八九十两\d]\s*月|季度|[Qq][1-4]|\d{4}[./-]\d)/u.test(text)||
-    symbols.length>4||!symbols.every(s=>['SH','SZ'].includes(s.market)))return views
- const monthlyYear=Number(years[0][1])
- if(monthlyYear<1991||monthlyYear>=new Date().getUTCFullYear())return views
- const opts={requests:symbols.map(s=>query('tencent-history',{symbol:s.market.toLowerCase()+s.code,monthlyYear}))}
- const label='腾讯财经 '+names+' '+monthlyYear+' 年固定历史 · '
- views.push(sourceView('index-monthly-returns',label+'月涨跌幅对照，含上年末基准',opts),
+ // A trailing number in a name (沪深300月涨跌) is not a month.
+ const calendar=indexCalendar(symbols.reduce((s,index)=>s.replaceAll(index.name,'标的'),text))
+ if(!calendar||symbols.length>4||!symbols.every(s=>['SH','SZ'].includes(s.market)))return views
+ const {monthlyYear,monthRange}=calendar
+ const opts={requests:symbols.map(s=>query('tencent-history',{symbol:s.market.toLowerCase()+s.code,monthlyYear})),
+  ...(monthRange?{monthRange}:{})}
+ // Only a complete, source-neutral reading can opt into a second
+ // source. Named providers and ordinary hand-written panels stay pinned.
+ if(!/腾讯|Tencent/iu.test(text)&&monthlyYear>=new Date().getUTCFullYear()-3&&
+    indexStudy(text,{profile:'index-monthly-returns',...opts}))opts.alternateIndex='sina-index-months'
+ const provider=opts.alternateIndex?'腾讯财经（月线不可用时整组改用新浪财经日线）':'腾讯财经'
+ const label=provider+' '+names+' '+monthlyYear+' 年'+(monthRange?monthRange.join('–')+' 月':'')+'固定历史 · '
+ views.push(sourceView('index-monthly-returns',label+'月涨跌幅对照，含'+(monthRange?.[0]>1?'上月末':'上年末')+'基准',opts),
   sourceView('index-monthly-table',label+'月末点位与涨跌幅原值',opts))
  return views
 }
@@ -217,7 +265,7 @@ function journalViews(text,observed){
  const scope=text.replace(/(?:保留|查看|展开|列出|显示|附上|查阅|可查|备查)?(?:全部|所有)的?(?:署名|作者)(?:姓名|信息|名单|列表)?(?=[，,；;。.!！、\s]|备查|可查|可展开|$)/gu,'署名')
  // Local controls narrow the retrieved page. Do not strip a condition
  // about which papers the provider should return, or a named author.
- const browsing=journalBrowsingScope(scope).replace(/(?:按|根据)(?:(?:作者|署名)(?:姓名|名称|名字)?|(?:出版)?月份|是否有署名|署名状态)(?:来|进行|快速|交互)?筛选(?=[，,；;。.!！、\s]|$)/gu,'')
+ const browsing=journalBrowsingScope(scope).replace(/(?:按|根据)(?:(?:作者|署名)(?:姓名|名称|名字)?|(?:出版)?月份|是否有署名|署名状态)(?:来|进行|快速|交互)?筛选(?=[，,；;。.!！、\s]|并展开完整(?:署名|作者)|$)/gu,'')
  if(issues.length!==1||/关键词|主题|标题含|包含|只看|只收录|全文|摘要|引用量|被引|(?:作者|署名)(?:为|是|单位|机构)|限定作者|仅(?:看|保留|收录)|指定作者|(?:去掉|剔除|排除|不要)(?:未列|有|无|没有)(?:作者|署名)|筛选|全部|所有|截止|截至|每周|每月|每小时|每分钟|实时|英文限定|收录于|预印本|PubMed|OpenAlex|arXiv|Scopus|Web of Science|知网|万方/iu.test(browsing))return []
  const issn=issues[0][1].toUpperCase().replace(/[‐‑–]/u,'-')
  const prefix=text.slice(0,issues[0].index),suffix=text.slice(issues[0].index+issues[0][0].length)
@@ -252,9 +300,18 @@ function journalViews(text,observed){
 // Offer only matching public capabilities. Clarifying a scope, requesting
 // custom calculations or using an attachment must not forfeit the ordinary
 // tools. A user-specified cadence must not be replaced with a product default.
+// "Use only what we retrieve this time" describes retention, not
+// a second provider. Leave actual source restrictions and attachments
+// intact, including references to records the user retrieved earlier.
+function annualSnapshot(raw){
+ if(typeof raw!=='string'||raw.length>2000||!/世界银行|世行|world bank|WDI\b/iu.test(raw))return raw
+ return raw.replace(/(?:这次|本次)只(?:用|保留)(?:本次|这次)?(?:查到|查询到|取得|获取)的(?:真实)?(?:数据|结果|记录)(?=[,，。；;\s]|$)/gu,'固定快照')
+  .replace(/(?:不要|不用|不需要|无需)自动同步(?=[,，。；;\s]|$)/gu,'不自动更新')
+}
+
 function eligibleText(raw,measurement=false){
  if(typeof raw!=='string'||raw.length>2000)return
- const text=raw.normalize('NFKC')
+ const text=annualSnapshot(raw).normalize('NFKC')
  if(/https?:|[\x60|]|\uFFFC|\t|上传|附件|文档|原型|粘贴|我给的|仅供示例|离线|禁止联网|不联网|(?:不要|不许|不得|无需|不用|不能|不允许)联网|自定义数据源|指定来源|内部数据|插件|读取文件|\b(?:API|MCP|CSV|PDF|xlsx?|offline|attachment)\b/iu.test(text)||
     /东方财富|火山|通联|同花顺|彭博|路透|新浪|雅虎|万得|币安|欧易|人民银行|中国银行|外汇交易中心|国际货币基金|国家统计局|交易所官网|\b(?:wind|bloomberg|reuters|tushare|eastmoney|bitfinex|binance|okx|coinbase|fred|imf|oecd)\b/iu.test(text)||
     !measurement&&/(?:每隔?|间隔)\s*(?:\d+|[一二两三四五六七八九十]+|半)\s*(?:个?小时|分|秒|日|天|周)|仅手动|手动刷新|毫秒|秒级|每秒/iu.test(text))return
@@ -271,14 +328,14 @@ function eligibleText(raw,measurement=false){
 export function priceComparison(raw,observed,allowUnscoped=false){
  const range=closeWindow(eligibleText(raw))
  if(range&&panelTimeScope(raw,'最新行情')!=='fixed'){
-  const hint='若用户点名的是一只沪深股票，先调用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 仅含 symbols 数组里的一个小写 sh 或 sz 加六位代码。用返回的名称与用户核对，不猜标的。宿主按实际切换的交易日联动开高低收、成交量和收盘回撤，可刷新，不必先写网页或重算日线。非沪深个股或另有指定来源则按原始需求查证。'
+  const hint='若用户点名的是一只沪深股票，先调用一次 public_data_query，operation="query"，source="tencent-quotes"，parameters_json 仅含 symbols 数组里的一个小写 sh 或 sz 加六位代码。用返回的名称与用户核对，不猜标的。宿主按实际切换的交易日联动开高低收、成交量和收盘回撤，可查看谷底后首次收回前高的日期或离前高的差距，可刷新，不必先写网页或重算日线。非沪深个股或另有指定来源则按原始需求查证。'
   if(!observed?.length)return {views:[],hint}
   const symbols=observedEquities(raw,observed)
   if(observed.length!==1||symbols?.length!==1||!coversPriceSubjects(raw,symbols))return
   const [{name,code}]=symbols
-  const view=native('equity-drawdown',name+' '+code+' · '+range.window+'不复权日线。选日联动开高低收、成交量、原始数据，按先峰后谷的收盘价计算最大回撤。','quote',
+  const view=native('equity-drawdown',name+' '+code+' · '+range.window+'不复权日线。选日联动开高低收、成交量、原始数据，按先峰后谷的收盘价计算最大回撤，标出首次收回前高的日期或仍未修复的差距。','quote',
    {symbols,period:'1d',adjustment:'none',indicators:['VOL'],visibleBars:range.bars,study:'close-drawdown',
-    dataSource:'default',refreshEnabled:true,refreshMinutes:60},{window:range.window})
+    dataSource:'default',refreshEnabled:true,refreshMinutes:range.afterClose?1440:60},{window:range.window})
   const suggestion={board:name+' · 日线观察',card:name+' · 收盘回撤与量价',complete:closeStudyOnly(raw,symbols[0]),
    handoff:'本轮已核实证券身份。日线和成交量由组件打开后直接取得，不在标题或回答中预填数值、回撤日期或样本到齐状态。'}
   return {views:[view],suggestion}
@@ -286,13 +343,14 @@ export function priceComparison(raw,observed,allowUnscoped=false){
  const text=openingMoveText(eligibleText(raw,true))
  // No unprompted exchange choice. After a same-turn query, accept
  // the verified list only when all named securities match.
- if(!text||(!allowUnscoped&&!observed?.length&&!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码|股(?=研究|行情|观察|看板|工作台|盯盘|(?:对比|比较|对照)表))/iu.test(text))||
+ const published=publishedPriceRank(text),turnover=turnoverReading(text)
+ if(!text||(!allowUnscoped&&!observed?.length&&!(published&&quoteCodes(raw))&&!/(?:沪深|[沪深]市|腾讯|A股|股票|个股|股票代码|证券代码|股(?=研究|行情|观察|看板|工作台|盯盘|(?:对比|比较|对照)表))/iu.test(text))||
     /历史|回放|截至|上周|分时|分钟线|复权|图形叠加|均线|均价|逐笔|北交所|港股|美股|ETF|基金|期货|加密|指数|自定义|[Kk]线|日线|开盘以来的走势|收盘后|定点|东方财富|雪球|大智慧|同花顺|富途|新浪|(?:^|\D)(?:19|20)\d{2}(?:年|[-./]\d)/iu.test(text)||
     /(?:不|别|禁[止用]|不能|无需)(?:使用|从|走|接|看|用|要|读|选|允许|再|采用|\s)*(?:腾讯|行情|公开源|报价)/u.test(text))return
  if(/走势|曲线|单独[画绘制]|逐[日笔时分]|时序|开市时|特定时点|今[早晨]|[昨前]天(?!收)|(?:上午|下午|早上|中午|开盘后|尾盘|收盘前)|\d{1,2}[:：]\d\d|(?:\d{1,2}|[一二三四五六七八九十]{1,3})点(?:半|钟|[零一二三四五六七八九十\d]{1,3}|时|的)?/u.test(text))return
  if(/(?:[前昨明后]日|[明后]天|上[一个]*交易日)(?!收)|(?:近|过去|上|本|这|下)(?:个|一|两|三|\d+)*(?:周|月|年|天|日|季度|交易日(?!收))|\d{1,2}月\d{1,2}[日号]|交易[额量]|换手|量比|净流|资金流|涨跌停|总回报|开盘(?:以|之)?[后前]/u.test(text))return
  const reference=priceReference(text)
- if(!reference)return
+ if(!reference&&!published&&!turnover)return
  const minutes=measurementInterval(text)
  if(minutes===null)return
  const intervalMinutes=minutes??1
@@ -300,19 +358,43 @@ export function priceComparison(raw,observed,allowUnscoped=false){
  // the verified prices but keep other sources available for execution times.
  const missingTradeTime=/成交(?:时间|时刻)/u.test(text)?
   '腾讯的时间字段是最后报价，未提供最后逐笔成交时间。不得把报价时刻标为成交。需要成交记录时请继续查证有权限的数据源；没有可核实的成交时间时，明确说明缺口，已核验的价格仍可用绑定展示。':''
- const hint=missingTradeTime+'仅对当轮点名的沪深 A 股，先用一次 public_data_query 核对全部名称和代码，operation="query"，source="tencent-quotes"；parameters_json 的 symbols 数组逐项填写 sh 或 sz 加六位代码，勿取其他证券。核对后可用一张动态排名卡，基准价、最新价、公式和排名随同一批报价更新。无需查目录、手工抄数或算百分比。名称不符先核实。'
+ const hint=turnover?'核对同一批沪深股票的最新价、行情涨跌幅、原报成交额（元）和各自的报价时刻。先用 public_data_query 的 tencent-quotes 核实原表，不从成交量估算成交额。':
+  published?'本次核对当前报价中的原始涨跌幅、涨跌额、成交量和日内价格。报价时间不替代成交时间。一次按原序查询点名的全部沪深股票，先核实证券身份，不能自行补数或改用不同基准。':missingTradeTime+'仅对当轮点名的沪深 A 股，先用一次 public_data_query 核对全部名称和代码，operation="query"，source="tencent-quotes"；parameters_json 的 symbols 数组逐项填写 sh 或 sz 加六位代码，勿取其他证券。核对后可用一张动态排名卡，基准价、最新价、公式和排名随同一批报价更新。无需查目录、手工抄数或算百分比。名称不符先核实。'
  const symbols=observedEquities(text,observed)
  if(!symbols||symbols.length<2||!coversPriceSubjects(text,symbols))return {hint,views:[]}
  const codes=symbols.map(v=>v.market.toLowerCase()+v.code)
+ if(published||turnover){
+  if(!codes.every(mainlandTradeSymbol)||!coversCurrentPrices(text,symbols))return
+  const hours=turnover&&marketHoursRequested(text)
+  if(hours&&intervalMinutes!==1)return
+  const cadence=intervalMinutes?'每 '+intervalMinutes+' 分钟检查':'仅手动刷新'
+  const name=symbols.map(v=>v.name+' '+v.code).join('、')
+  const description=turnover?name+' · 对照最新价、涨跌幅和腾讯原报成交额（元），可选证券核对原数与报价时间。'+(hours?'交易时段':'')+cadence+'。':
+   name+' · 按行情源原报涨跌幅从高到低排列。选中一行联动最新价、涨跌额、今开、昨收、最高、最低、成交量（手）和北京时间。'+cadence+'。'
+  const view=sourceView('equity-prices',description,{
+   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes,
+   ...((published||/成交量|涨跌额/u.test(text))&&{quoteActivity:true}),
+   ...(turnover&&{quoteTurnover:true}),...(hours&&{marketHours:true})
+  })
+  const title=turnover?'最新价、涨跌幅与成交额':'涨跌幅排行与成交量'
+  try{
+   const batch=observed.find(e=>e.tool==='public_data_query'&&e.args?.source==='tencent-quotes')
+   const {data}=measurementProjection({...view,title},view.publicData,[batch.response])
+   if(turnover&&!published||data.rows.every(row=>row[3]>0&&row[4]>0&&row[6]>0&&row[6]<=row[2]&&row[2]<=row[5]))
+    return {hint,views:[view],suggestion:{board:symbols.length+' 只沪深股票 · 盘面对比',card:title,complete:true}}
+  }catch{/* Missing fields must leave other data tools available. */}
+  return
+ }
  const frequency=intervalMinutes?'每 '+intervalMinutes+' 分钟检查':'手动刷新'
- const description=symbols.map(v=>v.name+' '+v.code).join('、')+' · 腾讯报价，最新价相对'+reference.label+
+ const compare=pricePairReading(text,reference)==='parallel'
+ const description=symbols.map(v=>v.name+' '+v.code).join('、')+' · 腾讯报价，'+(compare?'并排比较最新价相对昨收、今开的涨跌幅和名次，保留单项排行。':'')+'最新价相对'+reference.label+
   '的百分比变化，'+(reference.magnitude?'按变化率绝对值':'')+(reference.ascending?'由低到高':'由高到低')+'排序，可反向，共用零点，列出基准价、最新价和报价时刻，组件内切换今开、昨收、当日最高和最低；'+frequency+'。'
  const view=sourceView('equity-prices',description,{
   requests:[query('tencent-quotes',{symbols:codes})],intervalMinutes
  })
  const basis=reference.column===5?'日内最高价':reference.column===6?'日内最低价':reference.label
  // The card title persists when a reader changes the active comparison.
- const title='最新价与'+(reference.magnitude?'变动幅度':'涨跌幅')+'（默认较'+basis+'）'
+ const title=compare?'相对昨收与今开的涨跌幅排名':'最新价与'+(reference.magnitude?'变动幅度':'涨跌幅')+'（默认较'+basis+'）'
  const suggestion={board:symbols.length+' 只沪深 A 股的行情对照',card:title}
  // The full planner can still present a partial quote, but never close
  // over it as a verified ranking when a basis is zero or dates differ.
@@ -371,6 +453,16 @@ function duplicateRanking(args,view,observed){
  return verified.every(q=>dataset.records.some(r=>r?.name===q.name&&r.code===q.symbol.slice(2)))
 }
 
+// An explicit table may omit detail columns that the user requested.
+// Upgrade only the exact quote batch and cadence proved by this turn.
+function matchingPriceTable(panel,view){
+ if(panel?.type!=='market'||!view.publicData.quoteActivity)return false
+ const {note,...rest}=panel
+ if(note!==undefined&&typeof note!=='string'||!onlyPanelKeys(rest,'publicData'))return false
+ const {quoteActivity,...source}=view.publicData
+ return isDeepStrictEqual(panel.publicData,source)
+}
+
 // Where the original request unambiguously asks for a single ongoing
 // comparison and this turn proves every field, use one polling source.
 // Re-enter normal binding expansion, including its source validation.
@@ -383,11 +475,14 @@ export function livePricePlan(args,raw,observed){
  const offer=priceComparison(raw,observed)
  const view=offer?.views[0]
  if(!offer?.suggestion?.complete||view?.id!=='equity-prices'||!(view.publicData?.intervalMinutes>0))return
- if(args.panels.length===1?args.sharedDatasets!==undefined||!comparisonFile(args.panels[0]):
+ const [first]=args.panels
+ const liveTable=args.panels.length===1&&matchingPriceTable(first,view)
+ if(args.panels.length===1?args.sharedDatasets!==undefined||(!liveTable&&!comparisonFile(first)):
    !duplicateRanking(args,view,observed))return
  const {board,card}=offer.suggestion
  const {sharedDatasets,...base}=args
- return {...base,title:board,panels:[{type:view.type,binding:view.id,title:card,layout:'wide'}]}
+ return {...base,title:liveTable?args.title:board,
+  panels:[{type:view.type,binding:view.id,title:liveTable?first.title:card,layout:'wide'}]}
 }
 
 // A failed read is never evidence. A narrowly identified extra probe may
@@ -535,11 +630,24 @@ export function priceDiscoveryHint(raw,allowUnscoped=false){
  return offer.hint
 }
 
-function quoteIdentityTool(quote){
+// Fully specified mainland identifiers need no name-directory request.
+// Keep the caller's order, but leave ambiguous markets and mismatched
+// issuer names to discovery and the same-turn ownership checks.
+function quoteCodes(raw){
+ if(typeof raw!=='string'||/指数|基金|港股|美股|ETF|北交|OTC|纳斯达克|跨市场|外币|境外/iu.test(raw))return
+ const text=raw.normalize('NFKC')
+ const codes=[...text.matchAll(/(?<![A-Za-z\d])(\d{6})(?![A-Za-z\d])/gu)].map(m=>m[1])
+ if(codes.length<2||codes.length>12||new Set(codes).size!==codes.length||
+    codes.some(c=>!/^(?:60[0135]|688|00[0-3]|30[01])\d{3}$/u.test(c)))return
+ if(!/沪深|A股|股票|个股|股盘面/iu.test(text)&&!codes.every(c=>text.includes('('+c+')')))return
+ return codes.map(c=>(c.startsWith('6')?'sh':'sz')+c)
+}
+
+function quoteIdentityTool(quote,symbols){
  return {...quote,description:'仅核对用户点名的沪深 A 股身份和当前报价。一次查询全部名称。',parameters:{
   type:'object',additionalProperties:false,required:['operation','source','parameters_json'],properties:{
    operation:{type:'string',enum:['query']},source:{type:'string',enum:['tencent-quotes']},
-   parameters_json:{type:'string',description:'JSON 字符串，唯一键 symbols 是字符串数组。上海 sh，深圳 sz，后接六位代码。'}
+   parameters_json:{type:'string',...(symbols?{enum:[JSON.stringify({symbols})]}:{}),description:'JSON 字符串，唯一键 symbols 是字符串数组。上海 sh，深圳 sz，后接六位代码。'}
   }}}
 }
 
@@ -690,7 +798,7 @@ export function priceDiscoveryContext(request,tools,raw){
  const quote=tools.find(t=>t.name==='public_data_query')
  const directory=tools.find(t=>t.name==='research_workbench_source_catalog')
  if(!quote||!directory)return
- const query=unscoped?quote:quoteIdentityTool(quote)
+ const query=unscoped?quote:quoteIdentityTool(quote,publishedPriceRank(raw)&&quoteCodes(raw))
  const full={...directory,description:'无法确定全部沪深证券、需要其他市场或额外分析时，使用完整来源和规划工具。'}
  // Keep the creation schema visible across both steps. A planner may
  // otherwise keep reasoning from the original read-only tool list.
@@ -763,7 +871,7 @@ export function annualStatementOffer(raw,observed,tool){
  if(!scope)return
  const views=incomeViews(text,observed,tool)
  const movement=annualMovement(text)
- const card=scope.growth?'营收同比分化与归母净利率':movement?movement+'变化与年报对照':'营业收入、归母净利与净利率差异'
+ const card=scope.parentShare?'逐年营业收入、归母净利润与归母净利率':scope.amountsOnly?'逐年营业收入与归母净利润':scope.growth?'营收同比分化与归母净利率':movement?movement+'变化与年报对照':'营业收入、归母净利与净利率差异'
  const suggestion=views.length===1&&views[0].id==='income-ledger'?{
   board:scope.start+'–'+scope.end+' 年报对照',card,complete:coversAnnualComparison(text,views[0]),
   ...(scope.growth&&{handoff:'营收同比按连续年度原值计算，首年只作基期。组件会直接定位增速差最大的年份，可查逐年归母净利率、分子分母、金额和披露日。'})
@@ -775,7 +883,7 @@ export function annualStatementOffer(raw,observed,tool){
 // each be satisfied in full. Do not pass a mixed refresh instruction to
 // either reader, or copy the stock list into a different report scope.
 export function financialPagesOffer(raw,observed,tool){
- const text=eligibleText(raw,true)
+ const text=eligibleText(fiscalSnapshot(raw),true)
  if(!text||!tool)return
  const pages=financialPageScope(text)
  if(!pages||!eligibleText(pages.statements))return
@@ -797,14 +905,14 @@ export function financialPagesOffer(raw,observed,tool){
  const views=[current.views[0],history[0]]
  const labels=['盘中行情',period]
  const parent=/归母净利(?:润)?率/u.test(statements)
- const titles=[current.suggestion.card,'逐年营业收入与'+(parent?'归母净利率':'净利率对照')]
+ const titles=[current.suggestion.card,window.parentShare?'逐年营业收入、归母净利润与归母净利率':'逐年营业收入与'+(window.amountsOnly?'归母净利润':parent?'归母净利率':'净利率对照')]
  if(priceIndex===1){views.reverse();labels.reverse();titles.reverse()}
  const pagesPlan={
   title:labels.join('与'),
   panels:views.map((v,i)=>({type:v.type,binding:v.id,title:titles[i],layout:'wide'})),
   ...(!pages.stacked&&{tabs:labels.map((name,i)=>({name,panelIndexes:[i]}))})
  }
- return {views,hint:(pages.stacked?'同一页的两张卡':'两页')+'均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，点选年份和公司即可查金额、归母净利率及披露日。',suggestion:{pagesPlan}}
+ return {views,hint:(pages.stacked?'同一页的两张卡':'两页')+'均已从本轮已授权来源取得完整回执。行情比较和原价用同一批报价刷新，年报对照按报告期固定，可按公司和报告期核对原数、来源及披露日。',suggestion:{pagesPlan}}
 }
 
 // Some planners copy the quote tool result next to an income binding.
@@ -870,6 +978,66 @@ export function liveFinancialPages(args,raw,observed,reader,entries){
  return {...args,...plan}
 }
 
+// Offer a pair only for separately scoped requests with a shared daily
+// cadence. Never pass a different panel's dates, exclusions, thresholds
+// or amounts to a provider. An unsupported clause retains the full planner.
+function independentDailyViews(raw){
+ if(typeof raw!=='string'||raw.length>480||!eligibleText(raw,true)||
+    !/(?:下面|下方|下半|第二|第2)/u.test(raw))return
+ const text=raw.normalize('NFKC')
+ const places=Array.from(text.matchAll(/(?:^|[。,:;\n])\s*(上面|上方|上半部(?:分)?|下方|下面|下半部(?:分)?|第[一二12](?:个|张|块)?(?:卡片?|组件|面板|部分|区块))\s*[:、]?/gu))
+ if(places.length!==2||!/^(?:上|第[一1])/u.test(places[0][1])||!/^(?:下|第[二2])/u.test(places[1][1]))return
+ const [a,b]=places
+ const head=text.slice(0,a.index)
+ const tail=text.slice(b.index+b[0].length).replace(/[。;\s]+$/u,'')
+ // The common instruction has to be explicit, outside both source clauses.
+ const end=tail.match(/[。;\n]\s*([^。;\n]+)$/u)
+ if(!end)return
+ const shared=end[1].replace(/\s+/gu,'')
+ const timing=/(?:每天|每日)(?:都|各)?(?:自动)?(?:更新|刷新|同步|检查)(?:一[次遍回])?$/u.exec(shared)
+ if(!timing||shared.slice(0,timing.index).replace(/两(?:部分|块|张卡片?|个组件|项|者)|各自|分别|独立|都|均|要|能|可以|可|支持|翻看?|查看?|核对|查阅|显示|保留|原始?(?:数据|表格?|记录|报价|读数)|明细|来源|[,、]/gu,''))return
+ const sections=[text.slice(a.index+a[0].length,b.index),tail.slice(0,end.index)]
+ // Do not reinterpret a global condition or a separate per-card schedule.
+ const scope=[head,...sections].join('。').replace(/(?:每天|每日)(?:早上|早晨|早间|上午|一早)?(?:都)?(?:要|想)?(?:看|用|打开|浏览)/gu,'')
+ if(/小时|分钟|秒钟|自动|刷新|更新|同步|发布后|盘中|实时|每周|每月|工作日|仅|不要|不必|无需|快照|不按|不用|禁止|不能|固定|每(?:天|日).{0,6}点|联动|相关性|回归|叠加|合并|比值|共同日期|同日|要求|自定义|导出|附件|报告|脚本|页签|另(?:外|加|做)|预测|通知|推送/u.test(scope)||
+    /\d|利差|货币|汇率|收益率|国债|部门|财政部|央行|\b(?:npm|github|usgs|ecb)\b|(?:只|限|不要|必须|排除|拒绝|禁止)/iu.test(head))return
+ const ecb=/欧洲(?:央行|中央银行)|\bECB\b/iu
+ const kinds=[/美国财政部|U\.?S\.?\s*Treasury/iu,ecb,/\bnpm\b/iu,/\bGitHub\b/iu]
+ const result=[]
+ for(const section of sections){
+  const local=section.trim()+'。'+timing[0]
+  if(kinds.filter(p=>p.test(local)).length!==1||
+     /新闻|天气|气温|黄金|原油|股票|基金|地震|世界银行|美联储|海关|论文|宏观指标|收益预测|下载文件|另开|告警|阈值提醒/u.test(local))return
+  let view
+  if(ecb.test(local)){
+   view=comparisonOnly(local,ecbViews(local))
+   if(!view||!directReferenceComparison(local,[view]))return
+  }else{
+   view=measurementOffer(local,eligibleText)
+   if(!view||!['treasury-curve','npm-daily','github-releases'].includes(view.id)||
+      view.publicData?.intervalMinutes!==1440||extraDelivery.test(local.replaceAll('下载量','记录')))return
+  }
+  if(result.some(v=>v.id===view.id))return
+  result.push(view)
+ }
+ return result
+}
+
+export function initialDailyPairContext(request,tools,raw,views){
+ if(views.length!==2)return
+ const pair=independentDailyViews(raw)
+ if(!pair||!isDeepStrictEqual(views,pair))return
+ const choice=directBindingTools(tools,pair)
+ if(!choice)return
+ const titles={'treasury-curve':'美债期限曲线与利差','ecb-cny-comparison':'外币折算与期初涨跌','npm-daily':'逐日下载量','github-releases':'正式版本发布'}
+ const panels=pair.map(v=>({title:titles[v.id],binding:v.id,type:v.type,layout:'wide'}))
+ return {...request,tools:choice,system:[request.system,
+  ...pair.map((v,i)=>(i?'下方':'上方')+' '+v.id+'：'+v.description),
+  '若完整覆盖需求，调用一次 research_workbench_create，按顺序在同一页放两张宽卡，使用下方 JSON，只改标题。各自按来源日期更新，已有每日检查、原值和来源，不再另做静态副本。',
+  '尚未查询时不要报数，使用各自最近公布日，不承诺定时触发。如有额外范围、指标、排版或联动要求，调用 research_workbench_source_catalog 继续完整规划。',
+  JSON.stringify({title:panels.map(p=>p.title).join(' · '),panels})].filter(Boolean).join('\n')}
+}
+
 export function workbenchBindings(raw,observed,tool,referenceTime){
  const nav=observed?.length&&tool&&fundNavPages(fundNavScope(raw,referenceTime),observed,tool)
  if(nav?.view)return [nav.view]
@@ -879,6 +1047,8 @@ export function workbenchBindings(raw,observed,tool,referenceTime){
  if(pages?.views.length)return pages.views
  const prices=observed?.length?priceComparison(raw,observed):undefined
  if(prices?.views.length)return prices.views
+ const dailyPair=independentDailyViews(raw)
+ if(dailyPair)return dailyPair
  const measured=measurementOffer(raw,eligibleText,observed)
  if(measured)return measured.id==='repository-packages'&&separateReadings(raw)?[]:[measured]
  const text=eligibleText(raw)
@@ -933,6 +1103,12 @@ function hourlyAdvice(raw,view,rules){
  if(rules.weatherPair&&!separateReadings(raw)){
   const {other,weekendsOnly}=rules.weatherPair
   const names=rules.rows[0].a[2]+'和'+other
+  if(rules.weatherPair.basis){
+   const [low,high]=rules.rows,which=rules.weatherPair.basis==='max'?'较高':'较低'
+   return '直接提交一个 met-hourly 面板，type="market"，layout="wide"，省略 compose。按北京时间对齐 MET Norway 对'+names+
+    '两个市区代表点的逐时气温。以两地同一时刻'+which+'的气温判断是否符合：'+low.b+(low.op==='gt'?' < ':' ≤ ')+'气温'+
+    (high.op==='lt'?' < ':' ≤ ')+high.b+' °C。卡内提供双城走势、起止条件、符合时点和原始记录，无需另做网页。'
+  }
   return '直接提交一个 met-hourly 面板，type="market"，layout="wide"，省略 compose。宿主从 MET Norway 取数，按北京时间逐项核对'+names+
    '两个市区代表点同一整点的气温和随后一小时的降水。卡片包含可共同调节的温度范围、'+(weekendsOnly?'默认只看周末、':'可选周末、')+
    '连续符合的整点、双城走势与原表。不是连续适宜时长。无需查询目录、写脚本、生成独立网页或重抄数据。'
@@ -960,7 +1136,8 @@ function hourlyAdvice(raw,view,rules){
  const cities=rows.map(r=>r.a[2])
  const limit=pairedRainLimit(view.publicData,rules)
  if(limit)return '两个地点逐小时降水量均'+limit+'。'+spans+
-  '按地点累计整个预报窗口内的降水量，原始值、连续时段和合计共用一次更新。按市区代表点解释，保留当前预报，不提供历次版本归档。'
+  '按地点累计整个预报窗口内的降水量，原始值、连续时段和合计共用一次更新。以市区代表点为准。'+
+  '收到新版预报时，用相同门槛比较与上次保存预报重叠的有效小时，可查看新增或减少的时段。首次只显示当前预报，不提供历次版本归档。'
  if((join!=='all'&&rows.length!==1)||!rows.every(r=>r.op==='eq'&&r.b===0)||
     new Set(cities).size!==cities.length)return spans
  const place=cities.join('、')
@@ -976,7 +1153,7 @@ function hourlyAdvice(raw,view,rules){
 
 function planningOptions(raw,observed){
  const cityProbe=observed?.length===1&&observed[0]?.args?.source==='met-weather'
- const views=workbenchBindings(raw,cityProbe||/GitHub\b|期刊|论文|学术|杂志/iu.test(raw)?observed:undefined)
+ const views=workbenchBindings(raw,cityProbe||/GitHub\b|Crossref|期刊|论文|学术|杂志/iu.test(raw)?observed:undefined)
  const text=eligibleText(raw)
  if(!views.length){
   const note=!observed?.length&&(projectHint(text)||journalHint(text))
@@ -994,7 +1171,7 @@ function planningOptions(raw,observed){
  if(views.length===1&&views[0].publicData?.requests?.[0]?.source==='sciencedirect-online')
   return {views,note:'只绑定本批出版方明确标记为上线的文章。标题勿承诺足额或全刊覆盖，注明批次和缺口，不用其他日期拼凑篇数。用一个 journal-latest，type="reports"，layout="wide"。题名直达原文，作者索引可切换到共同署名，能在本批文章间跳转，不按同名推断身份。若还需查询批次以外的文章可用其他可靠来源另查。'}
  if(views.length===1&&views[0].id.startsWith('journal-'))
-  return {views,note:'期刊阅读视图直接按 ISSN 加载并验证所选日期、署名和原文链接。一次提交 type="reports" 和 binding 即可。若要求线上发表，只有明确登记上线日的记录适用，缺失时不要用普通出版日期补齐。无需预查、逐条手录、另制表格或编写 HTML；索引仅统计本批记录的署名，未列署名的条目可以单独查看。'}
+  return {views,note:'期刊阅读视图直接按 ISSN 加载并验证所选日期、署名和原文链接。阅读视图内可按文章名和作者筛选，筛选与新文章同步更新。一次提交 type="reports" 和 binding 即可。若要求线上发表，只有明确登记上线日的记录适用，缺失时不要用普通出版日期补齐。无需预查、逐条手录、另制表格或编写 HTML；索引仅统计本批记录的署名，未列署名的条目可以单独查看。'}
  const candidates=views.filter(v=>v.id.startsWith('daily-'))
  const picker=views.find(v=>['index-picker','coin-picker'].includes(v.id))
  if(picker&&candidates.length>1){
@@ -1052,6 +1229,7 @@ function planningOptions(raw,observed){
  if(views.length===1&&views[0].id==='usgs-earthquakes'&&!separateReadings(raw)){
   const reading=panelComposition(views[0],raw)
   if(reading?.depthCeiling)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的联动地图，省略 compose。内置海岸线、点选震中、时间轴、震级与深度详情和 USGS 事件链接。保留所有查询结果，能单独切换到深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 和其余有效深度的事件。边界值归入'+(reading.depthExclusive?'后':'前')+'者。'}
+  if(reading?.eventGrid)return {views,note:'提交一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的联动组件，省略 compose。按深度和震级交叉分组，选择行或数字可同步筛选地图、时间轴和事件列表。浅源强震按深度 0 至不足 70 km、震级不低于 6 统计，保留 USGS 原始详情。'}
   if(reading?.depthFilter)return {views,note:'用一个 type="market"、layout="wide"、binding="usgs-earthquakes" 的全球地图，省略 compose，直接提交。内置浅源、中源、深源切换、事件联动、USGS 详情和俯冲带深浅震说明。分界为 70 和 300 千米，仅按震源深度分组，不推断某事件距海沟的距离或成因。'}
   const primary=reading?.rows[0]
   if(primary?.startsWith('depth: ')){
@@ -1076,6 +1254,8 @@ function planningOptions(raw,observed){
   }
  }
  const position=views.find(v=>v.id==='ecb-cny-comparison')
+ if(views.length===1&&position&&referenceSpending(text,position.publicData.amounts))
+  return {views:[position],note:spendingInstruction(position,text)}
  if(position&&quotePosition(text)&&!separateReadings(text)&&views.every(v=>v.id.startsWith('ecb-cny-'))&&
     !/明细表|另[列开加做]|分开|并排|单独|报告|摘要|导出|结论|说明原因|转换器|换算器|金额输入/u.test(text)){
   return {views:[position],note:'按欧洲央行公布日滚动更新，无需另查。直接提交一个 type="chart"、binding="ecb-cny-comparison"、layout="wide" 的面板，省略 compose。首屏已按各币种原始折合人民币值标出所选日的区间位置、最高最低点和日期，可切换币种、日期、查看逐日原数。不要另写网页、静态表或重复汇率卡。'}
@@ -1084,6 +1264,8 @@ function planningOptions(raw,observed){
  if(comparison)return {views:[comparison],note:'所需逐日相对变化、每种货币折合人民币的原数和原始参考汇率在同一个交互组件里。只用一个 ecb-cny-comparison，type="chart"。无需目录查询、额外换算卡或表格。'}
  const trend=views.find(v=>v.id==='world-bank-trend')
 
+ const basis=trend&&fixedAnnualBasis(raw,views)
+ if(basis)return {views:[trend],note:'只需一个 world-bank-trend，type="chart"，layout="wide"，省略 compose。逐年原数和各自以 '+basis+' 年为 100% 的比例在同一个组件，支持点年份看数和从基年后低点的恢复情况。'}
  if(trend&&annualRangeRanking(trend,raw)&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
     !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张|原始表格/u.test(text)){
   return {views:[trend],note:'一个 world-bank-trend，type="chart"，layout="wide"，省略 compose。可选年份，同屏核对当年最高、最低、两者之差和每个经济体的走势与排名，内含逐年原数。无需额外读取或分成三个面板。'}
@@ -1091,7 +1273,9 @@ function planningOptions(raw,observed){
  const ends=trend&&annualEndpoints(trend,raw)
  if(ends&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))&&
     !/另[列放加做]|分别列出|分开|小结|摘要|单独|原因|归因|报告|导出|并排|两张|多个组件|多张/u.test(text)){
-  return {views:[trend],note:'一张 world-bank-trend，type="chart"，layout="wide"，省略 compose。首屏逐项对照所选起止年原值，按有符号差值排序，百分比之差用百分点。缺测不补值，读者可另选共同年份，内含年度走势和逐年原数。不要额外查数、生成静态排名或差距卡。'}
+  const order=ends==='endpoints: last'?'按期末人口降序排列，可查看净增减人数':
+    ends==='endpoints: magnitude'?'按差值的绝对值降序排列，保留增减方向':'按有符号差值排序，百分比之差用百分点'
+  return {views:[trend],note:'一张 world-bank-trend，type="chart"，layout="wide"，省略 compose。首屏逐项对照所选起止年原值，'+order+'。缺测不补值，读者可另选共同年份，内含年度走势和逐年原数。不要额外查数、生成静态排名或差距卡。'}
  }
  const peak=trend&&annualExtremes(trend,raw)
  if(peak&&!separateReadings(text)&&views.every(v=>v.id.startsWith('world-bank-'))){
@@ -1138,8 +1322,10 @@ function verifiedPanel(text,views,observed){
       !journalHint(scope)||!dailyJournal(scope)||externalPapers.test(scope)||extraDelivery.test(scope)||
       typeof journal!=='string'||journal.length>65||/[<>\r\n]/u.test(journal)||
       records.slice(0,params.limit).some(r=>r.authorCount!==r.authors.length))return
+   const check=dailyInstruction(text)
+   const timing=check?'每天 '+check.time+'（'+(check.zone==='UTC'?'UTC':check.zone==='Asia/Shanghai'?'北京时间':'本机时间')+'）检查，离开看板暂停，错过当日时间再打开时补查。':'每天检查一次。'
    return {board:journal+' · 论文追踪',card:journal+' · 最近上线',handoff:
-    '期刊名称、ISSN、正式上线时间及来源署名范围已核对。一个阅读组件按上线月份翻阅，支持在本批按关键词检索标题、展开署名、查看 DOI 与原文。每天检查一次。无需另写网页或重新取数。未列作者的论文标明来源未提供。'}
+    '期刊名称、ISSN、正式上线时间及来源署名范围已核对。一个阅读组件按上线月份翻阅，支持在本批按文章名和作者筛选、展开署名、查看 DOI 与原文。'+timing+'无需另写网页或重新取数。未列作者的论文标明来源未提供。'}
   }
   const first=observed.find(r=>r.args.source==='sciencedirect-online').response
   const {journal}=first.coverage
@@ -1425,7 +1611,39 @@ function coalesceAnnualDetail(args,menu,raw){
  return [chart]
 }
 
+// A depth filter describes the visible events on this map, not a second
+// catalogue. Fold only two plain proposals for this exact interaction.
+// Never infer the threshold or granularity from generated titles.
+function coalesceMapFilter(args,menu,raw){
+ if(args.panels.length!==2||menu.length!==1||
+    Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','panels'].includes(k))||
+    !overall(args.title,80)||!eventMapScope(raw,menu[0])||separateReadings(raw)||
+    args.panels.some(p=>p?.type!=='market'||p.binding!==menu[0].id||!overall(p.title,80)||
+      p.layout!==undefined&&p.layout!=='wide'||Object.keys(p).some(k=>!['binding','type','title','layout'].includes(k))))return
+ const [view]=menu
+ const reading=panelComposition(view,raw)
+ if(!reading?.depthCeiling||!reading.depthFilter||reading.tabs)return
+ const [a,b]=args.panels
+ const [map,filter]=/地图/u.test(a.title)?[a,b]:[b,a]
+ const clean=s=>s.normalize('NFKC').replace(/\s+/gu,'')
+ const heading=clean(map.title),control=clean(filter.title)
+ if(!/地图/u.test(heading)||!/筛选|过滤|切换/u.test(control)||/地图/u.test(control)||
+    /实时/u.test(heading)&&!view.publicData.intervalMinutes)return
+ const depth=mapDepthCeiling(heading+'，'+control)
+ if(depth?.value!==reading.depthCeiling||!!depth.exclusive!==!!reading.depthExclusive)return
+ const {minMagnitude}=JSON.parse(view.publicData.requests[0].parameters_json)
+ const residue=depth.rest.replace(/(?:震级|M)(?:≥|>=|至少|不低于)(\d+(?:\.\d+)?)/iu,
+  (all,m)=>Number(m)===minMagnitude?'':all)
+  .replace(/USGS|全球|地震|震中|地图|实时|分布|监测|深度|切换|过滤|筛选|[()、,，·:]/giu,'')
+ if(residue&&!(residue==='浅源'&&reading.depthExclusive&&reading.depthCeiling===70))return
+ return [map]
+}
+
 function readingPanels(args,menu,raw){
+ if(args.panels[0]?.binding==='usgs-earthquakes'){
+  const map=coalesceMapFilter(args,menu,raw)
+  if(map)return map
+ }
  const panels=args.panels.some(p=>p?.binding==='world-bank-trend')?
   coalesceAnnualDetail(args,menu,raw):coalesceDailyReadings(args,menu,raw)
  const id=panels[0]?.binding
@@ -1516,6 +1734,19 @@ function projectTitle(label,requests){
 // Collapse only a contiguous, exact set of identifiers verified by the
 // binding. Never shorten a subset, an unknown name, or an arbitrary title.
 function groupTitle(label,item){
+ if(item.id==='equity-drawdown'){
+  const [symbol]=item.library.options.symbols
+  // The panel can be opened on its own. Keep the confirmed security
+  // visible even when the board title already identifies it.
+  const named=label.includes(symbol.name)||label.includes(symbol.code)?label:symbol.name+' · '+label
+  const horizon=windowPattern.exec(label)
+  const other=[...label.matchAll(/(?<!\d)\d{6}(?!\d)/gu)].some(m=>m[0]!==symbol.code)
+  if(other||named.length+(horizon?0:item.window.length+3)>80||
+     horizon&&(!/交易日|trading/iu.test(horizon[2])||Number(horizon[1])!==item.library.options.visibleBars))
+   return symbol.name+' · 收盘回撤与量价'
+  return named
+ }
+
  const repo=item.id==='github-repositories'
  if(label.length<=80||label.length>500)return label
  if(item.id==='repository-packages')return projectTitle(label,item.publicData.requests)
@@ -1560,6 +1791,11 @@ export function expandWorkbenchBindings(args,raw,observed,tool,referenceTime){
  if(args.dataMode && args.dataMode!=='source' || args.preset!==undefined || args.generationMode==='deferred')
   throw Error('来源绑定仅适用于真实来源自定义面板。')
  const menu=workbenchBindings(raw,observed,tool,referenceTime)
+ // The compact schema asks for both series. Some providers ignore
+ // minItems or emit the same binding twice. Verify before any dispatch.
+ if(menu.length===2&&args.panels.every(p=>p?.binding)&&independentDailyViews(raw)&&
+    (args.tabs!==undefined||args.panels.length!==2||args.panels.some((p,i)=>p.binding!==menu[i].id)))
+  throw Error('请在同一页按要求的上下顺序一次提交 '+menu.map(v=>v.id).join('、')+'，各保留一个组件。')
  // A rolling close's title must survive a change of trading day. The
  // trusted asOf and the table itself display the exact observation date.
  const fund=menu.find(view=>view.id==='fund-close')
@@ -1593,7 +1829,9 @@ export function expandWorkbenchBindings(args,raw,observed,tool,referenceTime){
   // charts from an overlay. A model label cannot invent a different request.
   // A free-form restatement can contradict a confirmed denomination
   // or time window. The native comparison takes both from the receipt.
-  const text=[name,label!==display&&label,item.description,!fund&&prompt].filter(Boolean).join('\n')
+  // A corrected drawdown title must not reintroduce a conflicting
+  // ticker or horizon as a second requirement in the panel prompt.
+  const text=[name,item.id!=='equity-drawdown'&&label!==display&&label,item.description,!fund&&prompt].filter(Boolean).join('\n')
   if(item.artifact)return {...layout,title:name,prompt:text,type:item.type,artifact:{...item.artifact,title:name}}
   return {...layout,title:name,prompt:text,type:item.type,
    ...(item.library?{library:item.library}:{publicData:item.publicData})}
@@ -1676,7 +1914,7 @@ const extraDelivery=/另外|此外|再做|补充|加上|追加|顺便|还要|还
 const externalPapers=/跨刊|海外|跨库|全网|域外|更多|追溯|引文|作者主页|作者信息|所有(?:其他|合作)|批次外|刊外|历史|往期|影响因子|高被引|合作网络|作者网络|作者关系图|关系网络|翻译|总结|摘要|分类|统计|按月|趋势|图谱|机构|单位|ORCID/iu
 const extraStatements=/现金流|成本|费用|毛利|营业利润|营业外|利润总额|利润表明细|销售额|分部|每股|股息|派息|分红|估值|负债|存货|研发|收益率|资产|周转|增速|增幅|同比|环比|趋势|增长|占比|中位数|平均|复合|经营性|股价|行业|汇率|英[镑文]|万[元亿]|亿元|EPS|PE\b|RO[AEIC]|贡献|拆解|原公告|原文|出处链接|来源链接|回到.*年报|会计准则/iu
 
-const dailyJournal=text=>/(?:每天|每日)(?:(?:自动)?(?:检查|更新|刷新|查)(?:一?次)?|一次(?:检查|更新|刷新))/u.test(text)
+const dailyJournal=text=>!!dailyInstruction(text)||/(?:每天|每日)(?:(?:自动)?(?:检查|更新|刷新|查)(?:一?次)?|一次(?:检查|更新|刷新))/u.test(text)
 
 // For an ongoing journal reader, start with bibliographic identity and
 // the requested online window. Never infer an ISSN from similar spelling.
@@ -1824,12 +2062,103 @@ function directBindingTools(tools,views,paged=false){
   {...detail,description:'仅当所需指标、口径、查询范围或表现形式未覆盖时，查看本轮数据目录并继续使用完整规划、其他来源和自定义组件。'}]
 }
 
+function knownAnnualScope(raw,views){
+ const binding=views[0].publicData
+ if(!binding||binding.requests?.length!==1||binding.requests[0].source!=='world-bank'||
+   !views.every(v=>isDeepStrictEqual(v.publicData?.requests,binding.requests)))return
+ const {country,indicator,start,end}=JSON.parse(binding.requests[0].parameters_json)
+ const ids=country.split(';')
+ const metric=macroConcepts.find(([id])=>id===indicator)?.[1]
+ for(const [,n] of raw.matchAll(/(?<![十百千万\d])([两二三四五六七八九十\d]+)\s*(?:个)?国(?:家|之间|的|间|中|每|各|年|[，,。；;]|$)/gu)){
+  if((({两:2,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10})[n]??Number(n))!==ids.length)return
+ }
+ if(ids.length<2||ids.length>12||!metric||end<=start||end>=new Date().getUTCFullYear()||
+   !isDeepStrictEqual(ids,namedEconomies(raw)))return
+ return {country,indicator,start,end,metric,ids}
+}
+
+function fixedAnnualBasis(raw,views){
+ const year=annualBasisYear(views[0],raw)
+ if(!year||!views.every(v=>v.id.startsWith('world-bank-'))||pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ const scope=raw.replace(/(?:不用|不需要|无需|不)(?:定时|自动)?(?:更新|刷新)/gu,'')
+ if(extraDelivery.test(scope)||/最新|近期|滚动|跟踪|追踪|实时|刷新|更新|图例|地图|附[表图]|分[组类屏栏]|分开|报告|小结|摘要|归因|趋势预测|并排|另列|独立|换算|拟合|回归|其他来源|地区总计|行业|性别|来源不限|区域内|按月|按季|按周|另[做放加]|各一|[两二三四2-4]张/u.test(scope)||
+    !knownAnnualScope(raw,views))return
+ return year
+}
+
+// Two observations per series over one fixed interval. Preserve a
+// repeated reference to the starting year when ranking the final count.
+function initialAnnualComparison(request,tools,raw,views){
+ raw=repeatedAnnualComparison(annualSnapshot(raw))
+ const year=fixedAnnualBasis(raw,views)
+ if(year)return fixedAnnualPlan(request,tools,raw,views,'每个经济体以各自 '+year+' 年的观测值为 100%，点年份对照原数和比例，可核对基年后低点及回升量。缺测或分母为零不会推算。')
+ const order=annualEndpoints(views[0],raw)
+ const finalCount=order==='endpoints: last'
+ const years=raw.match(/(?:19|20)\d{2}/gu)??[]
+ const magnitude=order==='endpoints: magnitude'
+ if((finalCount?new Set(years).size:years.length)!==2)return
+ if(!finalCount&&!magnitude&&(order!=='endpoints'||!/百分点/u.test(raw)))return
+ if(magnitude&&!/复盘|固定|历史|快照|(?:不要|不|不用|无需|不需要)自动(?:更新|刷新)/u.test(raw))return
+ if(pairedPeriods(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ const intent=raw.replace(/(?:不|不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
+ const scope=finalCount?intent.replace(/\s+/gu,'').replace(endLevelOrder,''):
+   magnitude?intent.replace(/\s+/gu,'').replace(endpointMagnitude,'').replace(/只用(?=(?:世界银行|世行)(?:的|提供的|数据|公开|[，,。]))/u,'用'):
+   intent.replace(/(?:按|依|根据)?(?:增幅|升幅|增量|变动|变化)(?:的)?(?:降序|从高到低)?排序/gu,'')
+ // Don't specialize a refresh, a different ordering, an extra view
+ // or a statistic that cannot be read from the selected endpoints.
+ if(extraDelivery.test(scope)||
+    /最新|近期|滚动|跟踪|追踪|实时|刷新|更新|近[两一二三四五六七八九十\d]+年/u.test(scope)||
+    /排序|排名|名次|前[一二三四五六七八九十\d]|[升降]序|从低到高|倒数|降幅|跌幅|最低|最高/u.test(scope)||
+    /图例|地图|附[表图]|页签|标签页|分页|并排|分[组类屏栏]|分开|报告|结论|分析|列表|另列|专题|摘要/u.test(scope)||
+    /按年(?:度)?对比|绝对|基准|参考国|参照|两两|加权|平均|中位|环比|同比|阈值|超过|门槛|交叉|增速|速率|合计|插值|估算|填充|换算|回归/u.test(scope)||
+    /占劳动力|利率|细分|性别|调查|行业|非农|青年|食品|核心|城乡|另一个|其他来源|来源不限|数据源不限/u.test(scope))return
+ const sort=finalCount?'按期末人口降序排列，列出期末减期初的净增减，按国查看准确人数':
+   magnitude?'按期末减期初的绝对值降序排列，用原单位注明净增减':'按末值减初值的百分点变化降序排列'
+ return fixedAnnualPlan(request,tools,raw,views,'同一视图可调整起止年份，首屏对照两端原值，'+sort+'，缺值不推算。年度趋势、逐年原数与原始来源均可查看。')
+}
+
+function fixedAnnualPlan(request,tools,raw,views,description){
+ const checked=knownAnnualScope(raw,views)
+ if(!checked)return
+ const {metric,indicator,country,start,end,ids}=checked
+ const choice=directBindingTools(tools,views)
+ if(!choice)return
+ const period=start+'–'+end+' 年'
+ const title=metric+' · '+period
+ const panels=[{binding:views[0].id,type:views[0].type,layout:'wide',title}]
+ return {...request,tools:choice,system:[request.system,
+   '世界银行 '+indicator+' · '+ids.map(economyLabel).join('、')+'（'+country+'）· '+period+'，固定历史。',
+   description,
+   '先核对国家、指标、时间、顺序和额外要求。完全符合则直接调用 research_workbench_create 一次，可改短标题。取数完成前不猜测数值或宣称成功。如有遗漏或需要自定义，调用 research_workbench_source_catalog 继续规划。',
+   JSON.stringify({title,panels})].filter(Boolean).join('\n')}
+}
+
+function initialIndexComparison(request,tools,raw,views){
+ if(views.map(v=>v.id).join('/')!=='index-monthly-returns/index-monthly-table'||
+    !eligibleText(raw)||explicitCards.test(raw)||separateReadings(raw))return
+ const [chart]=views
+ const study=indexStudy(raw,chart.publicData)
+ if(!study||chart.type!=='chart'||panelComposition(chart,raw)?.rows?.join()!=='heat')return
+ const choice=directBindingTools(tools,[chart])
+ if(!choice)return
+ const {period,names}=study
+ const title=period+' · 指数月度复盘'
+ const panels=[{type:'chart',binding:chart.id,layout:'wide',title:period+' 月度涨跌与收盘点位'}]
+ return {...request,tools:choice,system:[request.system,
+  (chart.publicData.alternateIndex?'腾讯财经月线，不可用时整组切换到新浪财经日线并标明实际来源':'腾讯财经')+' · '+names.join('、')+' · '+period+'固定历史，不自动刷新。逐月按月末收盘点位对上月末计算涨跌幅，1 月按上年末计算。',
+  '同一组件内提供月涨跌色阶、点选月份、按当月表现排列、上月和当月收盘点位、原始月末明细与来源。',
+  '请核对对象、年份、月份、表现形式及额外要求。完全一致则直接调用 research_workbench_create 一次，可改短标题。取数完成前不猜测数据或宣称成功。若有遗漏或要求不同，调用 research_workbench_source_catalog 继续完整规划。',
+  JSON.stringify({title,panels})].filter(Boolean).join('\n')}
+}
+
 // A fixed series can be addressed before the model has seen any values.
 // Each view still goes through the usual source, coverage and window checks.
 // The model can reopen planning if a requested detail is missing.
 export function initialAnnualContext(request,tools,raw,views){
- if(typeof raw!=='string'||raw.length>360||!Array.isArray(views)||
-   views.map(v=>v.id).join('/')!=='world-bank-trend/world-bank-gap/world-bank-table'||
+ if(typeof raw!=='string'||raw.length>360||!Array.isArray(views))return
+ if(views[0]?.id==='index-monthly-returns')return initialIndexComparison(request,tools,raw,views)
+ if(views.length===1&&views[0].id==='world-bank-trend')return initialAnnualComparison(request,tools,raw,views)
+ if(views.map(v=>v.id).join('/')!=='world-bank-trend/world-bank-gap/world-bank-table'||
    !/轨迹|趋势|走势|变化曲线/u.test(raw)||!/排名|排序|名次|位次|从高到低|由高到低|降序/u.test(raw)||
    /(?:[从由]低到高|升序|倒数|不要排名|不排[名序])/u.test(raw)||
    !/原表|原数|原始(?:数据|明细|比率|表格?)|核对.{0,8}(?:数值|比率)/u.test(raw)||
@@ -1841,17 +2170,9 @@ export function initialAnnualContext(request,tools,raw,views){
  const scope=raw.replace(/(?:不用|不需要|无需|不要)自动(?:更新|刷新)/gu,'')
    .replace(/(?:还想|还要|以及)(?:再|能|可以)?(?:查看|看|核对|对照|查阅)?(?:原表|原始表格?)(?=[，,。；;！!\s]|$)/gu,'')
  if(extraDelivery.test(scope)||/最新|实时|刷新|更新|另列|额外|两两|每一?对|参照|基准|页签|标签页|[两二三四五2-9]个?页|分[页屏]|分组|分国|分地区|对照组|加权|平均|合计|相对|增长量|同比增量|峰值|低点|交叉|换位|超过|相关|回归|性别|女性|男性|男女|年龄|青年|少年|农村|城镇|城市|登记|调查|非农|行业|贫富|城乡|细分|分类|只列|附录|补全|插值|估算|填充|地图|导入|换算|一并|总结|报告|摘要|原因|成因|快讯/u.test(scope))return
- const binding=views[0].publicData
- if(!binding||binding.requests?.length!==1||binding.requests[0].source!=='world-bank'||
-   !views.every(v=>isDeepStrictEqual(v.publicData?.requests,binding.requests)))return
- const {country,indicator,start,end}=JSON.parse(binding.requests[0].parameters_json)
- const ids=country.split(';')
- const metric=macroConcepts.find(([id])=>id===indicator)?.[1]
- for(const [,n] of raw.matchAll(/(?<![十百千万\d])([两二三四五六七八九十\d]+)\s*(?:个)?国(?:家|之间|的|间|中|每|各|年|[，,。；;]|$)/gu)){
-  if((({两:2,二:2,三:3,四:4,五:5})[n]??Number(n))!==ids.length)return
- }
- if(ids.length<3||ids.length>5||!metric||end<=start||end>=new Date().getUTCFullYear()||
-   !isDeepStrictEqual(ids,namedEconomies(raw)))return
+ const checked=knownAnnualScope(raw,views)
+ if(!checked||checked.ids.length<3||checked.ids.length>5)return
+ const {country,indicator,metric,start,end,ids}=checked
  const choice=directBindingTools(tools,views)
  if(!choice)return
  const period=start+'–'+end
@@ -1885,20 +2206,56 @@ function eventMapScope(raw,view){
  // breakdown, an alert or a custom map format.
  // Consume one window, threshold, limit and cadence. Extra numbers
  // are often a second comparison even when all their words are known.
- const residue=(mapDepthCeiling(text)?.rest??text)
-  .replace(/(?:最近|过去|滚动|近|前)(?:24小时|1天|一天)/u,'')
+ const window=eventWindow(text)
+ if(!window)return
+ const scopeText=normalizeDataPulls(mapDepthCeiling(text)?.rest??text)
+  // A subject before the request is not a geographic restriction.
+  // Keep comparisons, instructions to group events and location limits.
+  .replace(/^(?:我们?)?(?:(?:海运|航运|研究|监测|值班|应急|风控|安全|运维|数据|分析)(?:小?组|团队|部[门]?))?(?=(?:想|需要|准备)(?:做|建|搭)(?:一?个|一张)?(?:研究|地震|监测)*(?:看板|工作台|仪表盘))/u,'')
+  .replace(/(?:能|可)?(?:查|查看|核对)(?:原始)?出处/u,'')
+  .replace(/每(?:半|[一二两三四五六七八九十]{1,3})小时刷新/u,word=>view.publicData.intervalMinutes>0?'':word)
+ const catalogue=reading.eventGrid?scopeText
+  .replace(/(?:近期|最近)(?=USGS)/iu,'')
+  .replace(/(?:把|将)(?=(?:最近|过去|滚动|近|前))/u,'')
+  .replace(/(?:震级[、与和及×]?(?:震源)?深度|(?:震源)?深度[、与和及×]?震级)(?:交叉)?(?:分组|分档|分层|矩阵|交叉表|分类)/u,'')
+  .replace(/(?:重点)?(?:标出|突出|重点看|标记|高亮|关注|标注)(?:出)?浅源强震/u,'')
+  .replace(/地图[和与、]列表联动/u,''):scopeText
+ // Strip only the pieces the linked hourly view actually covers.
+ const hourly=reading.eventHours?catalogue
+  .replace(/^(?:最近|近期)?(?:全球)?地震(?:挺多|较多|有点多|频繁|多发|很多)[,。]/u,'')
+  .replace(/我(?:需要|想要|要)/u,'').replace(/值班(?=看板|工作台)/u,'')
+  .replace(/USGS(?:的)?(?:实时)?(?:地震)?目录(?:查(?:看|询)?)?/iu,'')
+  .replace(/每隔?半个?小时(?=(?:自动)?(?:更新|刷新|检查|抓取))/u,'')
+  .replace(/(?:按(?:每个?)?|逐)小时(?:来)?|每小时(?:的)?(?=地震|事件|发生|记录|数量|次数|频次|起数)|(?:小时|逐时)(?=分布|频次|直方图)/u,'')
+  .replace(/(?:什么时候|哪个(?:小时|时段)|哪一小时|何时)(?:发生(?:得|的)?)?(?:最密集|最多|最集中)|(?:发生|地震|事件)?(?:数量|次数|频次|起数)|直方图/gu,'')
+  .replace(/(?:统计|汇总|分组|展示|计数|划分)|(?:也|还)?能(?=选|筛)|(?:选(?:择|取)?|挑选|筛选?|圈选|切换|按)(?:一?个|任意)?(?:时间段|时段|时间范围)|(?:每个|各个|每一?个?)点(?=的)/gu,'')
+  :catalogue
+ const residue=hourly
+  // These words describe the catalogue, the event page and the record
+  // limit. Keep unsupported formats, push requests and geography intact.
+  .replace(/(?:^|(?<=做|建|看|有|要|想要|创建|生成|需要))(?:一|1)(?:张|幅|块|套)(?=(?:全球|实时|地震|震中|研究|监测|追踪)*(?:看板|仪表盘|工作台|地图))/u,'')
+  .replace(/(?:直接)?接入(?=USGS)/iu,'')
+  .replace(/实时(?=地震记录)/u,view.publicData.intervalMinutes>0?'':'实时')
+  .replace(/只留(?=(?:最近|最新)\d+条)/u,'')
+  .replace(/(?:要|也)(?=能(?:在地图|筛出))/gu,'')
+  .replace(/原始事件页/gu,'')
+  .replace(/(?:^|[。!,;])(?:只|仅)用真实数据(?=[。!,;]|$)/u,'')
+  .replace(window.token,'')
+  .replace(/半个?小时(?:自动)?(?:刷新|更新|检查|抓取)一[遍次回]/u,'')
   .replace(/(?:震级|M)?(?:不低于|至少|≥|>=)\d+(?:\.\d+)?级?|(?:震级(?:为|在)?|M)?\d+(?:\.\d+)?级?(?:及)?以上/iu,'')
   .replace(/\d+(?:条|起|个事件)/u,'')
-  .replace(/每隔?\d+(?:分钟|小时|天)/u,'')
-  .replace(/只查(?:这)?一次|仅此一次|仅手动刷新|只手动刷新|固定快照|不要(?:自动)?刷新|跟踪|发震时间|显示|不低于/gu,'')
-  .replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))|地震监测|(?:真实)?记录|把震中标在地图上|发生地点|地点|发震时间|深度(?:小于|低于|<)/gu,'')
+  .replace(/每隔?\d+(?:分钟|小时|天)(?:(?:自动)?(?:刷新|更新|检查|抓取)一[次遍回])?/u,'')
+  .replace(/只查(?:这)?一次|仅此一次|(?:仅|只)?手动刷新|固定快照|不要(?:自动)?刷新|跟踪|发震时间|显示|不低于/gu,'')
+  .replace(/每[天日](?:打开)?查?看(?=的(?:全球|地震|震中|研究|监测)*(?:工作台|看板|仪表盘))|地震监测|(?:真实)?记录|(?:把震中)?标在地图上|发生地点|地点|发震时间|深度(?:小于|低于|<)/gu,'')
   .replace(/USGS|北京时间|UTC|全球|全世界|世界各地|地震目录|地震|震源深度|震中|震级|浅源|公里|千米|km|发生时间|发生时刻|时间|时刻|位置|经纬度|事件|来源|原始|链接|详情|地图|分布|深度/giu,'')
   .replace(/研究|工作台|看板|仪表盘|一个|想要?|请|帮我|用|建|搭|做|给我|个|能|可以|保留|最多|最新|过去|最近|每隔?|一刻钟|[一二三四五六七八九十]+分钟|分钟|小时|一天|自动|更新|刷新|检查|以内|之内|单独|筛选?|过滤|挑出|切换/gu,'')
   .replace(/核对|查看|看|点(?:击|选|开)?|一下|最近|按|列出?|及|以上|级|条|起|里|先|从|上|再|和|与|有|出|的|在|[.,。、;!?]/gu,'')
  if(residue)return
- const depth=reading.depthCeiling?'按深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 切换事件。':
+ const depth=reading.eventHours?'按整点统计返回的事件数并标出峰值，选择时段联动震中和事件详情。':
+  reading.eventGrid?'按震级和震源深度交叉分组，点选组或列表联动地图。另标出其中深度从 0 到不足 70 km 且震级不低于 6 的记录。':
+  reading.depthCeiling?'按深度 '+(reading.depthExclusive?'< ':'≤ ')+reading.depthCeiling+' km 切换事件。':
   reading.depthFilter?'可分别查看浅源、中源和深源地震。':''
- const source=view.publicData.intervalMinutes===0?'使用 USGS 查询时的事件快照，仅手动刷新。':'按指定频率更新 USGS 最近 24 小时的事件。'
+ const source=view.publicData.intervalMinutes===0?'使用 USGS 查询时的事件快照，仅手动刷新。':'按指定频率更新 USGS 最近 '+window.label+'的事件。'
  return source+'用地图和时间轴展示全球震中，保留请求的震级和条数范围。'+depth+'点震中核对震级、深度、发生时间和 USGS 事件链接。'
 }
 // A known observation query still needs a coverage decision and good
@@ -1927,14 +2284,17 @@ export function initialObservationContext(request,tools,raw,views){
      source.locations.length!==source.requests.length||source.requests.some(r=>r.source!=='met-weather')||
      !reading.rules||reading.rules.join!=='all'||requestsWindow(raw)||/[（(]/u.test(raw)||
      /最多|最少|平均|汇总|季节|温差|预测值|必须|极值|分段统计|按月|分位|[\d一二三四五六七八九十]+\s*(?:月|日|点钟)/u.test(raw))return
+  if(/存档|归档|历次|历史版本|回看|逐版|每(?:一)?次.{0,10}(?:留|存)|实测|实际观测|回测|误差|准确率|偏差/u.test(raw))return
   if(!pairedRainLimit(source,reading.rules)){
    const {weatherPair,rows:tests}=reading.rules
    if((weatherPair?2:1)!==source.locations.length||weatherPair&&weatherPair.other!==source.locations[1]||
       !tests.every(r=>r.a[2]===source.locations[0]&&Number.isFinite(r.b)))return
    const fields=new Set(tests.map(r=>r.a[0]))
-   if(fields.size!==source.hourlyFields?.length||!fields.has('下一小时降水量')||
-      !tests.some(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0))return
-   if(fields.has('气温')){
+   if(fields.size!==source.hourlyFields?.length)return
+   if(weatherPair?.basis){
+    if(tests.length!==2||!fields.has('气温')||source.hourlyFields[0]!=='air_temperature')return
+   }else if(!fields.has('下一小时降水量')||!tests.some(r=>r.a[0]==='下一小时降水量'&&r.op==='eq'&&r.b===0))return
+   else if(fields.has('气温')){
     const limits=tests.filter(r=>r.a[0]==='气温')
     if(tests.length!==3||!limits.some(r=>['lt','lte'].includes(r.op))||!limits.some(r=>['gt','gte'].includes(r.op)))return
    }else if(fields.has('风速')){
@@ -1961,6 +2321,25 @@ export function initialObservationContext(request,tools,raw,views){
  const choice=scope&&directBindingTools(tools,views)
  if(!choice)return
  const [create,catalog]=choice
+ if(map){
+  const {minMagnitude}=JSON.parse(source.requests[0].parameters_json)
+  const title='全球地震 · 震级 ≥ '+minMagnitude
+  const offer=singleBindingPlan(view,{board:title,card:reading.depthFilter?'震中分布与震源深度':'震中分布与发生时间'})
+  return {...request,tools:choice,system:[request.system,view.description,scope,
+   '地图、时间轴、原始记录和适用的筛选共用同一批事件。范围符合时只调用一次 research_workbench_create，按以下参数提交。可调整标题，不要把筛选拆成另一张卡。',
+   JSON.stringify(offer),
+   '创建后查询 USGS，事件条数和更新时间以实际回执为准。有额外需求时使用 research_workbench_source_catalog 继续规划。'
+  ].filter(Boolean).join('\n')}
+ }
+ if(pairedRainLimit(source,reading.rules)){
+  const title=source.locations.join('、')
+  const offer=singleBindingPlan(view,{board:title+'逐小时降水预报',card:'两地累计降水与连续达标时段'})
+  return {...request,tools:choice,system:[request.system,view.description,scope,
+   '范围匹配时直接调用 research_workbench_create，只提交以下字段，可按用途调整标题。',
+   JSON.stringify(offer),
+   '无需预查或列出预报值；创建工具会同步核验两个地点的时间与单位。若还有未覆盖的口径、来源或表现形式，调用 research_workbench_source_catalog 继续规划。'
+  ].filter(Boolean).join('\n')}
+ }
  return {...request,tools:[{...create,description:'创建这一个联动组件，按用户的判断目标命名，宿主并发取数并核验完整性。'},catalog],
   system:[request.system,view.description,scope,
    '逐项核对范围。若全覆盖，一句话说清首屏能判断什么，直接调用 research_workbench_create。按需求写短标题，只交一个 type="market"、binding="'+view.id+'"、layout="wide" 的面板。无需预查、写代码或复制数据。',
@@ -1971,15 +2350,80 @@ export function initialObservationContext(request,tools,raw,views){
 // The host owns one grouped comparison and the period boundaries. An
 // explicit coverage target must fit the resolved set. Keep a path back
 // to the full catalog for any additional metric or presentation.
-export function initialReferenceContext(request,tools,raw,views){
- if(views.length!==1||views[0].id!=='ecb-cny-comparison'||views[0].separate||
+function spendingInstruction(view,raw){
+ const values=view.publicData.amounts
+ const all=referenceSpending(raw,values)==='total'
+ const check=dailyInstruction(raw)
+ const zone=check?.zone==='Asia/Shanghai'?'北京时间':check?.zone==='UTC'?'UTC':'本地时间'
+ const cadence=check?'按'+zone+'每天 '+check.time+' 检查更新，保留实际公布日期':'按欧洲央行公布日更新'
+ const proposal={title:values.map(a=>a.currency).join(' · ')+(all?' 预算':' 换算'),
+  panels:[{type:'chart',binding:view.id,title:all?'人民币预算与逐笔增减':'各笔折合人民币与期初差额',layout:'wide'}]}
+ return ['直接调用 research_workbench_create，提交单个宽面板，省略 compose。按原话中的币种和各笔金额折合人民币，'+
+   (all?'合计后比较总预算，逐笔核对差额。':'分笔比较金额，不代为合计。')+
+   '原始汇率明细与走势共用日期，以首个公布日为基准。'+cadence+'，显示参考汇率，不推测金额或银行交易价。',
+   '需要其他来源或额外功能时调用 research_workbench_source_catalog 继续完整规划。符合请求时可用以下参数。',JSON.stringify(proposal)].join('\n')
+}
+
+// The dated table is part of the same ECB comparison. Only discount a
+// final, fully covered lookup. A second metric, source, export or visual
+// request must still be visible to the full planner.
+function extraReferenceDelivery(raw){
+ const lookup=/(?:还要|还想|顺便)(?:能|可以)?(?:翻看?|查看?|看|核对|查阅)(?:每天的?|每日的?|逐日的?|各公布日的?)?(?:原始(?:参考汇率|汇率|报价)|换算明细|折算明细)(?:[。！!]\s*)?$/u
+ return extraDelivery.test(raw.trim().replace(lookup,''))
+}
+function directReferenceComparison(raw,views){
+ return !(views.length!==1||views[0].id!=='ecb-cny-comparison'||views[0].separate||
     !(views[0].publicData?.amounts?.length>1)||!dailyReferenceRequest(raw)||raw.length>380||
-    explicitCards.test(raw)||separateReadings(raw)||extraDelivery.test(raw)||
-    /另|独立|分开|并排|对冲|预算|开销|波动|风险|建议|报告|归因|换位|最高|最低|费用|成本|汇差|价差|[分页]签|摘要|热力|转换器|换算器|输入|自选|可改|调[整节]金额|提醒|阈值|触发|复盘|原因|推送|邮件|图解|均[价值]|排序规则/u.test(raw))return
+    explicitCards.test(raw)||separateReadings(raw)||extraReferenceDelivery(raw)||
+    /另|独立|分开|并排|对冲|预算|开销|波动|风险|建议|报告|归因|换位|最高|最低|费用|成本|汇差|价差|[分页]签|摘要|热力|转换器|换算器|输入|自选|可改|调[整节]金额|提醒|阈值|触发|复盘|原因|推送|邮件|图解|均[价值]|排序规则/u.test(raw))
+}
+
+// Repair only redundant hints on an already authorized, closed binding.
+// The caller still has to resolve every binding against the user's text.
+// Never carry source parameters or free-form composition into the plan.
+const referenceLabel=/^(?:(?:相对|较|相比)?(?:期初|首日|第一天)(?:涨跌幅?|变化)|(?:逐日|每日|每天的?)?(?:原始(?:汇率|报价|参考汇率)|(?:换算|折算)(?:明细|结果)))$/u
+const candleRequest=/[KＫ]\s*线|[日周月][KＫ]|蜡烛|阴阳线|开高低收|开盘|收盘|candlestick|ohlc/iu
+export function normalizeBoundSourceHints(args,raw){
+ const panels=args?.panels
+ if(!Array.isArray(panels)||!panels.length||!raw||
+    args.dataMode!==undefined&&args.dataMode!=='source'||
+    args.generationMode!==undefined||args.preset!==undefined||args.sharedDatasets!==undefined||
+    args.links!==undefined||args.tabs!==undefined||
+    !panels.some(p=>p?.dataMode!==undefined||p?.variant==='candlestick')||
+    panels.some(p=>!overall(p?.binding,80)||p.dataMode!==undefined&&p.dataMode!=='source'||
+     Object.keys(p).some(k=>!basicKeys.includes(k)&&k!=='variant'&&k!=='dataMode')))return args
+ const [first]=panels
+ if(panels.some(p=>p.variant==='candlestick')){
+  // A daily ECB fixing is one observation, never an OHLC bar. Remove a
+  // contradictory renderer hint only if the native chart covers the request.
+  if(panels.length!==1||first.binding!=='ecb-cny-comparison'||first.type!=='chart'||
+     first.prompt!==undefined||!overall(first.title,80)||!overall(args.title,80)||
+     [raw,args.title,first.title].some(t=>candleRequest.test(t))||
+     !directReferenceComparison(raw,planningBindings(raw).views))return args
+  const {dataMode,variant,compose,...chart}=first
+  if(compose!==undefined){
+   if(bindingRows(compose))chart.compose=compose
+   else if(!Array.isArray(compose)||!compose.length||compose.length>4||
+    compose.some(row=>typeof row!=='string'||row.length>30||!referenceLabel.test(row.trim())))return args
+  }
+  return {...args,dataMode:'source',panels:[chart]}
+ }
+ return {...args,dataMode:'source',panels:panels.map(({dataMode,...panel})=>panel)}
+}
+
+export function initialReferenceContext(request,tools,raw,views){
+ if(views.length===1&&views[0].id==='ecb-cny-comparison'&&!views[0].separate&&raw?.length<=380&&
+    referenceSpending(raw,views[0].publicData?.amounts)&&eligibleText(raw)&&
+    !explicitCards.test(raw)&&!separateReadings(raw)&&ecbViews(raw).length===1){
+  const choice=directBindingTools(tools,views)
+  if(choice)return {...request,tools:choice,system:[request.system,views[0].description,spendingInstruction(views[0],raw)].join('\n')}
+ }
+ if(!directReferenceComparison(raw,views))return
  const choice=directBindingTools(tools,views)
  if(!choice)return
  return {...request,tools:choice,system:[request.system,views[0].description,
-  '匹配时直接调用 research_workbench_create，提交一个 type="chart"、binding="ecb-cny-comparison"、layout="wide" 的面板，省略 compose。按欧洲央行公布日更新，折算人民币、以首个公布日为基准的涨跌排名与逐日明细共用日期，已内置切换和原表核验，无需额外脚本或静态表。',
+  '匹配时直接调用 research_workbench_create，只提交以下字段，可调整短标题。'+JSON.stringify({title:'外币兑人民币 · 欧洲央行参考汇率',panels:[{type:'chart',binding:views[0].id,title:'逐日折算与期初比较',layout:'wide'}]}),
+  '按欧洲央行公布日更新，折算人民币、以首个公布日为基准的涨跌排名与逐日明细共用日期，已内置切换和原表核验，无需额外脚本或静态表。',
   '明确标注来源为欧洲央行参考汇率。没有当日公布值时只标实际最近公布日，不得称作实时成交价或银行报价。提交前不要猜数。口径或任务不符时调用 research_workbench_source_catalog 继续完整规划。'
  ].join('\n')}
 }
@@ -1989,6 +2433,9 @@ export function initialDownloadContext(request,tools,raw,views){
     !views[0].separate&&!separateReadings(raw)&&!explicitCards.test(raw)){
   const [view]=views
   const q=raw.normalize('NFKC').replace(/下载(?:量|次数|数|趋势|走势|情况|记录)/gu,'')
+   // A purpose clause about choosing a library does not request another
+   // page or chart. Preserve all actual delivery clauses for the guard.
+   .replace(/^(?:为了?|我想|想)?(?:给|为)?(?:网页|网站|前端|项目)(?:挑选|选|选择)(?:可视化|图表|绘图|前端)?(?:库|框架)(?=[,。;\s])/u,'')
   if(extraDelivery.test(q)||/分组|周末|周内|结构|变化率|排序规则|指标|同期|速度|异常|摘要|总结|选型建议|推荐|理由|评估|评测|结论|阈值|筛选|基准|基期|页签|选项卡|分别[画做]|翻译|热力|日历|报告|说明|见解|写|提取|导入|独立|费用|比较优缺点/u.test(q))return
   const choice=directBindingTools(tools,views)
   if(!choice)return
@@ -2064,6 +2511,39 @@ export function initialTabContext(request,tools,raw,views){
   ].filter(Boolean).join('\n')}
 }
 
+// A catalogue identifier in a ticker field is not a quote. Only repair
+// one otherwise empty map submission if the same authored request and
+// current tool set independently qualify for the complete linked map.
+// The model contributes a title, never a source, region, row or cadence.
+export function catalogueMapPlan(args,tools){
+ const raw=args?.originalRequest
+ if(typeof raw!=='string'||!Array.isArray(args.panels)||args.panels.length!==1||
+    args.dataMode!==undefined&&args.dataMode!=='source'||
+    Object.keys(args).some(k=>!['requestId','dataMode','title','originalRequest','panels'].includes(k)))return
+ const [card]=args.panels, library=card?.library, options=library?.options
+ const mapTitle=/^(?:USGS\s*)?(?:全球|世界)?(?:地震|震中)(?:监测|分布|实时)?(?:地图|分布|工作台|看板)$/iu
+ if(typeof args.title!=='string'||!mapTitle.test(args.title)||
+    card?.type!=='market'||library?.id!=='builtin-quote'||!Array.isArray(options?.symbols)||
+    options.symbols.length!==1||typeof card.title!=='string'||!mapTitle.test(card.title)||!/(?:地图|分布)$/u.test(card.title)||
+    Object.keys(card).some(k=>!['type','title','size','layout','library'].includes(k))||
+    Object.keys(library).some(k=>!['id','options'].includes(k))||
+    Object.keys(options).some(k=>!['symbols','dataSource','period','adjustment'].includes(k))||
+    options.adjustment!==undefined&&options.adjustment!=='none')return
+ const [entry]=options.symbols
+ if(typeof entry?.code!=='string'||typeof entry.market!=='string'||typeof options.dataSource!=='string'||
+    !/^USGS$/iu.test(entry.code)||!/^(?:earthquake|earthquakes|usgs)$/iu.test(entry?.market)||
+    !/^usgs(?:-earthquakes)?$/iu.test(options.dataSource)||
+    Object.keys(entry).some(k=>!['code','market','name'].includes(k))||
+    entry.name!==undefined&&(typeof entry.name!=='string'||!/^(?:全球地震|地震|USGS)$/iu.test(entry.name))||
+    !Array.isArray(tools)||!tools.some(t=>t?.name==='public_data_query'))return
+ const {views}=planningBindings(raw)
+ const [view]=views
+ if(view?.id!=='usgs-earthquakes'||!initialObservationContext({},tools,raw,views)||
+    !eventMapScope(raw,view)||!view.publicData?.intervalMinutes||
+    options.period!==undefined&&options.period!==view.publicData.intervalMinutes+'m')return
+ return {...args,panels:[{type:view.type,binding:view.id,title:card.title,layout:'wide'}]}
+}
+
 export function singleBindingPlan(view,suggestion){
  return {title:suggestion.board,panels:[{binding:view.id,type:view.type,title:suggestion.card,layout:'wide'}]}
 }
@@ -2109,7 +2589,7 @@ export function bindingPlanningContext(request,tools,views,note='',suggestion,sh
   '宿主负责换算成交额、按原值排序和保存原表。无需抄写数值、生成脚本或追加说明。创建状态以工具回执为准。'
  ].filter(Boolean).join('\n')}
  if(choice&&one&&['income-ledger','equity-prices'].includes(one.id)&&suggestion.complete===true)return {...request,tools:choice.slice(0,1),system:[request.system,
-  one.id==='income-ledger'?'本轮所需的公司、报告期、金额、净利率和原表均已核实，现交付年报对照。':'本轮全部公司名称、代码、报价和基准已核对。创建入口已就绪。已完成所有资料准备，无需再调 skill、read、bash 或查询参数。点公司名可联动核对日内高低、今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,
+  one.id==='income-ledger'?'本轮所需的公司、报告期、指标和原表均已核实，现交付年报对照。':one.publicData?.quoteTurnover?'已核实证券与原报成交额，直接交付可跟踪的行情对照。':one.publicData?.quoteActivity?'已核实同批证券身份、报价、涨跌幅和成交量。生成一张交互排行，点击行核对价量、时刻与原始值。按来源给出的涨跌幅排序，不重算。':'本轮全部公司名称、代码、报价和基准已核对。创建入口已就绪。已完成所有资料准备，无需再调 skill、read、bash 或查询参数。点公司名可联动核对日内高低、今开、现价、昨收及报价时刻。',offer,note,suggestion.handoff,
   '只调用一次 research_workbench_create，参数如下，标题可以改写：'+ready,
   '同一组件联动对照与原数。宿主直接读本轮已核实的来源，不需要模型复算、编写脚本、列目录或抄写数据。以创建回执为准。'
  ].filter(Boolean).join('\n')}

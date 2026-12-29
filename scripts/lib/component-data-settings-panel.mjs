@@ -1,3 +1,6 @@
+import * as status from './component-data-status.mjs'
+const {componentCheckSchedule,componentCheckLabel}=status
+
 // Serialized into the trusted React bundle and shared by saved bindings and
 // native library widgets. Provider requests remain in their owning host path.
 export function ComponentDataSettingsPanel({title,binding,error='',busy=false,loading=false,onChange,onRefresh,onRecheck,onClose,trigger,theme,readOnly=false,surface='research'}){
@@ -18,7 +21,7 @@ export function ComponentDataSettingsPanel({title,binding,error='',busy=false,lo
   if(!t||!Number.isFinite(new Date(t).getTime()))return '—'
   return new Date(t).toLocaleString('sv-SE',{
    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',
-   ...(!scheduled&&{second:'2-digit'}),...(marketClose&&{timeZone:'Asia/Shanghai'}),hourCycle:'h23'
+   ...(!scheduled&&{second:'2-digit'}),...((marketClose||marketHours)?{timeZone:'Asia/Shanghai'}:scheduled&&dailyCheck&&dailyCheck.zone!=='local'?{timeZone:dailyCheck.zone}:{}),hourCycle:'h23'
   })
  }
  const priorForecast=binding?.refreshIssue==='older-forecast'||binding?.error==='本次发布或有效时刻较早，已保留较新的预报。'
@@ -31,6 +34,7 @@ export function ComponentDataSettingsPanel({title,binding,error='',busy=false,lo
    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus()}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus()}
   }
  }
+ const {dailyCheck,marketHours}=binding?componentCheckSchedule(binding):{}
  const marketClose=binding?.marketClose===true||binding?.mapping?.observedWorkbench?.kind==='fund-close'
  const variants=binding?.sources||[],minutes=binding?.intervalMinutes??0,options=marketClose?[0,1440]:[...new Set([0,1,5,15,30,60,240,1440,minutes])].sort((a,b)=>a-b)
  const canConfigure=!readOnly&&typeof onChange==='function',canRefresh=!readOnly&&typeof onRefresh==='function',showConfigure=surface==='research'||canConfigure,showRefresh=surface==='research'||canRefresh
@@ -45,9 +49,9 @@ export function ComponentDataSettingsPanel({title,binding,error='',busy=false,lo
    (error||binding.error)&&jsx('p',{className:'odyssey-data-error',role:'alert',children:error||binding.error}),
    variants.length>1&&showConfigure?jsxs('label',{children:['数据源',jsx('select',{className:'odyssey-data-source-select','aria-label':'数据源',value:binding.sourceId||'default',disabled:busy||!canConfigure,onChange:e=>void configure({sourceId:e.target.value}),children:variants.map(s=>jsx('option',{value:s.id,children:s.name},s.id))})]}):
     sources.length>0&&jsxs('div',{className:'odyssey-source-row',children:['数据源',jsx('div',{className:'odyssey-data-sources',children:sources.map(name=>jsx('p',{children:name},name))})]}),
-   showConfigure&&jsxs('label',{children:['更新频率',jsx('select',{'aria-label':'更新频率',value:minutes,disabled:busy||!canConfigure,onChange:e=>void configure({intervalMinutes:Number(e.target.value),enabled:Number(e.target.value)>0}),children:options.map(n=>jsx('option',{value:n,children:n===0?'仅手动':marketClose?'交易日盘后 · 17:05':n===1440?'每天':n===60?'每小时':n===1?'每分钟':n>=60&&n%60===0?'每 '+n/60+' 小时':'每 '+n+' 分钟'},n))})]}),
-   jsxs('dl',{children:[jsx('dt',{children:'数据时点'}),jsx('dd',{children:stamp(binding.dataAsOf)||'见组件内来源说明'}),jsx('dt',{children:'上次成功'}),jsx('dd',{children:format(binding.lastSuccess)}),jsx('dt',{children:marketClose?'下次检查':'下次更新'}),jsx('dd',{children:binding.enabled&&minutes>0?!binding.viewPaused&&binding.nextRun>Date.now()?format(binding.nextRun,marketClose):'等待下一次更新':'未启用'})]}),
-   jsx('p',{className:'odyssey-data-help',children:marketClose?(minutes===0?'手动获取最近已收盘交易日的数据。':'查看时，工作日 17:05（北京时间）核对交易日历。休市或日线未齐时保留上次数据。'):minutes===0?'按需手动更新，保留当前布局和交互状态。':'仅在查看时按设置更新。布局和交互状态保持不变，取数失败时保留上次数据。'}),
+   showConfigure&&jsxs('label',{children:['更新频率',jsx('select',{'aria-label':'更新频率',value:minutes,disabled:busy||!canConfigure,onChange:e=>void configure({intervalMinutes:Number(e.target.value),enabled:Number(e.target.value)>0}),children:options.map(n=>jsx('option',{value:n,children:n===0?'仅手动':marketClose?'交易日盘后 · 17:05':n===1440?(dailyCheck?componentCheckLabel(dailyCheck):'每天'):n===60?'每小时':n===1?'每分钟':n>=60&&n%60===0?'每 '+n/60+' 小时':'每 '+n+' 分钟'},n))})]}),
+   jsxs('dl',{children:[jsx('dt',{children:'数据时点'}),jsx('dd',{children:stamp(binding.dataAsOf)||'见组件内来源说明'}),jsx('dt',{children:'上次成功'}),jsx('dd',{children:format(binding.lastSuccess)}),jsx('dt',{children:marketClose||marketHours||dailyCheck&&minutes===1440?'下次检查':'下次更新'}),jsx('dd',{children:binding.enabled&&minutes>0?!binding.viewPaused&&binding.nextRun>Date.now()?format(binding.nextRun,marketClose||marketHours||!!dailyCheck&&minutes===1440):'等待下一次更新':'未启用'})]}),
+   jsx('p',{className:'odyssey-data-help',children:marketClose?(minutes===0?'手动获取最近已收盘交易日的数据。':'查看时，工作日 17:05（北京时间）核对交易日历。休市或日线未齐时保留上次数据。'):minutes===0?'按需手动更新，保留当前布局和交互状态。':marketHours?'查看时，按北京时间周一至周五 09:30–11:30、13:00–15:00 检查。节假日可能没有新报价。':minutes===1440&&dailyCheck?'仅在查看时检查。错过当天的时间，打开后补查，次日仍按原时间检查。':'仅在查看时按设置更新。布局和交互状态保持不变，取数失败时保留上次数据。'}),
    (showConfigure||showRefresh)&&jsxs('footer',{children:[showConfigure&&jsx('button',{type:'button',disabled:busy||!canConfigure||!minutes,onClick:()=>void configure({enabled:!binding.enabled}),children:binding.enabled?'暂停更新':'恢复更新'}),showRefresh&&jsx('button',{className:'odyssey-data-apply',type:'button',disabled:busy||!canRefresh||binding.status==='refreshing',onClick:()=>void (recheck?onRecheck():refresh()),children:busy||binding.status==='refreshing'?'取数中…':recheck?'核对接口并更新':'立即更新'})]})
   ]}):jsx('p',{role:'status',children:loading?'正在读取数据设置…':error?'数据设置暂未载入。':'尚未绑定数据源。请在对话中说明需要持续更新的数据，助手会保存成功取数的接口和更新规则。'}),
   !binding&&error&&jsx('p',{className:'odyssey-data-error',role:'alert',children:error})

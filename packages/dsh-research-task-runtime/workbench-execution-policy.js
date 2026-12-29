@@ -15,10 +15,11 @@ import { projectFilingResults } from './workbench-income.js'
 import {fundNavScope} from './workbench-fund-nav.js'
 import { fundPlanningContext,registerFundHandoff,navPlanningContext } from './workbench-fund-planning.js'
 import { fundCloseScope } from './workbench-fund-close.js'
+import { withIssuerHints } from './workbench-issuer-directory.js'
 import { projectPriceResults } from './workbench-planning-receipts.js'
 import { LIVE_WORKBENCH_PRESETS } from './live-workbench-presets.js'
 import {MAX_PROTOTYPE_WINDOWS,planningPrototypeEvidence,prototypeEvidenceCall,prototypeEvidenceSchema,prototypeEvidenceProgress,prototypeEvidenceGuidance,prototypeEvidenceRequestCurrent,workbenchPlanningSession} from './workbench-prototype-evidence.js'
-import { priceDiscoveryContext, statementDiscoveryContext, statementOfferReads, bindingOfferReads, initialTabContext, initialAnnualContext, initialObservationContext, initialDownloadContext, initialReferenceContext, journalDiscoveryContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
+import { priceDiscoveryContext, statementDiscoveryContext, statementOfferReads, bindingOfferReads, initialTabContext, initialAnnualContext, initialObservationContext, initialDownloadContext, initialReferenceContext, initialDailyPairContext, journalDiscoveryContext, projectDiscoveryContext, verifiedBindingChoice, planningBindings, rejectedBindingPlan, continuePublicBindings, bindingPlanningContext, equityBindingScope, pricePlanningOffer, pairedEquityViews, annualStatementOffer, financialPagesOffer } from './workbench-bindings.js'
 import { DOCUMENT_WORKBENCH_PLANNING, workbenchDocumentInputs, workbenchDocumentScope, workbenchDocumentPrompt } from './workbench-document-evidence.js'
 import {componentBindingRequested} from './component-source-binding.js'
 import {panelTimeScope} from './workbench-refresh-scope.js'
@@ -37,6 +38,22 @@ import {portableUnitCostRequest} from './workbench-cost-page.js'
 
 const builtinTushareRead=Symbol.for('ework.builtin-tushare.read')
 const builtinTushareCatalog=Symbol.for('ework.builtin-tushare.catalog')
+
+// Scope only unambiguous, self-contained market or public-series requests.
+// User-provided sources, named connectors and mixed delivery tasks keep their
+// existing discovery and evidence paths. Never infer scope from tool results.
+function publicSeriesRequest(text) {
+  const needsWorkspace = /(?:附件|文件|文档|报表附件|网盘|原型|截图|图片|知识库|工作区|本机|路径|目录|本地|上(?:一次|一轮|一张|次|轮)|这份|这些资料|参考资料|画布|已有|上传|导入|导出|下载到|另存|保存[到为])/iu
+  const needsOtherTools = /(?:仓库|第三方|脚本|终端|命令行|源代码|写代码|编程|程序|自定义接口|数据库|数据集|插件|连接器|私有|内部|通联|彭博|万得|同花顺|聚宽|飞书|团队|群聊|邮件|推送|发送|发给|分享|共享|协作|消息|提醒|订阅|定时任务|浏览器|网页操作)/iu
+  const technicalReference = /(?:[a-z]+:\/\/|\.{0,2}\/(?:Users|home|tmp)\/|\b(?:mcp|sdk|sql|pdf|xlsx?|pptx?|docx?|csv|tsv|python|bash|wind|ifind|datayes|workspace|file|attachment|script|export|notify|email|repository)\b)/iu
+  if ([needsWorkspace,needsOtherTools,technicalReference].some(re=>re.test(text))) return false
+  return /(?:成交额|涨跌幅|股价|盘中行情|股票行情|年报|归母净利润|汇率|收益率曲线|国债收益率|世界银行|欧洲央行|美国财政部|地震|气温|降水量|空气质量|原油库存|\b(?:Crossref|USGS|ECB|WDI|FRED|WMO|EIA|NOAA|Open-Meteo)\b|npm\s*(?:包的?)?下载量)/iu.test(text)
+}
+
+const seriesTools = new Set(['public_data_query','financial_query','skill','ask_user_question',OBSERVED_SOURCES_TOOL,...publicWebTools])
+const authorizedReader = tool => tool?.[builtinTushareRead]===true || tool?.[builtinTushareCatalog]===true ||
+  tool?.[Symbol.for('ework.builtin-datapro.read')]===true
+const SERIES_SCOPE_DENIAL = '本次查询仅使用已授权的数据检索、网页读取和工作台创建工具。缺少字段时检查数据目录、改用可核实的来源或列明缺失，不读取本地程序或执行命令。'
 
 export function workbenchCreationRequest(session) {
   const request=componentCreationRequest(session)
@@ -124,6 +141,73 @@ function savePlanningBudget(session, state, phase) {
 }
 
 const CREATE_TOOL = 'research_workbench_create'
+// Some tool-capable models stop with a tool-calls finish but assemble
+// an empty assistant message. Never infer a call or replay a write. Only
+// reconsider a short, fully accounted sequence of catalogue reads or an
+// explicit preflight rejection, within the same original planning turn.
+export function emptyPublicStep(events,turn,messageId){
+  const start=events.findLastIndex(e=>e.type==='turn/start')
+  if(!messageId||start<0||events[start].data?.turn!==turn||events.at(-1)?.type!=='step/end')return
+  let step,owner=false,finished=false,message,call,received=false,closed=false
+  const ids=new Set()
+  for(const {type,data} of events.slice(start+1)){
+    if(type==='user/message'){
+      const source=data?.source
+      if(owner&&step===1&&!finished&&(
+         source?.kind==='plugin'&&source.plugin==='@deepseek-ai/dsh-system-prompt'&&source.form==='snapshot'||
+         source?.kind==='skill-catalog'&&source.form==='catalog'))continue
+      if(owner||source?.kind!=='user'||data.id!==messageId)return
+      owner=true
+    }
+    if(type==='turn/end'||type==='tool/code-dispatch'||type==='agent/error'||data?.error)return
+    if(type==='step/start'){
+      if(data?.turn!==turn||!Number.isInteger(data.step)||data.step<1||data.step>4||
+         (step===undefined?data.step!==1:!closed||!received||data.step!==step+1))return
+      step=data.step
+      closed=received=finished=false
+      message=call=undefined
+      continue
+    }
+    if(type==='assistant/chunk'&&data?.chunk?.type!=='finish')continue
+    if(!['assistant/chunk','assistant/message','tool/call','tool/result','step/end'].includes(type))continue
+    if(!owner||closed||step===undefined||data?.step!==step||data.turn!==turn)return
+    if(type==='assistant/chunk'){
+      if(finished||data.chunk.reason?.kind!=='tool-calls')return
+      finished=true
+    }else if(type==='assistant/message'){
+      if(!finished||message||data.message?.role!=='assistant'||!Array.isArray(data.message.content))return
+      message=data.message.content
+    }else if(type==='tool/call'){
+      if(call||!data.callId||ids.has(data.callId)||message?.length!==1||
+         message[0]?.type!=='tool-call'||message[0].id!==data.callId||message[0].name!==data.name)return
+      ids.add(data.callId)
+      if(data.name==='public_data_query'){
+        try{if(JSON.parse(data.arguments)?.operation!=='catalog')return}catch{return}
+      }else if(data.name!==CREATE_TOOL&&data.name!=='research_workbench_source_catalog')return
+      call=data
+    }else if(type==='tool/result'){
+      const m=data.message,result=m?.content?.[0]
+      if(received||!call||m?.source?.kind!=='tool'||m.source.callId!==call.callId||m.content?.length!==1||
+         result?.type!=='tool-result'||result.toolCallId!==call.callId)return
+      if(call.name===CREATE_TOOL){
+        if(result.isError!==true||result.content?.length!==1||result.content[0]?.type!=='text'||
+           !/^Error: 来源模式只填写在工作台上。/u.test(result.content[0].text))return
+      }else if(result.isError!==false)return
+      received=true
+    }else{
+      if(!message||(!received&&message.length))return
+      closed=true
+    }
+  }
+  if(!call&&message?.length===0&&finished&&owner)return step
+}
+
+function compactPublicOffer(request,tools,text){
+  if(!tools?.some(t=>t.name==='public_data_query'))return
+  const {views}=planningBindings(text)
+  return initialDailyPairContext(request,tools,text,views)??initialReferenceContext(request,tools,text,views)??initialObservationContext(request,tools,text,views)
+}
+
 
 const PLANNING_PROGRESS_GUIDANCE = '先理解用户问题和约束。第一条正文直接说明用户要解决的问题和核心操作，再开始取数。一个问题能在一张卡里解决，就只提交这一张；按用户明确提出的独立用途再增加组件。新确认可用来源、取得关键数据、发现实质缺口或面板可用时，用一两句说明实际变化，不公开接口目录、来源选择原则或工具调用细节。画布上的准备卡只显示宿主进度。提交规划成功后宿主才会展开各张卡，不观察准备卡等待它变成草稿，不用画布操作逐卡创建。'
 const SOURCE_MODE_GUIDANCE = '真实数据模式可省略 dataMode:"source"，省略 generationMode、sharedContext、originalRequest。保留已有真实记录的来源、日期、单位和缺项。'
@@ -262,6 +346,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       planningScopes.set(agent, state); activeScopes.add(state)
     }
     state.directBoard = Boolean(human.researchComposer)
+    state.compactEligible = false
     state.verifiedFilings = false
     state.verifiedPrices = false
     // Human steering wraps each generation step in a fresh child signal.
@@ -308,6 +393,7 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       }
       return
     }
+    if (state.publicSeries) return SERIES_SCOPE_DENIAL
     if (state.restrictEvidence) return EVIDENCE_SCOPE_DENIAL
   })
   const disposeSourceProjection = ctx.on('tools/post-execute', async (exec, result, next) => {
@@ -394,7 +480,14 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     if (turnStart < 0) return
     const activeEvents = events.slice(turnStart + 1)
     const finish = activeEvents.findLast(event => event.type === 'assistant/chunk' && event.data?.chunk?.type === 'finish')
-    if (finish?.data.chunk.reason?.kind !== 'stop') return
+    if (finish?.data.chunk.reason?.kind !== 'stop') {
+      if(!state.directBoard||!state.projectSources||!state.compactEligible||state.resumedFromMessageId)return
+      const step=emptyPublicStep(events,turn,state.messageId)
+      if(!step)return
+      const human=workbenchCreationRequest(agent.session)
+      if(!human||!compactPublicOffer({},state.sourceSchemas,human.text))return
+      state.emptyStep=step
+    }
     // A final paragraph is not a receipt. Resume the same authorized turn once,
     // without impersonating the user, changing the model, or reviving a stop.
     if (activeEvents.some(event => event.type === 'tool/result' &&
@@ -404,7 +497,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       id: globalThis.crypto.randomUUID(),
       role: 'user',
       source: { kind: 'plugin', plugin: 'sherlock-workbench-planning', form: 'notice', summary: '继续提交组件规划' },
-      content: [{ type: 'text', text: state.verifiedPrices ?
+      content: [{ type: 'text', text: state.emptyStep ?
+        '上一步只有结束标记，未收到工具调用。按当前范围与下发的工具参数直接调用 research_workbench_create，勿将参数写成文字。如有未覆盖的要求仍须核实，不能假称创建成功。' : state.verifiedPrices ?
         '行情核验完毕，创建工具已可用。现在只调用 research_workbench_create，传入本步列出的绑定卡，不再口头列排名。以实际的创建回执为准。' : state.verifiedFilings ?
         '本轮年报已全部核验，但刚才的文字没有创建工作台。现在只调用 research_workbench_create，按本步给出的 binding 交付。保留原需求、数量、页签和交互，省略数据、脚本和说明，收到受理回执后才算启动。' :
         '本轮还没有工作台受理回执。保留原需求、来源、数量、页签和交互；依据已取得的资料和具体工具错误，用简洁的面板清单续提。兼容性无法确认的可选联动先省略，复用已经取得的正文和数据，缺项只补充必要取数，不提交伪造的内容。只有受理回执才表示启动；确有不可恢复的资料或权限阻碍时明确说明。' }]
@@ -541,6 +635,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     ) : ''
     state.restrictEvidence = Boolean(documentExclusive || state.evidenceTargets.required.length || offline || preferPasted)
     state.projectSources = Boolean(claimed?.id===human.messageId && !simulation && !state.restrictEvidence)
+    state.publicSeries = state.directBoard && state.projectSources && !pastedBlocks.length && !documentPaths &&
+      request.tools.some(tool=>tool.name==='public_data_query') && publicSeriesRequest(human.text)
     state.fundComparisonCount = state.projectSources ? fundComparisonCount(human.text) : null
     state.allowedTools = new Set()
     const tools = request.tools.flatMap(tool => {
@@ -548,6 +644,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         parameters: planningPanelSchema(!sourcePlanning ? tool.parameters : prototypeSource
           ? prototypeCreationParameters(tool.parameters, !documentPaths) : sourceCreationParameters(tool.parameters)) }]
       if (documentExclusive || state.directBoard && manualCanvasTool(tool.name)) return []
+      if (state.publicSeries && !seriesTools.has(tool.name) &&
+          !(tool.name.startsWith('ework__') && authorizedReader(ctx.tools?.get?.(tool.name,agent)))) return []
       if (tool.name === OBSERVED_SOURCES_TOOL && simulation) return []
       const evidence=prototypeEvidenceSchema(tool,state.evidenceTargets)
       if(evidence){
@@ -566,6 +664,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
     })
     state.sourceSchemas = tools
     state.sourceProgress.updateTools(tools)
+    const waitHint=state.sourceProgress.waitGuidance()
+    if(waitHint)request={...request,system:[request.system,waitHint].filter(Boolean).join('\n')}
     const readingGuidance=workbenchReadingGuidance(requestNarrative,pastedBlocks)
     const pastedGuidance=hasPastedTable && [
       '【直接复用消息原表】本轮有 '+pastedBlocks.length+' 个可绑定表段。用 sharedDatasets:[{id,label,pastedTable:{block:1,header:true,numericFields:[数值列名]}}]，引用本轮用户原行。不要重抄 records、asOf、note。',
@@ -623,6 +723,14 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         tools.some(t=>t.name==='public_data_query')) {
       const turnEvents=events.slice(currentUser+1)
       const reads=turnEvents.filter(e=>['tool/call','tool/code-dispatch'].includes(e.type))
+      state.compactEligible=!availableSources.length
+      // A retry is another model decision, not a captured plan. Recheck
+      // capabilities, user ownership and scope with this request's tools.
+      if(state.emptyStep&&state.compactEligible&&reads.every(e=>e.data?.turn===turn&&e.data?.step<state.emptyStep)){
+        const retry=compactPublicOffer(request,tools,human.text)
+        state.emptyStep=undefined
+        if(retry)return retry
+      }
       const trusted=symbol=>tools.find(t=>state.allowedTools.has(t.name)&&t.name.startsWith('ework__')&&
         ctx.tools?.get?.(t.name,agent)?.[symbol]===true)
       const closing=fundCloseScope(human.text)&&(reads.length||!availableSources.length)
@@ -650,7 +758,13 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       const offerReads=bindingOfferReads(human.text,reads,turnEvents,observedSources)
       if(!reads.length&&!availableSources.length){
         const discovery=priceDiscoveryContext(request,tools,human.text)
-        if(discovery)return discovery
+        if(discovery){
+          const offer=await withIssuerHints(discovery,human.text,state.signal)
+          if(currentPlanning(agent)!==state||state.allowedTools!==allowed||state.sourceSchemas!==tools||
+             workbenchCreationRequest(agent.session)?.messageId!==human.messageId)
+            throw Error('工作台需求已更新，请按当前消息继续。')
+          return offer
+        }
       }
       const prices=pricePlanningOffer(human.text,offerReads,observedSources)
       if(prices&&!prices.views.length&&!availableSources.length)return bindingPlanningContext(request,tools,[],prices.hint)
@@ -658,6 +772,10 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
         '已核对证券身份。创建后组件自行获取最近 '+prices.views[0].library.options.visibleBars+' 个交易日，日线、成交量、先峰后谷的最大收盘回撤及原数使用相同区间。省略 compose。不要再请求历史数据或另算快照。',prices.suggestion,true)
       if(prices?.views.length){
         const planned=bindingPlanningContext(request,tools,prices.views,
+          prices.views[0].publicData?.quoteTurnover?
+          '已核对最新价、涨跌幅、原报成交额和报价时间。用 equity-prices 直接交付同一张可排序表格，不另做静态快照。':
+          prices.views[0].publicData?.quoteActivity?
+          '已核对原报涨跌幅、涨跌额和整手成交量。直接提交 equity-prices 绑定，一张卡内含原报涨跌幅排行、逐行联动报价和原表，不换基准，不再单独创建行情面板。':
           '已取得本轮腾讯报价，以下绑定会把比较结果和原表作为同一个组件刷新。用 type="market"、binding="equity-prices"、layout="wide"，省略 compose。内含基准切换、排序、双侧原价与公式。另交静态图只保留旧报价，不能满足持续跟踪。',prices.suggestion,prices.suggestion.complete===true||prices.suggestion.quoteTimeOnly===true)
         const result=projectPriceResults(planned,prices,offerReads,turnEvents,human.messageId)
         state.verifiedPrices=result!==planned
@@ -722,6 +840,8 @@ export function registerWorkbenchExecutionPolicy(ctx, { readDocumentEvidence } =
       if(discovery)return discovery
       if(!availableSources.length&&!reads.length){
         const {views,note}=planningBindings(human.text)
+        const pair=initialDailyPairContext(request,tools,human.text,views)
+        if(pair)return pair
         const tabs=initialTabContext(request,tools,human.text,views)
         if(tabs)return tabs
         const downloads=initialDownloadContext(request,tools,human.text,views)

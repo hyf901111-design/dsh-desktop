@@ -157,7 +157,7 @@ export class AccountService {
         signal,
         this.sessionAbort.signal,
         AbortSignal.timeout((route.startsWith('/attachments/') || route.startsWith('/history/attachments/') ||
-          route.startsWith('/cloud-knowledge') || route === '/digital-office/reply') ? 90_000 : 15_000)
+          route.startsWith('/cloud-knowledge') || route === '/digital-office/reply' || route === '/digital-office/guard') ? 90_000 : 15_000)
       ])
     })
     if (generation !== this.generation) {
@@ -454,12 +454,13 @@ export class AccountService {
   get composerVoiceAvailable(): boolean {
     return !!this.commandVoiceSession && this.composerVoiceGate.ready
   }
-  async openComposerVoice(signal: AbortSignal, receive: Parameters<typeof connectHostedComposerVoice>[0]['receive']) {
+  async openComposerVoice(signal: AbortSignal, receive: Parameters<typeof connectHostedComposerVoice>[0]['receive'], retryOpening?: () => boolean) {
     if (!this.composerVoiceAvailable) return undefined
     const lifetime = AbortSignal.any([this.sessionAbort.signal, signal])
     let refusal: HandshakeRejection | undefined
     const voice = await connectHostedComposerVoice({
       rejected: value => { refusal = value },
+      retryOpening: retryOpening && (() => !lifetime.aborted && this.composerVoiceAvailable && retryOpening()),
       origin: this.origin, authorization: 'Bearer ' + this.token,
       signal: lifetime, receive: event => {
         receive(event)

@@ -13,8 +13,9 @@ export function financialWidgetSources(spec){
   return [{id:'kraken',name:'Kraken'},...(allowed?[{id:'bitfinex',name:'Bitfinex'}]:[])]
  }
  if(['watchlist','quote','indices'].includes(spec.widget)){
-  const sources=[{id:'default',name:spec.widget==='indices'?'腾讯财经 / Yahoo Finance':'腾讯财经'},{id:'backup',name:spec.widget==='indices'?'新浪财经 / 东方财富 / Cboe / Yahoo Finance':'新浪财经 / Yahoo Finance'}]
-  if(spec.widget==='quote'&&['SH','SZ','BJ'].includes(spec.symbols?.[0]?.market))
+  const domestic=spec.widget==='quote'&&['SH','SZ','BJ'].includes(spec.symbols?.[0]?.market)
+  const sources=[{id:'default',name:spec.widget==='indices'?'腾讯财经 / Yahoo Finance':domestic&&spec.period==='1d'&&spec.adjustment==='none'?'腾讯优先 · 新浪备用':'腾讯财经'},{id:'backup',name:spec.widget==='indices'?'新浪财经 / 东方财富 / Cboe / Yahoo Finance':'新浪财经 / Yahoo Finance'}]
+  if(domestic)
    sources.push({id:'tushare',name:'Tushare · 收盘日线'},{id:'datapro',name:'火山方舟专业数据集 · 收盘日线'})
   return sources
  }

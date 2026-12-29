@@ -6,10 +6,10 @@ import {
 } from '../../shared/command-interface'
 import type { KnowledgeFilter } from '../../shared/knowledge-library'
 import { splitConstraint,politeStart } from './scene-constraints'
-import { lookupObject, repeatedSearchObject, searchWordEnding, spokenSearchEnd } from './interface-clauses'
+import { lookupObject, repeatedSearchObject, searchWordEnding, spokenSearchEnd, spokenListLiteral } from './interface-clauses'
 import { keywordConditions } from './interface-projection'
 import { envelopePlan } from './list-envelope'
-import { echoedTaskField, formFilter, urgentTaskChoice, literalFilter, literalListSwitch, literalTaskAssignments, relativeOrder, retainedOrder, spokenFields } from './interface-form'
+import { echoedTaskField, formFilter, urgentTaskChoice, literalFilter, literalListSwitch, literalTaskAssignments, spokenMenuEdits, relativeOrder, retainedOrder, spokenFields } from './interface-form'
 import { sameLabel, syllables } from './interface-sounds'
 
 // One constraint per field. A requirement to keep a value is a precondition,
@@ -37,6 +37,11 @@ const statusWords: Record<string, string> = {
   已结束: 'completed',
 }
 function option(text: string, surface: string): Atom | undefined {
+  if(surface==='scheduled'&&/(?:状态|类型)(?:就用|先用|放在)/u.test(text)){
+    const selected=literalListSwitch(text,'scheduled')
+    if(selected?.field==='type'||selected?.field==='status')
+      return {cell:{field:selected.field,id:selected.value},exact:true}
+  }
   const schema = spokenFields(surface)
   if (!schema) return
   // Treat a common sound-alike as a witness only. The action must be present
@@ -100,7 +105,7 @@ const query = new RegExp('^(?:' + box + ')(?:设为|设成|改成|改为|换成|
 // Never send action words captured by a greedy text slot to the search box,
 // including when the general single-control planner handles the utterance.
 const mixedQuery =
-  /清[空除掉理]|保[持留]|沿用|不变|留着|只筛|限定|改[为成回]|设(?:置)?[为成]|任务类型|任务状态|(?:状态|类型|分类)(?:都|也|先|筛选|选到|切到|换成|调到)|^(?:内容|关键[词字]|词)(?:换成|改为|改成|设成)|^(?:条件|关键[词字]|范围)(?:就|先|再|都)/u
+  /^(?:框|栏)(?:里面?|中|内)的|清[空除掉理]|保[持留]|沿用|不变|留着|只筛|限定|改[为成回]|设(?:置)?[为成]|任务类型|任务状态|(?:状态|类型|分类)(?:都|也|先|筛选|选到|切到|换成|调到)|^(?:内容|关键[词字]|词)(?:换成|改为|改成|设成)|^(?:条件|关键[词字]|范围)(?:就|先|再|都)/u
 export function assertSearchLiteral(value: string) {
   if (mixedQuery.test(value)) throw Error(noScope)
 }
@@ -126,7 +131,10 @@ function search(text: string): Atom | undefined {
     if (word?.exact && word.cell.id === assumed[1]) return { cell: { ...word.cell, keep: true }, exact: true }
     return
   }
-  if (clear.test(text)) return { cell: { field: 'search', id: '' }, exact: true }
+  // A named input owns this verb. Never send a truncated instruction
+  // such as “栏里的内容清…” to the search box as a new literal.
+  if (clear.test(text)||/^(?:搜索|检索)[框栏](?:里面?|中|内)的(?:内容|文字|字|关键[字词])清一下$/u.test(text))
+    return { cell: { field: 'search', id: '' }, exact: true }
   const scope = query.exec(text)
   const related = /^(.)显示(.)(.+?)(?:有关|相关)的(?:项目|结果|条目|任务|工具|文件)$/u.exec(text)
   if (
@@ -455,24 +463,29 @@ function boxWitness(literal: string, heard: string, term: string, view: Interfac
 // often disappears. Only a complete named field, its selected option
 // and a second explicit assignment or search can delimit this literal. In
 // particular do not split a term which happens to mention a field.
-function scopedAssignment(text: string, surface: string): Atom[] | 'incomplete' | undefined {
+function scopedAssignment(text: string, surface: string, spokenLookup=false): Atom[] | 'incomplete' | undefined {
   if (surface !== 'scheduled' && surface !== 'integrations') return
   const body = text.replace(/^[你您](?=把|将|给我|帮我)/u, '').replace(start, '')
     .replace(/^(?:快点?|赶紧|立刻|马上)(?:把|将)?(?=(?:任务)?(?:类型|状态)|分类|类别)/u,'')
   const assignment = /^((?:任务状态|状态|任务类型|类型|分类|类别).{2,16}?)(?:再)?(?:把|将)?(?:搜索词|关键[词字]|搜索框|检索词)(?:设(?:置)?[成为]|改[成为]|换成|填入|填上|输入|填)(.*)$/u.exec(body)
   // Keep 下 in 下周/下一期. Only a full 一下 belongs to the verb.
   // Leave longer coordinated filters for the ordinary clause splitter.
-  const match = assignment ?? /^((?:任务状态|状态|任务类型|类型|分类|类别)(?:调整?[到成为]|改[成为]|切换?[成到]|换[成到]|设(?:置)?[成为]|筛选?[成为])[\p{Script=Han}a-zA-Z]{2,5}?)(?:然后再?|接着|再)?(?:搜索(?!词|框|栏|范围|条件|内容)|搜一搜|搜(?!索)|查找|检索(?!词|框|栏))(?:一下)?(.*)$/u.exec(body)
+  const match = assignment ?? /^((?:任务状态|状态|任务类型|类型|分类|类别)(?:调整?[到成为]|改[成为]|切换?[成到]|换[成到]|设(?:置)?[成为]|筛选?[成为]|就用|先用|放在)[\p{Script=Han}a-zA-Z]{2,5}?)(?:然后再?|接着|再)?(?:搜索(?!词|框|栏|范围|条件|内容)|搜一搜|搜(?!索)|查找|检索(?!词|框|栏))(?:一下)?(.*)$/u.exec(body)
   if (!match || glue.test(match[1]!)) return
   const field = match[1]!.replace(/^((?:任务)?(?:状态|类型)|分类|类别)筛选?[成为]/u, '$1设为')
   const facet = option(field,surface)
   const term = assignment ? match[2]! : lookupObject(spokenSearchEnd(match[2]!))
   const named = !assignment && searchWordEnding.test(term)
+  // A complete spoken lookup can keep the last syllable through parsing.
+  // Only groundQuery may shorten it, using the destination list. This is
+  // not authority to rewrite assignments, typed input or a second reading.
+  const particle=!assignment && spokenLookup && /^\p{Script=Han}{2,12}[啊呀哦啦]$/u.test(term) &&
+    !/[吗呢吧呗啊呀哦嘛哈啦]$/u.test(term.slice(0,-1)) && /(?:再搜一下|再搜索)/u.test(body)
   if (!assignment && (term.length < 2 || !facet?.exact ||
-      /算了|等一下|等等|取消|撤回|先不|还是|或者|怎么样|告诉我|停下|关掉|念一下|下吧|一下$|[啊呀哦嘛]$/u.test(term) ||
+      /算了|等一下|等等|取消|撤回|先不|还是|或者|怎么样|告诉我|停下|关掉|念一下|下吧|一下$|嘛$/u.test(term) || (!particle && /[啊呀哦]$/u.test(term)) ||
       (!named && /吧$/u.test(term)))) return 'incomplete'
   if (!facet || facet.cell.keep || !plainListTerm(term) || glue.test(term) ||
-      /给我|帮我|看看|看一下|下吧|切换|换成|只要|不动|就行|[吗呢啦]$|[?？]/u.test(term) || (!named && /呗$/u.test(term)))
+      /给我|帮我|看看|看一下|下吧|切换|换成|只要|不动|就行|[吗呢]$|[?？]/u.test(term) || (!particle && /啦$/u.test(term)) || (!named && /呗$/u.test(term)))
     return 'incomplete'
   return [facet, {cell:{field:'search',id:term},exact:true}]
 }
@@ -506,7 +519,7 @@ function scopedReset(text:string, surface:string): Atom[] | undefined {
 }
 
 const spacedToken = /[A-Za-z0-9]\s+[A-Za-z0-9]/u
-function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
+function scan(raw: string, surface: string, spokenLookup=false): Atom[] | 'incomplete' | undefined {
   if (raw.length > 120) return
   // Speech can spell out a public integration tab. Leave free text
   // untouched, including another MCP later in the search term. Accept
@@ -532,7 +545,7 @@ function scan(raw: string, surface: string): Atom[] | 'incomplete' | undefined {
     return
   const joined = raw.normalize('NFKC').replace(/[\s,、。!;]+/gu, '')
     .replace(/^(?:嘿|嗨|哎)?(?:助手|搭档)(?=(?:请你?|先|帮我|给我|把|将){0,3}(?:任务)?(?:状态|类型|分类|类别))/u,'')
-  const scoped = scopedReset(joined, surface) ?? scopedAssignment(joined, surface)
+  const scoped = scopedReset(joined, surface) ?? scopedAssignment(joined, surface, spokenLookup)
   if (scoped) return scoped
   // ASR sometimes elides the pause between two assignments. Only split
   // before a complete field name plus operation, never at a file/row label.
@@ -701,16 +714,24 @@ export function searchThenFilter(raw:string) {
   if(!find)return
   const prefix=text.slice(0,find.index).replace(/ /gu,'')
   const nav=/^(?:去|前往|到|打开|回到|进入|切换?到)(定时任务|计划任务|任务中心|插件中心)(?:页面|页)?[，,]?(?:在?(?:当前|这个)?列表(?:里面?|中|内)?)?[，,]?(?:帮我|给我|替我)?$/u.exec(prefix)
-  if(!nav&&!/^(?:把|在|将)?(?:当前|这个)?任务列表(?:里面?|内|中)$/u.test(prefix))return
+  // A bare “列表” names the visible list only. It authorizes no
+  // navigation. The live surface must offer the exact named selector.
+  const here=/^(?:把|在|将)?(?:当前|这个)?(任务)?列表(?:里面?|内|中)?[，,]?(?:帮我|给我|替我)?$/u.exec(prefix)
+  if(!nav&&!here)return
+  // “把列表里搜出 X 的，状态…” has its own paired grammar. Let it
+  // validate the complement instead of treating 出 and 的 as data.
+  if(here&&!here[1]&&spokenListObject(raw))return
   const rest=text.slice(find.index+find[0].length)
-  const edge=/([，,]?(?:然后再?|再|接着|顺便|并且)?[，,]?[把将]?)(?:任务)?(状态|类型|分类|类别)(?:筛选)?([，,]?)(给我|帮我)?(?=改|设|选|切|换|只看|就看|筛)/u.exec(rest)
+  // Quoted dictation owns the entire string, including selector words.
+  if(here&&!here[1]&&/^(?:“[^“”]+”|「[^「」]+」|"[^"]+")$/u.test(rest))return
+  const edge=/([，,]?(?:然后再?|再|接着|顺便|并且)?[，,]?[把将]?)(?:任务)?(状态|类型|分类|类别)(?:筛选)?([，,]?)(给我|帮我)?(?=改|设|选|切|换|只看|就看|就选|筛)/u.exec(rest)
   if(!edge)return
   const term=rest.slice(0,edge.index)
-  const change=/^(改[成为]|设(?:置)?[成为]|选中?|切换?到|换成|只看|就看|筛[成为])([a-zA-Z\p{Script=Han}]{2,5}?)([吧呀啊]?)$/u.exec(rest.slice(edge.index+edge[0].length))
+  const change=/^(改[成为]|设(?:置)?[成为]|(?:就)?选中?|切换?到|换成|只看|就看|筛[成为])([a-zA-Z\p{Script=Han}]{2,5}?)([吧呀啊]?)$/u.exec(rest.slice(edge.index+edge[0].length))
   if(!change||/[\r\n?？]/u.test(raw)||!plainListTerm(term)||
      /这[一条项个]|那[一条项个]|任务|记录|[的把将和或与]$|出来|搜到|就好|就行|给我|帮我|同事|说|之前|之后|下次|稍后|如果|开头|结尾|先别|文件|这次|那次|改为|然后|[啊呗吧呀]$/u.test(term))return null
   const field=literalFilter(edge[2]+'选'+change[2])
-  const plugin=nav?.[1]==='插件中心'
+  const plugin=nav?.[1]==='插件中心'||!!(here&&!here[1]&&field?.field==='category')
   if(!field||(plugin?field.field!=='category':field.field!=='type'&&field.field!=='status'))return null
   // “年度任务状态” could be a longer title or a task edit. An
   // explicit 任务 needs a filter cue. 把 alone may end a name (拖把).
@@ -718,7 +739,7 @@ export function searchThenFilter(raw:string) {
   if(namedTask&&!edge[0].includes('筛选')&&!/^(?:就看|只看|筛)/u.test(change[1]!))return null
   const divider=edge[1]!.replace(/[把将]$/u,'')
   const boundary=divider||(!namedTask&&!edge[1]&&
-    (edge[3]||edge[4]||/只看|就看/u.test(change[1]!)))
+    (edge[3]||edge[4]||/只看|就看|就选/u.test(change[1]!)))
   const query=spokenTaskTerm(find[0],term)
   if(!taskSearchCells(field,query))return null
   return {go:nav?(plugin?'plugin' as const:'scheduled' as const):undefined,
@@ -751,15 +772,23 @@ function queryBeforeFilter(raw: string) {
     return false
   const boundary = left !== word || /^[把将]/u.test(target)
   const ending = clause.slice(target.length).replace(/[，, ]/gu, '')
-  return { cells: [cells[0]!, filter.cell], boundary, list: head.includes('列表'), ending }
+  // A pause can land on the far side of the selector label. Only this
+  // closed label followed by an imperative can attest to a shifted break.
+  // Keep the entire reading for comparison, not just the interpreted IDs.
+  const moved = /^(?:任务)?(?:状态|类型)筛选[，,](?=先(?:选|改[成为]|切到|换成|设为))/u.test(target)
+  return { cells: [cells[0]!, filter.cell], boundary, list: head.includes('列表'), ending,
+    moved, words: text.replace(/[，,]/gu,'') }
 }
 
 function pairedQueryFirst(raw: string, local: string | undefined) {
   const a = queryBeforeFilter(raw), b = local ? queryBeforeFilter(local) : undefined
   if (a === undefined && b === undefined) return
-  if (!a || !b || a.ending !== b.ending || JSON.stringify(a.cells) !== JSON.stringify(b.cells) ||
-      (!a.boundary && !b.boundary && (!a.list || !b.list || !a.ending)))
+  if (!a || !b || a.ending !== b.ending || JSON.stringify(a.cells) !== JSON.stringify(b.cells))
     throw Error(noScope)
+  if (!a.boundary && !b.boundary) {
+    const shifted = (a.moved || b.moved) && a.words === b.words
+    if (!a.list || !b.list || (!a.ending && !shifted)) throw Error(noScope)
+  }
   return a.cells
 }
 
@@ -793,13 +822,15 @@ function linkedTaskEdits(raw:string) {
 
 // A fallback may recognize a valid single selector in one hearing even
 // when the other contains two. Require both fields before any write.
-export function assertTaskEdits(raw:string, changes:readonly InterfaceChange[]) {
+export function assertTaskEdits(raw:string, changes:readonly InterfaceChange[], onlineFinal=false) {
   const first = queryBeforeFilter(raw)
   if (first === false) throw Error(noScope)
   const pair = first ? undefined : linkedTaskEdits(raw)
   const required = first?.cells ?? (pair ? [pair.first.cell, pair.second.cell] : [])
   for (const cell of required) {
-    if(!changes.some(c=>c.field===cell.field&&c.value===cell.id))throw Error(noScope)
+    const full=onlineFinal && pair?.particle==='呗' && cell.field==='search'
+      ? spokenListLiteral(raw,cell.id) : cell.id
+    if(!changes.some(c=>c.field===cell.field&&(c.value===cell.id||c.value===full)))throw Error(noScope)
   }
 }
 
@@ -1058,7 +1089,7 @@ function pairedGreeting(raw:string,peer:string){
   return name&&raw.startsWith('黑'+name)?'嘿'+raw.slice(1):raw
 }
 
-function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot): Cell[] | undefined {
+function combine(raw: string, local: string | undefined, surface: string, view?: InterfaceSnapshot, spokenLookup=false): Cell[] | undefined {
   if(local){
     const fields=addressedFilter(raw,local,surface)??addressedFilter(local,raw,surface)
     if(fields)return fields
@@ -1123,7 +1154,7 @@ function combine(raw: string, local: string | undefined, surface: string, view?:
     raw=pairedGreeting(raw,local)
     local=peer
   }
-  let a = scan(raw, surface)
+  let a = scan(raw, surface, spokenLookup && !local)
   let b = local ? scan(local, surface) : a
   if (local && Array.isArray(b) && !Array.isArray(a)) a = sameSearchStep(local,raw,b) ?? visibleSearch(local, raw, b, view) ?? a
   else if (local && Array.isArray(a) && !Array.isArray(b)) b = sameSearchStep(raw,local,a) ?? visibleSearch(raw, local, a, view) ?? b
@@ -1169,6 +1200,17 @@ function disputedFilterLookup(raw: string) {
 export function needsTaskLookup(raw:string) {
   const text=raw.replace(/[\s，,。.!！]/gu,'')
   return /(?:状态|类型)(?:筛选[栏框]?|[这那](?:边|里|儿|一?[栏项]))?(?:先|直接|就)?(?:换[成到为]|切换?[到成为]|设(?:置)?[为成]|调整?[到成为]|改[成为]|挑|选[中为成择]?|筛选?[成为到])(?:[已以](?:开启|暂停|完成)|全部(?:类型)?|全局任务|组[件建]任务)(?:然后再?|接着再?|再|并且|顺便|同时)?(?:帮我|给我|替我)?(?:搜(?!索?[栏框词]|索?(?:条件|内容|范围|关键[字词]))|(?:查找|检索)(?![框栏词]|条件|内容|范围)|(?:把|将)?(?:关键[字词]|检索词|搜索词)(?:改[成为]|设[为成]|换成))/u.test(text)
+}
+
+// Cloud recognition can drop a lookup verb and keep the rest of
+// "分类选…，列表…". Never apply only the prefix. Known count questions,
+// plain list names, complete pairs and literal searches are independent.
+const spokenOptions=[interfaceFields.status,interfaceFields.type,interfaceFields.category].flatMap(values=>Object.values(values))
+const listTail=new RegExp('(?:状态|类型|分类|类别).{0,10}(?:'+spokenOptions.join('|')+')'+
+  '(?:然后|再|接着)?(?:去|在|到)?(?:当前|这个)?列表(.+)$','iu')
+export function unresolvedListTail(raw:string) {
+  const tail=listTail.exec(raw.replace(/[\s，,。.!！]/gu,''))?.[1]
+  return !!tail&&!/^(?:吧|啊|哦|呀|哈|一下|(?:里面?|中|内)?(?:总共|一共|共)?有?(?:多少|几)[个项条]?了?[呢啊呀]?[?？]?)$/u.test(tail)
 }
 
 // Describes a required pair, never permission to execute either half.
@@ -1271,6 +1313,15 @@ export function clearFilteredInput(raw:string): InputReset | undefined {
   const text=raw.normalize('NFKC').replace(/ /gu,'').replace(/[。!]$/u,'')
   const scoped=retainedTaskClear(text)
   if(scoped)return scoped
+  // A fronted object can share the previous imperative. Do not accept
+  // a bare 清了, a report (已经/我清了), or any object outside the input.
+  const order=/^([把将](?:任务)?(?:状态|类型|分类|类别)(?:改[成为]|设为|换成)[^,。]{2,6}),?((?:搜索|检索)[框栏](?:里面?|中|内)的(?:字|文字|内容|关键[字词])),?统统(清了|清空|清掉)$/u.exec(text)
+  if(order){
+    const field=literalFilter(order[1]!)
+    if(field&&['status','type','category'].includes(field.field))
+      return {field,id:'',key:text.replace(/,/gu,''),literal:true}
+    return
+  }
   const match=/^([^,。]{3,32})[,。]?(?:然后再?|接着再?|顺便|再|并且)[,。]?(?:请你?|帮我|给我|替我)?[把将]((?:搜索|检索)[框栏])(?:里面?|中|内)(?:剩下?|输入|填入)?的(字儿?|文字|内容|关键[字词])(?:全都|都|全部)?(?:给我)?(删掉|删除|清空|清掉|抹掉|清除)[吧啊呀呗]?$/u.exec(text)
   if (!match) return
   const lead=match[1]!.replace(/^(?:先|请你?|帮我|给我|替我|麻烦你?){0,3}(?:选(?:择|中|一下)?|切换?到|点开)(MCP|插件|技能|应用)(?:分类|类别)$/iu,'分类选$1')
@@ -1283,7 +1334,7 @@ export function clearFilteredInput(raw:string): InputReset | undefined {
 // A tab switch resets its search, so the box belongs to the new tab. Parse
 // each hearing in full before allowing either change. Only closed control
 // words can absorb punctuation or a corroborated homophone.
-function selectorAndBox(raw:string,surface:string) {
+function selectorAndBox(raw:string,surface:string,direct=false) {
   if(raw.length>110||!/(?:状态|类型|分类|类别)/u.test(raw)||/[\r\n?？]/u.test(raw)||
      !['integrations','scheduled'].includes(surface))return
   const clearInput=clearFilteredInput(raw)
@@ -1307,23 +1358,33 @@ function selectorAndBox(raw:string,surface:string) {
   if(clear.test(corrected.replace(/^只(?=清[空除掉理]|擦掉|抹掉)/u,''))||/^[把将]?(?:搜索|检索|查询)(?:栏|框)(?:里[面]?的?(?:字|内容|文字))?给?(?:清空|清掉|清除|清一?下|清理一下)$/u.test(corrected)){
     return {field,id:'',key:corrected,literal:corrected===clearText}
   }
-  const query=/^([在再]?(?:这个|当前)?列表(?:里[面]?|中|内))(搜一搜|搜索|搜|检索|查找)(?:一下)?([\p{Script=Han}A-Za-z0-9_-]{2,35})$/u.exec(tail)
+  // A bare 在搜… can describe an ongoing search. Only accept it as
+  // the second action when the other hearing contains a direct verb.
+  const query=/^([在再]?(?:(?:这个|当前)?列表(?:里[面]?|中|内))?)(搜一搜|搜搜|搜索|搜|检索|查找)(?:一下)?([\p{Script=Han}A-Za-z0-9_-]{2,35})$/u.exec(tail)
   if(!query||/^(?:下|一下|框|词|栏)|现在就|谢谢|就行|就好|[啊呀啦]$/u.test(query[3]!))return
+  // Task filters already have their own follow-up grammar. Keep
+  // spoken repeats and assignments on their existing paths as well.
+  if(!query[1]!.includes('列表') && (!direct||surface!=='integrations'||
+     /^(?:一遍|[索框栏词]|条件|内容|范围|关键[字词])|现在|马上|回到|发给|等下|点开|新建|密码|可以|已经|要不|才对|的意思|[了过]没?$|[几两一二三四五六七八九十\d]个?字$/u.test(query[3]!)))return
   const term=spokenSearchEnd(query[3]!)
-  if(!plainListTerm(term)||!taskSearchCells(field,term))return
-  return {field,id:term,key:query[3]!,literal:!query[1]!.startsWith('再')}
+  if(!taskSearchCells(field,term))return
+  return {field,id:term,key:query[3]!,literal:query[1]!=='在'&&!query[1]!.startsWith('再')}
 }
 
 function pairedSelectorAndBox(raw:string,peer:string,surface:string){
-  const a=selectorAndBox(pairedGreeting(raw,peer),surface)
-  const b=selectorAndBox(pairedGreeting(peer,raw),surface)
+  // Leave ordinary clause pairs to scan(), including its independent
+  // literal-boundary check for 再搜 versus 再收.
+  const direct=/搜搜|在搜/u.test(raw)||/搜搜|在搜/u.test(peer)
+  const a=selectorAndBox(pairedGreeting(raw,peer),surface,direct)
+  const b=selectorAndBox(pairedGreeting(peer,raw),surface,direct)
   if(!a&&!b)return
+  if(direct&&(disputedFilterLookup(raw)||disputedFilterLookup(peer)))throw Error(noScope)
   if(!a||!b||!a.literal&&!b.literal||a.field.field!==b.field.field||a.field.id!==b.field.id||
      a.id!==b.id||a.key!==b.key)throw Error(noScope)
   return [a.field,{field:'search',id:a.id}]
 }
 
-export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot) {
+export function listBatch(raw: string, local: string | undefined, view: InterfaceSnapshot, spokenLookup=false) {
   if (view.surface !== 'scheduled' && view.surface !== 'integrations') return
   const clearing=clearFilteredInput(raw) || (local && clearFilteredInput(local))
   if (clearing && (!local || (view.surface==='integrations')!==(clearing.field.field==='category'))) throw Error(noScope)
@@ -1331,6 +1392,14 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
     const role=clearing.keep
     const id=view.selected?.[role]
     if(!id||!view.fields[role]?.includes(id))throw Error(noScope)
+  }
+  if(view.surface==='scheduled'){
+    const edits=spokenMenuEdits(raw)
+    if(edits?.length){
+      const peer=local&&spokenMenuEdits(local)
+      if(!local||peer&&JSON.stringify(peer)===JSON.stringify(edits))return batchPlan(edits,view)
+      if(peer)throw Error(noScope)
+    }
   }
   const both=local&&pairedSelectorAndBox(raw,local,view.surface)
   if(both)return batchPlan(both,view)
@@ -1406,7 +1475,7 @@ export function listBatch(raw: string, local: string | undefined, view: Interfac
   }
   const guarded = envelopePlan(raw, local, view)
   if (guarded) return { ...guarded, expectedQuery: undefined }
-  const cells = combine(raw, local, view.surface, view)
+  const cells = combine(raw, local, view.surface, view, spokenLookup)
   if (!cells) {
     if (primary === false || peer === false) throw Error(noScope)
     if ([raw, local ?? ''].some((s) => /(?:状态|分类|类型)(?:再|先|都)?[改调切换设][到为成回]/u.test(s)))

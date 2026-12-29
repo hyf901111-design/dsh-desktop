@@ -7,6 +7,45 @@ import { incomeWindow } from '../packages/dsh-research-task-runtime/workbench-in
 
 const menu=raw=>planningBindings(raw).views.map(v=>v.id)
 
+it('recognizes a linked map brief with a time window and refresh instruction only in Research',()=>{
+ const quake='想看近期美国地震局记录的全球 4.5 级及以上地震，把过去 7 天按震级和深度分组，重点标出浅源强震，地图与列表联动，半小时更新一次。'
+ const weather='我想跟踪深圳的降雨，将近三天的观测按区县分组，地图和明细列表双向联动，每隔 30 分钟自动刷新。'
+ for(const fn of [classify,renderer]){
+  for(const text of [quake,weather]){
+   expect(fn(text,'research'),text).toMatchObject({kind:'workbench',request:text})
+   expect(fn(text),text).toBeNull()
+  }
+  for(const text of [
+   quake.split('，地图')[0],quake.replace('过去 7 天','这些数据'),quake.replace('把过去','过去'),
+   quake.replace('想看','据说想看'),quake.replace('地图与列表联动','地图旁边有列表'),
+   quake.replace('半小时更新一次','半小时更新了一次'),quake.replace('半小时更新一次','不需要半小时更新一次'),
+   quake.replace('地图与列表联动','在原来的地图与列表联动'),quake+'原有工作台上改。',
+   quake+'这个方案可行吗？',quake+'先别做，只要文字思路。',quake+'请整理成简报。',quake+'是需求举例。',
+   quake+'每小时刷新。',quake.replace('分组','不分组'),quake.replace('分组','分组之前先别做'),
+   weather.replace('每隔','不要每隔'),weather.replace('地图','已有地图'),weather+'改成蓝色。',
+   weather+'解释一下。',weather+'只发消息给我。',weather+'先给我一个设计稿。',weather+'不要新建工作台。',
+  ])expect(fn(text,'research'),text).toBeNull()
+ }
+})
+
+
+it('recognizes a softened request for a new board while leaving inspection and discussion alone',()=>{
+ const prompt='用腾讯行情做一下贵州茅台近60个交易日收盘价的最大回撤工作台，能看从峰值到谷底、最近一次是否修复，收盘后每天更新。'
+ const create=[prompt,'麻烦帮我搭一下外汇风险仪表盘。','做一下港口吞吐量对比看板，按年度对比。','根据世界银行的数据帮我做一下六国人口变化工作台。','请用欧洲央行参考汇率搭一下旅行换算工作台吧。']
+ for(const fn of [classify,renderer]){
+  for(const text of create)expect(fn(text,'research'),text).toMatchObject({kind:'workbench',request:text})
+  for(const text of [
+   '先不要做一下销售看板','请用汇率数据先别搭一下换汇看板','之前做一下报价工作台就失败了',
+   '用腾讯行情做一下行情看板要多久？','帮我做一下现有指标看板的检查','麻烦做一下这个看板的截图',
+   '如果做一下基金看板会怎样','如何做一下收益工作台','做一下现有工作台','做一下上一版看板',
+   '能不能帮我做一下行情看板？','同事说“做一下持仓工作台”','帮我翻译“做一下宏观工作台”',
+   '做一下收益工作台，只给我步骤。','做一下持仓看板，先别建。','做一下收益工作台，不用生成。','做一下收入工作台的演示文稿',
+   '做一下已有工作台的布局优化','做一下看板的生成率统计','做一下工作台生成速度分析','做一下生成成功率统计，别动工作台',
+   '做一下换汇看板吗？','帮我做一下清理当前看板'
+  ]) expect(fn(text,'research'),text).toBeNull()
+ }
+})
+
 it('routes a new comparison table in Research without assuming an existing card',()=>{
  const brief='我想在研究里做一张能看盘的白酒股对比表，贵州茅台、五粮液、山西汾酒、洋河股份、泸州老窖和古井贡酒这六家，开市后请用最新行情。默认按相对昨收的涨跌幅排序，也能切到相对开盘价看强弱。点开一行要能核对最新价、开盘、昨收、最高、最低和报价时间，原始报价也留着。'
  const requests=[brief,

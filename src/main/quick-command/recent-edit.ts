@@ -109,10 +109,60 @@ const rollbackCell=scopedRollback('(?:这张?)?表格?',
 const rollbackCard=scopedRollback('(?:当前)?(?:画布|看板|卡片|组件)','(?:刚才|刚刚)的(?:编辑|修改|调整)')
 const restorePrior=/^[把将](?:刚才|刚刚)的?(?:编辑|修改|调整)撤销?了直接恢复原状$/u
 
+// A negative appraisal is part of the object only when the speaker
+// names one very recent edit and then explicitly asks to undo it.
+// Retain the entire wording for agreement. Never strip negation from
+// a free-form utterance or let a bare “撤了” imply a command.
+const recentlyEdited = just+'(?:改|调整|修改)(?:过)?的[那这][一1](?:下|步|笔|处)'
+const oneLocation = '(?:'+just+sheetPlace+'|'+sheetPlace+just+')' +
+  '(?:动|改|修改|调整)(?:过)?的[那这][一1]?格'
+const editFeedback = '(?:改得?不太?合适|改完不太?好看|改错了)'
+const oneUndo = '(?:'+reverseCell+'|撤销[一1]步)'
+const addressedUndo = '(?:帮我|给我|替我|请你?|麻烦你?){1,2}(?:给?'+oneUndo+'|给撤了|撤了(?=吧|就行|就好))'
+const directiveEnd = '(?:'+addressedUndo+'|'+oneUndo+'|撤销?了(?=吧|就好|就行))'
+const undoLead = '^(?:哎[呀哟]?|哦|嗯|啊|诶)?'
+const undoTail = '(?:吧|嘛|啊|呗|就好|就行)?$'
+const revisedCell = new RegExp(undoLead+'(?:'+
+  '(?:还是)?'+politeness+oneUndo+recentlyEdited+
+  '|[把将]?(?:'+oneLocation+'|'+oneTableWrite+')(?:不对|'+editFeedback+')'+directiveEnd+
+  '|[把将]?'+oneTableWrite+addressedUndo+
+  ')'+undoTail,'u')
+const thisChange = '(?:这[一1](?:下|步|次)|'+just+'[那这][一1]?(?:下|步|次))'
+const revisedCard = new RegExp(undoLead+'(?:'+
+  thisChange+editFeedback+directiveEnd+
+  '|不对'+thisChange+addressedUndo+
+  ')'+undoTail,'u')
+
+// The classifier 个 sounds like 格. It cannot establish a cell on
+// its own. Match the whole singular command, keep time, pronoun, verb
+// and qualifiers, and require an explicit cell from at least one ASR.
+// A single inferred question mark is possible on a final 吧 or 呗.
+const recentPoint = '(?:我?'+just+'|'+sheetPlace+'我?(?:'+just+'|最后))'+
+  '(?:动|改|改动|调|调整|修改)(?:过)?的[那这](?:一[格个]|格)'
+const askUndo = '(?:替我|给我|帮我|请你?|麻烦你?)'
+const reversePoint = '(?:'+reverseCell+'|退回[来去])'
+const pointOrder = new RegExp(undoLead+'(?:'+
+  '[把将]?'+recentPoint+askUndo+reversePoint+'|'+askUndo+reversePoint+recentPoint+
+  ')(?:吧|呗|快点|就好|就行)?$','u')
+function pointReading(text:string) {
+  if (text.length>50 || !/撤|退回/u.test(text)) return
+  const words=text.replace(/[ ，,]/gu,'').replace('1','一')
+  const question=/[?？]$/u.test(words)
+  if(question&&!/[吧呗][?？]$/u.test(words))return
+  const statement=words.replace(/[?？。.!！]$/u,'')
+  if(!pointOrder.test(statement))return
+  return {question, explicit:/[这那]一?格/u.test(statement), words:statement.replace(/([那这]一)个/u,'$1格')}
+}
+export function pairedPointUndo(text:string,local?:string){
+  if (!local) return false
+  const a=pointReading(text), b=a&&pointReading(local)
+  return !!(a && b && (a.explicit||b.explicit) && !(a.question&&b.question) && a.words===b.words)
+}
+
 export function spokenCellRollback(raw:string){
-  if(raw.length>52||!raw.includes('表')||!raw.includes('撤')||/[\r\n?？]/u.test(raw))return
+  if(raw.length>52||!raw.includes('撤')||/[\r\n?？]/u.test(raw))return
   const words=raw.replace(/[ ，,]/gu,'').replace(/[。.!！]$/u,'')
-  if(rollbackCell.test(words))return words.replace('1','一')
+  if(revisedCell.test(words) || rollbackCell.test(words))return words.replace('1','一')
 }
 
 export function sheetContentUndo(raw:string) {
@@ -223,23 +273,49 @@ const recentCardAction = new RegExp(cardEditLead + '的' + cardEditScope + '(?:�
 const recentStep = new RegExp('^[嗯啊哦诶哎]?[把将]?' + moments + '[这那]步' + listener +
   '(?:' + backOne + '|退回[去来])[啊吧呗]?$','u')
 
+// A single relative step can be expressed as a completed edit of
+// a card. Preserve the entire target (including the verb) for the final
+// agreement, and route it to the one-property receipt, never a batch.
+const relativeLead = '^' + politeness + '先?[把将]' + moments + '(?:修改|改|调整|编辑)'
+const relativeCard = relativeLead + '(?:卡片|组件)的[这那][一1]'
+const relativeStep = new RegExp(relativeCard + '(?:步|次|下)' + listener + '?' + backOne + '[吧啊呗]?$', 'u')
+const relativePrefix = new RegExp(relativeCard + '(?:步|次|下|项)?撤(?:[销回掉](?:来|去|一)?)?$','u')
+const restoredStep = new RegExp('^' + politeness + '[把将]' + oneAction + backOne +
+  '(?:恢复|还原)到?(?:先前|原先|之前|原来)的(?:样子|状态)$','u')
+const relativeObject = new RegExp('(' + relativeCard + ')([步次下项]?)撤([销回掉])$','u')
+const shortCard = new RegExp(relativeLead + '卡的$','u')
+
+// In a growing partial the recognizer may finish 卡片 after 的, then
+// insert a classifier before 撤. No free deletion, negation, different
+// number or change of object is an alignment. Final readings stay literal.
+function relativeExtension(before:string,after:string) {
+  if(shortCard.test(before))return after.startsWith(before.slice(0,-1)+'片的')
+  const a=relativeObject.exec(before),b=relativeObject.exec(after)
+  if(!a||!b||a[1]!==b[1])return false
+  if(a[2]===b[2])return a[3]==='销'&&b[3]==='回'
+  return (!a[2]||a[2]==='项')&&!!b[2]&&a[3]===b[3]
+}
+
 // Buffer a possible undo ending on device. A false start such as
 // “撤回一…” cannot start a stream or supply the missing word.
 const editTail = new RegExp(cardEditLead + '[的得]' + cardEditScope +
   '(修改|调整|改动|更改)(?:\\1)?撤(?:[回销掉](?:撤|一)?)?$','u')
 export function pendingCardUndo(text: string) {
-  return text.length <= 54 && text.includes('撤') && editTail.test(text)
+  return text.length <= 54 && text.includes('撤') && (editTail.test(text) || relativePrefix.test(text))
 }
 
 export function completeCardUndo(text: string) {
-  return text.length <= 54 && recentCardAction.test(text.replace(/[。.!！]$/u,''))
+  if (text.length > 54) return false
+  const words=text.replace(/[。.!！]$/u,'')
+  return recentCardAction.test(words)||relativeStep.test(words)
 }
 
 // Keep the full original subject and scope. Allow only 做得 → 做的
 // and a repeated noun or verb fragment during word alignment.
 const editPrefix = new RegExp(cardEditLead + '(?=[得的])','u')
 export function continuesCardUndo(before: string, after: string) {
-  if (!before || before.length > 54 || after.length > 54 || !before.includes('做')) return false
+  if (!before || before.length > 54 || after.length > 54) return false
+  if (!before.includes('做')) return relativeExtension(before,after)
   const lead = editPrefix.exec(before)?.[0]
   if (!lead || !after.startsWith(lead + '的')) return false
   const previous = before.slice(lead.length + 1)
@@ -249,11 +325,13 @@ export function continuesCardUndo(before: string, after: string) {
   return next.startsWith(previous) && /^(?:修改|调整|改动|更改)(?:撤(?:[销回掉](?:撤|一下?)?)?)?$/u.test(next)
 }
 
-// Only the final 下 may arrive after the pause. The final preview and
+// A closing 下 or directional 来/去 may arrive after the pause. The final preview and
 // both final readings must still match the peer before a single undo.
 export function endsCardUndo(part: string, peer: string) {
-  return /撤[销回掉]一$/u.test(part) && completeCardUndo(peer) &&
-    peer.replace(/[。.!！]$/u,'') === part + '下'
+  if(!completeCardUndo(peer))return false
+  const words=peer.replace(/[。.!！]$/u,'')
+  if(relativeStep.test(words))return part.endsWith('撤回')&&(words===part+'来'||words===part+'去')
+  return /撤[销回掉]一$/u.test(part)&&words===part+'下'
 }
 
 export function singleBoardUndo(raw: string) {
@@ -264,8 +342,8 @@ export function singleBoardUndo(raw: string) {
   // Both the earlier state and a literal single undo must be present.
   // Do not infer undo from “取消”, silence or a change of mind alone.
   if (/^(?:我(?:现在)?(?:想要?|要))?(?:回到|恢复到)(?:刚才)?(?:改|修改|编辑)(?:动)?之?前(?:的样子|那样|原样)(?:请你?|帮我|给我)?撤销(?:掉)?上(?:一|1)步(?:修改|操作)?[吧啊呗]?$/u.test(text))return text.replace('1','一')
-  if (rollbackCard.test(text) || restorePrior.test(text)) return text.replace('1','一')
-  if (recentCardAction.test(text) || recentStep.test(text)) return text.replace('1','一')
+  if (revisedCard.test(text) || rollbackCard.test(text) || restorePrior.test(text)) return text.replace('1','一')
+  if (recentCardAction.test(text) || recentStep.test(text) || relativeStep.test(text) || restoredStep.test(text)) return text.replace('1','一')
   if (oneChange.test(text) || singleAction.test(text) || reconsider.test(text) || deicticCardEdit.test(text) || returnStep.test(text)) return text.replace('1','一')
 }
 

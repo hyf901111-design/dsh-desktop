@@ -7,20 +7,21 @@
   pointer-events:auto; position:absolute;
   background:var(--glass); color:var(--glass-text);
   box-shadow:0 1px 3px var(--glass-border),0 6px 17px #1113;
-  border:1px solid var(--glass-rim); border-radius:12px;
+  border:1px solid var(--glass-rim); border-radius:20px;
   backdrop-filter:blur(24px) saturate(1.12);
   font:inherit;
 }
+#theater-live #on-air { border-radius:var(--town-pill); }
 #on-air:not([hidden]) {
-  display:flex; top:11px; left:13px; gap:6px; align-items:center;
-  padding:3px 5px 3px 12px; min-height:38px; max-width:calc(100% - 390px);
+  display:flex; top:11px; left:var(--town-next); gap:6px; align-items:center;
+  padding:3px 5px 3px 12px; min-height:38px; max-width:calc(100% - var(--town-next) - 380px);
 }
 #on-air::before {
   content:''; flex:none; width:7px; height:7px; border-radius:50%;
   background:var(--chair-mine); margin-right:2px;
 }
 #on-air-name { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-right:5px; }
-#on-air-name:focus-visible { outline:2px solid #6e9ada; outline-offset:2px; border-radius:4px; }
+#on-air-name:focus-visible { outline:2px solid #6e9ada; outline-offset:2px; border-radius:var(--town-pill); }
 #cinema:not([data-live=host],[data-live=ready],[data-live=audience]) #on-air::before {
   background:var(--glass-muted);
 }
@@ -45,8 +46,8 @@
 }
 #on-air-name[aria-expanded=true]::after { transform:rotate(225deg); margin-bottom:1px; }
 #live-popovers {
-  position:absolute; top:57px; left:13px; display:flex; flex-direction:column; gap:7px;
-  max-height:calc(100% - 75px); max-width:calc(100% - 26px); align-items:flex-start;
+  position:absolute; top:57px; left:var(--town-next); display:flex; flex-direction:column; gap:7px;
+  max-height:calc(100% - 75px); max-width:calc(100% - var(--town-next) - 13px); align-items:flex-start;
 }
 #theater-live #live-popovers > section { position:relative; max-width:100%; }
 #lectern-offer { width:276px; padding:14px; }
@@ -76,8 +77,8 @@
 #cinema #request-lectern { position:fixed; margin:auto; padding:18px; width:min(310px,90%); }
 #request-lectern::backdrop { background:#070b123d; }
 #request-lectern p { color:var(--glass-muted); margin:6px 0 18px; }
-#cinema[data-reading] #on-air { max-width:calc(100% - 26px); }
-#cinema[data-reading]:has(#leave-lectern:not([hidden])) #on-air { max-width:calc(100% - 145px); }
+#cinema[data-reading] #on-air { max-width:calc(100% - var(--town-next) - 13px); }
+#cinema[data-reading]:has(#leave-lectern:not([hidden])) #on-air { max-width:calc(100% - var(--town-next) - 132px); }
 /* The office's floor switcher also occupies the top left in a full house. */
 body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors {
   left:13px; top:56px;
@@ -85,11 +86,19 @@ body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors {
 body:has(#cinema:not([hidden]) #lectern-offer:not([hidden])) #scene-floors,
 body:has(#cinema:not([hidden]) #live-audience:not([hidden])) #scene-floors,
 body:has(#cinema:not([hidden]) #on-air-name:is(:hover,:focus-visible)) #scene-floors { visibility:hidden; }
-@media (max-width:650px) {
-  #theater-live #on-air { top:55px; left:8px; max-width:calc(100% - 16px); gap:4px; padding-left:9px; font-size:12px; }
-  #cinema[data-reading] #on-air { top:11px; }
-  #cinema:not([data-reading]) #live-popovers { top:100px; left:8px; max-height:calc(100% - 110px); }
+@media (max-width:800px) {
+  #cinema:not([data-reading]) #on-air {
+    top:55px; left:var(--town-inset); max-width:calc(100% - 2 * var(--town-inset));
+    gap:4px; padding-left:9px; font-size:12px;
+  }
+  #cinema:not([data-reading]) #live-popovers {
+    top:100px; left:var(--town-inset); max-width:calc(100% - 2 * var(--town-inset)); max-height:calc(100% - 110px);
+  }
   #cinema:has(#seat-map:not([hidden])) :is(#on-air,#live-audience) { visibility:hidden; }
   #cinema:not([data-reading]) #cinema-status { top:100px; }
-  body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors { top:100px; left:8px; }
+  body:has(#cinema:not([hidden]) #on-air:not([hidden])) #scene-floors { top:100px; left:var(--town-inset); }
+}
+@media (max-width:490px) {
+  #cinema[data-reading] #theater-live #on-air { top:55px; left:8px; max-width:calc(100% - 16px); }
+  #cinema[data-reading] #live-popovers { top:100px; left:8px; max-width:calc(100% - 16px); max-height:calc(100% - 110px); }
 }

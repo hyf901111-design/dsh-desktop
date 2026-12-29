@@ -156,18 +156,25 @@ export function compositionData(data) {
   // must never become locations or be filled from a place name.
   if(eventTime!==undefined&&typeof descriptor.windowEnd==='string'&&descriptor.windowEnd.endsWith('Z')){
    const lat=columns.indexOf('纬度（°）'),lon=columns.indexOf('经度（°）'),time=columns.indexOf('原始时间（UTC）')
-   const end=Date.parse(descriptor.windowEnd),day=86400000
-   if(detail.includes(lat)&&detail.includes(lon)&&time>=0&&finite(end)){
+   const end=Date.parse(descriptor.windowEnd)
+   const span=descriptor.windowStart===undefined?86400000:end-Date.parse(descriptor.windowStart)
+   if(detail.includes(lat)&&detail.includes(lon)&&time>=0&&finite(end)&&span>=86400000&&span<=7*86400000&&span%86400000===0){
     const locations=rows.map(r=>({
      lat:r[lat],lon:r[lon],
-     ratio:typeof r[time]==='string'&&r[time].endsWith('Z')?1-(end-Date.parse(r[time]))/day:NaN
+     ratio:typeof r[time]==='string'&&r[time].endsWith('Z')?1-(end-Date.parse(r[time]))/span:NaN
     }))
     if(locations.every(({lat,lon,ratio},i)=>finite(lat)&&Math.abs(lat)<=90&&finite(lon)&&Math.abs(lon)<=180&&
       finite(ratio)&&ratio>=0&&ratio<=1&&(!i||ratio<=locations[i-1].ratio)))record.locations=locations
    }
   }
   return fields.flatMap(({name,unit,field})=>{
-   const series=rows.map(r=>({name:r[0],key:r[identity],values:[finite(r[field])?r[field]:null]}))
+   // Tencent may report 0 for an unpublished opening price or range.
+   // Keep the provider's receipt intact. Only positive stock prices
+   // enter comparisons. A zero percentage is still a valid flat move.
+   const price=record.quote&&unit==='元'&&!['涨跌额','成交额'].includes(name)
+   const series=rows.map(r=>({name:r[0],key:r[identity],values:[
+    finite(r[field])&&(!price||r[field]>0)?r[field]:null
+   ]}))
    // An entirely missing reference still has to show “不可比”. Never
    // silently substitute another denominator during refresh.
    return record.quote||series.some(s=>finite(s.values[0]))?[{name,unit,ticks:[''],series,record,column:field}]:[]

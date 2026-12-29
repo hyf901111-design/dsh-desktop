@@ -3,7 +3,7 @@ import { checkReplacement } from './spoken-copy'
 import {unsupportedSlideFacts} from './slide-facts'
 import {headerAnswer} from './inspect-headers'
 import { metricForms } from './matrix-vocabulary'
-import { measurementCue, numericAddress } from './office-speech'
+import { checkSpokenSheetValues, measurementCue, numericAddress } from './office-speech'
 import { referenceFont, resolveSlideRequest } from './workspace-passages'
 import type { ReadSet } from './table-inquiry'
 import { resolveTableRequest, type CellProof } from './workspace-cells'
@@ -300,6 +300,7 @@ function checkAxisWrite(tab:Tab|undefined,r:number,c:number,item:unknown,speech:
 }
 
 function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
+  const values: unknown[] = []
   const tabs=new Map<string,Tab>((doc.view.sheets??[]).map((tab:Tab)=>[tab.sheetId,tab]))
   const added=new Set<string>(doc.missing?[doc.view.activeSheetId]:[])
   let total=0
@@ -328,6 +329,7 @@ function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
       if(!Array.isArray(row)||row.length!==box.c1-box.c0+1)deny()
       for(const [i,item] of row.entries()) {
         checkAxisWrite(tab,box.r0+offset,box.c0+i,item,scope.sheetSpeech)
+        if (scope.sheetSpeech) values.push(validObject(item) && !Object.hasOwn(item,'formula') ? item.value : item)
         if(scope.formulas&&typeof item==='string'&&item.startsWith('='))row[i]={formula:safeFormula(item)}
         else if(validObject(item)&&Object.hasOwn(item,'formula')){
           if(!scope.formulas)deny()
@@ -340,6 +342,7 @@ function validateSheet(doc:WorkDocument,ops:Data[],scope:WorkScope){
       }
     }
   }
+  if (scope.sheetSpeech) checkSpokenSheetValues(scope.sheetSpeech.readings, values)
   if (scope.formulas) {
     const writes = ops.filter((op) => op.op === 'write')
     checkFormulaReferences(

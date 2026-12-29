@@ -101,6 +101,11 @@ export function resolveWorkbenchLibraryPanel(panel, originalRequest='', currentD
  if(panel.artifact!=null||panel.publicData!==undefined||panel.requests!==undefined||panel.profile!==undefined)throw Error('组件库配置与数据快照/取数配置不能同时覆盖同一张卡；请拆分互补展示。')
  let options=library.options??{}
  if(!options||typeof options!=='object'||Array.isArray(options)||JSON.stringify(options).length>16000)throw Error('组件库配置无效或过长。')
+ // A financial reader cannot fetch event coordinates. Do not pass a
+ // misclassified USGS source to a quote worker as an unsupported ticker.
+ if(library.id==='builtin-quote'&&(/^usgs(?:-earthquakes)?$/iu.test(options.dataSource)||
+    Array.isArray(options.symbols)&&options.symbols.some(s=>/^(?:earthquakes?|usgs)$/iu.test(s?.market))))
+  throw Error('USGS 地震目录不能用证券行情组件。请按请求核对震级、区域、时间和刷新频率，使用地震数据源。')
  if(Array.isArray(options.symbols)){
   const symbols=options.symbols.map(symbol=>{
    const suffix=typeof symbol?.code==='string'&&/^(\d{6})\.(SH|SZ|BJ)$/iu.exec(symbol.code);

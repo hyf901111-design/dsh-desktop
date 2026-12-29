@@ -4,7 +4,7 @@ import {inventoryReading,verifyComparison,toolPredicate} from './interface-inven
 import {namePredicate} from './name-predicate'
 import {listEnvelope} from './list-envelope'
 import { batchCandidate, categoryKeyword, plainListTerm } from './interface-batch'
-import { taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
+import { eraseCurrentInput, mismatchedTaskReset, spokenMenuEdits, taggedTaskCandidate, categorySwitch, leadingCategorySelection, literalFilter, literalListSwitch, searchResetTarget, visibleListSwitch } from './interface-form'
 import { usageQuestion, type UsageTarget } from './interface-usage'
 import { listCorrection, correctionApplies } from './list-correction'
 import { panelPhrase } from './interface-panel'
@@ -16,12 +16,12 @@ import { listAction,opensListForCount } from './interface-list-action'
 import { explicitListQuery, extractQuery, spokenQuery } from './interface-query'
 import { asksCapabilities } from './interface-catalog'
 import { asksPosition, rowQuestion } from './interface-rows'
-import { taskFacets } from './interface-facets'
+import { mentionsTaskOption, taskFacets } from './interface-facets'
 import { optionPhrase } from './interface-choice'
 import { nativeCandidate } from './interface-native'
 import { protectedInterfaceRead, qualifiedInterface, interfaceLabels, sameLabel, viewDirective } from './interface-speech'
 import { clientCommands, type ClientControl } from '../../shared/command-navigation'
-import { withdrawnRequest } from '../../shared/spoken-navigation'
+import { visitForPurpose, withdrawnRequest } from '../../shared/spoken-navigation'
 import { rowSlice } from './interface-slice-language'
 import { type InterfaceChange, type InterfaceFact, type InterfaceSnapshot } from '../../shared/command-interface'
 
@@ -49,11 +49,13 @@ const compact=(text:string)=>text.normalize('NFKC').replace(/\s+/gu,'').trim()
 // A broad review gate for the authenticated speech stream. Neither a
 // substring match nor the model can grant write permission.
 export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
+  if(visitForPurpose(raw))return false
+  if(eraseCurrentInput(raw))return mode==='scheduled'||mode==='integrations'
   const correction=listCorrection(raw)
   if(correction)return correctionApplies(correction,mode)
   const text=interfaceLabels(compact(raw))
   if(!text||text.length>240||(other.test(text)&&!listNoun(raw)))return false
-  if (mode==='scheduled'&&taggedTaskCandidate(raw)) return true
+  if (mode==='scheduled'&&(taggedTaskCandidate(raw)||spokenMenuEdits(raw))) return true
   if (visibleListSwitch(raw,mode)) return true
   if(sequenceCandidate(raw))return true
   if(mode==='scheduled'||mode==='integrations'){
@@ -108,6 +110,9 @@ export function interfaceCandidate(raw:string,mode?:string,allowSimple=false){
 // A past report has no command to search again. Check only the first
 // verb, so a time inside a query, a title or dictation stays literal.
 function describedLookup(text: string) {
+  // An ASR final can spell 里 as 已. A status report and a request
+  // are then indistinguishable. Do not start a search on that reading.
+  if (/^(?:嗯|哦|[，,]){0,3}(?:我(?:们)?|(?:当前|这个|那个)?列表)[，,]?已(?:经)?(?:搜(?:索)?|查找|检索)/u.test(text)) return true
   const verb = /搜(?:索)?|查找/u.exec(text)
   if (!verb || !/^(?:出来了|到了|了|过)/u.test(text.slice(verb.index+verb[0].length))) return false
   const before = text.slice(0,verb.index)
@@ -138,7 +143,7 @@ export function interfaceVeto(raw:string){
     /(?:[，,。！？!?]|算了|还是|又|先|暂时|现在)?不(?:去|切|换|跳|进|选|筛|点|动)(?:了|啦|吧|哦|哈|啊)?[，,。！？!?]*$/u.test(
       text,
     ) ||
-    /(?:顺便|接着|再帮我|还要|然后|同时|另外|并且|再|也|，|,)(?:(?:把|将|帮我|给我|替我|它|这个|这俩|这些|全部|所有|一并|都|那几个|他们|它们|相关|的|项目|插件|技能|应用|条目|选项|开关)){0,8}(?:关掉|打开开关|停掉|关上|禁掉|开启开关|停用|禁用|启用|编辑|安装|发布)(?!的|了没|没有|状态|情况|数量|占比|比例|(?:和|与|跟|以及)(?:未启用|没启用|停用|启用|禁用)(?:的)?(?:数量|总数|相?差|各[有几]))/u.test(
+    /(?:顺便|接着|再帮我|还要|然后|同时|另外|并且|再|也|，|,)(?:(?:把|将|帮我|给我|替我|它|这个|这俩|这些|全部|所有|一并|都|那几个|他们|它们|相关|的|项目|插件|技能|应用|条目|选项|开关|任务)){0,8}(?:关掉|打开开关|停掉|关上|禁掉|开启开关|停用|禁用|启用|编辑|安装|发布|(?:运行|执行)(?:一下|一次)?(?=[。!！,，]|$))(?!的|了没|没有|状态|情况|数量|占比|比例|(?:和|与|跟|以及)(?:未启用|没启用|停用|启用|禁用)(?:的)?(?:数量|总数|相?差|各[有几]))/u.test(
       text,
     )
   )
@@ -148,7 +153,7 @@ export function interfaceVeto(raw:string){
   const box = text.includes('写入') && politeBoxReading(raw)
   const riskText = box && box.prefix.endsWith('写入') ? box.term : text
   return (
-    !text || text.length > 240 || (other.test(text) && !listNoun(raw)) || withdrawnRequest(text) || risky.test(riskText) || withheld.test(beforeReadback(text))
+    !text || text.length > 240 || (other.test(text) && !listNoun(raw)) || withdrawnRequest(text) || (risky.test(riskText)&&!eraseCurrentInput(raw)) || withheld.test(beforeReadback(text))
   )
 }
 
@@ -269,6 +274,15 @@ function clearScope(body:string){
   if(!named.length&&!all&&!/筛选|条件|过滤|全部|恢复|重置|不限/u.test(target))throw Error('请说明想清除哪项条件')
   const result=new Set((all||!named.length?keys:named).filter(f=>!preserve.has(f)))
   if(!result.size||!all&&named.some(f=>preserve.has(f)))throw Error('要清除和要保留的条件有冲突')
+  // A local “看全部类型” is not permission to clear status too.
+  // A recognizer may lose 选 or split 已暂停 across sentence breaks.
+  // The form and batch readers resolve complete assignments earlier.
+  if(result.has('status')&&result.has('type')){
+    const compact=action.replace(/[\s，,。.、；;！!]/gu,'')
+    const qualified=/(?:看|显示)(?:所有|全部)的?(?:任务)?(?:类型|状态)/u.test(compact)
+    if(qualified||mentionsTaskOption(compact))
+      throw Error('没有分别确认任务状态和类型，已保留当前筛选')
+  }
   return result
 }
 function unique<T extends string>(options:[RegExp,T][],text:string):T|undefined{
@@ -448,11 +462,13 @@ export function interfacePlan(text:string,view:InterfaceSnapshot):InterfacePlan{
   }
   // A generic list envelope can hide the only field of a literal reset.
   const resetTarget = searchResetTarget(text)
+  if (eraseCurrentInput(text)&&view.surface!=='scheduled'&&view.surface!=='integrations')throw Error('当前不是可清空搜索框的列表')
   if (resetTarget && resetTarget !== 'current' && resetTarget !== view.surface) throw Error('指定的搜索框不在当前页面')
   if (resetTarget && (view.surface === 'scheduled' || view.surface === 'integrations')) {
     if (!view.fields.search) throw Error('当前列表没有可用的搜索框')
     return {steps:[{field:'search',value:''}], facts:['filters','count']}
   }
+  if (view.surface==='scheduled' && mismatchedTaskReset(text)) throw Error('指定的筛选条件与选项不匹配，未改动列表')
   const literal=literalListSwitch(text,view.surface)
   if(literal){
     if(!view.fields[literal.field]?.includes(literal.value))throw Error('当前列表没有显示指定的选项，未切换')

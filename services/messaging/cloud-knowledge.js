@@ -1,3 +1,5 @@
+import { townUpload } from '../../src/shared/town-upload.ts'
+import { earnUploads } from './town-points.js'
 import { authError } from '../accounts/auth.js'
 import { cloudKnowledgeFileLimit, cloudKnowledgePageSize, cloudKnowledgeQueryLimit, cloudKnowledgeTextLimit,
   validCloudKnowledgeName } from '../../src/shared/cloud-knowledge.ts'
@@ -51,8 +53,13 @@ export async function handleCloudKnowledge(request, { db, bucket, owner, route, 
       .bind(owner, item.id, item.name, item.size, text.trim(), Number(truncated), item.updatedAt).run()
     try {
       await bucket.put(key, file)
-      await db.prepare(`UPDATE ework_cloud_knowledge_files SET state = 'ready' WHERE ${fileScope}`)
-        .bind(owner, item.id).run()
+      const ready = db.prepare(`UPDATE ework_cloud_knowledge_files SET state = 'ready' WHERE ${fileScope}`)
+        .bind(owner, item.id)
+      const receipt = townUpload(owner,item.name)
+      if (receipt) {
+        for await (const chunk of file.stream()) receipt.update(chunk)
+        await db.batch([ready,earnUploads(db,owner,[receipt.digest('hex')])])
+      } else await ready.run()
     } catch (error) {
       await removeCloudKnowledgeFile(db, bucket, owner, item.id, false).catch(() => {})
       throw error

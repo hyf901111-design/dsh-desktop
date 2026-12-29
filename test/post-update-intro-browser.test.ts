@@ -228,6 +228,7 @@ it('previews the real light and dark town tours, supports reduced motion and lau
       await dialog.screenshot({path:join(process.env.TOWN_INTRO_SHOTS, name + '.png')})
     }
     await dialog.waitFor()
+    expect(await dialog.getByText(/选块空地.*市场.*书房/).isVisible()).toBe(true)
     await playing()
     const initial = await movie.evaluate((video:HTMLVideoElement) => [video.src, video.poster])
     expect(initial[0]).toMatch(/^blob:/)

@@ -14,6 +14,15 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     // document edits and quoted instructions keep their original intent.
     const chatAction=action===clause?action:action.replace(/^(?:插入|放入|放)(?=\s*(?:[一两二三四五六七八九十\d]+\s*[张个份]\s*)?(?:(?:新的?|原生|可交互|可编辑)\s*)*(?:表格|图表|卡片|组件|柱状图|折线图)(?:组件|卡片)?\s*(?:$|[，,。；;！？!?：:]|用来|用于|展示|并|然后|以便|标题))/u,'添加')
     return chatAction
+      // In the research composer an imperative may ask for a board
+      // without using 创建. Require the authored opening and the whole
+      // object. A first-person plan, quote, caption or existing board
+      // remains outside this shorthand.
+      .replace(/^(?:(?:请你?|麻烦你?|帮我|帮忙|替我|为我|先|直接|现在)\s*)*(?:准备|新开|整)\s*一?[个张页块套]\s*([\p{L}\p{N}+ .-]{0,42}?(?:工作台|研究台|分析台|观察台|监测台|看板|仪表盘|监控面板))(?:吧)?\s*$/u,
+        (all,noun)=>scope!=='research'||!raw.trimStart().startsWith(all.trimStart())||
+          /当前|现有|已有|这个|上次|之前|原来|原有|演示|幻灯|汇报|文档|报告|PPTX?|DOCX?|截图|图示|教程|说明|建议|设计|草稿|原型|修改|删除|编辑|修复|调整|如何|怎么|不要|暂不|不必|禁止/iu.test(noun)||
+          /^(?:[^，,。；;\n]*[?？])|(?:先别|先不|请勿|不必|不要|不需(?:要)?|不用|暂不|无需|禁止|取消)\s*(?:再|实际|直接|马上|真的?)?(?:创建|生成|搭建|新建|做|建|准备)|只(?:要|需|给|用|说|解释|介绍|提供|回答)(?:文字|建议|思路|步骤|方案|怎么|如何)|先不做/u.test(raw)
+          ? all : '建一个'+noun)
       // A direct request can omit 我. Limit this shorthand to a new
       // dashboard as the result, not an explanation, screenshot or edit.
       .replace(/^(?:想要|希望有|想有)\s*(?:一[页张个块套]|个|张)\s*([\p{L}\p{N}+ .-]{0,42}?(?:工作台|研究台|分析台|观察台|监测台|看板|仪表盘|监控面板))(?=\s*$|用于|用来|展示|方便|跟踪|追踪|吧|：|:)/u,
@@ -102,7 +111,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
       // 'component'. Resolve the real client mode before choosing its surface.
       if(materialized&&/(?:页签|页面|视图|pages?|tabs?|views?)/iu.test(materialized[1])&&/(?:原型|prototype|📎 文件：`[^`]+\.html?`)/iu.test(authoredDeliveryText(raw))&&!/(?:源码|源代码|仓库|项目代码|修改文件|编辑文件|写回|覆盖|保存到|导出|\b(?:source code|repository|write back|overwrite|export)\b)/iu.test(authoredDeliveryText(raw)))return{index:materialized.index,target:'component'}
     }
-    const predicate=action.match(/创建|新建|新增|生成(?!(?:状态|进度|情况|失败|错误|耗时|时间|结果|记录|任务|日志|过程))|搭建|搭(?:一个|一套|一张|个|套|张)|制作|构建|做(?:[一二两三四五六七八九十百零\d]+\s*[个套张份组版]|[个套张份组版])|建(?:一个|一套|一张|个|套|张)|\b(?:create|build|generate)\b/iu)
+    const predicate=action.match(/创建|新建|新增|生成(?!(?:状态|进度|情况|率(?:统计|分析|报告)|速度|时长|成功率|失败|错误|耗时|时间|结果|记录|任务|日志|过程))|搭建|搭(?:一个|一套|一张|个|套|张)|制作|构建|做(?:[一二两三四五六七八九十百零\d]+\s*[个套张份组版]|[个套张份组版])|建(?:一个|一套|一张|个|套|张)|\b(?:create|build|generate)\b/iu)
     if(!predicate)return null
     const tail=action.slice(predicate.index+predicate[0].length).trim()
     if(/^(?:的)?(?:方法|方式|步骤|逻辑|规则|功能)/u.test(tail))return null
@@ -114,6 +123,8 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     if(!object)return false
     const readLead=/^(?:(?:请|麻烦|帮我|给我|为我|替我|我想要|我要|我?需要|提供|先|只读|只|仅)\s*)*(?:看看|看一下|看一看|查看|检查|查询|解释|说明|介绍|检视|了解|如何|怎么|怎样)/u
     if(readLead.test(action))return true
+    // Requested instructions about making a board do not authorize it.
+    if(boardObject.test(object[0])&&/^的?(?:创建|新建|制作|搭建|生成|使用)?(?:教程|方法|步骤|操作说明|使用说明|指南)(?:$|[，,。；;！？!?\s])/u.test(action.slice(object.index+object[0].length)))return true
     const creation=explicitComponentCreation(action)
     // Existing data may precede the creation predicate. A question about that
     // predicate stays read-only; an imperative still creates its declared target.
@@ -234,9 +245,11 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
   // verb. Require either a new, counted board as the thing being placed,
   // or an explicit monitoring instruction with both cadence and display.
   // Do not treat an existing destination or a report of past action as one.
-  const researchSetup=scope==='research'&&request.length<1800&&
-    !/(?:现有|已有|当前|之前|刚才|原有|上一个|上一张|[这那][张块个](?:的)?(?:研究)?(?:看板|仪表盘|工作台|组件|卡片|图表|画布|页面)|选中|如何|怎样|怎么|为什么|能否|是否可以|可不可以|能不能|请问|例如|例子|举例|教程|步骤|原话|假如|假设|转述|示例|代码|修复|检查|修改|导出|截图|复制|移动|智能容器|手动容器|(?:不|不用|不要|禁止|别|取消)(?:再|立即|现在)?(?:执行|操作|放|摆|建|做|搭)|暂不处理|仅供|“|”|「|」|")/u.test(request)&&
+  const newStudy=scope==='research'&&request.length<1800&&
+    !/(?:现有|已有|当前|之前|刚才|原有|上一个|上一张|[这那][张块个](?:的)?(?:研究)?(?:看板|仪表盘|工作台|组件|卡片|图表|画布|页面)|选中|如何|怎样|怎么|为什么|能否|是否可以|可不可以|能不能|请问|例如|例子|举例|教程|步骤|原话|假如|假设|转述|示例|代码|检查|修改|导出|截图|复制|移动|智能容器|手动容器|(?:不|不用|不要|禁止|别|取消)(?:再|立即|现在)?(?:执行|操作|放|摆|建|做|搭)|暂不处理|仅供|“|”|「|」|")/u.test(request)&&
     !authoredClauses.some(creationDenied)
+  // “修复” may refer to the recovery of a drawdown, not an edit.
+  const researchSetup=newStudy&&!/修复/u.test(request)
   // A ranked data question may be one part of an imperative tracking brief.
   // Ignore only its punctuation, not questions about the UI or whether the
   // assistant should do anything. Keep both cadence and output compulsory.
@@ -295,6 +308,27 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     /(?:能|可以|支持|想|可|让我)(?:自由|自己)?按.{1,18}(?:筛|过滤|分组|切换)/u.test(request)&&
     /(?:点|选中|点击).{1,24}(?:打开|查看|找回|回到|跳转|返回).{0,24}(?:详情|明细|原文|来源|链接)/u.test(request)&&
     !/(?:[吗呢]|告诉我|不能|无法|打不开|不想|不会|报错|不能用|用不了|有问题|是不是|请问|可否|能否|怎样|只回答|取消)/u.test(request)
+  // A map linked to records, a scoped grouping and a schedule together
+  // describe a new display. Requiring affirmative *whole* clauses keeps
+  // unrelated follow-ups (edit, explain, send, etc.) on their normal path.
+  function linkedMapMonitor(){
+    if(!pageRequest||/(?:[?？\t]|是否|是不是|可否|原来|上次|既有|现成|正在|已经|失败|这个|这张|这块|老的|上面|上边|现在的|取消|不要|不用|无需|不必|不需要|先不|禁止|暂不|别再|不用动|不想|不做|先别|别做|不能|不允许|无法|只要|仅需|只需|仍然|改成|建议|方案|说明|解读|比如|演示|问一下|说过|文字|模板|截图|示意|设计稿|需求|帮我查|只查|只回答)/u.test(request)||componentObject.test(request))return false
+    const [subject,...instructions]=authoredClauses.filter(Boolean)
+    if(!/^(?:我?想|我要|我需要|请帮我|帮我)(?:看|监测|跟踪|观察|追踪).{2,110}$/u.test(subject??''))return false
+    const group=/^(?:请|帮我)?(?:把|将)(?:最近|近|过去)\s*(?:[一二两三四五六七八九十半]+|\d+)\s*个?(?:小时|日|天|周|月).{0,30}按[^不别]{1,22}分组$/u
+    const link=/^(?:让|需要)?地图(?:和|与)(?:(?:事件|记录|数据|明细)?列表|明细)(?:双向)?联动$/u
+    const refresh=/^(?:每(?:隔)?\s*(?:[一二两三四五六七八九十半]+|\d+)?\s*(?:分钟|小时|天|日)(?:自动|定时)?(?:刷新|更新)(?:一次)?|半个?小时(?:自动)?(?:刷新|更新)一次)$/u
+    const highlight=/^(?:重点|特别)?(?:标出|标注|突出显示).{1,30}$/u
+    const remaining=new Set([group,link,refresh])
+    for(const item of instructions){
+      if(highlight.test(item))continue
+      const rule=[...remaining].find(pattern=>pattern.test(item))
+      if(!rule)return false
+      remaining.delete(rule)
+    }
+    return remaining.size===0
+  }
+  const mapMonitor=linkedMapMonitor()
   let addsToCurrentBoard = false
   const text = deliveryClauses(request).filter(clause => {
     // Past creation describes an existing object; it is not a new action.
@@ -310,20 +344,26 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
     const createBuild = !!operand && !/^(?:当前|现有|已有|这个|此)(?:的)?(?:工作台|研究台|分析台|速查台|监测台|观察台|监控台|监控面板|行情面板|数据面板|研究面板|运营面板|分析面板|画布|看板|仪表盘|组件|卡片)/u.test(operand) && /^(?:工作台|研究台|分析台|速查台|监测台|观察台|监控台|监控面板|行情面板|数据面板|研究面板|运营面板|分析面板|画布|看板|仪表盘|组件|卡片)$/u.test(object ?? '')
     const delivery = /^(?:请|麻烦|帮我)?(?:给我|提供|我想要|我要|我需要|需要).{0,80}(?:工作台|研究台|分析台|速查台|监测台|观察台|监控台|监控面板|行情面板|数据面板|研究面板|运营面板|分析面板|画布|看板|仪表盘|组件|卡片|表格|图表)/u.test(action) || /^(?:请|麻烦|帮我)?(?:用|使用|通过).{0,16}(?:表格|图表|组件|卡片)(?:来)?(?:展示|显示|呈现|比较|对比|分析)/u.test(action) || /^(?:请|麻烦|帮我)?(?:展示|显示|呈现|画出|绘制).{0,80}(?:图表|表格|组件|卡片)/u.test(action)
     const explicit = explicitComponentCreation(action)
-    const create = delivery || createBuild || !!explicit || /创建|新建|新增|生成(?!(?:状态|进度|情况|失败|错误|耗时|时间|结果|记录|任务|日志|过程))|搭建|搭(?:一个|一套|一张|个|套|张)|制作|构建|添加|做(?:[一二两三四五六七八九十百零\d]+\s*[个套张份组版]|[个套张份组版])|重新规划|\b(?:create|build|generate)\b/iu.test(action)
+    const create = delivery || createBuild || !!explicit || /创建|新建|新增|生成(?!(?:状态|进度|情况|率(?:统计|分析|报告)|速度|时长|成功率|失败|错误|耗时|时间|结果|记录|任务|日志|过程))|搭建|搭(?:一个|一套|一张|个|套|张)|制作|构建|添加|做(?:[一二两三四五六七八九十百零\d]+\s*[个套张份组版]|[个套张份组版])|重新规划|\b(?:create|build|generate)\b/iu.test(action)
     const denied = creationDenied(clause) || (rejectsContainer.test(action) && /^(?:请|先)?(?:不要|不用|无需|别|禁止|不需要)/u.test(action))
     const inspection = /^(?:请|帮我|麻烦)?(?:只读|只需|只|仅|先)?(?:检查|查看|查询|解释|检视|核查|核对|审查|审阅|说明|汇总)/u.test(clause.trim())
     // “生成” also introduces ordinary text, images and code. A confirmed board
     // identifies the destination, while the human still authorizes the object.
     const readingDesk=collection&&!/(?:告诉我|请问|了解|梳理需求|假定|转述|没有说|只是问|不打算|说的是|介绍|解释|他说|原话|举例|例如|举个例子|假设|如果|问答|教程|截图|文档|用法|图片|“|”|「|」|")/u.test(request)&&
       /^(?:(?:请|麻烦|帮我|给我|我想|先)\s*)*(?:创建|做|搭|建|建立|新建|搭建)(?:一个|一张|一页|个|张|一块)?[\p{L}\d ·.-]{0,32}(?:阅读台|阅读面板|阅读清单)(?:吧|即可)?$/u.test(action.trim())
-    const page=researchPage(action.trim())||(studyBrief||appStudy||comparisonBoard)&&request.trimStart().startsWith(clause.trimStart())
+    const page=researchPage(action.trim())||(studyBrief||appStudy||comparisonBoard||mapMonitor)&&request.trimStart().startsWith(clause.trimStart())
     const feed=scheduledReading&&/^(?:(?:请|帮我|给我|替我|我想|想|希望|需要|我要|麻烦)\s*)+在研究(?:应用|模式|区|页|看板|工作台)?[里内中上]\s*(?:帮我|给我|替我)?(?:持续|长期|定期)?(?:跟踪|追踪|监测).{2,}/u.test(action.trim())
     // On the research surface a counted comparison table is itself a
     // card. Do not try to inspect a canvas to discover one to edit.
     const tableCard = researchSetup && request.trimStart().startsWith(clause.trimStart()) &&
       !/[？?]|吗|呢|假如|如果|引用|转述|说过|(?:只|仅|先)(?:要|给|说|讲|谈|讨论|解释|提供|回复|回答)|取消|先别|先不|暂不|不需要执行|文字答复|文件|markdown|excel|xlsx?/iu.test(request) &&
       /^(?:(?:请|麻烦|给我|帮我|替我|我想|想|我要|希望|我需要|先)\s*){0,4}(?:在研究(?:区|应用|模式|页|看板|工作台)?[里中内上]\s*)?(?:帮我|给我|替我)?(?:做|弄|建|新建|生成|加|添加|制作|创建)(?:一?[张个份])[^，,。：:\n\t“”「」]{0,52}(?:对比|比较|对照|行情|监测|速查|排名|跟踪|观察|汇总)表(?:吧|即可)?$/u.test(action.trim())
+    // 一下 softens a request to make something. It is not a count.
+    // Only a new board at the end of the first instruction is a target.
+    const softened=newStudy&&request.trimStart().startsWith(clause.trimStart())&&pageEligible(request)&&
+      !/^[^，,。；;\n]*[?？]|先别|先不|暂不|不用(?:建|搭|做|创建|生成)|取消|只(?:给|说|回答|介绍|讲|提供)|只需文字/u.test(request)&&
+      !/上次|上[一版个]|原[来版]|这个|那个|这张|那张|曾经|已经|不要|禁止|清理|删除|移除|优化|覆盖|修复/u.test(action)&&
+      /^(?:(?:请|麻烦你?|帮我|给我|替我|我想|先|再|直接)\s*)*(?:(?:使用|用|根据|基于|按照|按)[\p{L}\p{N} ·.+-]{1,42}?)?(?:帮我|替我|给我)?(?:做|搭)一下\s*[\p{L}\p{N} ·.+-]{0,56}?(?:工作台|看板|仪表盘|监控面板)(?:吧|即可)?$/u.test(action)
     const namesBoardOutput = tableCard || page || feed || readingDesk || explicit || componentObject.test(action) || boardVisual.test(action)
     const acceptsObject = scope !== 'research' || (namesBoardOutput && !clause.includes('\t') &&
       !otherDeliverable.test(action) && !creationQuestion.test(action))
@@ -334,7 +374,7 @@ export function classifyResearchCreationRequest(raw, scope = 'creation') {
       !/^[^，,。；;\n]+(?:吗|呢|[？?])/u.test(request)&&(
         /^(?:(?:请|帮我|麻烦|给我|替我|我想)\s*)*在研究(?:区|应用|模式|页)?(?:里|中|内|上)?\s*(?:帮我|给我)?(?:放|摆)(?:上)?一?[张块个页][\p{L}\d ·.\-]{0,38}(?:看板|工作台|仪表盘|监控面板)(?:吧|即可)?$/u.test(action.trim())||
         trackingDisplay&&/^(?:(?:请|麻烦|帮我|用|使用|在)\s*)*研究(?:工作台|看板|仪表盘)\s*(?:请)?(?:[上里中内](?:帮我|给我|替我)?|帮我|给我|替我)(?:盯|监测|跟踪|追踪|监控).{2,}/u.test(action.trim()))
-    const accepted=(create||tableCard||feed||placedCollection||readingDesk||page||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
+    const accepted=(create||softened||tableCard||feed||placedCollection||readingDesk||page||study||setup)&&acceptsObject&&!denied&&!inspection&&!readOnlyComponentDelivery(action)
     if (accepted) {
       const object = action.match(componentObject)
       targets.push(readingDesk || feed || setup || page ? 'workbench' : explicit?.target ?? (object && boardObject.test(object[0]) ? 'workbench' : 'component'))

@@ -1,5 +1,5 @@
 # 来源选择
-按条目核对审阅日期，优先使用用户指定的来源。目录含 32 项来源，其中 20 项支持直接查询。`queryable` 标明内置适配器的覆盖范围，实时可用性以查询结果为准。
+按条目核对审阅日期，优先使用用户指定的来源。目录含 33 项来源，其中 21 项支持直接查询。`queryable` 标明内置适配器的覆盖范围，实时可用性以查询结果为准。
 |类别|默认免密钥候选|要点|
 |---|---|---|
 |中国行情|tencent-quotes、tencent-history|网页接口，尽力而为，注明实际交易时点和未复权|
@@ -15,6 +15,8 @@
 
 ## 世界银行 Indicators（world-bank）
 比较多国同一指标时，可按[官方批量格式](https://datahelpdesk.worldbank.org/knowledgebase/articles/898581-api-basic-call-structures)把大写三字代码用英文分号连接，一次查询最多 12 国、合计 100 个国家年度组合。按国家代码和年份对齐，检查 `coverage.missing`。缺值保留为空，不用零填补。展示数据版本日期和观察年份，明确固定历史区间与滚动更新的区别。
+
+住户最终消费支出占 GDP 比重用 [NE.CON.PRVT.ZS](https://api.worldbank.org/v2/indicator/NE.CON.PRVT.ZS?source=2&format=json)。世界银行的这一指标同时包含为住户服务的非营利机构。比较年份时用后一年减前一年，差额单位为百分点。要求剔除非营利机构时，需另查合适的指标。
 
 可再生能源发电占比用 [EG.ELC.RNEW.ZS](https://api.worldbank.org/v2/indicator/EG.ELC.RNEW.ZS?source=2&format=json)。分母是总发电量，原数为百分比，首末之差用百分点。装机容量、终端能源消费和发电量属于不同口径。指定年份缺测时保留缺口，允许读者自行选择共同有值的年份。
 
@@ -34,7 +36,7 @@
 ## MET Norway 天气预报（met-weather）
 [官方来源/文档](https://docs.api.met.no/doc/TermsOfService.html)；全球坐标点预报。访问类型：official-open，认证：none。为模式预报，非实测；标明发布时间和有效时间。识别应用User-Agent，遵守缓存。CC BY 4.0，署名MET Norway：https://docs.api.met.no/doc/License.html。
 ## USGS 地震目录（usgs-earthquakes）
-[官方来源/文档](https://earthquake.usgs.gov/fdsnws/event/1/)；全球最近24小时地震。访问类型：official-open，认证：none。初步事件会修订；深度km，震级非能量。统计只覆盖本次查询返回项。美国政府公开数据；第三方例外遵守USGS说明。
+[官方来源/文档](https://earthquake.usgs.gov/fdsnws/event/1/)；全球最近1至7天的地震，默认为24小时。访问类型：official-open，认证：none。初步事件会修订；深度km，震级非能量。统计只覆盖本次查询返回项。美国政府公开数据；第三方例外遵守USGS说明。
 ## Crossref 论文元数据（crossref）
 [官方来源/文档](https://www.crossref.org/documentation/retrieve-metadata/rest-api/access-and-authentication/)；DOI论文/出版物元数据。访问类型：official-open，认证：none。无密钥公共池5请求/秒且并发1；本客户端串行。元数据不是全文，缺失作者/摘要不补造。元数据及摘要许可不同；不下载全文，不声称摘要开放许可。
 按线上发表日期检索时设置 `dateField="online"` 和确认过的 ISSN，只取 `published-online` 字段。未登记上线日期时，不能以 DOI 注册时间、抓取时间或卷期代替。
@@ -54,7 +56,9 @@
 ## GDELT 新闻发现（gdelt-news）
 [官方来源/文档](https://blog.gdeltproject.org/gdelt-doc-2-0-api-debuts/)；全球新闻标题与原文链接。访问类型：official-open，认证：none。seendate是索引发现时间，不等于报道发布时间；不复制全文，新闻版权归原媒体。按官方条款署名；第三方资料另核许可。
 ## 腾讯财经公开报价（tencent-quotes）
-[官方来源/文档](https://gu.qq.com/)；A股/港股/部分美股及指数。访问类型：public-web-best-effort，认证：none。无稳定官方API文档；尽力而为，可能延迟/停用/地区受限，不能承诺交易级实时。公开网页可访问不等于商业再分发授权；按腾讯及交易所条款核实。
+[官方来源/文档](https://gu.qq.com/)；A股/港股/部分美股及指数；仅核验通过的沪深A股另含成交量（手）与原报成交额（元）。访问类型：public-web-best-effort，认证：none。无稳定官方API文档；尽力而为，可能延迟/停用/地区受限，不能承诺交易级实时。公开网页可访问不等于商业再分发授权；按腾讯及交易所条款核实。
+## 新浪财经指数月末点位（sina-index-months）
+[新浪财经](https://finance.sina.com.cn/stock/) 的公开日线按月取最后交易日收盘，限已核实的沪深主要指数及最近三个完整公历年。每年必须有 12 个月末点位和上年 12 月基准。仅做历史复盘，不作为即时行情。请保留实际来源和原始精度，并遵守相关许可。
 ## 腾讯财经公开日K（tencent-history）
 [官方来源/文档](https://gu.qq.com/)；A股及港股未复权日OHLC。访问类型：public-web-best-effort，认证：none。无稳定官方API文档；未复权，不提供分钟线，成交量原始单位未核实时不得写万手。公开网页可访问不等于商业再分发授权。
 ## 东方财富关键词新闻搜索（eastmoney-news）

@@ -320,9 +320,18 @@ export async function resolveTableRequest(
       if (ambiguous(item.name,[...allHeaders,...rows.map(r=>r.key)])) throw Error(missing)
       // A spoken classifier or a leading role may also be part of
       // another real title. Require one unambiguous boundary.
-      const boundaries = headerScopes(key(request.prefix ?? '')).map(prefix => ({
-        prefix, full: prefix + item.name + key(request.qualifier ?? '')
-      }))
+      const readings=[{target:item.name,prefix:request.prefix??''}]
+      if(request.heard){
+        const category=key(tab.table.category.name)
+        const labels=[category,...allHeaders,...rows.map(r=>r.key)]
+        const heard=key(request.heard.target)
+        if(labels.includes(heard)||labels.includes(key(request.value))||category===item.name||
+           ambiguous(item.name,[category]))throw Error(missing)
+        readings.push(request.heard,{target:heard,prefix:request.heard.place})
+      }
+      const boundaries=readings.flatMap(r=>headerScopes(key(r.prefix)).map(prefix=>({
+        prefix,full:prefix+key(r.target)+key(request.qualifier??'')
+      })))
       // Both a table phrase and a classifier can border the same name.
       // Check all alternative boundaries that still span that name.
       const competitors = [...allHeaders, ...rows.map(r => r.key)]

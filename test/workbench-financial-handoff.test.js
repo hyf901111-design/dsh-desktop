@@ -59,6 +59,28 @@ it.runIf(input)('restores precisely one verified filing choice when every call i
  }
 })
 
+it.runIf(process.env.EWORK_VERIFY_COMPONENT_BRIEF)('starts a real one-component quote board with tools instead of a text-only completion',async()=>{
+ const {clientModeTurn}=await import('../packages/dsh-research-task-runtime/client-mode-profile.js')
+ const {componentCreationRequest}=await import('../packages/dsh-research-task-runtime/conversation-components-policy.js')
+ const {classifyResearchCreationRequest}=await import('../packages/dsh-research-task-runtime/component-delivery-intent.js')
+ const {wantsTaskOpening, firstTaskOpening}=await import('../packages/dsh-research-task-runtime/model-task-replies.js')
+ const {registerFirstResponseEffort}=await import('../packages/dsh-research-task-runtime/first-response-effort.js')
+ const {request,events,schemas}=JSON.parse(readFileSync(process.env.EWORK_VERIFY_COMPONENT_BRIEF,'utf8'))
+ const session={events}
+ const turn=clientModeTurn(session)
+ expect(turn.text).toBe(request)
+ expect(classifyResearchCreationRequest(request,'research').kind).toBe('component')
+ expect(componentCreationRequest(session)).toMatchObject({target:'workbench',researchComposer:true})
+ const apply=registerFirstResponseEffort({on:(_,handler)=>handler})
+ const offered=await apply({agent:{session},step:1,supportsTaskOpening:true},()=>({tools:schemas}))
+ expect(offered.tools.some(t=>t.name==='public_data_query')).toBe(true)
+ expect(firstTaskOpening(session,1)).toBe(false)
+ expect(wantsTaskOpening(turn)).toBe(false)
+ for(const opt of [{hasFile:true},{offline:true},{workspaceTargets:['research']},{text:request+'等我确认再开始。'}]){
+   expect(wantsTaskOpening({...turn,...opt})).toBe(true)
+ }
+})
+
 it.runIf(process.env.EWORK_VERIFY_SHARED_ISSUERS)('keeps the whole two-page request with the first quote instead of asking again about the trend',async()=>{
  const {clientModeTurn}=await import('../packages/dsh-research-task-runtime/client-mode-profile.js')
  const {wantsTaskOpening}=await import('../packages/dsh-research-task-runtime/model-task-replies.js')
@@ -415,6 +437,52 @@ it.runIf(pending)('keeps one range per verified issuer across a split request an
 // The creation schema stays visible, but the binding cannot be used
 // until the original quote result has passed source checks.
 const quotedBatch=process.env.EWORK_VERIFY_QUOTE_CLOCK
+it.runIf(quotedBatch)('preserves a simultaneous quote ranking and an optional switch as different requests from actual quotes',async()=>{
+ const {pricePlanningOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {panelComposition,composeOutput}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
+ const {measurementProjection}=await import('../packages/dsh-research-task-runtime/workbench-measurements.js')
+ const {acceptArtifactOutput}=await import('../packages/dsh-research-task-runtime/artifact-output.js')
+ const {events,schemas}=JSON.parse(readFileSync(quotedBatch,'utf8'))
+ const reads=events.filter(e=>e.type==='tool/call')
+ const messageId=events.find(e=>e.type==='user/message').data.id
+ const source=captureWorkbenchObservedSources({session:{events},messageId,schemas})
+ expect(source).toHaveLength(1)
+ const records=source[0].response.records
+ expect(records.length).toBeGreaterThan(1)
+ const intro='做个沪深股票研究看板，跟踪'+records.map(r=>r.name).join('、')+'的最新行情。'
+ const ask=q=>pricePlanningOffer(intro+q,reads,source)
+ for(const [text,mode,column] of [
+  ['并排显示最新价相对昨收和今开的涨跌幅排名。','parallel',4],
+  ['把现价相对今开与昨日收盘价的变化率放在一起比较。','parallel',3],
+  ['同屏对比最新价分别相对昨日收盘价和今日开盘价的涨跌幅。','parallel',4],
+  ['按最新价相对昨收的涨跌幅排序，也能切到相对开盘价看强弱。','alternate',4],
+  ['按最新价相对昨收的涨跌幅排序。点开能核对开盘和报价时间。',undefined,4]
+ ]){
+  const offer=ask(text)
+  expect(offer?.suggestion?.complete,text).toBe(true)
+  expect(offer.views).toHaveLength(1)
+  const [view]=offer.views
+  expect(view.publicData.intervalMinutes).toBe(1)
+  expect(view.publicData.requests).toHaveLength(1)
+  const plan=panelComposition(view,intro+text)
+  expect(plan?.priceRanks,text).toBe(mode)
+  expect(plan.rows).toEqual(['ratio: 2/'+column+' change'])
+  const {data}=measurementProjection({...view,title:offer.suggestion.card},view.publicData,[source[0].response])
+  const out=JSON.parse(composeOutput(acceptArtifactOutput(JSON.stringify(data)),plan))
+  const model=JSON.parse(out.html.match(/<script[^>]*id="sherlock-template-data"[^>]*>([^<]+)/u)[1])
+  expect(model.reading.priceRanks).toBe(mode)
+  expect(model.data.rows.map(row=>[row[1],row[2],row[3],row[4],row[7]])).toEqual(
+   records.map(r=>[r.code,r.price,r.open,r.previousClose,r.time]))
+ }
+ for(const text of ['最新价相对今开和昨收的涨跌幅','最新价相对今开和昨收的差额放在一起比较。',
+  '同时对比最新价相对今开和昨收的变化率。只按今开。','禁止同时展示最新价相对今开和昨收的涨跌幅排名。',
+  '不要并排显示最新价相对昨收和今开的涨跌幅。','并排显示最新价相对昨收和昨日收盘价的涨跌幅。',
+  '并排显示最新价相对昨收和今开的涨跌幅。还要换手率。','同屏显示最新价相对今开和日高的变化率。',
+  '同屏比较最新价相对今开和昨收的变化率。还要它们的分时走势。']){
+  expect(ask(text)?.suggestion?.complete,text).not.toBe(true)
+ }
+})
+
 it.runIf(quotedBatch)('separates quoted and traded time on a real source batch without dropping the basis switch',async()=>{
  const {priceDiscoveryContext,pricePlanningOffer}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
  const {panelComposition}=await import('../packages/dsh-research-task-runtime/workbench-composition.js')
@@ -493,8 +561,56 @@ it.runIf(standalone)('retains the creation tool after discovery and projects exa
  expect(JSON.stringify(events)).toBe(before)
 })
 
-// Compare actual submissions with their corresponding live quote receipts.
-// No prices or guessed identities from the proposal enter the rebuilt card.
+// Read the same request, public CNINFO list, quotes, and actual invalid
+// local-model submission. No generated symbols or prices stand in for them.
+const quoteDirectory=process.env.EWORK_VERIFY_ISSUER_DIRECTORY
+it.runIf(quoteDirectory)('offers an ordered issuer list but still requires one matching live quote response',async()=>{
+ const {priceDiscoveryContext,priceComparison}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+ const {listedSymbols,withIssuerHints}=await import('../packages/dsh-research-task-runtime/workbench-issuer-directory.js')
+ const read=name=>JSON.parse(readFileSync(quoteDirectory+'/'+name+'.json','utf8'))
+ const {request,schemas}=read('initial')
+ const {sequence}=read('observed')
+ const list=read('directory-1')
+ const live=read('verified')
+ const names=live.response.records.map(r=>r.name.replace(/\s/gu,''))
+ const symbols=live.response.records.map(r=>r.symbol)
+ expect(symbols.length).toBe(6)
+ expect(new Set(symbols).size).toBe(symbols.length)
+ const discovery=priceDiscoveryContext({},schemas,request)
+ const original=JSON.stringify(discovery)
+ const offer=await withIssuerHints(discovery,request)
+ for(const tool of discovery.tools){
+  const subset={...discovery,tools:discovery.tools.filter(t=>t!==tool)}
+  expect(await withIssuerHints(subset,request)).toBe(subset)
+ }
+ expect(offer.tools.slice(1)).toEqual(discovery.tools.slice(1))
+ const field=offer.tools[0].parameters.properties.parameters_json
+ expect(field.enum).toEqual([live.args.parameters_json])
+ expect(JSON.stringify(discovery)).toBe(original)
+ expect(listedSymbols(request,list)).toEqual(symbols)
+ const group=names.slice(0,-1).join('、')+'和'+names.at(-1)
+ expect(request).toContain(group)
+ const reverse=names.toReversed()
+ expect(listedSymbols(request.replace(group,reverse.join('、')),list)).toEqual(symbols.toReversed())
+ const wrong=sequence[0]
+ expect(priceComparison(request,[{tool:wrong.name,args:wrong.arguments,response:wrong.result}])?.views).toHaveLength(0)
+ expect(priceComparison(request,[])?.views).toHaveLength(0)
+ const [view]=priceComparison(request,[live]).views
+ expect(view.publicData.requests).toEqual([{source:live.args.source,parameters_json:live.args.parameters_json}])
+ expect(view.publicData.intervalMinutes).toBe(1)
+ for(const phrase of [
+  request.replace(names[2],names[1]),request.replace(names[0],names[0].slice(1)),request.replace(names[1],names[1].slice(0,-1)),
+  request.replace('六家','四家'),request.replace('和','或'),request+'另外还要查王府井。',request+'只使用腾讯财经。',request+'不要访问巨潮资讯。',
+  request+'核对代码 600859。',request.replace(names[0],names[0]+'B'),request+'以我的券商为准。',
+  request+'仅允许使用我上传的数据。',request+'不要接入外部报价。'
+ ])expect(listedSymbols(phrase,list),phrase).toBeUndefined()
+ expect(listedSymbols(request,{stockList:list.stockList.filter(row=>row.zwjc!==names.at(-1))})).toBeUndefined()
+ const cancel=new AbortController()
+ cancel.abort()
+ await expect(withIssuerHints(discovery,request,cancel.signal)).rejects.toMatchObject({name:'AbortError'})
+},12000)
+
+// Compare actual live and static submissions from the same logged turn.
 const priceSplit=process.env.EWORK_VERIFY_PRICE_SPLIT
 it.runIf(priceSplit)('keeps the verified comparison after a denied guide and joins a split live table and snapshot',async()=>{
  const {bindingOfferReads,pricePlanningOffer,priceDiscoveryContext,livePricePlan}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')

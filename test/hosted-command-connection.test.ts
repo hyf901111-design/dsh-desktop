@@ -22,6 +22,7 @@ it('distinguishes an unavailable connection from a service refusal without retry
       authorization: 'fixture',
       signal: new AbortController().signal,
       rejected,
+      retryOpening: () => true,
       receive,
     })
     expect(connection).toBeUndefined()

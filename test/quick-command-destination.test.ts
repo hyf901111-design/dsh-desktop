@@ -45,6 +45,32 @@ it('sends a role-first option to the currently visible list as a selection',asyn
   }finally{s.c.dispose()}
 })
 
+it.each([
+  ['到定时任务里去文先帅已开启到。','到定时任务里去闻，先晒已开启的。','再给我搜小队','再给我搜校队。'],
+  ['到定时任务那边去先筛已完成','到定时任务那边去，先筛已完成','帮我搜索项目','帮我搜索项目。'],
+  ['直接去计划任务那儿状态选已暂停','直接去计划任务，那状态旋已暂停','接着查找资料','接着查找资料。'],
+  ['先把知识库打开','先把知识库打开。','搜索会议','搜索会议。'],
+  ['快去把定时任务打开吧','快去把定时任务打开吧。','再搜通知','再搜通知。'],
+])('retains a named destination across a pause after an unsuccessful request %s',async(a,b,term,peer)=>{
+  const s=session()
+  try{
+    s.move('integrations')
+    const original=s.run.getMockImplementation()!
+    let opening=true
+    s.run.mockImplementation(req=>opening?Promise.reject(Error('页面未切换')):original(req))
+    s.desk.mockRejectedValueOnce(Error('页面未切换'))
+    await s.speak(a,b)
+    opening=false
+    const before=s.actions.length, calls=s.desk.mock.calls.length
+    await s.speak(term,peer)
+    expect(s.actions).toHaveLength(before)
+    expect(s.state()?.speechHint).toContain('目标列表')
+    expect(s.desk).toHaveBeenCalledTimes(calls)
+    await s.speak('搜索文档','搜索文档。')
+    expect(s.actions.at(-1)?.text).toContain('文档')
+  }finally{s.c.dispose()}
+})
+
 it('does not run a detached search on the source list when the requested list never opened',async()=>{
   const s=session()
   try{

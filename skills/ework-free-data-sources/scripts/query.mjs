@@ -86,7 +86,10 @@ function ecbSeries(days, currency, limit) {
 // Transport measures follow WDI indicator metadata (source 2).
 // TEU counts 20-foot equivalents; air freight measures distance × mass.
 const WB_UNITS = {
+  'SP.POP.65UP.TO.ZS': '% of total population',
+  'SP.URB.TOTL.IN.ZS': '% of total population',
   'EG.ELC.RNEW.ZS': '% of total electricity output',
+  'NE.CON.PRVT.ZS': '% of GDP',
   'IS.SHP.GOOD.TU': 'TEU',
   'IS.AIR.PSGR': 'passengers',
   'IS.AIR.GOOD.MT.K1': 'million ton-km',
@@ -94,6 +97,20 @@ const WB_UNITS = {
   'SP.DYN.CBRT.IN': 'births per 1,000 people', 'NY.GDP.MKTP.CD': 'current USD', 'NY.GDP.PCAP.CD': 'current USD/person', 'SP.POP.TOTL': 'persons', 'FP.CPI.TOTL.ZG': '% per year', 'NY.GDP.MKTP.KD.ZG': '% per year', 'SL.UEM.TOTL.ZS': '% of labor force' };
 const chineseIndex = symbol => /^(?:sh000\d{3}|sz399\d{3})$/.test(symbol);
 const quoteUnit = symbol => chineseIndex(symbol) ? 'points' : symbol.startsWith('hk') ? 'HKD' : symbol.startsWith('us') ? 'USD' : 'CNY';
+// This CNY/lot tuple is specific to mainland A-share quotes. The feed
+// rounds to whole lots. Never infer an exact share count from that value.
+function mainlandTrades(symbol, f) {
+  if (!/^(?:sh(?:60[0135]|688)|sz(?:00[0-3]|30[01]))\d{3}$/.test(symbol) ||
+      symbol.slice(2) !== f[2] || !/^\d{1,15}$/.test(f[6] ?? '') || f[6] !== f[36]) return {};
+  const tuple = f[35]?.split('/');
+  if (tuple?.length !== 3 || !(num(f[3]) > 0) || num(tuple[0]) !== num(f[3]) || tuple[1] !== f[6] ||
+      !/^\d{1,16}(?:\.\d{1,6})?$/.test(tuple[2]) || Number(tuple[2]) > Number.MAX_SAFE_INTEGER ||
+      !/^\d{1,12}(?:\.\d+)?$/.test(f[37] ?? '') ||
+      Math.abs(Number(f[37]) * 10000 - Number(tuple[2])) > 10000) return {};
+  // Keep the original yuan amount. The separate 10k-CNY field only
+  // validates the tuple's scale and must never replace its precision.
+  return {volumeLots: Number(f[6]), volumeUnit: '手', turnoverCny: Number(tuple[2]), turnoverUnit: '元'};
+}
 const krakenUsd = Object.freeze({
   XBTUSD: ['XXBTZUSD','BTC'], ETHUSD: ['XETHZUSD','ETH'], SOLUSD: ['SOLUSD','SOL'],
   XRPUSD: ['XXRPZUSD','XRP'], XDGUSD: ['XDGUSD','DOGE'], LTCUSD: ['XLTCZUSD','LTC'],
@@ -241,7 +258,9 @@ export function prepareRequest(sourceId, p = {}, at = Date.now()) {
     const year = new Date().getUTCFullYear(), start = integer(p, 'start', 1900, year, year - 6), end = integer(p, 'end', start, year, year);
     if (end - start > 30) fail('最多查询30年的指标');
     if (countries.length * (end - start + 1) > 100) fail('国家数与年度数的乘积不能超过100，请分批查询，避免遗漏下一页');
-    endpoint = url(`https://api.worldbank.org/v2/country/${country}/indicator/${indicator}`, { format: 'json', date: `${start}:${end}`, per_page: 100 });
+    // The known indicator units come from the World Development Indicators
+    // collection. Other World Bank databases are still available by ID.
+    endpoint = url(`https://api.worldbank.org/v2/country/${country}/indicator/${indicator}`, { format: 'json', date: `${start}:${end}`, per_page: 100, ...(Object.hasOwn(WB_UNITS, indicator) ? { source: 2 } : {}) });
     normalize = data => {
       if (!Array.isArray(data?.[1]) || Number(data[0]?.pages) > 1) throw Error('invalid indicators');
       const seen = new Set(), missing = new Set(), regions = {};
@@ -342,7 +361,8 @@ export function prepareRequest(sourceId, p = {}, at = Date.now()) {
     };
   } else if (sourceId === 'usgs-earthquakes') {
     const magnitude = p.minMagnitude ?? 2.5; if (typeof magnitude !== 'number' || !Number.isFinite(magnitude) || magnitude < -2 || magnitude > 10) fail('minMagnitude无效');
-    const end = new Date(), start = new Date(end.getTime() - 86400000);
+    const days = integer(p, 'days', 1, 7, 1);
+    const end = new Date(), start = new Date(end.getTime() - days * 86400000);
     endpoint = url('https://earthquake.usgs.gov/fdsnws/event/1/query', { format: 'geojson', starttime: start.toISOString(), endtime: end.toISOString(), minmagnitude: magnitude, limit, orderby: 'time' });
     normalize = data => { const records = data.features.map(f => ({ id: f.id, time: new Date(f.properties.time).toISOString(), magnitude: num(f.properties.mag), place: clean(f.properties.place), longitude: num(f.geometry?.coordinates?.[0]), latitude: num(f.geometry?.coordinates?.[1]), depth: num(f.geometry?.coordinates?.[2]), url: f.properties.url })); return { records, units: { magnitude: '源震级类型见USGS事件', depth: 'km', latitude: 'degree', longitude: 'degree' }, dataTime: latest(records), coverage: { start: start.toISOString(), end: end.toISOString() } }; };
   } else if (sourceId === 'sciencedirect-online') {
@@ -455,8 +475,36 @@ export function prepareRequest(sourceId, p = {}, at = Date.now()) {
     const symbols = p.symbols; if (!Array.isArray(symbols) || !symbols.length || symbols.length > 12 || symbols.some(s => typeof s !== 'string' || !/^(?:sh\d{6}|sz\d{6}|hk\d{5}|us[A-Z][A-Z0-9.]{0,9})$/.test(s))) fail('symbols必须为1–12个合规交易代码');
     endpoint = url('https://qt.gtimg.cn/', { q: symbols.join(',') }); headers.referer = 'https://gu.qq.com/';
     normalize = body => {
-      const records = [...body.matchAll(/v_([A-Za-z0-9.]+)="([^"\r\n]*)"/g)].map(m => { const f = m[2].split('~'); const t = f[30]; return { symbol: m[1], name: clean(f[1]), code: f[2], price: num(f[3]), previousClose: num(f[4]), open: num(f[5]), change: num(f[31]), changePercent: num(f[32]), high: num(f[33]), low: num(f[34]), time: /^\d{14}$/.test(t ?? '') ? `${t.slice(0,4)}-${t.slice(4,6)}-${t.slice(6,8)} ${t.slice(8,10)}:${t.slice(10,12)}:${t.slice(12,14)}` : null, timezone: m[1].startsWith('us') ? '来源未确认时区' : 'Asia/Shanghai', priceUnit: quoteUnit(m[1]), currency: chineseIndex(m[1]) ? null : quoteUnit(m[1]) }; }).filter(r => symbols.includes(r.symbol) && r.price !== null && r.price > 0);
-      if (!records.length) throw Error('no valid quotes'); return { records, units: { price: '各记录priceUnit；指数为points，证券为报价币种', changePercent: '%' }, dataTime: latest(records), missingSymbols: symbols.filter(s => !records.some(r => r.symbol === s)), timeMeaning: '各证券最后报价时间；不把获取时间当交易时间，不同市场不能共用时区' };
+      const records = [...body.matchAll(/v_([A-Za-z0-9.]+)="([^"\r\n]*)"/g)].map(m => { const f = m[2].split('~'); const t = f[30]; return { symbol: m[1], name: clean(f[1]), code: f[2], price: num(f[3]), previousClose: num(f[4]), open: num(f[5]), change: num(f[31]), changePercent: num(f[32]), ...mainlandTrades(m[1], f), high: num(f[33]), low: num(f[34]), time: /^\d{14}$/.test(t ?? '') ? `${t.slice(0,4)}-${t.slice(4,6)}-${t.slice(6,8)} ${t.slice(8,10)}:${t.slice(10,12)}:${t.slice(12,14)}` : null, timezone: m[1].startsWith('us') ? '来源未确认时区' : 'Asia/Shanghai', priceUnit: quoteUnit(m[1]), currency: chineseIndex(m[1]) ? null : quoteUnit(m[1]) }; }).filter(r => symbols.includes(r.symbol) && r.price !== null && r.price > 0);
+      if (!records.length) throw Error('no valid quotes'); return { records, units: { price: '各记录priceUnit；指数为points，证券为报价币种', changePercent: '%', ...(records.some(r => r.volumeLots !== undefined) ? {volumeLots:'手，仅沪深 A 股报价，来源按整手取整',turnoverCny:'元，仅沪深 A 股报价，原报成交额'} : {}) }, dataTime: latest(records), missingSymbols: symbols.filter(s => !records.some(r => r.symbol === s)), timeMeaning: '各证券最后报价时间；不把获取时间当交易时间，不同市场不能共用时区' };
+    };
+  } else if (sourceId === 'sina-index-months') {
+    const symbol = token(p,'symbol',/^(?:sh000(?:001|010|016|300|688|698|852|905)|sz399(?:001|006|330|673))$/);
+    const nowYear = new Date(at).getUTCFullYear();
+    const year = integer(p,'monthlyYear',nowYear-3,nowYear-1);
+    // A rolling feed, so keep a margin before the previous December.
+    // Never take a partial current month as an historical close.
+    const days = [0,600,840,1023][nowYear-year];
+    endpoint = url('https://quotes.sina.cn/cn/api/jsonp_v2.php/var%20_=/CN_MarketDataService.getKLineData',
+      {symbol,scale:'240',ma:'no',datalen:days});
+    normalize = content => {
+      // Accept just this callback's JSON array. No evaluation or script loading.
+      const body = /^(?:\/\*[^*]{0,256}\*\/\s*)?var\s+_=\((\[[\s\S]*\])\);?$/u.exec(content.trim());
+      const rows = JSON.parse(body?.[1] ?? '');
+      if(!Array.isArray(rows)||rows.length>days||rows.some((r,i)=>typeof r?.day!=='string'||!validDay(r.day)||
+          i&&r.day<=rows[i-1].day))throw Error('invalid index calendar');
+      const records=[];
+      for(let i=0;i<=12;i++){
+        const month=i?year+'-'+String(i).padStart(2,'0'):(year-1)+'-12';
+        const list=rows.filter(r=>r.day.startsWith(month+'-'));
+        const last=list.at(-1);
+        if(list.length<10||+list[0].day.slice(-2)>14||+last.day.slice(-2)<20||
+           list.some(r=>!['number','string'].includes(typeof r.close)||!(num(r.close)>0))||
+           !rows.some(r=>r.day>last.day)&&last.day!==year+'-12-31')throw Error('incomplete index calendar');
+        records.push({symbol,time:last.day,close:num(last.close)});
+      }
+      return {records,units:{close:'points'},dataTime:latest(records),granularity:'month',adjustment:'不复权',
+        timeMeaning:'按新浪财经指数日线汇总，每月最后一条交易日的收盘点位，含上年 12 月基准。'};
     };
   } else if (sourceId === 'tencent-history' && Object.hasOwn(p,'monthlyYear')) {
     const symbol = token(p,'symbol',/^(?:sh000\d{3}|sz399\d{3})$/);
@@ -566,16 +614,25 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
   async function bankHeaders(endpoint, options, budget, providerId) {
     const first = new AbortController();
     const signal = AbortSignal.any([options.signal, first.signal]);
-    const timer = setTimeout(() => first.abort(), Math.min(6000, Math.floor(budget / 3)));
+    // A cold WDI response may take over 15s. Preserve the canonical
+    // response longer, leaving time for a warm alternate within the
+    // original deadline. An unknown series has no alternative selector.
+    const primary = new URL(endpoint).searchParams.has('source')
+      ? Math.min(16000, Math.floor(budget * .8)) : Math.min(6000, Math.floor(budget / 3));
+    const timer = setTimeout(() => first.abort(), primary);
     try {
-      return await fetcher(endpoint, { ...options, signal });
+      return { endpoint, response: await fetcher(endpoint, { ...options, signal }) };
     } catch (error) {
       if (!first.signal.aborted || options.signal.aborted) throw error;
     } finally {
       clearTimeout(timer);
     }
     await pace(providerId, options.signal);
-    return fetcher(endpoint, options);
+    // Use the Bank's indicator route without the database selector on
+    // the second connection. Accept it only after checking sourceid below.
+    const alternate = new URL(endpoint);
+    alternate.searchParams.delete('source');
+    return { endpoint: alternate.href, response: await fetcher(alternate.href, options) };
   }
   function remainingRepositoryBudget(response, providerId) {
     if (response.headers.get('x-ratelimit-remaining') !== '0') return;
@@ -675,7 +732,12 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       const hit = cache.get(key);
       if (hit && hit.expiresAt > now()) return cached(hit);
       if ((cooldown.get(providerId) ?? 0) > now()) throw new PublicDataError('RATE_LIMITED', '来源暂时限流，请在退避期结束后再查询', Math.ceil((cooldown.get(providerId) - now()) / 1000));
-      if ((unavailable.get(providerId) ?? 0) > now()) throw new PublicDataError('SOURCE_UNAVAILABLE', '来源最近一次连接失败，正在短暂退避；不要换词重试，可改用其他适用来源并如实保留缺失', Math.ceil((unavailable.get(providerId) - now()) / 1000));
+      const outage = unavailable.get(providerId);
+      if (outage && outage.until > now()) {
+        const seconds = Math.ceil((outage.until - now()) / 1000);
+        if (outage.bankTimeout) throw new PublicDataError('TIMEOUT', '世界银行尚未响应，请稍后重试。', seconds);
+        throw new PublicDataError('SOURCE_UNAVAILABLE', '来源最近一次连接失败，正在短暂退避；不要换词重试，可改用其他适用来源并如实保留缺失', seconds);
+      }
       await pace(providerId, signal);
       if (deadline !== undefined) {
         budget = deadline - now();
@@ -683,14 +745,17 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
       }
       const controller = new AbortController(), abort = () => controller.abort(signal.reason);
       signal?.addEventListener('abort', abort, { once: true });
+      let waitingForBank = source.id === 'world-bank';
       const timer = setTimeout(() => controller.abort(new PublicDataError('TIMEOUT', '来源响应超时，请稍后重试或换用适用来源')), budget);
       try {
         const github = source.id === 'github-repo';
         const options = { method: 'GET', headers, redirect: github ? 'manual' : 'error', signal: controller.signal };
         if(forecast && hit?.lastModified)options.headers={...headers,'if-modified-since':hit.lastModified};
-        let response = source.id === 'world-bank' && budget >= 3500
-          ? await bankHeaders(endpoint, options, budget, providerId)
-          : await fetcher(endpoint, options);
+        let response;
+        if (source.id === 'world-bank' && budget >= 3500) {
+          ({ endpoint, response } = await bankHeaders(endpoint, options, budget, providerId));
+        } else response = await fetcher(endpoint, options);
+        waitingForBank = false;
         let moved;
         if(forecast && hit?.lastModified && response.status===304){
           hit.expiresAt=now()+ttlFor(response)*1000;
@@ -724,10 +789,12 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
         const body = Buffer.concat(chunks), content = source.id === 'tencent-quotes' ? new TextDecoder('gb18030').decode(body) : body.toString('utf8');
         let normalized, forecastData;
         try {
-          const data = ['sciencedirect-online','ecb-fx','treasury-curve','tencent-quotes','eastmoney-news'].includes(source.id) ? content : JSON.parse(content);
+          const data = ['sciencedirect-online','ecb-fx','treasury-curve','tencent-quotes','eastmoney-news','sina-index-months'].includes(source.id) ? content : JSON.parse(content);
           if (github && (!Number.isSafeInteger(data?.id) || data.id < 1 || data.private !== false ||
               !/^[\w.-]+\/[\w.-]+$/u.test(data.full_name) || data.html_url !== 'https://github.com/' + data.full_name ||
               (moved ? String(data.id) !== moved : data.full_name.toLowerCase() !== parameters.repo.toLowerCase()))) throw Error('repository identity');
+          if (source.id === 'world-bank' && Object.hasOwn(WB_UNITS, parameters.indicator) &&
+              String(data?.[0]?.sourceid) !== '2') throw Error('unexpected World Bank collection');
           if(forecast)forecastData=data;
           normalized = normalize(data, now());
           if (github) normalized.records[0].repositoryId = data.id;
@@ -760,7 +827,13 @@ export function createQueryClient({ fetcher = globalThis.fetch, now = Date.now, 
           ? controller.signal.reason : error instanceof PublicDataError ? error : new PublicDataError('NETWORK_ERROR', '无法连接来源，请检查网络或换用适用来源');
         // Connectivity failures affect the provider, not the search wording.
         // Keep valid cached records available and let another provider proceed.
-        if (['NETWORK_ERROR','TIMEOUT'].includes(failure.code)) unavailable.set(providerId, now() + 60000);
+        if (['NETWORK_ERROR','TIMEOUT'].includes(failure.code)) {
+          // Only a missed header deadline may be resumed by a waiting
+          // WDI card. A partial body or an HTTP refusal is not eligible.
+          const bankTimeout = waitingForBank && failure.code === 'TIMEOUT' && controller.signal.aborted;
+          unavailable.set(providerId, { until: now() + 60000, bankTimeout });
+          if (bankTimeout) throw new PublicDataError('TIMEOUT', '世界银行尚未响应，请稍后重试。', 60);
+        }
         throw failure;
       }
       finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }

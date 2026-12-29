@@ -1790,15 +1790,27 @@ body[data-workspace-surface=messaging] [data-messaging-sidebar] { display: block
   order: 3;
   position: relative; box-sizing: border-box; flex: 0 0 36px; display: grid; place-items: center;
   width: 36px; height: 36px; margin-inline-start: 0; padding: 0; cursor: pointer;
-  border: 0; border-radius: 6px; background: transparent; box-shadow: none; color: var(--af-text);
+  border: 0; border-radius: 50%; background: transparent; box-shadow: none; color: var(--af-text);
 }
-.od-app-factory .im-office-twin .im-digital-avatar { width: 28px; height: 28px; }
+.od-app-factory .im-office-twin .im-digital-avatar { width: 24px; height: 24px; }
 .od-app-factory .im-office-twin > span:last-child {
-  position: absolute; right: -2px; bottom: 0; pointer-events: none; color: var(--af-text);
+  position: absolute; right: 0; bottom: 1px; pointer-events: none; color: var(--af-text);
   filter: drop-shadow(0 1px var(--af-header)) drop-shadow(0 -1px var(--af-header))
           drop-shadow(1px 0 var(--af-header)) drop-shadow(-1px 0 var(--af-header));
 }
-.od-app-factory .im-office-twin .im-icon { width: 15px; height: 15px; }
+.od-app-factory .im-office-twin .im-icon { width: 12px; height: 12px; }
+.od-app-factory .af-header button.im-office-points {
+  order: 4; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  gap: 5px; min-width: 51px; width: auto; height: 30px; margin: 0 0 0 2px; padding: 0 11px 0 8px;
+  border: 0; border-radius: 999px; box-shadow: none; cursor: pointer;
+  -webkit-app-region: no-drag; color: var(--af-text); background: color-mix(in srgb, currentColor 7%, transparent);
+  font: inherit; font-weight: 600; font-size: 13px; line-height: 1; font-variant-numeric: tabular-nums;
+}
+.od-app-factory .af-header button.im-office-points:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.od-app-factory .af-header button.im-office-points:focus-visible { outline: 2px solid var(--af-focus); outline-offset: 2px; }
+.od-app-factory .af-header button.im-office-points svg { width: 17px; height: 17px; flex-shrink: 0; }
 .od-app-factory .im-office-twin:focus-visible { outline: 2px solid var(--af-focus); outline-offset: 1px; }
 @media (prefers-reduced-motion: no-preference) {
   .od-app-factory .im-office-twin .im-icon { transition: rotate 150ms ease-out; }

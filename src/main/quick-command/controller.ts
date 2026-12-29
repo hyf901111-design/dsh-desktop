@@ -4,10 +4,11 @@ import type { ResearchVoiceController } from '../state/research-voice'
 import type { ResearchVoiceEvent, ResearchVoiceRequest, ResearchVoiceState } from '../../shared/research-voice'
 import type { CommandExecution } from './execution'
 import { agreeOnNavigation } from './voice-labels'
+import { onlineControl, onlinePageCandidate, onlineQueryReset, onlineRevision } from './online-control'
 import { deterministicClientPlan, canPlanClient, clientSpeechAttempt, clientPlanPrompt, parseClientPlan } from './client-plan'
 import { clientCommands } from '../../shared/command-navigation'
 import { cleanSpeech, stopCommand } from './utterance'
-import { confirmedTranscript, unfinishedStep, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
+import { confirmedTranscript, finalSpeechHint, unfinishedStep, focusedNavigation, endListening, sendRequestKey, VoiceIntent, withoutAddress, type PrefixSyntax } from './voice-intent'
 import { GameControls, type GameTarget } from './game'
 import { gridInspection } from './grid-inspection'
 import { alignTableNames } from './table-agreement'
@@ -20,7 +21,7 @@ import { preservesOtherFields } from './workspace-fields'
 import { matchingSeriesCue, reviewSeriesCue } from './workspace-metrics'
 import { matchesTopic, recentMeasure, tableSubjects } from './workspace-questions'
 import type { ClientInterface, InterfaceCommand } from './client-interface'
-import { boxDictation, disputedBoxSearch, disputedSearchVerb, listSearchReading, pairedListTerms, repeatedLookup } from './interface-search'
+import { boxDictation, disputedBoxSearch, disputedSearchVerb, listSearchReading, pairedListTerms, repeatedLookup, reviewListEnding } from './interface-search'
 import { disputedTabSearch, namedTabSearch, namesDestinationQuery, publicTabPair } from './choice-sequence'
 import { confirmChoiceFirst, fixedCategory, fixedChoice, fixedNavigation, fixedTaskFilters, localPair, matchingDecision, pageReview, repeatedDecision, samePageRequest, type FixedNavigation } from './choice-confirmation'
 import { fixedSearchReset, listedSpelling, pairedFilterRequest, visibleListSwitch } from './interface-form'
@@ -48,6 +49,7 @@ export type PlanNavigation = (prompt:string, signal:AbortSignal)=>Promise<string
 
 export type CommandView = {
   speech?: ResearchVoiceState
+  onlineOnly?: boolean
   partial: string
   speechHint?: string
   recognition?: 'waiting' | 'cloud' | 'fallback' | 'local' | 'paired'
@@ -84,8 +86,12 @@ function interruptAtStart(raw: string, final: boolean) {
 const listLead=/^(?:(?:麻烦你?|请你?|你|帮我|给我|替我|先|赶紧|现在|马上|快点?|再|然后|接着|嗯|哎|嘿)[，,。]?){0,5}/u
 function spokenDestination(text:string) {
   if(text.length>160)return
-  const s=text.replace(/\s/gu,'').replace(listLead,'')
-  const route=/^(?:去|切换?到|打开|前往|回到|进(?:入|到)|转到|点开)(?:一下|下)?(?:左(?:侧|边)(?:栏)?的?)?(知识库|插件中心|定时任务|计划任务|任务中心)/u.exec(s)
+  const s=text.replace(/\s/gu,'').replace(listLead,'').replace(/^(?:直接|立刻|带我)/u,'')
+  // “到…里去” and “去把…打开” can precede an unintelligible
+  // filter. Keep only the requested list, never the filter or a verb.
+  const route=/^(?:去|切换?到|打开|前往|回到|进(?:入|到)|转到|点开)(?:一下|下)?(?:左(?:侧|边)(?:栏)?的?)?(知识库|插件中心|定时任务|计划任务|任务中心)/u.exec(s) ??
+    /^到(知识库|插件中心|定时任务|计划任务|任务中心)(?:里(?:头|面)?|那边|那儿|那)?(?:去|来|看|选|筛|[，,。]|$)/u.exec(s) ??
+    /^(?:去)?把(知识库|插件中心|定时任务|计划任务|任务中心)(?:给我|先)?(?:打开|点开)/u.exec(s)
   if(!route||/[?？]|(?:吗|么|不对|算了|不要|别|取消|先等|说错)/u.test(s))return
   return route[1]==='知识库'?'knowledge':route[1]==='插件中心'?'integrations':'scheduled'
 }
@@ -125,6 +131,8 @@ type ConfirmedNavigation = FixedNavigation & { origin: WorkRequest['binding'] }
 export class CommandController {
   private readonly sessionId = randomUUID()
   private capture?: ResearchVoiceRequest
+  private onlineOrigin?: {binding:WorkRequest['binding']}
+  private onlineUI?:ClientInterface
   private readonly intent = new VoiceIntent()
   private readonly brake = new PendingBrake()
   private recognition?: { abort: AbortController; tail: Promise<void>; lanes: Promise<void>[]; count: number; candidate?:WorkTransition }
@@ -142,7 +150,7 @@ export class CommandController {
   private loudFrames = 0
   private lastSend = ''
   private task?: AbortController
-  private pending: { text: string; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand; navigation?:ConfirmedNavigation;
+  private pending: { text: string; online?:boolean; preferClient?: boolean; work?: WorkRequest; ui?:InterfaceCommand; navigation?:ConfirmedNavigation;
     voice?: { capture:ResearchVoiceRequest; turn:number } }[] = []
   private recentList?: { binding:NonNullable<WorkRequest['binding']>; turn:number; expires:number }
   private listGoal?:{mode:string;expires:number}
@@ -156,11 +164,11 @@ export class CommandController {
   private readonly game:GameControls
   private view: CommandView = { partial:'', level:0, running:false, message:'', error:false }
 
-  constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'>,
+  constructor(private voice: Pick<ResearchVoiceController, 'startCommand' | 'stop' | 'cancel'> & Partial<Pick<ResearchVoiceController,'startOnlineCommand'>>,
     private execution: Pick<CommandExecution, 'run' | 'dispose'> & Partial<Pick<CommandExecution, 'steer' | 'clientFocused' | 'clearContext' | 'control'>>, private draw: (state: CommandView) => void,
     bindGame:()=>GameTarget|undefined=()=>undefined, private onStop:()=>void=()=>{},
     private planNavigation?: PlanNavigation, private workspace?:WorkspaceControl,
-    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'canStreamChoice'|'visibleChoice'|'listScene'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
+    private clientUI?:Pick<ClientInterface,'run'>&Partial<Pick<ClientInterface,'onlineControls'|'canStreamChoice'|'visibleChoice'|'listScene'|'anticipate'|'acceptsChoice'|'clearChoice'|'unconfirmedList'>>,
     private reply?:ReplySink) {
     this.game=new GameControls(bindGame,message=>this.update({message}))
   }
@@ -245,6 +253,73 @@ export class CommandController {
     if (down) this.microphone()
   }
 
+  private runningOnline=false
+  get handlingOnline() {
+    return !!this.onlineOrigin || this.runningOnline || this.pending.some(item=>item.online)
+  }
+
+  onlinePhrase() {
+    if(this.disposed)return
+    if(this.capture){
+      if(this.onlineOrigin && this.view.speech==='listening'){
+        const result=this.voice.stop(this.capture)
+        if(!result.ok && this.capture)this.endListening()
+      }
+      return
+    }
+    if(this.task||this.pending.length||this.game.active)return
+    if(!this.voice.startOnlineCommand||!this.execution.clientFocused?.()){
+      this.update({message:'请在 EWork 窗口打开在线单句',error:true})
+      return
+    }
+    const request=this.capture={sessionId:this.sessionId,requestId:randomUUID()}
+    const binding=this.workspace?.current()
+    this.onlineOrigin={binding:binding && {...binding}}
+    this.onlineUI??=this.clientUI?.onlineControls?.()
+    this.update({onlineOnly:true,speech:'authorizing',recognition:'waiting',message:'',error:false,workResults:undefined})
+    const result=this.voice.startOnlineCommand(request,event=>this.receive(request,event))
+    if(!result.ok&&this.capture===request)this.clearSpeech(result.error||'在线语音暂不可用')
+  }
+
+  private onlineResult(raw:string) {
+    const binding=this.onlineOrigin?.binding
+    const words=withoutAddress(cleanSpeech(raw),true)
+    if(this.utterance==='cancelled'||this.utterance==='interrupted'||!this.execution.clientFocused?.()||
+        !sameBinding(binding,this.workspace?.current()))return this.clearSpeech('当前窗口或页面已变化，未执行指令')
+    // The only exception for a spoken retraction is an exact, fully
+    // specified replacement between two controls in one live selector.
+    const repair=onlineRevision(words,binding?.mode)
+    const scene=repair&&this.onlineUI?.visibleChoice(repair.before)
+    if(repair && (scene===undefined||scene!==this.onlineUI?.visibleChoice(repair.after)))
+      return this.clearSpeech('请重新说要选的那一项')
+    const instruction=repair?.after??onlineQueryReset(words,binding?.mode)??words
+    const hint=instruction?finalSpeechHint(instruction):'没听清，请再说一次'
+    if(hint||interfaceVeto(instruction)||this.game.recognizes(instruction)||officeAttempt(instruction))
+      return this.clearSpeech(hint||'未确认客户端操作，已跳过')
+    const answer=this.onlineUI?.acceptsChoice(instruction)
+    const text=answer||repair ? instruction : onlineControl(instruction,binding?.mode)
+    const exact=fixedNavigation(text)
+    const heard=!exact&&!answer&&!repair ? onlinePageCandidate(instruction) : undefined
+    const route=exact??(heard&&typeof heard.target==='string'&&this.onlineUI?.hasVisiblePage(heard.target)?heard:undefined)
+    const list=this.onlineUI && (answer || controlIntent(text) || interfaceCandidate(text,binding?.mode,true))
+    if(!route&&!list){
+      this.clearSpeech('在线单句可打开页面、切换侧栏和筛选列表')
+      this.onlineUI?.unconfirmedList(text,binding)
+      return
+    }
+    // Preserve a missed filter as well as a spelling question until the
+    // next independent instruction. A new recording is not a new page.
+    const continuing=!!list && !route
+    this.clearSpeech(undefined,continuing)
+    this.cancelTasks(false,continuing)
+    const navigation=route?{...route,origin:binding}:undefined
+    const ui:InterfaceCommand|undefined=route?undefined:{text,binding,voiceFinal:true}
+    this.latest=text
+    this.update({running:true,message:text,error:false,workResults:undefined})
+    this.pending.push({text,preferClient:true,navigation,ui,online:true})
+    this.startDrain()
+  }
+
   microphone() {
     if (this.disposed) return
     if (this.capture) return this.endListening()
@@ -285,7 +360,9 @@ export class CommandController {
     if (request) this.voice.cancel(request)
   }
 
-  private clearSpeech(error?: string) {
+  private clearSpeech(error?: string, keepAnswer=false) {
+    this.onlineOrigin=undefined
+    if(!keepAnswer)this.onlineUI?.clearChoice()
     this.listGoal=undefined
     this.recentList=undefined
     this.workspace?.clearChoice?.()
@@ -303,7 +380,7 @@ export class CommandController {
     this.intent.reset()
     this.loudFrames = 0
     clearTimeout(this.previewTimer)
-    this.update({speech:undefined, streaming:false, recognition:undefined, cloudResults:undefined, turn:undefined, cloudTurn:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
+    this.update({speech:undefined, onlineOnly:undefined, streaming:false, recognition:undefined, cloudResults:undefined, turn:undefined, cloudTurn:undefined, speechHint:undefined, partial:'', level:0, ...(error && {message:error, error:true})})
   }
 
   private displaySpeech(partial: string, speechHint?: string, duration?: number, streaming = false) {
@@ -495,9 +572,11 @@ export class CommandController {
         break
       }
       case 'final': {
+        if(this.onlineOrigin)return this.onlineResult(event.text)
         const text = this.utterance === 'cancelled'||this.utterance==='interrupted' ? '' : cleanSpeech(event.text)
-        this.clearSpeech(text ? undefined : '没听清，请再说一次')
-        if (text) this.submit(text)
+        const hint = text ? finalSpeechHint(text) : '没听清，请再说一次'
+        this.clearSpeech(hint)
+        if (text && !hint) this.submit(text,true)
         break
       }
     }
@@ -667,7 +746,7 @@ export class CommandController {
           const verb = verbScene!==undefined && disputedSearchVerb(local,hosted)
           const terms = namedTab ? disputedTabSearch(local,hosted) :
             box ? disputedBoxSearch(local,hosted) : pairedListTerms(local,hosted)
-          if ((terms || verb) && !interfaceVeto(local) && !interfaceVeto(hosted) &&
+          if ((terms || verb || reviewListEnding(local,hosted)) && !interfaceVeto(local) && !interfaceVeto(hosted) &&
               !protectedInterfaceRead(local) && !protectedInterfaceRead(hosted)) {
             const matched = await Promise.race([transcribe.matchSearch(local,hosted,reading).catch(() => undefined), stopped])
             if (matched === 'conflict') disputedQuery = true
@@ -948,6 +1027,11 @@ export class CommandController {
               ...(witness && !readOnly && !paired && !pointing ? {searchWitness: witness, searchScene} : {}),
               preview,
               ...(guiding||pointing?{heardAt}:{}),
+              // A lookup can start before the previous filter returns, yet
+              // its transcript arrives after the failure. Keep the onset
+              // for a veto only, separate from any pointing reference.
+              ...(!guiding&&!pointing&&heardAt!==undefined&&
+                (detachedSearch(local)||detachedSearch(spoken))?{unscopedSearchAt:heardAt}:{}),
               readOnly,
               binding,
             })
@@ -985,7 +1069,10 @@ export class CommandController {
         const next:WorkRequest={text:spoken,local,binding,opening,following,observed,readOnly:!!(topicRead||lateRead)}
         if(mode==='spreadsheet'&&!opening&&!following&&!next.readOnly&&observed&&!observed.office&&
            sameBinding(observed.binding,binding)&&sameBinding(binding,workspace.current())&&
-           this.failureRevision===failureRevision&&transcribe?.rowConfirmed?.(local,spoken))next.reviewedRow=true
+           this.failureRevision===failureRevision){
+          if(transcribe?.rowConfirmed?.(local,spoken))next.reviewedRow=true
+          else if(transcribe?.headerConfirmed?.(local,spoken))next.reviewedHeader=true
+        }
         if(failureRevision!==this.failureRevision&&
            !(this.scopeMiss?.revision===this.failureRevision&&failureRevision+1===this.failureRevision&&
              sameBinding(binding,workspace.current())&&independentWork(next,this.scopeMiss.binding,this.scopeMiss.question,this.scopeMiss.fields)))next.readOnly=true
@@ -993,6 +1080,32 @@ export class CommandController {
         return
       }
       let text = cloud === undefined ? (reviewOnly ? undefined : local) : confirmedTranscript(local,cloud,preferClient)
+      // A complete local and hosted reading can still disagree about
+      // the side or direction after the fast acoustic check abstains.
+      // Neither reading may redirect the other to a different panel.
+      if(preferClient&&route&&typeof route.target==='object'&&spoken){
+        const peer=fixedNavigation(spoken)?.target
+        if(peer){
+          if(typeof peer!=='object'||route.target.panel!==peer.panel||route.target.open!==peer.open){
+            this.failureRevision++
+            if(revision===this.previewRevision)this.displaySpeech('','面板或展开方向不一致，已保留原状',1800)
+            return
+          }
+          if(mayConfirm&&text){
+            if(!binding||!observed||following||!stableRevision()||!this.execution.clientFocused?.()||
+                this.game.active||this.task||this.pending.length||!sameBinding(observed.binding,binding)||
+                !sameBinding(binding,workspace?.current())||this.failureRevision!==failureRevision||
+                this.view.turn!==turn||revision!==this.previewRevision){
+              this.failureRevision++
+              if(revision===this.previewRevision)this.displaySpeech('','当前界面已变化，请重新指定面板',1800)
+              return
+            }
+            this.displaySpeech(text,undefined,240)
+            this.dispatch(text,true,true,undefined,undefined,{...route,origin:binding})
+            return
+          }
+        }
+      }
       const resolved = text && (stopCommand(text) || endListening(text) || clientCommands(text,preferClient))
       if (cloud && preferClient && !resolved && this.execution.clientFocused?.()) {
         // A broad verb can also look like an external desktop task. If both
@@ -1070,20 +1183,26 @@ export class CommandController {
     this.dispatch(text,true,preferClient)
   }
 
-  submit(value: string) {
-    if (!this.capture) this.dispatch(withoutAddress(value.trim(),this.execution.clientFocused?.()??false),false)
+  submit(value: string, voiceFinal=false) {
+    if (!this.capture) this.dispatch(withoutAddress(value.trim(),this.execution.clientFocused?.()??false),voiceFinal?'final':false)
   }
 
   // Manual input owns the client. Cancel late cloud finals, queued steps
   // and list references together, but continue listening for a new request.
   sceneChanged(reason: 'obscured'|'moved') {
     this.clientUI?.clearChoice?.()
+    if(this.onlineOrigin)return this.takeOver('当前页面已切换，请重新指定目标')
     if (!this.task && !this.pending.length && !this.recognition && !this.hearingCommand &&
       this.view.speech !== 'transcribing' && this.loudFrames < 2) return
     this.takeOver(reason==='obscured'?'检测到弹窗，已停止操作':'当前页面已切换，请重新指定目标')
   }
 
   takeOver(hint = '检测到手动操作，已让出控制') {
+    if(this.onlineOrigin){
+      this.endListening()
+      this.update({message:hint,error:false})
+    }
+    this.onlineUI?.clearChoice()
     this.clientUI?.clearChoice?.()
     // A short command can reach the end-of-speech state before its first
     // partial. Its delayed transcript still belongs to the old interaction.
@@ -1115,6 +1234,7 @@ export class CommandController {
     this.recentList=undefined
     if(this.task)this.feedback()
     if(!keepChoice)this.clientUI?.clearChoice?.(retainBoard)
+    if(!keepChoice)this.onlineUI?.clearChoice()
     this.pending = []
     this.planning.abort()
     this.planning = new AbortController()
@@ -1125,7 +1245,10 @@ export class CommandController {
     if(this.view.workResults)this.update({workResults:undefined,message:''})
   }
 
-  private dispatch(text: string, spoken: boolean, preferClient = this.execution.clientFocused?.(), work?: WorkRequest,ui?:InterfaceCommand,navigation?:ConfirmedNavigation) {
+  private dispatch(text: string, source: boolean|'final', preferClient = this.execution.clientFocused?.(), work?: WorkRequest,ui?:InterfaceCommand,navigation?:ConfirmedNavigation) {
+    // Terminal microphone submissions share the typed command queue, but
+    // only speech may request a spelling check against visible results.
+    const spoken=source===true
     if (this.disposed || !text) return
     if (this.game.active || this.game.recognizes(text)) {
       // Keep the speaker's level reference across a run of game commands.
@@ -1146,7 +1269,7 @@ export class CommandController {
     this.latest = text
     // Keep the window context at the end of dictation. An earlier task may
     // move focus before a queued Odyssey command gets its turn.
-    if(!spoken && preferClient && this.admitsUI(text,this.workContext().mode))ui={text,binding:this.workspace?.current()}
+    if(!spoken && preferClient && this.admitsUI(text,this.workContext().mode))ui={text,binding:this.workspace?.current(),...(source==='final'&&{voiceFinal:true})}
     if(!spoken && preferClient && this.workspace && !ui) {
       const binding=this.workspace.current()
       if(officeAttempt(text)||workCandidate(text,binding?.mode)||this.workspace.acceptsChoice?.(text))work={text,binding}
@@ -1189,10 +1312,11 @@ export class CommandController {
     if (this.draining || !this.pending.length) return
     this.draining = Promise.resolve().then(async () => {
       while (this.pending.length) {
-        const { text, preferClient, work, ui, navigation, voice } = this.pending.shift()!
+        const { text, preferClient, work, ui, navigation, voice, online } = this.pending.shift()!
         const task = this.task = new AbortController()
         this.activeWork = work
         this.activeUI=!!(ui || navigation)
+        this.runningOnline=!!online
         const client = !!(ui || work || preferClient)
         const slow = this.reply
           ? setTimeout(() => {
@@ -1209,8 +1333,9 @@ export class CommandController {
           const from=voice&&this.clientUI?.listScene?this.workspace?.current():undefined
           const origin=from&&listMode(from.mode)?{...from}:undefined
           const previousScene=origin&&this.clientUI?.listScene?.()
+          if(online && ((!navigation&&!ui)||!this.execution.clientFocused?.()))throw Error('当前页面已切换，未执行在线指令')
           const result = navigation ? await this.navigateConfirmed(navigation,task.signal)
-            : ui ? await this.clientUI!.run(ui,task.signal,progress)
+            : ui ? await (online?this.onlineUI!:this.clientUI!).run(ui,task.signal,progress)
             : work ? await this.workspace!.run(work,task.signal,progress)
             : await this.execution.run(text, task.signal, progress, () => this.forwardSpeech(), preferClient)
           if(!task.signal.aborted){
@@ -1235,6 +1360,7 @@ export class CommandController {
         } catch (error) {
           if (!task.signal.aborted) {
             if (error instanceof ManualTakeover) { this.takeOver(); continue }
+            if(online&&navigation)this.onlineUI?.unconfirmedList(text,navigation.origin)
             this.failureRevision++
             // Only a scope miss or verified, unchanged field/read may leave a
             // separately addressed assignment eligible. Never release an
@@ -1271,6 +1397,7 @@ export class CommandController {
           clearTimeout(slow)
           this.activeWork = undefined
           this.activeUI=false
+          this.runningOnline=false
           this.task = undefined
         }
       }

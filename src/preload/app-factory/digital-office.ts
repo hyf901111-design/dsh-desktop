@@ -1,12 +1,18 @@
-import { mountVenueHome, preferredVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
+import {findItem,itemPrice,isHouseStyle} from '../../shared/town-decor'
+import {readFloor,kitOf} from '../../shared/town-floor'
+import { readWallet } from '../../shared/town-points'
+import { preferredVenue, rememberVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { chatHistory, type ChatHistory, type ChatWelcome } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import type { CommunityChat } from '../messaging/community-chat'
+import { mountTownPoints } from './town-points'
+import { mountGuard } from './town-guard'
 import { OfficeVoice } from './digital-office-voice'
 import { theaterNarration } from './theater-narration'
 import { theaterAudio } from '../../../packages/digital-efund/src/live-audio'
 import { mountTheaterHost, type TheaterService } from './theater-host'
+import type { TownHomes } from '../../../packages/digital-efund/src/resident'
 import type { LibraryMount } from './library-catalog'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
@@ -26,7 +32,7 @@ export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOff
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean) {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean) {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -37,15 +43,18 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   applyTheme(initialTheme)
   document.documentElement.dataset.odysseyVenue = initialVenue
+  if (pinnedPoints) document.documentElement.setAttribute('data-town-points', '')
   if (!conversation) window.addEventListener('odyssey:venue-home-opened', () => send({ venueHome: true }))
   let host: MessagePort | undefined
   const queued: (object | 'show')[] = []
   let serial = 0, revision = 0
+  let trackingPointer = false
   const waiting = new Map<number, (value: OfficeReply) => void>()
   const send = (data: object | 'show') => {
     if (host) host.postMessage(data)
     else queued.push(data)
   }
+  if (!conversation) window.addEventListener('odyssey:town-market-closed', () => send({ marketClosed: true, revision }))
   if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true }), { once: true })
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
@@ -77,6 +86,33 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) document.addEventListener('click', event => {
     if (!event.isTrusted || !(event.target instanceof Element)) return
+    const confirmation = event.target.closest<HTMLButtonElement>('#hills-build[open] #hills-confirm')
+    if (confirmation && !confirmation.disabled) {
+      authorize('build-home', JSON.stringify([confirmation.dataset.org, Number(confirmation.dataset.lot),confirmation.dataset.style]))
+      return
+    }
+    const save = event.target.closest<HTMLButtonElement>('#hills-editor[open] #hills-save')
+    if (save && !save.disabled) {
+      const {org,lot,version,floor} = save.dataset
+      authorize('furnish-home', JSON.stringify([org, Number(lot),Number(version),floor]))
+      return
+    }
+    const decorate = event.target.closest<HTMLButtonElement>('#hills-market[open] #hills-decorate')
+    if (decorate && !decorate.disabled) {
+      const {org,lot,sku,price,version} = decorate.dataset
+      authorize('decorate-home',JSON.stringify([org,Number(lot),sku,Number(price),Number(version)]))
+      return
+    }
+    const upgrade = event.target.closest<HTMLButtonElement>('#hills-market[open] #hills-upgrade')
+    if (upgrade && !upgrade.disabled) {
+      authorize('upgrade-home', upgrade.dataset.level)
+      return
+    }
+    const study = event.target.closest<HTMLButtonElement>('#hills-view[open] #hills-study')
+    if (study && !study.disabled) {
+      send({openStudy: {org:study.dataset.org, resident:study.dataset.resident}, revision})
+      return
+    }
     const button = event.target.closest<HTMLButtonElement>('#composer #send, #meeting-actions button, #talk-display button[data-command]')
     if (!button || button.disabled) return
     if (button.id === 'send') authorize('post', document.querySelector<HTMLTextAreaElement>('#composer #message')?.value)
@@ -96,16 +132,21 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     window.removeEventListener('message', receive)
     host = event.ports[0]!
     host.onmessage = ({ data }) => {
-      if (!conversation && data === 'venueHome') {
-        window.dispatchEvent(new Event('odyssey:venue-home'))
-        return
-      }
       if (data?.theme === 'light' || data?.theme === 'dark') {
         applyTheme(data.theme)
         return
       }
       if (conversation) {
         if (data?.history) window.dispatchEvent(new CustomEvent('odyssey:office-history', { detail: data }))
+        return
+      }
+      if (data === 'scene-pointer-left') {
+        trackingPointer = false
+        window.dispatchEvent(new Event('odyssey:scene-pointer-left'))
+        return
+      }
+      if (data?.townMarket === true && data.revision === revision) {
+        window.dispatchEvent(new Event('odyssey:town-market'))
         return
       }
       if (data?.groupEdit && data.revision === revision) {
@@ -125,6 +166,20 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       }
       if (canProject && data?.projectDrop && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:screen-drop', { detail: data.projectDrop }))
+        return
+      }
+      if (data?.homesExpired && data.revision === revision) {
+        window.dispatchEvent(new Event('odyssey:homes-expired'))
+        return
+      }
+      if (!conversation && data?.guardAction && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:guard-action', { detail: data.guardAction }))
+        return
+      }
+      if (typeof data?.studyShelf === 'boolean' && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:study-shelf', {
+          detail: {open:data.studyShelf, turn:data.deskTurn},
+        }))
         return
       }
       if (typeof data?.readingDesk === 'boolean' && data.revision === revision) {
@@ -172,6 +227,11 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       })
       const command = data as Record<string, unknown>
       const authorized = !!gesture && gesture.action === command.action &&
+        (command.action !== 'build-home' || (typeof command.lot === 'number' &&
+          gesture.text === JSON.stringify([command.org, command.lot,command.style]))) &&
+        (command.action !== 'furnish-home' || gesture.text === JSON.stringify([command.org,command.lot,command.version,JSON.stringify(command.floor)])) &&
+        (command.action !== 'decorate-home' || gesture.text === JSON.stringify([command.org,command.lot,command.sku,command.price,command.version])) &&
+        (command.action !== 'upgrade-home' || (typeof command.level === 'number' && gesture.text === String(command.level))) &&
         (command.action !== 'post' || (typeof gesture.text === 'string' && gesture.text === command.text))
       if (authorized) gesture = undefined
       send({ id, data, revision, authorized })
@@ -181,7 +241,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   const rememberNote = (note: MeetingNote) => send({ meetingNote: note, revision })
   // The 3D frame can point at a shelf during a real tap, never enumerate,
   // identify or open a file. All file interactions stay in the native host.
-  let shelfGesture = false
+  let shelfGesture = 0
   if (!conversation) {
     // The scene hit-tests the geometry. Keep even category names in the
     // trusted desktop layer and only read the catalog on real interaction.
@@ -192,6 +252,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     }
     window.addEventListener('pointermove', event => {
       if (!event.isTrusted) return
+      if (!trackingPointer && event.pointerType === 'mouse') {
+        trackingPointer = true
+        send({ scenePointer: true })
+      }
       if (event.buttons || event.pointerType !== 'mouse' || !(event.target instanceof HTMLCanvasElement) ||
           event.target.id !== 'view' || document.documentElement.dataset.odysseyVenue !== 'library') return unhover()
       const slot = Number(event.target.dataset.libraryShelf)
@@ -204,30 +268,33 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     window.addEventListener('blur', unhover)
     window.addEventListener('wheel', unhover, { passive: true })
     window.addEventListener('odyssey:venue-home-opened', unhover)
+    window.addEventListener('odyssey:guard', e => send({ guard: (e as CustomEvent).detail, revision }))
+    window.addEventListener('odyssey:leave-study', () => send({studyHide:true, revision}))
     window.addEventListener('odyssey:reading-ready', e => {
       const deskReady = (e as CustomEvent).detail
       if (Number.isSafeInteger(deskReady)) send({ deskReady, revision })
     })
     window.addEventListener('keydown', e => {
       if (e.isTrusted && e.key === 'Escape' && document.documentElement.hasAttribute('data-reading-desk'))
-        send({ libraryHide:true, revision })
+        send({ libraryHide:true, at:performance.timeOrigin + e.timeStamp, revision })
     })
     window.addEventListener('pointerdown', event => {
       unhover()
-      if (event.isTrusted && document.documentElement.dataset.odysseyVenue === 'library') send({ libraryHide: true, revision })
+      if (event.isTrusted && document.documentElement.dataset.odysseyVenue === 'library')
+        send({ libraryHide: true, at:performance.timeOrigin + event.timeStamp, revision })
     }, true)
     window.addEventListener('pointerup', event => {
       if (!event.isTrusted || event.button !== 0 || !event.isPrimary ||
           !(event.target instanceof HTMLCanvasElement) || event.target.id !== 'view' ||
           document.documentElement.dataset.odysseyVenue !== 'library') return
-      shelfGesture = true
-      setTimeout(() => { shelfGesture = false }, 0)
+      shelfGesture = performance.timeOrigin + event.timeStamp
+      setTimeout(() => { shelfGesture = 0 }, 0)
     }, true)
   }
   const library = (index: number) => {
     if (shelfGesture && Number.isInteger(index)) {
-      shelfGesture = false
-      send({ libraryLookup: index, revision })
+      send({ libraryLookup: index, at:shelfGesture, revision })
+      shelfGesture = 0
     }
   }
   const projection = canProject ? {
@@ -276,7 +343,7 @@ const restricted =
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
 
-function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false) {
+function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false) {
   const win = doc.defaultView!
   const nonce = win.crypto.randomUUID()
   const frame = doc.createElement('iframe')
@@ -289,7 +356,7 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
   let theme = workspaceColorScheme(doc)
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection},${live},${canChat})`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints})`
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
@@ -542,6 +609,7 @@ export function mountDigitalOffice(
     panel?.removeAttribute('data-office-direct')
   }
   function syncDirect() {
+    guard?.attach(panel, workspaceColorScheme(doc) === 'dark')
     if (!direct) return
     panel?.setAttribute('data-office-direct', '')
     direct.attach(panel, workspaceColorScheme(doc) === 'dark')
@@ -572,8 +640,8 @@ export function mountDigitalOffice(
         :not(:hover):has(.im-office-composer:focus-within))
       > iframe[data-digital-office=conversation] { pointer-events:none }
     [data-office-lobby] > .im-office-composer,
-    [data-office-direct] > :is(iframe[data-digital-office],.im-office-composer),
-    [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer,.im-community-chat) {display:none!important}
+    :is([data-office-direct],[data-office-guard]) > :is(iframe[data-digital-office],.im-office-composer),
+    [data-research-conversation-panel][data-research-active=false] > :is(iframe[data-digital-office],.im-office-composer,.im-community-chat,#hills-guard) {display:none!important}
   `
   function publishTranscript() {
     const lobby = !entered && !!settings?.direct
@@ -586,7 +654,7 @@ export function mountDigitalOffice(
       if (!transcript.lines.length) {
         const agents = (lastSnapshot?.agents ?? []) as Identity[]
         const self = agents.find(person => person.mine)
-        const roster = visible || (lobby && lastSnapshot?.venue === 'office') ? agents : lobby ? visitors : []
+        const roster = visible ? agents : lobby ? visitors : []
         const peers = roster.filter(person => !person.mine && person.id !== self?.id)
         const people = self && (visible || lobby) ? [self, ...peers] : peers
         welcome = {
@@ -622,16 +690,103 @@ export function mountDigitalOffice(
   const scene = sandbox(doc, pages.html, false, () => {
     reconcileLobbyPanel()
     mountTab()
-  }, !!theater, !!theater?.connect, !!settings?.direct)
+  }, !!theater, !!theater?.connect, !!settings?.direct, !!settings)
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
   let catalog: ReturnType<LibraryMount> | undefined
   let deskTurn = 0
   const reading = () => active() && entered === 'library'
+  let neighborhood: TownHomes | undefined
+  // Keep the actual venue and its presentation connected under the market.
+  // Only a click in the native header can open this scope. No build, study,
+  // furniture edit or purchase gesture is delegated by that click.
+  let marketVenue: Venue | undefined
+  const canShop = () => !entered || marketVenue === entered
+  const points = settings && mountTownPoints(settings.topbar, () => {
+    if (!active() || !mounted || !sessionId) return
+    endGuard()
+    catalog?.hide()
+    marketVenue = entered
+    scene.port.postMessage({ townMarket: true, revision })
+  })
+  function refreshVenueBalance() {
+    if (!points || !entered || !active() || marketVenue) return
+    const order = ++homesRead
+    const venue = entered
+    void request({ action: 'homes' }).then(reply => {
+      if (order !== homesRead || !active() || entered !== venue || marketVenue) return
+      if (reply.status === 200) points.update(reply.body.wallet)
+      else if (reply.status === 401 || reply.status === 403) points.update()
+    }).catch(() => { /* keep the last verified balance for this account */ })
+  }
+  // The map, homes and market already poll; in a venue only re-read on
+  // a knowledge change so library uploads also refresh the pinned amount.
+  let pointsTimer = 0
+  function onKnowledgeChanged() {
+    win.clearTimeout(pointsTimer)
+    if (entered && !marketVenue) pointsTimer = win.setTimeout(refreshVenueBalance, 480)
+  }
+  doc.addEventListener('sherlock:knowledge-changed', onKnowledgeChanged)
+  let guard: ReturnType<typeof mountGuard> | undefined
+  let restoreGuardPanel = false
+  let guardPanelSeen = false
+  function endGuard(notify = true, restore = true) {
+    if (!guard) return
+    const { ticket } = guard
+    guard.dispose()
+    guard = undefined
+    if (notify && !disposed) scene.port.postMessage({ revision, guardAction: { op:'close', ticket } })
+    if (restoreGuardPanel && restore) {
+      lobbyPanelRequested = false
+      hidePane()
+    }
+    guardPanelSeen = restoreGuardPanel = false
+  }
+  let homesRead = 0
+  let study: {org?:string; resident:string} | undefined
   function leaveLibrary() {
-    catalog?.dispose()
+    const previous = catalog
     catalog = undefined
+    study = undefined
+    previous?.dispose()
+  }
+  function forgetHomes() {
+    marketVenue = undefined
+    endGuard()
+    homesRead++
+    neighborhood = undefined
+    if (study) leaveLibrary()
+  }
+  function openStudy(org: unknown, resident: unknown) {
+    if (!active() || entered || study || (org !== undefined && typeof org !== 'string') || typeof resident !== 'string' ||
+        !library || !neighborhood || neighborhood.organization?.id !== org) return
+    const home = neighborhood.homes.find(h => h.id === resident && (org || (h.mine && !neighborhood!.organizations.length)))
+    if (!home) return
+    const visit = {org, resident}
+    study = visit
+    const browsing = () => active() && !entered && study === visit
+    const shelf = library(container, browsing)
+    catalog = shelf
+    shelf.onDesk(open => {
+      scene.port.postMessage({studyShelf:open, revision, deskTurn:++deskTurn})
+      if (!open && study === visit) {
+        study = undefined
+        catalog = undefined
+        queueMicrotask(() => shelf.dispose())
+      }
+    })
+    shelf.study({owner:home.owner, mine:!!home.mine, async access() {
+      const reply = await request({action:'study-catalog', org, resident})
+      if (!browsing() || reply.status !== 200 || reply.body.mine !== !!home.mine || !Array.isArray(reply.body.shares)) {
+        if (browsing() && (reply.status === 401 || reply.status === 403)) {
+          forgetHomes()
+          scene.port.postMessage({homesExpired:true, revision})
+        }
+        throw Error('无法读取书房。')
+      }
+      return {mine:reply.body.mine === true, shares:reply.body.shares as string[]}
+    }})
   }
   let canProject = !theater?.connect, audience = false
   let soundEpoch = 0
@@ -691,11 +846,6 @@ export function mountDigitalOffice(
       }
     }
   }
-  const home = settings && mountVenueHome(doc, settings.topbar, () => {
-    if (!active() || !entered) return
-    scene.frame.focus({ preventScroll: true })
-    scene.port.postMessage('venueHome')
-  })
   // Keep playback independent of the settings dialog's lifetime. Only its
   // toggle is mounted in the editor alongside voice selection and audition.
   const voiceControl = doc.createElement('span')
@@ -706,7 +856,11 @@ export function mountDigitalOffice(
   let owner: string | undefined
   // Use the authenticated office roster, never a peer ID supplied by a frame.
   const bindSettings = (id?: string) => {
-    if (owner && id !== owner) narrator?.stop()
+    if (!id || (owner && owner !== id)) points?.update()
+    if (owner && id !== owner) {
+      narrator?.stop()
+      forgetHomes()
+    }
     voice.bind(id)
     if (!settings || id === owner) return
     closeDirect()
@@ -717,6 +871,7 @@ export function mountDigitalOffice(
     twin = id ? settings.mount(settings.topbar, id, valid, workspaceColorScheme(doc) === 'dark', () => {
       if (valid()) scene.port.postMessage('profileChanged')
     }, voiceControl) : undefined
+    if (twin) points?.afterSettings()
   }
   // Observe the same native markers as the regular app preview. Do not
   // replace either document on theme changes, even while its tab is hidden.
@@ -741,6 +896,13 @@ export function mountDigitalOffice(
   // the map mounts. Respect explicit opens, including the native toggle.
   let lobbyPanelRequested = false
   function reconcileLobbyPanel() {
+    if (guard && active()) {
+      if (doc.body.dataset.odysseyGlobalRightOpen === 'true') guardPanelSeen = true
+      else if (guardPanelSeen && doc.body.dataset.odysseyGlobalRightOpen === 'false') {
+        lobbyPanelRequested = false
+        endGuard(true, false)
+      }
+    }
     if (!entered && !lobbyPanelRequested && doc.body.dataset.odysseyGlobalRightOpen === 'true' &&
         doc.body.dataset.appFactoryChatSession === sessionId) hidePane()
   }
@@ -756,27 +918,52 @@ export function mountDigitalOffice(
     doc.dispatchEvent(new win.CustomEvent('sherlock:app-factory-show-chat', { detail: { ensureTab: true, sessionId } }))
     schedule()
   }
+  // Chromium can skip pointerleave in a sandbox when the cursor jumps to
+  // the toolbar. Relay the first movement outside, not every mouse position.
+  function stopTrackingPointer() {
+    doc.removeEventListener('pointermove', leaveScene, true)
+    doc.removeEventListener('pointerover', leaveScene, true)
+    win.removeEventListener('blur', leaveScene)
+  }
+  function leaveScene(event: Event) {
+    if (event.target === scene.frame || !event.isTrusted) return
+    stopTrackingPointer()
+    scene.port.postMessage('scene-pointer-left')
+  }
   scene.port.onmessage = async ({ data }) => {
+    if (data?.scenePointer === true) {
+      if (disposed) return
+      doc.addEventListener('pointermove', leaveScene, true)
+      doc.addEventListener('pointerover', leaveScene, true)
+      win.addEventListener('blur', leaveScene)
+      return
+    }
     if (data?.townPresented === true) {
       if (active()) revealTown()
       return
     }
     if (data === 'show') {
+      endGuard(true, false)
       closeDirect()
       return show()
     }
+    if (data?.marketClosed === true) {
+      if (data.revision === revision && marketVenue) forgetHomes()
+      return
+    }
     if (data?.venueHome === true) {
       if (active()) {
+        endGuard(true, false)
         closeDirect()
         lobbyPanelRequested = false
         hidePane()
         disconnectStage()
         leaveLibrary()
         projection?.reset()
+        if (marketVenue) forgetHomes()
         entered = undefined
         voice.clear()
         publishHistory()
-        home?.hide()
         scene.frame.title = '易方达小镇 · 选择场景'
       }
       return
@@ -786,9 +973,11 @@ export function mountDigitalOffice(
         if (direct) hidePane()
         closeDirect()
         visitors = []
+        forgetHomes()
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
+        refreshVenueBalance()
         if (venue==='theater') connectStage()
         else disconnectStage()
         if (venue === 'library') {
@@ -798,7 +987,7 @@ export function mountDigitalOffice(
         }
         else leaveLibrary()
         publishHistory()
-        home?.reflect(venue)
+        rememberVenue(win, venue)
         scene.frame.title = '易方达小镇 · ' + venueNames[venue]
       }
       return
@@ -807,13 +996,52 @@ export function mountDigitalOffice(
       if (Number.isSafeInteger(data?.id)) scene.port.postMessage({ id: data.id, result: closed })
       return
     }
+    if (data?.guard) {
+      const { ticket, open, org } = data.guard
+      if (!Number.isSafeInteger(ticket)) return
+      if (open === false) {
+        if (guard?.ticket === ticket) endGuard(false)
+        return
+      }
+      if (open !== true || !active() || entered || study || !neighborhood || neighborhood.organization?.id !== org ||
+          (!org && neighborhood.organizations.length)) {
+        scene.port.postMessage({ revision, guardAction: { op:'close', ticket } })
+        return
+      }
+      if (guard?.ticket === ticket) return
+      endGuard(false, false)
+      closeDirect()
+      const turn = revision
+      const scope = sessionId
+      guardPanelSeen = doc.body.dataset.odysseyGlobalRightOpen === 'true'
+      restoreGuardPanel = !guardPanelSeen
+      guard = mountGuard(doc, request, {
+        ticket, neighborhood,
+        current: () => guard?.ticket === ticket && active() && revision === turn && sessionId === scope &&
+          !entered && !study && !!neighborhood && neighborhood.organization?.id === org,
+        close: () => endGuard(),
+        speak: () => scene.port.postMessage({ revision, guardAction: { op:'speak', ticket } }),
+        guide: resident => {
+          scene.port.postMessage({ revision, guardAction: { op:'guide', ticket, id:resident.id, lot:resident.lot } })
+          endGuard(false)
+        },
+        expired: () => {
+          forgetHomes()
+          scene.port.postMessage({ homesExpired:true, revision })
+        },
+      })
+      show()
+      syncDirect()
+      return
+    }
     if (typeof data?.chatWith === 'string') {
       if (!settings?.direct || !active() || data.room !== entered || !owner || !lastSnapshot || data.chatWith === owner) return
       // Map visitors can differ from the participants admitted to a room.
       if (entered && lastSnapshot.venue !== entered) return
-      const roster = entered || lastSnapshot.venue === 'office' ? lastSnapshot.agents as Identity[] : visitors
+      const roster = entered ? lastSnapshot.agents as Identity[] : visitors
       const peer = roster.find(person => person.id === data.chatWith && !person.mine)
       if (!peer) return
+      endGuard(true, false)
       show()
       if (peerId === peer.id && direct) {
         syncDirect()
@@ -841,7 +1069,15 @@ export function mountDigitalOffice(
       }
       return
     }
-    if (data?.deskReady === deskTurn && reading()) {
+    if (data?.openStudy) {
+      openStudy(data.openStudy.org, data.openStudy.resident)
+      return
+    }
+    if (data?.studyHide) {
+      if (study) leaveLibrary()
+      return
+    }
+    if (data?.deskReady === deskTurn && (reading() || (study && active() && !entered))) {
       catalog?.reveal()
       return
     }
@@ -851,8 +1087,8 @@ export function mountDigitalOffice(
     }
     if (data?.libraryHide || Number.isInteger(data?.libraryLookup)) {
       if (reading()) {
-        if (data.libraryHide) catalog?.hide()
-        else catalog?.lookup(data.libraryLookup)
+        if (data.libraryHide) catalog?.hide(data.at)
+        else catalog?.lookup(data.libraryLookup, data.at)
       }
       return
     }
@@ -911,19 +1147,99 @@ export function mountDigitalOffice(
       if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
       return
     }
+    if (action === 'build-home') {
+      const {org, lot,style} = data.data
+      const available = () => active() && !entered && !study && !guard && attempt === revision &&
+        scope === sessionId && neighborhood && neighborhood.organization?.id === org
+      const allowed = data.authorized && scene.frame.clientWidth && scene.frame.clientHeight &&
+        (style===undefined || isHouseStyle(style)) && neighborhood?.vacantLots?.includes(lot) && !neighborhood.homes.some(h => h.mine)
+      const result = available() && allowed ? await request({action,org,lot,...(style && {style})}).catch(() => unavailable) : closed
+      if (available() && allowed && result.status === 200 && neighborhood) {
+        homesRead++
+        delete neighborhood.stamp
+        neighborhood.vacantLots = []
+      }
+      if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
+      return
+    }
+    if (action === 'decorate-home' || action==='furnish-home') {
+      const {org,lot,sku,price,version}=data.data
+      const available=()=>active() && (action === 'decorate-home' ? canShop() : !entered) && !study && !guard && attempt===revision &&
+        scope===sessionId && neighborhood && neighborhood.organization?.id===org
+      const closet=neighborhood?.closet
+      const own=neighborhood?.homes.find(h=>h.mine)
+      const item=findItem(sku)
+      const floor=data.data.floor===null?null:readFloor(data.data.floor)
+      const allowed=data.authorized && scene.frame.clientWidth && scene.frame.clientHeight &&
+        closet && own && own.lot===lot && closet.version===version &&
+        (action==='decorate-home' ? item && itemPrice(item,closet)===price && (neighborhood?.wallet?.balance??0)>=price
+         : floor!==undefined && (!floor || (floor.pieces.every(piece=>{
+            if (piece.kind === 'cabinet') return own.honorWall === true
+            const kit = kitOf(piece.kind)
+            return !kit || closet.owned.includes(kit)
+          }) &&
+            floor.display.every(e=>!e.grant||neighborhood?.awards?.some(a=>a.id===e.grant)))))
+      const payload=action==='decorate-home'?{action,org,lot,sku,price,version}:{action,org,lot,version,floor}
+      const result=available() && allowed?await request(payload).catch(()=>unavailable):closed
+      if(available() && allowed && neighborhood){
+        homesRead++
+        delete neighborhood.stamp
+      }
+      if(!disposed)scene.port.postMessage({id:data.id,result:available()?result:closed})
+      return
+    }
+    if (action === 'upgrade-home') {
+      const {level} = data.data
+      const available = () => active() && canShop() && !study && attempt === revision && scope === sessionId
+      const own = neighborhood?.homes.find(h=>h.mine)
+      const allowed = data.authorized && scene.frame.clientWidth && scene.frame.clientHeight &&
+        own?.level && own.level === neighborhood?.wallet?.level && level === own.level + 1
+      const result = available() && allowed ? await request({action,level}).catch(()=>unavailable) : closed
+      // Future trusted upgrades use the last acknowledged level, even when
+      // the user returns to the market before the next directory refresh.
+      if (available() && allowed && neighborhood && result.status === 200 && 'wallet' in result.body) {
+        const wallet = readWallet(result.body.wallet)
+        const resident = neighborhood.homes.find(h=>h.mine && h.id === own.id)
+        if (wallet && wallet.level === level && resident && resident.level === own.level) {
+          homesRead++
+          delete neighborhood.stamp
+          neighborhood.wallet = wallet
+          points?.update(wallet)
+          resident.level = wallet.level
+        }
+      }
+      if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
+      return
+    }
     // A late map read is not a chat response or a sign-out. Do not let it
     // rebind an editor, tear down a projection, or clear other rooms' drafts.
-    if (action === 'community' || action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
-      const available = () => active() && !entered && attempt === revision && scope === sessionId
-      const query = action === 'notice-media' ? { action, id:data.data.id, revision:data.data.revision, index:data.data.index }
+    if (action === 'homes' || action === 'community' || action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
+      const available = () => active() && (action === 'homes' ? canShop() : !entered) && attempt === revision && scope === sessionId
+      const order = action === 'homes' ? ++homesRead : 0
+      const cached = action==='homes' && data.data.poll===true && neighborhood?.organization?.id===data.data.org ? neighborhood : undefined
+      const query = action === 'homes' ? { action, org:data.data.org,...(cached?.stamp&&{stamp:cached.stamp}) }
+        : action === 'notice-media' ? { action, id:data.data.id, revision:data.data.revision, index:data.data.index }
         : action === 'notice-screen' ? { action }
         : action === 'notices' ? { action, before: data.data.before } : { action, officeSession: scope, fromVenue }
-      const result = available()
+      let result = available()
         ? await request(query).catch(() => unavailable)
         : closed
-      if (action === 'community' && available() && result.status === 200 &&
-          'visitors' in result.body && Array.isArray(result.body.visitors)) {
-        visitors = result.body.visitors
+      if (action === 'homes' && available() && order === homesRead) {
+        if (result.status===304 && cached?.stamp && cached===neighborhood)result={status:200,body:cached}
+        const before = neighborhood
+        neighborhood = result.status === 200 ? result.body as TownHomes : undefined
+        if (neighborhood || result.status === 401 || result.status === 403) points?.update(neighborhood?.wallet)
+        if (guard && (!neighborhood || before?.organization?.id !== neighborhood.organization?.id ||
+            before?.homes.length !== neighborhood.homes.length || before.homes.some((entry, i) => {
+              const fresh = neighborhood!.homes[i]
+              return !fresh || entry.id !== fresh.id || entry.lot !== fresh.lot || entry.owner !== fresh.owner
+            }))) endGuard()
+        if (study && (!neighborhood || neighborhood.organization?.id !== study.org ||
+            !neighborhood.homes.some(h => h.id === study!.resident))) leaveLibrary()
+      }
+      if (action === 'community' && available()) {
+        visitors = result.status === 200 && 'visitors' in result.body && Array.isArray(result.body.visitors)
+          ? result.body.visitors : []
         publishTranscript()
       }
       if (!disposed) {
@@ -944,7 +1260,7 @@ export function mountDigitalOffice(
       ? { action, text, version, fromVenue: entered, officeSession: scope }
       : { ...data.data, officeSession: scope, nativeSidebar: true, switching: attempt > 0 && !lastSnapshot }
     let result: OfficeReply = !active() || (action === 'enter-venue' && !!entered) ||
-        ['sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence'].includes(action)
+        ['sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence', 'study-catalog', 'ask-guard'].includes(action)
       ? closed
       : legacy || invalidPost || (needsGesture && (!data.authorized || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight))
         ? { status: 409, body: { error: '当前消息或场景已变化，请重试。' } }
@@ -1005,6 +1321,7 @@ export function mountDigitalOffice(
     closeDirect()
     visitors = []
     disconnectStage()
+    forgetHomes()
     catalog?.reset()
     voice.clear()
     projection?.reset()
@@ -1023,6 +1340,7 @@ export function mountDigitalOffice(
   function detach() {
     tabSize.disconnect()
     direct?.attach(undefined, false)
+    guard?.attach(undefined, false)
     composer?.dispose()
     composer = undefined
     right?.dispose()
@@ -1046,8 +1364,10 @@ export function mountDigitalOffice(
       tabSize.observe(tab)
       right = sandbox(doc, pages.conversation, true, publishHistory)
       panel.setAttribute('data-office-conversation', '')
+      panel.removeAttribute('data-office-guard')
+      panel.removeAttribute('data-office-direct')
       // A tab replacement may clone stale DOM without its React bindings.
-      panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office], :scope > .im-community-chat').forEach(el => el.remove())
+      panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office], :scope > .im-community-chat, :scope > #hills-guard').forEach(el => el.remove())
       panel.append(right.frame)
       composer = settings?.composer?.(panel, editGroup)
       publishHistory()
@@ -1111,14 +1431,18 @@ export function mountDigitalOffice(
       opening?.remove()
       win.removeEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
       doc.removeEventListener('click', panelToggle, true)
+      stopTrackingPointer()
       initial.disconnect()
       observer.disconnect()
       themes.disconnect()
       win.cancelAnimationFrame(frame)
+      endGuard(false, false)
       closeDirect()
       detach()
       bindSettings()
-      home?.dispose()
+      win.clearTimeout(pointsTimer)
+      doc.removeEventListener('sherlock:knowledge-changed', onKnowledgeChanged)
+      points?.dispose()
       leaveLibrary()
       narrator?.dispose()
       voice.dispose()

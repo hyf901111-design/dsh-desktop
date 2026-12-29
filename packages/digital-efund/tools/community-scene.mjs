@@ -1,5 +1,12 @@
+import { furnishGarden, gardenTrails } from './community-gardens.mjs'
+import { riverStations, watercourse as water, riverWidth, footbridges } from '../src/town-stream'
+import { townWalks, inExpansion } from '../src/town-sites'
 import { plazaFountain } from '../src/fountain'
 import { pavilion } from '../src/theater-plan'
+import { townPoint, valley } from '../src/hills-overview'
+import { pathCurve as curve } from './park-curve.mjs'
+import { parkGround as ground, parkTrails } from '../src/hills-trails'
+import { residentialAreas, hillside, groundHeight, workshopSite } from '../src/hills-plan'
 // Bake the park around the four room cutaways. Separate foreground foliage
 // keeps the promenade in front of the buildings. Coordinates are in metres.
 import * as T from 'three'
@@ -21,10 +28,9 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   const rand = () => (sequence = (Math.imul(1664525, sequence) + 1013904223) >>> 0) / 4294967296
   const pick = (items) => items[Math.floor(rand() * items.length)]
   const scene = new T.Scene()
-  const low = new T.Group(),
-    high = new T.Group()
-  scene.add(low, high)
-  let group = low
+  const parkRoot = new T.Group()
+  scene.add(parkRoot)
+  let group = parkRoot
   const camera = new T.OrthographicCamera(-plan.width / 2, plan.width / 2, plan.height / 2, -plan.height / 2, 1, 480)
   const { yaw, pitch } = plan
   camera.position
@@ -144,6 +150,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     const size = Math.min(3.6, r * .53)
     const glow = surface(x, z, size, size, amber, y)
     // Put the diffuse glow just in front of the opaque lamp housing.
+    glow.userData.lantern = true
     glow.quaternion.copy(camera.quaternion)
     glow.rotateX(turn)
     glow.translateY(.25)
@@ -152,193 +159,11 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     const mesh = piece(new T.RingGeometry(start, end, 96).rotateX(-turn), x, y, z, 1, 1, 1, color, 0, lit)
     mesh.castShadow = false
   }
-  const { north, west, east, south, bank, porch, grove, bend } = plan.paths
-  const creek = [
-    [-151, -48],
-    [-121, -39],
-    [-95, -24],
-    [-72, -14],
-    [-52, -16],
-    [-39, -10],
-    [-34, -3],
-    [-32, 4],
-    [-32.44, 12],
-    [-30.95, 22],
-    [-27.31, 31.92],
-    [-15, 37.86],
-    [-6.8, 37.98],
-    [2.9, 35.23],
-    [13.67, 32.2],
-    [23.4, 35.5],
-    [36, 32],
-    [43.7, 24],
-    [45.6, 11],
-    [41.4, -5],
-    [43, -18],
-    [56, -27],
-    [75, -26],
-    [112, -40],
-    [139, -46],
-    [162, -52],
-  ]
-  const walks = [
-    [north, 3.15],
-    [west, 3.18],
-    [east, 3.62],
-    [south, 3.32],
-    [bank, 2.26],
-    [porch, 2.62],
-    [grove, 2.12],
-    [bend, 2.53],
-    [[north[0], [-3.6, -34], [0.4, -40], [0.24, -46], [-4.4, -56], [-2, -74], [7, -88], [10, -110], [21, -140]], 2.95],
-    [
-      [
-        [-3.58, -32],
-        [-9, -30.51],
-        [-24.43, -27.4],
-        [-32, -26.4],
-        [-35.77, -20.12],
-        [-35.9, -10],
-        [-34.7, -5.72],
-        [-32.24, -1],
-        [-27, 2.6],
-      ],
-      1.9,
-    ],
-    [[[-3.58, -32], [9.58, -31.1], [17.65, -31.32], [24.05, -29.49], grove[0]], 2.04],
-    [[west[0], [-32, 4], [-38, 5.14], [-46, 4.65], [-58, 0.42], [-68, 8], [-93, 15], [-116, 10], [-155, 4]], 2.96],
-    [[east.at(-1), bend[0]], 2.66],
-    [[[-24.28, 2.78], [-25.3, 7.22], [-25.56, 15], [-26, 22.4], bank[0]], 2.38],
-    [
-      [
-        [-22.76, 2.36],
-        [-23.65, -1.8],
-        [-24.07, -6.64],
-      ],
-      2.27,
-    ],
-    [
-      [
-        [27.3, -2.5],
-        [35, -4.3],
-        [41.4, -5],
-        [48.3, -6.26],
-        [56, -9.2],
-        [76, -17],
-        [89, -16],
-        [114, -29],
-        [139, -24],
-      ],
-      2.52,
-    ],
-    // Four threshold paths meet the actual doors, not the lot centres.
-    [
-      [
-        [-14.3, -3.95],
-        [-13.89, -0.72],
-        [-13.38, 1.86],
-      ],
-      3.31,
-    ],
-    [
-      [
-        [17.1, -3.45],
-        [16.72, -5.9],
-        [16.51, -8.64],
-      ],
-      3.66,
-    ],
-    [
-      [
-        [-13.52, 25.13],
-        [-14.08, 28.37],
-        [-14.31, 29.33],
-      ],
-      2.97,
-    ],
-    [
-      [
-        [16.81, 20.43],
-        [16.17, 22.97],
-        [15.37, 24.84],
-      ],
-      2.67,
-    ],
-    [[porch.at(-1), bend.at(-1)], 2.6],
-    [[bank.at(-1), south.at(-1), [2.62, 23.4], porch[0], [7.21, 16.25]], 2.39],
-    [
-      [
-        south.at(-1),
-        [2.33, 29.41],
-        [2.9, 33.8],
-        [3.96, 40],
-        [8.26, 49],
-        [5.6, 56],
-        [-6, 67],
-        [-19, 91],
-        [-12, 111],
-        [-8, 140],
-      ],
-      2.97,
-    ],
-    [
-      [
-        [7.8, 47.45],
-        [23, 45.12],
-        [37, 45.5],
-        [46, 37.52],
-        [55.13, 15.26],
-        [55.04, 6.66],
-        [53, -8.21],
-        [62, -16.86],
-      ],
-      1.65,
-    ],
-    [
-      [
-        [-48, 4.27],
-        [-48.61, 22.53],
-        [-44.62, 31.75],
-        [-38.24, 40.51],
-        [-23.9, 46.06],
-        [-8.53, 46.3],
-        [6.91, 45.6],
-      ],
-      1.7,
-    ],
-    [
-      [
-        [-2.52, -52],
-        [-18.8, -44.06],
-        [-32, -40.33],
-        [-54.38, -35],
-        [-65, -42],
-        [-78, -65],
-        [-95, -67],
-        [-125, -80],
-        [-140, -105],
-      ],
-      1.62,
-    ],
-    [
-      [
-        [0.08, -43.8],
-        [14, -47.42],
-        [22, -51.72],
-        [39, -47.24],
-        [54.8, -52.64],
-        [69, -49.4],
-        [90, -42],
-        [112, -40],
-        [139, -35],
-      ],
-      1.72,
-    ],
-  ]
-  const curve = (points) => new T.CatmullRomCurve3(points.map(([x, z]) => new T.Vector3(x, 0, z)))
-  const centerlines = walks.map(([spine, w]) => [curve(spine), w])
-  const water = curve(creek)
-  const riverWidth = (t) => 3.21 + 0.5 * Math.sin(47 * t) + 0.37 * Math.sin(92 * t) + 0.68 * Math.cos(28 * t)
+  const centerlines = townWalks().map(([spine, w]) => [curve(spine), w])
+  const parkWalks = parkTrails()
+  const survey = (p) => townPoint({ ...p, y: groundHeight(p.x, p.z) })
+  const trails = gardenTrails(plan.expansion, curve)
+  const parks = []
   function landscape() {
     // A single baked surface blends all forks and gentle bends in the paths.
     // The centre lines are also used by the live, animated visitors.
@@ -373,28 +198,35 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     function river(width, color) {
       ctx.fillStyle = color
       const sides = [[], []]
-      for (let i = 0; i <= 940; i++) {
-        const t = i / 940,
-          p = water.getPointAt(t),
-          n = water.getTangentAt(t)
-        const r = riverWidth(t) + width
-        for (const [k, s] of [
-          [0, 1],
-          [1, -1],
-        ])
-          sides[k].push([p.x + n.z * s * r, p.z - n.x * s * r])
+      for (const p of riverStations) {
+        const r = p.r + width
+        sides[0].push([p.x + p.dx * r, p.z + p.dz * r])
+        sides[1].push([p.x - p.dx * r, p.z - p.dz * r])
       }
       ctx.beginPath()
       for (const p of sides[0].concat(sides[1].reverse())) ctx.lineTo(...p)
       ctx.fill()
     }
-    const trails = centerlines.map(([line, w]) => [line.getSpacedPoints(Math.ceil(line.getLength() * 2)), w])
+    const promenades = parkWalks.map(([line, w]) => [line.getSpacedPoints(Math.ceil(line.getLength() * 2)), w])
     for (const [edge, color] of [
       [1.17, '#a1bb6e'],
       [0.32, '#cab27e'],
       [0, '#e9d5ac'],
     ]) {
       for (const [p, w] of trails) line(p, w + edge, color)
+      for (const [i, [p, w]] of promenades.entries()) {
+        if (i === 23 || i === 25) {
+          // Dissolve the two garden paths into grass where they become
+          // minor streets, which are only drawn by the closer camera.
+          const start = p[0],
+            end = p[20]
+          const fade = ctx.createLinearGradient(start.x, start.z, end.x, end.z)
+          fade.addColorStop(0, color + '00')
+          fade.addColorStop(0.55, color + '82')
+          fade.addColorStop(1, color)
+          line(p, w + edge, fade)
+        } else line(p, w + edge, color)
+      }
       blob(0.35, 0.92, 5.14 + edge * 0.46, 5.14 + edge * 0.46, color)
     }
     for (let n = 0; n < 68200; n++) {
@@ -446,7 +278,11 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     // Cover the full diagonal of the camera footprint, including the far
     // corners beyond the pan limit, even if the viewing angle changes.
     const extent = Math.hypot(plan.width, plan.height / Math.sin(pitch)) + 4
-    box(0, 0.06, 0, extent, 0.11, extent, 0x93b876)
+    const verge = new T.MeshStandardMaterial({
+      color: new T.Color(0x93b876).multiply(earth.color),
+      roughness: earth.roughness,
+    })
+    surface(0, 0, extent, extent, verge, 0.115)
   }
 
   const lots = {}
@@ -480,7 +316,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
           disk(0, 0.168, 0, base * s + pavilion.apron, 0.075, 0xb6a991)
           disk(0, 0.193, 0, base * s + 0.75, 0.042, 0xe4dac6)
           disk(0, 0.242, 0, base * s - 0.014, 0.061, 0x776a5e)
-          if (night) surface(0, base * s + .86, 9.2, 5.6, doorway, .22)
+          if (night) surface(0, base * s + .68, 13.4 * s, 8.1 * s, doorway, .22)
           return
         } else if (name === 'library') mass(square, 0, 3.2, 2.28 - plan.sites.library.center, 22.62, 6.4, 22.62)
         else mass(square, 0, 2.1, -2.3, 21.6, 4.2, 17.3)
@@ -491,14 +327,14 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
         // underneath the office terrace. Keep the walk to the lobby free.
         box(0, 0.255, 0, w - 0.22, 0.098, d - 0.22, 0x716b60)
         if (night) {
-          surface(office ? 2.8 : 0, d / 2 + .42, 9, 5.8, doorway, .22)
-          if (library) surface(w / 2 + .26, 0, 5.7, 15.6, doorway, .22)
+          surface((office || name === 'mcdonalds' ? 1.76 : 0) * s, d / 2 + .42, 11.5 * s, 7 * s, doorway, .22)
+          if (library) surface(w / 2 + .26, 0, 7.26 * s, 19.87 * s, doorway, .22)
         }
         if (office) {
-          hedge(-w / 2 + 0.38, d/2 + 0.32, Math.PI/2, 4.75, true)
-          bench(-w / 2 + 5.56, d/2 + 0.24, Math.PI/2)
-          tree(-w / 2 + 2.08, d/2 + 0.21, 3.46)
-          lilacs(-w / 2 + 2.86, d/2 + 0.11)
+          hedge(-w / 2 + 0.88, d / 2 + 0.32, Math.PI / 2, 2.64, true)
+          bench(-w / 2 + 3.98, d / 2 + 0.24, Math.PI / 2)
+          tree(-w / 2 + 0.83, d / 2 + 1.07, 3.16)
+          lilacs(-w / 2 + 1.7, d / 2 + 0.11)
         }
         for (let n = -w / 2; n < w / 2; n += 1.34) {
           box(n, 0.216, d / 2 + 0.31, 0.03, 0.006, 0.52, 0xbdb498)
@@ -506,16 +342,10 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       })
     }
   }
-  function front(yes, fn) {
-    const saved = group
-    group = yes ? high : low
-    fn()
-    group = saved
-  }
   function tree(x, z, h, style = 'leaf', color = pick(leaf)) {
     shade(x + 0.11, z, h * 0.9, h * 0.68, 0.174)
     const trunk = h * 0.54
-    piece(stem, x, trunk / 2 + 0.21, z, 0.039 * h, trunk, 0.04 * h, 0x745341)
+    piece(stem, x, trunk / 2 + 0.21, z, 0.039 * h, trunk, 0.04 * h, 0x745341).name = 'tree-trunk'
     if (style === 'fir') {
       for (let n = 0; n < 3; n++)
         piece(
@@ -593,7 +423,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   }
   function lampPost(x, z, h = 3.05, side = 0) {
     disk(x, 0.35, z, 0.17, 0.36, rail)
-    disk(x, h / 2, z, 0.074, h, rail)
+    disk(x, h / 2, z, 0.074, h, rail).name = 'park-light'
     if (side) box(x + side * 0.48, h, z, 1.15, 0.09, 0.12, rail)
     const u = x + 0.97 * side
     disk(u, h - 0.1, z, 0.19, 0.35, lampWhite, true)
@@ -619,7 +449,7 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
         const board = box(0, rise(u), u, 3.4, 0.21, 0.32, i % 3 ? 0xb47c4d : 0xbe895a)
         board.rotation.x = Math.atan(3 * (rise(u - 0.167) - rise(u + 0.167)))
       }
-      for (const s of [-1, 1]) lampPost(s * 1.95, length / 2 + 0.41, 2.62)
+      for (const s of [-1, 1]) lampPost(s * 1.95, length / 2 - 0.08, 2.62)
     })
   }
   function waterside() {
@@ -678,27 +508,27 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [-46, 1.32],
       [-22, -25.71],
       [-32.3, -29.16],
-      [-35.62, -23],
-      [-6, -30.27],
+      [-37.63, -21.32],
+      [-6, -29.95],
       [4.7, -32.92],
-      [22.49, -33.11],
+      [19.55, -33.1],
       [33.3, -1.82],
-      [48, -8.3],
-      [22.32, 43.69],
+      ground(13.45,47.24),
+      ground(-65.46,34.06),
+      ground(26.11,38.45),
       [7.74, 37.25],
-      [-13.44, 43.94],
-      [-39, 37.07],
+      [3.69, 47.74],
+      ground(-64.81,17.63),
     ])
       lampPost(x, z, 2.98)
-    footbridge(-32, 4, 1.745, 11)
-    footbridge(2.93, 35.17, 0.161, 11)
-    footbridge(41.4, -5, 1.73, 12)
+    for (const { x, z, turn, length } of footbridges) footbridge(x, z, turn, length)
   }
 
   const fountain = plazaFountain(night)
+  const parkFixtures = []
   function park() {
     // Keep the physical bowl and the live jet on the same plaza footing.
-    low.add(fountain.group)
+    parkRoot.add(fountain.group)
     at(plan.fountain.x, plan.fountain.z, plan.fountain.turn, () => {
       disk(0, .186, 0, 3.23, .074, 0xabaaa2)
       disk(0, .234, 0, 3.04, .066, 0xe1ded2)
@@ -710,71 +540,102 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       [0.51, 12.96, 0],
       [11.37, -6.12, turn],
       [13.3, 1.27, turn],
-      [27.5, 17.5, 0.32],
+      [27.48, 19.34, 0.32],
       [-20.73, 27.17, turn],
       [6.28, 7.42, pi],
     ]) {
+      parkFixtures.push([x, z, 1.64])
       bench(x, z, a)
       if (rand() > 0.4) lilacs(x + Math.sin(a) * 1.62, z + Math.cos(a) * 1.62, 0.6)
     }
     for (const [x, z, h] of [
       [-4.52, -1.19, 2.85],
       [-6.85, 4.33, 3.95],
-      [-17.27, -0.6, 3.69],
+      [-19.8, -0.74, 3.25],
       [-18.61, 3.96, 3.6],
-      [-26.81, 5.82, 4.9],
+      [-28.25, 5.91, 4.18],
       [-0.04, 9.62, 3.56],
       [-1.39, 22.4, 4.46],
       [10.47, -0.16, 3.7],
-      [20.93, -6.1, 3.81],
-      [4.97, 14.86, 3.25],
-      [11.25, 22.11, 3.21],
+      [24.9, -6.02, 3.58],
+      [5.42, 18.48, 3.14],
+      [9.25, 21.54, 3.13],
       [23.97, 25.93, 3.81],
       [-7.9, 27.99, 3.48],
       [15.49, -0.59, 4.21],
-      [27.5, -6.86, 4.53],
+      [28.78, -6.06, 4.53],
     ]) {
+      parkFixtures.push([x, z, h * .48])
       tree(x, z, h, 'leaf', pick(leaf))
       lilacs(x + 0.57, z + 0.14, 0.55)
       ball(x - 0.49, 0.5, z - 0.07, 0.68, pick(leaf), 0.77)
     }
     for (const [x, z] of [
       [-4.08, -8.21],
-      [-0.3, -12.54],
+      [0.02, -12.54],
       [-5.59, -19.42],
       [-8.32, -0.92],
-      [-4.59, 2.69],
+      [-4.27, 3.17],
       [-11, 3.96],
-      [-16.02, -0.85],
+      [-14.04, -0.81],
       [-21.15, 4.22],
-      [-26.3, 0.7],
+      [-25.18, -1.06],
       [-0.4, 6.27],
       [4.77, 10.64],
-      [0.18, 16.21],
-      [3.56, 20.06],
-      [0.12, 25.97],
+      [-0.14, 16.21],
+      [3.56, 19.42],
+      [-0.36, 25.97],
       [7.91, 0.3],
       [9.51, -5.88],
-      [16.01, -0.99],
-      [21.1, -5.86],
-      [24.97, -1.42],
-      [28.82, -12.43],
+      [17.29, -1.31],
+      [22.88, -5.86],
+      [24.97, -1.1],
+      [28.3, -14.58],
       [24.2, -18.51],
-      [26.33, -25.76],
+      [27.45, -26.08],
       [31.51, 6.75],
-      [32.48, 16.73],
+      [30.22, 14.34],
       [26.46, 22.93],
       [17.6, 27.95],
-      [8.61, 21.95],
-      [-6.71, 28.34],
+      [7.29, 21.31],
+      [-5.75, 28.34],
       [-15.68, 31.03],
       [-22.2, 26.3],
       [-24.19, 15.72],
       [-27.55, 8.21],
     ]) {
+      parkFixtures.push([x, z, 0.98])
       lampPost(x, z, 2.77)
       if (rand() > 0.39) lilacs(x - 0.42, z + 0.18, 0.49)
     }
+  }
+  const lotsInPark = [...hillside.plots, workshopSite].map(survey)
+  const parkSamples = parkWalks
+    .slice(22, 27)
+    .map(([path, width]) => ({ samples: path.getSpacedPoints(Math.ceil(path.getLength() * 2)), r: width / 2 }))
+  function gardenScale(x, z, h) {
+    const u = x * Math.cos(yaw) - z * Math.sin(yaw)
+    const v = (x * Math.sin(yaw) + z * Math.cos(yaw)) * Math.sin(pitch) - 0.155 * Math.cos(pitch)
+    if (u < valley.x - 58 || u > valley.x + 46 || v < 10 || v > 80) return 1
+    const radius = Math.min(...lotsInPark.map((q) => Math.hypot(q.x - u, (q.y - v) * 1.36)))
+    const scale = Math.min(1, 0.62 + Math.max(0, radius - 3.4) * 0.054)
+    const height = h * scale
+    const cy = v - height * 0.48
+    if (
+      parkSamples.some(({ samples, r }) =>
+        samples.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < (r + height * 0.31) ** 2),
+      )
+    )
+      return 0
+    // Reserve the actual yard, eave and shadow footprint for every home.
+    // Leave the original random sequence alone elsewhere in the park.
+    if (
+      lotsInPark.some(
+        (q) => Math.abs(q.x - u) < 2.47 + height * 0.32 && Math.abs(q.y - 0.35 - cy) < 1.56 + height * 0.39,
+      )
+    )
+      return 0
+    return scale
   }
   const paths = centerlines.map(([line, w]) => ({
     samples: line.getSpacedPoints(Math.ceil(line.getLength())),
@@ -797,32 +658,23 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     })
   }
   function gardens() {
-    // Unbuilt meadows, with low survey fences and small clusters of trees.
-    const plots = [
-      [-40.21, 17, 0.16, 9, 10],
-      [17, -40, -0.23, 16, 10],
-      [19.8, 41, 0.08, 10, 5.41],
-      [-23.2, -34, -0.18, 11, 7],
-    ]
-    for (const [x, z, a, w, d] of plots)
-      at(x, z, a, () => {
-        rounded(0, 0.155, 0, w, 0.023, d, 0.92, 0x9ab563)
-        for (const k of [-1, 1]) {
-          for (let n = 0; n <= 7; n++) {
-            if (k === 1 && n === 4) continue
-            const i = w * (n / 7 - 0.5)
-            box(i, 0.51, (k * d) / 2, 0.171, 0.78, 0.17, wood)
-            if (n === 7 || (k === 1 && n === 3)) continue
-            for (const y of [0.39, 0.73]) box(i + w / 14, y, (k * d) / 2, w / 7 + 0.06, 0.131, 0.09, 0xe1c692)
-          }
-          for (const y of [0.39, 0.73]) box((k * w) / 2, y, 0, 0.09, 0.131, d + 0.02, 0xe1c692)
-          for (const i of [-1, 0, 1]) box((k * w) / 2, 0.51, (i * d) / 4, 0.168, 0.78, 0.17, wood)
-          lilacs(k * w * 0.44, -d * 0.39, 0.72)
-        }
-      })
-    const used = []
+    // Dynamic lots are painted over the shared ground only for the
+    // current organisation. Reserve the garden and walk to the public path
+    // even where one of the foreground trees would obscure them.
+    // Clear real future yards, including the stepped gardens behind the
+    // old pin. Keep the native park's undergrowth beyond the last house.
+    const sites = residentialAreas.map(({area, plots, paths, scale, town}) => {
+      const yards = plots.map(p=>town(p))
+      const curbs = paths.flatMap(path=>path.filter((_,i)=>i%6===0).map(town))
+      return (x,z,r) => {
+        if (Math.abs(x-area.x)>22+r || Math.abs(z-area.z)>22+r) return false
+        return yards.some(p=>(p.x-x)**2+(p.z-z)**2 < (9*scale+r)**2) ||
+          curbs.some(p=>(p.x-x)**2+(p.z-z)**2 < (3.6*scale+r)**2)
+      }
+    })
+    const used = [...parkFixtures]
     function plant(x, z, h, r, kind) {
-      if (x * x + z * z < 40 || planted(x, z, r) || nearPath(x, z, r + 0.15)) return
+      if (x * x + z * z < 81 || planted(x, z, r) || inExpansion(x, z, r + 0.36) || nearPath(x, z, r + 0.15)) return
       if (
         river.some(
           ({ x: u, z: v }, i) => (u - x) ** 2 + (v - z) ** 2 < (riverWidth(i / (river.length - 1)) + r + 0.45) ** 2,
@@ -830,12 +682,12 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
       )
         return
       if (used.some(([u, v, s]) => (u - x) ** 2 + (v - z) ** 2 < (r + s) ** 2)) return
-      if (plots.some(([u, v, , w, d]) => Math.abs(x - u) < w / 2 + 0.61 && Math.abs(z - v) < d / 2 + 0.61)) return
       used.push([x, z, r])
       // Leave a low garden along the reader's approach. Prune in place so
       // the seed, shadows and planting positions still match the map.
       const sign = plan.bulletin
-      const dx = x - sign.x, dz = z - sign.z
+      const dx = x - sign.x,
+        dz = z - sign.z
       const forward = dx * Math.sin(sign.turn) + dz * Math.cos(sign.turn)
       const across = dx * Math.cos(sign.turn) - dz * Math.sin(sign.turn)
       if (forward > -r - 1 && forward < 13 && Math.abs(across) < sign.width / 2 + r) {
@@ -847,18 +699,30 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
           z -= (1.85 + forward) * Math.cos(sign.turn)
         }
       }
-      front(z > 26 || x > 28 || (x > 2 && x < 6 && z > 4), () => {
-        if (kind < 0.27) lilacs(x, z, 0.39 + rand() * 0.55)
-        else
-          tree(
-            x,
-            z,
-            h,
-            kind > 0.83 ? 'fir' : kind > 0.73 ? 'poplar' : 'leaf',
-            rand() < 0.081 ? pick([0xe7a448, 0xbb8056, 0xe89a77]) : pick(leaf),
-          )
-        if (kind > 0.48) ball(x + 0.45, 0.41, z + 0.5, rand() * 0.63 + 0.39, pick(leaf), 0.83)
-      })
+      const onTrail = trails.some(([pts, width]) =>
+        pts.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < (width / 2 + r + .27) ** 2))
+      // Include the tips of tall poplars in front of a plot. A clear
+      // trunk alone does not guarantee a clear silhouette in projection.
+      const crown = (h * .59 + .26) / Math.tan(pitch)
+      const tip = (h * 1.09 + .22) / Math.tan(pitch)
+      const byHouse = sites.some((contains) =>
+        contains(x, z, Math.max(1.25, r + .52)) ||
+        contains(x - Math.sin(yaw) * crown, z - Math.cos(yaw) * crown, Math.max(1, r * 1.50)) ||
+        contains(x - Math.sin(yaw) * tip, z - Math.cos(yaw) * tip, Math.max(.78, r * .82)))
+      const size = onTrail || byHouse || inExpansion(x, z, Math.max(1.8, r * 1.4)) ? 0 : gardenScale(x, z, h)
+      h *= size
+      const before = group.children.length
+      if (kind < 0.27) lilacs(x, z, 0.39 + rand() * 0.55)
+      else
+        tree(
+          x,
+          z,
+          h,
+          kind > 0.83 ? 'fir' : kind > 0.73 ? 'poplar' : 'leaf',
+          rand() < 0.081 ? pick([0xe7a448, 0xbb8056, 0xe89a77]) : pick(leaf),
+        )
+      if (kind > 0.48) ball(x + 0.45, 0.41, z + 0.5, (rand() * 0.63 + 0.39) * size, pick(leaf), 0.83)
+      if (!size) group.remove(...group.children.slice(before))
     }
     for (let j = 0; j < 357; j++) {
       const x = (rand() - 0.5) * 232,
@@ -905,6 +769,15 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
   waterside()
   park()
   gardens()
+  for (const [id, { x, z, turn, garden }] of plan.expansion.entries()) {
+    if (!garden) continue
+    at(x, z, turn, () => {
+      sequence = 9124 + id
+      group.name = garden
+      parks.push(group)
+      furnishGarden(garden, { at, tree, bench, box, ball, rounded, lilacs, lampPost, night })
+    })
+  }
   const sign = plan.bulletin
   at(sign.x, sign.z, sign.turn, () => {
     // A shallow paved pull-in at the edge of the plaza. The display and
@@ -918,63 +791,5 @@ export function district(night, resolution = 4096, { bakingMap = false, cover = 
     }
   })
   if (!bakingMap) streetSign()
-  return { scene, camera, low, high, lots, bulletin, fountain }
-}
-
-// Orthographic map: along any one camera ray, the higher point is nearer
-// to the viewer. Store the nearest opaque park surface in centimetres.
-// No RGB or time-of-day lighting is needed for the walkers' depth test.
-export function streetHeights() {
-  const { scene, camera } = district(false, 1024, { bakingMap: true })
-  const { width, height } = plan.foreground
-  Object.assign(camera, { left:-width / 2, right:width / 2, top:height / 2, bottom:-height / 2 })
-  camera.updateProjectionMatrix()
-  scene.traverse(object => {
-    if (object.material?.transparent || object.material?.colorWrite === false) object.visible = false
-  })
-  const gl = new T.WebGLRenderer({ preserveDrawingBuffer:true })
-  gl.setSize(width * 20, height * 20)
-  scene.overrideMaterial = new T.ShaderMaterial({
-    vertexShader:`varying float h;
-      void main(){
-        vec4 world=modelMatrix*vec4(position,1.);
-        h=world.y;
-        gl_Position=projectionMatrix*viewMatrix*world;
-      }`,
-    fragmentShader:`varying float h;
-      void main(){
-        float aboveGround=h<.26 ? 0. : min(1.,(h-.16)/2.55);
-        gl_FragColor=vec4(vec3(aboveGround),1.);
-      }`,
-  })
-  gl.render(scene,camera)
-  const data = gl.domElement.toDataURL('image/png').split(',')[1]
-  gl.dispose()
-  return data
-}
-
-export function bake(night, width = 3560) {
-  const { scene, camera, low, high } = district(night, 4096, { bakingMap: true })
-  const gl = new T.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true })
-  gl.setSize(width, Math.round((width * plan.height) / plan.width))
-  gl.shadowMap.enabled = true
-  gl.shadowMap.type = T.PCFSoftShadowMap
-  gl.setClearColor(0, 0)
-  const render = (quality) => {
-    gl.render(scene, camera)
-    return gl.domElement.toDataURL('image/webp', quality).split(',')[1]
-  }
-  const base = render(0.91)
-  gl.shadowMap.autoUpdate = false
-  low.visible = false
-  high.traverse((item) => {
-    if (item.material?.transparent) item.visible = false
-  })
-  const { width: w, height: h } = plan.foreground
-  Object.assign(camera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 })
-  camera.updateProjectionMatrix()
-  gl.setSize(Math.round((width * w) / plan.width), Math.round((width * h) / plan.width))
-  const near = render(0.93)
-  gl.dispose()
-  return { base, near }
+  return { scene, camera, parkRoot, lots, bulletin, fountain, walks: parkWalks, parks, trails }
 }

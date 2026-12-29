@@ -16,8 +16,17 @@ export function cleanRules(value) {
  }
  if(value.weatherPair!==undefined){
   const other=value.weatherPair?.other,weekendsOnly=value.weatherPair?.weekendsOnly
-  if(value.join!=='all'||rows.length!==3||typeof weekendsOnly!=='boolean'||
+  if(value.join!=='all'||typeof weekendsOnly!=='boolean'||
      typeof other!=='string'||!other||!field(['','',other]))return
+  const basis=value.weatherPair?.basis
+  if(basis!==undefined){
+   const [low,high]=rows
+   if(!['max','min'].includes(basis)||rows.length!==2||!['gte','gt'].includes(low.op)||!['lte','lt'].includes(high.op)||
+      !rows.every(r=>r.a[0]==='气温'&&r.a[1]==='°C'&&r.a[2]&&r.a[2]!==other&&r.a[2]===low.a[2]&&Number.isFinite(r.b))||
+      low.b>high.b||low.b===high.b&&(low.op==='gt'||high.op==='lt'))return
+   return {join:'all',rows,weatherPair:{other,basis,weekendsOnly}}
+  }
+  if(rows.length!==3)return
   const [dry,low,high]=rows
   const place=dry.a[2]
   if(!place||place===other||dry.a[0]!=='下一小时降水量'||dry.a[1]!=='mm'||dry.op!=='eq'||dry.b!==0||
@@ -71,6 +80,11 @@ export function conditionSpace(measures) {
    rows.push({a,b,other,results,op:r.op})
   }
   const any=rules.join==='any'
+  // Keep both original readings. For max, at least one must reach
+  // the lower bound and both must pass the upper bound. Min mirrors
+  // this logic. A missing peer is only decisive when the other
+  // already fails an all-test or succeeds on an any-test.
+  const combine=(tests,some)=>tests.includes(some)?some:tests.includes(null)?null:!some
   const hits=[],unknown=[]
   const status=labels.map((_,i)=>{
    if(pair?.weekendsOnly){
@@ -80,8 +94,10 @@ export function conditionSpace(measures) {
     if(day!==0&&day!==6)return false
    }
    const tests=rows.map(r=>r.results[i])
-   // A false conjunct / true disjunct is decisive even with a missing peer.
-   const hit=tests.includes(any)?any:tests.includes(null)?null:!any
+   const hit=pair?.basis?combine([
+    combine([tests[0],tests[2]],pair.basis==='max'),
+    combine([tests[1],tests[3]],pair.basis==='min')
+   ],false):combine(tests,any)
    if(hit===null)unknown.push(i)
    if(hit===true)hits.push(i)
    return hit

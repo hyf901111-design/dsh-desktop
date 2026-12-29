@@ -175,7 +175,7 @@ function tabSelection(page: string, label: string, role?: string): Selection | n
 function taskListView(raw: string) {
   if (raw.length>62 || /[\n\r?？]/u.test(raw)) return
   const text=raw.trim().replace(/ /gu,'').replace(/[。！!]$/u,'')
-  const scoped=/^(?:(?:嘿|嗨|哎)[，,]?)?(?:(?:请你?|麻烦你?|给我|帮我|替我)[，,]?){0,3}(?:看看|看一下|瞅瞅|瞧瞧|只看|显示)(定时任务|计划任务|任务中心)(?:里面?|内|中)的?(?:任务)?状态(?:是|等于|为)(已开启|已暂停|已完成|全部)的(?:那些|这些|任务|条目|记录)(?:吧|呗)?$/u.exec(text) ??
+  const scoped=/^(?:(?:嘿|嗨|哎)[，,]?)?(?:(?:请你?|麻烦你?|给我|帮我|替我)[，,]?){0,3}(?:(?:去|过去)?(?:看看|看一下|瞅瞅|瞧瞧)|只看|显示|我(?:现在)?(?:想要?|要)看到)(定时任务|计划任务|任务中心)(?:里面?|内|中)的?(?:任务)?状态(?:是|等于|为)(已开启|已暂停|已完成|全部)的(?:那些|这些|任务|条目|记录|项目)(?:吧|呗)?$/u.exec(text) ??
     /^(?:(?:嘿|嗨|喂)(?:搭档|助手)[，,]?)?(?:去|在|到)(定时任务|计划任务|任务中心)(?:里面?|中|内)[把将](已开启|已暂停|已完成)的(?:任务|条目|记录)?(?:都|全)?(?:找出来|列出来|筛选?出来)(?:呗|吧)?$/u.exec(text)
   if(scoped)return {page:scoped[1]!,label:scoped[2]!,key:text.replace(/[，,]/gu,''),exact:true}
   const match=/^((?:我(?:现在)?(?:想要?|要)(?:看到|只看)|我现在只看|(?:请你?|麻烦你?|给我|帮我){1,3}(?:显示|打开|切到|调出)|只显示)(定时任务|计划任务|任务中心))(?:里(?:面)?|内|中)?的?[，,]?(?:任务)?状态(设为|等于|为|位|是)(已开启|已暂停|已完成|全部)的(?:任务)?列表([吧呀呗]?)$/u.exec(text)
@@ -235,10 +235,35 @@ function directedEnd(verb: string, term: string) {
   return spokenSearchEnd(term)
 }
 
+// 把任务筛到某个状态 followed by a search is a view change only.
+// The keyword is opaque. Do not strip whitespace, reinterpret a second
+// command or use either sound-alike as a standalone verb.
+function filteredTaskPhrase(raw:string) {
+  if(raw.length>108||/[\r\n?？]/u.test(raw)||!/(?:筛|塞).{0,7}已(?:完成|暂停|开启)/u.test(raw))return
+  const words=raw.trim().replace(/[。！!]$/u,'')
+  const place=/^(?:你|您)?(?:(?:帮忙|帮我|给我|替我|麻烦你?|请你?|先)[，,]?){0,3}(?:去|前往|到|转到|进入|打开|切换?到)(定时任务|计划任务|任务中心)(?:那边|那儿|里面?|中|页面)?(?:去|看看)?[，,]?(?:嗯[，,]?)?先?/u.exec(words)
+  if(!place)return
+  const filter=/^(?:(?:任务)?状态)?只?(筛到|塞到|筛选?出|筛一下|筛选|筛)(已开启|已完成|已暂停)(?:的(?:任务)?)?[，,]?/u.exec(words.slice(place[0].length))
+  if(!filter)return
+  const lookup=/^(?:然后再?|接着|再)?[，,]?(?:在(?:里面|列表里面?|列表中))?(?:帮忙|帮我|给我|替我)?(?:搜一搜|(?:搜索|搜|查找)(?![框栏词])(?:一下)?|查一下|找一下)[，,]?/u.exec(words.slice(place[0].length+filter[0].length))
+  if(!lookup)return
+  const head=place[0]+filter[0]+lookup[0]
+  const term=words.slice(head.length)
+  const target=tabSelection(place[1]!,filter[2]!,'状态')
+  const exact=filter[1]!=='塞到'
+  const key=head.replace(/[，,]/gu,'').replace('塞到','筛到')
+  const route=target&&/^[\p{Script=Han}a-zA-Z\d_.-]{2,32}$/u.test(term)&&
+    !/原样|字面|这个词|这组词|[一二三四五六七八九十\d]个字|已暂停|已开启|已完成|全部类型|状态|筛选|类型|选中|分类|收起|再搜|再查/u.test(term)
+    ? checkedPageQuery(target,term,false) : null
+  return {key,exact,route}
+}
+
 // Pair a named list and one public option with a following lookup. Do
 // not split on punctuation inside the keyword. A scope ("在…里") is
 // not itself an action: both readings need the whole search imperative.
 function pageLookup(raw: string): Sequence | null | undefined {
+  const filtered=filteredTaskPhrase(raw)
+  if(filtered)return filtered.exact?filtered.route:null
   if (raw.length > 150 || !launch.test(raw) || /[\r\n]/u.test(raw)) return
   const words = raw.trim().replace(/[。!！]+$/u,'')
   // “查一下任务里状态为…的，筛选出包含…的条目” names a
@@ -551,26 +576,61 @@ function pickedTabSearch(phrase: string) {
   const assignment = assignedTab(prefix)
   if (assignment === undefined) return
   const query=spokenSearchEnd(term!)
-  if (!assignment || !validTabTerm(query,true) || deferredQuery.test(query) || /^(?:成|框|词|栏|记录|历史|功能|范围|集|取|回|存|款|件|货)/u.test(term!))
+  // 收录 can be a different verb. Only a literal search verb in a fully
+  // located list can bind a following word starting with 录. Both readings
+  // must pass this check separately, before their keys can be compared.
+  const literal=!!(scope&&link&&!list!.endsWith('列表')&&!verb!.startsWith('收'))
+  if (!assignment || !validTabTerm(query,true,literal) || deferredQuery.test(query) || /^(?:成|框|词|栏|记录|历史|功能|范围|集|取|回|存|款|件|货)/u.test(term!))
     return {blocked:true} as const
   const key = ['pick',prefix.replace(/[，,]/gu,''),link,list,verb!.replace(/^收/u,'搜'),term].join('|')
-  const alias = (scope ? at !== '在' : at !== '再') || verb!.startsWith('收')
+  // 然后再 + 列表里 + 搜 is also a complete second instruction.
+  // Require both literal search verbs for that reading. In particular,
+  // it cannot supply the missing 在 for a separate 收/搜 correction.
+  const reprise = !!(scope && link && at==='再' && !list!.endsWith('列表') &&
+    !term!.startsWith('下') && !verb!.startsWith('收'))
+  const alias = reprise ? 'reprise' as const : (scope ? at !== '在' : at !== '再') || verb!.startsWith('收')
   return {blocked:false,key,alias,change:assignment.change,query,report:undefined,go:undefined} as const
 }
 
 const commentary = /(?:才对|对吧|才行|嘛|行吗|才好|来着|怎么样|就对了|的时候|以后|之后|之类|的意思|该不该|会怎样|这件事|这条命令|能做到|会发生)/u
 const deferredQuery = /撤|先(?:停|不|等|缓|放)|等(?:一?等|我|一?会)|停一?停|缓一?缓|且慢|待会|之前|以前|如果|的话|照旧|保持|不变|这句话|问问|只是|没说完|有没|了没|可以不|[算停]了|不对|说错|改天|暂时|过[两几些]天|打住|稍后|不用|不改|好不好|行不行/u
-function validTabTerm(term: string,spoken=false) {
+function validTabTerm(term: string,spoken=false,literal=false) {
+  if (term.startsWith('录') && (!literal || term.length===1)) return false
   const commandWords = spoken && searchWordEnding.test(term) ? term.slice(0,-1) : term
   return plainListTerm(term) && clearPoliteQuery(term) && !extra.test(commandWords) && !commentary.test(term) &&
-    !/^(?:到|出来|一?下|索|起|藏|集|录)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)
+    !/^(?:到|出来|一?下|索|起|藏|集)|功能|历史|支持|可用|能用|得到|结果|条件|文件名|不用|别|拿掉|字段|选项|要求|这个词|吗|呢|停一下|先不|操作|一下子/u.test(term)
+}
+
+// A locative may omit 分类, or use 从…里找一下 instead of a switch
+// followed by a search. Bind both words to the current list. As with
+// searchWithin, an urgency suffix needs a boundary in one of the reads.
+function locativeCategory(phrase: string, urgency?: string) {
+  const match=/^((?:还是|继续)?(?:请你?|麻烦你?|帮我|给我|替我|先){0,3})(在|从)( *[mｍ] *[cｃ] *[pｐ] *|技能|插件|应用)((?:[这那]个)?(?:分类|类别))?(里[面头]?|中|内)[，,]?((?:帮我|给我|替我|帮忙)?)(查找|查一下|查|找一下|找找|搜一搜|搜(?:索)?(?:一下)?|检索)(.*)$/iu.exec(phrase)
+  if (!match) return
+  const [,intro,at,label,role,where,help,verb,literal]=match
+  // Do not let a missing literal change an active category, or let
+  // another planner drop the explicit scope and write to the old list.
+  if (!literal) return {blocked:true} as const
+  if (/^(?:搜|检索)/u.test(verb!) && /^(?:框|栏|词|键|内容)/u.test(literal)) return
+  const name=label!.normalize('NFKC').replace(/ /gu,'').toUpperCase()
+  const value=Object.entries(interfaceFields.category).find(([,title])=>title===name)?.[0]
+  const query=urgency ? literal!.slice(0,-urgency.length).replace(/[，,]$/u,'') : literal!
+  if (!value || (urgency && !literal!.endsWith(urgency)) || !validTabTerm(query) ||
+      !replacementTerm(query) || deferredQuery.test(query) ||
+      /^(?:看|到|一?下|找|有没有|有没|有几|哪个|什么)|是否|如何|怎么|运行|启用|费用|安装|权限/u.test(query))
+    return {blocked:true} as const
+  const key=['locative',intro,at,name,role,where,help,verb,query,urgency].join('|')
+  const change={field:'category',value} as InterfaceChange
+  return {blocked:false,key,alias:false,change,query,report:undefined,go:undefined} as const
 }
 
 // An explicit search inside a named tab can require two controls.
 // Keep the scope separate from user data, even without punctuation.
 // A bare inquiry about a tab, its state or its search feature is inert.
 function searchWithin(raw: string, urgency?: string) {
-  if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查查|查找|找找|查一下|so/iu.test(raw)) return
+  if (raw.length > 82 || /[\r\n]/u.test(raw) || !/搜|收|检索|查|找|so/iu.test(raw)) return
+  const located=locativeCategory(raw.trim().replace(/[。！!]$/u,''),urgency)
+  if (located) return located
   if (raw.includes('列表搜索词') && categoryKeyword(raw)) return
   const picked = pickedTabSearch(raw.trim().replace(/[。！!]$/u,''))
   if (picked) return picked
@@ -584,13 +644,14 @@ function searchWithin(raw: string, urgency?: string) {
     .replace(/ *m *c *p *(?=(?:这|那)?(?:个)?(?:分类|标签|选项|页签))/iu,'MCP') + cleaned.slice(marker)
   const route = /^(?:请你?|麻烦你?|帮我|替我|给我|先){0,3}(?:去|进入|打开|切换?到|前往)(插件中心|定时任务|知识库)[，,]?(?:然后|接着|再)?[，,]?/u.exec(phrase)
   const input = phrase.slice(route?.[0].length ?? 0)
-  const match = /^((?:请你?|麻烦你?|劳驾|先|再|然后|你|您)?(能不能|可不可以|能否|能|可以)?(?:帮我|给我|替我)?)(在)?(插件|MCP|应用|技能|已完成|已开启|已暂停|全部|文件资料)(?:这|那)?(?:个|一)?(分类|类别|类|标签页?|页签|选项卡?|的?任务)(里(?:面)?|中|内|下)?[，,]?(帮我|给我|替我)?(.+)$/u.exec(input)
+  const match = /^((?:[嘿哎嗯喂][，,]?)?(?:赶紧|快点?|马上|立刻)?(?:请你?|麻烦你?|劳驾|先|再|然后|你|您)?(能不能|可不可以|能否|能|可以)?(?:帮我|给我|替我)?)(在|到)?(插件|MCP|应用|技能|已完成|已开启|已暂停|全部|文件资料)(?:这|那)?(?:个|一)?(分类|类别|类|标签页?|页签|选项卡?|的?任务)(里(?:面)?|中|内|下)?[，,]?(帮我|给我|替我)?(.+)$/u.exec(input)
   if (!match) return
   const [,intro,modal,at,label,role,where,help,request] = match
   const fail = {blocked:true} as const
   // Separate the operation from its value before matching the shorter
   // verb 搜索. Never put an assignment verb into the user's search field.
-  const assigning = /^(?:把|将)?搜索(?:词|关键[词字]|框(?:里|中)?的?(?:内容|文字|字|关键[词字]))/u.exec(request!)
+  const listAssignment = /^(?:把|将)?(?:这个|当前)?列表(?:里面?|中|内)?的?(?:搜索词|检索词|关键[词字])/u.exec(request!)
+  const assigning = listAssignment ?? /^(?:把|将)?搜索(?:词|关键[词字]|框(?:里|中)?的?(?:内容|文字|字|关键[词字]))/u.exec(request!)
   const operation = assigning
     ? /^(改成|改为|换成|换为|设为|设置为)[，,]?(.+)$/u.exec(request!.slice(assigning[0].length))
     : /^(搜索|搜一搜|搜搜|搜|收|查找|查查|检索|找找|查一下|so)(一?下)?[，,]?(.+)$/iu.exec(request!)
@@ -611,11 +672,24 @@ function searchWithin(raw: string, urgency?: string) {
       (at && !where) || (modal && !at) || (modal && !help && !/帮我|给我|替我/u.test(intro!) && !modifier)) return fail
   const answer = /[，,]?(?:再)?(?:看看有哪些|告诉我有哪些|看看有几条|报一下数量)$/u.exec(tail!)
   const term = answer ? tail!.slice(0,answer.index) : modal ? tail!.replace(/吗[?？]?$/u,'').replace(/[?？]$/u,'') : tail!
+  // “到…分类里面” names a list scope. It never asks to launch a
+  // separate page or inspect a result. Keep the selector and the literal
+  // together, even when the speaker explicitly names the list input.
+  const explicit = listAssignment || at==='到' || /^(?:[嘿哎嗯喂]|赶紧|快|马上|立刻)/u.test(intro!)
+  if (explicit) {
+    if (!at || !where || route || modal || answer || verb==='收' || borrowed ||
+        (field==='library' && !/^(?:标签页?|页签|选项卡?)$/u.test(role!)) ||
+        (field==='category' && !/^(?:分?类|类别|标签页?|页签|选项卡?)$/u.test(role!)) ||
+        (field==='status' && !role!.endsWith('任务')) ||
+        !replacementTerm(term) || deferredQuery.test(term) ||
+        /有几|是否|怎么|哪些|能不能|运行|文件名|的状态|的(?:用法|价格|权限|位置|费用)|是什么|有多|装了没/u.test(term)) return fail
+  }
   if ((answer && (modal || field==='library')) || !validTabTerm(term)) return fail
   const change={field,value} as InterfaceChange
   const report: Sequence['report'] = answer ? (answer[0].endsWith('哪些') ? 'names' : 'count') : undefined
   const alias = verb==='收'||borrowed
-  const key = [route?.[0].replace(/[，,]/gu,''),intro,at,label,role,where,help,alias?'搜':verb,modifier,term,report].join('|')
+  const key = explicit ? input.replace(/[，,]/gu,'')
+    : [route?.[0].replace(/[，,]/gu,''),intro,at,label,role,where,help,alias?'搜':verb,modifier,term,report].join('|')
   return {blocked:false,key,alias,change,query:term,report,go} as const
 }
 
@@ -706,7 +780,7 @@ function closedLookup(text: string, query?: string) {
   return hit[1]
 }
 
-// A Latin spelling is not itself a search verb. Accept it only in the
+// A sound-alike is not itself a search verb. Accept it only in the
 // same verb slot as a fully parsed page + selector + Chinese lookup.
 // No repair inside a keyword, across clauses or between two aliases.
 function sameLookupVerb(heard: string, other: string, query?: string) {
@@ -718,7 +792,12 @@ function sameLookupVerb(heard: string, other: string, query?: string) {
     return value.slice(0,-ending.length).replace(/[，, ]/gu,'')
   }
   const head=prefix(heard,'搜')
-  return !!head && /(?:分类|类别|任务|里|中|内)$/u.test(head) && prefix(other,'so')===head
+  if(!head)return false
+  if(/(?:分类|类别|任务|里|中|内)$/u.test(head) && prefix(other,'so')===head)return true
+  // A single 收 can only witness a literal 搜 after a fully named
+  // status. Never infer a search from 收起 or change a query spelling.
+  return !/^起/u.test(query)&&/(?:状态)(?:设[成为]|改[成为]|调到)已(?:开启|完成|暂停)再$/u.test(head)&&
+    prefix(other,'收')===head
 }
 
 // Undefined means the ordinary planner owns this phrase. Once either
@@ -741,6 +820,13 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
        urgent.route.change.value!==secondUrgent.route.change.value||urgent.route.query!==secondUrgent.route.query)
       throw Error('没有确认搜索词的结束位置和时间要求，未操作')
     return urgent.route
+  }
+  const filtered=filteredTaskPhrase(text),pairedFilter=local?filteredTaskPhrase(local):undefined
+  if(filtered||pairedFilter){
+    if(!filtered?.route||!pairedFilter?.route||(!filtered.exact&&!pairedFilter.exact)||
+       filtered.key!==pairedFilter.key||filtered.route.query!==pairedFilter.route.query)
+      throw Error('没有同时确认任务状态和完整搜索词，未操作')
+    return filtered.route
   }
   const route=destinationQuery(text), secondRoute=local ? destinationQuery(local) : undefined
   // Only one recognizer can substitute 再 for 在 at the start of a named
@@ -813,7 +899,7 @@ export function choiceSequence(text: string, local?: string): Sequence | undefin
   const witness = local ? searchWithin(local,cue) : undefined
   if (inside || witness) {
     if (!inside || !witness || inside.blocked || witness.blocked || inside.key !== witness.key ||
-        (inside.alias && witness.alias))
+        (inside.alias && witness.alias && !(inside.alias==='reprise' && witness.alias==='reprise')))
       throw Error('没有确认要搜索的分类和原词，已保留当前列表')
     return {change:inside.change,query:inside.query,report:inside.report,go:inside.go}
   }

@@ -40,6 +40,7 @@ const indicators = Object.freeze({
   'NY.GDP.MKTP.KD.ZG': ['实际 GDP 年增速', '% per year', '%', 1],
   'FP.CPI.TOTL.ZG': ['消费价格通胀率', '% per year', '%', 1],
   'SL.UEM.TOTL.ZS': ['失业率', '% of labor force', '%', 1],
+  'NE.CON.PRVT.ZS': ['住户及为住户服务的非营利机构最终消费支出占 GDP 比重', '% of GDP', '%', 1],
   'NY.GDP.MKTP.CD': ['名义 GDP', 'current USD', '亿美元', 1e8],
   'NY.GDP.PCAP.CD': ['人均 GDP', 'current USD/person', '美元/人', 1],
   'SP.DYN.CBRT.IN': ['粗出生率', 'births per 1,000 people', '‰', 1],
@@ -50,6 +51,8 @@ const indicators = Object.freeze({
   'IS.AIR.PSGR': ['航空载客量（按承运人注册地）', 'passengers', '人次', 1],
   'IS.AIR.GOOD.MT.K1': ['航空货运周转量', 'million ton-km', '百万吨公里', 1],
   'IS.RRS.TOTL.KM': ['铁路运营线路长度', 'route-km', '公里', 1],
+  'SP.POP.65UP.TO.ZS': ['65 岁及以上人口占比', '% of total population', '%', 1],
+  'SP.URB.TOTL.IN.ZS': ['城镇人口占比', '% of total population', '%', 1],
   'SP.POP.TOTL': ['总人口', 'persons', '万人', 1e4]
 })
 const regionNames = new Intl.DisplayNames(['zh-CN'], {type:'region', fallback:'none'})
@@ -104,6 +107,7 @@ export function worldBankHistory(title, view, parameters, response) {
         pages[i].units?.value!==sourceUnit||coverage?.countries?.join(';')!==country||
         coverage.start!==expected.start||coverage.end!==expected.end||pages[i].releasedAt!==releasedAt||
         link.origin!=='https://api.worldbank.org'||decodeURIComponent(link.pathname)!=='/v2/country/'+country+'/indicator/'+indicator||
+        link.searchParams.getAll('source').some(id=>id!=='2')||
         link.searchParams.get('date')!==expected.start+':'+expected.end)
       throw Error('世界银行响应与所选指标、国家、年份或发布日期不匹配。')
     const suffix=batches.length>1?' · '+expected.start+'–'+expected.end:''
@@ -115,6 +119,8 @@ export function worldBankHistory(title, view, parameters, response) {
         throw Error('世界银行指标含重复观测、无效值或范围外记录。')
       if(indicator==='EG.ELC.RNEW.ZS'&&r.value!==null&&(r.value<0||r.value>100))
         throw Error('可再生能源发电占比不在来源定义的百分比区间内。')
+      if(sourceUnit==='% of total population'&&r.value!==null&&(r.value<0||r.value>100))
+        throw Error('人口占比超出世界银行指标的百分比范围。')
       cells.set(key,r.value)
       const region=coverage.regions?.[id]
       const name=(/^[A-Z]{2}$/.test(region)&&regionNames.of(region))||r.country||id

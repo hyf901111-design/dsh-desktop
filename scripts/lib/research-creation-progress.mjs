@@ -179,7 +179,20 @@ function ResearchCreationPlanningCard({ intent, sessionId, viewport, canvasSize,
   const planning = intent.state === 'planning', stopping = intent.state === 'stopping';
   const label = intent.kind === 'workbench' ? '创建工作台' : intent.types[0] || '组件规划';
   const phase = intent.state === 'syncing' ? '正在将生成结果放到看板' : intent.state === 'failed' ? intent.deliveryError ? '网页暂未放到看板' : intent.inferredEnd ? '本轮执行已结束，组件暂未显示' : '生成失败 · 未形成组件计划' : intent.state === 'stopped' ? '已停止生成' : intent.state === 'dealing' ? '正在展开组件' : stopping ? '正在停止生成…' : '正在准备内容';
-  const detail = intent.state === 'syncing' ? '正在核对本轮已写入的项目文件' : intent.state === 'failed' ? intent.deliveryError || (intent.inferredEnd ? '可查看右侧对话，生成结果会继续同步' : '本次未生成组件；原因见右侧对话') : intent.state === 'stopped' ? '已保留需求，可以重新生成' : intent.state === 'dealing' ? intent.panelCount + ' 张组件卡片正在排入画布' : intent.sawRunning ? '正在整理内容与布局，组件会陆续出现在画布上' : '正在准备，请稍候';
+  const reason = {
+    'misplaced-source': '模型把数据源填错了位置，计划未通过校验。',
+    'duplicate-view': '模型重复提交了相同组件，计划未通过校验。',
+    'creation-rejected': '创建请求未获受理，可按原需求重试。',
+    'source-wait': '数据源拒绝请求或暂时限流，请稍后重试。',
+    'source-parameters': '查询参数不受支持，未能取得所需数据。',
+    'source-error': '查询数据失败，未能提交组件计划。',
+    'catalog-only': '模型只查了数据源目录，未提交组件计划。',
+    'source-only': '已查询数据，但模型未提交组件计划。',
+    'no-plan': '模型未提交组件计划，可直接重试。',
+    'interrupted': '本轮处理被中断，原需求已保留。'
+  };
+  const failure = Object.hasOwn(reason, intent.planningIssue) ? reason[intent.planningIssue] : '未收到创建结果，原需求已保留。';
+  const detail = intent.state === 'syncing' ? '正在核对本轮已写入的项目文件' : intent.state === 'failed' ? intent.deliveryError || (intent.inferredEnd ? '可查看右侧对话，生成结果会继续同步' : failure) : intent.state === 'stopped' ? '已保留需求，可以重新生成' : intent.state === 'dealing' ? intent.panelCount + ' 张组件卡片正在排入画布' : intent.sawRunning ? '正在整理内容与布局，组件会陆续出现在画布上' : '正在准备，请稍候';
   const node = { id: intent.id, kind: 'generated-container', title: label, generationStatus: intent.state === 'failed' ? 'failed' : intent.state === 'stopped' ? 'cancelled' : 'running', generationTaskId: intent.id, generationStartedAt: intent.startedAt, generationCompletedAt: intent.completedAt, generationError: detail, generationEvents: [] };
   return react_jsx_runtime.jsxs('section', { className: 'odyssey-creation-planning-card', 'data-research-compact-chrome': '', 'data-research-creation-planning': intent.state,
     'data-research-node-id': occupied ? intent.id : undefined, 'data-workbench-drag-handle': occupied ? intent.id : undefined,
@@ -477,6 +490,17 @@ export function patchResearchCreationProgress(source) {
     source=replaceOnce(source,'const { plans, deliveryStatus, detail: deliveryError } = await response.json();',
       `const { plans, deliveryStatus, detail: deliveryError, recoverable } = await response.json();
                         if (active && checkArchive) researchWorkspace.offerMissingWorkbench(plans?.length ? null : recoverable);`)
+  }
+  // Upgrade both freshly installed and previously patched poll handlers.
+  if (!source.includes('/* ODYSSEY_CREATION_ISSUE */')) {
+    source=replaceOnce(source,'const { plans, deliveryStatus, detail: deliveryError, recoverable } = await response.json();',
+      'const { plans, deliveryStatus, detail: deliveryError, recoverable, planningIssue } = await response.json();')
+    source=replaceOnce(source,"if (intent && deliveryStatus === 'error') {",
+      `/* ODYSSEY_CREATION_ISSUE */
+                                if (intent && deliveryStatus === 'unavailable') {
+                                    odysseyCreationIntents.set(sessionId,{...intent,planningIssue});
+                                }
+                                if (intent && deliveryStatus === 'error') {`)
   }
   // Upgrade the original empty-board-only check in already patched bundles.
   source=source.replace('researchWorkspace.checkMissingWorkbench?.() === true;', 'researchWorkspace.checkMissingWorkbench?.();')

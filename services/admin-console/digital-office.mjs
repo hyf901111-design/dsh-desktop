@@ -20,11 +20,9 @@ async function officeContext(repo, organizationId) {
 
 function trimScenes(area, valid) {
   if (!area.scenes) return
-  const inherited = area.mode === 'all' ? valid : new Set(area.members)
   for (const scene of Object.values(area.scenes)) {
     scene.members = scene.members.filter(id => valid.has(id))
-    const allowed = scene.mode === 'inherit' ? inherited : valid
-    scene.seats = scene.seats.filter(seat => allowed.has(seat.memberId))
+    scene.seats = scene.seats.filter(seat => valid.has(seat.memberId))
   }
 }
 
@@ -55,14 +53,13 @@ function validateArea(input, settings, venue) {
     '已存在同名办公区。')
   const inherit = venue !== 'office' && mode === 'inherit'
   requireValue((inherit || mode === 'all' || mode === 'selected') && Array.isArray(members) && Array.isArray(seats) &&
-    (mode === 'selected' || !members.length), '请选择有效的显示范围。')
+    (mode === 'selected' || !members.length), '座位配置格式无效。')
   const valid = new Set(settings.members.filter(m => m.available).map(m => m.membershipId))
   const chosen = new Set(members)
   requireValue(chosen.size === members.length && members.every(id => valid.has(id)), '成员不可用或重复，请刷新后核对。')
-  const allowed = inherit ? parent.mode === 'all' ? valid : new Set(parent.members) : mode === 'all' ? valid : chosen
   const fixed = new Set(), taken = new Set(), counts = new Map()
   const pins = seats.map(({ memberId, deskId, floor } = {}) => {
-    requireValue(valid.has(memberId) && allowed.has(memberId), '只能安排显示范围内已开放的主智能体。')
+    requireValue(valid.has(memberId), '只能固定本组织已开放的主智能体。')
     requireValue(plan.deskIds.includes(deskId) && Number.isInteger(floor) && floor >= 1 && floor <= maxFloor, '工位或楼层无效。')
     const key = floor + '/' + deskId
     requireValue(!fixed.has(memberId) && !taken.has(key), '每个工位和每位成员只能分配一次。')
@@ -95,7 +92,7 @@ export async function saveOffice(repo, input, organizationId) {
       return {...saved, scenes:{...saved.scenes,[venue]:{layout,mode,members,seats}}}
     }
     // Preserve server-side projections even if an older editor submitted
-    // the office without them. Discard inherited pins removed by this edit.
+    // the office without them. Only remove pins for unavailable members.
     if (saved.scenes) {
       area.scenes = saved.scenes
       trimScenes(area,new Set(settings.members.filter(m=>m.available).map(m=>m.membershipId)))
@@ -107,7 +104,7 @@ export async function saveOffice(repo, input, organizationId) {
   requireValue(Buffer.byteLength(plans) <= 1024 * 1024, '办公区配置过大，请减少固定工位。')
   // Recheck live membership, profile opt-in and revision in the same D1
   // statement as the write. A stale save must never emit a successful audit.
-  const keys = area.mode === 'selected' ? area.members : area.seats.map(s => s.memberId)
+  const keys = [...area.members, ...area.seats.map(s => s.memberId)]
   const statement = repo.statement(`
     INSERT INTO digital_office_settings(organization_id,revision,current_area,areas,updated_at)
     SELECT ?1, ?2 + 1, ?3, ?4, unixepoch()
@@ -121,8 +118,7 @@ export async function saveOffice(repo, input, organizationId) {
       areas=excluded.areas,updated_at=excluded.updated_at WHERE digital_office_settings.revision=?2`,
     org.id, settings.revision, currentId, plans, org.name, JSON.stringify(keys))
   const action = creating ? 'create-office' : input.activate && settings.currentId !== currentId ? 'activate-office' : 'update-office'
-  const scope = area.mode === 'inherit' ? '跟随' + venuePlans.office.name : area.mode === 'all' ? '全部' : '指定 ' + area.members.length + ' 人'
-  const label = [org.name, area.name, venuePlans[venue].name, scope, '固定 ' + area.seats.length + ' 席'].join(' · ')
+  const label = [org.name, area.name, venuePlans[venue].name, '固定 ' + area.seats.length + ' 席'].join(' · ')
   await repo.mutateOrganization(input, action, area.id, label, statement, conflict)
   return { id: area.id, currentId, revision: settings.revision + 1 }
 }

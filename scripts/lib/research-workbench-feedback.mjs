@@ -141,7 +141,8 @@ export function publishResearchWorkbenchProgress(target,sessionId,artifacts,acti
   if(recoveryMode)status='partial'
   const coverage=recoveryMode==='incomplete-scope'?researchSourceCoverage(node.containerSpec,node):undefined
   const delivery=status==='completed'?researchDeliveryCounts(node.containerSpec):undefined
-  current.set(node.id,{id:node.id,planId:node.workbenchId,status,...(delivery?{delivery}:{}),...(coverage?{coverage}:{}),...(recoveryMode?{recoveryMode}:{}),...(node.containerSpec?.type==='financial-widget'?{builtin:true}:{}),...(typeof node.generationTaskId==='string'?{taskId:node.generationTaskId}:{})})
+  const completedAt=node.generationCompletedAt
+  current.set(node.id,{id:node.id,planId:node.workbenchId,status,...((status==='completed'||coverage)&&Number.isSafeInteger(completedAt)&&completedAt>0?{completedAt}:{}),...(delivery?{delivery}:{}),...(coverage?{coverage}:{}),...(recoveryMode?{recoveryMode}:{}),...(node.containerSpec?.type==='financial-widget'?{builtin:true}:{}),...(typeof node.generationTaskId==='string'?{taskId:node.generationTaskId}:{})})
  }
  const nodes=[...current.values()].sort((a,b)=>a.id.localeCompare(b.id)),prior=cache.get(sessionId)
  if(prior?.active===active&&prior.retryAvailable===retryAvailable&&JSON.stringify(prior.nodes)===JSON.stringify(nodes))return prior
@@ -237,15 +238,20 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
  const rows=new Map((refreshSnapshot?.rows??[]).map(row=>[row.nodeId,row])),refreshGroups=new Map(), summaries=new Map()
  for(const node of nodes.filter(node=>node.status==='completed'||node.coverage)){
   const row=rows.get(node.id),lastObserved=snapshot.active===false||row?.lastObserved===true||!row?.native&&refreshSnapshot?.ready!==true
-  let label,brief
+  let label,brief,confirmed=Boolean(row)
   if(!row){
-   const fixed=!node.builtin&&refreshSnapshot?.observed&&refreshSnapshot.complete===true
+   const checked=refreshSnapshot?.checkedThrough
+   const covered=!node.completedAt||(Number.isSafeInteger(checked)?checked>=node.completedAt:refreshSnapshot?.ready===true)
+   const fixed=covered&&!node.builtin&&refreshSnapshot?.observed&&refreshSnapshot.complete===true
+   confirmed=fixed
    label=fixed?say('静态内容','Static content'):say('刷新状态待确认','Refresh status unverified')
    brief=fixed?say('静态快照','Static snapshot'):label
   }
   else {
    const minutes=row.intervalMinutes
-   const frequency=minutes===1440&&row.marketClose?say('交易日盘后','after market close on trading days'):minutes===1440?say('每天','daily'):minutes===60?say('每小时','hourly'):minutes===1?say('每分钟','every minute'):
+   const daily=minutes===1440&&row.dailyCheck
+   const frequency=daily?say('每天','daily')+' '+daily.time+' '+(daily.zone==='UTC'?'UTC':daily.zone==='Asia/Shanghai'?say('北京时间','Beijing time'):say('本机时间','local time')):
+    row.marketHours&&minutes===1?say('交易时段每分钟','every minute during market hours'):minutes===1440&&row.marketClose?say('交易日盘后','after market close on trading days'):minutes===1440?say('每天','daily'):minutes===60?say('每小时','hourly'):minutes===1?say('每分钟','every minute'):
     minutes>0&&minutes%60===0?say(`每 ${minutes/60} 小时`,`every ${minutes/60} hours`):minutes>0?say(`每 ${minutes} 分钟`,`every ${minutes} minutes`):''
    // Generation and refresh are separate. An empty refresh history is
    // expected before the first run. Keep the previous error on retry.
@@ -258,7 +264,7 @@ export function workbenchProgressState(plans,snapshot,english=false,refreshSnaps
    brief=[automatic?say(frequency+'刷新',frequency):label,briefOutcome].filter(Boolean).join(' · ')
    if(outcome)label+=say('，',', ')+outcome
   }
-  if(lastObserved&&(row||refreshSnapshot?.observed))label=say('上次观察：','Last observed: ')+label
+  if(lastObserved&&confirmed)label=say('上次观察：','Last observed: ')+label
   refreshGroups.set(label,(refreshGroups.get(label)??0)+1)
   const summary=summaries.get(label)
   if(!summary)summaries.set(label,{brief,node})
@@ -411,8 +417,7 @@ function ResearchWorkbenchProgress({sessionId,plans,footer=false}) {
     react_jsx_runtime.jsx('dt',{children:label},label),
     react_jsx_runtime.jsxs('dd',{children:[value,note?react_jsx_runtime.jsx('span',{'data-workbench-missing':'',children:note}):null]},label+'-value')
    ])}):null,
-   state.refreshHistory?react_jsx_runtime.jsx('div',{'data-refresh-history':true,children:state.refreshHistory}):null,
-   react_jsx_runtime.jsx('div',{'data-refresh-groups':true,style:{display:measured?'grid':'flex',flexWrap:'wrap',columnGap:14,rowGap:measured?4:2},children:(measured?state.compactRefresh:state.refreshLines).map((line,index)=>react_jsx_runtime.jsx('span',{'data-refresh-group':true,style:{display:'block',maxWidth:'100%'},children:line},index))})
+   react_jsx_runtime.jsx('div',{'data-refresh-groups':true,style:{display:measured?'grid':'flex',flexWrap:'wrap',columnGap:14,rowGap:measured?4:2},children:(measured?state.compactRefresh:state.refreshLines).map((line,index)=>react_jsx_runtime.jsxs('span',{'data-refresh-group':true,style:{display:'block',maxWidth:'100%'},children:[index===0&&state.refreshHistory?react_jsx_runtime.jsx('span',{'data-refresh-history':true,children:state.refreshHistory}):null,line]},index))})
   ]}),
   measured?null:react_jsx_runtime.jsxs('div',{style:{gridColumn:2,gridRow:'1 / span 2',alignSelf:'center',display:'flex',alignItems:'center',gap:10,flexShrink:0,whiteSpace:'nowrap'},children:[
    generating?react_jsx_runtime.jsxs('svg',{width:18,height:18,viewBox:'0 0 20 20',role:'img','aria-label':say('正在生成组件','Generating components'),style:{display:'block',width:18,height:18,flexShrink:0},children:[
@@ -435,12 +440,12 @@ function ResearchWorkbenchProgress({sessionId,plans,footer=false}) {
 export function researchWorkbenchRecoveryDefinitions(){return 'const deliveryCountCache=new WeakMap();\n'+[researchDeliveryCounts,groupedQuantity.chartQuantityIssue,groupedQuantity.groupedCountValue,groupedQuantity.groupedQuantityData,groupedQuantity.annualReportPeriods,groupedQuantity.annualReportScopeIssue,groupedQuantity.workbenchGroupedQuantityIssue,groupedQuantity.groupedScopeRestored,workbenchDeliveryIntent,workbenchChartTextFallback,workbenchNamedTargets,workbenchNamedTableCoverage,workbenchReadingScopeCount,workbenchReadingScopeRestored,worldBankGapText,worldBankObservedCoverage,researchSourceCoverage,researchWorkbenchRecoveryMode].map(fn=>fn.toString()).join('\n')}
 export function researchWorkbenchFeedbackDefinitions(){return researchWorkbenchRecoveryDefinitions()+'\n'+[isPartialWorkbenchNode,publishResearchWorkbenchProgress,publishInactiveResearchWorkbenchProgress,observeResearchWorkbenchProgress,workbenchDeliveryLine,workbenchProgressState,researchWorkbenchReceiptPlans,researchWorkbenchReceiptAnchors,requestResearchWorkbenchRetry,installResearchWorkbenchRetry,ResearchWorkbenchProgress].map(fn=>fn.toString()).join('\n')}
 export function patchResearchWorkbenchFeedback(source) {
- const marker='/* ework:workbench-feedback:v22 */',ending='/* ework:workbench-feedback:end */'
+ const marker='/* ework:workbench-feedback:v23 */',ending='/* ework:workbench-feedback:end */'
  source=source.replace('\nconst workbenchMeta=planningResponseMetadata(activityNodes);','')
  if(source.includes(marker))return source
  const exact=(before,after)=>{if(source.split(before).length!==2)throw Error('Workbench feedback anchor missing or ambiguous: '+before.slice(0,80));source=source.replace(before,after)}
  const helpers=marker+'\n'+researchWorkbenchFeedbackDefinitions()+'\n'+ending+'\n'
- const previous=source.search(/\/\* ework:workbench-feedback:v(?:2[01]|1[0-9]|[1-9]) \*\//)
+ const previous=source.search(/\/\* ework:workbench-feedback:v(?:2[0-2]|1[0-9]|[1-9]) \*\//)
  if(previous>=0){
   // Several later patches append their own helpers before ExecutionStatusGroup.
   // Replace this patch's functions only; never consume those adjacent owners.

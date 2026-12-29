@@ -1,0 +1,512 @@
+#hills-editor {
+  --ink: #f1f3f6;
+  --muted: #aab0b8;
+  --line: #ffffff1a;
+  --panel: #222428;
+  --tile: #34373e;
+  --over: #414852;
+  --blue: #a0c9ff;
+  --action: #85b9ff;
+  --on: #112e53;
+  --desk: #57615f;
+  --wash: #87948c;
+  color-scheme: dark;
+  position: fixed;
+  inset: 0;
+  width: min(1120px, 96vw);
+  height: min(765px, 94vh);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  margin: auto;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: 0 22px 90px #0a111f61;
+  overflow: hidden;
+  font: 500 14px/1.5 var(--ui-font, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+  -webkit-app-region: no-drag;
+  user-select: none;
+  overscroll-behavior: contain;
+}
+#hills-editor[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+#hills-editor::backdrop {
+  background: #09101e75;
+  backdrop-filter: blur(12px);
+}
+:is(:root[data-odyssey-theme='light'], :root:not([data-odyssey-theme]):not([data-night])) #hills-editor {
+  --ink: #172328;
+  --muted: #66727e;
+  --panel: #fff;
+  --tile: #f1f3f5;
+  --over: #e3e8ed;
+  --line: #111a2c1a;
+  --blue: #135fab;
+  --action: #276dd5;
+  --on: #fff;
+  --desk: #c9d5cf;
+  --wash: #eff1e9;
+  color-scheme: light;
+}
+#hills-editor :is(*, *::before, *::after) {
+  box-sizing: border-box;
+}
+#hills-editor [hidden] {
+  display: none !important;
+}
+#hills-editor[inert] {
+  visibility: hidden;
+}
+#hills-editor[data-busy] :is(button, .he-content) {
+  pointer-events: none;
+}
+#hills-editor button,
+#hills-editor summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+  color: inherit;
+  white-space: nowrap;
+  background: transparent;
+  min-height: 34px;
+  border: none;
+  border-radius: var(--town-pill);
+  padding: 5px 10px;
+  transition:
+    background-color 0.14s,
+    color 0.15s;
+}
+#hills-editor :is(button:enabled, summary):hover {
+  background-color: var(--over);
+}
+#hills-editor button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#hills-editor :focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
+}
+#hills-editor svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+#hills-editor header {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 1px solid var(--line);
+  padding: 12px 17px 12px 10px;
+}
+#hills-editor .he-back {
+  width: 38px;
+  height: 36px;
+}
+#hills-editor .he-back svg {
+  width: 19px;
+  height: 19px;
+}
+#he-title {
+  font-size: 16px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#hills-editor small {
+  font-size: 12px;
+  color: var(--muted);
+}
+#hills-editor header small {
+  margin-right: auto;
+  white-space: nowrap;
+}
+#hills-editor button.he-primary {
+  color: var(--on);
+  background: var(--action);
+  padding-inline: 14px;
+}
+#hills-editor button.he-primary:enabled:hover {
+  background: var(--action);
+  filter: brightness(1.08);
+}
+#hills-editor .he-content {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(318px, 34%);
+  grid-template-rows: minmax(0, 1fr);
+}
+#hills-editor .he-stage {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 42%, var(--wash), var(--desk) 84%);
+}
+#hills-editor .he-plan {
+  position: absolute;
+  top: 4%;
+  left: 0;
+  width: 100%;
+  height: 84%;
+  touch-action: none;
+  outline: none;
+  cursor: grab;
+}
+#hills-editor .he-plan[data-moving] {
+  cursor: grabbing;
+}
+#hills-editor :is(.he-top, .he-hand, .he-feedback) {
+  position: absolute;
+  color: #fff;
+  background: #17202ad9;
+  backdrop-filter: blur(12px);
+  box-shadow: 0 5px 16px #0e18221f;
+  border: 1px solid #ffffff1f;
+}
+#hills-editor .he-top {
+  right: 14px;
+  top: 13px;
+  padding: 5px 14px;
+}
+#hills-editor .he-top:hover {
+  background: #313b45;
+}
+#hills-editor :is(.he-hand, .he-feedback) {
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-size: 13px;
+}
+#hills-editor .he-hand {
+  display: flex;
+  align-items: center;
+  bottom: 48px;
+  padding: 3px;
+  border-radius: 12px;
+}
+#hills-editor .he-hand b {
+  margin-inline: 10px 4px;
+}
+#hills-editor .he-hand button:hover {
+  background: #ffffff21;
+}
+#hills-editor .he-feedback {
+  bottom: 12px;
+  max-width: 94%;
+  white-space: normal;
+  pointer-events: none;
+  width: max-content;
+  text-align: center;
+  padding: 4px 12px;
+  border-radius: 15px;
+  font-size: 12px;
+}
+#hills-editor aside {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+#hills-editor nav {
+  display: flex;
+  flex-shrink: 0;
+  margin: 14px 16px 0;
+  gap: 3px;
+  border-radius: var(--town-pill);
+  padding: 3px;
+  background: var(--tile);
+}
+#hills-editor nav button {
+  flex: 1;
+  padding: 2px 4px;
+  min-height: 30px;
+  font-size: 13px;
+  color: var(--muted);
+}
+#hills-editor nav [aria-pressed='true'] {
+  color: var(--ink);
+  background: var(--panel);
+  box-shadow: 0 1px 6px #1418201a;
+}
+#hills-editor .he-pane {
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 16px;
+}
+#hills-editor .he-hint {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 14px 0;
+}
+#hills-editor .he-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+#hills-editor .he-cards button {
+  display: grid;
+  gap: 2px;
+  grid-template-rows: 80px 21px;
+  padding: 4px 3px 8px;
+  font-size: 12px;
+  background: var(--tile);
+  min-width: 0;
+  border-radius: 12px;
+}
+#hills-editor .he-cards button:hover {
+  background: var(--over);
+}
+#hills-editor .he-cards [aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--action);
+  color: var(--blue);
+}
+#hills-editor .he-cards canvas {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  pointer-events: none;
+}
+#hills-editor[data-section='2'] .he-cards {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#hills-editor[data-section='2'] .he-cards button {
+  grid-template-rows: 118px 22px;
+}
+#hills-editor .he-front {
+  position: absolute;
+  inset: 0 0 4%;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+#hills-editor .he-case {
+  position: relative;
+  width: min(96cqw, 102cqh);
+  aspect-ratio: 3.087 / 2.852;
+}
+#hills-editor .he-case canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 14px 15px #100b0a38);
+}
+#hills-editor .he-case button {
+  position: absolute;
+  width: 29%;
+  height: 32%;
+  min-height: 0;
+  padding: 0;
+  border-radius: 4px;
+  color: white;
+}
+#hills-editor .he-case button:enabled:hover {
+  background: #fff5cb24;
+}
+#hills-editor .he-case [aria-pressed='true'] {
+  box-shadow:
+    inset 0 0 0 2px #fff5c8,
+    0 0 14px #ffe29b8f;
+}
+#hills-editor .he-case svg {
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 1px 2px #140f06b3);
+}
+#hills-editor .he-exhibit {
+  padding: 23px 3px 16px;
+  overflow-wrap: anywhere;
+}
+#hills-editor .he-exhibit small {
+  color: var(--blue);
+  font-weight: 600;
+}
+#hills-editor .he-exhibit h3 {
+  font-size: 20px;
+  line-height: 1.35;
+  margin: 7px 0;
+}
+#hills-editor .he-exhibit p {
+  margin: 6px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+#hills-editor .he-exhibit p + p {
+  margin-top: 14px;
+  font-size: 14px;
+  line-height: 1.8;
+  color: var(--ink);
+  user-select: text;
+}
+#hills-editor .he-hide {
+  font-size: 12px;
+  background: var(--tile);
+  margin-top: 12px;
+}
+#hills-editor .he-source {
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  padding-block: 1px;
+}
+#hills-editor h4 {
+  font-size: 14px;
+  margin: 16px 2px 9px;
+}
+#hills-editor .he-grants {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  margin-bottom: 15px;
+}
+#hills-editor .he-grants button {
+  background: var(--tile);
+  color: var(--ink);
+  padding: 10px;
+  gap: 8px;
+}
+#hills-editor .he-grants span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  flex: 1;
+}
+#hills-editor .he-grants small {
+  color: var(--blue);
+}
+#hills-editor summary {
+  justify-content: flex-start;
+  font-size: 14px;
+  padding-inline: 2px;
+  color: var(--blue);
+}
+#hills-editor summary::-webkit-details-marker {
+  display: none;
+}
+#hills-editor form {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+#hills-editor label {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  min-width: 0;
+}
+#hills-editor :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--tile);
+  color: var(--ink);
+  padding: 0 9px;
+  font: inherit;
+}
+#hills-editor .he-pair {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 10px;
+}
+#hills-editor .he-notice {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 14px;
+  background: #10151cd9;
+  backdrop-filter: blur(10px);
+  color: #fff;
+}
+#hills-editor .he-notice span {
+  flex: 0 0 100%;
+  text-align: center;
+  padding: 0 max(18px, 15%);
+}
+#hills-editor .he-notice .he-no:hover {
+  background: #ffffff21;
+}
+@media (max-width: 720px) {
+  #hills-editor {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+  }
+  #hills-editor header {
+    gap: 4px;
+    padding: 7px;
+  }
+  #hills-editor header small,
+  #hills-editor .he-hand b {
+    display: none;
+  }
+  #he-title {
+    font-size: 14px;
+    margin-right: auto;
+  }
+  #hills-editor header button {
+    font-size: 13px;
+    padding: 4px 8px;
+  }
+  #hills-editor .he-content {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 55fr) minmax(0, 45fr);
+  }
+  #hills-editor .he-stage {
+    min-height: 0;
+  }
+  #hills-editor .he-plan {
+    inset: 0;
+    width: 100%;
+    height: 90%;
+  }
+  #hills-editor .he-top {
+    right: 9px;
+    top: 7px;
+    font-size: 12px;
+    min-height: 28px;
+    padding: 3px 9px;
+  }
+  #hills-editor .he-hand {
+    bottom: 37px;
+  }
+  #hills-editor .he-feedback {
+    bottom: 5px;
+  }
+  #hills-editor nav {
+    margin: 9px 12px 0;
+  }
+  #hills-editor .he-pane {
+    padding: 0 12px 12px;
+  }
+  #hills-editor .he-hint {
+    margin: 9px 0;
+  }
+  #hills-editor .he-cards button {
+    grid-template-rows: 68px 20px;
+  }
+  #hills-editor .he-exhibit {
+    padding-top: 14px;
+  }
+}
+@media (max-width: 370px) {
+  #hills-editor .he-hand button {
+    padding-inline: 6px;
+  }
+  #hills-editor .he-undo svg {
+    display: none;
+  }
+}

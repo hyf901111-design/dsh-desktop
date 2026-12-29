@@ -70,7 +70,7 @@ function showPostUpdateIntro(doc: Document, intro: PostUpdateIntro, watchDemo: W
   const copy = (english ? {
     town: {
       title: 'Welcome to E Fund Town',
-      body: 'Join your colleagues in the office, watch a talk or share files in the library.',
+      body: 'Build a home, pick out furniture at the market and share files with colleagues in your study.',
       watch: 'Enter town', target: 'A tour of the town map and Fukai office.'
     },
     cyclops: {
@@ -87,7 +87,7 @@ function showPostUpdateIntro(doc: Document, intro: PostUpdateIntro, watchDemo: W
   } : {
     town: {
       title: '欢迎来到易方达小镇',
-      body: '和同事的数字分身一起办公、听演讲、分享资料。',
+      body: '选块空地建个家，去市场挑家具，还可以在书房和同事分享资料。',
       watch: '进入小镇', target: '从小镇地图走进富凯办公区。'
     },
     cyclops: {

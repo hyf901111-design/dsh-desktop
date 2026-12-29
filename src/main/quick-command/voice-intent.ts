@@ -56,6 +56,43 @@ export function navigationQuestion(text: string) {
   const request = /^(.+?)[，,]?(?:是(?:什么|啥)|是?(?:什么|啥)意思|(?:有|是)?什么用|会(?:怎样|怎么样))(?:呢|啊|呀)?[?？。.!！]?$/u.exec(words)?.[1]
   return !!request && (!!navigationPrefix(request) || !!fixedNavigationPhrase(request))
 }
+// A single final has no second reading. Do not treat it as keyboard
+// input until whole-turn objections have been checked. A quoted search
+// term can itself be an objection. Mask just that term for this check.
+function spokenInstruction(text: string) {
+  return text.replace(/((?:搜(?:索|一下)?|查找|检索)[\s，,:：]*)(?:“[^”]*”|「[^」]*」|"[^"]*")/gu,'$1关键词')
+}
+
+// Only the full client grammar may bind a terminal veto to the *other*
+// field, or to the click forbidden by a locate-only request.
+function scopedRestriction(text: string) {
+  if (/(?:别|不用|不要)动[哈啊呀哦吧]?[。.!！\s]*$/u.test(text))
+    return !!(qualifiedInterface(text) || canvasIntent(text))
+  return /(?:别|不用|不要)点[哈啊呀哦吧]?[。.!！\s]*$/u.test(text) &&
+    guideIntent(text) === 'locate' && !vetoSpeech(guidanceBody(text))
+}
+
+function refusesControl(text: string, restricted: boolean) {
+  if (!/[别不问]/u.test(text)) return false
+  const words = spokenInstruction(text).split(/输入(?!框)|填写|键入|填入|粘贴/u,1)[0]!.replace(/[\s，,。.!！?？、；;]/gu,'')
+  if (/(?:改|动)了?[哈啊呀哦吧]?$/u.test(words) && preservesOtherFields(text)) return false
+  if (/^(?:我)?(?:只|就)(?:是)?(?:想)?问(?:问|一下)/u.test(words)) return true
+  return !restricted && /(?:(?<![分差类级特区识个])别|不(?:要|用|许))(?:再|替我|提我|帮我|给我)?(?:点(?:开|击)?|切换?(?:页面|界面|窗口|页签|标签页|过去|回去)?|操作|执行|动|打开|改|跳转)了?[哈啊呀哦吧]?$/u.test(words)
+}
+
+export function finalSpeechHint(text: string) {
+  const words=withoutAddress(text,true)
+  if (stopCommand(words) || endListening(words)) return
+  if (unfinishedStep(words)) return '后半句没听完整，请重新说一遍'
+  // Check every earlier objection, even in a qualified final. Keep the
+  // original restriction on the instruction passed to the planner.
+  const restricted = scopedRestriction(words)
+  const instruction = restricted
+    ? words.replace(/别([动点][哈啊呀哦吧]?[。.!！\s]*)$/u, '不用$1') : words
+  if (privateSpeech.test(words) || refusesControl(words, restricted) || vetoSpeech(spokenInstruction(instruction),true))
+    return '未执行，请只说要操作的内容'
+}
+
 function vetoSpeech(body: string,query=false) {
   if (privateSpeech.test(body) || navigationQuestion(body)) return true
   // Words after a field verb are literal dictation, not a retraction.
@@ -115,6 +152,9 @@ export function focusedNavigation(text:string) {
 export function unfinishedStep(text: string) {
   if (text.length > 160 || /输入|写入|填写|键入|名为|标题|改成|替换|粘贴|叫做|听写|[“「《"']/u.test(text)) return false
   const s = text.replace(polite, '').replace(/[\s，,。！!；;：:、]/gu, '')
+  // A bare classifier after a term can be the cut-off beginning of
+  // “这两个字”. Neither commit the fragment nor guess the intended spelling.
+  if (/(?:搜(?:索|一下)?|查找|检索|查一下).+这[一二两三四五六七八九十\d]{1,2}个$/u.test(s)) return true
   if (!/^(?:打开|进入|回到|去|切换?到|点击|点按|点一下|点|选中|按下|展开|收起|折叠|把)/u.test(s)) return false
   return /(?:然后|接着|并且|再)(?:帮我|给我)?(?:点(?:击|一下|按)?|选中|按下|切换?到|搜(?:索|一下)?|查找|打开|进入|告诉我|念一下|报一下|读出|列出)?$/u.test(s) ||
     /(?:定时任务|计划任务|插件中心|知识库)后?(?:点(?:击|一下|按)?|按下|选中|切换?到)$/u.test(s) ||
@@ -290,7 +330,7 @@ export class VoiceIntent {
     if (/^(?:在)?(?:奥德赛|EWork|Odyssey)(?![a-z])/iu.test(request) &&
         !(preferClient && clientCommands(request,true)?.length)) return false
     const body = request.replace(polite,'')
-    if (navigationQuestion(body) || cancelledControl(request)) return false
+    if (navigationQuestion(body) || cancelledControl(request) || refusesControl(body, preferClient && scopedRestriction(request))) return false
     const control=preferClient&&controlWords(request)
     if(preferClient&&(inspectionProof(request)||officeReference(request)||qualifiedInterface(request)||guideSpeech(request)||canvasIntent(request))&&work()&&!physical.test(body)&&!privateSpeech.test(body))return true
     if(control&&work()&&!physical.test(body)&&!vetoSpeech(control)&&!privateSpeech.test(body))return true
@@ -346,7 +386,7 @@ export class VoiceIntent {
     }
     // A read-only qualifier such as 别改 can be stripped before an
     // inspection. A complete cancellation must survive that step.
-    if (gameInput===false || (!gameInput && cancelledControl(text)) ||
+    if (gameInput===false || (!gameInput && (cancelledControl(text) || refusesControl(text, preferClient && scopedRestriction(text)))) ||
         (!gameInput && !directedSpeech(text,recent,preferClient) &&
         (!review || privateSpeech.test(text) || !(preferClient&&(inspectionProof(text)||guideSpeech(text)||canvasIntent(text)))&&vetoSpeech((preferClient&&(qualifiedInterface(text)||controlWords(text))||text).replace(polite,''),preferClient&&calculationQuestion(text)) || !review(text)))) {
       if (text) ignored?.('未识别为指令')

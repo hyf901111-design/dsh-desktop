@@ -25,6 +25,10 @@ button{border:0;justify-content:center;flex:none;width:24px;height:24px;border-r
 button:hover{background:var(--hover)}
 button:focus-visible{outline:1px solid var(--soft)}
 button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#online{border-radius:7px;width:auto;padding:0 6px;gap:4px;color:var(--soft);font:500 12px -apple-system,"PingFang SC",sans-serif}
+#online svg{width:15px;height:15px}
+#online[aria-pressed=true]{color:light-dark(#0969a6,#85cbff);background:var(--well)}
+#online:disabled{cursor:default}
 #mic{background:var(--well)}
 #mic:hover{background:var(--hover)}
 #mic.active{background:none}
@@ -50,6 +54,7 @@ main.expanded #more svg{transform:rotate(180deg)}
       <span id="status" role="status"></span>
     </div>
     <button id="more" title="展开结果" aria-expanded="false" hidden><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    <button id="online" hidden aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6a5 5 0 0 1-.5-10A7 7 0 0 1 19 9.4 4.4 4.4 0 0 1 18 18h-1.2M9 14l3-3 3 3m-3-3v10"/></svg><span>在线单句</span></button>
     <button id="mic" title="点击说话，再点结束"><svg class="mic-glyph" viewBox="0 0 24 24"><g class="microphone"><rect x="8" y="1.75" width="8" height="13.25" rx="4" fill="currentColor" stroke="none"/><path d="M4.75 11a7.25 7.25 0 0 0 14.5 0M12 18.25v3.5M9 21.75h6" stroke-width="2.15"/></g></svg><span id="mark"><!--mark--></span></button>
     <button id="send" title="发送指令" hidden><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
     <button id="stop" title="停止本次操作" hidden><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></svg></button>

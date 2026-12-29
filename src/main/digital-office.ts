@@ -1,3 +1,4 @@
+import { askTownGuard, buildTownHome, decorateTownHome, furnishTownHome, readTownHomes, upgradeHome } from './town-homes'
 import { requestTalks } from './theater-talks'
 import { limitedResponse } from './messaging/attachments'
 import { matchesMediaHeader, maxNoticeBytes, maxNoticeFiles, validMediaId, validPlayback } from '../../packages/digital-efund/tools/notice-media.mjs'
@@ -27,6 +28,13 @@ const actions = new Set([
   'resume',
   'status',
   'community',
+  'homes',
+  'ask-guard',
+  'build-home',
+  'upgrade-home',
+  'decorate-home',
+  'furnish-home',
+  'study-catalog',
   'notices',
   'notice-screen',
   'notice-media',
@@ -148,6 +156,7 @@ type Session = {
   link: EWork
   ready: Promise<Office>
   office?: Office
+  auditorium?: string
   loaded: Map<string, Set<VenueId>>
 }
 
@@ -158,6 +167,7 @@ export function createDigitalOffice(
   profile: () => string | null,
   primaryAppearance?: (accountId: string) => unknown,
   storage?: () => DigitalOfficeStore,
+  syncUploads?: () => Promise<void>,
 ) {
   let session: Session | undefined
   let disposed = false
@@ -210,6 +220,10 @@ export function createDigitalOffice(
       return { org: 'private:' + accountId, area: 'private', generation: session.generation }
     }
     if (presence.venue !== 'theater' || !area?.id) return
+    const room = presence.theaters?.find(t => t.org === session!.auditorium)
+    if (room) return { org: room.org, area: room.area, generation: session.generation }
+    // Losing membership must stop the link. Never redirect a running show.
+    if (presence.theaters || (session.auditorium && session.auditorium !== orgId)) return
     return { org: orgId, area: area.id, generation: session.generation }
   }
   return {
@@ -245,6 +259,20 @@ export function createDigitalOffice(
           const scope = input.officeSession
           return await requestTalks(account, input, () => theaterScope(owner,scope))
         }
+        if (action === 'ask-guard' || action === 'homes' || action === 'study-catalog' || action === 'build-home' || action === 'upgrade-home' || action === 'decorate-home' || action === 'furnish-home') {
+          const generation = account.generation
+          const current = () => !disposed && account.authenticated && account.accountId === id &&
+            account.generation === generation && profile() === owner
+          const input = data as Record<string,unknown>
+          if (action === 'ask-guard') return await askTownGuard(account,input,current)
+          if (action === 'build-home') return await buildTownHome(account,input,current)
+          if (action === 'upgrade-home') return await upgradeHome(account,input,current)
+          if (action === 'furnish-home') return await furnishTownHome(account,input,current)
+          if (action === 'decorate-home') return await decorateTownHome(account,input,current)
+          if (action === 'homes' && !input.stamp) await syncUploads?.()
+          if (!current()) throw loggedOut()
+          return await readTownHomes(account,input,current)
+        }
         if (action === 'notices' || action === 'notice-screen' || action === 'notice-media') {
           const generation = account.generation
           return await readTownNotices(account, data as Record<string,unknown>, () =>
@@ -268,7 +296,7 @@ export function createDigitalOffice(
         // from the cached session. Concurrent first loads share one request.
         const input = data as {
           officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean; venue?:unknown; fromVenue?:unknown
-          nativeSidebar?:unknown
+          nativeSidebar?:unknown; theaterOrg?:unknown
         }
         const venue = input.venue === undefined
           ? (action === 'attach' ? 'office' : session?.office?.venue ?? 'office')
@@ -299,8 +327,17 @@ export function createDigitalOffice(
           if (current !== office.venue || org !== office.directory.orgId) return failure(409,'场景已切换。')
           return { status: 200, body: { visitors } }
         }
-        if (action === 'enter-venue') await office.command(data)
-        else if (reopening || action === 'refresh' || changedVenue) await office.refresh(current)
+        if (action === 'enter-venue') {
+          const chosen = input.theaterOrg
+          const validChoice = () => {
+            const rooms = current === 'theater' && office.directory.presence?.theaters
+            return rooms ? rooms.some(t => t.org === chosen) : chosen === undefined
+          }
+          if (!validChoice()) return failure(403,'请选择当前所属组织的剧院。')
+          await office.command(data)
+          if (!validChoice()) return failure(409,'所属组织已更新，请重新进入剧院。')
+          used.auditorium = typeof chosen === 'string' ? chosen : undefined
+        } else if (reopening || action === 'refresh' || changedVenue) await office.refresh(current)
         if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
         if (current !== office.venue) return failure(409,'场景已切换，请重新打开。')
         const scope = db?.bind(owner,org,input.officeSession,current)

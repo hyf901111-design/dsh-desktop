@@ -34,6 +34,7 @@ export type WorkRequest = {
   local?: string
   binding?: WorkBinding
   reviewedRow?: true
+  reviewedHeader?: true
   readOnly?: boolean
   observed?: { at:number; pointedAt?:number; binding?: WorkBinding; office?: boolean }
   following?: WorkTransition
@@ -158,13 +159,24 @@ export function inquiryOnly(request:WorkRequest) {
   if(calculationQuestion(request.text)||request.local&&calculationQuestion(request.local))return true
   // A spoken topic has to be intact on both channels, with a clause
   // break on at least one or the explicit 呢 + 把/将 frame for
-  // a group of named records. The table resolver still requires exact
+  // named records. The table resolver still requires exact
   // live headers and one bound writable cell. Keep all doubts read-only.
   if (request.binding?.mode==='spreadsheet') {
     const a=topicAssignment(request.text), b=request.local && topicAssignment(request.local)
     if (a || b) return !a || !b || (!a.pause && !b.pause && !('framed' in a && a.framed && 'framed' in b && b.framed)) ||
       !isDeepStrictEqual(a.plan,b.plan) ||
       !!request.readOnly || !!request.opening || !!request.following
+  }
+  // An addressed naming request may close with a separate 好吗.
+  // Do not strip it from arbitrary questions or from a new literal title.
+  // One reading must have a pause and both must contain the same suffix.
+  if (request.binding?.mode==='spreadsheet' && /(?:改名叫|改名为|重命名为|更名为).{2,32}(?:好吗|可以吗)[？?。!！]?$/u.test(request.text)) {
+    const a=tableRequest(request.text)
+    if(a?.kind==='label'&&a.qualifier&&a.wording&&/(?:好吗|可以吗)$/u.test(a.wording)){
+      return !!request.readOnly||!!request.opening||!!request.following||!request.local||
+        ![request.text,request.local].some(t=>/[，,]\s*(?:好吗|可以吗)[？?。!！]?$/u.test(t))||
+        !isDeepStrictEqual(a,tableRequest(request.local))
+    }
   }
   // A separate spoken aside can introduce a complete header rename.
   // Require a pause before 把/将 in at least one reading. Strip it only

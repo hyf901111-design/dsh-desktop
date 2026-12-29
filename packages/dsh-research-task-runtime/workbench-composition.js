@@ -1,16 +1,16 @@
 import {worldBankIndicatorUnit} from './workbench-world-bank.js'
-import {dailyReferenceRequest} from './workbench-ecb-currencies.js'
+import {dailyReferenceRequest,referenceSpending,namedExpenses,expenseReading} from './workbench-ecb-currencies.js'
 import {defaultNavRanking} from './template-data-contract.js'
 import {revenueGrowthStudy} from './annual-growth-scope.js'
-import {annualLevels} from './workbench-income-scope.js'
+import {annualLevels,amountColumns,shareColumns} from './workbench-income-scope.js'
 import {filingTrends} from './filing-trends.js'
 import {annualGrowth} from './annual-growth-view.js'
 import {annualMovement,requestedViewTabs,cleanViewTabs} from './workbench-tabs.js'
 import {compositionData} from './composition-data.js'
 import {countShareRequest} from './workbench-share-request.js'
-import {depthLayers,depthReading,mapDepthCeiling,requestsEventMap} from './depth-layers.js'
+import {depthLayers,depthReading,mapDepthCeiling,requestsEventMap,eventGridRequest,wantsOccurrenceHours} from './depth-layers.js'
 import {repositoryRatio,repositoryWords} from './workbench-repository-metrics.js'
-import {priceReference} from './workbench-price-reference.js'
+import {priceReference,pricePairReading,priceRankSetting} from './workbench-price-reference.js'
 import {financialPageScope} from './workbench-financial-pages.js'
 import {countCoverage} from './count-coverage.js'
 import {forecastFields,hourlyFieldsOf} from './workbench-measurements.js'
@@ -128,7 +128,7 @@ export function firstAnnualTarget(panel,raw){
  let params
  try{params=JSON.parse(panel.publicData.requests[0].parameters_json)}catch{return}
  const unit=params.indicator==='SP.DYN.CBRT.IN'?'‰':
-  ['NY.GDP.MKTP.KD.ZG','FP.CPI.TOTL.ZG','SL.UEM.TOTL.ZS','EG.ELC.RNEW.ZS'].includes(params.indicator)?'%':''
+  ['NY.GDP.MKTP.KD.ZG','FP.CPI.TOTL.ZG','SL.UEM.TOTL.ZS','EG.ELC.RNEW.ZS','NE.CON.PRVT.ZS'].includes(params.indicator)?'%':''
  if(!unit||typeof params.country!=='string'||params.country.split(';').length>1&&!/(?:各国|每个国家|每国|分别|各自|各地区|各经济体|每个经济体|各在哪|逐国|每一国)/u.test(text))return
  const ops={'严格低于':'lt','低于':'lt','小于':'lt','不到':'lt','跌破':'lt','低过':'lt','<':'lt','不高于':'lte','不超过':'lte','<=':'lte','≤':'lte',
   '高于':'gt','大于':'gt','超过':'gt','突破':'gt','>':'gt','不低于':'gte','达到':'gte','>=':'gte','≥':'gte'}
@@ -159,20 +159,85 @@ export function annualRangeRanking(panel,text){
    !/同比|增幅|相对差|增长率最高|最高年份|最低年份|两两|倍数|最大差距|差距最大|差距变化|历年最高|历年最低|各自|各国的?最[高低]|峰值|谷值|哪一年|哪年|百分之|平均|超过|换位|首先|只看|别列|不用比|不要|不看|分开|散点|折线|热力|色阶|曲线/u.test(q)
 }
 
+export const endLevelOrder=/(?:按|依|根据)(?:期末|末年|最后一年|结束年)的?(?:值|总人口|人口总数|人数|水平)?(?:降序|从高到低|由高到低)?(?:排名|排序|排行)/u
+
+// Match a ratio to the SAME series at an explicit year. A change,
+// a share of another total and the level of a rate have different units.
+// Keep unmatched text for each provider's existing exclusions.
+export function annualBasis(text,{indicator,start,end}){
+ const unit=worldBankIndicatorUnit(indicator)
+ if(!unit||unit==='%'||unit==='‰'||typeof text!=='string'||!(end>start))return
+ const compact=text.normalize('NFKC').replace(/\s+/gu,'')
+ if(/增长|涨跌|跌幅|增减|上升|下降|降幅|变化率|变动率|增幅|百分点|增速|同比|环比|累计|净增|翻倍|倍数|份额|合计|总和|平均|中位|两两|相差|差额|差值|差距|加权|跨国|统一以|共同以|仅以|只以|改用|不要|不以|不能|插值|补零|填充|排名|排序|复合|门槛|阈值|超过|达到|首次/u.test(compact))return
+ const references=new Set()
+ let ratio=false
+ const rest=compact.replace(/(?:以|用|把|按|将)(?:各自的?)?((?:19|20)\d\d)年?(?:的?(?:数值|值|水平))?(?:设为|定为|算作|为|作(?:为)?|当作)(基(?:年|准|期|数)(?:年)?(?:[(:=]100%?\)?)?|100%?(?![\d.]))|占(?:各自的?)?((?:19|20)\d\d)年(?:的?(?:数值|值|水平))?的?(百分比|百分之几|比例|比重|几成)|(?<![\d\p{Letter}])((?:19|20)\d\d)年?=100%?(?![\d.])/gu,
+  (_,base,label,share,word,index)=>{
+   references.add(Number(base||share||index))
+   if(share||index||label.includes('100'))ratio=true
+   return ''
+  }).replace(/(?:恢复|还原)(?:到的?)?(?:比例|比重|百分比|率)/gu,()=>{ratio=true;return ''})
+ const [year]=references
+ if(!ratio||references.size!==1||year<start||year>end||
+    [...rest.matchAll(/(?:19|20)\d\d/gu)].some(m=>![start,end].includes(Number(m[0])))||
+    /(?:占|分母|百分|%|几成|比重|比例|基年|基期|基准|参照|对照国|参考国|之比|比值|归一|指数|折算|人均化)/u.test(rest))return
+ return {year,rest}
+}
+
+export function annualBasisYear(panel,text){
+ if(panel?.publicData?.profile!=='world-bank-trend'||panel.compose?.length)return
+ try{return annualBasis(text,JSON.parse(panel.publicData.requests[0].parameters_json))?.year}catch{return}
+}
+
 // A signed difference between dates within each series, not the gap
 // between two countries on one date or the largest absolute movement.
+// A repeated end-minus-start question may reference the same two
+// years already used to define the series. Do not infer a direction for
+// a reversed interval or collapse a request for an interior year.
+export function repeatedAnnualComparison(text){
+ if(typeof text!=='string'||text.length>2000)return text
+ const years=text.match(/(?:19|20)\d{2}/gu)
+ if(years?.length!==4||years[0]>=years[1]||years[0]!==years[3]||years[1]!==years[2])return text
+ return text.replace(/((?:19|20)\d{2})\s*年?\s*(?:比|较|相比于?|相较于?)\s*((?:19|20)\d{2})\s*年?\s*(分别|各自|各)?(?:变(?:化)?了?|变动了?)(?=多少个?(?:百分|千分)点)/u,
+  (all,to,from,each)=>to===years[1]&&from===years[0]?'期末比期初'+(each||'')+'变化了':all)
+}
+
+// Only a request for an unsigned distance in the original units
+// switches the ordering. Retain signed changes for the table and bars.
+export const endpointMagnitude=/(?:绝对(?:变化|变动|增减)(?:量|值)?|(?:净?(?:变化|变动|增减)量?)的?绝对值)/u
 export function annualEndpoints(panel,text){
  if(panel?.publicData?.profile!=='world-bank-trend'||typeof text!=='string')return
  let params
  try{params=JSON.parse(panel.publicData.requests[0].parameters_json)}catch{return}
  if(!params||typeof params.country!=='string'||params.country.split(';').length<2||
     !Number.isInteger(params.start)||!Number.isInteger(params.end)||params.end<=params.start)return
- const raw=text.normalize('NFKC').replace(/\s+/gu,'')
- if(/同比|年均|复合|累计|增长率|回撤|转折|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|每一?年(?:中|内)|按年度看谁|逐年(?:排|比较|对比|看)|年际|两两|净增加率|翻倍|倍数|比上年|峰值|谷值|最高年|最低年/u.test(raw))return
- if(/(?:不看|不要|别|不必|不用|无需|不需要|排除|不比较).{0,8}(?:首尾|首末|两端|[涨跌降升增减]幅|上升|下降|增减|变化|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
+ const raw=repeatedAnnualComparison(text).normalize('NFKC').replace(/\s+/gu,'')
+ // Ranking a population level and reading a change is different
+ // from ranking changes. Do not convert a growth rate, a different
+ // reference year, or a second ranking into this two-date view.
+ if(params.indicator==='SP.POP.TOTL'&&/(?:按|依|根据)(?:期末|末年|最后一年|结束年)/u.test(raw)){
+  const match=endLevelOrder.exec(raw)
+  const request=raw.replace(/(?:不用|不要)自动(?:更新|刷新)/gu,'')
+  if(!match||/不要|不按|不需要排|不看|别按|无需排|增长率|变化率|增减率|百分|%|年均|复合|平均|每一?年|逐年(?:增长|排名|排序)|同比|环比|增幅|速度|增速|相对|对数|预测|插值|倍数|翻倍|两两|差距|名次|最高|最低|波动|第[一二三四五六七八九十\d]|升序|从低到高|由低到高|倒数/u.test(request))return
+  const rest=raw.replace(match[0],'')
+  if(/排序|排名|排行|降序|增量最多|第几|谁最多|谁最少|前[一二三四五六七八九十\d]/u.test(rest))return
+  const years=raw.match(/(?:19|20)\d{2}/gu)??[]
+  if(years.some(y=>Number(y)!==params.start&&Number(y)!==params.end))return
+  const base=/(?:相比于?|比|相较于?|对比)(期初|首年|起始年|(?:19|20)\d{2}年?)(?:的?总人口)?(?:增长|增加|减少|净增|净减|变动|多|少)(?:了)?(?:多少人|人数|几人)/u.exec(rest)
+  if(base&&(!/^\d/u.test(base[1])||parseInt(base[1],10)===params.start))return 'endpoints: last'
+  if(/(?:首末|首尾|起止|两端|期末(?:减去?|比)期初)(?:的)?(?:净增减|增减|变化|净增)(?:了)?(?:人数|量|多少人)/u.test(rest))return 'endpoints: last'
+  return
+ }
+ // For rates, an explicit signed difference in points belongs to
+ // the selected dates. A cumulative return or growth rate does not.
+ const pointsChange=/(?:变化|变动|增加|减少|上升|下降|提高|降低)(?:的|了)?(?:多少个?|几个)?(?:百分|千分)点/u.test(raw)
+ const changeText=pointsChange?raw.replace(/累计(?=变化|变动|增加|减少|上升|下降|提高|降低)/u,''):raw
+ if(/同比|年均|复合|累计|增长率|回撤|转折|幅度|相关|离散|最大.*(?:年差|年度变化)|每年谁|每一?年(?:中|内)|按年度看谁|逐年(?:排|比较|对比|看)|年际|两两|净增加率|翻倍|倍数|比上年|峰值|谷值|最高年|最低年/u.test(changeText))return
+ if(/(?:不看|不要|(?<!分)别|不必|不用|无需|不需要|排除|不比较).{0,8}(?:首尾|首末|两端|[涨跌降升增减]幅|上升|下降|增减|变化|变动|排名|排行)|(?:只要|只看|优先|先看|默认).{0,4}(?:曲线|折线|走势|原表|明细|散点|差距|极值)/u.test(raw))return
  // A fall in a rate can mean a relative percentage or a difference
  // in points. Only the latter has the same scale as the observations.
  if(/相对(?:增|降|升|变|跌|减)|百分之|百分比(?:变化|变动|计算)|按(?:百分比|%)/u.test(raw))return
+ if(/百分点/u.test(raw)&&/千分点/u.test(raw))return
  const pointUnit=/百分点/u.test(raw)?'%':/千分点/u.test(raw)?'‰':null
  if(pointUnit&&pointUnit!==worldBankIndicatorUnit(params.indicator))return
  if(!pointUnit&&/[涨跌降升增减]幅/u.test(raw))return
@@ -180,6 +245,38 @@ export function annualEndpoints(panel,text){
  const down=/(?:下降|减少|降低|下滑|下跌|回落|降幅|跌幅|减幅|降得|少了)(?:了|的|得)?(?:最多|最大|最明显)|(?:下降|减少|降低|下滑|下跌|回落)(?:了|的)?(?:百分|千分)点最多/u.test(raw)
  const ends=/(?:首末|首尾|两端|起止|第一年(?:和|与|至|到|比)最后一年|期初[与到和至跟比]期末|期末(?:减去?|[与和比])期初)/u.exec(raw)
  if(up&&down)return
+ if(endpointMagnitude.test(raw)){
+  if(!ends||up||down||!['TEU','人次','公里','百万吨公里'].includes(worldBankIndicatorUnit(params.indicator)))return
+  const after=raw.slice(ends.index+ends[0].length)
+  const intent=raw.replace(/(?:不用|不要|无需|不必|不需要|不)自动(?:更新|刷新)/gu,'')
+  const match=endpointMagnitude.exec(after)
+  if(!match||!/^(?:两年|年份)?(?:的|之间的?)?$/u.test(after.slice(0,match.index)))return
+  if(/不想|不对比|不比较|不计算|不要|别比|不按|不需要|相对|差距|离差|增长|占比|(?:变动|变化|增减|比)率|百分|千分|[%‰]|绝对值之差|年度变|年度增减|(?:每年|逐年)(?:的)?(?:变化|变动|绝对|增减)|从小到大|升序|由低到高/u.test(intent))return
+  return 'endpoints: magnitude'
+ }
+ if(pointUnit&&pointsChange){
+  const span=raw.replace(/(?:逐年|每年)(?:的)?(?:原始数据|原始?表格?|数据|原值|原数|明细|读数)/gu,'')
+  if(/(?:逐|每|各|当|去)年|每隔?[两一二三四五六七八九十\d]+年|近年|环比/u.test(span))return
+  const period=/(?:^|[^\d一二三四五六七八九十])(\d{1,2}|[一二三四五六七八九]?十[一二三四五六七八九]?|[两一二三四五六七八九])年(?:内|间|来)?的?(?:累计)?(?:变化|变动|增加|减少|上升|下降|提高|降低)/u.exec(span)
+  if(period){
+   const n=period[1].replace('两','二'),at=n.indexOf('十'),digit=c=>'零一二三四五六七八九'.indexOf(c??'零')
+   const years=/^\d+$/u.test(n)?Number(n):at<0?digit(n):(at?digit(n[0]):1)*10+digit(n[at+1])
+   if(years!==params.end-params.start)return
+  }
+  // Choosing two dates and reading each economy's change is the
+  // same signed subtraction as the endpoints of a fixed range.
+  const dates=/(?:选(?:择|取)?|切换|指定|挑(?:选)?)(?:任意)?[两二2]个?年份|(?:选(?:择)?|调整|指定|切换)起止年(?:份)?/u
+  if(dates.test(span)){
+   const intent=span.replace(/(?:不用|不要|无需|不必|不需要)自动(?:更新|刷新)/gu,'')
+   if(/(?:不要|不必|不用|无需|(?<!分)别|禁止|不想|不能|不允许|不需要|不比较|不)[^,。;]{0,10}(?:选|指定|切换|调整|挑|变动|增加|减少|提高|降低|上升|下降)/u.test(intent))return
+   if(/跨国差|差距|相差|之间|以.+为基准|差额|基年|逐期|涨幅|增幅|降幅|增速|平均|每隔/u.test(span))return
+   if(!/(?:各(?:个)?(?:国|经济体|地区)|每一?个(?:国家|经济体|地区)|分别|各自)/u.test(span))return
+   const years=span.match(/(?:19|20)\d{2}/gu)??[]
+   if(years.some(y=>Number(y)!==params.start&&Number(y)!==params.end))return
+   return down?'endpoints: down':'endpoints'
+  }
+  if(period||/期末|期初|首末|首尾|累计|整个区间/u.test(raw))return down?'endpoints: down':'endpoints'
+ }
  if(!up&&!down){
   if(!ends)return
   const after=raw.slice(ends.index+ends[0].length)
@@ -221,7 +318,10 @@ export function cleanComposition(value) {
   for(const col of cols) {
    const [kind,...fields]=col.split(/[:：,\s]+/u)
    if(!kind||used.has(kind))return
-   if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&fields[0]==='down'))row.push(fields.length?'endpoints: down':'endpoints')
+   if(kind==='baseline'&&value.length===1&&cols.length===1&&fields.length===1&&/^(?:19|20)\d{2}$/u.test(fields[0]))row.push('baseline: '+fields[0])
+   else if(kind==='endpoints'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&['down','last','magnitude'].includes(fields[0])))row.push(fields.length?'endpoints: '+fields[0]:'endpoints')
+   else if(kind==='outlay'&&value.length===1&&cols.length===1&&(!fields.length||fields.length===1&&fields[0]==='total'))
+    row.push(fields.length?'outlay: total':'outlay')
    else if(kind==='age'&&fields.length===1&&fields[0]==='recent')row.push('age: recent')
    else if(kind==='threshold'){
     if(fields.length!==2||!['lt','lte','gt','gte'].includes(fields[0])||
@@ -391,11 +491,13 @@ function measurementReading(panel,request){
   rows=['map']
   const ceiling=mapDepthCeiling(intent)
   if(ceiling)return {rows,first:onlyTable?'original':'composed',depthFilter:true,depthCeiling:ceiling.value,...(ceiling.exclusive?{depthExclusive:true}:{})}
+  if(eventGridRequest(intent))return {rows,first:onlyTable?'original':'composed',depthFilter:true,eventGrid:true}
   // Offer the standard depth classes only on an unbounded map.
   // Custom cut points and numeric conditions have their own honest scales.
   if(/(?:震源)?深度.{0,6}(?:筛|过滤|挑|切换)|(?:按|区分|选择).{0,6}(?:深度|深浅)|(?:深|浅)(?:源)?地?震/u.test(intent)&&
      !/(?:不要|不用|不需要|不必|不按|无需|取消|不想|去掉|(?<![区分辨])别).{0,8}(?:深度|筛选|分[层组]|过滤)|(?:深度|震源).{0,12}[\d一二三四五六七八九十百]+\s*(?:公里|千米|km)|自定义分/u.test(intent))
    return {rows,first:onlyTable?'original':'composed',depthFilter:true}
+  if(wantsOccurrenceHours(intent))return {rows,first:onlyTable?'original':'composed',eventHours:true}
  }
  if((project||events)&&!places&&!histogram&&!scatter&&!offsets&&(sideBySide.test(text)||encodedColumns.test(text))&&
     !authored?.some(line=>line.includes('matrix'))){
@@ -433,6 +535,15 @@ function compositionPlan(panel,request,neighbors){
    // Keep dedicated audit tables and the model's own useful compositions.
    const simple=!requested||requested.every(line=>line.split(' | ').every(k=>/^(?:lead|low|gap|rank:|matrix|series:)/u.test(k)))
    if(!requested&&!ownTable&&!explicit){
+    // A derived parent margin belongs with its two source amounts.
+    const shares=metrics.length===3&&JSON.stringify(panel.artifact.columns)===JSON.stringify(shareColumns)
+    // With just the two reported amounts, show all issuers for one
+    // year, then the selected company's exact filings across years.
+    if(metrics[0].series.length<=4&&metrics[0].ticks.length<=10&&
+       (shares||metrics.length===2&&JSON.stringify(panel.artifact.columns)===JSON.stringify(amountColumns))&&
+       !/差距|相差|差多少|差额|并排|两两|分别比较|色阶|热力|只(?:做|看)|图表优先|默认(?:看)?走势|不要图/u.test(request)&&
+       /(?:[切更]?换|选择?|点[击开]?|选中)(?:一家|任意一?家|不同)?公司|(?:各年|逐年|历年|每年)(?:的)?(?:营收|营业收入|归母净利润)/u.test(request))
+     return {rows:['ledger'],first:'composed',tabs:['annual','trace','raw']}
     const growth=revenueGrowthStudy(request)
     if(growth){
      const periods=annualGrowth(panel.artifact,metrics)
@@ -459,6 +570,11 @@ function compositionPlan(panel,request,neighbors){
     metrics.findIndex(m=>m.name===field&&m.unit==='%'):-1
    return {rows,first:explicit||ownTable||!compare&&!requested?'original':'composed',...(metric>0?{metric}:{})}
   }
+ }
+ const basis=type==='chart'&&annualBasisYear(panel,request)
+ if(basis&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===panel.publicData.profile).length<=1)){
+  const first=/(?:先看|第一眼|优先|默认).{0,4}(?:原图|原表|原始|年度走势|折线)/u.test(request)?'original':'composed'
+  return {rows:['baseline: '+basis],first}
  }
  const firstHit=type==='chart'&&firstAnnualTarget(panel,request)
  if(firstHit&&(!neighbors||neighbors.filter(v=>v.publicData?.profile===panel.publicData.profile).length<=1)){
@@ -500,10 +616,12 @@ function compositionPlan(panel,request,neighbors){
   }
  }
  if(type==='market'&&panel.publicData?.profile==='equity-prices'){
+  if(panel.publicData.quoteActivity||panel.publicData.quoteTurnover)return {rows:['lead','rank: name bar value'],metric:5,first:'composed'}
   const ref=priceReference(request)??priceReference(panel.title)
   const rows=ref?['ratio: 2/'+ref.column+' change'+(ref.magnitude?' abs':'')+(ref.ascending?' asc':'')]:cleanComposition(panel.compose)??['matrix']
   const tableFirst=/(?:先看|优先|首先|第一眼|只看).{0,4}(?:表格|明细|原表)/u.test(request)
-  return {rows,first:tableFirst?'original':'composed'}
+  const priceRanks=pricePairReading(request,ref)
+  return {rows,...(priceRanks?{priceRanks}:{}),first:tableFirst?'original':'composed'}
  }
  const instrument=type==='market'&&measurementReading(panel,request)
  if(instrument)return instrument
@@ -514,6 +632,17 @@ function compositionPlan(panel,request,neighbors){
  const text=title+' '+(request??'')
  const table=type!=='chart'
  const temporal=!table&&!['horizontal','pie','donut','radar','scatter','bubble','treemap'].includes(variant)&&profile!=='crypto-activity'
+ // This binding includes verified closing levels on both sides of
+ // every monthly move. Keep a requested plot, comparison or custom
+ // arrangement intact; prefer the linked calendar for a monthly review.
+ if(temporal&&profile==='index-monthly-returns'&&!panel.compose?.length&&
+    !/(?:不想|不要|不需要|不用|无需|拒绝|别).{0,8}(?:热[力度]图|色阶|色块|日历)|[柱条]状?图|柱形|折线|曲线|散点|轨迹|走势图|原图|只要.{0,5}表|只看.{0,5}表|差距|差额|反超|换位|累计|相关/u.test(text)){
+  return {rows:['heat'],first:'composed'}
+ }
+ if(temporal&&profile==='ecb-cny-comparison'&&!panel.compose?.length&&(!neighbors||neighbors.length===1)){
+  const purpose=referenceSpending(request,panel.publicData.amounts)
+  if(purpose)return {...namedExpenses(request),rows:[purpose==='total'?'outlay: total':'outlay'],first:'composed',tabs:['outlay','trace','fixings']}
+ }
  if(temporal&&profile==='ecb-cny-comparison'&&panel.publicData.amounts?.length>1&&
     dailyReferenceRequest(request)&&!panel.compose?.length&&
     (!neighbors||neighbors.filter(v=>v.publicData?.profile===profile).length<=1)){
@@ -670,8 +799,8 @@ export function panelComposition(panel,request,neighbors){
  }
  let plan=compositionPlan(panel,request,neighbors)
  const tabs=(!neighbors||neighbors.length===1)&&requestedViewTabs(request)
- if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.noMap){
-  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','endpoints','growth','trends'].includes(v.split(':')[0])))
+ if(tabs&&plan?.rows?.length&&!plan.together&&!plan.depthFilter&&!plan.eventHours&&!plan.noMap){
+  const reserved=plan.rows.some(line=>line.split(' | ').some(v=>['ratio','threshold','where','depth','position','outlay','endpoints','baseline','growth','trends'].includes(v.split(':')[0])))
   // Never synthesize a threshold or a price baseline from tab names.
   // Preserve the actual recipe, and require the named sequence to include it.
   const movement=panel.publicData?.profile==='equity-prices'&&plan.rows.length===1&&
@@ -712,7 +841,7 @@ export function composeOutput(output,reading){
   const metric=Number.isInteger(reading.metric)&&reading.metric>0&&reading.metric<10?{metric:reading.metric}:{}
   const rules=cleanRules(reading.rules)
   const tabs=cleanViewTabs(reading.tabs)
-  const updated=JSON.stringify({...model,reading:{rows,...metric,...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
+  const updated=JSON.stringify({...model,reading:{rows,...metric,...expenseReading(reading.expenses),...pushDateReading(reading.pushClock),...(tabs?{tabs}:{}),...(reading.together===true?{together:true}:{}),...depthReading(reading),...(reading.eventHours===true&&rows.length===1&&rows[0]==='map'&&!reading.depthFilter?{eventHours:true}:{}),...priceRankSetting(reading),...(reading.noMap===true?{noMap:true}:{}),...(reading.brush===true?{brush:true}:{}),...(rules?{rules}:{}),first:reading.first==='original'?'original':'composed'}})
   if(new TextEncoder().encode(updated).length>256000)return output
   const safe=updated.replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
   const html=spec.html.replace(encoded,()=>safe)

@@ -1,14 +1,79 @@
 import { it, expect, vi } from 'vitest'
-import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress } from '../src/main/quick-command/voice-intent'
+import { VoiceIntent, directedSpeech, confirmedTranscript, withoutAddress, finalSpeechHint } from '../src/main/quick-command/voice-intent'
+import { readFileSync } from 'node:fs'
 import { randomInt } from 'node:crypto'
 import { fixedNavigationPhrase, withdrawnRequest } from '../src/shared/spoken-navigation'
 import { workAdmission, workCandidate } from '../src/main/quick-command/workspace-intent'
 import { interfaceVeto } from '../src/main/quick-command/interface-intent'
 import { CommandController } from '../src/main/quick-command/controller'
+import { fixedNavigation, samePageRequest } from '../src/main/quick-command/choice-confirmation'
 import { choiceSequence } from '../src/main/quick-command/choice-sequence'
 import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 import { disputedSearchVerb } from '../src/main/quick-command/interface-search'
 import { ChoiceAudio } from '../src/main/state/choice-audio'
+
+it('requires a full panel noun and keeps conversational lead-ins out of article titles',()=>{
+  const pick=(pool:string[])=>pool[randomInt(pool.length)]!
+  for(const side of ['左','右']){
+    for(const [word,open]of [['拉开',true],['合起来',false],['展开',true],['收起来',false]]as const){
+      const lead=pick(['来，来，','来来','来，','来'])+pick(['帮我把','给我把','替我把','请把'])
+      const noun=side+pick(['边那一栏','侧的这一栏','边那条侧栏','边的那个边栏','侧边栏'])
+      const text=lead+noun+word
+      expect(fixedNavigation(text),text).toMatchObject({target:{kind:'panel',panel:side==='左'?'left':'right',open}})
+      for(const other of ['来回'+text,'他说'+text,'问'+text,'先别'+text,text+'吗？',text+'然后点开文件',text+'算了',
+        text.replace(noun,side+'边那个'),text.replace(noun,side+'边那一列'),text.replace(noun,side+'边那一栏的标题'),
+        text.replace(noun,'表格'+side+'边那一栏'),'搜索'+text,'把标题改成'+text]){
+        expect(fixedNavigation(other),other).toBeUndefined()
+      }
+    }
+  }
+})
+
+it('allows a look at one named page only when an entire reading confirms the homophone',()=>{
+  for(const [page,target]of [['定时任务','scheduled'],['插件中心','plugin'],['知识库','knowledge']]as const){
+    const phrase=(randomInt(2)?'请你去':'麻烦到')+page+'瞧一眼'
+    const uncertain=phrase.replace('瞧','乔')
+    expect(fixedNavigation(uncertain)).toBeUndefined()
+    for(const [a,b]of [[uncertain,phrase],[phrase,uncertain]]as const){
+      expect(samePageRequest(a,b+'。')?.route.target).toBe(target)
+    }
+    for(const wrong of [uncertain,'他说'+phrase,'先别'+phrase,phrase+'呢？',phrase+'搜市价',phrase+'，算了',
+      phrase.replace('瞧一眼','看看'),phrase.replace(page!,'表格'),phrase.replace(page!,page+'目录')]){
+      expect(samePageRequest(uncertain,wrong),wrong).toBeUndefined()
+      expect(samePageRequest(wrong,uncertain),wrong).toBeUndefined()
+    }
+  }
+})
+
+it('keeps a spoken address or a place suffix on the same built-in page and rejects an extra object',()=>{
+  const apps=['图像工厂','定时任务','研究看板','插件中心','知识库']
+  const any=[...apps,'表格','笔记','聊天','演示文稿']
+  const pick=(pool:string[])=>pool[randomInt(pool.length)]!
+  for(let i=0;i<12;i++){
+    const page=pick(any),site=pick(apps)
+    const where=pick(['那儿','这儿','那边','这里'])
+    const go=pick(['切到','切去','切换到','转到','切回'])
+    for(const [name,raw] of [
+      [page,'喂，'+pick(['帮我','快','赶紧','直接'])+'把当前页面切到'+page+'！'],
+      [page,'帮忙，'+go+page+where+'吧。'],
+      [page,'把页面切换到'+page+'，现在就办。'],
+      [site,site+'，'+pick(['帮我切换过去','带我过去','你给我跳过去'])+'。']
+    ] as const){
+      const plain=raw.replace(/[，。！]/gu,'')
+      for(const phrase of [raw,plain]){
+        expect(fixedNavigationPhrase(phrase),phrase).toEqual({kind:'page',phrase:'打开'+name})
+        expect(directedSpeech(phrase,false,true),phrase).toBe(true)
+        expect(workCandidate(phrase,'spreadsheet'),phrase).toBe(false)
+      }
+      expect(confirmedTranscript(plain,raw,true),raw).toBeTruthy()
+      for(const s of ['他说'+raw,'先别'+raw,plain+'吗？',plain+'等会再办',plain+'再去搜客户',
+         raw.replace(name,name+'里的报告'),'发给小林'+raw,'输入'+raw,'不要'+plain+'然后再回来'])
+        expect(fixedNavigationPhrase(s),s).toBeUndefined()
+    }
+  }
+  for(const s of ['聊天帮我转过去','表格你带我过去','那个文件帮我转过去','喂我要发给聊天那儿','刚才打开的笔记那儿','喂，别打开右边聊天那儿'])
+    expect(fixedNavigationPhrase(s),s).toBeUndefined()
+})
 
 it('opens the named application page without enabling a plugin or touching an individual file',()=>{
   const name=['表格','研究看板','笔记','插件中心'][randomInt(4)]!
@@ -17,6 +82,36 @@ it('opens the named application page without enabling a plugin or touching an in
   for(const text of ['把插件给开起来','去把插件中心里第一个给开起来','去把任务给开起来','我得看笔记了，麻烦现在打开收入表',
     '我得看笔记了，麻烦现在打开吗？','先别把插件中心开起来','他想去把插件中心开起来','把插件中心的服务开起来'])
     expect(fixedNavigationPhrase(text),text).toBeUndefined()
+})
+
+it('distinguishes short spoken movement to a complete built-in page from an object or a deferred request',()=>{
+  const name=['工作首页','研究看板','笔记','知识库','插件中心','定时任务'][randomInt(6)]!
+  for(const text of ['快带我去下'+name+'。','转到'+name+'去。','麻烦进下'+name+'吧。','切到'+name+'去看看']){
+    expect(fixedNavigationPhrase(text),text).toEqual({kind:'page',phrase:'打开'+name})
+    expect(directedSpeech(text,false,true),text).toBe(true)
+  }
+  for(const text of ['先别带我去下'+name,'麻烦进下'+name+'里的第一条','说了一句进下'+name,
+    '快带我去下'+name+'，不去了','明天去下'+name,'去下一个'+name,'能转到'+name+'去吗？','去下'+name+'开个新文件'])
+    expect(fixedNavigationPhrase(text),text).toBeUndefined()
+})
+
+it('keeps a first person reason separate from the requested page and never uses it as a category or note edit',()=>{
+  for(const [text,name] of [
+    ['我要检查装过的应用，先去插件中心。','插件中心'],
+    ['我想看看已安装的技能，先打开插件中心。','插件中心'],
+    ['我得记两行，切到笔记去。','笔记'],
+    ['我想写几句，进下笔记。','笔记']
+  ] as const){
+    expect(fixedNavigationPhrase(text),text).toEqual({kind:'page',phrase:'打开'+name})
+    expect(directedSpeech(text,false,true),text).toBe(true)
+    expect(workCandidate(text,'spreadsheet'),text).toBe(false)
+    expect(workCandidate(text,'presentation'),text).toBe(false)
+    expect(workCandidate(text,'note'),text).toBe(false)
+  }
+  for(const text of ['我要卸载装过的应用，先去插件中心','我要检查装过的应用，先去插件中心再点应用',
+    '他想写几句，进下笔记','先别进笔记，我得记两行','我得记两行，切到笔记去吗？','我想写几句，去表格']){
+    expect(fixedNavigationPhrase(text),text).toBeUndefined()
+  }
 })
 
 it('keeps a complete page switch separate from a first-person aside or an immediate request',()=>{
@@ -144,6 +239,57 @@ it('permits disagreement only within one lookup verb and only on a complete equa
     ...['东区别动','马上切换','东区并删除','西区。撤销','支付记录','明天等一下','验证码',
         '北岸并点开','收款凭证','家里寄的快递'].map(term=>['帮我搜一下'+term,'帮我收一下'+term]),
   ] as string[][])expect(disputedSearchVerb(a!,b!),a).toBeUndefined()
+})
+
+function oneShotSpeech(check: (speak: (words:string)=>boolean)=>void) {
+  let sendFinal!: (words:string)=>void
+  const panel=new CommandController({startCommand(request,send) {
+    sendFinal=text=>send({...request,type:'final',text})
+    return {ok:true,source:'cloud'}
+  },cancel:vi.fn(),stop:vi.fn()},{run:vi.fn(),dispose:vi.fn(),clientFocused:()=>true},vi.fn())
+  const submit=vi.spyOn(panel,'submit').mockImplementation(()=>{})
+  try {
+    check(words=>{
+      submit.mockClear()
+      panel.microphone()
+      sendFinal(words)
+      return submit.mock.calls.length>0
+    })
+  } finally {panel.dispose()}
+}
+
+it('checks whole one-shot speech before typed dispatch and preserves literal payloads',()=>{
+  oneShotSpeech(speak=>{
+    const destination=['表格','研究看板','定时任务','插件中心'][randomInt(4)]!
+    const request='请帮我切到'+destination
+    for (const words of [
+      request+'，先别切啊',request+'别替我点',request+'，你别操作哈',
+      request+'，别给我切页面哦。',request+'不要替我切换窗口',request+'，不用切换页签。',
+      request+'。等等，取消，待在这。',destination+'在哪？打开，别提我点。',
+      request+'，同事说的。','输入验证码','我就问问'+destination+'怎么打开',
+      '搜一下，会场这两个。','查找排班这三个','打开'+destination+'，再点一下',
+    ]) expect(speak(words),words).toBe(false)
+    for (const words of [
+      request,'停止','取消筛选','别动','输入先别切啊','搜索「别切页面」','帮我搜索“等等取消”','搜索「你先别操作」',
+      '请在搜索框里输入你别操作哈','搜一下“排班这两个”','把刚搜的字删掉，别改别的',
+      '查询两个项目','把类别改成技能','打开百度网页','搜索会场','把左侧栏收起来',
+    ]) expect(speak(words),words).toBe(true)
+  })
+})
+
+const hostedTurns=process.env.EWORK_VERIFY_HOSTED_TURNS
+it.runIf(!!hostedTurns)('rejects every withdrawn online transcript before either command dispatcher',()=>{
+  const rows=JSON.parse(readFileSync(hostedTurns!,'utf8')) as Array<{negative:boolean;asr:string[]}>
+  const held=rows.filter(row=>row.negative).flatMap(row=>row.asr)
+  expect(held.length).toBeGreaterThan(0)
+  oneShotSpeech(speak=>{
+    for(const words of held){
+      expect(words.trim()).not.toBe('')
+      expect(speak(words),words).toBe(false)
+      const intent=new VoiceIntent()
+      expect(intent.accept(words,0,undefined,true,undefined,true,()=>true), words).toBeUndefined()
+    }
+  })
 })
 
 it('does not perform an earlier control when the same turn ends in cancellation',()=>{
@@ -862,6 +1008,34 @@ it('keeps a preservation clause or readback separate from a retraction and repor
   }
   for(const text of ['把正文改成秋天，别改了。','把正文改成秋天，别的照旧，等等别动。','我听他说把第三页标题改成东山']){
     expect(new VoiceIntent().accept(text,0,undefined,true,undefined,true,()=>true),text).toBeUndefined()
+  }
+})
+
+it('keeps a named restriction or a locate-only request without accepting a full retraction',()=>{
+  for(const words of [
+    '打开左侧栏，下面那栏不用动',
+    '大文件排在前面，别的限制别动',
+    '帮我把当前卡片的高度改为235像素宽度别动',
+    '把右边这两张的宽度调成跟左上角一样纵向不用动',
+    '在右边打开的那些叶签里指下文件叶签在哪我自己找别点',
+  ]){
+    const intent=new VoiceIntent()
+    for(let i=0;i<8;i++)intent.level(.6)
+    expect(finalSpeechHint(words),words).toBeUndefined()
+    expect(intent.canStream(words,true,()=>true),words).toBe(true)
+    expect(intent.accept(words,0,undefined,true,undefined,true,()=>true),words).toBeTruthy()
+    expect(intent.canStream(words,false,()=>true),words).toBe(false)
+    for(const tail of ['，算了','，别动','，先别动','，不要操作','，不用改了']){
+      const withdrawn=words+tail
+      expect(intent.canStream(withdrawn,true,()=>true),withdrawn).toBe(false)
+      expect(intent.accept(withdrawn,0,undefined,true,undefined,true,()=>true),withdrawn).toBeUndefined()
+    }
+  }
+  for(const words of ['打开左侧栏，先别动','把当前卡片的高度改为235像素，别动','点一下文件页签，别点']){
+    const intent=new VoiceIntent()
+    for(let i=0;i<8;i++)intent.level(.6)
+    expect(intent.canStream(words,true,()=>true),words).toBe(false)
+    expect(intent.accept(words,0,undefined,true,undefined,true,()=>true),words).toBeUndefined()
   }
 })
 

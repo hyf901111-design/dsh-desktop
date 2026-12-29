@@ -2,6 +2,7 @@ import {mkdir,readFile,writeFile,rename} from 'node:fs/promises'
 import {dirname,isAbsolute} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import Ajv from 'ajv'
+import {componentCheckSchedule} from '../../../packages/dsh-research-task-runtime/workbench-daily-check.js'
 import {ComponentDataRefresh,evaluateMapping} from '../../../packages/dsh-research-task-runtime/component-data-refresh.js'
 import type {IntegrationService} from '../integrations/service'
 import type {ComponentDataBinding} from '../../shared/component-data'
@@ -21,9 +22,9 @@ function settingsRow(row:ComponentDataBinding){
  return canRecheck(row)?{...row,canRecheck:true}:row
 }
 
-function closeSchedule(mapping:Record<string,unknown>){
+function refreshSchedule(mapping:Record<string,unknown>){
  const spec=mapping?.observedWorkbench
- return spec&&typeof spec==='object'&&'kind' in spec&&spec.kind==='fund-close'?{marketClose:true}:{}
+ return spec&&typeof spec==='object'&&'kind' in spec&&spec.kind==='fund-close'?{marketClose:true}:componentCheckSchedule({mapping})
 }
 
 export type ComponentDataControl={signal?:AbortSignal;guardId?:string}
@@ -93,7 +94,7 @@ export async function createComponentDataService(options:{file:string;integratio
    const rows=records.filter(row=>row.ownerAccountId===options.owner()),sessions=new Set(rows.map(row=>row.sessionId))
    for(const sessionId of sessions)options.onStatusChange?.(sessionId,rows.filter(row=>row.sessionId===sessionId).map(row=>{
     const names=[...new Set(row.requests.map(request=>request.sourceName?.trim()).filter((name):name is string=>Boolean(name)))],selected=row.sources?.find(source=>source.id===row.sourceId)?.name?.trim()
-    return {nodeId:row.nodeId,status:row.status,...(row.refreshIssue==='older-forecast'?{refreshIssue:row.refreshIssue}:{}),failures:row.failures,lastSuccess:row.lastSuccess,successSequence:row.successSequence,dataAsOf:row.dataAsOf,enabled:row.enabled,intervalMinutes:row.intervalMinutes,...closeSchedule(row.mapping),sourceNames:names.length?names:selected?[selected]:[],viewPaused:row.enabled&&!engine.isVisible(sessionId)}
+    return {nodeId:row.nodeId,status:row.status,...(row.refreshIssue==='older-forecast'?{refreshIssue:row.refreshIssue}:{}),failures:row.failures,lastSuccess:row.lastSuccess,successSequence:row.successSequence,dataAsOf:row.dataAsOf,enabled:row.enabled,intervalMinutes:row.intervalMinutes,...refreshSchedule(row.mapping),sourceNames:names.length?names:selected?[selected]:[],viewPaused:row.enabled&&!engine.isVisible(sessionId)}
    }))
   },
   load:async()=>{try{return JSON.parse(await readFile(options.file,'utf8'))}catch(error:any){if(error.code==='ENOENT')return [];throw error}},
@@ -132,7 +133,7 @@ export async function createComponentDataService(options:{file:string;integratio
  const contextTasks=():ScheduledTask[]=>engine.list().filter(b=>b.status==='refreshing').map((b:any)=>({id:'component-data:'+b.id,title:'组件数据刷新',prompt:'按已保存接口映射刷新数据',workspaceId:b.workspaceId,component:{sessionId:b.sessionId,nodeId:b.nodeId,title:'组件',boardTitle:'工作台'},state:b.enabled?'enabled':'paused',createdAt:0,nextRun:b.nextRun,schedule:{frequency:'daily',time:'00:00',timezone:'Asia/Shanghai',weekday:0,date:''},notification:'never',runs:[{id:b.id,status:'running',startedAt:b.lastAttempt??0}],integrationBindings:componentRefreshBindings(b.requests)}))
  // Provider errors may embed URLs, request parameters or plugin credentials.
  // Conversation inspection exposes state, never the saved recipe or raw error.
- const summary=(binding:any)=>({bound:true,nodeId:binding.nodeId,revision:binding.revision,status:binding.status,enabled:binding.enabled,intervalMinutes:binding.intervalMinutes,...closeSchedule(binding.mapping),lastAttempt:binding.lastAttempt,lastSuccess:binding.lastSuccess,successSequence:binding.successSequence,dataAsOf:binding.dataAsOf,error:binding.error?'数据接口刷新失败；原有内容及上次成功记录已保留。':undefined,sourceNames:[...new Set(binding.requests.map((r:any)=>r.sourceName).filter(Boolean))]})
+ const summary=(binding:any)=>({bound:true,nodeId:binding.nodeId,revision:binding.revision,status:binding.status,enabled:binding.enabled,intervalMinutes:binding.intervalMinutes,...refreshSchedule(binding.mapping),lastAttempt:binding.lastAttempt,lastSuccess:binding.lastSuccess,successSequence:binding.successSequence,dataAsOf:binding.dataAsOf,error:binding.error?'数据接口刷新失败；原有内容及上次成功记录已保留。':undefined,sourceNames:[...new Set(binding.requests.map((r:any)=>r.sourceName).filter(Boolean))]})
  // The trusted settings dialog supplies only the saved node and revision.
  // Do not make this confirmation available to assistant or scheduled requests.
  const recheck=async(sessionId:string,nodeId:string,revision:number)=>{

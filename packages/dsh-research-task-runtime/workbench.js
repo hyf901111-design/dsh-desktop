@@ -1,4 +1,4 @@
-import {admittedResearchTurn, completedResearchWebpages} from './workbench-webpage-delivery.js'
+import {admittedResearchTurn, completedResearchWebpages, missingWorkbenchReason} from './workbench-webpage-delivery.js'
 import {workbenchRequestedStyle} from './workbench-request-style.js';
 import {eventTrackingWorkbenchPanels,taskManagementWorkbenchPanels} from './workbench-layout.js';
 import {WORKBENCH_COMPANY_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_GUIDANCE,WORKBENCH_LIBRARY_IDS,bindWorkbenchLibraryLinks,consolidateDailyNewsFeeds,includeFuturesInformationSources,workbenchLinksRequested} from './workbench-library.js';
@@ -14,7 +14,7 @@ import {prepareWorkbenchWebpages, saveWorkbenchWebpages, WEBPAGE_SCHEMA} from '.
 import { createHash, randomUUID } from 'node:crypto';
 import { canvasHumanRequest } from './canvas-task-routing.js';
 import { workbenchCreationRequest, planningDataIntent, workbenchOfflineRequest, workbenchNeedsInlineBinding } from './workbench-execution-policy.js';
-import { checkProjectComparison, expandWorkbenchBindings, liveFinancialPages, livePricePlan } from './workbench-bindings.js';
+import { catalogueMapPlan, checkProjectComparison, expandWorkbenchBindings, liveFinancialPages, livePricePlan, normalizeBoundSourceHints } from './workbench-bindings.js';
 import { omitEmptyJournalDuplicate } from './workbench-journals.js';
 import {compositionSchema, panelComposition} from './workbench-composition.js';
 import {workbenchRequestImages} from './workbench-image-evidence.js';
@@ -41,6 +41,7 @@ import {LIVE_WORKBENCH_PRESETS} from './live-workbench-presets.js';
 import {generateSimulatedPanel} from './simulated-workbench-generator.js';
 import {marketVariant} from './workbench-design-contract.js';
 import { PUBLIC_DATA_PROFILES } from './workbench-public-data.js';
+import { dailyCheckFor } from './workbench-daily-check.js';
 import {expiredPublicRequest,retainPublicResults,savedPublicResult} from './workbench-public-retention.js';
 import {DATASET_HIERARCHY_SCHEMA,DATASET_VIEW_GUIDANCE,DATASET_VIEW_SCHEMA,WORKBENCH_DATASETS_SCHEMA,assertWorkbenchViewSources} from './dataset-view-contract.js';
 import {acquireFundComparison,fundComparisonArtifacts,fundComparisonCount,fundComparisonReader,includeFundComparisonOverview,prepareFundComparisonPanel} from './workbench-fund-comparison.js';
@@ -348,14 +349,13 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         args = normalizePanelNotes(useArtifactPanelTitles(args));
         const pairedSource=Array.isArray(args.panels)&&args.panels.length===2&&args.tabs===undefined&&
             args.panels.some(p=>p?.binding==='income-ledger')&&args.panels.some(p=>p?.variant==='table'&&p.artifact?.sourceId==='tencent-quotes');
-        const misplacedSource=Array.isArray(args.panels)&&args.panels.some(p=>p?.dataMode!==undefined);
         const validatePlacement=()=>{
+            const misplacedSource=Array.isArray(args.panels)&&args.panels.some(p=>p?.dataMode!==undefined);
             if(misplacedSource)throw Error('来源模式只填写在工作台上。请省略面板 dataMode，按本轮已核对的范围填写 binding。');
             if(Array.isArray(args.panels)&&args.panels.some(p=>p?.variant!==undefined&&
                 (p.variant==='candlestick' ? p.binding!==undefined||p.type!=='market'||p.library?.id!=='builtin-quote' : p.binding===undefined)))
                 throw Error('请省略面板顶层 variant。原生行情用 type=market 和 library.id=builtin-quote，普通卡片按需填写 view.variant、artifact.variant 或 publicData.profile。');
         };
-        if(!pairedSource)validatePlacement();
         // Snapshot the current authored creation before queueing or canvas mounting.
         // A later status question and unrelated chat memory cannot replace this scope.
         const originalHumanRequest = workbenchCreationRequest(planningSession);
@@ -374,6 +374,10 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             ctx.tools.schemas?.(exec.agent)?.some(tool=>tool.name==='public_data_query');
         if (useBindings && !canBind())
             throw Error('本次请求不使用来源简写，请按已授权范围提交普通面板配置。');
+        if (!pairedSource) {
+            if (useBindings) args = normalizeBoundSourceHints(args,originalRequest);
+            validatePlacement();
+        }
         if (originalRequest && planningDataIntent(originalRequest).sourceOnly && args?.dataMode === 'simulated')
             throw Error('用户要求真实数据，不能降级为模拟模式。保持dataMode:"source"；省略未取得的artifact及不匹配的publicData，只提交原需求的title/prompt/type/size，由独立面板真实取数，缺失如实标注。');
         if (originalRequest) args = { ...args, originalRequest };
@@ -421,7 +425,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
             : {};
         const pagePair = args?.panels?.length===2 && args?.tabs?.length===2;
         const priceComparison = Array.isArray(args?.panels) && !args.tabs && (args.panels.length===1 ?
-            args.panels[0]?.htmlFile : args.panels.length<=3 && args.panels.some(p=>p?.publicData?.profile==='quotes-table'));
+            args.panels[0]?.htmlFile || args.panels[0]?.publicData?.profile==='equity-prices' : args.panels.length<=3 && args.panels.some(p=>p?.publicData?.profile==='quotes-table'));
         const observedPlan = (pagePair || priceComparison) && !useBindings && !documentPaths && observedSources?.length && canBind();
         const twoPages = observedPlan && pagePair;
         const incomeReader = (useBindings || twoPages) && observedSources?.length &&
@@ -435,8 +439,10 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         const fund=closing&&observedFundClose(originalRequest,observedSources,incomeReader?.name,comparisonReferenceTime);
         if(closing&&(!fund||args.panels.length!==1||args.tabs))
             throw Error('收盘对照需单独提交，并核实基金名称、代码、共同交易日与日线数据。');
-        if(useBindings || livePlan){
-            args=expandWorkbenchBindings(livePlan||args,originalRequest,observedSources,incomeReader?.name,comparisonReferenceTime);
+        const eventPlan = !useBindings && !livePlan && !documentPaths && args?.panels?.[0]?.library?.id==='builtin-quote' &&
+            canBind() && catalogueMapPlan(args,sourceSchemas);
+        if(useBindings || livePlan || eventPlan){
+            args=expandWorkbenchBindings(livePlan||eventPlan||args,originalRequest,observedSources,incomeReader?.name,comparisonReferenceTime);
         }
         if (captureSources) args=omitEmptyJournalDuplicate(args,originalRequest,observedSources);
         const sourceViewReferences=new Map();
@@ -686,7 +692,8 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 const taskRequest = panel => ({canvasNodeId:panel.nodeId,kind:'container',prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime)});
                 await startGroup(direct, group => runtime.startPublicDataBatch({parentSessionId,panels:group.map(panel=>({
                     canvasNodeId:panel.nodeId, title:panel.title, type:panel.type, prompt:workbenchPanelPrompt(input,panel,comparisonReferenceTime),
-                    publicDataPrompt:panel.prompt, publicData:panel.publicData, reading:readingFor(panel)
+                    publicDataPrompt:panel.prompt, publicData:panel.publicData, reading:readingFor(panel),
+                    dailyCheck:dailyCheckFor(requestText,panel.publicData,input.panels.length)
                 }))}), recordTask);
                 await startGroup(prepared, group => runtime.startPreparedBatch({parentSessionId,panels:group.map(preparedPanel)}), preparedReceipt);
                 if (typeof runtime.startBatch === 'function') {
@@ -895,7 +902,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
         if (!end) return 'pending';
         if (['cancelled','canceled','aborted','interrupted'].includes(end.data.reason?.kind)) return 'stopped';
         const panels = completedResearchWebpages(round);
-        if (!panels?.length) return 'unavailable';
+        if (!panels?.length) return {deliveryStatus:'unavailable',planningIssue:missingWorkbenchReason(round)};
         const requestId = 'auto-' + createHash('sha256').update(round.human.messageId).digest('hex');
         const receipt = await create({requestId, title:panels[0].title, panels}, {agent}, {id:parentSessionId, header:session.header, events:round.events});
         return receipt?.planId ? 'accepted' : 'unavailable';
@@ -973,7 +980,7 @@ export async function registerWorkbench(ctx, runtime, { filePath, isTrustedReque
                 const prior=(includeRecovery===true||includeRecovery==='readings')&&!delivery&&!mounted.length&&!acknowledged.length&&
                     recoverableWorkbench(plans,parentSessionId,runtime.tasks);
                 send(200, {
-                    ...(deliveryStatus ? {deliveryStatus} : {}),
+                    ...(typeof deliveryStatus === 'object' ? deliveryStatus : deliveryStatus ? {deliveryStatus} : {}),
                     ...(prior ? {recoverable:includeRecovery==='readings'?archivedTableReadings(prior,runtime.tasks):canvasDelivery(prior,runtime)} : {}),
                     plans:localPlans.filter(p=>!p.applied).map(p=>canvasDelivery(p,runtime))
                 });

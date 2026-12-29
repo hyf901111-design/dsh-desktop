@@ -12,7 +12,7 @@ it('upgrades the installed retry details and localizes only known hosted gateway
   const installed = readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
   const previousSeat = 'function TurnErrorNodeView({ node, t }) {\n\t\t\treturn (0, react_jsx_runtime.jsx)(TurnErrorItem, {\n\t\t\t\tnode: node.data,\n\t\t\t\tt\n\t\t\t});'
   const previous = installed.replace(/function TurnErrorNodeView\(\{ node, t, useSession \}\) \{[\s\S]*?node: node\.data, delivery,[\s\S]*?\}\);/u, previousSeat)
-  const v12 = previous.replace(/odyssey-conversation-failure-copy:v(?:11|12|13)/u, 'odyssey-conversation-failure-copy:v12')
+  const v12 = previous.replace(/odyssey-conversation-failure-copy:v(?:11|12|13|14)/u, 'odyssey-conversation-failure-copy:v12')
   const v11 = v12.replace('odyssey-conversation-failure-copy:v12','odyssey-conversation-failure-copy:v11')
     .replace('}), hostedRetryFailureMessage(node.failure)] })]', '}), node.failure.message] })]')
   const source = patchConversationFailureCopy(v12)
@@ -150,6 +150,22 @@ it('shows turn interruptions in normal reply prose without leaking runtime excep
       expect(host.querySelector('p.odyssey-conversation-failure[role="status"]')?.textContent).toMatch(expected)
       expect(host.textContent).not.toMatch(/Cannot read|includes|UNKNOWN|AI_QUOTA/)
       expect(host.querySelector('code')).toBeNull()
+    }
+    // Captured SDK error from a workbench turn that ended before its
+    // first inference. Never reveal the provider ID or a raw failure.
+    const missing = {code:'PI_AI_ERROR', message:'No API key for provider: local-mlx'}
+    for(const locale of ['zh','en']){
+      document.documentElement.dataset.odysseyLocale = locale
+      await react.act(() => root.render(jsx.jsx(Failure, {node:missing})))
+      const reason = host.querySelector(':scope > p[role="status"]')
+      expect(reason?.textContent).toMatch(locale==='zh'?/API 密钥.*设置.*模型/:/API key.*Settings.*Models/)
+      expect(host.textContent).not.toMatch(/local-mlx|PI_AI_ERROR|No API key for provider/)
+    }
+    for(const node of [{...missing,code:'SERVER'}, {...missing,message:'reply: '+missing.message},
+      {...missing,message:missing.message+'\\nother'}, {code:'PI_AI_ERROR'}, {code:'PI_AI_ERROR',message:{}}]){
+      await react.act(() => root.render(jsx.jsx(Failure, {node})))
+      expect(host.querySelector('details')).toBeTruthy()
+      expect(host.textContent).not.toMatch(/API key|local-mlx/)
     }
   } finally {
     await react.act(() => root.unmount())
@@ -329,6 +345,17 @@ it('continues only the latest interrupted conversation through its composer and 
     failure.data.code = 'AI_QUOTA_MONTH'
     await render()
     expect(host.querySelector('button')).toBeNull()
+    failure.data = {code:'PI_AI_ERROR', message:'No API key for provider: local-mlx'}
+    await render()
+    expect(host.textContent).toBe('切换模型')
+    const submitted = actions.submit.mock.calls.length
+    await react.act(async()=>{host.querySelector('button').click()})
+    expect(modelPicker).toHaveBeenCalledTimes(2)
+    expect(modelPicker).toHaveBeenLastCalledWith('test')
+    expect(select).toHaveBeenCalledTimes(1)
+    expect(actions.submit).toHaveBeenCalledTimes(submitted)
+    await render({}, {draft:'保留草稿'})
+    expect(host.querySelector('button').disabled).toBe(true)
     failure.data.code = 'CONTEXT_WINDOW_EXCEEDED'
     await render({}, {draftRev:4})
     expect(host.textContent).toBe('继续任务')

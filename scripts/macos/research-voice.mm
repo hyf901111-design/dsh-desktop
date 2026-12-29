@@ -769,6 +769,31 @@ static double FirstFieldPause(NSString *s, double span) {
       std::min(.70, 3.35 * pace) : 0;
 }
 
+// The Apple partial can jump from e.g. 190 to 19,000,000,000
+// before the last syllable (一) or the next row arrives. Use the
+// original separators as evidence, never as permission to change a
+// digit. No extra grace after a second assignment or an explicit unit.
+static bool UnsettledEdit(NSString *words, NSString *compact) {
+  if ([words containsString:@"000"] && ([words containsString:@","] || [words containsString:@"，"])) {
+    static NSRegularExpression *const amount = [NSRegularExpression regularExpressionWithPattern:
+        @"^(?!.*(?:说|如果|输入|搜索|然后|接着|只改|仅改|[改调设换][为到成].+[改调设换][为到成]))"
+         "[\\p{Han}，,]{0,12}[把将][\\p{Han}]{2,16}(?:行|列|列表|对应的|那项|这项)[\\p{Han}]{0,10}"
+         "(?:改[成为到]|调整?[成为到]|换成|设(?:置)?[为成])[1-9][0-9]{0,2}(?:[,，]000){2,4}[。！!]?$"
+        options:0 error:nil];
+    NSString *s = [words stringByReplacingOccurrencesOfString:@" " withString:@""];
+    if ([amount firstMatchInString:s options:0 range:NSMakeRange(0,s.length)]) return true;
+  }
+  // The role is the object of "改一下", not the supplied replacement.
+  if (![compact hasSuffix:@"标题"] && ![compact hasSuffix:@"名字"] &&
+      ![compact hasSuffix:@"名称"] && ![compact hasSuffix:@"表头"]) return false;
+  static NSRegularExpression *const role = [NSRegularExpression regularExpressionWithPattern:
+      @"^(?:请你?|帮我|给我|替我|麻烦你?|现在|先|快点?){0,3}(?:改|修改|改动|换)(?:一下|一改|下)"
+       "(?!.*(?:改[成为到]|换成|变成|命名为|设置?[为成]|然后|接着|取消|别改|不要|算了))"
+       "[\\p{Han}A-Za-z0-9]{0,16}(?:卡片|组件|[这那]?一?列)的?(?:主?标题|名称|名字|表头)$"
+      options:0 error:nil];
+  return [role firstMatchInString:compact options:0 range:NSMakeRange(0,compact.length)] != nil;
+}
+
 // A slow request can pause after its source and destination, before
 // a question ending or a qualification. A sheet reference can precede
 // the actual cell or another amount. Count only the recorded speech
@@ -777,6 +802,7 @@ static double AddressedPause(NSString *words, double span) {
   if (span < .45 || words.length < 2 || words.length > 44) return 0;
   NSString *s = ClauseWords(words);
   if (s.length < 2) return 0;
+  if (UnsettledEdit(words, s)) return .90;
   const double fieldPause = FirstFieldPause(s, span);
   if (span < .21 * s.length) return fieldPause;
   const double pace = span / s.length;
@@ -1433,6 +1459,7 @@ struct CommandSpeech {
 }
 @property(nonatomic, copy) NSString *requestID;
 @property(nonatomic, copy) NSString *locale;
+@property(nonatomic) BOOL onlineOnly;
 @property(nonatomic, copy) NSString *transcript;
 @property(nonatomic) BOOL pauseAfterRewrite;
 @property(nonatomic, strong) AVAudioConverter *commandConverter;
@@ -1529,7 +1556,7 @@ static void AppendVoiceFrame(SVVoiceSession *current, AVAudioPCMBuffer *buffer, 
         }
       } else current->soundRunSeconds = 0;
     }
-    [current.request appendAudioPCMBuffer:audio];
+    if (!current.onlineOnly) [current.request appendAudioPCMBuffer:audio];
   } @catch (__unused NSException *exception) {
     current->acceptsAudio = NO;
     current->audioFailed.store(true);
@@ -1595,7 +1622,7 @@ static void DrainVoiceFrames(SVVoiceSession *session) {
 - (void)activateHold:(NSUInteger)generation;
 - (BOOL)handleFn:(BOOL)down modifiers:(BOOL)modifiers keyDown:(BOOL)keyDown time:(double)time active:(BOOL)active;
 - (void)emit:(VoiceEvent)event;
-- (void)start:(NSString *)requestID locale:(NSString *)locale;
+- (void)start:(NSString *)requestID locale:(NSString *)locale online:(BOOL)online;
 - (void)stop:(NSString *)requestID;
 - (void)cancel:(NSString *)requestID;
 - (void)beginListening:(SVVoiceSession *)session;
@@ -1715,10 +1742,11 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   [self emit:std::move(event)];
 }
 
-- (void)start:(NSString *)requestID locale:(NSString *)locale {
+- (void)start:(NSString *)requestID locale:(NSString *)locale online:(BOOL)online {
   if (_session) [self cancel:_session.requestID];
   SVVoiceSession *session = [SVVoiceSession new];
   session.requestID = requestID; session.locale = locale;
+  session.onlineOnly = online;
   _session = session;
   [self state:@"authorizing" session:session];
 #if SHERLOCK_VOICE_TESTING
@@ -1727,8 +1755,8 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #elif SHERLOCK_VOICE_PCM_LAB
   // A diagnostic file is not microphone input. Never open an audio device,
   // present a consent dialog, or replace a missing recognition permission.
-  if (![requestID hasPrefix:@"command-cloud-"] ||
-      SFSpeechRecognizer.authorizationStatus != SFSpeechRecognizerAuthorizationStatusAuthorized) {
+  if (!online && (![requestID hasPrefix:@"command-cloud-"] ||
+      SFSpeechRecognizer.authorizationStatus != SFSpeechRecognizerAuthorizationStatusAuthorized)) {
     [self error:@"speech_denied" message:@"录音诊断要求已有本机语音识别授权和已登录的指令服务。" session:session];
     return;
   }
@@ -1763,6 +1791,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 
 - (void)authorizeSpeech:(SVVoiceSession *)session {
   if (![self current:session]) return;
+  if (session.onlineOnly) { [self beginListening:session]; return; }
   SFSpeechRecognizerAuthorizationStatus status = SFSpeechRecognizer.authorizationStatus;
   if (status == SFSpeechRecognizerAuthorizationStatusAuthorized) {
     [self beginListening:session];
@@ -1896,12 +1925,12 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 }
 
 - (void)streamCommand:(SVVoiceSession *)session {
-  if (session->streamFailed || ![session.requestID hasPrefix:@"command-cloud-"]) return;
+  if (session->streamFailed || (!session.onlineOnly && ![session.requestID hasPrefix:@"command-cloud-"])) return;
   CommandAudio &clip = session->clip;
   os_unfair_lock_lock(&session->audioLock);
   const bool ready = clip.eligible() && clip.total-clip.beginning() >= session->streamed + clip.rate*.10;
   const bool lead = !ready && !session->streamed && clip.takeLead();
-  const size_t mark = ready ? clip.quietAfterSample() : 0;
+  const size_t mark = ready ? (session.onlineOnly ? clip.onlinePause() : clip.quietAfterSample()) : 0;
   // A quiet speaker can stay below the UI meter threshold. Count
   // only frames that cleared the adaptive floor, never the initial
   // lookback, a silent tail or elapsed time since the first onset.
@@ -1909,7 +1938,7 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   auto samples = ready ? clip.clip(session->streamed) : std::vector<float>();
   os_unfair_lock_unlock(&session->audioLock);
   session->streamed += samples.size();
-  if (lead) {
+  if (lead && !session.onlineOnly) {
     VoiceEvent event;
     event.type = "command-lead";
     event.requestID = session.requestID.UTF8String;
@@ -2006,17 +2035,19 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   return;
 #else
   @try {
-    session.recognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:session.locale]];
-    if (!session.recognizer || !session.recognizer.supportsOnDeviceRecognition) {
-      [self error:@"on_device_unavailable" message:@"当前设备尚不支持该语言的本地语音识别。" session:session];
-      return;
+    if (!session.onlineOnly) {
+      session.recognizer = [[SFSpeechRecognizer alloc] initWithLocale:[NSLocale localeWithLocaleIdentifier:session.locale]];
+      if (!session.recognizer || !session.recognizer.supportsOnDeviceRecognition) {
+        [self error:@"on_device_unavailable" message:@"当前设备尚不支持该语言的本地语音识别。" session:session];
+        return;
+      }
+      if (!session.recognizer.available) {
+        [self error:@"recognizer_unavailable" message:@"本地语音识别暂时不可用，请稍后重试。" session:session];
+        return;
+      }
+      session.recognizer.queue = NSOperationQueue.mainQueue;
+      session.request = [self newAudioRequest:session];
     }
-    if (!session.recognizer.available) {
-      [self error:@"recognizer_unavailable" message:@"本地语音识别暂时不可用，请稍后重试。" session:session];
-      return;
-    }
-    session.recognizer.queue = NSOperationQueue.mainQueue;
-    session.request = [self newAudioRequest:session];
 #if SHERLOCK_VOICE_PCM_LAB
     AVAudioFormat *format = [[AVAudioFormat alloc] initStandardFormatWithSampleRate:44100 channels:1];
 #else
@@ -2033,10 +2064,14 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
 #endif
     __weak SVVoiceController *weakSelf = self;
     __weak SVVoiceSession *weakSession = session;
-    [self recognize:session];
-    const BOOL enhance = [session.requestID hasPrefix:@"command-"] && [session.locale hasPrefix:@"zh"];
-    if ([session.requestID hasPrefix:@"command-cloud-"] && format.sampleRate >= 8000 && format.sampleRate <= 96000)
+    if (!session.onlineOnly) [self recognize:session];
+    const BOOL enhance = !session.onlineOnly && [session.requestID hasPrefix:@"command-"] && [session.locale hasPrefix:@"zh"];
+    if ((session.onlineOnly || [session.requestID hasPrefix:@"command-cloud-"]) && format.sampleRate >= 8000 && format.sampleRate <= 96000)
       session->clip.prepare(format.sampleRate);
+    if (session.onlineOnly && !session->clip.rate) {
+      [self error:@"microphone_unavailable" message:@"此麦克风的采样率不支持在线指令。" session:session];
+      return;
+    }
 #if SV_ANALYZER
     if (@available(macOS 26.0, *)) {
       if (enhance && [session.locale isEqualToString:@"zh-CN"] && format.channelCount == 1 &&
@@ -2198,11 +2233,56 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   }
 }
 
+// The online button records exactly one utterance, stopping the tap
+// before the final packet. A timer tick alone is never evidence of
+// silence. Audio conversion, ownership or capture loss vetoes the clip.
+- (void)endOnline:(SVVoiceSession *)session afterPause:(BOOL)automatic {
+  DrainVoiceFrames(session);
+  if (![self current:session] || ![self inputHealthy:session]) return;
+  CommandAudio &clip = session->clip;
+  os_unfair_lock_lock(&session->audioLock);
+  if (automatic && (!clip.onlineEnded() || session->deferredFrames.load())) {
+    os_unfair_lock_unlock(&session->audioLock);
+    return;
+  }
+  session->acceptsAudio = NO;
+  const double at = Now();
+  const bool complete = clip.eligible() && !session->streamFailed && !session->deferredFrames.load() &&
+    at - session->lastPCM.load() < .9 && at - session.startedAt <= 22;
+  const size_t mark = clip.onlinePause();
+  auto tail = complete ? clip.clip(session->streamed) : std::vector<float>();
+  os_unfair_lock_unlock(&session->audioLock);
+  [self stopAudio:session];
+  if (!complete) {
+    [self error:@"incomplete" message:@"未收到完整语音，请重新说一次。" session:session];
+    return;
+  }
+  [self commandFrame:tail session:session last:YES quietAfterSample:mark sustained:false];
+  if (session->streamFailed) {
+    [self error:@"audio_error" message:@"录音转换失败，未执行指令。" session:session];
+    return;
+  }
+  [self finish:session];
+}
+
+- (void)onlineTick:(SVVoiceSession *)session elapsed:(double)elapsed {
+  if (Now() - session->lastPCM.load() >= .9 || elapsed > 22 || session->streamFailed) {
+    [self error:@"incomplete" message:@"录音已中断或超时，未执行指令。" session:session];
+    return;
+  }
+  [self streamCommand:session];
+  os_unfair_lock_lock(&session->audioLock);
+  const bool stopped = session->clip.onlineEnded();
+  os_unfair_lock_unlock(&session->audioLock);
+  if (stopped) [self endOnline:session afterPause:YES];
+}
+
 - (void)stop:(NSString *)requestID {
   SVVoiceSession *session = _session;
   if (![self current:session] || ![session.requestID isEqualToString:requestID]) return;
   if ([session.state isEqualToString:@"authorizing"]) { [self cancel:requestID]; return; }
   if (![session.state isEqualToString:@"listening"]) return;
+  if (session.onlineOnly) { [self endOnline:session afterPause:NO]; return; }
   session.stoppedAt = Now();
   [self state:@"transcribing" session:session];
   DrainVoiceFrames(session);
@@ -2283,6 +2363,14 @@ static OSStatus CommandKeyEvent(EventHandlerCallRef, EventRef event, void *conte
   if (![session.state isEqualToString:@"listening"]) return;
   // Do not decide a pause while the next frame is waiting to be appended.
   if (session->deferredFrames.load()) return;
+  if (session.onlineOnly) {
+    VoiceEvent level;
+    level.type = "level"; level.requestID = session.requestID.UTF8String;
+    level.level = std::clamp(std::sqrt(std::max(0., session->peakRMS.exchange(0))) * 2, 0., 1.);
+    [self emit:std::move(level)];
+    [self onlineTick:session elapsed:now-session.startedAt];
+    return;
+  }
   // Freefall v0.3.0 MicrophoneAudioWatch: quiet PCM is healthy input. A
   // stalled tap must never act as a pause and submit a clipped command.
   if ([session.requestID hasPrefix:@"command-"]) {
@@ -2692,7 +2780,20 @@ static napi_value Start(napi_env env, napi_callback_info info) {
   NSString *requestID = StringArgument(env, values[0], "requestId", 256); if (!requestID) return nullptr;
   NSString *locale = StringArgument(env, values[1], "locale", 64); if (!locale) return nullptr;
   AddonState *state = State(env); if (!state) return nullptr;
-  [state->controller start:requestID locale:locale];
+  [state->controller start:requestID locale:locale online:NO];
+  return Undefined(env);
+}
+
+static napi_value StartOnline(napi_env env, napi_callback_info info) {
+  napi_value values[1];
+  if (!Arguments(env, info, 1, values)) return nullptr;
+  NSString *requestID = StringArgument(env, values[0], "requestId", 256); if (!requestID) return nullptr;
+  if (![requestID hasPrefix:@"command-online-"]) {
+    napi_throw_type_error(env, nullptr, "Invalid online request.");
+    return nullptr;
+  }
+  AddonState *state = State(env); if (!state) return nullptr;
+  [state->controller start:requestID locale:@"zh-CN" online:YES];
   return Undefined(env);
 }
 
@@ -2895,6 +2996,7 @@ static napi_value Register(napi_env env, napi_value exports) {
     {"commandKey", nullptr, CommandKey, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"setEnabled", nullptr, SetEnabled, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"start", nullptr, Start, nullptr, nullptr, nullptr, napi_default, nullptr},
+    {"startOnline", nullptr, StartOnline, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"stop", nullptr, Stop, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"cancel", nullptr, Cancel, nullptr, nullptr, nullptr, napi_default, nullptr},
     {"dispose", nullptr, Dispose, nullptr, nullptr, nullptr, napi_default, nullptr},

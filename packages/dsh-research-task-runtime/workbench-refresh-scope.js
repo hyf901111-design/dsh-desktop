@@ -1,3 +1,14 @@
+// Require both a market-session qualifier and a repeating one-minute
+// action. A one-off request or "within a minute" has no such cadence.
+const minuteSession=/(?:开盘时(?:间|段)?|交易时(?:段|间)(?:内)?|盘中)[，,、\s]*(?:(?:按分钟|每隔?\s*(?:[一1]\s*)?分钟)\s*(?:自动)?(?:检查|更新|刷新|同步)(?:一次)?|[一1]\s*分钟\s*(?:自动)?(?:检查|更新|刷新?|同步)一[次遍回])/u
+export function marketHoursRequested(text){
+  if(typeof text!=='string'||!minuteSession.test(text))return false
+  return !/(?:全天|全[天日]候|(?:休市|盘后|收盘后).{0,9}(?:也|继续)|不只|不限|24\s*小时|(?:别|不(?:要|用|必|需要)?|无需|禁止|非|取消|关闭|停止)(?:再|等|在|按|只在|仅在)?(?:开盘|交易时|盘中))/u.test(text)
+}
+export function priceMinuteScope(text,keepSession=false){
+  return marketHoursRequested(text)?text.replace(minuteSession,keepSession?'交易时段每分钟更新':'每分钟更新'):text
+}
+
 export const fixedPeriod=/(?:^|[^\d])(?:19|20)\d{2}\s*(?:[-/.年]\d{1,2}|年|[Q季][1-4]|\d{4}(?!\d))|(?:固定|指定)(?:的)?(?:日期|区间|窗口|时点)|回测|复盘|历史快照|历史报告|(?:年报|季报|财务报告|研报|研究报告)(?!更新|监控)|\b(?:backtest|as of \d|historical snapshot|fixed (?:date|period))\b/iu
 const staticOnly=/(?:只|仅)(?:要|用|需|使用|保留|显示|提供)?(?:一份|本次)?(?:静态|快照|已取得的资料|附件)|(?:禁止|不要|不许|不得|无需|不用)联网|(?:不|不要|无需|禁止|不用|不需要)(?:建立|启用)?(?:刷新绑定|刷新|更新)|\b(?:static only|snapshot only|offline only|do not refresh)\b/iu
 export const scopeText=value=>typeof value==='string'?value.replace(/```[\s\S]*?```/gu,'').replace(/^\s*>.*$/gmu,''):''
@@ -26,7 +37,7 @@ const archived=/(?:手动|我自己)(?:点|按|去|操作)?(?:一下|才|再|来
 const declined=/(?:不用|不要|不需(?:要)?|禁止|请勿|别|不许|不必|不能|无须|无需|不希望|不想|不打算|没打算|不会|不再).{0,12}(?:长期|自己|自行|刷新|更新|复查|再看|再查|回来|经常|随时|最新|新数)/u
 function recurring(request,clauses){
  const eligible=clauses.filter(s=>!closed(s)&&!declined.test(s)&&!archived.test(s))
- if(eligible.some(s=>automatic.test(s)))return true
+ if(eligible.some(s=>automatic.test(s)||/(?:按|每个?)(?:工作日|公布日|发布日)(?:收盘后)?(?:自动)?(?:更新|刷新)/u.test(s)))return true
  if(closed(request)||archived.test(request)||declined.test(request))return false
  return eligible.some(s=>freshVisit.test(s))||(eligible.some(s=>rolling.test(s))||/\bGitHub\b/iu.test(request)&&eligible.some(s=>/(?:上次|最近|最后|最新).{0,8}(?:推送|push|更新)|距今天|距今/iu.test(s)))&&
   eligible.some(s=>revisit.test(s)||repeatUse.test(s))

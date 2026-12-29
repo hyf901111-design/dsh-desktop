@@ -1,3 +1,5 @@
+import {checkTownGuard, guardProbe} from './test-town-guard.mjs'
+import {checkTownHomes} from './test-town-homes.mjs'
 // Exercise both production handlers against one throwaway D1. Never use a
 // real credential, send messages, call a model or contact the live service.
 import assert from 'node:assert/strict'
@@ -16,12 +18,12 @@ const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
   import messaging from './services/messaging/worker.js'
   export default {fetch(req,env,ctx) {
     if (new URL(req.url).origin === env.ADMIN_ORIGIN) return admin.fetch(req,env,ctx)
-    return messaging.fetch(req,{...env,HOSTED_GROUP_AI:{}},ctx)
+    return messaging.fetch(req,{...env,HOSTED_GROUP_AI:{answer:args=>(${guardProbe.toString()})(args,env.ACCOUNTS_DB)}},ctx)
   }}
 `},bundle:true,write:false,format:'esm',platform:'neutral',external:['node:*']})
 const mf = new Miniflare(convertV4MiniflareOptions({workers:[{
   modules:true, script:bundle.outputFiles[0].text, compatibilityDate:'2026-08-27',compatibilityFlags:['nodejs_compat'],
-  bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64),DIGITAL_FUKAI_ORGANIZATION_ID:'ef'},
+  bindings:{ADMIN_ORIGIN:origin,ADMIN_CSRF_SECRET:'a'.repeat(64)},
   d1Databases:{ACCOUNTS_DB:'office-test'},r2Buckets:['MESSAGING_ATTACHMENTS','TOWN_MEDIA'],
   outboundService(){throw Error('Unexpected external request')}
 }]}))
@@ -31,7 +33,7 @@ try {
   const apply = async file => db.exec((await readFile(dir+file,'utf8')).replace(/^--.*$/gm,'').replaceAll('\n',' '))
   for (const file of (await readdir(dir)).sort()) {
     const n = parseInt(file,10)
-    if (n <= 4 || (n >= 10 && n <= 37 && n !== 18)) await apply(file)
+    if (n <= 4 || file === '0006_knowledge_shares.sql' || (n >= 10 && n <= 37 && n !== 18)) await apply(file)
   }
   const run = (sql,...params) => db.prepare(sql).bind(...params).run()
   await run('INSERT INTO admin_accounts(id,username,password_hash,created_at) VALUES(?,?,?,unixepoch())',
@@ -84,18 +86,47 @@ try {
   await apply('0044_digital_office_notices.sql')
   await apply('0045_digital_office_talks.sql')
   await apply('0046_town_notice_media.sql')
+  await apply('0047_town_homes.sql')
+  await apply('0048_town_points.sql')
+  await apply('0049_town_guide.sql')
+  // Addresses from the old automatic allocator are not building choices.
+  await run(`INSERT INTO digital_town_homes SELECT 'ef',3,json_array(json_array(membership_id,36,1)),unixepoch()
+    FROM yigoutong_org_assignments WHERE user_id='u0'`)
+  await apply('0050_town_construction.sql')
+  await run("INSERT INTO digital_town_private_homes VALUES ('u0',1200012,1234)")
+  await apply('0051_residential_areas.sql')
+  await apply('0052_town_decor.sql')
+  await apply('0053_town_interiors.sql')
+  await apply('0054_town_honor_walls.sql')
+  assert.deepEqual(await db.prepare("SELECT lot,built_at FROM digital_town_private_homes WHERE owner_id='u0'").first(), {lot:1200012,built_at:1234})
+  await run("DELETE FROM digital_town_private_homes WHERE owner_id='u0'")
   assert.deepEqual(await locations(),old)
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','invalid',1,121)"))
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('missing','library',1,121)"))
   await assert.rejects(run("INSERT INTO digital_office_presence VALUES ('u3','library',0,121)"))
   await run("DELETE FROM digital_office_presence")
   const transport = id => (url,init) => {
-    assert.ok(init.method==='GET'||(init.method==='POST'&&url.endsWith('/digital-office/presence')))
+    assert.ok(init.method==='GET'||(init.method==='POST'&&/\/(?:cloud-knowledge|digital-office\/(?:presence|credits|upgrade|guard|build|decor|floor))$/.test(url)))
     assert.ok(url.includes('/v1/messaging/'))
     const headers = new Headers(init.headers)
     headers.set('authorization','Bearer '+tokens.get(id))
     return mf.dispatchFetch(url,{...init,headers})
   }
+  // No shared catch-all organization for a private account.
+  tokens.set('solo','94'.repeat(32))
+  await run("INSERT INTO users(id,username,display_name,password_hash,created_at,invite_hash,disabled) VALUES('solo','solo','solo','secret-password',unixepoch(),'fake',0)")
+  await run("INSERT INTO sessions VALUES(?,'solo',unixepoch()+3600)",hash(tokens.get('solo')))
+  await run("INSERT INTO yigoutong_assistant_sync VALUES('solo','athena:personal','profile',1,'{}')")
+  await checkTownHomes({run,transport,expect,call,db, async signIn(id) {
+    const token=crypto.randomUUID().replaceAll('-','').repeat(2)
+    tokens.set(id,token)
+    await run("INSERT INTO sessions VALUES(?,?,unixepoch()+3600)",hash(token),id)
+  }})
+  await checkTownGuard({run,transport,expect,call,db})
+  await run("DELETE FROM sessions WHERE user_id='solo'")
+  await run("DELETE FROM yigoutong_assistant_sync WHERE user_id='solo'")
+  await run("UPDATE users SET disabled=1 WHERE id='solo'")
+  tokens.delete('solo')
   const read = async (id,office=true) => {
     const r=await transport(id)('https://local.test/v1/messaging/directory',{method:'GET',headers:office?{'x-ework-digital-office':'1'}:{}})
     assert.equal(r.status,200)
@@ -238,9 +269,10 @@ try {
     return reply.json()
   }
   const outside = (await read('u23')).digitalOffice
-  assert.deepEqual(outside.seats,[])
-  assert.deepEqual(outside.presence.allowed,['mcdonalds','theater'])
-  await move('u23','office',0,403)
+  const legacyVenues = ['mcdonalds','office','theater']
+  assert.deepEqual(occupantIds(outside),['u23'])
+  assert.deepEqual(outside.presence.allowed.toSorted(),legacyVenues)
+  await move('u23','office')
   assert.equal(wire.digitalOffice.presence.venue,'office')
   assert.equal(wire.digitalOffice.presence.revision,0)
   assert.deepEqual(wire.digitalOffice.presence.allowed.toSorted(),['mcdonalds','office','theater'])
@@ -249,25 +281,26 @@ try {
   await move('u0','unknown',0,400)
   await move('u0','theater',0,400,{userId:'u1'})
   await move('u0','theater',-1,400)
-  await move('u20','office',0,403)
-  await move('u21','theater',0,403)
-  assert.equal((await db.prepare('SELECT count(*) n FROM digital_office_presence').first()).n,0)
-  // Only E Fund assignments populate Fukai. An automatic desk from a second
-  // organization must not occupy an empty desk or displace an existing user.
+  await move('u20','office')
+  await move('u21','theater')
+  assert.equal((await db.prepare('SELECT count(*) n FROM digital_office_presence').first()).n,3)
+  await run('DELETE FROM digital_office_presence')
+  // Membership is direct, even with multiple organizations on one account.
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',2)")
   const both=await read('u0')
-  assert.deepEqual(both.digitalOffice,wire.digitalOffice)
-  assert.ok(!both.contactAssistants.some(a=>a.ownerId==='u23'))
-  assert.ok(!both.contacts.some(c=>c.id==='u23'))
+  const dualIds = [...occupantIds(wire.digitalOffice),'u23'].sort()
+  assert.deepEqual(occupantIds(both.digitalOffice),dualIds)
+  assert.ok(both.contactAssistants.some(a=>a.ownerId==='u23'))
+  assert.ok(both.contacts.some(c=>c.id==='u23'))
   const roster=await new EWork(transport('u0')).attach('u0')
   assert.ok(roster.presence.allowed.includes('library'))
-  assert.deepEqual(roster.organizationIds,['ef'])
-  assert.deepEqual(roster.agents.map(a=>a.id).sort(),occupantIds(wire.digitalOffice))
+  assert.deepEqual(roster.organizationIds,['ef','other'])
+  assert.deepEqual(roster.presence.theaters.map(t => t.org),['ef','other'])
+  assert.deepEqual(roster.agents.map(a=>a.id).sort(),dualIds)
   assert.ok((await read('u0',false)).contactAssistants.some(a=>a.ownerId==='u23'))
-  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),[])
+  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),['u0','u23'])
   assert.ok(!(await read('u1')).digitalOffice.seats.some(s=>s.userId==='u23'))
-  // A second organization's fixed A02 cannot enter Fukai, and its A08
-  // cannot move the dual member even when that organization uses an alias.
+  // A pin in another organization is only visible to a direct member.
   const foreign = await expect(call(otherPath))
   const foreignSeats = foreign.members.map(m=>({memberId:m.membershipId,deskId:m.id==='u23'?'d1':'d7',floor:1}))
   assert.equal(foreignSeats.length,2)
@@ -275,17 +308,14 @@ try {
     JSON.stringify([{...foreign.areas[0],seats:foreignSeats}]))
   await run("UPDATE yigoutong_organizations SET name='易方达基金' WHERE id='other'")
   const pinned = await read('u0')
-  assert.deepEqual(pinned.digitalOffice,wire.digitalOffice)
-  assert.deepEqual(pinned.organization,wire.organization)
-  assert.equal(pinned.organizations,undefined)
-  assert.ok(!pinned.contactAssistants.some(a=>a.ownerId==='u23'))
-  assert.ok(!pinned.contacts.some(c=>c.id==='u23'))
-  assert.deepEqual((await read('u23')).digitalOffice.seats,[])
-  await move('u23','office',0,403)
+  assert.deepEqual(occupantIds(pinned.digitalOffice),dualIds)
+  assert.equal(pinned.digitalOffice.seats.find(s=>s.userId==='u23').deskId,'d1')
+  assert.equal((await read('u1')).digitalOffice.seats.some(s=>s.userId==='u23'),false)
+  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),['u0','u23'])
   await run("UPDATE yigoutong_organizations SET name='同业' WHERE id='other'")
   await run("DELETE FROM digital_office_settings WHERE organization_id='other'")
   await run("DELETE FROM yigoutong_org_assignments WHERE organization_id='other' AND user_id='u0'")
-  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),[])
+  assert.deepEqual(occupantIds((await read('u23')).digitalOffice),['u23'])
   await run("INSERT INTO yigoutong_personal_contacts VALUES('u23','u1')")
   assert.ok((await read('u23',false)).contactAssistants.some(a=>a.ownerId==='u1'))
   const isolated=await read('u23')
@@ -293,6 +323,39 @@ try {
   assert.deepEqual(isolated.contacts,[])
   assert.deepEqual(isolated.rooms,[])
   assert.equal(isolated.personalContacts,undefined)
+  // Two isolated groups share one person. Sharing that peer does not
+  // confer membership, even with an existing personal contact.
+  await run("INSERT INTO yigoutong_organizations VALUES('private','独立小镇',1,1)")
+  await run("DELETE FROM yigoutong_org_assignments WHERE user_id='u23'")
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('private','u23',1),('private','u0',2)")
+  const resident = new EWork(transport('u23'))
+  const dual = new EWork(transport('u0'))
+  const outsideTown = new EWork(transport('u1'))
+  const ids = agents => agents.map(a=>a.id).sort()
+  assert.equal((await resident.attach('u23')).orgId,'private')
+  await dual.attach('u0')
+  await outsideTown.attach('u1')
+  assert.deepEqual(ids(await resident.community('private')),['u0'])
+  assert.ok(ids(await dual.community('ef')).includes('u23'))
+  assert.ok(!ids(await outsideTown.community('ef')).includes('u23'))
+  let locationRevision = 0
+  for (const venue of ['office','mcdonalds','theater','library']) {
+    await move('u23',venue,locationRevision)
+    if (locationRevision) assert.deepEqual(ids((await resident.roster(venue)).agents),['u23'])
+    for (const id of ['u0','u1']) await move(id,venue,locationRevision)
+    locationRevision++
+    assert.deepEqual(ids((await resident.roster(venue)).agents),['u0','u23'])
+    assert.ok(ids((await dual.roster(venue)).agents).includes('u23'))
+    assert.ok(!ids((await outsideTown.roster(venue)).agents).includes('u23'))
+  }
+  await move('u23','office',locationRevision)
+  assert.deepEqual(ids((await resident.roster('office')).agents),['u23'])
+  assert.ok(!ids((await dual.roster('library')).agents).includes('u23'))
+  await run("DELETE FROM yigoutong_org_assignments WHERE organization_id='private'")
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u23',1)")
+  await run("DELETE FROM yigoutong_organizations WHERE id='private'")
+  await run("DELETE FROM digital_office_presence")
+  assert.deepEqual(await resident.community('private'),[])
   const member = i=>initial.members.find(m=>m.id==='u'+i).membershipId
   const pin = (i,deskId,floor=1) => ({memberId:member(i),deskId,floor})
   const main = initial.areas[0]
@@ -309,7 +372,7 @@ try {
     {mode:'selected',members:['other']},{mode:'selected',members:[member(20)]},{mode:'selected',members:[member(21)]},
     {seats:[null]},{seats:[pin(22,'d0')]},{seats:[pin(0,'d40')]},{seats:[pin(1,'d0',0)]},
     {seats:[pin(0,'d1'),pin(1,'d1')]},{seats:[pin(0,'d1'),pin(0,'d0',2)]},
-    {mode:'selected',seats:[pin(1,'d0')]},{seats:deskIds.slice(0,18).map((id,i)=>pin(i,id))}
+    {mode:'selected',seats:[pin(21,'d0')]},{seats:deskIds.slice(0,18).map((id,i)=>pin(i,id))}
   ]) await expect(save({...main,...invalid}),400)
   await expect(save(main,0,{organizationId:'other'}),409)
   await expect(save(main,0,{reason:''}),400)
@@ -319,6 +382,11 @@ try {
   await expect(save(office,0,{operationId}))
   await expect(save(main,1,{operationId}),409)
   await expect(save(main,0),409)
+  const flexible = await new EWork(transport('u4')).attach('u4')
+  assert.equal(flexible.agents.length,20)
+  assert.ok(flexible.agents.some(a=>a.mine))
+  // Move the rest of the team to lunch for the three-person draft checks.
+  await run("INSERT INTO digital_office_presence SELECT id,'mcdonalds',1,unixepoch() FROM users WHERE id NOT IN ('u0','u1','u2')")
   const link=new EWork(transport('u0'))
   const engine=new Office(link,await link.attach('u0'))
   const before=engine.snapshot()
@@ -346,15 +414,16 @@ try {
   await expect(save({...office,seats:[pin(1,'d3')]},1))
   await engine.refresh()
   assert.equal(engine.snapshot().version,before.version)
-  assert.equal(engine.snapshot().agents[1].deskId,'d3')
+  assert.equal(engine.snapshot().agents.find(a=>a.id==='u1').deskId,'d3')
   const backup = {...main,id:null,name:'备用',mode:'selected',members:[]}
   const created=await expect(save(backup,2))
   assert.equal((await read('u0')).digitalOffice.id,'main')
   await expect(save({...backup,id:created.id},3,{activate:true}))
   await assert.rejects(engine.command({action:'send',id:plan.id}),err=>err.status===409)
-  assert.deepEqual(engine.snapshot().agents,[])
+  assert.deepEqual(ids(engine.snapshot().agents),['u0','u1','u2'])
   assert.notEqual(engine.snapshot().version,before.version)
   await engine.close()
+  await run('DELETE FROM digital_office_presence')
   const stored=await expect(call())
   assert.equal(stored.areas.length,2)
   assert.equal(stored.currentId,created.id)
@@ -362,10 +431,14 @@ try {
   await run("DELETE FROM yigoutong_org_assignments WHERE user_id='u1'")
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('ef','u1',3)")
   await run("UPDATE users SET disabled=1 WHERE id='u2'")
-  assert.deepEqual((await read('u0')).digitalOffice.seats,[{userId:'u0',floor:1,deskId:'director'}])
+  const reassigned = (await read('u0')).digitalOffice.seats
+  assert.equal(reassigned.length,19)
+  assert.equal(reassigned.find(s=>s.userId==='u0').deskId,'director')
+  assert.notEqual(reassigned.find(s=>s.userId==='u1').deskId,'d32')
+  assert.ok(!reassigned.some(s=>s.userId==='u2'))
   await expect(save(office,5),400)
   assert.equal((await expect(call('/api/audit'))).records.filter(r=>r.action.endsWith('-office')).length,5)
-  console.log('易方达小镇管理验证通过：鉴权、名单、工位、分层、多区切换、协作重验、并发保护和审计。')
+  console.log('易方达小镇管理验证通过：鉴权、组织、工位、分层、多区切换、协作重验、并发保护和审计。')
   // Only an explicit venue request changes the roster. A dormant area,
   // unrelated message directory, or legacy office editor stays independent.
   const sceneRead = async (venue, id = 'u0', status = 200) => {
@@ -385,7 +458,8 @@ try {
   // choosing the theater cannot occupy an office seat at the same time.
   const guests = [18,19]
   const viewers = guests.map(i=>'u'+i)
-  await move(viewers[1],'theater',0,403)
+  await move(viewers[1],'theater')
+  assert.deepEqual(occupantIds(await sceneRead('theater')),['u19'])
   const base = (await expect(call())).areas[0]
   const movie = {...base,layout:'theater-v1',mode:'selected',members:guests.map(member),seats:[pin(guests[0],'cinema-5-8')]}
   const meal = {...base,layout:'mcdonalds-v1',mode:'inherit',members:[],seats:[pin(0,'booth1a')]}
@@ -393,7 +467,7 @@ try {
   for(const override of [
     {layout:main.layout},{seats:[pin(guests[0],'cinema-2-4')]},{seats:[pin(guests[0],'cinema-entry')]},
     {seats:[pin(guests[0],'table1a')]},{seats:[pin(guests[0],'cinema-6-0')]},{seats:[pin(guests[0],'cinema-2-2'),pin(guests[1],'cinema-2-2')]},
-    {id:null},{name:'其他办公区'},{mode:'inherit',members:[],seats:[pin(guests[0],'cinema-2-2')]}
+    {id:null},{name:'其他办公区'},{mode:'inherit',members:[member(1)],seats:[]}
   ]) await expect(saveVenue('theater',{...movie,...override}),400)
   await expect(saveVenue('theater',movie,5,{activate:true}),400)
   await expect(saveVenue('invalid',movie),400)
@@ -403,15 +477,17 @@ try {
   await expect(saveVenue('mcdonalds',meal),409)
   await expect(saveVenue('mcdonalds',meal,6))
   const labels = (await expect(call('/api/audit'))).records.map(r => r.targetLabel)
-  assert.ok(labels.some(label => label.includes(' · 餐厅 · 跟随数字富凯 · ')))
-  assert.ok(labels.some(label => label.includes(' · 方达剧院 · 指定 2 人 · ')))
-  assert.ok(labels.some(label => label.includes(' · 数字富凯 · 指定 3 人 · ')))
-  await move('u0','theater',0,403)
+  assert.ok(labels.some(label => label.includes(' · 餐厅 · 固定 1 席')))
+  assert.ok(labels.some(label => label.includes(' · 方达剧院 · 固定 1 席')))
+  assert.ok(labels.some(label => label.includes(' · 数字富凯 · 固定 3 席')))
+  await move('u0','theater')
+  assert.ok(occupantIds(await sceneRead('theater')).includes('u0'))
+  await run("DELETE FROM digital_office_presence WHERE user_id='u0'")
   await move(viewers[0],'theater')
-  await move(viewers[1],'theater')
   await move(viewers[1],'theater',0,409)
-  assert.deepEqual((await sceneRead('theater',viewers[1])).presence,{venue:'theater',revision:1,allowed:['theater']})
-  assert.deepEqual((await sceneRead('office',viewers[1])).presence.allowed,['theater'])
+  const unpinned = (await sceneRead('theater',viewers[1])).presence
+  assert.deepEqual({...unpinned,allowed:unpinned.allowed.toSorted()},{venue:'theater',revision:1,allowed:legacyVenues})
+  assert.deepEqual((await sceneRead('office',viewers[1])).presence.allowed.toSorted(),legacyVenues)
   const cinema = await sceneRead('theater')
   const theaterInbox = await checkTalks({mf,call,expect,tokens,area:cinema.id,db})
   assert.deepEqual(cinema.seats.map(s=>s.userId).sort(),viewers)
@@ -429,7 +505,7 @@ try {
   assert.deepEqual(reserved.areas[0].seats.find(s=>s.memberId===member(0)),pin(0,'director'))
   assert.ok(!(await sceneRead('office')).seats.some(s=>s.userId==='u0'))
   assert.deepEqual((await sceneRead('mcdonalds',viewers[0])).seats,[{userId:'u0',floor:1,deskId:'booth1a'}])
-  assert.deepEqual((await read(viewers[0])).digitalOffice.seats,[])
+  assert.ok(!(await read(viewers[0])).digitalOffice.seats.some(s=>viewers.includes(s.userId)))
   await assert.rejects(visitor.command({action:'set-presence',venue:'office',revision:0}),e=>e.status===409)
   const audience = visitor.snapshot()
   assert.deepEqual(audience.agents.map(p=>p.id),viewers)
@@ -450,12 +526,12 @@ try {
   await expect(save({...base,members:[],seats:[],scenes:{theater:{mode:'all'}}},7))
   assert.deepEqual((await sceneRead('mcdonalds')).seats,[])
   assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
-  assert.deepEqual((await sceneRead('theater')).presence.allowed,[])
+  assert.deepEqual((await sceneRead('theater')).presence.allowed.toSorted(),legacyVenues)
   const latest=await expect(call())
-  assert.deepEqual(latest.areas[0].scenes.mcdonalds.seats,[])
+  assert.deepEqual(latest.areas[0].scenes.mcdonalds.seats,meal.seats)
   assert.deepEqual(latest.areas[0].scenes.theater.members,movie.members)
   await expect(save({...backup,id:created.id},8,{activate:true}))
-  assert.deepEqual((await sceneRead('theater')).seats,[])
+  assert.deepEqual(occupantIds(await sceneRead('theater')),viewers)
   assert.equal((await sceneRead('theater')).id,created.id)
   assert.deepEqual(await theaterInbox(viewers[0]),[])
   await expect(save({...latest.areas[0],name:'改名后'},9,{activate:true}))
@@ -465,11 +541,11 @@ try {
   const pins = extra.map((id,i) => pin(i+3,id))
   await expect(save({...latest.areas[0],mode:'selected',members:pins.map(p=>p.memberId),seats:pins},10))
   const restored = (await read('u0')).digitalOffice.seats
-  assert.equal(restored.length,extra.length)
+  assert.equal(restored.length,17)
   for (const [i,id] of extra.entries()) assert.equal(restored.find(s=>s.userId==='u'+(i+3))?.deskId,id)
   assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
   console.log('富凯新增七个工位验证通过，固定后可以通过通讯录读回。')
-  console.log('餐厅与方达剧院验证通过，名单继承、座位校验、跨场景隔离、旧版保存和切换办公区正常。')
+  console.log('餐厅与方达剧院验证通过，无名单入场、座位校验、跨场景隔离、旧版保存和切换办公区正常。')
   // The identical area id in another organization must never address the first
   // organization's plan. A permission granted by one group stays inside it.
   const otherSave = (area,revision,organizationId='other') => call(otherPath,{area,revision,organizationId,
@@ -484,11 +560,11 @@ try {
   assert.deepEqual(afterOther.areas,beforeOther.areas)
   assert.equal((await expect(call(otherPath))).revision,1)
   await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',4)")
-  const denied=await sceneRead('office','u0')
-  assert.deepEqual(denied.presence.allowed,['mcdonalds','theater'])
-  assert.deepEqual(denied.seats,restored)
-  await move('u0','office',2,403)
-  assert.deepEqual((await sceneRead('theater','u0')).presence.allowed,['mcdonalds','theater'])
+  const combined=await sceneRead('office','u0')
+  assert.deepEqual(combined.presence.allowed.toSorted(),legacyVenues)
+  assert.deepEqual(occupantIds(combined),[...restored.map(s=>s.userId),'u23'].sort())
+  assert.deepEqual(combined.presence.theaters.map(t=>t.org),['ef','other'])
+  assert.deepEqual((await sceneRead('theater','u0')).presence.allowed.toSorted(),legacyVenues)
   // Other venues still use direct shared membership. Leaving the restaurant
   // invalidates a pending task even when both accounts belong to another group.
   await move('u0','mcdonalds',2)
@@ -509,7 +585,8 @@ try {
       assert.equal(neighbors.includes('u0'),scene===viewed)
       assert.ok(neighbors.every(id=>id==='u0'||id==='u23'))
       const efOnly=occupantIds(await sceneRead(viewed,viewers[0]))
-      assert.ok(!efOnly.includes('u0') && !efOnly.includes('u23'))
+      assert.equal(efOnly.includes('u0'),scene===viewed)
+      assert.ok(!efOnly.includes('u23'))
     }
   }
   await watch.close()
@@ -526,10 +603,10 @@ try {
   assert.deepEqual(alone.organizationIds,[])
   assert.deepEqual(alone.agents.map(a=>a.id),['u23'])
   assert.ok(!occupantIds(await sceneRead(won,'u0')).includes('u23'))
-  await move('u23','office',2,403)
-  assert.deepEqual((await sceneRead('office','u23')).seats,[])
-  assert.deepEqual((await sceneRead(won,'u23')).presence.allowed,['mcdonalds','theater'])
-  assert.deepEqual(occupantIds(await sceneRead(won,'u23')),['u23'])
+  await move('u23','office',2)
+  assert.deepEqual(occupantIds(await sceneRead('office','u23')),['u23'])
+  assert.deepEqual((await sceneRead(won,'u23')).presence.allowed.toSorted(),legacyVenues)
+  assert.deepEqual(occupantIds(await sceneRead(won,'u23')),[])
   const library = {...base,layout:'library-v1',mode:'selected',members:[member(3),member(4)],
     seats:[pin(3,'reading-a1'),pin(4,'reading-c6')]}
   const original = await expect(call())
@@ -542,7 +619,9 @@ try {
   await expect(saveLibrary({}),409)
   assert.deepEqual((await expect(call())).areas[0].seats,original.areas[0].seats)
   assert.deepEqual((await sceneRead('theater')).seats,cinema.seats)
-  await move('u5','library',0,403)
+  await move('u5','library')
+  assert.deepEqual(occupantIds(await sceneRead('library','u3')),['u5'])
+  await move('u5','office',1)
   await move('u3','library')
   await move('u4','library')
   await move('u4','office',0,409)

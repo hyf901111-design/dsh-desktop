@@ -3,6 +3,7 @@ import type { LibraryReceipt } from '../../shared/public-library'
 import { knowledgeFormat, knowledgeRequestError } from '../../shared/knowledge-library'
 import { KnowledgeIcon, KnowledgeItemIcon } from '../knowledge/icons'
 
+export type LibraryOperation = { current: boolean; finishedAt?: number }
 export type Circulation = {
   receipts(): Promise<LibraryReceipt[]>
   withdraw(id: string, shareId: string): Promise<void>
@@ -11,15 +12,16 @@ export type Circulation = {
 type RegisterProps = {
   service: Circulation
   active: () => boolean
-  running: {current: boolean}
+  running: LibraryOperation
   back: () => void
+  backLabel?: string
   close: () => void
   manage: () => void
 }
 
 // Personal receipts are requested only after a deliberate click in the
 // trusted book. A shelf number or a message from the scene cannot select one.
-export function LibraryRegister({service, active, running, back, close, manage}: RegisterProps) {
+export function LibraryRegister({service, active, running, back, backLabel = '返回上传共享', close, manage}: RegisterProps) {
   const [rows, list] = useState<LibraryReceipt[]>()
   const [query, search] = useState('')
   const [selection, choose] = useState('')
@@ -82,6 +84,7 @@ export function LibraryRegister({service, active, running, back, close, manage}:
         report(/^[\u3400-\u9fff][^/\\\n]{0,92}$/u.test(message) ? message : '暂时无法撤回共享，请重试。')
       }
     } finally {
+      running.finishedAt = performance.timeOrigin + performance.now()
       running.current = false
       if (mounted.current && active()) {
         choose('')
@@ -100,7 +103,7 @@ export function LibraryRegister({service, active, running, back, close, manage}:
     <div className="library-leaf library-index">
       <div className="library-heading">
         <strong>我的共享</strong>
-        <button type="button" disabled={busy} className="library-ribbon" onClick={back} aria-label="返回上传共享" title="返回上传共享">
+        <button type="button" disabled={busy} className="library-ribbon" onClick={back} aria-label={backLabel} title={backLabel}>
           <KnowledgeIcon name="back"/>
         </button>
       </div>

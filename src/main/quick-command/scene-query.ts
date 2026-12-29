@@ -11,7 +11,7 @@ import { LiteralQuestion } from './literal-question'
 import type { InterfaceCommand } from './interface-native'
 import type { InterfaceStep } from './interface-intent'
 import { syllables } from './interface-sounds'
-import { explicitSearch as explicit } from './interface-clauses'
+import { explicitSearch as explicit, spokenListLiteral } from './interface-clauses'
 
 const uncertain = '未能在同一列表中核实关键词，请再说一遍，未修改筛选'
 
@@ -106,6 +106,8 @@ export function repeatedFilterQuery(request: InterfaceCommand, steps: InterfaceS
   return [filter, query]
 }
 
+const literalStart = /^下(?:[一二三四五六七八九十两几半周旬季月年期个轮届单线发属次回页场午班层部载雨游降行架滑调沉划标浮落厨移达盘水雪限]|星期|礼拜)/u
+
 // “搜个…” and a final interjection are ambiguous. Do not normalize
 // arbitrary dictated text. In a complete, explicitly targeted filter,
 // accept a shorter reading only at a word boundary of a real result.
@@ -124,11 +126,15 @@ function spokenKeyword(word: string, names: string[], readings: string[]) {
   // The 下 in 搜下 can also start the literal (下载、下周、下一期).
   // Require an isolated syllable after a single 搜 and positive evidence
   // for a complete shorter term. Explicit literals have already exited.
-  const short = /^下(?![一二三四五六七八九十两几半周旬季日月年期个轮届单线发属次回页场午班层部]|星期|礼拜)/u.test(stem) &&
+  const short = /^下(?!日)/u.test(stem) && !literalStart.test(stem) &&
     before.every(head=>/(?<!搜|搜一)搜$/u.test(head)) &&
     new Intl.Segmenter('zh',{granularity:'word'}).segment(stem).containing(0)?.segment==='下'
   const value = (classifier||short) && !names.some(name => name.includes(stem)) ? stem.slice(1) : stem
   if (value.length < 2 || value === word) return
+  return supportedKeyword(value,names)
+}
+
+function supportedKeyword(value:string, names:string[]) {
   const titles = names.filter(title => title.includes(value))
   if (!titles.length) return
   const words = new Intl.Segmenter('zh', { granularity: 'word' })
@@ -140,7 +146,42 @@ function spokenKeyword(word: string, names: string[], readings: string[]) {
   })) return value
 }
 
-function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean, repeatedVerb: boolean, scoped: boolean, spokenScope?: string[]) {
+// A single unquoted utterance can contain both a lookup verb and its
+// spoken complement. Only shorten the suffix if a complete destination
+// list supports the noun or a same-sounding alternative. The alternative
+// must still be confirmed before any change, including the filter.
+function spokenObject(word: string, raw: string, names: string[], scoped: boolean) {
+  const text = raw.trim().replace(/[。！!]+$/u,'')
+  if (!text.endsWith(word)) return
+  const head = text.slice(0,-word.length).replace(/[，,]$/u,'')
+  if (!/(?:搜(?:索)?|检索|查找)(?:一下)?$/u.test(head)) return
+  // Single online finals sometimes append a conversational particle. The whole term
+  // already won if present in the destination. Require the shorter
+  // text in that same complete list. Do not shorten a lexical ending,
+  // or turn an unverified spelling into a different homophone.
+  if (/^\p{Script=Han}{2,10}[啦了呗]$/u.test(word) && !/(?:[不知明完算罢]了|啦啦|[花借还]呗)$/u.test(word)){
+    const stem=supportedKeyword(word.slice(0,-1),names)
+    if(stem)return {term:stem}
+  }
+  const noun = /^(\p{Script=Han}{2,10}?)(?:相关的(?:内容|信息|条目)|的相关内容|[吧啊呀哈哦])$/u.exec(word)?.[1]
+  if (noun && !/(?:酒|网|贴|茶|唱|泡|微)吧$/u.test(word)) {
+    if (names.some(name=>name.includes(noun))) return {term:noun}
+    const other=alternative(noun,names)
+    if (other) return {term:noun,other}
+  }
+  // No result is a valid answer for a new topic. In a directed
+  // “帮我搜下…” after a verified selector, require two independent
+  // multi-character words, never a date or a literal 下 compound.
+  if (!scoped || !/(?:帮我|给我|替我|麻烦你?|请你?)搜$/u.test(head) ||
+      !/^下\p{Script=Han}{4,12}$/u.test(word) || literalStart.test(word)) return
+  const parts=[...new Intl.Segmenter('zh',{granularity:'word'}).segment(word)]
+  if (parts[0]?.segment!=='下' || parts.length<3 ||
+      !parts.slice(1).every(p=>p.isWordLike && p.segment.length>=2)) return
+  const term=word.slice(1)
+  return {term,other:alternative(term,names)}
+}
+
+function infer(word: string, group: InterfaceList | undefined, literalOnly: boolean, spokenList: boolean, repeatedVerb: boolean, scoped: boolean, spokenScope?: string[], final?: string) {
   const measure = /^(\p{Script=Han})(?:这个|这一个|那一个|那个)?字$/u.exec(word)
   const content = /^(\p{Script=Han}{2,10})的(?:内容|相关内容)$/u.exec(word)
   const noun = literalOnly ? undefined : measure?.[1] ?? content?.[1]
@@ -152,6 +193,10 @@ function infer(word: string, group: InterfaceList | undefined, literalOnly: bool
   if (matches(word)) return { term: word }
   const spoken = spokenScope && (repeatedLook(word, spokenScope, scoped) ?? spokenKeyword(word, group.names, spokenScope))
   if (spoken) return { term: spoken }
+  if (final) {
+    const object=spokenObject(word,final,group.names,scoped)
+    if (object) return object
+  }
   // Only a standalone, named result in a complete, unfiltered search
   // can justify a trailing spoken particle. Never clip a partial match,
   // an explicit keyword or a word that already appears in a title.
@@ -201,21 +246,29 @@ export async function groundQuery(
   probe: InterfaceProbe,
   signal: AbortSignal,
   check: () => void,
-  mode: 'batch' | 'literal' | 'arrival' = 'batch',
+  mode: 'batch' | 'literal' | 'arrival' | 'routed' = 'batch',
 ) {
   const literalOnly = mode !== 'batch'
   const answer = request.confirmed?.field === 'list.query' ? request.confirmed : undefined
   const search = steps?.find((step) => step.field === 'search')
   if (search?.value) requireSearchWord(search.value, request)
+  // A single unquoted final can contain a spoken 搜下 immediately
+  // before a visible name. Do not invent a second reading or run
+  // homophone/ending corrections without independent evidence.
+  const fromSpeech=!!request.voiceFinal&&!request.local
+  const prefixOnly = !fromSpeech && (!request.local || mode==='routed')
+  const prefix = prefixOnly && !answer && !!search?.value &&
+    /^下\p{Script=Han}{2,15}$/u.test(search.value) && !/[啊呀哦哈呗]$/u.test(search.value) &&
+    [request.text,request.local].every(raw=>!raw || raw.trim().replace(/[。！!]+$/u,'').endsWith('搜'+search.value))
   if (
     !steps ||
     !search?.value ||
     request.readOnly ||
-    !request.local ||
+    (prefixOnly && !prefix) ||
     !request.binding ||
-    (literalOnly && (!request.text.includes(search.value) || !request.local.includes(search.value))) ||
+    (literalOnly && (!request.text.includes(search.value) || (request.local && !request.local.includes(search.value)))) ||
     explicit.test(request.text) ||
-    explicit.test(request.local) ||
+    (request.local && explicit.test(request.local)) ||
     view.busy ||
     !['scheduled', 'integrations'].includes(view.surface) ||
     request.binding.mode !== view.surface
@@ -223,7 +276,11 @@ export async function groundQuery(
     if (answer) throw Error(uncertain)
     return view
   }
-  const word = search.value
+  // A generic batch parser may have treated 呗 as a courtesy ending.
+  // For an online list query, restore exactly what was dictated before
+  // checking the destination. Only a complete list can support a shorter
+  // reading, and the unmodified word always has priority.
+  const word = fromSpeech ? spokenListLiteral(request.text,search.value) : search.value
   if (!/^\p{Script=Han}{2,16}$/u.test(word)) {
     if (answer) throw Error(uncertain)
     return view
@@ -252,26 +309,44 @@ export async function groundQuery(
       group = next.taskPreview.results
     }
   }
+  if (prefixOnly) {
+    if (!prefix || !group || !group.count || group.count!==group.names.length ||
+        group.count>120 || group.names.some(name=>!name || name.includes(word)) ||
+        (view.facts.search!=='搜索框为空' && (!category || category.value===view.selected?.category))) return view
+    const value=spokenKeyword(word,group.names,[request.text])
+    if (value && word==='下'+value && safeInterfaceQuery(value)) {
+      requireSearchWord(value,request)
+      assertSearchLiteral(value)
+      search.value=value
+    }
+    return view
+  }
+  const readings: [string,string]|[string] = request.local?[request.text,request.local]:[request.text]
   const spokenList = literalOnly && steps.length === 1 && view.facts.search === '搜索框为空' &&
-    [request.text,request.local].every(raw => {
+    readings.every(raw => {
       const text = raw.trim().replace(/[。！!]+$/u,'')
       return text.endsWith(word) && /列表(?:里|中|内)(?:搜(?:索|一搜|搜)?|查找|检索)(?:一下|下)?$/u.test(text.slice(0,-word.length))
     })
-  const repeatedVerb = spokenList && [request.text,request.local].every(raw =>
+  const repeatedVerb = spokenList && readings.every(raw =>
     raw.trim().replace(/[。！!]+$/u,'').slice(0,-word.length).endsWith('搜搜'))
   const scoped = steps.some(step => ['status', 'type', 'category'].includes(step.field)) &&
     (view.facts.search === '搜索框为空' || (!!category && category.value !== view.selected?.category))
-  const brief=literalOnly && steps.length===1 && view.facts.search==='搜索框为空' && /^[下看]/u.test(word)
-  const { term, other } = infer(word, group, literalOnly, spokenList, repeatedVerb, scoped,
-    scoped || brief || (spokenList && /[啊呀哦哈]$/u.test(word)) ? [request.text, request.local] : undefined)
+  // A spoken classifier may precede an actual label. The title and
+  // word-boundary checks above disallow stripping a literal 个 or 下.
+  const brief=literalOnly && steps.length===1 && view.facts.search==='搜索框为空' &&
+    (/^[下看]/u.test(word) || (fromSpeech && word.startsWith('个')))
+  const particle=fromSpeech&&steps.length===1&&view.facts.search==='搜索框为空'&&/[啊呀哦哈]$/u.test(word)
+  const { term, other } = infer(word, group, literalOnly||fromSpeech, spokenList, repeatedVerb, scoped,
+    scoped || brief || particle || (spokenList && /[啊呀哦哈]$/u.test(word)) ? readings : undefined,
+    fromSpeech ? request.text : undefined)
   if (answer && (!other || ![term, other].includes(answer.term) ||
       answer.heard && (answer.heard !== term || answer.term !== other))) throw Error(uncertain)
   if (other && !answer) {
     assertSearchLiteral(other)
     throw new LiteralQuestion(
       request.binding,
-      { field: 'list.query', revision: view.token, ...(mode === 'arrival' && { arrived: true }) },
-      [request.text, request.local],
+      { field: 'list.query', revision: view.token, ...((mode === 'arrival'||mode==='routed') && { arrived: true }) },
+      readings.length===1?readings[0]:readings,
       [term, other],
     )
   }

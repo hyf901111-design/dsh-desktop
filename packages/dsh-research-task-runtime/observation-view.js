@@ -60,6 +60,45 @@ export const observationStyle=`
 .frequency:disabled{opacity:.72}
 .bin-choice{font-size:12px;min-height:25px}
 .bin-choice strong{margin-left:auto}
+/* The distribution sets the height. Show comparisons only in the
+   spare space under the selected event, without adding a scroll area. */
+.bin-peers{display:none}
+@container reading (min-width:520px){
+ .inspect-slot:has(>.bin-peers){display:flex;flex-direction:column}
+ .bin-peers{display:block;container:bin-space / size;flex:1 1 0;min-height:0}
+}
+@container reading (min-width:520px){
+ .band:has(.frequencies>.frequency:nth-child(7)) .bin-peers{min-height:104px}
+}
+@container reading (min-width:700px){
+ .band:has(.frequencies>.frequency:nth-child(6)) .bin-peers{min-height:104px}
+}
+.bin-table{display:none}
+@container bin-space (min-height:102px) and (min-width:245px){
+ .bin-table{display:grid;grid-template-columns:82px minmax(0,1fr) max-content max-content;
+  margin-top:10px;border-top:1px solid var(--rule);column-gap:9px;font-size:12px;font-variant-numeric:tabular-nums}
+ .bin-column-labels,.bin-peer{display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;
+  padding:0 6px;border-radius:2px;min-width:0;white-space:nowrap;text-align:left}
+ .bin-column-labels{height:26px;color:var(--muted);font-size:11px}
+ .bin-peer{height:31px;font-size:12px}
+ .bin-peer+.bin-peer{border-top:1px solid var(--rule)}
+ .bin-peer[aria-pressed=true]{box-shadow:inset 2px 0 var(--primary)}
+ .bin-place{overflow:hidden;text-overflow:ellipsis}
+ .bin-table span:nth-child(n+3){text-align:right}
+}
+@container bin-space (min-height:141px){
+ .bin-table:has(.bin-peer:last-child:nth-child(3)){
+  .bin-peer{height:50px}
+  .bin-place{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:17px}
+ }
+}
+@container bin-space (max-width:324px){
+ .bin-table{grid-template-columns:78px minmax(0,1fr) max-content;column-gap:6px}
+ .bin-table .secondary-unit{display:none}
+}
+@container bin-space (height<134px){.bin-peer:nth-child(n+4){display:none}}
+@container bin-space (height<165px){.bin-peer:nth-child(n+5){display:none}}
+@container bin-space (height<196px){.bin-peer:nth-child(n+6){display:none}}
 .frequency .bin-share{display:none}
 @container (min-width:305px){
  .frequencies:has(.bin-share){grid-template-columns:minmax(65px,auto) minmax(54px,1fr) minmax(20px,auto) 54px}
@@ -563,7 +602,7 @@ export function drawObservation(p,part,ctx){
    // depth can otherwise appear on the far side of a bin boundary.
    el(box,'b','',event&&finite(v)?ctx.exact(v):fmt(v))
    if(m.unit)el(box,'span','unit',m.unit)
-   if(ctx.groupAt&&finite(v)&&indices.length>1){
+   if((ctx.groupAt||ctx.occurrence)&&finite(v)&&indices.length>1){
     const values=indices.map(i=>value(i,m)).filter(finite)
     const low=Math.min(...values),high=Math.max(...values)
     if(high>low){
@@ -572,7 +611,7 @@ export function drawObservation(p,part,ctx){
      named(axis,'所选范围内'+m.name+'范围 '+withUnit(low,m.unit)+' 至 '+withUnit(high,m.unit)+'，当前 '+withUnit(v,m.unit))
      const dot=el(axis,'i')
      dot.style.left=100*scale(v,low,high)+'%'
-     if(m.name==='深度')dot.style.setProperty('--marker',ctx.groupAt[person].color)
+     if(ctx.groupAt&&m.name==='深度')dot.style.setProperty('--marker',ctx.groupAt[person].color)
      const limits=el(box,'div','event-limits')
      el(limits,'span','',fmt(low))
      el(limits,'span','',fmt(high))
@@ -653,6 +692,34 @@ export function drawObservation(p,part,ctx){
   const within=results.find(r=>r.items.includes(person))?.items
   if(within?.length){
    const cursor=within.indexOf(person)
+   // Compare records inside the selected interval only. The current
+   // record stays in one of the first two rows even at reduced heights.
+   const detail=event?p.previousElementSibling:null
+   if(within.length>1&&detail?.classList.contains('inspect-slot')&&detail.querySelector('.event-facts')){
+    const other=measures.find((_,i)=>i!==active)
+    const clock=context.eventTime
+    const zone=data.columns[clock]?.match(/（(.+?)）/u)?.[1]??''
+    const table=el(el(detail,'div','bin-peers'),'div','bin-table')
+    const labels=el(table,'div','bin-column-labels')
+    el(labels,'span','',zone?'时间 · '+zone:'发生时间')
+    el(labels,'span','','同组震中')
+    el(labels,'span','',units(d))
+    if(other)el(labels,'span','secondary-unit',units(other))
+    const start=Math.max(0,cursor-1)
+    for(const i of within.slice(start,start+5)){
+     const row=btn(table,'bin-peer','',()=>set(i),'bin-peer-'+i)
+     row.setAttribute('aria-pressed',String(i===person))
+     const stamp=String(data.rows[i][clock]??'—')
+     const caption=title(i)+' '+zone+'，'+[d,other].filter(Boolean)
+      .map(m=>m.name+' '+ctx.exact(value(i,m))+(m.unit?' '+m.unit:'')).join('，')
+     named(row,caption)
+     row.title=caption
+     el(row,'span','',stamp.replace(/^\d{4}-(\d\d-\d\d \d\d:\d\d):\d\d$/u,'$1'))
+     el(row,'span','bin-place',name(i))
+     el(row,'span','',ctx.exact(value(i,d)))
+     if(other)el(row,'span','secondary-unit',finite(value(i,other))?ctx.exact(value(i,other)):'—')
+    }
+   }
    const selected=el(group,'div','bin-choice')
    el(selected,'span','hint','区间内 '+(cursor+1)+' / '+within.length)
    if(within.length>1){

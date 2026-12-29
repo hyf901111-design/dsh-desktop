@@ -180,7 +180,7 @@
 #town-reader :is(.town-frieze,.town-state) button {
   height:clamp(30px,5cqw,40px);
   padding:0 clamp(5px,1.6cqw,14px);
-  border-radius:.6em;
+  border-radius:var(--town-pill);
 }
 #town-reader :is(.town-frieze,.town-state) button:enabled:hover { background:#ffffff19; color:#fff; }
 :is(#town-reader,#town-fountain-view) .town-close, #town-reader .town-pages button {

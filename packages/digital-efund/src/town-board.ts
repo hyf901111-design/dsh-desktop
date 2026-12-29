@@ -1,3 +1,4 @@
+import { close as closeGlyph } from './town-glyphs'
 import { depth, place, plan, project } from './community'
 import { boardFlight, type BoardFrame, type MapView } from './town-camera'
 import { desktop, focusControl } from './desktop'
@@ -241,8 +242,7 @@ export function townCloseButton() {
   closeButton.className = 'town-close'
   closeButton.title = '返回小镇'
   closeButton.setAttribute('aria-label', '返回小镇')
-  closeButton.innerHTML =
-    '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m4 4 12 12M16 4 4 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round"/></svg>'
+  closeButton.innerHTML = closeGlyph
   return closeButton
 }
 

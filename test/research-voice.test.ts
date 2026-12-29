@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { streamChoicePrefix } from '../src/main/quick-command/interface-activation'
 import { CommandController, type PlanNavigation } from '../src/main/quick-command/controller'
@@ -65,6 +66,278 @@ function setup(platform: NodeJS.Platform = 'darwin', options = {}) {
 const active = { sessionId: 'research-a', active: true }
 const request = { sessionId: 'research-a', requestId: 'recording-a' }
 const composer = { sessionId: 'composer-a', requestId: 'dictation-a' }
+
+describe('Siren signed-in online-only phrase',()=>{
+  function single(){
+    const account=new AbortController()
+    let receive!:(e:HostedVoiceEvent)=>void
+    const local=vi.fn(()=>{throw Error('unexpected local reader')})
+    const writes:number[]=[]
+    const close=vi.fn(),finish=vi.fn()
+    const events:ResearchVoiceEvent[]=[]
+    const open=vi.fn(async(_signal:AbortSignal,sink:typeof receive)=>{
+      receive=sink
+      return {close,finish,write:(pcm:Uint8Array)=>writes.push(pcm.length)}
+    })
+    const f=setup('darwin',{commandSession:()=>account.signal,openComposerCloud:open,createCommandReader:local})
+    const startOnline=vi.fn((id:string)=>f.calls.push(['startOnline',id]))
+    const start=()=>f.controller.startOnlineCommand(request,e=>events.push(e))
+    const begin=()=>{
+      Object.assign(f.native,{startOnline})
+      expect(start()).toEqual({ok:true,source:'cloud'})
+      const id=startOnline.mock.calls.at(-1)![0]
+      expect(id).toMatch(/^command-online-/)
+      const send=(e:Record<string,unknown>)=>f.emit({...e,requestId:id})
+      send({type:'state',state:'listening'})
+      return send
+    }
+    return {...f,events,begin,start,account,local,close,finish,open,writes,heard:(e:HostedVoiceEvent)=>receive(e)}
+  }
+  it('releases online capture if permission never resolves and ignores a late authorization on retry',async()=>{
+    vi.useFakeTimers()
+    const f=single()
+    const nativeStart=vi.fn<(id:string)=>void>()
+    Object.assign(f.native,{startOnline:nativeStart})
+    expect(f.start().ok).toBe(true)
+    const first=nativeStart.mock.calls[0]![0]
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(f.events.at(-1)).toMatchObject({type:'state',state:'authorizing'})
+    f.emit({type:'state',requestId:first,state:'authorizing'})
+    await vi.advanceTimersByTimeAsync(2)
+    expect(f.events.at(-1)).toMatchObject({type:'error',message:expect.stringContaining('权限')})
+    expect(f.calls.filter(x=>x[0]==='cancel')).toEqual([['cancel',first]])
+    expect(f.open).not.toHaveBeenCalled()
+    const send=f.begin()
+    const size=f.events.length
+    f.emit({type:'state',requestId:first,state:'listening'})
+    f.emit({type:'command-end',requestId:first,commandPcm:new Uint8Array(1200)})
+    expect(f.events.length).toBe(size)
+    expect(f.open).toHaveBeenCalledOnce()
+    send({type:'command-end',commandPcm:new Uint8Array(1800)})
+    await vi.advanceTimersByTimeAsync(0)
+    f.heard({type:'final',text:'打开笔记'})
+    await vi.advanceTimersByTimeAsync(60_001)
+    expect(f.events.at(-1)).toMatchObject({type:'final',text:'打开笔记'})
+    expect(f.events.filter(e=>e.type==='error')).toHaveLength(1)
+    expect(f.local).not.toHaveBeenCalled()
+  })
+  it('bounds an online partial even when the native end never arrives after an early server final',async()=>{
+    vi.useFakeTimers()
+    const f=single(),send=f.begin()
+    send({type:'command-frame',commandPcm:new Uint8Array(2200)})
+    await vi.advanceTimersByTimeAsync(0)
+    f.heard({type:'partial',text:'帮我打开'})
+    send({type:'command-frame',commandPcm:new Uint8Array(3000),quietAfterSample:3200})
+    await vi.advanceTimersByTimeAsync(0)
+    f.heard({type:'final',text:'打开工作首页'})
+    await vi.advanceTimersByTimeAsync(25_001)
+    expect(f.events.at(-1)).toMatchObject({type:'error'})
+    send({type:'command-end'})
+    expect(f.events.some(e=>e.type==='final')).toBe(false)
+    f.begin()
+    expect(f.open).toHaveBeenCalledTimes(2)
+    expect(f.local).not.toHaveBeenCalled()
+  })
+  it('checks the current renderer again before opening an online continuation',async()=>{
+    vi.useFakeTimers()
+    const f=single(),send=f.begin()
+    send({type:'command-frame',commandPcm:new Uint8Array(2400)})
+    await vi.advanceTimersByTimeAsync(0)
+    f.heard({type:'partial',text:'先到'})
+    send({type:'command-frame',commandPcm:new Uint8Array(3600),quietAfterSample:3000})
+    await vi.advanceTimersByTimeAsync(0)
+    send({type:'command-frame',commandPcm:new Uint8Array(3800)})
+    // The resumed audio is waiting for the first cloud session to close.
+    f.window.webContents.mainFrame.routingId++
+    f.heard({type:'final',text:'先到定时任务'})
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.open).toHaveBeenCalledOnce()
+    expect(f.events.some(e=>e.type==='final')).toBe(false)
+    expect(f.local).not.toHaveBeenCalled()
+  })
+  it('requires the new microphone capability and a live account without falling back',()=>{
+    const f=single()
+    expect(f.start().ok).toBe(false)
+    Object.assign(f.native,{startOnline:()=>{throw Error('must not start')}})
+    f.account.abort()
+    expect(f.start().ok).toBe(false)
+    expect(f.calls.some(([name])=>name==='start'||name==='startOnline')).toBe(false)
+    expect(f.open).not.toHaveBeenCalled()
+    expect(f.local).not.toHaveBeenCalled()
+  })
+  it('only accepts an authenticated terminal after the complete audio and discards the local path',async()=>{
+    const f=single()
+    const send=f.begin()
+    expect(f.controller.startCommand(composer,()=>{}).ok).toBe(false)
+    expect(f.controller.allowsComposerMicrophone(f.window)).toBe(false)
+    send({type:'command-frame',commandPcm:new Uint8Array(3200)})
+    await vi.waitFor(()=>expect(f.writes).toEqual([3200]))
+    f.heard({type:'partial',text:'打开'})
+    expect(f.events.at(-1)).toMatchObject({type:'partial',source:'cloud',text:'打开'})
+    send({type:'command-end',commandPcm:new Uint8Array(1060)})
+    await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+    expect(f.writes).toEqual([3200,1060])
+    expect(f.events.at(-1)).toMatchObject({type:'state',state:'transcribing'})
+    f.heard({type:'final',text:'打开插件中心'})
+    await vi.waitFor(()=>expect(f.events.at(-1)).toMatchObject({type:'final',text:'打开插件中心'}))
+    expect(f.events.some(e=>'commandPcm'in e||e.type==='utterance')).toBe(false)
+    expect(f.local).not.toHaveBeenCalled()
+    expect(f.calls.some(([name])=>name==='start')).toBe(false)
+    expect(f.close).toHaveBeenCalled()
+  })
+  it.each([false,true])('checks current PCM silence when the first useful partial arrives late, resumed=%s',async resumed=>{
+    const f=single(),send=f.begin()
+    const mark={quietAfterSample:4000,commandPcm:new Uint8Array(2800)}
+    send({type:'command-frame',...mark})
+    await vi.waitFor(()=>expect(f.writes).toEqual([2800]))
+    if(resumed)send({type:'command-frame',commandPcm:new Uint8Array(1800)})
+    f.heard({type:'partial',text:'打开知识库'})
+    if(resumed){
+      await vi.waitFor(()=>expect(f.writes).toEqual([2800,1800]))
+      expect(f.finish).not.toHaveBeenCalled()
+      mark.quietAfterSample+=9000
+      send({type:'command-frame',...mark})
+    }
+    await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+    f.heard({type:'final',text:resumed?'打开知识库，算了':'打开知识库'})
+    await Promise.resolve()
+    expect(f.events.some(e=>e.type==='final')).toBe(false)
+    send({type:'command-end',...mark})
+    await vi.waitFor(()=>expect(f.events.at(-1)).toMatchObject({type:'final',text:resumed?'打开知识库，算了':'打开知识库'}))
+    expect(f.open).toHaveBeenCalledOnce()
+    expect(f.local).not.toHaveBeenCalled()
+  })
+  it('keeps the original connection through a hesitant opening without a usable online preview',async()=>{
+    for(const filler of ['', '诶，', '啊。']){
+      const f=single(), send=f.begin()
+      send({type:'command-frame',commandPcm:new Uint8Array(2900)})
+      await vi.waitFor(()=>expect(f.writes).toEqual([2900]))
+      if(filler)f.heard({type:'partial',text:filler})
+      send({type:'command-frame',quietAfterSample:3000,commandPcm:new Uint8Array(3000)})
+      send({type:'command-frame',commandPcm:new Uint8Array(1200)})
+      await vi.waitFor(()=>expect(f.writes).toEqual([2900,3000,1200]))
+      expect(f.finish).not.toHaveBeenCalled()
+      send({type:'command-end'})
+      await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+      f.heard({type:'final',text:'诶，进知识库'})
+      await vi.waitFor(()=>expect(f.events.at(-1)).toMatchObject({type:'final',text:'诶，进知识库'}))
+      expect(f.open).toHaveBeenCalledOnce()
+    }
+  })
+  it('holds an early authenticated reading until the same silence ends the native recording',async()=>{
+    const f=single(), send=f.begin()
+    send({type:'command-frame',commandPcm:new Uint8Array(2200)})
+    await vi.waitFor(()=>expect(f.writes).toEqual([2200]))
+    f.heard({type:'partial',text:'打开'})
+    const mark={quietAfterSample:31000,commandPcm:new Uint8Array(3000)}
+    send({type:'command-frame',...mark})
+    await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+    f.heard({type:'final',text:'打开笔记'})
+    await Promise.resolve()
+    send({type:'command-frame',...mark})
+    expect(f.events.some(e=>e.type==='final'||e.type==='error')).toBe(false)
+    send({type:'command-end',...mark})
+    await vi.waitFor(()=>expect(f.events.at(-1)).toMatchObject({type:'final',text:'打开笔记'}))
+    expect(f.writes).toEqual([2200,3000])
+    expect(f.open).toHaveBeenCalledOnce()
+    expect(f.local).not.toHaveBeenCalled()
+  })
+  it.each(['cancel','timeout','split-timeout'])('isolates a late online final from the next recording after %s',async reason=>{
+    vi.useFakeTimers()
+    try{
+      const f=single(),obsolete=f.begin()
+      obsolete({type:'command-frame',commandPcm:new Uint8Array(2400)})
+      await vi.advanceTimersByTimeAsync(0)
+      const [oldSession,oldReply]=f.open.mock.calls[0]!
+      oldReply({type:'partial',text:'打开知识库'})
+      if(reason==='split-timeout'){
+        obsolete({type:'command-frame',quietAfterSample:8000,commandPcm:new Uint8Array(2400)})
+        await vi.advanceTimersByTimeAsync(0)
+        obsolete({type:'command-frame',commandPcm:new Uint8Array(4000)})
+      }
+      obsolete({type:'command-end',commandPcm:new Uint8Array(960)})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.finish).toHaveBeenCalledOnce()
+      if(reason==='cancel')f.controller.cancel(request)
+      else await vi.advanceTimersByTimeAsync(5001)
+      expect(oldSession.aborted).toBe(true)
+      expect(f.events.at(-1)?.type).toBe(reason==='cancel'?'cancelled':'error')
+      expect(f.open).toHaveBeenCalledOnce()
+      const next=f.begin()
+      next({type:'command-frame',commandPcm:new Uint8Array(3600)})
+      await vi.advanceTimersByTimeAsync(0)
+      const [newSession,newReply]=f.open.mock.calls[1]!
+      const before=f.events.length
+      obsolete({type:'error',message:'late'})
+      oldReply({type:'partial',text:'打开知识'})
+      oldReply({type:'final',text:'打开知识库'})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.events).toHaveLength(before)
+      expect(newSession.aborted).toBe(false)
+      next({type:'command-end',commandPcm:new Uint8Array(960)})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.finish).toHaveBeenCalledTimes(2)
+      newReply({type:'final',text:'打开笔记'})
+      await vi.advanceTimersByTimeAsync(0)
+      expect(f.events.filter(e=>e.type==='final')).toEqual([expect.objectContaining({text:'打开笔记'})])
+      expect(newSession.aborted).toBe(true)
+      expect(f.local).not.toHaveBeenCalled()
+    }finally{vi.useRealTimers()}
+  })
+  it('forwards a continuation once and releases neither half on cancellation or missing audio',async()=>{
+    for (const outcome of ['resumed','cancel','empty','late','logout']){
+      const f=single(),send=f.begin()
+      send({type:'command-frame',commandPcm:new Uint8Array(2400)})
+      await vi.waitFor(()=>expect(f.writes).toEqual([2400]))
+      f.heard({type:'partial',text:'打开知识'})
+      const first={quietAfterSample:16200}
+      send({type:'command-frame',...first,commandPcm:new Uint8Array(4200)})
+      await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledOnce())
+      send({type:'command-frame',...first,commandPcm:new Uint8Array(1200)})
+      if(outcome!=='late')f.heard({type:'final',text:'打开知识库。'})
+      send({type:'command-frame',commandPcm:new Uint8Array(3200)})
+      if(outcome==='cancel'){
+        f.controller.cancel(request)
+        await Promise.resolve()
+        expect(f.open).toHaveBeenCalledOnce()
+      }else{
+        send({type:'command-end',quietAfterSample:54000,commandPcm:new Uint8Array(800)})
+        if(outcome==='late')f.heard({type:'final',text:'打开知识库。'})
+        await vi.waitFor(()=>expect(f.finish).toHaveBeenCalledTimes(2))
+        expect(f.writes).toEqual([2400,4200,1200,3200,800])
+        expect(f.events.some(e=>e.type==='final')).toBe(false)
+        if(outcome==='logout')f.account.abort()
+        f.heard({type:'final',text:outcome==='empty'?'':'算了，别动'})
+      }
+      await vi.waitFor(()=>expect(['final','error','cancelled']).toContain(f.events.at(-1)?.type))
+      const good=outcome==='resumed'||outcome==='late'
+      const results=f.events.filter(e=>e.type==='final')
+      expect(results).toHaveLength(good?1:0)
+      if(good)expect(results[0]).toMatchObject({text:'打开知识库，算了，别动'})
+      expect(f.local).not.toHaveBeenCalled()
+    }
+  })
+  it('revokes an in-flight clip on account change, cancellation, premature end or unexpected transcription',async()=>{
+    for(const kind of ['account','cancel','early','foreign','gap','lost']){
+      const f=single()
+      const send=f.begin()
+      send({type:'command-frame',commandPcm:new Uint8Array(3200)})
+      await vi.waitFor(()=>expect(f.writes).toHaveLength(1))
+      if(kind==='account')f.account.abort()
+      if(kind==='cancel')f.controller.cancel(request)
+      if(kind==='early')f.heard({type:'final',text:'打开笔记'})
+      if(kind==='foreign')send({type:'final',text:'打开笔记'})
+      if(kind==='gap')send({type:'input-stalled'})
+      if(kind==='lost')f.heard({type:'error',code:'disconnect',message:'disconnected'})
+      await vi.waitFor(()=>expect(f.close).toHaveBeenCalled())
+      send({type:'command-end'})
+      f.heard({type:'final',text:'打开笔记'})
+      expect(f.events.some(e=>e.type==='final'||e.type==='utterance'),kind).toBe(false)
+      expect(f.calls.some(([key])=>key==='cancel'),kind).toBe(true)
+      expect(f.local).not.toHaveBeenCalled()
+    }
+  })
+})
 
 describe('temporary composer voice ownership', () => {
   it('starts without research registration and relays terminal text before releasing its temporary owner', () => {
@@ -822,6 +1095,84 @@ describe('Siren choice corroboration', () => {
     }
   })
 
+  it('waits for the second whole reading before pulling a named sidebar or visiting a page',async()=>{
+    const side=randomInt(2)?'左':'右'
+    const other=side==='左'?'右':'左'
+    const lead=randomInt(2)?'给我把':'帮我把'
+    const pane='来来'+lead+side+'边那一栏拉开'
+    const page=randomInt(2)?'插件中心':'知识库'
+    const target=page==='插件中心'?'plugin':'knowledge'
+    const ask='麻烦到'+page+'乔一眼'
+    const hosted=ask.replace('乔','瞧')
+    for(const [device,remote,expected,moved]of [
+      [pane,pane.replace('来来','来，来，')+'。',{kind:'panel',panel:side==='左'?'left':'right',open:true}],
+      [ask,hosted+'。',target],[hosted,ask+'。',target],
+      [pane,pane+'。',undefined,true],
+      [pane,pane.replace('拉开','合起来'),undefined],
+      [pane,pane.replace(side,other),undefined],[ask,ask+'。',undefined],
+      [ask,hosted.replace(page,'定时任务'),undefined],[ask,hosted+'，先别动。',undefined],
+    ]as const){
+      const {f,run,editor,say,control,binding}=pairedCapture(async()=>undefined)
+      try{
+        const first=say(device,[remote.slice(0,5)])
+        await vi.waitFor(()=>expect(first.finished,device).toBe(true))
+        expect(control).not.toHaveBeenCalled()
+        if(moved)binding.generation='reopened'
+        first.receive({type:'final',text:remote})
+        if(expected){
+          await vi.waitFor(()=>expect(control,device).toHaveBeenCalledOnce(),{timeout:900})
+          expect(control.mock.calls[0]![0]).toEqual(expected)
+        }else{
+          await new Promise(resolve=>setTimeout(resolve,60))
+          expect(control).not.toHaveBeenCalled()
+        }
+        expect(f.run).not.toHaveBeenCalled()
+        expect(editor).not.toHaveBeenCalled()
+        expect(run).not.toHaveBeenCalled()
+      }finally{f.panel.dispose()}
+    }
+  })
+  it('keeps the side and the noun 边栏 distinct across late partials without repairing either final',async()=>{
+    for(const side of ['左','右']){
+      const opposite=side==='左'?'右':'左'
+      const verb=randomInt(2)?'展开':'收起'
+      const first='把'+side+'边边'
+      const full=first+'栏'+verb
+      for(const scenario of ['ok','switched side','disagree','truncated','other direction','blocked']){
+        const other=scenario==='disagree'?full.replace('边边','边'):scenario==='other direction'?full.replace(side,opposite):full
+        const {f,reader,run,editor,control}=pairedCapture(async()=>other)
+        try{
+          startPhrase(f,'把'+side+'边')
+          const stream=f.turns[0]!
+          f.emit({type:'partial',text:first})
+          if(scenario==='switched side')f.emit({type:'partial',text:full.replace(side,opposite)})
+          if(scenario==='blocked')f.emit({type:'partial',text:first+'栏先别动'})
+          f.emit({type:'partial',text:full})
+          stream.receive({type:'partial',text:scenario==='truncated'?full.replace('边边','边'):full})
+          f.emit({type:'command-frame',commandPcm:Buffer.alloc(6400),quietAfterSample:7200})
+          if(scenario==='ok')await vi.waitFor(()=>expect(reader.decode).toHaveBeenCalledOnce(),{timeout:600})
+          expect(control).not.toHaveBeenCalled()
+          f.emit({type:'command-end',commandPcm:Buffer.alloc(3200),quietAfterSample:7200})
+          f.emit({type:'state',state:'transcribing'})
+          if(scenario==='blocked')await vi.waitFor(()=>expect(stream.signal.aborted,scenario).toBe(true))
+          else await vi.waitFor(()=>expect(stream.finished,scenario).toBe(true))
+          expect(control).not.toHaveBeenCalled()
+          f.emit({type:'utterance',text:full})
+          if(scenario==='ok'){
+            await vi.waitFor(()=>expect(control).toHaveBeenCalledOnce(),{timeout:700})
+            expect(reader.decode).toHaveBeenCalledOnce()
+            expect(control.mock.calls[0]![0]).toMatchObject({kind:'panel',panel:side==='左'?'left':'right',open:verb==='展开'})
+          }else{
+            await new Promise(resolve=>setTimeout(resolve,35))
+            expect(control,scenario).not.toHaveBeenCalled()
+          }
+          expect(run).not.toHaveBeenCalled()
+          expect(editor).not.toHaveBeenCalled()
+        }finally{f.panel.dispose()}
+      }
+    }
+  })
+
   it('can read a complete public choice during sampled silence but waits for the local final and the same pause', async()=>{
     const text='点击已完成标签'
     const {f,reader,run,editor}=pairedCapture(async()=>text)
@@ -1492,6 +1843,40 @@ describe('Siren choice corroboration', () => {
     for (const otherAction of [control, editor, f.run]) expect(otherAction).not.toHaveBeenCalled()
     f.panel.dispose()
   })
+
+  it.each([
+    ['然后在列表里搜合同清单杯', '然后在列表里搜合同清单呗。', true, 1],
+    ['在当前列表里搜海边课程倍', '在当前列表里搜海边课程呗', true, 1],
+    ['在列表里搜博览会杯', '在列表里搜博览会杯。', false, 1],
+    ['在列表里搜世界杯', '在列表里搜世界杯。', false, 1],
+    ['帮我搜保温杯', '帮我搜保温杯', false, 1],
+    ['在列表里搜博览会杯', '在列表里搜展览会呗', false, 1],
+    ['在列表里搜博览会杯', '搜博览会呗', false, 1],
+    ['在列表里搜博览会杯', '在列表里搜博览会呗然后点第一个', false, 1],
+    ['在列表里搜博览会杯', '', false, 1],
+    ['在列表里搜博览会', '在列表里搜博览会呗', false, 0],
+    ['在列表里搜清单', '在列表里搜清单', false, 0],
+  ] as const)('checks a disputed final particle without supplying a shorter query %s / %s',
+    async (text, other, veto, calls) => {
+      const {f,say,reader,run,editor,control}=pairedCapture(async()=>other)
+      try {
+        const first=say(text,[text.slice(0,-1),text])
+        await vi.waitFor(()=>expect(first.finished).toBe(true))
+        expect(reader.decode).not.toHaveBeenCalled()
+        first.receive({type:'final',text:text+'。'})
+        if (veto) {
+          await vi.waitFor(()=>expect(f.draw.mock.lastCall?.[0]?.speechHint).toContain('关键词'))
+          expect(run).not.toHaveBeenCalled()
+        } else {
+          await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+          const command=run.mock.lastCall![0]
+          expect(command.text).toContain(text)
+          expect(command.searchWitness).toBeUndefined()
+        }
+        expect(reader.decode).toHaveBeenCalledTimes(calls)
+        for (const action of [editor,control,f.run]) expect(action).not.toHaveBeenCalled()
+      } finally { f.panel.dispose() }
+    })
 
   it.each([
     ['帮我搜何', '帮我搜何验', true, 1],
@@ -3326,17 +3711,19 @@ describe('Siren choice corroboration', () => {
     expect(reader.dispose).toHaveBeenCalled()
   })
 
-  it.each(['different','remote withdrawal','remote rewrite','empty','too long','decoder failed','not ready'])('waits for the hosted reading on %s', async reason => {
+  it.each(['different','remote withdrawal','remote rewrite','empty','too long','decoder failed','not ready','still decoding'])('waits for the hosted reading on %s', async reason => {
     const text = '点击已完成标签'
     const {f, reader, run, editor, say} = pairedCapture(async () => {
       if (reason === 'decoder failed') throw Error('unavailable')
       return reason === 'different' ? '点击已暂停标签' : text
     })
     if (reason === 'not ready') reader.ready = false
+    if (reason === 'still decoding') Object.assign(reader,{ready:false,model:'x-asr'})
     const partials = reason === 'empty' ? [] : reason === 'remote withdrawal' ? [text+'算了'] :
       reason === 'remote rewrite' ? ['点击已暂停', text] : [text]
     const first = say(text,partials,reason === 'too long' ? 256000 : 3200)
     await vi.waitFor(()=>expect(first.finished).toBe(true))
+    if (reason === 'still decoding') expect(reader.decode).not.toHaveBeenCalled()
     expect(run).not.toHaveBeenCalled()
     expect(first.signal.aborted).toBe(false)
     first.receive({type:'final',text})
@@ -3364,13 +3751,15 @@ describe('Siren choice corroboration', () => {
     expect(f.run).not.toHaveBeenCalled()
   })
 
-  it('uses the full recording if the model warms up during speech', async()=>{
+  it.each(['warming','x-asr','sensevoice'])('uses only the new full recording when the reader becomes free during speech (%s)', async state=>{
     const text='点击已完成标签'
     const {f,reader,run}=pairedCapture(async()=>text)
-    Object.assign(reader,{ready:false,loadingModel:true})
+    Object.assign(reader,state==='warming'?{ready:false,loadingModel:true}:{ready:false,model:state})
     startPhrase(f,text)
+    expect(reader.decode).not.toHaveBeenCalled()
     const first=f.turns[0]!
     first.receive({type:'partial',text})
+    expect(reader.decode).not.toHaveBeenCalled()
     Object.assign(reader,{ready:true,loadingModel:false})
     f.emit({type:'command-end',commandPcm:Buffer.alloc(3200,2)})
     f.emit({type:'state',state:'transcribing'})
@@ -4908,7 +5297,8 @@ it('holds an explicit recent edit reversal until both final readings match the n
   const text='刚才那次修改帮我撤回来'
   const keep='请把刚刚的看板操作撤掉，其他都不动'
   const precise='把方才那一次调整撤掉吧，别的都留着'
-  for(const [phrase,peer] of [[text,''],[keep,keep],[precise,precise]] as const){
+  const correction='哎不对，这一下帮我给撤了'
+  for(const [phrase,peer] of [[text,''],[keep,keep],[precise,precise],[correction,correction]] as const){
     const binding={mode:'research',sessionId:'board',ownerAccountId:'qa',generation:'live'}
     const run=vi.fn(async (_:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'核对回执')
     const editor=vi.fn()
@@ -4975,6 +5365,103 @@ it('waits for the whole card undo on the active board when a final syllable foll
   }
 })
 
+
+it('checks a repeated column name with the entire clip and live sheet before writing',async()=>{
+  const local='发表格里记划量这一列的名字改成当日计划量'
+  const hosted='把表格里计划量这一列的名字改成当日计划量。'
+  for(const phase of ['ok','host','axis','different name','missing','cancelled','moved','partial','old label','prefix','other verb','replaced','withdrawn','absent reader']){
+    const expected=phase==='different name'?hosted.replace('当日','今日'):phase==='axis'?hosted.replace('这一列','这一行'):
+      phase==='missing'?'':phase==='old label'?hosted.replace('计划量','完成量'):hosted
+    const reader={ready:phase!=='absent reader',prepare:vi.fn(),dispose:vi.fn(),decode:vi.fn(async()=>expected)}
+    let binding={mode:'spreadsheet' as const,sessionId:'local',ownerAccountId:'qa',generation:'before'}
+    const edit=vi.fn(async (_request:import('../src/main/quick-command/workspace-intent').WorkRequest)=>'已处理')
+    const f=commandCapture({workspace:{current:()=>binding,run:edit},reader})
+    try{
+      const partial=(text:string)=>f.emit({type:'partial',text})
+      startPhrase(f,'发表格里')
+      const stream=f.turns[0]!
+      if(phase==='prefix')partial('发表格里完成量这一列的名字改成')
+      if(phase==='other verb')partial('发表格里记划量这一列的名字删除')
+      if(phase==='withdrawn')partial(local+'先别改')
+      if(phase!=='partial')partial(local)
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,3)})
+      if(phase!=='replaced')stream.receive({type:'partial',text:hosted.slice(0,-1)})
+      pause(f,local)
+      await new Promise(r=>setImmediate(r))
+      expect(edit).not.toHaveBeenCalled()
+      if(phase==='moved')binding={...binding,generation:'after'}
+      if(stream.finished)stream.receive({type:'final',text:phase==='host'?hosted.replace('当日','累计'):phase==='cancelled'?hosted+'别改了':hosted})
+      if(phase==='ok'){
+        await vi.waitFor(()=>expect(edit).toHaveBeenCalledOnce())
+        expect(edit.mock.calls[0]?.[0]).toMatchObject({binding,reviewedHeader:true,local,readOnly:false})
+        expect(reader.decode).toHaveBeenCalledOnce()
+      }else{
+        await new Promise(r=>setTimeout(r,48))
+        expect(edit.mock.calls.some(([req])=>req.reviewedHeader),phase).toBe(false)
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
+
+it('keeps one witnessed reversal bound to the first speech scene through the full read',async()=>{
+  const head='请先把刚刚修改卡片的这一步'
+  const final=head+'撤回来'
+  for(const variant of ['stable','revised','restore','card','number','negative','cancel','moved','question','switched','withdrawn','extra','short','lost','alternate'] as const){
+    const binding={mode:'research',sessionId:'voice-card',ownerAccountId:'qa',generation:'live'}
+    let current=binding
+    const run=vi.fn(async (_r:import('../src/main/quick-command/interface-native').InterfaceCommand)=>'核对回执')
+    const editor=vi.fn()
+    const f=commandCapture({workspace:{current:()=>current,run:editor},ui:{run}})
+    try{
+      const emit=(text:string)=>f.emit({type:'partial',text})
+      const restoring=variant==='restore'
+      const text=restoring?'把刚刚这一次修改撤销恢复原先的样子':final
+      const witness=restoring?text:final.slice(0,-1)
+      startPhrase(f,restoring?'把刚刚':'请先把刚刚')
+      if(restoring){
+        for(const tail of ['修改','修改撤销','修改撤销恢复','修改撤销恢复原先'])emit('把刚刚这一次'+tail)
+      }else{
+        if(variant!=='stable'){
+          emit(head.replace('卡片','卡').slice(0,-3))
+          emit(head.slice(0,-3))
+          emit(head.slice(0,-1)+'撤销')
+          emit(head.slice(0,-1)+'项撤销')
+          emit(head+'撤销')
+        }
+        if(variant==='card')emit(head.replace('卡片','组件'))
+        if(variant==='number')emit(head.replace('这一步','这两步'))
+        if(variant==='moved')emit(head.replace('修改','移动'))
+        if(variant==='negative')emit(head+'别撤')
+        if(variant==='cancel')emit(head+'撤销算了')
+        if(variant==='question')emit(head+'撤销吗')
+      }
+      emit(witness)
+      f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,9)})
+      if(!restoring){
+        const peer=variant==='lost'?'':variant==='alternate'?text.replace('这一步','那一下'):text+'。'
+        f.emit({type:'command-reset',witness,peer,reviewTail:Buffer.alloc(3200,8)})
+        f.emit({type:'state',state:'transcribing'})
+        if(variant==='switched')current={...binding,sessionId:'other'}
+        if(variant!=='short')emit(text)
+        if(variant==='withdrawn')emit(text+'不对停下')
+        f.emit({type:'utterance',text})
+      }else pause(f,text)
+      await new Promise(resolve=>setImmediate(resolve))
+      expect(run).not.toHaveBeenCalled()
+      for(const t of f.turns)if(t.finished)t.receive({type:'final',text:(variant==='extra'?text+'再改标题':text)+'。'})
+      if(['stable','revised','restore'].includes(variant)){
+        await vi.waitFor(()=>expect(run,variant).toHaveBeenCalledOnce(),{timeout:520})
+        expect(run.mock.calls[0]![0]).toMatchObject({binding,local:text,readOnly:false})
+      }else{
+        await new Promise(resolve=>setTimeout(resolve,30))
+        expect(run,variant).not.toHaveBeenCalled()
+      }
+      expect(editor,variant).not.toHaveBeenCalled()
+      expect(f.run,variant).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
 
 it('keeps tentative card undo audio on device until an unchanged full preview and final',async()=>{
   const head='请把刚才对组件做的调整'
@@ -6634,6 +7121,45 @@ it('guards parallel slide assignments across the native caution boundary includi
   }
 })
 
+it('holds a single located edit after a tentative sheet preface until both full readings agree',async()=>{
+  for(const variant of ['same','changed name','changed amount','missing axis','stale sheet','second edit']){
+    const binding={mode:'spreadsheet',sessionId:'ledger',ownerAccountId:'qa',generation:'work'}
+    let current=binding
+    const run=vi.fn(async (_input:any)=>'Done')
+    const f=commandCapture({workspace:{current:()=>current,run}})
+    try{
+      const axis=Math.random()<.5?'行':'列'
+      const value=101+Math.floor(Math.random()*600)
+      const body='把河西这'+axis+'订单量改成'+value
+      const full='看表呢'+body
+      startPhrase(f,'看表')
+      const stream=f.turns[0]!
+      await vi.waitFor(()=>expect(stream.frames).toHaveLength(1))
+      for(const text of ['看表呢','看表呢把',full,...(variant==='second edit'?[full+'江北改成58']:[])]){
+        f.emit({type:'partial',text})
+        f.emit({type:'command-frame',commandPcm:Buffer.alloc(3200,2)})
+      }
+      if(variant==='stale sheet')current={...binding,sessionId:'other'}
+      expect(stream.frames).toHaveLength(1)
+      pause(f,variant==='missing axis'?full.replace('这'+axis,'的'):full)
+      if(variant==='same'||variant.startsWith('changed')){
+        await vi.waitFor(()=>expect(stream.finished).toBe(true))
+        const sentence='看表呢，'+body+'。'
+        stream.receive({type:'final',text:variant==='changed name'?sentence.replace('河西','河东'):
+          variant==='changed amount'?sentence.replace(String(value),String(value+1)):sentence})
+      }else expect(stream.frames).toHaveLength(1)
+      if(variant==='same'){
+        await vi.waitFor(()=>expect(run).toHaveBeenCalledOnce())
+        expect(run.mock.calls[0]![0]).toMatchObject({binding,local:full})
+        expect(run.mock.calls[0]![0].readOnly).not.toBe(true)
+      }else{
+        await new Promise(r=>setTimeout(r,60))
+        expect(run,variant).not.toHaveBeenCalled()
+      }
+      expect(f.run).not.toHaveBeenCalled()
+    }finally{f.panel.dispose()}
+  }
+})
 it('keeps a tentative table topic local until both named rows and the original sheet are confirmed', async()=>{
   for(const variant of ['same','changed value','lost opener','question','withdrawal','one row','switch']){
     const binding={mode:'spreadsheet',sessionId:'talk',ownerAccountId:'qa',generation:'work'}

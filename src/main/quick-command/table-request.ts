@@ -17,7 +17,7 @@ export type TableRequest =
   | MatrixQuery
   | Inquiry
   | { kind: 'value' | 'history' | 'sum' | 'ascending' | 'descending'; target: string; population?: 'today' }
-  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string; wording?: string }
+  | { kind: 'label'; target: string; value: string; axis?: 'row' | 'column'; qualifier?: string; prefix?: string; wording?: string; heard?: {target:string;prefix:string;place:string} }
   | { kind: 'numbers'; changes: Change[]; unit?: string; protect?: string; distribution?: 'individual'|'shared'
       locator?: string; groupAxis?: 'record'|'measure'; references?: string[]; measureLead?: string; recipient?: true; recordFirst?: true
       joinedMeasure?: {address:string; verb:string}
@@ -495,14 +495,20 @@ function topicSet(raw: string) {
   // later row must repeat the same physical axis and its own amount.
   // 看表呢 + 把 can also introduce a scoped possessive. Keep the
   // particle, qualifier and all later references in both readings.
-  const batch=/^(看(?:这张)?表格?呢?)(,?)([把将])(?=\p{Script=Han})/u.exec(s)
+  const batch=/^(看(?:这张)?表格?呢?|我看一下(?:这张)?表格?)(,?)([把将])(?=\p{Script=Han})/u.exec(s)
   if(batch){
     const text=s.slice(batch[1]!.length+batch[2]!.length)
     const framed=batch[1]!.endsWith('呢')
-    const grouped=groupedValues(text,!framed)
+    // A first-person aside can precede an explicit batch of edits.
+    // Keep the possessive and a locator or 的 for each following row.
+    // Unlike the 呢 frame it must have an audible clause break on at
+    // least one transcript. inquiryOnly checks that before any edit.
+    const aside=batch[1]!.startsWith('我看一下')
+    const grouped=groupedValues(text,!framed&&!aside)
     if(grouped?.groupAxis==='record'){
+      if (aside && (!grouped.references?.every(Boolean) || !/[行列]$/u.test(grouped.locator))) return
       const plan:TableRequest={kind:'numbers',...grouped,
-        locationCue:{lead:batch[1]!+batch[3]!,link:framed?'的':'',ending:'',verb:''}}
+        locationCue:{lead:batch[1]!+batch[3]!,link:framed||aside?'的':'',ending:'',verb:''}}
       return {plan,pause:!!batch[2],framed}
     }
   }
@@ -514,6 +520,22 @@ function topicSet(raw: string) {
   const start = s.slice(0,end.index)
   const safe = (label: string) => !reject.test(label) &&
     !/[看查读说想我你他她让把将哪谁吗呢没别勿不的这那改加减调给和或与各第再]|(?<!访)问|如果|已经|是否|时候|之前|之后|以前|准备|怎么|应该|多少|确认|建议|然后|需要|全部|所有|表格|单元格|条件|格式|公式|标题|行高|列宽|字号|日期|时间|百分|像素|还是|可能/u.test(label)
+  // A completed 看表呢 + 把/将 can address one intersection, too.
+  // Preserve each seam, including a missing 的. The final device plan
+  // must still match both the last partial and the hosted plan. The
+  // sheet resolver checks orientation, exact labels and longer names.
+  if (batch?.[1]?.endsWith('呢')) {
+    const address = /^(\p{Script=Han}{2,16}?)([这那](?:一|1)?[行列])(的?)(\p{Script=Han}{2,16})$/u.exec(start.slice(batch[0].length))
+    if (!address) return
+    const [, record, locator, link, measure] = address
+    const target = record + '的' + measure
+    if (!safe(record!) || !safe(measure!) || layoutTarget(target) ||
+        /[行列请要先只未已]|核对|核实|确认|检查|是不是|原来|后面|假如|其他|每个|一起|本来|同时|合计|总计|保留/u.test(target)) return
+    const plan:TableRequest = {kind:'numbers',locator,
+      locationCue:{lead:batch[1]+batch[3]!,link:link!,ending:'',verb},
+      changes:[{target,op:'set',amount}]}
+    return {plan,pause:!!batch[2],framed:true}
+  }
   // When 的 is swallowed after the name, preserve the whole address.
   // Only joinedCell can split it against the current row and column labels.
   const joined = /^(我看一下)(\p{Script=Han}{4,28})(,?)$/u.exec(start)

@@ -19,10 +19,11 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
   heat:clock?'逐时色阶':year?'逐年色阶':'时间色阶',pair:clock?'地点差值':year?'逐年差距':'两项差值',
   matrix:geo?'事件对照':d.record?'指标对照':'逐列比较',inspect:geo?'事件详情':'逐项详情',
   map:'震中分布',depth:'分层震级',offset:'与参照相比',scatter:temporal?'同期散点':'指标关系',bins:geo?'事件分布':'区间分布',slope:'首末变化',
-  ledger:year?'年度对照':'同期对照',growth:'营收同比',trends:'双指标走势',position:'区间位置',
-  age:'推送时间',order:'排名对照',share:'累计占比',ratio:d.record?.quote?'相对变动':'指标比值',threshold:'首次符合',peaks:'极值对照',endpoints:'首末变化',
+  ledger:year?'年度对照':'同期对照',growth:'营收同比',trends:'双指标走势',position:'区间位置',outlay:cols.includes('outlay: total')?'预算合计':'逐笔折合',
+  age:'推送时间',order:'排名对照',share:'累计占比',ratio:d.record?.quote?'相对变动':'指标比值',threshold:'首次符合',peaks:'极值对照',endpoints:'首末变化',baseline:'基年对照',
   lead:'最高值',low:'最低值',shift:'首末变化',gap:'高低差'
  }
+ if(layout.monthly)names.heat='月度涨跌'
  if(d.downloads){
   names.rank=multi?'下载对比':'下载概况'
   names.trace='每日走势'
@@ -78,6 +79,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
  const forecast=inferred&&clock&&found.includes('where')&&layout.rules?.rows?.length&&
   layout.rules.rows.every(r=>['下一小时降水量','气温','风速'].includes(r.a?.[0]))
  if(quote){
+  if(d.name==='行情涨跌幅'&&found.includes('rank'))names.rank='盘面排行'
   if(cols.some(t=>/^ratio: 2\/[3456] change\b/u.test(t)))names.ratio='涨跌排行'
   names.matrix='报价对照'
  }
@@ -219,7 +221,7 @@ export function readingPerspectives(rows,available,d,authored=false,rankedDates=
    if(multi)suggest('pair')
    suggest('turn')
   }else if(multi){
-   if(included.includes('endpoints'))return choices
+   if(included.includes('endpoints')||included.includes('baseline'))return choices
    if(included.includes('peaks')){suggest('trace');suggest('pair');return choices}
    if(included.includes('turn')||included.includes('focus'))suggest('peaks')
    if(included.includes('scatter'))suggest('trace')

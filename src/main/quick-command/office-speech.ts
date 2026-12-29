@@ -1,4 +1,5 @@
 import { pinyin } from 'pinyin-pro'
+import { officeQuantity } from './office-numbers'
 
 // ASR punctuation lives outside document labels. Only a single scalar
 // operand can consume grouping commas. Never collapse an enumeration.
@@ -9,6 +10,56 @@ export function scalarGrouping(input: string) {
     (digits) => digits.replaceAll(',', ''),
   )
 }
+
+// A failed named-cell parse may reach the general planner. Compare the
+// operands *in speech order* before asking it to interpret any targets.
+// Numbers in labels, dates and cell coordinates aren't edit operands.
+export function spokenSheetAmounts(raw: string) {
+  const words = scalarGrouping(raw.normalize('NFKC').replace(/\s+/gu,'').replace(/−/gu,'-'))
+  const operand = /(改[为成到至]|设(?:置)?[为成到]|调(?:整)?[为成到至]|换[成为]|替换[成为]|写[入成上为]|填(?:写|入|上|成|为)?|输入|增加|加上?|减少|减[去掉]?)(?:[:,])?(百分之)?([负+-]?(?:\d+(?:\.\d+)?|[零〇一二三四五六七八九十两百千]+(?:点[零〇一二三四五六七八九]+)?))([十百千万亿]*)([%‰倍]?)/gu
+  return [...words.matchAll(operand)].map(match => {
+    const [,verb,percent,amount,scale,suffix] = match
+    const action = /^(?:加|增加)/u.test(verb!) ? 'add' : /^减/u.test(verb!) ? 'subtract' : 'set'
+    const input = amount!.replace(/〇/gu,'零').replace(/^\+/u,'')
+    const number = officeQuantity(input)
+    // Compare units explicitly. Never drop 亿, the percent sign, or
+    // an unparsed quantity, even when the leading digits agree.
+    const unit = scale! + (percent ? '%' : '') + suffix!
+    // “写入两倍的公式” and “改成一月” are not literal numeric
+    // assignments. A planner may format a value but not invent one.
+    const tail = words.slice(match.index + match[0].length)
+    const literal = action === 'set' && /^(?:$|[。!?,;、吧呀啊哦呢呗哈元个条件笔]|然后|接着|并且|再把|就行|谢谢)/u.test(tail)
+    return { action, number, token: number === undefined ? input : String(number), unit, literal }
+  })
+}
+
+const scalePowers = new Map<string, number>([
+  ['', 0], ['%', -2], ['‰', -3], ['十', 1], ['百', 2], ['千', 3], ['万', 4],
+  ['十万', 5], ['百万', 6], ['千万', 7], ['亿', 8], ['万亿', 12],
+])
+
+// Bind unstructured numeric replacements to the write payload as well
+// as to each other. This check can only reject a plan. It never supplies
+// an address, fills a missing cell or rescales the planner's answer.
+export function checkSpokenSheetValues(readings: string[], cells: unknown[]) {
+  if (readings.length !== 2) return
+  const operands = spokenSheetAmounts(readings[0]!)
+  if (!operands.some(o => o.literal)) return
+  const fail = () => { throw Error('拟写入的数值与口述不一致，原表未改。请确认数值和单位') }
+  if (operands.some(o => !o.literal)) return fail()
+  const repeat = operands.length === 1 && readings.every(s => /全部|统一|都(?:改|设|填|写)|每[一个]?[行列格]|填满/u.test(s))
+  if (!cells.length || (cells.length !== operands.length && !repeat)) return fail()
+  for (const [i,cell] of cells.entries()) {
+    const { number, unit } = operands[repeat ? 0 : i]!
+    const power = scalePowers.get(unit)
+    if (number === undefined || power === undefined) return fail()
+    // Shift the decimal point once. Repeated floating point arithmetic
+    // can reject a correctly supplied percent such as 3.14%.
+    const expected = Number(String(number) + 'e' + power)
+    if (!Number.isFinite(expected) || Math.abs(expected) > Number.MAX_SAFE_INTEGER || expected !== cell) return fail()
+  }
+}
+
 // Keep the introduction attached to the row until the two transcripts
 // can be checked against the actual records in the active sheet.
 const tableContext = /^((?:我(?:正|正在)?看着(?:这张)?表格?|在(?:当前|这张|现在这张)?表格?[里中上]|麻烦你?[一以]下|我想好了|啊对))[,。!]?((?:麻烦你?|帮我|请你?|给我)?[把将])/u

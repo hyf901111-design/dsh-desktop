@@ -10,7 +10,7 @@
       "coverage": "全球国家宏观年度指标",
       "parameters": {
         "country": "大写三字国家代码或WLD，同指标可用英文分号分隔最多12国，如CHN;USA;JPN。国家数乘年度数不超过100，coverage.missing列出缺值或缺行的国家和年份",
-        "indicator": "指标代码，如NY.GDP.MKTP.CD/SP.POP.TOTL/FP.CPI.TOTL.ZG",
+        "indicator": "指标代码，如 NY.GDP.MKTP.CD、FP.CPI.TOTL.ZG。总人口 SP.POP.TOTL 为人数，65 岁及以上人口占比 SP.POP.65UP.TO.ZS 与城镇人口占比 SP.URB.TOTL.IN.ZS 为百分数。",
         "start": "起始年，1900–当前年",
         "end": "结束年，最长30年"
       },
@@ -175,8 +175,9 @@
       "name": "USGS 地震目录",
       "category": "geography",
       "documentation": "https://earthquake.usgs.gov/fdsnws/event/1/",
-      "coverage": "全球最近24小时地震",
+      "coverage": "全球最近1至7天的地震，默认为24小时",
       "parameters": {
+        "days": "最近1至7个整天的滚动窗口，默认1",
         "minMagnitude": "-2至10，默认2.5",
         "limit": "1–100，默认20"
       },
@@ -191,7 +192,7 @@
       "rights": "美国政府公开数据；第三方例外遵守USGS说明",
       "queryable": true,
       "defaultEligible": true,
-      "reviewedOn": "2026-10-10"
+      "reviewedOn": "2026-12-28"
     },
     {
       "id": "crossref",
@@ -353,7 +354,7 @@
       "name": "腾讯财经公开报价",
       "category": "market",
       "documentation": "https://gu.qq.com/",
-      "coverage": "A股/港股/部分美股及指数",
+      "coverage": "A股/港股/部分美股及指数；仅核验通过的沪深A股另含成交量（手）与原报成交额（元）",
       "parameters": {
         "symbols": "1–12个代码数组，sh600519/sz000858/hk00700/usAAPL"
       },
@@ -372,6 +373,29 @@
       "queryable": true,
       "defaultEligible": true,
       "reviewedOn": "2026-10-10"
+    },
+    {
+      "id": "sina-index-months",
+      "name": "新浪财经指数月末点位",
+      "category": "market",
+      "documentation": "https://finance.sina.com.cn/stock/",
+      "coverage": "沪深主要指数，最近三个已结束的公历年内按日线取月末收盘点位，含上年12月基准。",
+      "parameters": {
+        "symbol": "沪深指数代码，带小写 sh 或 sz 前缀，如 sh000300",
+        "monthlyYear": "最近三个已结束的公历年之一"
+      },
+      "example": {
+        "symbol": "sh000300",
+        "monthlyYear": 2025
+      },
+      "cacheSeconds": 21600,
+      "access": "public-web-best-effort",
+      "authentication": "none",
+      "limitations": "公开网页接口，非交易所直连。按日线汇总，缺月份则不提供序列。与其他来源的小数位可能不同。",
+      "rights": "公开可访问不代表获准商业再分发，依新浪财经及相关市场的数据许可使用。",
+      "queryable": true,
+      "defaultEligible": true,
+      "reviewedOn": "2026-12-28"
     },
     {
       "id": "tencent-history",

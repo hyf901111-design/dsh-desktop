@@ -52,11 +52,22 @@ it('pairs a paused selection with a complete spoken dimension and checks the liv
   }
 })
 
+it('confirms the current dimensions without sending a redundant write',async()=>{
+  const {board,run,model}=setup()
+  const before=structuredClone(board.state.artifacts)
+  await run('把当前这张卡的宽度改成320像素','把当前这张卡片的宽度改成320像素。')
+  await run('来把当前卡片的高度直接改成240吧','来吧，当前卡片的高度直接改成240吧！')
+  expect(board.state.artifacts).toEqual(before)
+  expect(board.calls.some(c=>c.method==='inspect')).toBe(true)
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  expect(model).not.toHaveBeenCalled()
+})
+
 it('binds an abbreviated current card only to the single selected object and keeps both proposals literal',async()=>{
   for(const reverse of [true,false]){
     const {board,run,model}=setup()
     const name='补货跟踪'+randomInt(120,980)
-    const w=randomInt(315,361)
+    const w=randomInt(321,361)
     const rename='帮我把现在这个卡的标题改成'+name+'呗'
     const peer='帮我把现在这卡的标题改成'+name+'呗。'
     const pair=(x:string,y:string)=>reverse?run(y,x):run(x,y)
@@ -69,9 +80,69 @@ it('binds an abbreviated current card only to the single selected object and kee
   }
 })
 
+it('keeps the same corner across a paused pixel request and a pair of split measurements',async()=>{
+  for(const [side,id] of [['左上','a'],['右上','b'],['左下','c'],['右下','d']] as const) {
+    const {board,run,model}=setup()
+    const w=randomInt(341,372),h=randomInt(262,292)
+    const name='这'+side+'角啊，那张卡片帮我改成'
+    const first=name+h+'像素高'
+    const peer=first.replace('角','。角').replace('，','')
+    const other=side.includes('上')?side.replace('上','下'):side.replace('下','上')
+    const whole='嘿快把'+side+'那卡片的高度改成'+h+'宽度改成'+w+'吧'
+    const split='黑，快把。'+side[0]+'。'+side[1]+'。那卡片。的。高度。改成'+h+'，宽度改成'+w+'吧。'
+    for(const bad of [peer+'吗',peer.replace(side,other),peer.replace('像素',''),peer.replace('高','宽'),
+      peer.replace(String(h),String(h).split('').join('。')),peer+'再改标题',peer.replace('帮我','别')])
+      await run(first,bad).catch(()=>undefined)
+    for(const bad of ['他说'+split,split.replace('改成','不改成'),split.replace('宽度','高度'),
+      split.replace(String(w),String(w+1)),split.replace(String(h),String(h).split('').join(',')),
+      split.replace('吧。','倍。'),split.replace('吧。','吗？'),split+'再删掉它',split.replace('把。','看。')])
+      await run(whole,bad).catch(()=>undefined)
+    await run(split,split).catch(()=>undefined)
+    await run(split,' 黑'+whole.slice(1)).catch(()=>undefined)
+    // Even a fully agreed request must still fit the current board.
+    if (id==='a') await run(split.replace(String(h),'530'),whole.replace(String(h),'530')).catch(()=>undefined)
+    expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+    await run(peer,first.replace('，',''))
+    expect(board.state.artifacts.find(n=>n.id===id)!.height).toBe(h)
+    await run(split,whole)
+    expect(board.state.artifacts.find(n=>n.id===id)).toMatchObject({width:w,height:h})
+    for(const title of [side+'那卡片','快把'+side,'黑快把'+side,'这'+side+'角']){
+      board.state.artifacts.find(n=>n.id!==id)!.title=title
+      const height=String(h+12)
+      if(title.startsWith('这'))await run(first.replace(String(h),height),peer.replace(String(h),height)).catch(()=>undefined)
+      else await run(split.replace(String(h),height),whole.replace(String(h),height)).catch(()=>undefined)
+    }
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+
+it('matches an addressed selection on both readings without swallowing its title or a second instruction',async()=>{
+  const {board,run,model}=setup()
+  const input='小助手，把现在这张卡的标题改成流转清单呗'
+  const peer=input.replace('，','。')
+  for(const other of [peer.replace('现在','之前'),peer.replace('流转','库存'),peer.replace('小助手','我说'),
+    peer.replace('小助手。',''),peer+'算了',peer+'再把第一张改了',peer+'吗？']){
+    await run(input,other).catch(()=>undefined)
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+  await run(input,peer)
+  expect(board.state.artifacts.find(n=>n.id==='b')!.title).toBe('流转清单')
+  const h=randomInt(268,307)
+  const size='来把当前卡片的高度直接改成'+h+'吧'
+  await run(size,size.replace('来','来，'))
+  expect(board.state.artifacts.find(n=>n.id==='b')!.height).toBe(h)
+  for(const title of ['小助手','助手把现在','现在这张卡','当前卡片']) {
+    board.state.artifacts[0]!.title=title
+    await run(input.replace('流转','回访'),peer.replace('流转','回访')).catch(()=>undefined)
+  }
+  expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(2)
+  expect(model).not.toHaveBeenCalled()
+})
+
 it('requires the imperative and exact dimensions across a clipped opening before 当前卡片',async()=>{
   const {board,run,model}=setup()
-  const h=randomInt(221,278)
+  const h=randomInt(241,278)
   const clear='来把当前卡片的高度直接改成'+h+'吧'
   const second='来吧，当前卡片的高度直接改成'+h+'吧！'
   for(const other of [second.replace(String(h),'195'),second.replace('高度','宽度'),second.replace('当前','右侧'),
@@ -153,7 +224,7 @@ it('leaves competing titles, different card edits, quoted speech and missing lit
 
 it('keeps interjections and a noisy particle outside complete pixel edits with corroborated addresses',async()=>{
   const {board,run,model}=setup()
-  const width=randomInt(312,358)
+  const width=randomInt(321,358)
   const full='哎，赶紧。把。现在。这。张。卡片的。宽改成'+width+'像素呗。'
   const other='哎赶紧把现在这张卡片的宽改成'+width+'像素北'
   await run(full,other)
@@ -395,6 +466,51 @@ it('resolves an omitted selection verb ending before a property without erasing 
     expect(alt.board.calls.some(c=>c.method==='apply')).toBe(false)
   }
 })
+it('recognizes a time-qualified selected card after 把 or 将 without implying a selection change',async()=>{
+  for(const when of ['现在','目前','当前'])for(const direction of ['same','expanded','shortened']){
+    const {run,board,model}=setup()
+    const id=randomInt(2)?'a':'b'
+    board.state.selection.selectedNodeIds=[id]
+    const name=['出货结构','平均票价','客源变化','电费总额'][randomInt(4)]!
+    const lead=(randomInt(2)?'帮我把':'请将')+when
+    const phrase=lead+'选的那张卡片标题改成'+name
+    const before=structuredClone(board.state.artifacts)
+    expect(await run(phrase+'行不行？')).toContain(before.find(n=>n.id===id)!.title)
+    expect(await run(lead+'选的那张卡片高度调到'+randomInt(201,236)+'行不行？')).toContain('尚未修改')
+    expect(board.state.artifacts).toEqual(before)
+    const primary=direction==='shortened'?phrase.replace('选的','选中的'):phrase
+    const peer=(direction==='expanded'?phrase.replace('选的','选中的'):phrase)+'。'
+    await run(primary,peer)
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    expect(board.state.artifacts).toEqual(before.map(n=>n.id===id?{...n,title:name}:n))
+    expect(model).not.toHaveBeenCalled()
+  }
+})
+it('keeps ambiguous selection words and conflicting references out of the selected-card shortcut',async()=>{
+  const head='把现在选的那张卡片'
+  const request=head+'标题改成营业额'
+  for(const title of ['现在选','现在选的','现在选中的','现在选的那张','现在选的那张卡片','选的那张','选中的那张卡片']){
+    const {run,board}=setup()
+    board.state.artifacts[0]!.title=title
+    await run(request).catch(()=>{})
+    expect(board.calls.some(c=>c.method==='apply'),title).toBe(false)
+  }
+  const {run,board}=setup()
+  for(const other of ['把之前选的那张卡片','把没选的那张卡片','把现在选的两张卡片','把右下的卡片','现在选另一张卡片']){
+    const peer=request.replace(head,other)
+    await run(request,peer).catch(()=>{})
+    await run(peer,request).catch(()=>{})
+  }
+  for(const peer of [request+'吗',request+'，别动',request.replace('额','量'),'他说'+request]){
+    await run(request,peer).catch(()=>{})
+  }
+  for(const ids of [[],['a','b']]){
+    board.state.selection.selectedNodeIds=ids
+    await run(request).catch(()=>{})
+  }
+  expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
+
 it('binds the complete spoken selection to one live card and checks a proposed value without applying it',async()=>{
   for(const flip of [true,false]){
     const {run,board,model}=setup()
@@ -435,6 +551,47 @@ it('does not collapse a literal card name, competing address or multiple selecti
     await run(rename).catch(()=>{})
   }
   expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+})
+
+it('binds one postfixed axis to an unambiguous selection or corner only with two complete readings',async()=>{
+  for(const [axis,field] of [['宽','width'],['高','height']]as const){
+    const {board,run,model}=setup()
+    board.state.selection.selectedNodeIds=['b']
+    const n=field==='width'?randomInt(321,351):randomInt(196,234)
+    const lead='这卡片现在就给我调成'
+    const a=lead+n+'，那么'+axis+'。'
+    const b='这个卡片现在就给我调成'+n+'那么'+axis
+    const number=String(n)
+    for(const bad of [b+'吗',b+'行吗',b+'不要了','刚才说'+b,'如果'+b,
+        b.replace(number,String(n+1)),b.replace(number,number.split('').join(' ')),b.replace(number,number.split('').join('，')),
+        b.replace('那么','厘米'),b.replace('那么',''),b.replace('这个','那个'),b.replace('这个','左上角那个'),
+        b.slice(0,-1)+(axis==='高'?'宽':'高'),b+'再把标题改了']){
+      await run(a,bad).catch(()=>{})
+    }
+    await run(a,b,true).catch(()=>{})
+    for(const ids of [[],['a','b']]){
+      board.state.selection.selectedNodeIds=ids
+      await run(a,b).catch(()=>{})
+    }
+    board.state.selection.selectedNodeIds=['b']
+    board.state.artifacts[0]!.title='这卡片'
+    await run(a,b).catch(()=>{})
+    board.state.artifacts[0]!.title='本周汇总'
+    expect(board.calls.some(c=>c.method==='apply')).toBe(false)
+    const before=structuredClone(board.state.artifacts)
+    await run(a,b)
+    expect(board.state.artifacts).toEqual(before.map(v=>v.id==='b'?{...v,[field]:n}:v))
+    const condition=axis==='宽'?'窄':'矮'
+    const ask='左上角那张卡片太'+condition+'了，给我设成'+n+'像素'+axis
+    const other=ask.replace('，','')
+    for(const conflict of [other.replace('左上','右上'),other.replace('像素','厘米'),other.replace(condition,condition==='窄'?'矮':'窄')]){
+      await run(ask,conflict).catch(()=>{})
+    }
+    expect(board.calls.filter(c=>c.method==='apply')).toHaveLength(1)
+    await run(ask+'。',other)
+    expect(board.state.artifacts).toEqual(before.map(v=>v.id==='a'||v.id==='b'?{...v,[field]:n}:v))
+    expect(model).not.toHaveBeenCalled()
+  }
 })
 
 it('checks both postfixed axes before changing a spoken corner or a named card',async()=>{
@@ -1132,6 +1289,9 @@ it.each(['嗯，不好看，刚才那步先撤掉。','你把上一次的修改�
   '把方才对卡片做的那一处更改帮我撤掉吧',
   '刚刚那步，帮我退回去。',
   '刚才这步给我撤销一下吧。',
+  '麻烦先将刚才改组件的那一下撤掉吧','请先把刚刚修改卡片的这一步撤回来',
+  '刚刚编辑的这一步帮我撤了吧','先把方才调整卡片的那一次撤销',
+  '把刚刚这一次修改撤销，恢复原先的样子','请把刚才这步编辑撤掉，还原到之前的状态',
   '请把我刚才对卡片做的修改撤销一下',
   '把我刚才改的这一步给退回去。','将刚刚调整的那1步给撤销掉','哦，把我刚修改过的那一步帮我撤回吧。',
   '把刚才改的那步撤掉，我再看看。','哦对，把刚修改的这一步帮我退回来吧。','请将刚刚调整的这一步撤回就行。',
@@ -1177,6 +1337,8 @@ it.each([
   '就把我刚才对卡片做的修改撤回一下吗？',
   '把我刚才对卡片做的所有修改撤掉',
   '你刚才对卡片做的修改撤回了吗',
+  '把刚才这次编辑撤销，恢复到上周的状态','把刚才那次调整撤回再保存',
+  '先把刚刚修改卡片的这两步撤回来','我说先把刚才改卡片的那一下撤掉',
   '刚才那步我想想',
   '把刚刚对卡片做的两次调整撤销',
   '把我刚才对工作表做的修改撤回一下',
@@ -1313,6 +1475,29 @@ it('accepts different classifiers for one just-completed board edit only with ma
   await run(words,'把刚才做的那项给我撤回来')
   expect(board.state.artifacts).toEqual(before)
   expect(board.calls.filter(c=>c.method==='undo')).toHaveLength(1)
+})
+it('checks the one-field receipt and both readings after a spoken objection',async()=>{
+  const resize='把右下卡片的高度改成'+randomInt(196,254)+'像素'
+  const main='这一步改得不太合适，麻烦你撤销一步吧'
+  for(const text of [main,'刚才那下改完不好看，撤了吧','哎不对，这一次帮我给撤了']){
+    const {board,run,model}=setup()
+    const before=structuredClone(board.state.artifacts)
+    await run(resize)
+    expect(interfaceCandidate(text,'research'),text).toBe(true)
+    expect(await run(text,text.replace('，','')+'。')).toContain('撤销')
+    expect(board.state.artifacts).toEqual(before)
+    await expect(run(text)).rejects.toThrow()
+    expect(model).not.toHaveBeenCalled()
+  }
+  for(const peer of ['batch','别'+main,'有人说'+main,main+'吗？',main+'再改一次',main.replace('撤销','别撤销'),
+    main.replace('一步','两步'),main.replace('这一步','上次'),main.replace('不太','不'),main+'稍等']){
+    const {board,run}=setup()
+    await run(peer==='batch'?'把当前卡片的宽度设为325像素，高度改成215像素':resize)
+    const before=structuredClone(board.state.artifacts)
+    await expect(run(main,peer==='batch'?main:peer)).rejects.toThrow()
+    expect(board.state.artifacts).toEqual(before)
+    expect(board.calls.some(c=>c.method==='undo')).toBe(false)
+  }
 })
 it('uses a single fresh board edit for a spoken action with a trailing reference to the last step',async()=>{
   const resize='把右下卡片的高度改为'+randomInt(198,228)+'像素'

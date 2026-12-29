@@ -3,13 +3,14 @@ import { listCorrection, correctionApplies } from './list-correction'
 import { publicPageName } from '../../shared/spoken-navigation'
 import type { LiveScene } from '../../shared/command-live'
 import { usageAnswer, usageQuestion } from './interface-usage'
-import { assertTaskEdits, batchWitness, listBatch, needsTaskLookup, needsCategoryLookup, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
+import { assertTaskEdits, batchWitness, listBatch, needsTaskLookup, needsCategoryLookup, unresolvedListTail, assertSearchLiteral, assertRetainedQuery } from './interface-batch'
 import { confirmPanel, panelPhrase } from './interface-panel'
 import { inspectInventoryReading,inventoryReading,toolPredicate } from './interface-inventory'
 import { scopedListReading, readCategory } from './interface-scope'
 import { fixedSidebars, sidebarTarget, layoutSuggestion, observed } from './interface-series'
 import { isolatedOrder, layoutReview } from './interface-shell'
 import { sameBinding } from './workspace-intent'
+import { onlineFilePort } from './online-files'
 import { inspectHiddenName,recordDetails,recordHint,wantsRecordControl } from './scene-records'
 import { ListInspection } from './interface-slice'
 import { analysisCandidate, analyzeList, descriptiveRead, resolveDescription, statisticQuestion } from './interface-analysis'
@@ -155,6 +156,34 @@ export class ClientInterface {
   private readonly library:LibraryHistory={}
   constructor(private probe:InterfaceProbe,private navigate:Navigate,private current:()=>boolean,private interpret?:Interpret,private port?:ViewPort,private live?:LiveScene){this.board=new BoardControls(interpret)}
 
+  // A single cloud reading can navigate and filter public Odyssey
+  // controls. Give it a separate dialogue, without a model interpreter,
+  // document editing, a free-form target or access to the desktop runner.
+  onlineControls() {
+    let ticket:{token:string;signal:AbortSignal}|undefined
+    const reject=()=>{throw Error('在线单句仅支持打开客户端页面、切换侧栏和筛选列表')}
+    const port=this.port&&onlineFilePort(this.port,this.current)
+    const safe=(name:string)=>/^(?:category|library|status|type)\.|^(?:home|knowledge|scheduled|plugin|note|spreadsheet|presentation|research|image-factory|messaging|left|right|bottom)$/u.test(name)
+    return new ClientInterface(async (request,signal)=>{
+      ticket=undefined
+      const lookup=request.resolveControl
+      if (request.appearance||request.requirePoint||request.reference||request.indicate||
+          lookup&&(!('names' in lookup)||lookup.names.length!==1||!safe(lookup.names[0]!)))return reject()
+      const view=await this.probe(request,signal)
+      if(lookup&&'names'in lookup&&!signal.aborted&&view.token&&view.matches?.length===1&&view.matches[0]?.name===lookup.names[0])
+        ticket={token:view.token,signal}
+      return view
+    },async(target,signal)=>{
+      const token=ticket
+      ticket=undefined
+      if(typeof target==='string' ? !['scheduled','plugin','knowledge'].includes(target)
+        :target.kind==='visible'?(!token||target.token!==token.token||signal!==token.signal)
+        :!['panel','tab','knowledge','plugin'].includes(target.kind))return reject()
+      signal.throwIfAborted()
+      return this.navigate(target,signal)
+    },this.current,undefined,port,this.live)
+  }
+
   private indicated?:GuideSlot
   private question?:LiteralQuestion
   private layout?:{
@@ -162,6 +191,9 @@ export class ClientInterface {
     surface:InterfaceSnapshot['surface']
     expires:number
     expected:Parameters<typeof observed>[1][]
+  }
+  hasVisiblePage(name:string) {
+    return this.current() && this.live?.targets?.filter(t=>t.name===name&&t.area==='rail').length===1
   }
   unconfirmedList(text:string,binding?:InterfaceCommand['binding']){
     this.results.lost({text,binding})
@@ -314,7 +346,15 @@ export class ClientInterface {
         if(!sameBinding(request.binding,bound.current()))throw Error(blocked)
       }:check
       guard()
-      return activateControl(request, previous, this.probe, this.navigate, signal, guard)
+      let applied=false
+      const result=await activateControl(request, previous, this.probe, async(target,abort)=>{
+        await this.navigate(target,abort)
+        applied=true
+      }, signal, guard)
+      // Only a single acknowledged filter activation can release the
+      // earlier scope. Merely listing several matching controls cannot.
+      if(bound && request.voiceFinal && !request.local && applied)this.results.clear()
+      return result
     }
     if (
       wantsRecordControl(text) &&
@@ -523,7 +563,8 @@ export class ClientInterface {
     // The winning term still goes through query checks and readback.
     const agreedBox=request.searchWitness && local && (boxDictation(local)||disputedSearchVerb(local,text))
       ? this.witnessedBox(request,view,local,request.searchWitness) : undefined
-    const plan=agreedBox ?? listBatch(text, local, view)
+    const spokenLookup=request.voiceFinal===true && !local && request.binding?.mode===view.surface
+    const plan=agreedBox ?? listBatch(text, local, view, spokenLookup)
     if (this.retained) {
       if (!this.retained.matches(request, view)) this.retained = undefined
       else if (plan?.expectedQuery) plan.expectedQuery = this.retained.expected(request, plan.expectedQuery)
@@ -716,10 +757,14 @@ export class ClientInterface {
       }
     }
     fieldScope(view,steps)
+    const spokenFilters=request.voiceFinal && !request.local && steps.length>1 && steps.length<=3 &&
+      steps.every((step,i):step is InterfaceChange=>'field' in step &&
+        (i===steps.length-1 ? step.field==='search' && !!step.value : ['category','status','type'].includes(step.field)))
+      ? steps : undefined
     const groundedSearch = !batch && !program && (view.surface==='scheduled' || view.surface==='integrations') &&
-      request.binding?.mode===view.surface && request.local && this.port
+      request.binding?.mode===view.surface && this.port
       ? steps.length===1 && steps[0] && 'field' in steps[0] && steps[0].field==='search' && steps[0].value
-        ? [steps[0]] : repeatedFilterQuery(request,steps)
+        ? [steps[0]] : spokenFilters ?? repeatedFilterQuery(request,steps)
       : undefined
     if (groundedSearch) {
       view=await groundQuery(request,groundedSearch,view,this.probe,signal,check,'literal')
@@ -747,12 +792,15 @@ export class ClientInterface {
         const spokenEdits=heard ? edits.map(edit=>
           edit.field==='search'&&edit.value===picked.term ? {...edit,value:heard} : edit
         ) : edits
-        assertTaskEdits(text,spokenEdits)
+        assertTaskEdits(text,spokenEdits,!!request.voiceFinal&&!local)
         if(local)assertTaskEdits(local,spokenEdits)
       }
       // Check the assembled plan after both exact-batch and corroborated
       // search paths. Neither can silently leave half the request behind.
       const tasks=view.surface==='scheduled'
+      const choice=steps.length===1?steps[0]:undefined
+      if(request.voiceFinal&&!local&&choice&&'field'in choice&&choice.field!=='search'&&unresolvedListTail(text))
+        throw Error('没听清要在列表里做什么，已保留原筛选')
       const required=tasks?needsTaskLookup:needsCategoryLookup
       if (steps.some(step=>'field' in step) && (required(text) || local && required(local)) &&
           (!steps.some(step=>'field' in step && (tasks?step.field==='status'||step.field==='type':step.field==='category')) ||
@@ -783,8 +831,18 @@ export class ClientInterface {
         !sameBinding(request.binding,this.port?.current()) || steps.length!==1 || !steps[0] ||
         !('field' in steps[0]) || steps[0].field!=='search' || steps[0].value!==request.searchWitness))
       throw Error(blocked)
+    // A direct plan can contain the same route + filters + search as
+    // a choice sequence. Wait for the target list, verify all edits
+    // there and confirm the actual input before reporting success.
+    const first=steps[0],last=steps.at(-1)
+    const routed=!program && !batch && request.binding && this.port && first && 'go' in first &&
+      (first.go==='plugin'||first.go==='scheduled') && last && 'field' in last && last.field==='search' && last.value
+      ? steps.slice(1).filter((s):s is InterfaceChange=>'field' in s) : undefined
+    const arrival=routed?.length===steps.length-1 && routed.every((s,i)=>s.field!=='search'||i===routed.length-1)
+      ? routed : undefined
     const applied=await this.applySteps(view,request,steps,facts,signal,check,{
-      program,batch:batch ?? groundedSearch,verify,expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
+      program,batch:batch ?? groundedSearch ?? arrival,verify:verify??(groundedSearch&&batchWitness(groundedSearch,view)),expectedQuery:plan?.expectedQuery,watchSearch:!!slot?.listReceipt,
+      ...(arrival && {sequence:true,checkArrival:'routed' as const}),
     })
     view=applied.view
     const {completed,beforeSearch}=applied
@@ -854,7 +912,7 @@ export class ClientInterface {
       expectedQuery?:string
       watchSearch?:boolean
       sequence?:boolean
-      checkArrival?:boolean
+      checkArrival?:boolean|'routed'
       rail?:boolean
     }){
     const {program,batch}=options
@@ -935,7 +993,7 @@ export class ClientInterface {
               if (!batch || !binding || !request.binding || binding.mode!==surface ||
                   binding.ownerAccountId!==request.binding.ownerAccountId || !view.token) throw Error(blocked)
               arrived={...binding}
-              view=await groundQuery({...request,binding:arrived},batch,view,this.probe,signal,check,'arrival')
+              view=await groundQuery({...request,binding:arrived},batch,view,this.probe,signal,check,options.checkArrival==='routed'?'routed':'arrival')
               check()
             }
           }

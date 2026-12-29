@@ -1,3 +1,6 @@
+:root {
+  --town-pill: 999px;
+}
 html,
 body,
 main,
@@ -143,15 +146,15 @@ noscript {
 }
 #scene-floors {
   position: fixed;
-  top: 14px;
-  left: 16px;
+  top: 13px;
+  left: var(--town-next);
   z-index: 2;
   display: flex;
   align-items: center;
   color: var(--glass-text);
   background: var(--glass);
   backdrop-filter: blur(20px) saturate(130%);
-  border-radius: 10px;
+  border-radius: var(--town-pill);
   box-shadow: inset 0 0 0 1px var(--glass-rim), 0 2px 8px #0001;
   font: 550 13px/1 var(--ui-font);
   padding: 3px;
@@ -161,11 +164,11 @@ noscript {
 #scene-floors button {
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--town-pill);
 }
 #scene-floors button:disabled { cursor: default; opacity:.36; }
 #scene-floors button:enabled:hover { background: var(--compose-hover); }
-#scene-floors svg { width: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+#scene-floors svg { width: 15px; fill: currentColor; }
 #scene-floors span { min-width: 24px; text-align: center; font-variant-numeric:tabular-nums; }
 #quick-notice button { margin-left: 6px; font-weight: 600; text-decoration: underline; }
 #quick-notice {
@@ -623,7 +626,7 @@ noscript {
 .primary {
   color: #182530;
   background: #f1c48a;
-  border-radius: 10px;
+  border-radius: var(--town-pill);
   font-weight: 570;
   padding: 8px 16px;
   font-size: 14px;
@@ -714,7 +717,7 @@ noscript {
   display: flex;
   align-items: stretch;
   gap: 3px;
-  border-radius: 10px;
+  border-radius: var(--town-pill);
   background: #0d18246b;
   padding: 3px;
   border: 1px solid #e5edf00e;
@@ -726,7 +729,7 @@ noscript {
   color: #c4d2da;
   font-size: 13px;
   padding: 6px 0;
-  border-radius: 7px;
+  border-radius: var(--town-pill);
   gap: 4px;
 }
 .select-mode button[aria-pressed='true'],
@@ -1296,7 +1299,7 @@ body:has(#panel:not([hidden])) #speech-balloon {
   font-weight: 600;
   min-height: 32px;
   font-size: 13px;
-  border-radius: 9px;
+  border-radius: var(--town-pill);
   color: #253444;
   background: #edc68e;
   padding: 3px 12px;
@@ -1471,7 +1474,7 @@ body:has(#panel:not([hidden])) #speech-balloon {
   color:var(--glass-text);
   background:var(--glass-bg, var(--compose-bg));
   border:1px solid var(--glass-border);
-  border-radius:14px;
+  border-radius:20px;
   backdrop-filter:blur(24px);
   box-shadow:0 6px 22px #0002;
 }
@@ -1481,7 +1484,7 @@ body:has(#panel:not([hidden])) #speech-balloon {
   justify-content:flex-start;
   gap:9px;
   padding:6px;
-  border-radius:9px;
+  border-radius:var(--town-pill);
   font:400 14px/1.4 var(--ui-font);
 }
 :is(#quick-mentions, #meeting-actions #mentions) button:is(:hover,[aria-selected=true]){background:var(--compose-hover)}
@@ -1489,7 +1492,7 @@ body:has(#panel:not([hidden])) #speech-balloon {
 :is(#quick-mentions, #meeting-actions #mentions) .portrait img { max-width:29px }
 #composer:has(#quick-at:not([hidden])) { grid-template-columns:auto minmax(0,1fr) 26px 30px; }
 #composer #quick-at {
-  width:26px; height:28px; padding:0; border-radius:6px;
+  width:26px; height:28px; padding:0; border-radius:var(--town-pill);
   font:500 17px/1 var(--ui-font); color:var(--glass-muted);
 }
 #composer #quick-at:is(:hover,[aria-expanded=true]) { background:var(--compose-hover); color:var(--glass-text); }
@@ -1516,14 +1519,14 @@ body:has(#panel:not([hidden])) #speech-balloon {
   --chair-taken: #68676b;
 }
 #cinema svg { flex: none; }
-#cinema button { gap: 6px; border-radius: 7px; padding: 0 9px; height: 30px; white-space: nowrap; }
+#cinema button { gap: 6px; border-radius: var(--town-pill); padding: 0 9px; height: 30px; white-space: nowrap; }
 #cinema button:not(:disabled):hover { background: var(--compose-hover); }
 #cinema button[aria-expanded=true] { background: var(--compose-hover); }
 #cinema :focus-visible { outline: 2px solid #6e9ada; outline-offset:-1px; }
 #cinema-bar, #transport, .cinema-panel, #cinema-hint, #cinema-status {
   position: absolute;
   border: 1px solid var(--glass-rim);
-  border-radius: 12px;
+  border-radius: 20px;
   background: var(--glass);
   backdrop-filter: blur(22px) saturate(1.12);
   box-shadow: 0 1px 3px var(--glass-border),0 6px 17px #1113;
@@ -1532,10 +1535,10 @@ body:has(#panel:not([hidden])) #speech-balloon {
 #cinema-bar, #transport {
   display:flex; align-items:center; gap:2px; transition:opacity .19s;
 }
-#cinema-bar { top:11px; right:13px; padding:3px; }
+#cinema-bar { border-radius:var(--town-pill); top:11px; right:13px; padding:3px; }
 #cinema #cinema-bar > :not([hidden]) {
   display:inline-flex; align-items:center; justify-content:center;
-  padding:0 9px; height:30px; gap:5px; border-radius:8px;
+  padding:0 9px; height:30px; gap:5px; border-radius:var(--town-pill);
   font:500 13px/1 var(--ui-font); white-space:nowrap;
 }
 #cinema #cinema-bar > :is([aria-current],[aria-pressed=true]) {
@@ -1576,14 +1579,14 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
 @media(max-width:500px) {
   #cinema-bar #house-light span { display:none; }
 }
-@media(max-width:380px) {
+@media(max-width:470px) {
   #cinema-bar :is(#wide-now,#watch,#present-media,#speaker-seat,#speaker-exit) svg,
   #cinema-bar #chairs svg:not(:last-child) { display:none; }
 }
 #cinema[data-quiet] #transport:not(:hover,:focus-within) { opacity:0; }
 #cinema[data-quiet] #cinema-bar:not(:hover,:focus-within) { opacity:.76; }
 #cinema-hint,#cinema-status {
-  padding:6px 11px; border-radius:9px; background:var(--reply-bg); font-size:12px;
+  padding:6px 11px; border-radius:var(--town-pill); background:var(--reply-bg); font-size:12px;
 }
 #cinema-status { left:50%; top:65px; transform:translateX(-50%); width:max-content; max-width:85%; }
 .cinema-panel {
@@ -1632,7 +1635,7 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
 #clear-films,#cinema-queue button:last-child { color:var(--compose-muted); font-size:12px; }
 #transport {
   bottom:calc(var(--pad) + 58px); left:50%; transform:translateX(-50%);
-  padding:4px 10px 4px 5px; width:min(516px,calc(100vw - 30px)); border-radius:13px; gap:7px;
+  padding:4px 10px 4px 5px; width:min(516px,calc(100vw - 30px)); border-radius:var(--town-pill); gap:7px;
 }
 #transport time { font-size:11px; font-variant-numeric:tabular-nums; }
 #transport button { width:27px; padding:0; }
@@ -1664,7 +1667,7 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
   color: var(--glass-text);
   background: var(--reply-bg);
   border: 0;
-  border-radius: 15px;
+  border-radius: 22px;
   padding: 12px 15px;
   box-shadow: inset 0 0 0 1px var(--glass-rim), 0 0 0 1px var(--glass-border), 0 6px 24px #0b162a18;
   --gold: var(--compose-fg);
@@ -1676,7 +1679,7 @@ body:has(#composer[hidden]) #cinema :is(#page-deck, #transport) { bottom: var(--
   background: transparent;
   color: var(--glass-text);
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--town-pill);
   font: 500 13px/19px var(--ui-font);
   white-space: nowrap;
 }

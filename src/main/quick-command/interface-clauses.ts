@@ -52,6 +52,16 @@ export function searchTail(tail: string, lead='') {
 // Preserve short names and lexical endings. Do not apply this to a
 // literal assignment, a quoted value or a counted string.
 export const searchWordEnding = /(?:[贴酒网水清餐书氧奶茶]|咖啡|音乐|休闲)吧$|(?:花|借|还)呗$/u
+// Only an explicit lookup with the complete, unquoted spoken term at
+// the end can restore 呗. A literal assignment or a different spelling
+// is never a match. Use the same check when validating a task pair.
+export function spokenListLiteral(raw:string, parsed:string){
+  const text=raw.trim().replace(/[。！!]+$/u,'')
+  if(!/^\p{Script=Han}{2,15}$/u.test(parsed)||!text.endsWith(parsed+'呗'))return parsed
+  const lead=text.slice(0,-parsed.length-1)
+  return /(?:搜(?:索)?|查找|检索)(?:一下)?$/u.test(lead)?parsed+'呗':parsed
+}
+
 export function spokenSearchEnd(value: string) {
   return !searchWordEnding.test(value) && /^[\p{L}\d_.-]{2,60}[呗吧]$/u.test(value) ? value.slice(0,-1) : value
 }

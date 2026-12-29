@@ -356,7 +356,8 @@ export function drawOrdering(p,part,ctx,agreement,options){
    repo.title=name(i)
    el(repo,'span','hint',parts[0])
    el(repo,'span','',parts.slice(1).join('/'))
-   const stars=popularity>0&&Number.isFinite(data.rows[i][popularity])?data.rows[i][popularity].toLocaleString('en-US')+' Stars':''
+   const count=popularity>0?data.rows[i][popularity]:undefined
+   const stars=Number.isFinite(count)?count.toLocaleString('en-US')+(count===1?' Star':' Stars'):''
    let description
    if(known){
     const stamp=el(row,'span','push-elapsed')

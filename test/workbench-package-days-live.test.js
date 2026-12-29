@@ -28,6 +28,26 @@ it('keeps a four-week comparison, its share and inspectable dates on one rolling
  expect(panelComposition(panel,comparison)).toMatchObject({rows:['rank: name spark value'],first:'composed'})
 })
 
+it.runIf(process.env.EWORK_VERIFY_DOWNLOAD_TIMING)('separates a review purpose and date picker from the live npm window',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const dir=process.env.EWORK_VERIFY_DOWNLOAD_TIMING
+ const {request,schemas}=JSON.parse(readFileSync(dir+'/initial.json','utf8'))
+ const [source]=JSON.parse(readFileSync(dir+'/native.json','utf8')).filter(card=>card.publicData?.profile==='npm-daily')
+ const bind=text=>{
+  const {views}=planningBindings(text)
+  if(!initialDownloadContext({},schemas,text,views))return
+  return views[0].publicData
+ }
+ expect(source.publicData.requests.map(item=>JSON.parse(item.parameters_json).dailyDays)).toEqual([28,28,28])
+ expect(source.publicData.intervalMinutes).toBe(1440)
+ expect(bind(request)).toEqual(source.publicData)
+ expect(bind(request.replace('选一天','选择某日').replace('每周复盘','每月复盘'))).toEqual(source.publicData)
+ expect(bind(request.replace('28 个完整自然日','四周').replace('选一天','点选任意一天'))).toEqual(source.publicData)
+ for(const more of ['还要制作网页','再做一张折线图','上周的变化','前一天的对比','每周平均下载量','每周刷新一次','以北京时间汇总']){
+  expect(bind(request+more),more).toBeUndefined()
+ }
+})
+
 it('distinguishes daily values from checking for updates and preserves the requested window',()=>{
  const daily=text=>planningBindings(text).views.find(v=>v.id==='npm-daily')?.publicData
  expect(daily(comparison.replace('四个包','4个包'))).toEqual(daily(comparison))

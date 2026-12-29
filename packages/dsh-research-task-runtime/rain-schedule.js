@@ -14,9 +14,27 @@ export const rainWindowStyle=`
 .rain-title .rain-times{display:flex;align-items:baseline;gap:3px 10px;flex-wrap:wrap;padding:0 2px 2px 0}
 .rain-times b{font-size:clamp(19px,3.1cqi,24px)}
 .rain-times span{font-weight:540;line-height:1.6}
-.rain-windows{display:flex;justify-content:start;gap:5px;flex:1 0 100%}
-.rain-windows button{display:inline-flex;align-items:baseline;gap:3px 7px;flex-wrap:wrap}
-.rain-windows .duration{color:var(--muted)}
+.rain-title .rain-windows{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 8px;max-height:130px;
+ flex:1 0 100%;padding:2px 0 3px;font-variant-numeric:tabular-nums
+}
+.rain-windows button{
+ display:flex;align-items:baseline;justify-content:space-between;gap:2px 7px;flex-wrap:wrap;
+ min-width:0;min-height:27px;padding:4px 7px;border-color:transparent;text-align:left
+}
+.rain-windows button:not([aria-current=true]):hover{background:var(--wash)}
+.rain-windows .duration{color:var(--muted);margin-left:auto;white-space:nowrap}
+@container query (max-width:535px){
+ .rain-title .rain-windows{grid-template-columns:1fr;gap:2px}
+}
+@container query (min-width:866px){
+ .rain-title .rain-windows:has(>button:nth-child(4):last-child){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@container query (min-width:787px){
+ .rain-title .rain-windows:has(>button:nth-child(5)),.rain-title .rain-windows:has(>button:nth-child(3):last-child){
+  grid-template-columns:repeat(3,minmax(0,1fr))
+ }
+}
 .rain-windows [aria-current=true] .duration{color:inherit}
 .rain-ledger{display:grid;gap:8px;align-items:start;padding:7px 0}
 .rain-ticker{display:grid;gap:5px}
@@ -25,6 +43,7 @@ export const rainWindowStyle=`
 .rain-ticker i[data-run]{background:var(--ink)}
 .rain-ticker i[data-day]{border-left:2px solid var(--paper)}
 .rain-ticker .hour-slots i[aria-current]{outline-color:var(--sherlock-text)}
+.rain-chart+.rain-ticker{margin-top:2px}
 .rain-ticker .hour-labels{position:relative;height:17px;font-variant-numeric:tabular-nums;line-height:17px;font-size:12px}
 .rain-ticker .hour-labels span{position:absolute;top:0;white-space:nowrap}
 .rain-ledger .hour-focus{line-height:1.45;align-items:center}
@@ -107,6 +126,10 @@ export const rainWindowStyle=`
 .rain-audit button{padding:1px 3px;font-size:12px;font-weight:530}
 .rain-audit td span{display:block;color:var(--muted);font-size:11px}
 .rain-explain{font-size:12px}
+.rain-review-ranges{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 8px;font-size:12px}
+.rain-review-ranges button{font-variant-numeric:tabular-nums;color:var(--action);text-align:left}
+.rain-review .rain-explain{margin:3px 0;line-height:1.6}
+.rain-review+.rain-audit{margin-top:6px}
 @container query (max-width:535px){
  .rain-title .rain-times{flex:1 0 100%;padding:0;gap:3px 8px}
  .rain-title .rain-times b{font-size:18px}
@@ -129,6 +152,37 @@ export const rainWindowStyle=`
 }
 `
 
+// Compare only identical valid hours. A shifted horizon, missing value
+// or changed filter must not be mistaken for a revised forecast.
+export function rainChanges(data,sites,op,bound,ticks){
+ const d=data?.exploration,older=d?.previousRain
+ if(!older||!['lt','lte','eq'].includes(op)||!Number.isFinite(bound)||bound<0||
+    sites.length!==2||sites[0]===sites[1]||d.labels?.length!==2||!sites.every(s=>d.labels.includes(s))||
+    d.fields?.length!==1||d.fields[0].name!=='下一小时降水量'||d.fields[0].unit!=='mm'||
+    d.fields[0].fields?.join(',')!=='1,2'||!Array.isArray(older.rows)||older.rows.length!==data.rows.length||
+    !Array.isArray(d.published)||!Array.isArray(older.published)||d.published.length!==2||older.published.length!==2||
+    !older.published.every((t,i)=>Date.parse(t)<=Date.parse(d.published[i]))||
+    !older.published.some((t,i)=>Date.parse(t)<Date.parse(d.published[i])))return
+ const match=x=>op==='lt'?x<bound:op==='lte'?x<=bound:x===bound
+ const valid=row=>Array.isArray(row)&&row.length===3&&row.slice(1).every(v=>Number.isFinite(v)&&v>=0)
+ const before=new Map(older.rows.map(row=>[row?.[0],row]))
+ const now=new Map(data.rows.map(row=>[row[0],row]))
+ if(before.size!==older.rows.length||now.size!==data.rows.length)return
+ const period=[],gained=[],lost=[]
+ let overlap=0
+ for(const [i,t]of ticks.entries()){
+  const a=before.get(t),b=now.get(t)
+  if(!a||!b)continue
+  overlap++
+  if(!valid(a)||!valid(b))continue
+  period.push(i)
+  const prior=a.slice(1).every(match),next=b.slice(1).every(match)
+  if(next&&!prior)gained.push(i)
+  if(prior&&!next)lost.push(i)
+ }
+ if(overlap)return {overlap,period,gained,lost}
+}
+
 // A zero forecast is known, a missing next_1_hours total is not.
 // Draw temperatures only when requested and rainfall is uniformly zero.
 // Choosing an hour never changes the length of the forecast window.
@@ -137,7 +191,7 @@ export function drawRainSchedule(p,head,options,clock){
   exact,verdict,rawPair,jump,navigate,edit,fields}=options
  const {runs,span,until,adjacent}=clock
  const n=labels.length,sites=rows.map(row=>row.a.key[2])
- const best=runs.reduce((a,b)=>a.length>=b.length?a:b,[])
+ const {best}=clock
  const tied=runs.filter(g=>g.length===best.length).length>1
  const chosen=runs.find(group=>group.includes(focused))
  const missing=status.filter((_,i)=>rows.some(r=>r.results[i]===null)).length
@@ -271,6 +325,11 @@ export function drawRainSchedule(p,head,options,clock){
   el(title,'span','',allZero?'各小时起点的'+main[0].key[0]:'每小时降水量')
   el(title,'span','',low+' – '+high+' '+unit)
   const lane=el(section,'div','rain-chart')
+  // Keep the scale with the bars even if the details wrap between
+  // the hourly strip and this chart. Reuse the same date boundaries.
+  const axis=el(section,'div','rain-ticker')
+  axis.setAttribute('aria-hidden','true')
+  axis.append(times.cloneNode(true))
   tracks.push(lane)
   const width=720,h=80,w=width/n,dx=i=>(i+.5)*w,dy=v=>5+70*(high-v)/(high-low)
   const svg=vec(lane,'svg',{viewBox:'0 0 720 80',preserveAspectRatio:'none','aria-hidden':true})
@@ -341,6 +400,40 @@ export function drawRainSchedule(p,head,options,clock){
   track.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')show(index(e))})
   track.addEventListener('pointerleave',()=>show(focused))
   track.addEventListener('click',e=>jump(index(e)))
+ }
+ // Compare against the preceding saved issuance by effective hour.
+ // Re-evaluate both sets using the active filter, including after edits.
+ const changes=options.rainChanges?.(options.data,sites,ceiling?.op??'eq',ceiling?.amount??0,labels)
+ if(changes){
+  const {period,overlap,gained,lost}=changes
+  const previous=options.data.exploration.previousRain
+  const review=el(p,'details','predicate-guide rain-audit rain-review')
+  const title=el(review,'summary')
+  el(title,'span','','与上次预报重叠 '+overlap+' 小时')
+  const delta=!period.length?'缺测，无法比较':gained.length||lost.length?
+    [gained.length?'新增 '+gained.length+' 小时':'',lost.length?'减少 '+lost.length+' 小时':''].filter(Boolean).join(' · '):
+    (period.length===overlap?'符合时段未变':'可比时段未变')
+  el(title,'span','hint',delta)
+  const stamp=value=>new Date(Date.parse(value)+(zone==='北京时间'?28800000:0)).toISOString().slice(5,16).replace('T',' ')
+  const published=values=>[...new Set(values.map(stamp))].join(' / ')
+  const issued=published(previous.published)+' → '+published(options.data.exploration.published)
+  el(review,'p','rain-explain','发布时间（'+zone+'） · '+issued)
+  if(period.length<overlap)el(review,'p','rain-explain',(overlap-period.length)+' 小时有缺测，不参与比较。')
+  for(const [label,indices]of [['新增',gained],['减少',lost],...(!gained.length&&!lost.length?[['可比',period]]:[])]){
+   if(!indices.length)continue
+   const ranges=[]
+   for(const i of indices){
+    if(!ranges.length||!adjacent(ranges.at(-1).at(-1),i))ranges.push([])
+    ranges.at(-1).push(i)
+   }
+   const list=el(review,'div','rain-review-ranges')
+   el(list,'span','hint',label)
+   for(const group of ranges){
+    const i=group[0]
+    const link=btn(list,'',dateRange(group),()=>jump(i),'rain-compare-'+i)
+    named(link,label+' · '+windowLabel(group)+'，定位起点')
+   }
+  }
  }
  const guide=el(p,'details','predicate-guide rain-audit')
  const summary=el(guide,'summary')

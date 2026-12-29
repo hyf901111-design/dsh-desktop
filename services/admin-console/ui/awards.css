@@ -1,0 +1,149 @@
+.honor-editor {
+  display: grid;
+  grid-template-columns: minmax(175px, 25%) minmax(0, 1fr);
+  height: clamp(320px, 51vh, 540px);
+  margin: 14px 0;
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 12px;
+  overflow: hidden;
+  font-size: 14px;
+}
+.honor-editor aside,
+.honor-editor section {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px;
+}
+.honor-editor aside {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  padding: 12px;
+  gap: 10px;
+}
+.honor-editor aside > div {
+  overflow: auto;
+}
+.honor-editor aside button {
+  display: block;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 8px;
+  text-align: left;
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.honor-editor aside button:is(:hover, [aria-pressed='true']),
+.honor-confirm {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.honor-editor small,
+.honor-editor label,
+.honor-row span,
+.honor-empty {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+.honor-empty {
+  display: grid;
+  height: 100%;
+  place-items: center;
+  font-size: 14px;
+}
+.honor-editor form {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.8fr) 1fr minmax(120px, 1fr);
+  gap: 12px;
+  margin: 16px 0;
+  align-items: end;
+}
+.honor-editor label:nth-child(4) {
+  grid-column: span 2;
+}
+.honor-editor :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  margin-top: 4px;
+  color: var(--text);
+  border: 1px solid var(--border);
+  background: var(--card);
+  border-radius: 8px;
+  height: 35px;
+  padding-inline: 10px;
+  font-size: 13px;
+}
+.honor-editor h4 {
+  margin: 21px 0 7px;
+}
+.honor-row,
+.honor-confirm {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  padding-block: 12px;
+}
+.honor-row div,
+.honor-confirm span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.honor-confirm {
+  border: none;
+  padding: 10px;
+  border-radius: 9px;
+  gap: 8px;
+}
+@media (max-width: 830px) {
+  .honor-editor form {
+    grid-template-columns: 1fr 1fr;
+  }
+  .honor-editor label:first-child {
+    grid-column: span 2;
+  }
+  .honor-editor .button {
+    justify-self: start;
+  }
+  .honor-editor {
+    grid-template-columns: 150px 1fr;
+  }
+  .honor-confirm {
+    flex-wrap: wrap;
+  }
+  .honor-confirm span {
+    min-width: 100%;
+  }
+}
+.honor-access {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 14px 0 10px;
+  padding: 14px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+.honor-access > div {
+  flex: 1 1 190px;
+}
+.honor-access button {
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.honor-tag {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: light-dark(#1557a3, #a2caff);
+  background: color-mix(in srgb, #4b91f1 14%, transparent);
+}

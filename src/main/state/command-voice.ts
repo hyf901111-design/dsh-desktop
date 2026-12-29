@@ -48,7 +48,7 @@ function possibleRevision(text:string) {
 }
 
 // Bare 看表呢 can be a question, or a location followed by 把 and a
-// batch of edits. Keep subsequent audio local until the complete topic,
+// named edit or batch. Keep later audio local until the complete topic,
 // axis, names and values are all present on the original sheet.
 const tableTopic = /^(看(?:这张)?表)格?呢[,，]?$/u
 function continuesTopic(lead: string, text: string) {
@@ -445,7 +445,10 @@ export class CommandVoice {
       if (pcm && !last && this.spare && this.canConnect()) this.discardAgedSpare(3400)
       this.prepare()
       if (pcm && !last) this.spare?.reserveForSpeech()
-      if ((this.reader?.ready || this.reader?.loadingModel) && !this.proof) {
+      // The previous utterance may still be decoding as this one starts.
+      // Keep this phrase's evidence from its first frame, just as during
+      // warm-up. Decoding still requires an idle reader and never queues.
+      if (!this.proof && (this.reader?.ready || this.reader?.loadingModel || this.reader?.model)) {
         this.choice = new ChoiceAudio()
         if (this.prefix) this.choice.observe('local', this.prefix)
       }
@@ -696,6 +699,8 @@ export class CommandVoice {
       read.amountConflict = async signal => this.active() && choice.amountConflict(reader, finalText, signal)
       read.rowConfirmed = (device,hosted) => this.active() && stream.closed && !attribution.reported &&
         device === finalText && choice.rowConfirmed(device,hosted)
+      read.headerConfirmed = (device,hosted) => this.active() && stream.closed && !attribution.reported &&
+        device === finalText && choice.headerConfirmed(device,hosted)
       read.pixelsConfirmed = (device,hosted) => this.active() && stream.closed && !attribution.reported &&
         device === finalText && choice.pixelsConfirmed(device,hosted)
     }

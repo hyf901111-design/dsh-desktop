@@ -105,6 +105,7 @@ import { registerCanvasUseTasks } from './canvas-use-tasks.js'
 import { freeDataInstruction, POLICY_SOURCE_GUIDANCE } from './free-data-skill.js'
 import { registerPublicDataTool } from './public-data-tool.js'
 import { createPublicDataClient } from './public-data-client.js'
+import { readDailyCheck } from './workbench-daily-check.js'
 import { preparePublicDataPanel, validatePublicDataPanel, publicDataNewsTaskRequirement, publicDataNewsTaskType } from './workbench-public-data.js'
 import {composeOutput, cleanComposition, panelComposition} from './workbench-composition.js'
 import {newsSourceScopeIssue,newsScopeInstruction,generalNewsScope} from './news-source-scope.js'
@@ -209,7 +210,7 @@ const TOOL_LABELS = new Map([
   ['research_workbench_create', '规划工作台组件']
 ])
 const PUBLIC_DATA_PROGRESS = new Map([
-  ['tencent-quotes','腾讯财经行情'], ['tencent-history','腾讯财经历史行情'],
+  ['tencent-quotes','腾讯财经行情'], ['tencent-history','腾讯财经历史行情'], ['sina-index-months','新浪财经指数月末点位'],
   ['kraken-ticker','Kraken 行情'], ['kraken-candles','Kraken 历史行情'],
   ['coinbase-ticker','Coinbase 行情'], ['coinbase-candles','Coinbase 历史行情'],
   ['sina-news','新浪财经资讯'], ['eastmoney-news','东方财富资讯'],
@@ -1065,7 +1066,7 @@ function taskDocument(task) {
     ...(task.detail === undefined ? {} : { detail: task.detail }),
     ...(task.sources === undefined ? {} : { sources: task.sources }),
     ...(task.prompt === undefined ? {} : { prompt: task.prompt }),
-    ...(task.publicData ? { publicData: task.publicData, title: task.title, type: task.type, publicDataPrompt: task.publicDataPrompt, reading:task.reading } : {}),
+    ...(task.publicData ? { publicData: task.publicData, title: task.title, type: task.type, publicDataPrompt: task.publicDataPrompt, reading:task.reading, ...(task.dailyCheck && {dailyCheck:task.dailyCheck}) } : {}),
     ...(task.preparedRequirement === undefined ? {} : {preparedRequirement:task.preparedRequirement}),
     ...(task.viewEditSource === undefined ? {} : {viewEditSource:task.viewEditSource}),
     state: task.state,
@@ -1225,6 +1226,7 @@ function restoredTask(raw, now) {
     task.publicData = validatePublicDataPanel(stored.publicData, stored.type)
     task.title = requiredString(stored.title, 80, '免费源组件标题无效')
     task.type = stored.type
+    if (readDailyCheck(stored.dailyCheck)) task.dailyCheck = readDailyCheck(stored.dailyCheck)
     task.publicDataPrompt = typeof stored.publicDataPrompt === 'string' ? stored.publicDataPrompt : stored.prompt
     if (cleanComposition(stored.reading?.rows)) task.reading = stored.reading
   }
@@ -1449,7 +1451,8 @@ export class ResearchTaskRuntime {
         }
         else return (await this.startPublicDataBatch({ parentSessionId: request.parentSessionId, panels: [{
           canvasNodeId: request.canvasNodeId, prompt: original.prompt, publicDataPrompt: original.publicDataPrompt,
-          title: original.title, type: original.type, publicData: original.publicData, reading: original.reading
+          title: original.title, type: original.type, publicData: original.publicData, reading: original.reading,
+          ...(original.dailyCheck && {dailyCheck:original.dailyCheck})
         }] }))[0]
       }
     }
@@ -1626,6 +1629,7 @@ export class ResearchTaskRuntime {
       ...validateResearchTaskStart({ parentSessionId: parent, canvasNodeId: panel.canvasNodeId, kind: 'container', prompt: panel.prompt }),
       publicData: validatePublicDataPanel(panel.publicData, panel.type), title: requiredString(panel.title, 80, '免费源组件标题无效'), type: panel.type,
       publicDataPrompt: panel.publicDataPrompt ?? panel.prompt,
+      ...(readDailyCheck(panel.dailyCheck) && {dailyCheck:readDailyCheck(panel.dailyCheck)}),
       ...(panel.reading ? {reading:panel.reading} : {})
     }))
     if (new Set(requests.map(r => r.canvasNodeId)).size !== requests.length) throw new ResearchTaskError('INVALID_REQUEST', '组件标识重复')
@@ -1652,10 +1656,38 @@ export class ResearchTaskRuntime {
     }
   }
 
+  // Keep the accepted plan and original start time during one provider
+  // backoff. The timer holds no worker slot. A retry goes through the
+  // same queue, cache, pacing and version checks as the first read.
+  deferWorldBankRead(task, error) {
+    const { signal } = task.controller
+    const seconds = error?.retryAfterSeconds
+    if (this.disposed || signal.aborted || task.bankRetried || error?.code !== 'TIMEOUT' ||
+        !Number.isInteger(seconds) || seconds < 1 || seconds > 60 ||
+        !task.publicData.requests.every(r => r.source === 'world-bank')) return false
+    task.bankRetried = true
+    this.appendEvent(task, { type: 'tool-finished', failed: true })
+    this.appendEvent(task, { type: 'tool-started', tool: '等待世界银行',
+      detail: '来源响应超时，保留计划，' + seconds + ' 秒后自动重试一次' })
+    const cancel = () => clearTimeout(timer)
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', cancel)
+      if (this.disposed || signal.aborted || terminalState(task.state)) return
+      this.publicDataPending.push(task)
+      this.pumpPublicData()
+    }, seconds * 1000)
+    signal.addEventListener('abort', cancel, { once: true })
+    return true
+  }
+
   async runPublicData(task) {
     try {
-      task.state = 'running'; task.startedAt = this.now()
-      this.appendEvent(task, { type: 'started' })
+      if (task.bankRetried) {
+        this.appendEvent(task, { type: 'tool-finished', failed: false })
+      } else {
+        task.state = 'running'; task.startedAt = this.now()
+        this.appendEvent(task, { type: 'started' })
+      }
       this.appendEvent(task, { type: 'tool-started', tool: '读取免费数据', detail: task.publicData.requests.map(r => r.source).join('、') })
       await this.persist()
       const result = await preparePublicDataPanel(task, this.publicDataClient, task.controller.signal, new Date(this.now()))
@@ -1673,6 +1705,7 @@ export class ResearchTaskRuntime {
       this.retainPublicResults?.()
     } catch (error) {
       if (task.cancelRequested || terminalState(task.state)) return
+      if (this.deferWorldBankRead(task, error)) return
       await this.finish(task, 'failed', { error: publicProgressText(error.message) || '免费来源暂不可用，请重试。' })
     }
   }

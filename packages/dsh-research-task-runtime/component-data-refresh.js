@@ -16,9 +16,11 @@ import {applyObservedPresentation,observedPresentationMetadata} from './componen
 import {calculateSourceValue,validateSourceReduction,reduceSourceValues} from './component-derived-values.js'
 import {normalizeObservedUnitMapping} from './component-unit-projection.js'
 import {fundCalendar} from './workbench-fund-close.js'
-import {afterFundClose,checkCloseInterval,isFundClose,nextComponentCheck,nextFundClose} from './workbench-fund-clock.js'
+import {dailyEcbReference} from './workbench-reference-clock.js'
+import {bindingDailyCheck,dailyTarget} from './workbench-daily-check.js'
+import {afterFundClose,checkCloseInterval,isFundClose,nextComponentCheck,nextFundClose,sessionQuotes,quoteWindow} from './workbench-fund-clock.js'
 import {materializeObservedWorkbenchRefresh} from './workbench-observed-refresh.js'
-import {assertObservationProgress} from './workbench-measurements.js'
+import {nextMeasurement} from './workbench-measurements.js'
 import {includesRequestCredentials} from './component-request-credentials.js'
 const record=v=>v!==null&&typeof v==='object'&&!Array.isArray(v)
 const forbidden=new Set(['__proto__','constructor','prototype'])
@@ -539,6 +541,20 @@ export function decodeDataResponse(value){
  }
  return result
 }
+// The selected wall time is authoritative. Earlier desktop builds
+// could store the provider's normal publication slot beside an explicit
+// daily clock. Rebuild future slots, but keep a missed check eligible
+// today. This is an in-memory schedule only. Visibility still gates I/O.
+function restoredCheck(binding,now){
+ if(!binding.enabled)return null
+ const earliest=now+5000
+ const {intervalMinutes,mapping,nextRun}=binding
+ const daily=bindingDailyCheck(mapping,intervalMinutes)
+ if(!daily)return Math.max(earliest,nextRun??0)
+ const target=nextRun>now?nextComponentCheck(mapping,intervalMinutes,now):dailyTarget(daily,now)
+ return Math.max(earliest,target)
+}
+
 export class ComponentDataRefresh {
  constructor(options){this.options=options;this.records=[];this.active=new Map();this.requests=new Map();this.commits=new Map();this.visible=new Map();this.chain=Promise.resolve();this.stopped=false}
  now(){return this.options.now?.()??Date.now()}
@@ -548,7 +564,10 @@ export class ComponentDataRefresh {
   if(active)this.visible.set(sessionId,{owner:this.options.owner(),until:this.now()+20000});else this.visible.delete(sessionId)
   for(const [key,run]of this.active)if(run.automatic&&this.records.find(b=>b.id===key)?.sessionId===sessionId&&!active)run.controller.abort()
  }
- async load(){const rows=await this.options.load();if(!Array.isArray(rows)||rows.length>1000||rows.some(b=>!b||![b.id,b.sessionId,b.nodeId,b.workspaceId,b.ownerAccountId,b.templateId,b.templateVersion].every(id)||!interval(b.intervalMinutes)||!Array.isArray(b.requests)||!b.requests.length||b.requests.length>16||!record(b.mapping)||b.sources!==undefined&&(!Array.isArray(b.sources)||!b.sources.length||b.sources.length>5||b.sources.some(s=>!sourceRecipe(s,b.templateId))||new Set(b.sources.map(s=>s.id)).size!==b.sources.length||!b.sources.some(s=>s.id===b.sourceId))||b.sourceId!==undefined&&!b.sources))throw Error('组件数据配置无效');this.records=rows.map(b=>({...b,status:b.status==='refreshing'?'idle':b.status,nextRun:b.enabled?Math.max(this.now()+5000,b.nextRun??0):null}));}
+ async load(){const rows=await this.options.load();if(!Array.isArray(rows)||rows.length>1000||rows.some(b=>!b||![b.id,b.sessionId,b.nodeId,b.workspaceId,b.ownerAccountId,b.templateId,b.templateVersion].every(id)||!interval(b.intervalMinutes)||!Array.isArray(b.requests)||!b.requests.length||b.requests.length>16||!record(b.mapping)||b.sources!==undefined&&(!Array.isArray(b.sources)||!b.sources.length||b.sources.length>5||b.sources.some(s=>!sourceRecipe(s,b.templateId))||new Set(b.sources.map(s=>s.id)).size!==b.sources.length||!b.sources.some(s=>s.id===b.sourceId))||b.sourceId!==undefined&&!b.sources))throw Error('组件数据配置无效')
+  const now=this.now()
+  this.records=rows.map(b=>({...b,status:b.status==='refreshing'?'idle':b.status,nextRun:restoredCheck(b,now)}))
+ }
  list(sessionId){return structuredClone(this.records.filter(b=>b.ownerAccountId===this.options.owner()&&(!sessionId||b.sessionId===sessionId)).map(b=>({...b,viewPaused:b.enabled&&!this.isVisible(b.sessionId)})))}
  persist(){const snapshot=structuredClone(this.records);try{this.options.onChange?.(snapshot)}catch{};const pending=this.chain.then(()=>this.options.save(snapshot));this.chain=pending.catch(()=>{});return pending}
  async bind(input,initialSpec,{preserveSettings=false}={}){
@@ -654,6 +673,23 @@ export class ComponentDataRefresh {
   try{control?.signal?.throwIfAborted();if(control?.expectedRevision!==undefined&&b.revision!==control.expectedRevision)throw Error('组件数据绑定版本已变化，请重新读取。')}catch(error){return Promise.reject(error)}
   if(this.active.has(id))return control?Promise.resolve({...structuredClone(b),status:'refreshing'}):this.active.get(id).promise
   if(automatic&&!this.isVisible(b.sessionId))return Promise.resolve()
+  // If the app missed yesterday's check, resume at today's wall time.
+  // Manual refresh remains available, even before the scheduled time.
+  const daily=automatic&&bindingDailyCheck(b.mapping,b.intervalMinutes)
+  if(daily){
+   const now=this.now(),due=dailyTarget(daily,now)
+   if(due>now){
+    b.nextRun=b.enabled?due:null
+    return this.persist()
+   }
+  }
+  if(automatic&&sessionQuotes(b.mapping)){
+   const now=this.now(),due=quoteWindow(now)
+   if(due>now){
+    b.nextRun=b.enabled?due:null
+    return this.persist()
+   }
+  }
   if(automatic&&isFundClose(b.mapping)&&!afterFundClose(this.now())){
    b.nextRun=b.enabled?nextFundClose(this.now()):null
    return this.persist()
@@ -740,10 +776,10 @@ export class ComponentDataRefresh {
    if(crypto&&!results.some(([,response])=>response.records?.length))throw Error('所有交易对本次均未取得行情；已保留上次内容')
    const observed=b.requests.map(request=>({tool:request.toolId,args:request.args,response:responses[request.key]}))
    const projected=materializeComponentMapping(b.mapping,responses,new Date(startedAt),observed)
-   const data={...filterScopedNewsArtifact(projected,observed,b.newsScope??'',{general:generalNewsScope(b.newsScope??model.data.title)}),title:model.data.title}
+   let data={...filterScopedNewsArtifact(projected,observed,b.newsScope??'',{general:generalNewsScope(b.newsScope??model.data.title)}),title:model.data.title}
    if(close&&data.asOf<model.data.asOf)throw Error('本次收盘记录较早，保留上次数据')
    if(b.mapping.observedWorkbench?.kind==='ecb-cross-rate'&&data.asOf<model.data.asOf)throw Error('本次汇率早于上次公布日，已保留较新的数据')
-   if(b.mapping.observedWorkbench?.kind==='measurements')assertObservationProgress(model.data,data)
+   if(b.mapping.observedWorkbench?.kind==='measurements')data=nextMeasurement(model.data,data)
    // A source recipe updates data; it cannot silently discard the chosen layout.
    if(model.data.layoutProfile!==undefined)data.layoutProfile=model.data.layoutProfile
    if(templateFor(data)?.id!==b.templateId)throw Error('新数据与当前组件类型不匹配')
@@ -776,7 +812,11 @@ export class ComponentDataRefresh {
    if(!current()||signal.aborted)return
    const failures=(current().failures??0)+1
    const refreshIssue=error?.refreshIssue==='older-forecast'&&b.mapping.observedWorkbench?.settings?.profile==='met-hourly'?'older-forecast':undefined
-   Object.assign(current(),{status:'error',error:String(error?.message??'取数失败').slice(0,240),refreshIssue,failures,nextRun:!b.enabled?null:isFundClose(b.mapping)?nextFundClose(this.now(),true):this.now()+Math.max(b.intervalMinutes*60000,Math.min(3600000,30000*2**Math.min(failures,7)))})
+   const timed=isFundClose(b.mapping)||dailyEcbReference(b.mapping,b.intervalMinutes)||bindingDailyCheck(b.mapping,b.intervalMinutes)
+   const retry=this.now()+Math.max(b.intervalMinutes*60000,Math.min(3600000,30000*2**Math.min(failures,7)))
+   const nextRun=!b.enabled?null:timed?nextComponentCheck(b.mapping,b.intervalMinutes,this.now(),true):
+    sessionQuotes(b.mapping)?quoteWindow(retry):retry
+   Object.assign(current(),{status:'error',error:String(error?.message??'取数失败').slice(0,240),refreshIssue,failures,nextRun})
   }finally{if(current()){if(signal.aborted||automatic&&!this.isVisible(b.sessionId))current().status=b.enabled?'idle':'paused';await this.persist()}}
   return structuredClone(current())
  }

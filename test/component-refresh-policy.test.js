@@ -5,6 +5,60 @@ import { join } from 'node:path';
 import { requestedComponentRefreshInterval, preserveWorkbenchRefreshPreference } from '../packages/dsh-research-task-runtime/component-refresh-policy.js';
 import { registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js';
 
+it('preserves the two USGS schedules when only one map calls for a frozen copy', async () => {
+  const {planningBindings} = await import('../packages/dsh-research-task-runtime/workbench-bindings.js');
+  const [fixed] = planningBindings('做个工作台，最近一周全球 4.5 级及以上地震分布，USGS，标在地图上，能点震中看详情。用固定快照。').views;
+  const [live] = planningBindings('做个看板，USGS 最近 3 天全球 4.5 级以上地震，按深度筛选，地图上点震中查看发生时间和深度，每30分钟更新一次。').views;
+  const policy = raw => preserveWorkbenchRefreshPreference({panels:[fixed,live]},raw).panels.map(p => p.publicData.intervalMinutes);
+  for (const raw of ['上面那张要看地震详情，固定快照。下面一张每30分钟更新。','上图显示所有记录，手动刷新。下图保留原设置。'])
+    expect(policy(raw),raw).toEqual([0,30]);
+  expect(policy('两张图，固定快照。')).toEqual([0,0]);
+  expect(preserveWorkbenchRefreshPreference({panels:[live]},'手动刷新。').panels[0].publicData.intervalMinutes).toBe(0);
+});
+
+it('applies a standalone snapshot choice only when it is a refresh instruction', () => {
+  for (const raw of ['地图联动。用固定快照。','最近一周，手动刷新。','只用静态快照','固定快照即可。','过去24小时的每小时气温，手动刷新。'])
+    expect(requestedComponentRefreshInterval(raw),raw).toBe(0);
+  for (const raw of ['地图上有“固定快照”。','看一下，手动刷新？','可以手动刷新。','不需要手动刷新。',
+    '保留固定快照的说明。','固定快照。另一个每30分钟更新。','手动刷新。每隔半小时更新一次。','手动刷新。每天都要更新。','固定快照。每三十分钟自动更新。'])
+    expect(requestedComponentRefreshInterval(raw),raw).toBeUndefined();
+  expect(requestedComponentRefreshInterval('不要固定快照，每30分钟更新。')).toBe(30);
+});
+
+it.runIf(process.env.EWORK_VERIFY_HISTORY_REFRESH)('does not turn an observed World Bank calculation into a second on-demand source', async()=>{
+  const {request,sequence}=JSON.parse(await readFile(process.env.EWORK_VERIFY_HISTORY_REFRESH,'utf8'))
+  const {expandWorkbenchBindings}=await import('../packages/dsh-research-task-runtime/workbench-bindings.js')
+  const {workbenchPanelPrompt,workbenchPanelIntent,validateWorkbench}=await import('../packages/dsh-research-task-runtime/workbench-plan.js')
+  const {workbenchSourcePolicy}=await import('../packages/dsh-research-task-runtime/workbench-source-policy.js')
+  const {componentBindingRequested}=await import('../packages/dsh-research-task-runtime/component-source-binding.js')
+  const args=sequence.find(s=>s.name==='research_workbench_create').arguments
+  const expanded=expandWorkbenchBindings({...args,originalRequest:request,requestId:'wdi-real-replay'},request)
+  const input=preserveWorkbenchRefreshPreference(expanded,request)
+  const plan=validateWorkbench(input,{recoverPreparedArtifacts:true})
+  const [calculation,...annual]=plan.panels
+  expect(calculation.type).toBe('markdown')
+  expect(annual.map(p=>p.publicData.intervalMinutes)).toEqual([0,0,0])
+  const intent=workbenchPanelIntent(workbenchPanelPrompt(plan,calculation))
+  const policy=workbenchSourcePolicy(request,calculation)
+  expect(intent).toContain('固定快照')
+  expect(requestedComponentRefreshInterval(intent)).toBe(0)
+  expect(componentBindingRequested(intent)).toBe(false)
+  expect(componentBindingRequested(policy.preferenceRequest)).toBe(false)
+  expect(preserveWorkbenchRefreshPreference(input,request)).toEqual(input)
+  for(const [setting,refresh] of [['只用静态快照。',false],['不用自动刷新。',false],['不需要自动刷新，但需要手动更新。',true],
+    ['只手动刷新。',true],['只看一次，不要自动刷新，不要手动刷新。',false],['manual refresh only',true],['no automatic refresh',false]]){
+    const card=preserveWorkbenchRefreshPreference({panels:[expanded.panels[0]]},setting).panels[0]
+    expect(requestedComponentRefreshInterval(card.prompt),setting).toBe(0)
+    expect(componentBindingRequested(card.prompt),setting).toBe(refresh)
+  }
+  const scoped='「'+expanded.panels[0].title+'」固定快照。「'+expanded.panels[1].title+'」仅手动刷新。'
+  const [frozen,manual]=preserveWorkbenchRefreshPreference(expanded,scoped).panels
+  expect(componentBindingRequested(frozen.prompt)).toBe(false)
+  expect(requestedComponentRefreshInterval(frozen.prompt)).toBe(0)
+  expect(componentBindingRequested(manual.prompt)).toBe(true)
+  expect(requestedComponentRefreshInterval(manual.prompt)).toBe(0)
+})
+
 it('recognizes explicit manual intent without treating quoted examples or mixed frequencies as global settings', () => {
   for (const text of ['设置仅手动刷新，失败保留旧数据', '不要自动更新', 'manual refresh only'])
     expect(requestedComponentRefreshInterval(text)).toBe(0);

@@ -193,7 +193,10 @@ export function streetLife(
       paint() {
         const {x,y} = anchors[index]
         place(node, x, y - Math.cos(plan.pitch) * eye * size)
-        node.style.zIndex = String(depth(y))
+        // Only sort actors relative to each other. The shared height atlas
+        // already masks every visible wall, branch, lamp and bench, so even
+        // the front edge of a wall must not cover a nearer person twice.
+        node.style.zIndex = String(8004 + depth(y))
         ctx.putImageData(pixels, -index * tile, 0, index * tile, 0, tile, tile)
         // A hidden figure must not grab clicks or stop behind a tree on hover.
         let visible = 0
@@ -219,13 +222,14 @@ export function streetLife(
     frame = 0,
     last = 0,
     drawing = false
+  let paused = false
   let routes: Street[] = []
   function schedule() {
-    if (ready && venue && !signal.aborted && !frame && !document.hidden && figures.length) frame = requestAnimationFrame(render)
+    if (!paused && ready && venue && !signal.aborted && !frame && !document.hidden && figures.length) frame = requestAnimationFrame(render)
   }
   async function render(now: number) {
     frame = 0
-    if (!venue || document.hidden || !figures.length || signal.aborted) return
+    if (paused || !venue || document.hidden || !figures.length || signal.aborted) return
     if (drawing || gl.getContext().isContextLost() || (last && now - last < 40)) return schedule()
     const dt = last ? Math.min((now - last) / 1000, 0.12) : 0
     last = now
@@ -264,7 +268,7 @@ export function streetLife(
   }
   function populate() {
     if (!venue || !current) return
-    const roster = venue === 'office' || !desktop ? current : [...(peers ?? []), ...current.filter((a) => a.mine)]
+    const roster = !desktop ? current : [...(peers ?? []), ...current.filter((a) => a.mine)]
     const unique = new Map(roster.filter((p) => p.id && p.owner && p.name && p.character).map((p) => [p.id, p]))
     // Keep positions stable across polling and message updates. Never fill
     // empty slots with the anonymous offline rehearsal cast.
@@ -284,11 +288,16 @@ export function streetLife(
     })
     schedule()
   }
-  function hide() {
+  let refreshTimer: number | undefined
+  function forgetPeers() {
     generation++
-    venue = undefined
+    window.clearTimeout(refreshTimer)
     peers = undefined
     clearFigures()
+  }
+  function hide() {
+    venue = undefined
+    forgetPeers()
   }
   function show(next: Venue) {
     hide()
@@ -297,20 +306,29 @@ export function streetLife(
     populate()
     loadPeers()
   }
-  function loadPeers() {
-    if (!venue || venue === 'office' || peers || !current || !desktop) return
+  async function loadPeers(refresh = false) {
+    if (!venue || !current || !desktop || document.hidden || signal.aborted || (peers && !refresh)) return
     const revision = generation
-    peers = []
-    void desktop
-      .request({ action: 'community', fromVenue: venue })
-      .then(({ status, body }) => {
-        if (revision !== generation || status !== 200 || !Array.isArray(body.visitors)) return
-        peers = body.visitors
-        populate()
-      })
-      .catch(() => {})
+    peers ??= []
+    let visitors: Identity[] = []
+    try {
+      const { status, body } = await desktop.request({ action: 'community', fromVenue: venue })
+      if (status === 200 && Array.isArray(body.visitors)) visitors = body.visitors
+    } catch {
+      // Never keep a previous permission snapshot if membership cannot be verified.
+    }
+    if (revision !== generation || signal.aborted) return
+    peers = visitors
+    populate()
+    refreshTimer = window.setTimeout(() => void loadPeers(true), 30_000)
   }
-  document.addEventListener('visibilitychange', schedule, { signal })
+  document.addEventListener('visibilitychange', () => {
+    if (desktop && document.hidden) forgetPeers()
+    else {
+      void loadPeers()
+      schedule()
+    }
+  }, { signal })
   reduced.addEventListener(
     'change',
     () => {
@@ -335,12 +353,15 @@ export function streetLife(
   return {
     show,
     hide,
+    pause(value: boolean) {
+      paused = value
+      last = 0
+      if (!paused) schedule()
+    },
     members(people?: Identity[]) {
       current = people
       if (!current) {
-        generation++
-        peers = undefined
-        clearFigures()
+        forgetPeers()
       } else {
         populate()
         loadPeers()

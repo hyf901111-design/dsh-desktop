@@ -10,9 +10,11 @@ import { validatedEcbAmounts, ecbInputs } from './workbench-ecb-currencies.js'
 import { acceptArtifactOutput } from './artifact-output.js'
 import { worldBankHistory, worldBankBatches, worldBankWindow } from './workbench-world-bank.js'
 import { krakenComparison, tickerPairs } from './workbench-crypto-comparison.js'
-import { indexMonthHistory, indexMonthWindow } from './workbench-index-history.js'
+import { checkedMonthRange, readIndexHistory, indexMonthWindow } from './workbench-index-history.js'
 import { journalArticles, journalWindow } from './workbench-journals.js'
-import { measurementPanel, measurementProjection } from './workbench-measurements.js'
+import {marketHoursRequested} from './workbench-refresh-scope.js'
+import {readDailyCheck} from './workbench-daily-check.js'
+import { measurementPanel, measurementProjection, mainlandTradeSymbol } from './workbench-measurements.js'
 
 import { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
 export { PUBLIC_DATA_PROFILES } from './workbench-data-profiles.js'
@@ -35,7 +37,7 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
     const hint=profile.ecbView==='comparison'?'图内已带逐日原始汇率，同一数据无需另外创建表格。':''
     throw Error(`publicData.profile="${value.profile}" 对应面板 type="${profile.type}"。${hint}请保留原币种或对象、时段及更新周期，重新提交完整规划。`)
   }
-  const invalid = Object.keys(value).filter(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(profile.ecbView && (k==='window'||k==='amounts'||k==='observations')))
+  const invalid = Object.keys(value).filter(k => !['profile', 'requests', 'intervalMinutes', 'layoutProfile'].includes(k) && !(profile.indexHistory && (k==='monthRange'||k==='alternateIndex')) && !(profile.ecbView && (k==='window'||k==='amounts'||k==='observations')))
   if (invalid.length) {
     const fields=invalid.filter(k=>/^[a-z][a-zA-Z0-9_]{0,35}$/u.test(k)).slice(0,4)
     throw Error(`publicData.profile="${value.profile}" 不支持${fields.length?' publicData.'+fields.join('、publicData.'):'额外字段'}。请按该来源的参数重填，保持用户指定的数据范围和更新周期。`)
@@ -127,7 +129,12 @@ export function validatePublicDataPanel(value, type, { strictParameters = false 
       throw Error('ECB 换算需要所有目标币种和 CNY 在相同窗口的公布值')
     }
   }
-  return { profile: value.profile, requests, intervalMinutes, ...(amounts?{amounts}:{}), ...(window ? {window} : {}), ...(observations!==undefined?{observations}:{}), ...(value.layoutProfile ? { layoutProfile: value.layoutProfile } : {}) }
+  const monthRange=checkedMonthRange(value.monthRange)
+  const alternateIndex=value.alternateIndex
+  if(alternateIndex!==undefined&&(alternateIndex!=='sina-index-months'||
+     JSON.parse(requests[0].parameters_json).monthlyYear<new Date().getUTCFullYear()-3))
+    throw Error('仅最近三个已完成公历年的指数月末点位可使用新浪财经日线复核。')
+  return { profile: value.profile, requests, intervalMinutes, ...(alternateIndex?{alternateIndex}:{}), ...(monthRange?{monthRange}:{}), ...(amounts?{amounts}:{}), ...(window ? {window} : {}), ...(observations!==undefined?{observations}:{}), ...(value.layoutProfile ? { layoutProfile: value.layoutProfile } : {}) }
 }
 
 // A valid quote request does not imply that the fixed renderer covers every
@@ -143,6 +150,29 @@ function requiredQuoteFields(requirement,profile){
   return requirement.replace(new RegExp(`${exclusion}\\s*${field}(?:\\s*${separator}\\s*${field})*`,'giu'),(match,offset)=>
     /^\s*(?:[，,。.;；!！?？：:\n]|$)/u.test(requirement.slice(offset+match.length))?'':match)
 }
+// The planning model can request the existing quotes-table profile before
+// it knows which mainland fields the source actually supplies. Keep the
+// original batch and interval. Only a supported, uncustomised table may
+// use the measured view, which revalidates every field on each refresh.
+export function turnoverTable(value,type,description,original,custom){
+  if(custom||value?.profile!=='quotes-table'||value.layoutProfile||type!=='market'||
+     typeof original!=='string'||!/成交额/u.test(original))return
+  const fields=requiredQuoteFields(description,value.profile)
+  const scope=requiredQuoteFields(original,value.profile)
+  if(!/成交额/u.test(fields)||!/成交额/u.test(scope)||/(?:不要|无需|不看|不用|不需要|排除|不含|不展示|不显示)[^，,;；。\n]{0,24}成交额|(?:平均|均值|昨日|上日|日均|历史|分时|每笔|单笔|逐笔|大单|净买入|增量|累计.{1,4}日)成交额|成交额(?:变化|增长|增幅|同比|环比|排名|排序|占比|走势|趋势|均值)/u.test(original+'\n'+fields)||
+     /交易额|成交时间|量比|换手|资金流|市销率|股息率|振幅|涨停|跌停|估值|均价|分笔|昨收差|日K|分时线|人民币以外/iu.test(scope+'\n'+fields)||
+     new RegExp(quoteExtraField,'iu').test((scope+'\n'+fields).replace(/成交额|成交量|昨收(?:价)?|涨跌额/gu,'')))return
+  const source=validatePublicDataPanel(value,type,{strictParameters:true})
+  if(source.requests.length!==1||source.requests[0].source!=='tencent-quotes')return
+  const {symbols}=JSON.parse(source.requests[0].parameters_json)
+  if(!Array.isArray(symbols)||symbols.length<2||!symbols.every(mainlandTradeSymbol))return
+  return measurementPanel({
+    ...source,profile:'equity-prices',quoteTurnover:true,
+    ...(/成交量|涨跌额/u.test(fields+'\n'+scope)&&{quoteActivity:true}),
+    ...(source.intervalMinutes===1&&marketHoursRequested(original)&&{marketHours:true})
+  })
+}
+
 export function publicDataQuoteTaskRequirement(value,type,requirement='',{explicitTableLayout=false}={}){
   if(!['quotes-table','quotes-metrics'].includes(value?.profile))return null
   const supported=validatePublicDataPanel(value,type,{strictParameters:true})
@@ -379,33 +409,63 @@ function mappingFor(panel, responses) {
 
 export async function preparePublicDataPanel(panel, client, signal, now = new Date()) {
   const result=await renderSourcePanel(panel,client,signal,now)
+  const check=readDailyCheck(panel.dailyCheck)
+  const observed=result.recipe?.mapping?.observedWorkbench
+  if(check&&observed&&result.recipe.intervalMinutes===1440)observed.dailyCheck=check
   return panel.reading ? {...result,output:composeOutput(result.output,panel.reading)} : result
 }
 
 async function renderSourcePanel(panel, client, signal, now) {
   const crypto = panel.publicData?.profile === 'crypto-metrics'
-  const publicData = validatePublicDataPanel(panel.publicData, panel.type, { strictParameters: crypto })
+  let publicData = validatePublicDataPanel(panel.publicData, panel.type, { strictParameters: crypto })
   if(publicDataNewsTaskRequirement(publicData,panel.type,[panel.title,panel.prompt,panel.publicDataPrompt].filter(Boolean).join('\n')))throw Error('该新闻组件需要按原主题定向检索，不能直接读取无主题的财经总流；请重试以恢复相关取数。')
+  const profile=PUBLIC_DATA_PROFILES[publicData.profile]
+  if(profile.indexHistory){
+    const data=await readIndexHistory(panel.title,profile.archive,publicData,client,signal)
+    const output=acceptArtifactOutput(JSON.stringify(data))
+    if(!output)throw Error('历史数据未通过组件校验。')
+    return {data,output,fixedHistory:true}
+  }
   const queries=publicData.requests.flatMap(r=>r.source==='world-bank'?worldBankBatches(JSON.parse(r.parameters_json)):[r])
-  const requests = queries.map((request, i) => ({ key: `q${i}`, tool: 'public_data_query', args: { operation: 'query', source: request.source, parameters_json: request.parameters_json } }))
-  const outcomes = await Promise.allSettled(requests.map(request => client.query(request.args, signal)))
+  let requests = queries.map((request, i) => ({ key: `q${i}`, tool: 'public_data_query', args: { operation: 'query', source: request.source, parameters_json: request.parameters_json } }))
+  let outcomes = await Promise.allSettled(requests.map(request => client.query(request.args, signal)))
   signal?.throwIfAborted()
+  // Only independent, explicitly named public repositories may be split.
+  // Never remove a missing operand from a ratio, paired forecast, fixed
+  // window or previously verified refresh. A 404 is not a zero count.
+  const missing=[]
+  if(publicData.profile==='github-repositories'&&outcomes.some(r=>r.status==='rejected')){
+    const keep=[]
+    for(const [i,result] of outcomes.entries()){
+      if(result.status==='fulfilled'){keep.push(i);continue}
+      const name=JSON.parse(queries[i].parameters_json).repo
+      if(result.reason?.code!=='SOURCE_UNAVAILABLE'||result.reason.message!=='来源暂不可用（HTTP 404）')
+        throw Error('无法核验 GitHub 仓库 '+name+'，请稍后重试。')
+      missing.push(name)
+    }
+    if(!keep.length)throw Error('GitHub 未返回公开仓库（HTTP 404）：'+missing.join('、')+'。请核对仓库地址与可见性。')
+    publicData={...publicData,requests:keep.map(i=>queries[i])}
+    requests=keep.map((i,j)=>({...requests[i],key:'q'+j}))
+    outcomes=keep.map(i=>outcomes[i])
+  }
   const responses = outcomes.map((outcome,i) => {
     if(crypto)return normalizeCryptoTickerResult(requests[i],outcome)
     if(outcome.status==='rejected')throw outcome.reason
     return outcome.value
   })
   if (PUBLIC_DATA_PROFILES[publicData.profile].measurement) {
-    const {data,mapping}=measurementProjection(panel,publicData,responses)
+    const {data,mapping}=measurementProjection(panel,publicData,responses,missing)
     const output=acceptArtifactOutput(JSON.stringify(data))
     if(!output)throw Error('来源记录未通过表格校验。')
     const binding=requests.map(({key,tool,args})=>({key,toolId:tool,args}))
-    return {data,output,recipe:{requests:binding,mapping,intervalMinutes:publicData.intervalMinutes}}
+    const coverage=data.exploration?.coverage
+    const partial=coverage?coverage.summary+'，'+coverage.detail+'。请核对地址与公开访问权限。':undefined
+    return {data,output,...(partial?{partial}:{}),recipe:{requests:binding,mapping,intervalMinutes:publicData.intervalMinutes}}
   }
   if (PUBLIC_DATA_PROFILES[publicData.profile].journal && responses[0]?.coverage?.dateField==='online' && responses[0].coverage.total===0)
     throw Error('Crossref 未登记该刊的上线日期。请改查出版方明确标注的线上发表记录，勿以纸刊月份或 DOI 注册日代替。')
   if (responses.some((response, i) => response?.sourceId !== requests[i].args.source || !Array.isArray(response.records) || !crypto&&!response.records.length) || !responses.some(response=>response.records.length)) throw Error('免费来源没有返回该组件所需的真实记录')
-  const {ecbView,archive,tickerView,indexHistory,journal} = PUBLIC_DATA_PROFILES[publicData.profile]
+  const {ecbView,archive,tickerView,journal} = PUBLIC_DATA_PROFILES[publicData.profile]
   if (journal) {
     const {tool,args}=requests[0]
     const mapping={version:1,type:panel.type,title:panel.title,observedWorkbench:{kind:'journal',...(args.source==='sciencedirect-online'?{source:args.source}:{}),parameters:JSON.parse(args.parameters_json)}}
@@ -426,9 +486,7 @@ async function renderSourcePanel(panel, client, signal, now) {
     return {data,output,recipe:{requests:bindingRequests,mapping,intervalMinutes:publicData.intervalMinutes}}
   }
   if (archive) {
-    const {data,partial} = indexHistory
-      ? {data:indexMonthHistory(panel.title,archive,publicData.requests,responses)}
-      : worldBankHistory(panel.title, archive, JSON.parse(publicData.requests[0].parameters_json), responses)
+    const {data,partial} = worldBankHistory(panel.title, archive, JSON.parse(publicData.requests[0].parameters_json), responses)
     const output = acceptArtifactOutput(JSON.stringify(data))
     if (!output) throw Error('历史数据未通过组件校验。')
     return {data, output, fixedHistory:true, partial}

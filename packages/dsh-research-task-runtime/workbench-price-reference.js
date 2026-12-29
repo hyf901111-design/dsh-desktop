@@ -28,10 +28,43 @@ export function openingMoveText(raw){
     /(?:曾经?|一度|一开始|最初|累计|前\d+分|盘中最|第.{0,4}(?:分钟|小时)|跌到|到过|期间|回撤|走势|振幅|波动|收盘时|截至)/u.test(raw))return raw
  return raw.replace(/开盘(?:之后|以后|后)(?=(?:到现在|至今)?(?:谁|各自|哪[家只个]|的|价格|股价|现价|最新价){0,4}(?:[涨跌]得|[涨跌]幅|涨跌幅|变化率|相对变动))/gu,'开盘以来')
 }
+// An explicit side-by-side request uses one set of quotes. A list of
+// detail fields, or two unqualified denominators, is still ambiguous.
+function simultaneousBases(text){
+ if(!text||text.length>2500||!/同屏|并排|并列|放在一起|同时/u.test(text)||
+    /不要|不看|不按|(?<!分)别|禁止|无需|不是|不必|不能|不用|不想|排除|忽略|只看|仅看|或|绝对值|升序|降序|[从由][低高大小]到|价差|差额|差价|差值|倍数|百分位|开盘缺口|相差|回测|回撤|收益率|历史|分时|换手|振幅/u.test(text))return
+ const subject='(最新价|现价|当前价|股价)'
+ const basis='(昨收(?:盘价?)?|昨日收盘价?|今开|今[天日]开盘价?|开盘价?)'
+ const pair=subject+'(?:分别)?(?:相对(?:于)?|较)'+basis+'(?:和|与|、|以及)'+basis+'的?(?:涨跌幅|变动率|变化率)(?:排名|排序|排行)?'
+ const hit=new RegExp('(?:同屏|并排|并列|同时)(?:列出|对比|比较|查看|展示|显示|看|对照)'+pair+'(?=$|[,。;!?])','u').exec(text)
+  ??new RegExp('(?:把|将)?'+pair+'(?:放在一起|同屏|并排|并列)(?:看|显示|展示|对照|比较|对比)(?=$|[,。;!?])','u').exec(text)
+ if(!hit||hit[2].includes('开')===hit[3].includes('开'))return
+ if(/(?:相对|较|相比|只按|切换?到|为基准|排序|排行|排名)/u.test(text.replace(hit[0],'')))return
+ const label=hit[2].includes('开')?'今开':'昨收'
+ return text.replace(hit[0],hit[1]+'相对'+label+'的涨跌幅排序')
+}
+
+export function pricePairReading(raw,ref){
+ if(typeof raw!=='string'||!ref||![3,4].includes(ref.column)||ref.magnitude)return
+ const text=raw.normalize('NFKC').replace(/\s/gu,'')
+ if(simultaneousBases(text))return 'parallel'
+ // Retain the requested default, even if a separate clause allows a
+ // second basis. Merely listing the open and previous close is not a pair.
+ const alternate=ref.column===3?'昨收':'今开'
+ if(!/(?:不要|不想|不看|不用|无需|别|禁止).{0,10}(?:切|改|换|比较|排行|对比)/u.test(text)&&
+    priceRankingText(raw).split(/[,。;!?]/u).includes('切换'+alternate))return 'alternate'
+}
+
+export function priceRankSetting(reading){
+ const priceRanks=reading?.priceRanks
+ return priceRanks==='alternate'||priceRanks==='parallel'?{priceRanks}:{}
+}
+
 // The price-move reader shows a signed amount alongside the percentage.
 // An extra display clause is covered, an amount as sort basis is not.
 export function priceRankingText(raw){
  let text=openingMoveText(raw).normalize('NFKC').replace(/\s/gu,'')
+ text=simultaneousBases(text)??text
  // A switch in a separate clause does not change the initial denominator.
  // Keep joint comparisons, different units, extra metrics and negations intact.
  if(/(?:相对(?:于)?|较)(?:今开|今[日天]开盘价?|开盘价?|昨收(?:盘价?)?|昨[日天]收盘价?)的?(?:涨跌幅|变化率|变动率)/u.test(text))
@@ -41,6 +74,17 @@ export function priceRankingText(raw){
  return text.replace(/([,。;])(?:涨跌金?额(?:也|还)要(?:有|显示|列出)|(?:也|还|并|同时)(?:要)?(?:显示|列出|保留|带上)涨跌金?额)(?=$|[,。;])/gu,'$1')
   .replace(/涨跌幅排(?=$|[,。;])/gu,'涨跌幅排序')
 }
+// A source-published daily move and a computed return are distinct.
+// Never let the order of prices in a detail list choose a denominator.
+export function publishedPriceRank(raw){
+ if(typeof raw!=='string'||raw.length>350)return false
+ const text=raw.normalize('NFKC').replace(/\s/gu,'')
+ if(!/最新价|现价|当前价|报价/u.test(text)||
+    !/(?:按|根据)(?:行情|当日|实时|今日|盘中)?涨跌幅(?:排序|排[名序]|排个序|从高到低|由高到低|降序|看(?:谁|哪(?:家|只))最强)/u.test(text)||
+    /(?:相对|相比|较(?:今|昨|开|前|当)|(?:开盘|今开|昨收)以来|从低到高|由低到高|升序|最弱|跌得|跌幅最|绝对值|百分位|阈值|筛选|涨停|换手|量比|走势|成交金额|成交额|成交价|成交(?:时间|时刻)|逐笔|成交股数|以股为单位|累计收益|只在|别用|不看|不需要|不要|不用|不按|不想|无需|禁止|而非|并非|改成|不必|切换|改为)/u.test(text))return false
+ return !priceReference(text)
+}
+
 export function priceReference(raw){
  if(typeof raw!=='string')return
  const text=priceRankingText(raw)

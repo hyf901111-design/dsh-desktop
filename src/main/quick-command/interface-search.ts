@@ -1,3 +1,4 @@
+import { extractQuery } from './interface-query'
 import { plainListTerm, replacementTerm } from './interface-batch'
 import { interfaceFields, safeInterfaceQuery, type InterfaceChange, type InterfaceSnapshot } from '../../shared/command-interface'
 import { explicitSearch, resultComplement, searchLiteral, splitReadback, spokenSearchEnd } from './interface-clauses'
@@ -199,6 +200,16 @@ export function listLookup(raw: string) {
   if (/[?？]/u.test(raw)) return
   const words = raw.trim().replace(/[。！!]$/u, '')
   if (words.includes('的搜索结果') || /^我(?:想|要).+列表/u.test(words)) return requestedResults(words)
+  // Require either an explicit, checked word count or a complete
+  // current-list location. Bare 查一下 still needs a visible title.
+  const stated=/^(?:(?:请你?|麻烦你?|帮我|给我|替我|先|再)[，,]?){0,3}(在?(?:当前|这个|本)?列表(?:里面?|中|内)(?:再|直接)?[，,]?)?(查一下|查个)([\p{Script=Han}a-zA-Z0-9_-]{2,25}?)(这(?:[一二两三四五六七八九1-9]个|俩)字)?$/u.exec(words)
+  if (stated && (stated[1] || stated[4])) {
+    const term=stated[3]!
+    if(!plainListTerm(term)||!clearPoliteQuery(term)||resultComplement.test(term)||
+      /查|取消|安装|重置|清空|暂停|删除|有几|哪些|是不是|怎么|字$|[吗呢吧呗呀]$/u.test(term))return
+    if(stated[4]&&extractQuery('搜'+term+stated[4])!==term)return
+    return {term,verb:stated[4]?'计字检索':'本栏检索',prefix:words.replace(/[，,]/gu,''),scope:undefined}
+  }
   return lookupWords(words)
 }
 
@@ -240,7 +251,7 @@ export function repeatedLookup(a: string, b: string) {
 }
 
 const wordBreaks = new Intl.Segmenter('zh-Hans', { granularity: 'word' })
-function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string) {
+function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string, allowMultiple=false) {
   const group = view.groups?.results
   if (!group || view.busy || group.names.length !== group.count || group.count > 120 ||
       view.facts.search !== '搜索框为空' || !/^\p{Script=Han}{2,16}$/u.test(term)) return false
@@ -253,12 +264,16 @@ function scopedTerm(view: InterfaceSnapshot, prefix: string, term: string) {
       Object.hasOwn(interfaceFields.category, category) && view.fields.category?.includes(category)
   if (!narrowed && !prefix.includes('列表')) return false
   const hits = group.names.filter(title => title.includes(term))
-  if (hits.length !== 1 || !safeInterfaceQuery(hits[0]!)) return false
-  const name = hits[0]!
-  const tokens = wordBreaks.segment(name)
-  const at = name.indexOf(term)
-  const end = at + term.length
-  return tokens.containing(at)?.index === at && (end === name.length || tokens.containing(end)?.index === end)
+  // Only a literal current-list search may cover several names. It
+  // does not select a particular item or resolve a pronunciation.
+  if (!hits.length || (!allowMultiple && hits.length!==1))return false
+  return hits.every(name=>{
+    if(!safeInterfaceQuery(name))return false
+    const tokens = wordBreaks.segment(name)
+    const at = name.indexOf(term)
+    const end = at + term.length
+    return tokens.containing(at)?.index === at && (end === name.length || tokens.containing(end)?.index === end)
+  })
 }
 
 // In “把 X 搜出来” the literal comes first. A repeated search verb
@@ -294,7 +309,32 @@ function politeClear(raw: string) {
     return text
 }
 
+// “在已暂停的任务里再搜 …” names a constraint, not permission
+// to switch a filter. Keep the literal term and verify the selected
+// visible group, including for a follow-up with no pause in the audio.
+function searchInSelection(raw:string){
+  if(raw.length>72||/[\r\n?？]/u.test(raw))return
+  const words=raw.trim().replace(/[。!！]$/u,'')
+  const match=/^(?:(?:请你?|麻烦你?|帮我|给我|替我|然后|再|就)[，,]?){0,3}(?:在|从)(?:当前|这些|那些)?(已开启|已暂停|已完成|组件任务|全局任务|应用|插件|技能|MCP)(?:的)?(?:那些|这些|这批|那批)?(?:任务|项目|条目|分类|列表)?(?:里(?:面)?|中|内|当中)[，,]?(?:再|在|接着|然后)?(?:帮我|给我|直接)?(搜(?:索)?|查找|检索)(?:一?下)?([a-zA-Z0-9\p{Script=Han}]{2,20})$/u.exec(words)
+  if(!match)return
+  const [,label,verb,term]=match
+  if(!label||!verb||!term||!plainListTerm(term)||listInquiry.test(term)||
+     /^(?:一下|下|索|一搜|搜|查|含|带|包含|名字|相关|一下子)|怎么|哪个|哪些|还是|或者|再|把|请|然后|撤|取消|算了|不要|别|不是|帮我|搜索|查找|检索|任务|插件|分类|已开启|已完成|已暂停|列表|顺便|还要|改名|密码|授权|和|也|或者|发送|安装|删除|提交|接着|转账|支付|关闭|撤销|确认|显示|打开|启动|[的吗呢吧啊呗嘛呀]$/u.test(term))return
+  const field=label.startsWith('已')?'status':label.endsWith('任务')?'type':'category'
+  if(field==='category'?/任务/u.test(words):/分类/u.test(words))return
+  const id=Object.entries(interfaceFields[field]).find(([,name])=>name===label)?.[0]
+  if(id)return {field,id,term,verb} as const
+}
+
 function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot): InterfaceChange[] | undefined {
+  const scope=searchInSelection(a),otherScope=b&&searchInSelection(b)
+  if(scope||otherScope){
+    if(!scope||!otherScope||scope.term!==otherScope.term||scope.id!==otherScope.id||scope.field!==otherScope.field||
+        scope.verb!==otherScope.verb||view.busy||!view.fields.search||
+        view.surface!==(scope.field==='category'?'integrations':'scheduled')||
+        !view.fields[scope.field]?.some(value=>value===scope.id)||view.selected?.[scope.field]!==scope.id)throw Error(invalid)
+    return [{field:'search',value:scope.term}]
+  }
   const clear = politeClear(a), peer = b && politeClear(b)
   if (clear || peer) {
     if (!clear || clear !== peer || view.busy || !view.fields.search) throw Error(invalid)
@@ -319,7 +359,10 @@ function checkedLookup(a: string, b: string | undefined, view: InterfaceSnapshot
   if (!first || !other || first.term !== other.term || first.scope !== other.scope ||
       (first.scope && first.scope !== view.surface)) throw Error(invalid)
   if (first.scope && first.verb !== '搜索结果' && !b) throw Error(invalid)
-  if (first.verb === '分类结果' || other.verb === '分类结果') {
+  if (first.verb==='计字检索'||first.verb==='本栏检索'||other.verb==='计字检索'||other.verb==='本栏检索'){
+    if (first.verb!==other.verb || first.prefix!==other.prefix || view.busy || !view.fields.search ||
+        first.verb==='本栏检索'&&!scopedTerm(view,'列表',first.term,true)) throw Error(invalid)
+  } else if (first.verb === '分类结果' || other.verb === '分类结果') {
     const id = view.selected?.category
     if (!b || view.busy || !view.fields.search || !id || !view.fields.category?.includes(id) ||
         !('owner' in first) || !('owner' in other) || first.prefix !== other.prefix ||
@@ -441,6 +484,19 @@ export function disputedSearchVerb(device:string,hosted:string) {
   const a=listSearchReading(device),b=listSearchReading(hosted)
   if (a && b && a.exact!==b.exact && a.prefix===b.prefix && a.action===b.action && a.term===b.term)
     return {term:a.term,canonical:a.exact?'device' as const:'hosted' as const}
+}
+
+// A final neutral-tone 呗 may have been written as a literal noun or
+// multiplier by both readers. Admit only one unquoted list search for
+// a conflict check. This does not authorize removing any character.
+export function reviewListEnding(device: string, hosted: string) {
+  if (device.length > 48 || hosted.length > 48) return false
+  const compact = (raw: string) => raw.replace(/ /gu,'').replace(/[。.]$/u,'')
+  const text = compact(device)
+  if (!/[杯倍]$/u.test(text) || compact(hosted) !== text || !/搜|查找/u.test(text)) return false
+  const lookup = lookupWords(text)
+  const term = lookup?.verb.startsWith('搜') ? lookup.term : listSearchReading(text)?.term
+  return !!term && /^\p{Script=Han}{3,12}$/u.test(term)
 }
 
 // A late third reading can break a tie on one *literal* in a list.

@@ -17,7 +17,7 @@ await mkdir(output, { recursive: true })
 const { outputFiles } = await build({
   stdin: {
     contents: `
-    import {bake,streetHeights} from './tools/community-scene.mjs'
+    import {bake,streetHeights} from './tools/community-layers.mjs'
     window.streetHeights=streetHeights
     import {models} from './tools/community-models.mjs'
     import {outlook} from './tools/theater-outlook.mjs'

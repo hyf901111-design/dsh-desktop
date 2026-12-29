@@ -1,11 +1,12 @@
 import type { WebGLRenderer, PerspectiveCamera } from 'three'
 import { streetCamera, type StreetFrame } from './town-camera'
+import { createHills } from './hills'
 import { createTownFountain } from './town-fountain'
 import type { Surfaces } from './surfaces'
 import type { Identity } from './identity'
 import { streetLife } from './community-walkers'
 import { createTownBoard } from './town-board'
-import { arrivalTiming, bounded, building, plan, place, viewLimits } from './community'
+import { arrivalTiming, bounded, building, plan, place, viewLimits, townFraming } from './community'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
 import nearDay from '../assets/venues/park-near-light.webp'
@@ -144,7 +145,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     selected: Venue = 'office'
   let back = false,
     busy = false
-  let commit: ((venue: Venue, resume: boolean) => Promise<boolean>) | undefined
+  let commit: ((venue: Venue, resume: boolean) => Promise<boolean | undefined>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
   let journey: { key: Venue; duration: number; returning: boolean; began?: number } | undefined
   let drag: { press: PointerEvent; sx: number; sy: number; moved: boolean } | undefined
@@ -155,6 +156,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     dx = 0,
     dy = 0
   let limits = viewLimits(0, 0)
+  // Resizing a side panel may clamp the projection. Do not persist that
+  // temporary offset as a user pan when the pane is expanded again.
+  let manualView: { x: number; y: number; zoom: number } | undefined
   let lastTheme: boolean | undefined
   let life: ReturnType<typeof streetLife> | undefined
   let street: ((eye: PerspectiveCamera, night: boolean, waterTime?: number) => void) | undefined
@@ -174,27 +178,52 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   }
   const board = createTownBoard(map, near, reduced, signal, mapView, showStreet)
   const fountain = createTownFountain(map, near, reduced, signal, mapView, showStreet)
-  const fixtures = [board, fountain]
+  const hills = createHills(map, near, reduced, signal, mapView, paused => life?.pause(paused))
+  const fixtures = [board, fountain, hills]
   const fixtureAt = (node?: HTMLElement) => fixtures.find(prop => prop.button === node)
-  const visiting = () => board.active || fountain.active
+  const visiting = () => board.active || fountain.active || hills.active
   function refreshStreet() {
     if (board.active) board.pose()
     if (fountain.active) fountain.pose()
+    if (hills.active) hills.pose()
   }
-  function visit(prop: typeof fixtures[number]) {
+  function visit(prop: typeof fixtures[number], press?: PointerEvent, outer?: HTMLElement) {
     if (busy || drag || !dialog.open || visiting()) return
     highlight()
     error.hidden = true
-    prop.open()
+    if (prop === hills) hills.open(press, outer)
+    else prop.open()
   }
   for (const prop of fixtures) prop.button.onclick = e => { if (!e.detail) visit(prop) }
 
-  function updateTheme() {
-    if (!dialog.open) return
+  function townDark() {
     const root = document.documentElement
-    const dark = root.dataset.odysseyTheme ? root.dataset.odysseyTheme === 'dark' : root.hasAttribute('data-night')
-    if (lastTheme === dark) return
+    return root.dataset.odysseyTheme ? root.dataset.odysseyTheme === 'dark' : root.hasAttribute('data-night')
+  }
+  window.addEventListener('odyssey:town-market', () => {
+    if (!busy && !drag) {
+      if (board.active) board.hide()
+      if (fountain.active) fountain.hide()
+      highlight()
+      error.hidden = true
+      hills.theme(townDark())
+      if (hills.shop()) return
+    }
+    window.dispatchEvent(new Event('odyssey:town-market-closed'))
+  }, { signal })
+
+  function updateTheme() {
+    if (!dialog.open) {
+      if (hills.active) hills.theme(townDark())
+      return
+    }
+    const dark = townDark()
+    if (lastTheme === dark) {
+      hills.theme(dark)
+      return
+    }
     lastTheme = dark
+    hills.theme(dark)
     life?.theme(dark)
     refreshStreet()
     ground.src = dark ? fieldNight : fieldDay
@@ -211,8 +240,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     selected = key
     dialog.dataset.selected = key
   }
+  const residentialTarget = (node?: HTMLElement) => node?.matches('[data-outer-lot], #town-market')
   function highlight(target?: HTMLElement) {
     if (lit === target) return
+    if (lit === hills.button || lit?.id === 'town-market') hills.leave()
     lit?.removeAttribute('data-lit')
     lit = target
     if (!target) {
@@ -220,14 +251,20 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       return
     }
     target.setAttribute('data-lit', '')
+    if (target.id === 'town-market') {
+      pin.hidden = true
+      hills.hoverMarket()
+      return
+    }
     const person = target.dataset.walker
     pin.toggleAttribute('data-person', !!person)
-    pin.textContent = fixtureAt(target)?.button.getAttribute('aria-label') || person || venueNames[target.dataset.venue as Venue]
+    pin.textContent = (target.dataset.outerLot ? target : fixtureAt(target)?.button)?.getAttribute('aria-label') || person || venueNames[target.dataset.venue as Venue]
     pin.hidden = false
     const rect = target.getBoundingClientRect()
     const pad = 10 + pin.offsetWidth / 2
-    pin.style.left = clamp(rect.left + rect.width / 2, pad, w - pad) + 'px'
-    pin.style.top = clamp(rect.top - (person ? 1 : 6), 10 + pin.offsetHeight, h - 9) + 'px'
+    const anchor = target === hills.button ? hills.anchor(rect) : { x: rect.left + rect.width / 2, y: rect.top }
+    pin.style.left = clamp(anchor.x, pad, w - pad) + 'px'
+    pin.style.top = clamp(anchor.y - (person ? 1 : 6), 10 + pin.offsetHeight, h - 9) + 'px'
   }
   function draw(x: number, y: number, scale = unit) {
     highlight()
@@ -241,15 +278,18 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     dy = offset.y
     map.style.transform = 'translate3d(' + dx + 'px,' + dy + 'px,0)'
   }
+  function rememberView() {
+    manualView = { x: dx / unit, y: dy / unit, zoom: unit / limits.fit }
+  }
   function measure() {
     if (!dialog.open || !dialog.clientWidth || !dialog.clientHeight) return
-    const zoom = unit && limits.fit ? unit / limits.fit : 1
     w = dialog.clientWidth
     h = dialog.clientHeight
     limits = viewLimits(w, h)
-    const scale = clamp(limits.fit * zoom, limits.min, limits.max)
-    const ratio = unit ? scale / unit : 1
-    draw(dx * ratio, unit ? dy * ratio : 3.52 * scale, scale)
+    const scale = clamp(limits.fit * (manualView?.zoom ?? 1), limits.min, limits.max)
+    const start = townFraming(h, scale)
+    if (manualView) draw(manualView.x * scale, manualView.y * scale, scale)
+    else draw(start.x, start.y, scale)
     refreshStreet()
   }
   const bounds = new ResizeObserver(measure)
@@ -268,6 +308,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   function close() {
     board.hide()
     fountain.hide()
+    hills.hide()
     life?.hide()
     finishJourney()
     dialog.close()
@@ -327,7 +368,14 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       return
     }
     try {
-      if (await commit(key, resuming)) {
+      const entered = await commit(key, resuming)
+      if (entered === undefined) {
+        busy = false
+        cards.get(key)!.button.removeAttribute('data-opening')
+        dialog.removeAttribute('aria-busy')
+        return
+      }
+      if (entered) {
         if (signal.aborted || !dialog.open) return
         if (reduced.matches || document.hidden) return finishEntry()
         journey = { key, duration: resuming ? 1050 : 1290, returning: false }
@@ -369,8 +417,10 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault()
         if (e.repeat) return
-        const prop = fixtureAt(targetAt(e.target))
-        if (prop) visit(prop)
+        const node = targetAt(e.target)
+        const prop = fixtureAt(node)
+        if (residentialTarget(node)) visit(hills, undefined, node)
+        else if (prop) visit(prop)
         else if (targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
         else void accept(selected)
       } else if (e.key === 'Escape' && back) {
@@ -382,20 +432,26 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   )
   function targetAt(target: EventTarget | null) {
     return target instanceof Element
-      ? (target.closest<HTMLElement>('[data-venue], [data-walker], #town-board, #town-fountain') ?? undefined)
+      ? (target.closest<HTMLElement>('[data-venue], [data-walker], [data-outer-lot], #town-market, #town-board, #town-fountain, #town-hills') ?? undefined)
       : undefined
   }
   map.addEventListener('focusin', (e) => {
     const node = targetAt(e.target)
-    if (busy || drag || !node || (!node.dataset.peer && !fixtureAt(node))) return
+    if (busy || drag || !node || (!node.dataset.peer && !residentialTarget(node) && !fixtureAt(node))) return
     const rect = node.getBoundingClientRect()
-    if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h)
+    if (node === hills.button) {
+      const gate = hills.anchor(rect)
+      if (gate.x < 0 || gate.x > w || gate.y < 0 || gate.y > h) draw(dx + w / 2 - gate.x, dy + h / 2 - gate.y)
+    } else if (rect.left < 0 || rect.right > w || rect.top < 0 || rect.bottom > h)
       draw(dx + (w - rect.left - rect.right) / 2, dy + (h - rect.top - rect.bottom) / 2)
     highlight(node)
   }, { signal })
-  map.addEventListener('focusout', e => { if ((lit?.dataset.peer || fixtureAt(lit)) && lit === e.target) highlight() }, { signal })
+  map.addEventListener('focusout', e => { if ((lit?.dataset.peer || residentialTarget(lit) || fixtureAt(lit)) && lit === e.target) highlight() }, { signal })
   map.onclick = e => {
-    if (!busy && !drag && !e.detail && targetAt(e.target)?.dataset.peer) desktop?.openPeer?.(e)
+    if (busy || drag || e.detail) return
+    const node = targetAt(e.target)
+    if (residentialTarget(node)) visit(hills, undefined, node)
+    else if (node?.dataset.peer) desktop?.openPeer?.(e)
   }
   dialog.onpointerdown = (e) => {
     if (!e.isPrimary || e.button !== 0 || busy || drag) return
@@ -416,8 +472,11 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     drag.moved = true
     dialog.setAttribute('data-dragging', '')
     draw(drag.sx + x, drag.sy + y)
+    rememberView()
   }
-  dialog.onpointerleave = () => highlight()
+  const clearHover = () => highlight()
+  dialog.onpointerleave = clearHover
+  window.addEventListener('odyssey:scene-pointer-left', clearHover, { signal })
   dialog.onpointerover = (e) => {
     if (!busy && !drag && e.pointerType !== 'touch') highlight(targetAt(e.target))
   }
@@ -431,7 +490,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     const target = targetAt(press.target)
     if (!target?.isConnected) return
     const prop = fixtureAt(target)
-    if (prop) visit(prop)
+    if (prop) visit(prop, press)
+    else if (residentialTarget(target)) visit(hills, press, target)
     else if (target.dataset.peer) desktop?.openPeer?.(press)
     else if (target.dataset.venue) void accept(target.dataset.venue as Venue)
   }
@@ -449,6 +509,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       )
       const ratio = 1 - scale / unit
       draw(dx + (e.clientX - w / 2 - dx) * ratio, dy + (e.clientY - h / 2 - dy) * ratio, scale)
+      rememberView()
     },
     { passive: false },
   )
@@ -474,10 +535,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       await Promise.allSettled(layers.map(image => image.decode()))
     },
     attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderStreet: NonNullable<typeof street>) {
+      hills.materials(surfaces)
       street = renderStreet
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
       life.theme(!!lastTheme)
       if (dialog.open) life.show(active)
+      if (hills.active) life.pause(true)
     },
     members(people?: Identity[]) {
       life?.members(people)
@@ -504,6 +567,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       }
       life?.show(current)
       board.show()
+      hills.show()
     },
     connect(onEnter: NonNullable<typeof commit>) {
       commit = onEnter

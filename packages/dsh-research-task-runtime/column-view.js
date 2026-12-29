@@ -180,6 +180,7 @@ export const columnStyle=`
 .column-view.session-prices[data-layout=aligned] .field-object>.hint{line-height:1.25}
 .column-view.session-prices[data-inline] .field-object>.hint{display:inline;margin-inline-start:6px;white-space:nowrap}
 .column-view.session-prices[data-inline] .field-row .field-object{white-space:nowrap;align-self:start;padding-top:5px}
+.session-prices .column-notes>.quote-gap{margin-inline-start:auto}
 .session-prices .column-notes{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px}
 .session-prices .column-guide{order:-1}
 .quote-pages:not([hidden]){display:flex;align-items:center;gap:5px;margin-inline-start:auto;font-size:12px;color:var(--muted)}
@@ -396,9 +397,10 @@ export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,ch
   if(session)label.dataset.label=m.name.slice(0,2)+mark.trim()
   if(m.unit&&m.unit!=='%')el(toggle,'small','',m.unit)
   toggle.setAttribute('aria-pressed',String(by))
-  const range=title(m)+'，'+colors[kind]+(kind==='value'?'':'。最低 '+plain(low,m)+'，最高 '+plain(high,m))
+  const unavailable=m.record?.quote&&m.series.every(s=>s.values[0]===null)
+  const range=unavailable?title(m)+'，暂无有效报价':title(m)+'，'+colors[kind]+(kind==='value'?'':'。最低 '+plain(low,m)+'，最高 '+plain(high,m))
   named(toggle,range+'。'+(by?(ascending?'当前升序，':'当前降序，'):'')+'点击'+(by&&!ascending?'升序':'降序')+'排列')
-  if(kind!=='value')axes.push(range)
+  if(kind!=='value'&&!unavailable)axes.push(range)
  }
  const order=selected.m.series.map((_,i)=>i)
  const finite=Number.isFinite
@@ -471,6 +473,8 @@ export function drawColumns(slot,shown,{priceUnit,el,btn,named,scale,onResize,ch
  const clarify=project&&shown.some(({m})=>m.name==='开放项（含 PR）')
  const notes=clarify||session?el(group,'div','column-notes'):group
  if(session){
+  if(shown.some(({m})=>m.record?.quote&&m.series.some(s=>s.values[0]===null)))
+   el(notes,'span','hint quote-gap','— 暂无有效报价')
   // A scrollbar can be invisible on macOS. Show the records in view,
   // without changing the selected quote or opening its source fields.
   const items=Array.from(scroll.querySelectorAll('.field-row'))
