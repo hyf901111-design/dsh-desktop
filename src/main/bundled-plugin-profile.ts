@@ -15,6 +15,7 @@ import {
 } from 'node:fs'
 import { cp, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
+import { tryCopyMacProfile } from './macos-profile-copy'
 import { copyWindowsProfile, createPrivateWindowsProfileRoot } from './windows-profile-copy'
 
 const RECEIPT_FILENAME = 'bundled-plugin-profile.json'
@@ -112,8 +113,10 @@ function profileFingerprint(profilePath: string, appVersion: string): string {
 }
 
 // A matching receipt describes the shipped tree, not necessarily what remains
-// on disk after a repair or a partial removal. Only inspect direct dependencies.
+// on disk after a repair or a partial removal. Only inspect direct dependencies
+// and their top-level launchers, never walk the whole package at startup.
 function hasInstalledModules(source: string, target: string, dependencies: string[]): boolean {
+  if (process.platform !== 'win32' && hasRelocatedLaunchers(source, target)) return false
   return dependencies.every(name => {
     const bundled = path.join(source, 'modules', name)
     const installed = path.join(target, 'node_modules', name)
@@ -124,6 +127,26 @@ function hasInstalledModules(source: string, target: string, dependencies: strin
       const actual = statSync(path.join(installed, file), { throwIfNoEntry: false })
       return actual?.isFile() && (expected.size === 0 || actual.size > 0)
     })
+  })
+}
+
+// Earlier Node copies rewrote relative .bin launchers into absolute paths
+// inside the app. If the app moves, those point to an obsolete installation.
+// Only recognize that exact layout, never a custom launcher or local override.
+function hasRelocatedLaunchers(source: string, target: string): boolean {
+  const bundled = path.join(source, 'modules', '.bin')
+  const installed = path.join(target, 'node_modules', '.bin')
+  if (!lstatSync(bundled, { throwIfNoEntry: false })?.isDirectory() ||
+      !lstatSync(installed, { throwIfNoEntry: false })?.isDirectory()) return false
+  return readdirSync(bundled, { withFileTypes: true }).some(entry => {
+    if (!entry.isSymbolicLink()) return false
+    const launcher = path.join(installed, entry.name)
+    if (!lstatSync(launcher, { throwIfNoEntry: false })?.isSymbolicLink()) return false
+    const destination = readlinkSync(launcher)
+    if (!path.isAbsolute(destination)) return false
+    const expected = path.resolve(bundled, readlinkSync(path.join(bundled, entry.name)))
+    const suffix = path.join(path.sep, path.basename(source), path.relative(source, expected))
+    return destination !== expected && destination.endsWith(suffix)
   })
 }
 
@@ -302,16 +325,20 @@ export async function installBundledPluginProfile(
       // live profile and its receipt are committed together on the main thread.
       signal.throwIfAborted()
     } else {
-      // Keep Electron responsive while installing a new tree on a cold disk.
-      await cp(options.bundledProfilePath, stagedProfilePath, {
-        recursive: true,
-        preserveTimestamps: true,
-        mode: constants.COPYFILE_FICLONE,
-        filter: () => {
-          options.signal?.throwIfAborted()
-          return true
-        }
-      })
+      const copied = process.platform === 'darwin' &&
+        await tryCopyMacProfile(options.bundledProfilePath, stagedProfilePath, options.signal)
+      if (!copied) {
+        await cp(options.bundledProfilePath, stagedProfilePath, {
+          recursive: true,
+          preserveTimestamps: true,
+          verbatimSymlinks: true,
+          mode: constants.COPYFILE_FICLONE,
+          filter: () => {
+            options.signal?.throwIfAborted()
+            return true
+          }
+        })
+      }
       options.signal?.throwIfAborted()
     }
     const packagedModulesPath = path.join(stagedProfilePath, 'modules')
