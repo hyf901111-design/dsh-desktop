@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {canvasCss} from '../scripts/lib/figma-canvas-client.mjs'
+import {renderMarketArtifact} from '../packages/dsh-research-task-runtime/market-artifact.js'
 import {stripConversationGridOverlays} from './fixtures/strip-conversation-transient-ui.mjs'
 
 let browser,script
@@ -518,6 +519,60 @@ it('shrinks the fixed vertical rail to the current right content bottom after la
   expect(errors).toEqual([])
  }finally{await page.close()}
 },15000)
+
+it('lets a viewer search a native table without granting canvas editing or paste',async()=>{
+ const page=await browser.newPage({viewport:{width:1100,height:800}}),errors=[]
+ page.on('pageerror',error=>errors.push(error.message))
+ try{
+  const sample=JSON.parse(await readFile(new URL('./fixtures/workbench-three-quote-table-20261023.json',import.meta.url),'utf8'))
+  const table={id:'view-table',messageId:'view-table',kind:'generated-container',title:sample.title,excerpt:'明细',containerPrompt:'行情表格',generationStatus:'completed',refreshMinutes:0,x:50,y:60,width:800,height:290,sizeMode:'manual',containerSpec:renderMarketArtifact(sample)}
+  await page.route('https://tab-drop-focus.test/?shared',route=>route.fulfill({contentType:'text/html',body:`<style>${canvasCss}\nhtml,body{margin:0}#host{height:740px;width:1000px}[data-research-canvas]{height:700px!important}</style><div id="host"></div>`}))
+  await page.goto('https://tab-drop-focus.test/?shared')
+  await page.addScriptTag({content:script})
+  await page.waitForSelector('[data-ework-grid][data-shared-readonly]')
+  await page.evaluate(node=>{
+   const w=fixture.workspace
+   w.setCollaborationAccess(false)
+   w.applyRemoteCanvas({files:[],artifacts:[node]},{revision:'1'})
+  },table)
+  const target=page.locator('[data-research-node-id="view-table"]'),field=target.locator('input[type=search]'),rows=target.locator('tbody tr')
+  await field.waitFor({timeout:5000})
+  const saved=()=>page.evaluate(()=>fixture.workspace.getWorkbenchDocument())
+  const original=await saved()
+  expect(await rows.count()).toBe(3)
+  await field.click({timeout:3000})
+  expect(await field.evaluate(e=>e===document.activeElement)).toBe(true)
+  await page.keyboard.type(sample.rows[0][0])
+  expect(await rows.count()).toBe(1)
+  expect(await rows.first().innerText()).toContain(sample.rows[0][1])
+  await page.keyboard.press('Backspace')
+  expect(await field.inputValue()).toBe(sample.rows[0][0].slice(0,-1))
+  await field.selectText()
+  await page.keyboard.press('Delete')
+  expect(await rows.count()).toBe(3)
+  const guards=await field.evaluate(input=>{
+   const card=input.closest('[data-research-node-id]'),other=document.createElement('input')
+   other.type='search'
+   card.appendChild(other)
+   const check=el=>['pointerdown','paste','keydown','drop'].map(type=>{
+    const EventType={pointerdown:PointerEvent,paste:ClipboardEvent,keydown:KeyboardEvent,drop:DragEvent}[type]
+    const event=new EventType(type,{bubbles:true,cancelable:true,key:'v',ctrlKey:true})
+    el.dispatchEvent(event)
+    return event.defaultPrevented
+   })
+   const result=[check(input),check(other)]
+   other.remove()
+   return result
+  })
+  expect(guards).toEqual([[false,false,false,true],[true,true,true,true]])
+  expect(await page.evaluate(()=>fixture.workspace.canEditStructure())).toBe(false)
+  await target.focus()
+  await page.keyboard.press('Delete')
+  expect(await saved()).toEqual(original)
+  expect(await target.count()).toBe(1)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
 
 it('renders shared content in independent local layouts across window sizes, refresh and reopen',async()=>{
  const pages=await Promise.all([browser.newPage({viewport:{width:1150,height:800}}),browser.newPage({viewport:{width:800,height:800}})])
