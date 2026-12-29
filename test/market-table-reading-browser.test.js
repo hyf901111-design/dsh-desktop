@@ -27,16 +27,45 @@ beforeAll(async()=>{
  nativeDependencies=bundled.outputFiles[0].text
 },20000)
 afterAll(()=>browser?.close())
-async function preview(data,width,height,mode='light'){
+async function preview(data,width,height,mode='light',ready='tbody tr'){
  const spec=renderMarketArtifact(data),page=await browser.newPage({viewport:{width:Math.ceil(width),height:Math.ceil(height)},reducedMotion:'reduce'})
  await page.route('**/*',route=>route.abort())
  await page.setContent('<script>window.tableSizes=[];addEventListener("message",event=>{if(event.data?.type==="sherlock-workbench-content-size")window.tableSizes.push(event.data)})</script>'+buildResearchHtmlPreview(spec.html,spec.title,'light',{workbench:true}))
- const frame=page.frames()[1];await frame.waitForSelector('tbody tr');await frame.evaluate(()=>document.fonts.ready)
+ const frame=page.frames()[1];await frame.waitForSelector(ready);await frame.evaluate(()=>document.fonts.ready)
  await page.evaluate(mode=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-workbench-style',mode,controlTheme:['dark','openterminal'].includes(mode)?'dark':'light'},'*'),mode)
  await frame.waitForFunction(mode=>document.documentElement.dataset.workbenchStyle===mode,mode)
  await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-workbench-selection',selected:true},'*'))
  return{page,frame,spec}
 }
+it.each([['light',705],['dark',350],['enterprise',705],['openterminal',350]])('fits the order-book readout, all ten levels and the collapsed five again in %s',async(mode,width)=>{
+ const levels=step=>Array.from({length:10},(_,i)=>({price:100+step*(i+1),size:100+i}))
+ const data={version:1,type:'market',variant:'order-book',title:'模拟盘口',asOf:'示例',bids:levels(-1),asks:levels(1),priceUnit:'元',sizeUnit:'股',...(width<400?{note:'模拟数据，买卖各十档。'}:{})}
+ const {page,frame}=await preview(data,width,200,mode,'.order-book-readout')
+ try{
+  const size=()=>page.evaluate(()=>window.tableSizes.at(-1))
+  const fit=async(count)=>{
+   await expect.poll(()=>frame.locator('.order-book-level:visible').count()).toBe(count*2)
+   const required=await frame.evaluate(()=>{
+    const bottom=Math.max(...[...document.querySelectorAll('.market-order-book,.market-footer')].filter(el=>el.offsetHeight).map(el=>el.getBoundingClientRect().bottom+scrollY))
+    return Math.ceil(bottom+(parseFloat(getComputedStyle(document.body).paddingBottom)||0))
+   })
+   await expect.poll(async()=>{const s=await size();return s?.intrinsicMetrics&&Math.abs(s.height-required)<=2}).toBe(true)
+   const {height}=await size()
+   await page.setViewportSize({width,height})
+   await frame.waitForFunction(height=>Math.abs(innerHeight-height)<=1,height)
+   expect(await frame.evaluate(()=>document.querySelector('.order-book-readout').getBoundingClientRect().bottom)).toBeLessThanOrEqual(height+1)
+   return height
+  }
+  const initial=await fit(5)
+  await frame.locator('[data-book-count="all"]').click()
+  expect(await fit(10)).toBeGreaterThan(initial+90)
+  await frame.locator('[data-side="卖"][data-book-index="9"]').click()
+  expect(await frame.locator('.order-book-readout').textContent()).toContain('卖10')
+  await frame.locator('[data-book-count="5"]').click()
+  expect(await fit(5)).toBe(initial)
+  expect(await frame.locator('.order-book-readout').textContent()).toContain('买1')
+ }finally{await page.close()}
+})
 async function geometry(frame){return frame.evaluate(()=>{
  const box=el=>{const r=el.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height,client:el.clientHeight,total:el.scrollHeight}}
  return{wrap:box(document.querySelector('.market-table-wrap')),footer:box(document.querySelector('.market-footer')),rows:[...document.querySelectorAll('tbody tr')].map(box),viewport:innerHeight}

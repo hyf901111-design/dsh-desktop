@@ -801,6 +801,19 @@ const RESEARCH_HTML_INNER_THEME_RUNTIME = String.raw`function researchHtmlInnerT
           intrinsicMetrics = true;
         }
       }
+      // An order book grows from five to ten levels without a <details>
+      // element. Measure its actual grid and status line, not the old
+      // viewport, so collapsing levels also returns the space below it.
+      if (workbench && document.body.dataset.sherlockMarket === 'order-book') {
+        const book = document.body.querySelector(':scope > .market-order-book');
+        if (visible(book)) {
+          const footer = document.body.querySelector(':scope > .market-footer');
+          const last = visible(footer) ? footer : book;
+          const padding = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
+          bottom = Math.max(bottom, last.getBoundingClientRect().bottom + window.scrollY + padding);
+          intrinsicMetrics = true;
+        }
+      }
       // The event rail itself scrolls above 480px. Include header, notes and
       // expanded details up to that limit, independent of the prior card.
       if (workbench && document.body.matches('body[data-sherlock-template="timeline"]') &&
