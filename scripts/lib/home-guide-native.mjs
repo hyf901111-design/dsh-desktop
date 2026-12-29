@@ -632,7 +632,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
           return
         }
         const rows = [['indices'], ...(pair ? [['watchlist','quote'],['news','announcements']] : [['watchlist'],['quote'],['news'],['announcements']]), ...(ticket.nodes.smart?(calendarPair?[['calendar','smart']]:[['calendar'],['smart']]):[['calendar']])]
-        const heights = {indices:(metrics.width-48<=520?420:340),calendar:420,smart:420}, fitted = new Map()
+        const heights = {indices:grid.guideIndexHeight(metrics.width),calendar:420,smart:420}, fitted = new Map()
         let top = 0
         for (const names of rows) {
           const members = names.filter(name => ticket.nodes[name])
