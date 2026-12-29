@@ -192,7 +192,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     activeSession: string | null = null,
     navigation = 0
   const researchTitles = new Map<string, () => void>()
-  const activations = new Map<string, Promise<void>>()
+  const activations = new Map<string, { turn: number; pending: Promise<void> }>()
   const activationErrors = new Map<string, string>()
   const listeners = new Set<() => void>(),
     editors = new Map<string, EditState>(),
@@ -1429,13 +1429,23 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
   async function openBoard(boardId: string) {
     historyPreview.cancel()
-    const turn = ++navigation, generation = state.account.generation, selected = selectionIntent()
-    const stillOpening = () => !disposed && turn === navigation && generation === state.account.generation && selected === selectionIntent()
     // The account-scoped directory already identifies pinned local sessions.
     // Wait for the native catalog before opening a cached local session.
     const known = state.account.status === 'ready' && state.account.user &&
       state.boards.find(board => board.boardId === boardId && board.pinned && board.localSessionId)
     const knownSession = known && known.localSessionId
+    const selected = selectionIntent()
+    // Reopening the same pinned session must not invalidate its only read.
+    // A navigation away and back, even to the same id, requires a new one.
+    if (knownSession && knownSession === activeSession && selected === knownSession && !missingSession(knownSession)) {
+      const loading = activations.get(knownSession)
+      if (loading?.turn === navigation) {
+        await loading.pending
+        return knownSession
+      }
+    }
+    const turn = ++navigation, generation = state.account.generation
+    const stillOpening = () => !disposed && turn === navigation && generation === state.account.generation && selected === selectionIntent()
     if (knownSession) {
       const loading = waitForBoardSession(knownSession)
       if (loading) {
@@ -1538,8 +1548,11 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       return
     }
     if (activeSession === wanted) {
-      notify()
-      return wanted ? activations.get(wanted) : undefined
+      const loading = wanted ? activations.get(wanted) : undefined
+      if (!loading || loading.turn === navigation) {
+        notify()
+        return loading?.pending
+      }
     }
     if (activeSession) clearPresence(activeSession)
     activeSession = wanted
@@ -1552,7 +1565,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     // stale replies cannot clear a newer board's loading UI.
     let complete!: () => void
     const pending = new Promise<void>(resolve => { complete = resolve })
-    if (wanted) activations.set(wanted, pending)
+    if (wanted) activations.set(wanted, { turn, pending })
     notify()
     void (async () => {
       try {
@@ -1570,7 +1583,10 @@ export function createResearchBoardsPage(deps: PageDependencies) {
           }
         }
       } finally {
-        if (wanted && activations.get(wanted) === pending) activations.delete(wanted)
+        if (wanted && activations.get(wanted)?.pending === pending) {
+          activations.delete(wanted)
+          if (!valid() && activeSession === wanted) activeSession = null
+        }
         complete()
         if (!disposed) notify()
       }

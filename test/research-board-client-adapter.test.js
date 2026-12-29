@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { runInNewContext, Script } from 'node:vm'
 import { createRequire } from 'node:module'
 import { Window } from 'happy-dom'
+import { MARKET_PRESENTATION_CSS } from '../packages/dsh-research-task-runtime/market-presentation.js'
+import { stripConversationGridOverlays } from './fixtures/strip-conversation-transient-ui.mjs'
 import { describe, it, expect, vi } from 'vitest'
 import { patchFigmaUpdateWorkspace } from '../scripts/lib/figma-updates-client.mjs'
 import { patchFigmaWorkspaceMenus } from '../scripts/lib/figma-workspace-menus.mjs'
@@ -18,6 +20,18 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   IconPersonalizationOutline16: () => null, IconPlusOutline16: () => null, IconEditOutline16: () => null
 }))
 const require = createRequire(import.meta.url)
+// Unwind the same outer install records as patch-web-frontend-loading before
+// checking the board adapter. Each test still creates its own browser and VM.
+const installed = readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+let originalConversation, patchedConversation, executableConversation
+function boardSource() {
+  return originalConversation ??= installed.then(source => {
+    source = stripConversationGridOverlays(source)
+    source = require('../scripts/lib/home-guide-presentation-native.mjs').stripHomeGuidePresentationNative(source)
+    source = require('../scripts/lib/home-guide-native.mjs').stripHomeGuideNative(source)
+    return require('../scripts/lib/research-grid-workbench.mjs').restoreResearchGridWorkbench(source)
+  })
+}
 async function load(shared = true, useInstalledWorkspace = false) {
   const window = new Window({ url: 'http://localhost/' })
   const bridge = {
@@ -52,15 +66,17 @@ async function load(shared = true, useInstalledWorkspace = false) {
   }
   let module
   window.__ModuleLoader__ = { load: (v) => (module = v) }
-  const raw = await readFile(
-    'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',
-    'utf8'
-  )
+  const raw = await (useInstalledWorkspace ? installed : boardSource())
   const source = useInstalledWorkspace
     ? require('../scripts/lib/sidebar-session-recency.mjs').patchCanvasSessionActivity(raw)
-    : patchFigmaUpdateWorkspace(await patchResearchBoardConversation(raw))
+    : await (patchedConversation ??= patchResearchBoardConversation(raw).then(patchFigmaUpdateWorkspace))
+  // The page adapter now imports the native component surface, which needs
+  // the workbench runtime at module evaluation. Check the board transform on
+  // its own bytes and only restore the grid when actually executing the VM.
+  const executable = useInstalledWorkspace ? source :
+    (executableConversation ??= require('../scripts/lib/research-grid-workbench.mjs').patchResearchGridWorkbench(source))
   runInNewContext(
-    source.replace(
+    executable.replace(
       '\t\texports.apply = apply;',
       'exports.__setBoardsAdapter=value=>{sherlockBoardsAdapter=value;};\n\t\texports.apply = apply;'
     ),
@@ -70,6 +86,7 @@ async function load(shared = true, useInstalledWorkspace = false) {
       navigator: window.navigator,
       localStorage: window.localStorage,
       sessionStorage: window.sessionStorage,
+      Event: window.Event,
       CustomEvent: window.CustomEvent,
       TextEncoder,
       TextDecoder,
@@ -101,7 +118,7 @@ describe('real research board module adapter', () => {
     const previewStart = previewSource.indexOf('const MARKET_PRESENTATION_CSS = ')
     const previewEnd = previewSource.indexOf('function buildResearchHtmlPreview(', previewStart)
     expect(previewStart).toBeGreaterThan(0)
-    expect(previewSource.slice(previewStart, previewEnd)).toContain('ODYSSEY_MARKET_PRESENTATION_V2')
+    expect(previewSource.slice(previewStart, previewEnd).includes(JSON.stringify(MARKET_PRESENTATION_CSS))).toBe(true)
     await expect(
       patchResearchBoardConversation(
         raw.replace(
@@ -624,7 +641,7 @@ it('renders at most3 avatars plus overflow and removes manage action after acces
   const page = {
     subscribe: () => () => {},
     version: () => 1,
-    getState: () => ({ account: { user: { userId: 'u0' } }, favorites: [] }),
+    getState: () => ({ account: { user: { userId: 'u0' } }, favorites: [], boards: [] }),
     getView: () => view,
     isResearch: () => true
   }
@@ -821,7 +838,7 @@ it('clears only shared shell text, references and preparation on account generat
   }
 })
 
-it('holds native gesture through remote hydration, emits previews, and commits only on persist', async () => {
+it('holds remote content during a gesture and never shares local layout coordinates', async () => {
   const f = await pageFixture(),
     w = f.registry.for('shared'),
     canvasCalls = []
@@ -850,12 +867,13 @@ it('holds native gesture through remote hydration, emits previews, and commits o
   try {
     w.setSelection({ selectedNodeIds: ['a'], orderedFileIds: [] })
     w.moveNodes(['a'], { x: 40, y: 20 }, 1, false)
+    f.page.presence('shared', { cursor: { x: 36, y: 18 } })
     await new Promise((r) => setTimeout(r, 170))
     expect(canvasCalls).toHaveLength(0)
     expect(
       f.bridge.invoke.mock.calls.some(
         ([action, p]) =>
-          action === 'presence.update' && p.previews?.[0]?.x === 240
+          action === 'presence.update' && p.selectedIds.includes('a') && p.previews.length === 0
       )
     ).toBe(true)
     f.emit({
@@ -884,18 +902,15 @@ it('holds native gesture through remote hydration, emits previews, and commits o
     expect(canvasCalls).toHaveLength(0)
     w.persist()
     await new Promise((r) => setTimeout(r, 15))
-    expect(canvasCalls).toHaveLength(1)
-    expect(canvasCalls[0].baseRevision).toBe('base')
-    expect(canvasCalls[0].canvas.artifacts[0].excerpt).toBe(
-      'teammate secret baseline'
-    )
+    expect(canvasCalls).toHaveLength(0)
+    expect(f.page.getView('shared').canvasRevision).toBe('remote')
     expect(w.getSnapshot().artifacts[0].excerpt).toBe('teammate changed text')
   } finally {
     f.dispose()
   }
 })
 
-it('budgets long-ID multiselection previews by bytes without truncating the final canvas', async () => {
+it('bounds long-ID selections by bytes without sharing geometry or truncating a later edit', async () => {
   const f = await pageFixture(),
     w = f.registry.for('shared'),
     sent = []
@@ -939,6 +954,7 @@ it('budgets long-ID multiselection previews by bytes without truncating the fina
       1,
       false
     )
+    f.page.presence('shared', { cursor: { x: 10, y: 0 } })
     await new Promise((r) => setTimeout(r, 140))
     const hint = sent
       .filter(([action]) => action === 'presence.update')
@@ -947,10 +963,13 @@ it('budgets long-ID multiselection previews by bytes without truncating the fina
     expect(
       new TextEncoder().encode(JSON.stringify(payload)).byteLength
     ).toBeLessThanOrEqual(8192)
-    expect(payload.previews.length).toBeGreaterThan(0)
-    expect(payload.previews.length).toBeLessThan(100)
+    expect(payload.previews).toEqual([])
+    expect(payload.selectedIds.length).toBeGreaterThan(0)
+    expect(payload.selectedIds.length).toBeLessThan(100)
     w.persist()
-    await new Promise((r) => setTimeout(r, 15))
+    expect(sent.filter(([a]) => a === 'canvas.apply')).toHaveLength(0)
+    w.setArtifacts(w.getSnapshot().artifacts.map((n,i)=>i ? n : {...n,title:'更新标题'}))
+    await new Promise((r) => setTimeout(r, 150))
     expect(
       sent.find(([a]) => a === 'canvas.apply')[1].canvas.artifacts
     ).toHaveLength(100)
@@ -980,10 +999,7 @@ it('upgrades the committed Task3 transform to gesture hooks without duplicate pa
     '/output/playwright/source-checks/task3-base-transform.mjs'
   await writeFile(path, oldSource.replace(/external: \[.react.\]/, "external: ['react', '@deepseek-ai/dsh-client-ui-primitives']"))
   const old = await import(pathToFileURL(path).href + '?v=' + Date.now())
-  const raw = await readFile(
-    'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',
-    'utf8'
-  )
+  const raw = await boardSource()
   const upgraded = await patchResearchBoardConversation(
     await old.patchResearchBoardConversation(raw)
   )
@@ -1038,14 +1054,18 @@ it.each(['revoke', 'finish'])(
       const held = w.getSnapshot().artifacts[0]
       expect(held.width).toBeGreaterThan(0)
       expect(f.page.localRecovery()[0].text).toContain('OWN_ACKED_TEXT')
+      // Layout is private. Only new authored content after the submission
+      // belongs in the recovery buffer or the next branch revision.
+      w.setArtifacts([{ ...held, excerpt: held.excerpt + ' OWN_PENDING_TEXT' }])
       ack(0)
       await new Promise((r) => setTimeout(r, 0))
       const tail = f.page
         .localRecovery()
         .map((r) => r.text)
         .join('\n')
-      expect(tail).toContain('a x: ' + held.x)
-      expect(tail).toContain('a width: ' + held.width)
+      expect(tail).toContain('OWN_PENDING_TEXT')
+      expect(tail).not.toContain('a x:')
+      expect(tail).not.toContain('a width:')
       expect(tail).not.toContain('OWN_ACKED_TEXT')
       expect(tail).not.toContain('teammate')
       expect(w.getSnapshot().artifacts[0].x).toBe(held.x)
@@ -1071,7 +1091,8 @@ it.each(['revoke', 'finish'])(
         await new Promise((r) => setTimeout(r, 0))
         expect(requests).toHaveLength(2)
         expect(requests[1].baseRevision).toBe('branch0')
-        expect(requests[1].canvas.artifacts[0].x).toBe(held.x)
+        expect(requests[1].canvas.artifacts[0].excerpt).toContain('OWN_PENDING_TEXT')
+        expect(requests[1].canvas.artifacts[0].x).toBeUndefined()
         expect(
           f.page
             .localRecovery()
@@ -1091,10 +1112,7 @@ it.each(['revoke', 'finish'])(
 it('Task4 transformed shared generation uses the board adapter without private fetch', async () => {
   const t = await load(true)
   expect(typeof t).toBe('object')
-  const raw = await readFile(
-    'node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js',
-    'utf8'
-  )
+  const raw = await boardSource()
   const source = await patchResearchBoardConversation(raw)
   expect(source).toContain('sherlockBoardsAdapter.generateShared')
   expect(source).toContain('node.collaborationAssetId')
@@ -1509,11 +1527,37 @@ it('opens a pinned board before the remote read and shares repeated activation w
     const second = f.page.openBoard('board')
     await Promise.resolve()
     expect(f.bridge.invoke.mock.calls.filter(([action]) => action === 'board.activate')).toHaveLength(1)
+    expect(f.sessions.open).toHaveBeenCalledTimes(1)
     expect(f.bridge.invoke.mock.calls.some(([action]) => action === 'board.open')).toBe(false)
     finish({ok: true, value: {...f.view, canvasRevision: 'fresh'}})
     await Promise.all([first, second])
     expect(f.page.isLoading('shared')).toBe(false)
     expect(f.page.getView('shared').canvasRevision).toBe('fresh')
+    expect(f.bridge.invoke.mock.calls.filter(([action]) => action === 'local.directory')).toHaveLength(1)
+  } finally { f.dispose(); vi.unstubAllGlobals() }
+})
+
+it('shows one activation failure after two pinned opens and allows a fresh retry', async () => {
+  const f = await pageFixture()
+  vi.stubGlobal('document', f.window.document)
+  vi.stubGlobal('Event', f.window.Event)
+  const replies = []
+  f.bridge.invoke.mockImplementation(action => action === 'board.activate'
+    ? new Promise(resolve => replies.push(resolve)) : Promise.resolve({ok: true}))
+  try {
+    const a = f.page.openBoard('board'), b = f.page.openBoard('board')
+    expect(replies).toHaveLength(1)
+    replies[0]({ok: false, error: {code:'NETWORK_ERROR', message:'网络不可用'}})
+    await Promise.all([a, b])
+    expect(f.page.activationError('shared')).toBeTruthy()
+    expect(f.page.isLoading('shared')).toBe(false)
+    expect(f.bridge.invoke.mock.calls.some(([action]) => action === 'local.directory')).toBe(false)
+    const retry = f.page.openBoard('board')
+    expect(replies).toHaveLength(2)
+    replies[1]({ok: true, value: {...f.view, canvasRevision:'retried'}})
+    await retry
+    expect(f.page.activationError('shared')).toBeUndefined()
+    expect(f.page.getView('shared').canvasRevision).toBe('retried')
   } finally { f.dispose(); vi.unstubAllGlobals() }
 })
 
