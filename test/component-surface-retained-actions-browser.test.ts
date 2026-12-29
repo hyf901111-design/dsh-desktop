@@ -110,6 +110,10 @@ it.each(['notes','conversation'] as const)('keeps the same %s iframe/document wh
   await choose(f,'放大阅读');await expect.poll(()=>f.card.getAttribute('data-component-reading')).toBe('true');await input.fill('放大阅读中写下的真实持久备注');await f.frame.getByText('查看全部数据',{exact:true}).click()
   await expect.poll(()=>f.readView().config?.sharedComponentState?.state?.note).toBe('放大阅读中写下的真实持久备注');await expect.poll(()=>Object.keys(f.readView().config?.interactionState?.events??{}).length).toBeGreaterThan(0)
   expect(await f.page.evaluate(()=>(window as any).retainedFrame===document.querySelector('iframe[data-research-html-artifact]'))).toBe(true);expect(await f.frame.locator('body').getAttribute('data-retained-identity')).toBe('same-document')
+  // The export reflects the visible viewport. Opening the table moves the
+  // note below its last row, so bring both into view before exporting.
+  await input.evaluate((el:HTMLElement)=>el.scrollIntoView({block:'end',behavior:'instant'}))
+  await expect.poll(()=>input.evaluate((el:HTMLElement)=>el.getBoundingClientRect().bottom<=innerHeight+1)).toBe(true)
   const exported=await exportAs(f,'svg'),text=await readFile(exported,'utf8');expect(text).toContain('10月1日');expect(text).toContain('放大阅读中写下的真实持久备注');expect(text).toMatch(/<(?:path|polyline|circle)\b/)
   for(const format of ['svg','png','jpg']){const path=format==='svg'?exported:await exportAs(f,format),stats=await pixels(f.page,path);expect(stats.colors).toBeGreaterThan(12);expect(stats.dark).toBeGreaterThan(100);await writeFile(join(f.root,format+'-pixels.json'),JSON.stringify(stats,null,2))}
   await f.page.getByRole('button',{name:'关闭放大阅读',exact:true}).click();await expect.poll(()=>f.card.getAttribute('data-component-reading')).toBeNull();expect(await f.frame.locator('body').getAttribute('data-retained-identity')).toBe('same-document')
