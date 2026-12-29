@@ -377,6 +377,15 @@ export function WorkbenchMenu({target,workspace,readOnly,onClose,onDerived,onLeg
     }
     measure();const observer=window.ResizeObserver?new window.ResizeObserver(measure):null;observer?.observe(menu);return()=>observer?.disconnect()
   },[target.left,target.top])
+  // Directly authored summaries and maps keep their source in the
+  // frozen snapshot. Only focus a live card from the current workspace.
+  const derivedSource=['summary','mind-map'].includes(target.node.containerSpec?.type)&&target.node.containerSpec.source?.nodeId
+  const sourceIds=target.node.creationMode==='selection'?target.node.sourceNodeIds||[]:
+    typeof derivedSource==='string'&&derivedSource&&derivedSource!==target.node.id?[derivedSource]:[]
+  const liveSources=()=>{
+    const current=workspace.getSnapshot(),live=new Set([...current.files,...current.artifacts].map(n=>n.id))
+    return sourceIds.filter(id=>live.has(id))
+  }
   const style={...(menuPlacement||{left:8,top:8}),maxHeight:'calc(100vh - 16px)',overflowY:'auto'}
   return react_dom.createPortal(jsxs(react.Fragment,{children:[jsxs('div',{ref,className:'ew-grid-menu',role:'menu','aria-label':'组件更多操作','data-workspace-background-portal':'',style,onMouseLeave:leave,children:[
     card()?.querySelector('[data-research-container-expand]')&&row('expand',card()?.open?'关闭放大阅读':'放大阅读',()=>card()?.querySelector('[data-research-container-expand]')?.click(),false),
@@ -391,10 +400,10 @@ export function WorkbenchMenu({target,workspace,readOnly,onClose,onDerived,onLeg
     canSaveCustomComponent(target.node)&&jsxs('button',{type:'button',role:'menuitem','data-workbench-save-library':target.node.id,disabled:readOnly||saving||target.node.generationStatus!=='completed',onMouseEnter:leave,onClick:saveLibrary,children:[jsx(WorkbenchIcon,{name:'library-add'}),jsx('span',{children:saving?workbenchText('保存中…'):workbenchText('添加至组件库')})]}),
     saveError&&jsx('span',{role:'alert','data-library-save-error':'',children:saveError}),
     target.node.creationMode==='selection'&&row('rename','编辑需求',()=>onEditSelected?.(target.node),readOnly||RESEARCH_ACTIVE_GENERATION_STATUSES.has(target.node.generationStatus),{'data-workbench-edit-selected-create':target.node.id}),
-    target.node.creationMode==='selection'&&row('branch','查看基准',()=>{
-      const root=card()?.closest('[data-research-canvas]'),current=workspace.getSnapshot(),live=new Set([...current.files,...current.artifacts].map(n=>n.id)),ids=(target.node.sourceNodeIds||[]).filter(id=>live.has(id))
+    (target.node.creationMode==='selection'||sourceIds.length>0)&&row('branch','查看基准',()=>{
+      const root=card()?.closest('[data-research-canvas]'),ids=liveSources()
       if(!ids.length)return;workspace.updateSelection(ids,'replace');root?.querySelector('[data-research-node-id="'+CSS.escape(ids[0])+'"]')?.scrollIntoView({block:'nearest',inline:'nearest',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});root?.focus({preventScroll:true})
-    },!(target.node.sourceNodeIds||[]).some(id=>[...workspace.getSnapshot().files,...workspace.getSnapshot().artifacts].some(n=>n.id===id)),{'data-workbench-view-source':target.node.id}),
+    },liveSources().length===0,{'data-workbench-view-source':target.node.id}),
     flyout('export','download','导出',exportRef),
     separator('component'),
     flyout('mind','branch','思维导图',mindRef,readOnly),
