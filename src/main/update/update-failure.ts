@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { UpdateInfo } from 'builder-util-runtime'
 
@@ -26,23 +26,36 @@ export function isSignatureRejection(error: unknown): boolean {
   return /code signature .*did not pass validation|code failed to satisfy specified code requirement|代码未能满足指定的代码要求|errSecCSReqFailed|not signed by the application owner/i.test(message)
 }
 
-// One non-sensitive marker per profile. Never trust it to enable an install.
-// If persistence fails, the manager still suppresses retries for this session.
+// A stale feed can reintroduce an earlier rejected archive. Keep a small
+// history of opaque IDs, newest first. A legacy single ID is already one row.
+// These markers can only suppress a retry, never authorize an installation.
 const filename = 'update-rejected-package'
-export function readRejectedPackage(directory: string): string | undefined {
+const historyLimit = 8
+
+export function readRejectedPackages(directory: string): string[] {
   try {
-    const value = readFileSync(join(directory, filename), 'utf8')
-    if (/^[a-f0-9]{64}$/.test(value)) return value
+    const path = join(directory, filename)
+    const file = statSync(path, { throwIfNoEntry: false })
+    if (!file?.isFile() || file.size > historyLimit * 65) return []
+    const rows = readFileSync(path, 'utf8').split('\n').filter(id => /^[a-f0-9]{64}$/.test(id))
+    return [...new Set(rows)].slice(0, historyLimit)
   } catch { /* No previous rejection. */ }
+  return []
 }
 
-export function rememberRejectedPackage(directory: string, packageId: string): void {
+export function rememberRejectedPackage(directory: string, packageId: string, previous: readonly string[]): string[] {
+  const next = [packageId, ...previous.filter(id => id !== packageId)].slice(0, historyLimit)
   const path = join(directory, filename)
   const draft = path + '.' + randomUUID()
   try {
-    writeFileSync(draft, packageId, { mode: 0o600, flag: 'wx' })
-    renameSync(draft, path)
+    writeFileSync(draft, next.join('\n'), { mode: 0o600, flag: 'wx' })
+    try { renameSync(draft, path) } catch (error) {
+      try { unlinkSync(draft) } catch { /* Best effort. */ }
+      throw error
+    }
   } catch {
     console.warn('[updater] could not persist signature rejection')
   }
+  // A read-only profile must still suppress retries in the current process.
+  return next
 }

@@ -14,7 +14,7 @@ import { WindowsPreviewProvider } from './windows-preview-provider'
 import { WindowsPreviewUpdater } from './windows-preview-updater'
 import { installMacUpdateTransfer, cancelMacUpdateTransfer, type MacTransferProgress } from './mac-download'
 import { recordUpdateDiagnostic, updateLogCategory } from './update-diagnostics'
-import { isSignatureRejection, readRejectedPackage, rememberRejectedPackage, updatePackageId } from './update-failure'
+import { isSignatureRejection, readRejectedPackages, rememberRejectedPackage, updatePackageId } from './update-failure'
 import type { UpdateStatus } from '../../shared/contracts'
 import {
   getDebianDownloadUrl,
@@ -52,7 +52,7 @@ let failedMetadataCheck = false
 type UpdateTarget = { version: string; packageId: string; releaseNotes?: string; debianDownloadUrl?: string }
 let downloadedTarget: UpdateTarget | undefined
 let preparedTarget: UpdateTarget | undefined
-let rejectedPackage: string | undefined
+let rejectedPackages: string[] = []
 let diagnosticDirectory: string | undefined
 let latestTarget: UpdateTarget | undefined
 let preparationPromise: Promise<UpdateStatus> | undefined
@@ -188,7 +188,7 @@ export function startUpdateManager(): void {
 
   void repairRenamedMacDock().catch(error => console.warn('[updater] Dock migration deferred', updateLogCategory(error)))
   configureUpdater()
-  rejectedPackage = readRejectedPackage(app.getPath('userData'))
+  rejectedPackages = readRejectedPackages(app.getPath('userData'))
   try { diagnosticDirectory = app.getPath('logs') } catch { /* Diagnostics are optional. */ }
   const completed = consumeUpdateRestartReceipt(app.getPath('userData'), app.getVersion())
   if (completed) { status = completed; broadcast() }
@@ -316,7 +316,7 @@ export async function downloadAvailableUpdate(): Promise<UpdateStatus> {
     return getUpdateStatus()
   }
   if (preparationPromise) return preparationPromise
-  if (status.phase !== 'available' || !latestTarget || latestTarget.packageId === rejectedPackage) return getUpdateStatus()
+  if (status.phase !== 'available' || !latestTarget || rejectedPackages.includes(latestTarget.packageId)) return getUpdateStatus()
   if (supportsDebianDownloads()) {
     if (latestTarget?.version === status.availableVersion && latestTarget?.debianDownloadUrl) {
       await shell.openExternal(latestTarget.debianDownloadUrl)
@@ -367,9 +367,8 @@ function showPreparation(target: UpdateTarget, stage: NonNullable<UpdateStatus['
 
 function showSignatureFailure(target: UpdateTarget): void {
   preparedTarget = undefined
-  if (rejectedPackage !== target.packageId) {
-    rejectedPackage = target.packageId
-    rememberRejectedPackage(app.getPath('userData'), rejectedPackage)
+  if (!rejectedPackages.includes(target.packageId)) {
+    rejectedPackages = rememberRejectedPackage(app.getPath('userData'), target.packageId, rejectedPackages)
   }
   transition({
     type: 'error', errorStage: 'install', failureReason: 'signature', version: target.version,
@@ -403,7 +402,7 @@ async function prepareAvailableUpdate(target: UpdateTarget): Promise<UpdateStatu
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
       assertCurrent()
-      if (target.packageId === rejectedPackage) {
+      if (rejectedPackages.includes(target.packageId)) {
         showSignatureFailure(target)
         return getUpdateStatus()
       }
@@ -519,7 +518,7 @@ function configureUpdater(localCheckOnly = false): void {
     }
     latestTarget = target
     if (preparing || installing) return
-    if (target.packageId === rejectedPackage) {
+    if (rejectedPackages.includes(target.packageId)) {
       if (status.failureReason !== 'signature' || status.availableVersion !== target.version) showSignatureFailure(target)
       return
     }
