@@ -22,7 +22,7 @@ it('places the four shells and interiors on one camera axis and keeps their entr
       [950, 790],
       [1680, 620],
     ] as const) {
-      const { fit } = viewLimits(width, height)
+      const { entry: fit } = viewLimits(width, height)
       const start = townFraming(height, fit)
       expect(Math.abs(box.x * fit + start.x)).toBeLessThan(width / 2)
       expect(Math.abs(box.y * fit + start.y)).toBeLessThan(height / 2)
@@ -38,10 +38,10 @@ it('keeps grass under all four corners after zoom and extreme dragging in either
     [1680, 620],
     [2440, 550],
   ] as const) {
-    const { min, fit, max } = viewLimits(w, h)
+    const { min, fit, entry, max } = viewLimits(w, h)
     expect(min).toBeLessThanOrEqual(fit)
     expect(max).toBeGreaterThan(fit)
-    for (const scale of [min, fit, max])
+    for (const scale of [min, fit, entry, max])
       for (const sx of [-1, 1])
         for (const sy of [-1, 1]) {
           const { x, y } = bounded(100000 * sx, 100000 * sy, scale, w, h)
