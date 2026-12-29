@@ -52,7 +52,7 @@ import {replayableParentRecords,workbenchReplayTools} from './workbench-observed
 import {TRUSTED_TYPES_COMPONENT_INSTRUCTION} from './html-trusted-types-validation.js'
 import {PROTOTYPE_GROUP_VIEW_PROMPT} from './prototype-record-view.js'
 import { MARKET_ARTIFACT_PROMPT, marketPanelSchema } from './market-artifact.js'
-import { requestedMarketVariant } from './workbench-design-contract.js'
+import { marketVariant, requestedMarketVariant } from './workbench-design-contract.js'
 import { preferredComponentSourceTools, componentSourceInstruction, registerComponentSourceGuidance, chinaMarketWindow, componentPluginSourceRequired, componentPluginSourceProhibited } from './component-source-tools.js'
 import { registerWorkbenchExecutionPolicy, workbenchOfflineRequest } from './workbench-execution-policy.js'
 import { WORKBENCH_PRESENTATION_GUIDANCE } from './workbench-planning-context.js'
@@ -557,12 +557,21 @@ function workbenchPanelFormat(prompt = '') {
   return type
 }
 
+function panelMarketVariant(contract) {
+  const explicit = requestedMarketVariant(contract)
+  if (explicit) return explicit
+  // Older panel tasks may name the candle in their title without an ID.
+  // The board name and references to other cards must not select the schema.
+  const title = contract?.match(/^工作台：[^\n]+\n本面板：([^\n]+)\n/u)?.[1]
+  return title && marketVariant({ title }) === 'candlestick' ? 'candlestick' : undefined
+}
+
 function containerSchedulingCost(task) {
   if (!['container', 'create'].includes(task?.kind)) return 0
   const type = task.kind === 'container' ? workbenchPanelFormat(task.prompt ?? '') : null
   // Use the same parsed delivery contract as prompt assembly. Manual pages,
   // custom HTML and unknown formats keep the original heavy-task capacity.
-  return type && type !== 'html' && (type !== 'market' || requestedMarketVariant(deferredWorkbenchPanel(task.prompt)?.contract ?? workbenchPanelScope(task.prompt)?.contract ?? task.prompt)) ? 1 : 2
+  return type && type !== 'html' && (type !== 'market' || panelMarketVariant(deferredWorkbenchPanel(task.prompt)?.contract ?? workbenchPanelScope(task.prompt)?.contract ?? task.prompt)) ? 1 : 2
 }
 
 // Samples keep repair context small. Report collection sizes from the complete
@@ -592,7 +601,7 @@ function workbenchPanelPrompt(prompt, boundData = false, onChartContract, { cano
   const scope = workbenchPanelScope(prompt)
   const templatePrompt = deferredWorkbenchPanel(prompt)?.contract ?? scope?.contract ?? prompt
   const adaptive = templatePrompt.includes(DATA_FIRST_PRESENTATION)
-  const selectedMarketVariant = type === 'market' ? requestedMarketVariant(templatePrompt) : undefined
+  const selectedMarketVariant = type === 'market' ? panelMarketVariant(templatePrompt) : undefined
   const schemas = {
     rss: operationsTemplateSchema('rss'),
     note: operationsTemplateSchema('note'),
@@ -615,7 +624,9 @@ function workbenchPanelPrompt(prompt, boundData = false, onChartContract, { cano
     markdown: '{"version":1,"type":"markdown","title":"标题","content":"有出处的完整 Markdown 内容"}',
     'mind-map': '{"version":1,"type":"mind-map","title":"标题","content":"# 中心主题\\n- 一级分支\\n  - 有出处的二级节点","source":{"title":"来源原标题","text":"本图使用的原文和定位"},"note":"可选说明"}',
     html: HTML_ARTIFACT_SCHEMA,
-    market: selectedMarketVariant ? marketPanelSchema(selectedMarketVariant) : MARKET_ARTIFACT_PROMPT
+    market: selectedMarketVariant === 'candlestick'
+      ? 'market.candlestick 使用开高低收和成交量，不能改成折线。' + marketPanelSchema(selectedMarketVariant)
+      : selectedMarketVariant ? marketPanelSchema(selectedMarketVariant) : MARKET_ARTIFACT_PROMPT
   }
   if(type==='chart'){
     const contracts=extractArtifactObjects(schemas.chart)

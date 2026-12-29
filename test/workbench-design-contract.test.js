@@ -21,7 +21,8 @@ describe('research workbench Figma design contract', () => {
     const input=validateWorkbench({requestId:'trend-intent',title:'金融研究',panels:[{title,type:'market',size:'large',prompt}]});
     const task=workbenchPanelPrompt(input,input.panels[0]);
     expect(marketVariant(input.panels[0])).toBe('trend');
-    expect(task).toContain('模板提供样式功能参考，不是业务字段要求');
+    expect(task).toContain('建议图形 market.trend');
+    expect(task).toContain('【数据先行呈现】');
     expect(task).toContain(prompt);
     expect(task).not.toContain('必须输出 market.table');
     expect(buildResearchTaskPrompt({parentSessionId:'session',canvasNodeId:'node',kind:'container',prompt:task})).toContain('"variant":"trend"');
@@ -40,7 +41,11 @@ describe('research workbench Figma design contract', () => {
     const quote={version:1,type:'market',variant:'metrics',title:'指数行情',asOf:'2026-09-30',items:Array.from({length:4},(_,i)=>({label:`指标${i}`,value:'100',detail:'来源返回'})),note:'最近交易日指数，人民币口径；来源数据时点为2026-09-30。',sources:[{label:'已验证行情接口'}]};
     const containerSpec=JSON.parse(acceptArtifactOutput(JSON.stringify(quote)));
     expect(containerSpec.html).toContain('body[data-research-kind="calendar"]');
-    expect(researchMarketDimensions({containerSpec})).toEqual({width:656,height:385});
+    // Raw previews show the source in their footer. Saved cards expose it
+    // through the host's source menu, so the hidden copy costs no extra row.
+    expect(researchMarketDimensions({containerSpec:renderMarketArtifact(quote)})).toEqual({width:656,height:385});
+    expect(containerSpec.html).toContain('<aside hidden data-component-source-info><p>已验证行情接口</p></aside>');
+    expect(researchMarketDimensions({containerSpec})).toEqual({width:656,height:368});
     expect(researchMarketDimensions({containerSpec,sizeMode:'manual'})).toBeNull();
     expect(researchMarketDimensions({containerSpec:{type:'html',html:`<style>body[data-research-kind="calendar"]{color:red}body[data-research-kind="dashboard"]{color:black}</style><body data-sherlock-market="trend" data-sherlock-design="${WORKBENCH_DESIGN_VERSION}"></body>`}})).toEqual({width:656,height:300});
     const huge={...quote,items:Array.from({length:12},(_,i)=>({label:`指标${i}`,value:'100'})),note:'来源说明'.repeat(128)};
@@ -86,6 +91,19 @@ describe('research workbench Figma design contract', () => {
     expect(prompt).toContain('market.candlestick');
     expect(prompt).toContain('唯一交付格式：');
     expect(prompt).toContain('不能改成折线');
+    expect(prompt).toContain('"variant":"candlestick"');
+    expect(prompt).toContain('"candles":[');
+    expect(prompt).not.toContain('"variant":"metrics|table');
+  });
+
+  it.each([
+    ['股价折线对比（不要绘制 K 线）', '按相同基准比较'],
+    ['指数概览', '参考K线时点'],
+    ['K线指标', 'variant: metrics']
+  ])('does not force a candle from the board name, a negation or a reference: %s', (title, instruction) => {
+    const prompt = buildResearchTaskPrompt({ parentSessionId: 'session', canvasNodeId: 'node', kind: 'container',
+      prompt: `工作台：K线与趋势\n本面板：${title}\n${instruction}\n优先使用 market 类型` });
+    expect(prompt).not.toContain('"variant":"candlestick"');
   });
 
   it('keeps host dimensions and source nodes in one versioned mapping', () => {
