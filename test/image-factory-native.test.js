@@ -984,7 +984,7 @@ it('returns a fresh session to the gallery template without sending a prompt', a
   } finally { f.binding.dispose(); await f.win.close() }
 })
 
-it('uses the native inline draft for unconfirmed layer references and confirms in place', async () => {
+it.each(['click','insertText','insertFromPaste','insertCompositionText'])('confirms the inline layer reference in place on %s', async action => {
   const f = fixture(undefined, (shell, occurrenceId, trailingSpace) => {
     const { snapshot } = shell
     const occurrence = snapshot.occurrences.find(entry => entry.occurrenceId === occurrenceId)
@@ -1029,7 +1029,12 @@ it('uses the native inline draft for unconfirmed layer references and confirms i
     expect(JSON.parse(first.ref)).toMatchObject({ ...target, provisional: true })
     expect(await codec.serialize(first.ref)).toBe('')
     expect(codec.clipboardText(first.ref)).toBe('')
-    f.binding.confirmLayerPreview(f.shell)
+    const inputEvent = inputType => new f.win.InputEvent('beforeinput',{bubbles:true,inputType,data:'新'})
+    f.doc.body.appendChild(f.doc.createElement('textarea')).dispatchEvent(inputEvent('insertText'))
+    input.dispatchEvent(inputEvent('deleteContentBackward'))
+    expect(f.shell.updateReferenceOccurrence).not.toHaveBeenCalled()
+    if(action==='click')f.binding.confirmLayerPreview(f.shell)
+    else input.dispatchEvent(inputEvent(action))
     expect(f.shell.updateReferenceOccurrence).toHaveBeenCalledExactlyOnceWith(first.occurrenceId, expect.objectContaining({
       ref: JSON.stringify(target), clipboardText: target.label,
     }))
@@ -1554,6 +1559,19 @@ it.each([
     f.binding.dispose()
     await f.win.happyDOM.abort()
   }
+})
+
+it('limits explicit title edits to selected layers without turning questions or withdrawn instructions into edits',()=>{
+  for(const command of [
+    '请只把当前选中的标题文字改成「双城观察」，保持位置、字号、颜色和其他所有图层不变。',
+    '仅将这个标题改为“双城观察”', '请修改选中文字为双城观察', '只改字号为36',
+  ]) expect(imageFactoryNeedsCanvas('〔图层 1：标题〕 '+command,true),command).toBe(true)
+  for(const command of [
+    '只讨论这张海报','请只给建议，标题要不要改','请只把标题改成“新标题”合适吗？',
+    '不要改标题','请只读出标题，其他图层不变','请把标题换成“新标题”，但先只讨论',
+    '把标题改成“双城观察”怎么样？','只看标题，不要修改任何内容',
+  ]) expect(imageFactoryNeedsCanvas('〔图层 1：标题〕 '+command,true),command).toBe(false)
+  expect(imageFactoryNeedsCanvas('只改字号为36')).toBe(false)
 })
 
 it('distinguishes edits of existing poster copy from advice or free-standing writing',()=>{

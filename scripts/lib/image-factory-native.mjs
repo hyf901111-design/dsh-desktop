@@ -321,6 +321,13 @@ export function installImageFactoryContext({
     })
     if (inserted) pendingLayer = undefined
   }
+  // Typing into an already focused composer (including IME and paste) has
+  // no pointer event. Confirm before the draft serializes the visible chip.
+  const confirmTypedLayer = event => {
+    if (!pendingLayer || event.defaultPrevented || !event.inputType?.startsWith('insert') ||
+        event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph' || event.target !== composer()) return
+    confirmLayerPreview(pendingLayer.shell)
+  }
   const cancelPreview = event => { if (event.key === 'Escape') clearLayerPreview() }
   function request(id, sessionId, scope, prompt, uploaded, operation, layers, editSceneId, independent) {
     return new Promise((resolve, reject) => {
@@ -701,6 +708,7 @@ export function installImageFactoryContext({
   }
   doc.addEventListener('sherlock:workspace-surface-change', surfaceChange)
   doc.addEventListener('keydown', cancelPreview, true)
+  doc.addEventListener('beforeinput', confirmTypedLayer, true)
   win.addEventListener('sherlock:pending-conversation-created', pendingCreated)
   signal('request-state', {})
   if (archiveTask && taskStorage?.hasCanvas) tasks.load()
@@ -715,6 +723,7 @@ export function installImageFactoryContext({
       offSession?.()
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChange)
       doc.removeEventListener('keydown', cancelPreview, true)
+      doc.removeEventListener('beforeinput', confirmTypedLayer, true)
       win.removeEventListener('sherlock:pending-conversation-created', pendingCreated)
       reset()
       for (const [name, handler] of Object.entries(events)) doc.removeEventListener('sherlock:image-factory-' + name, handler)
