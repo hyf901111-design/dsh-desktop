@@ -140,7 +140,7 @@ export class Mentions {
             memberCaption(memberName(p, this.people)) +
             '</span><small class="clip">' +
             (p.mine ? '自主发言或工作' : this.pop.id === 'quick-mentions' && p.deskId
-              ? esc((p.floor ? p.floor + 'F · ' : '') + deskLabel(p.deskId)) : '') +
+              ? esc(deskLabel(p.deskId)) : '') +
             '</small></button>',
         )
         .join('')

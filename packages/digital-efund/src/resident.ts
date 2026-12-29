@@ -14,7 +14,9 @@ export type Resident = Identity & {
   awards?: Award[]
 }
 export type Neighborhood = { id: string; name: string }
+export type TownAvatar = Pick<Identity, 'id' | 'character' | 'appearance'>
 export type TownHomes = {
+  viewer?: TownAvatar
   organizations: Neighborhood[]
   organization?: Neighborhood
   homes: Resident[]

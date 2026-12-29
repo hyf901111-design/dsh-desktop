@@ -39,6 +39,13 @@ it('projects only local media inside the installed sandbox, seats the owner and 
   const f = officeFixture([], undefined, undefined, true)
   const send = f.account.messagingRequest.bind(f.account)
   f.account.messagingRequest = async (path, init) => {
+    // This rehearsal has one auditorium. Multi-org choices are exercised
+    // in the venue browser test with a server-confirmed organization.
+    if (path === '/directory') {
+      const directory = await (await send(path, init)).json()
+      directory.organizations = directory.organizations.slice(0, 1)
+      return Response.json(directory)
+    }
     if (path !== '/digital-office/notices') return send(path, init)
     return Response.json({ items: [{
       id: 8, title: '午间放映', body: '今天在方达剧院见。', organization: '演练', publishedAt: 1800000000, updatedAt: 1800000000,
@@ -76,8 +83,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       const reply = await f.request(data)
       const agents = reply.body.agents
       if (!Array.isArray(agents)) return reply
-      // The owner's assigned floor differs from both the current view
-      // and the floor that an index-based roster would have predicted.
+      // Old cached floor labels must never create a second auditorium.
       const colleague = agents.find((agent) => !agent.mine)
       const people = agents.map((agent) => ({ ...agent, floor: agent === colleague ? 1 : 3 }))
       return { ...reply, body: { ...reply.body, agents: people } }
@@ -256,19 +262,12 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await tab.waitForTimeout(1100)
     await shots('house-dark')
     const level = scene.locator('#scene-floors')
-    expect(await level.innerText()).toContain('3F')
+    expect(await level.count()).toBe(0)
     const face = await scene.locator('#speaker-avatar svg').getAttribute('data-figure')
-    await level.getByRole('button',{name:'下一层'}).click()
-    expect(await level.innerText()).toContain('1F')
-    expect(await scene.locator('#speaker-avatar svg').getAttribute('data-figure')).toBe(face)
-    await marker.waitFor({ state: 'hidden' })
-    expect(await scene.getByRole('button', { name: '入座', exact: true }).innerText()).toBe('入座')
-    // The composer always belongs to the account, even while viewing
-    // someone else's floor. Follow returns to that owner's floor only.
     const follow = scene.getByRole('button', { name: '跟随我的分身' })
     await follow.click()
     await marker.waitFor()
-    expect(await level.innerText()).toContain('3F')
+    expect(await scene.locator('#speaker-avatar svg').getAttribute('data-figure')).toBe(face)
     expect(await follow.getAttribute('aria-pressed')).toBe('true')
     await expect.poll(async () => marker.evaluate((el: HTMLElement) => {
       const rect = el.getBoundingClientRect()
@@ -277,10 +276,11 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await shots('owner-follow')
     await scene.locator('#chairs').click()
     await marker.waitFor()
-    expect(await scene.locator('[data-seat]:disabled').count()).toBe(2)
-    expect(await scene.locator('[data-seat]:enabled').count()).toBe(52)
+    expect(await scene.locator('[data-seat]:disabled').count()).toBe(3)
+    expect(await scene.locator('[data-seat]:enabled').count()).toBe(51)
     await scene.locator('[data-seat="cinema-2-4"]').click()
     await scene.locator('#view[data-walking][data-projection=overview]').waitFor()
+    expect(await scene.locator('#speaker-avatar svg').getAttribute('data-figure')).toBe(face)
     expect(await follow.getAttribute('aria-pressed')).toBe('true')
     await scene.locator('#view[data-projection=inside][data-seat=cinema-2-4]').waitFor({ timeout: 60000 })
     expect(await lamp.getAttribute('aria-label')).toBe('开灯')

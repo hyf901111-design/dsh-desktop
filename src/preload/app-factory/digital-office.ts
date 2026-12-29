@@ -1,6 +1,7 @@
 import {findItem,itemPrice,isHouseStyle} from '../../shared/town-decor'
 import {readFloor,kitOf} from '../../shared/town-floor'
 import { readWallet } from '../../shared/town-points'
+import { officeRoom, type OfficeRoom } from '../../../packages/digital-efund/tools/seating.mjs'
 import { preferredVenue, rememberVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { chatHistory, type ChatHistory, type ChatWelcome } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
@@ -106,6 +107,12 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     const upgrade = event.target.closest<HTMLButtonElement>('#hills-market[open] #hills-upgrade')
     if (upgrade && !upgrade.disabled) {
       authorize('upgrade-home', upgrade.dataset.level)
+      return
+    }
+    if (canChat && event.button === 0 && event.target.matches('#hills-view[open][data-level="house"]:not([data-checking]) #hills-host:not([hidden])')) {
+      const door = document.querySelector<HTMLButtonElement>('#hills-view #hills-study:enabled:not([hidden])')
+      if (door?.dataset.org && door.dataset.resident)
+        send({ chatWith: door.dataset.resident, homeOrg: door.dataset.org, revision })
       return
     }
     const study = event.target.closest<HTMLButtonElement>('#hills-view[open] #hills-study')
@@ -423,8 +430,8 @@ const pending = (job: OfficeJob, status: string) =>
 // and meeting notes are restored only after a fresh, account-bound attach.
 export class OfficeSessions {
   private drafts = new Map<string, OfficeDrafts>()
-  private parked = new Map<Venue, Map<string, OfficeDraftRecord>>()
-  private venue?: Venue
+  private parked = new Map<OfficeRoom, Map<string, OfficeDraftRecord>>()
+  private venue?: OfficeRoom
   private saved = new Map<string, DigitalOfficeRow>()
   private version = ''
   private managedOwner = ''
@@ -517,7 +524,8 @@ export class OfficeSessions {
     if (typeof body.version !== 'string' || !Array.isArray(body.agents) || !Array.isArray(body.jobs)) return body
     const owner = typeof body.selfId === 'string' ? body.selfId : ''
     let rebound: OfficeDraftRecord | undefined
-    const venue = body.venue as Venue | undefined
+    const venue = body.venue ? officeRoom(body.venue as Venue,
+      typeof body.theaterOrg === 'string' ? body.theaterOrg : undefined) : undefined
     if (this.version !== body.version || venue !== this.venue) {
       if (this.version && venue && this.venue && venue !== this.venue && this.managedOwner === owner) {
         // Desktop storage supplies its own fresh rows and editors. Hosts
@@ -602,10 +610,11 @@ export function mountDigitalOffice(
   let visitors: Identity[] = []
   let direct: ReturnType<CommunityChat['open']> | undefined
   let peerId: string | undefined
+  let peerHomeOrg: string | undefined
   function closeDirect() {
     direct?.dispose()
     direct = undefined
-    peerId = undefined
+    peerId = peerHomeOrg = undefined
     panel?.removeAttribute('data-office-direct')
   }
   function syncDirect() {
@@ -1038,18 +1047,26 @@ export function mountDigitalOffice(
       if (!settings?.direct || !active() || data.room !== entered || !owner || !lastSnapshot || data.chatWith === owner) return
       // Map visitors can differ from the participants admitted to a room.
       if (entered && lastSnapshot.venue !== entered) return
-      const roster = entered ? lastSnapshot.agents as Identity[] : visitors
+      // The map can show just a few walkers. A home visit is authorized
+      // by the active organization's verified directory, never the cast
+      // of a room preloaded behind the map or a name supplied by the frame.
+      const org = data.homeOrg
+      if (org !== undefined && (typeof org !== 'string' || !org || entered || study ||
+          !neighborhood || neighborhood.organization?.id !== org)) return
+      const roster = org ? neighborhood!.homes : entered ? lastSnapshot.agents as Identity[] : visitors
       const peer = roster.find(person => person.id === data.chatWith && !person.mine)
       if (!peer) return
       endGuard(true, false)
       show()
       if (peerId === peer.id && direct) {
+        peerHomeOrg = org
         syncDirect()
         direct.focus()
         return
       }
       closeDirect()
       peerId = peer.id
+      peerHomeOrg = org
       direct = settings.direct(owner, peer, () => {
         closeDirect()
         if (!entered) {
@@ -1221,14 +1238,21 @@ export function mountDigitalOffice(
         : action === 'notice-media' ? { action, id:data.data.id, revision:data.data.revision, index:data.data.index }
         : action === 'notice-screen' ? { action }
         : action === 'notices' ? { action, before: data.data.before } : { action, officeSession: scope, fromVenue }
-      let result = available()
+      let result: OfficeReply = available()
         ? await request(query).catch(() => unavailable)
         : closed
       if (action === 'homes' && available() && order === homesRead) {
-        if (result.status===304 && cached?.stamp && cached===neighborhood)result={status:200,body:cached}
+        if (result.status === 304 && cached?.stamp && cached === neighborhood)
+          result = { status: 200, body: { ...cached, viewer: result.body.viewer ?? cached.viewer } }
         const before = neighborhood
         neighborhood = result.status === 200 ? result.body as TownHomes : undefined
         if (neighborhood || result.status === 401 || result.status === 403) points?.update(neighborhood?.wallet)
+        if (peerHomeOrg && (neighborhood?.organization?.id !== peerHomeOrg ||
+            !neighborhood.homes.some(h => !h.mine && h.id === peerId))) {
+          closeDirect()
+          lobbyPanelRequested = false
+          hidePane()
+        }
         if (guard && (!neighborhood || before?.organization?.id !== neighborhood.organization?.id ||
             before?.homes.length !== neighborhood.homes.length || before.homes.some((entry, i) => {
               const fresh = neighborhood!.homes[i]
@@ -1283,11 +1307,13 @@ export function mountDigitalOffice(
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
           const {posted, hasLegacy:_, ...snapshot} = result.body
-          const moved = !!lastSnapshot && lastSnapshot.venue !== snapshot.venue
+          const moved = !!lastSnapshot && (lastSnapshot.venue !== snapshot.venue ||
+            lastSnapshot.theaterOrg !== snapshot.theaterOrg)
           const attached = data.data.action === 'attach' || moved
           if (moved) {
             // Invalidate pending IPC, approvals and speech from the old scene
             // before returning the first snapshot for the new one.
+            disconnectStage()
             voice.clear()
             status = undefined
             lastSnapshot = undefined

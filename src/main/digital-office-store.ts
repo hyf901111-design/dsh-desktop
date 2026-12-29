@@ -1,4 +1,4 @@
-import type { VenueId } from '../../packages/digital-efund/tools/seating.mjs'
+import { officeRoom, type OfficeRoom } from '../../packages/digital-efund/tools/seating.mjs'
 import type { OfficeArchive } from '../shared/digital-office'
 import type { DatabaseSync } from 'node:sqlite'
 import { audioUpdate, voicePreference, type TwinAudio } from '../shared/twin-voice'
@@ -76,10 +76,11 @@ export class DigitalOfficeStore {
   // A native conversation spans the town. Pick the first room that actually
   // received a message, never the most recently visited (possibly empty) room.
   // Only the host consumes this index. The projector still uses list() below.
-  sidebar(owner: string, org: string | undefined, venue: VenueId): DigitalOfficeRow[] {
+  sidebar(owner: string, org: string | undefined, venue: OfficeRoom): DigitalOfficeRow[] {
     const rows = this.db.prepare(`SELECT s.sessionId AS id,
       COALESCE((SELECT t.title FROM digital_office_venue_sessions t
         WHERE t.sessionId=s.sessionId AND trim(t.title)<>''
+          AND (t.venue NOT LIKE 'theater%' OR t.venue=?)
         ORDER BY (SELECT min(j.rowid) FROM digital_office_venue_jobs j
           WHERE j.sessionId=t.sessionId AND j.venue=t.venue) ASC NULLS LAST, t.venue LIMIT 1),'新会话') AS title,
       max(CASE WHEN v.title IS NOT NULL OR v.draft IS NOT NULL THEN v.updatedAt ELSE s.updatedAt END) AS updatedAt,
@@ -89,11 +90,11 @@ export class DigitalOfficeStore {
       JOIN digital_office_venue_sessions v USING(sessionId)
       WHERE s.owner=? AND (? IS NULL OR s.org=?) AND c.id=? AND c.publishedActiveAt IS NOT NULL
       GROUP BY s.sessionId ORDER BY updatedAt DESC,s.sessionId`)
-      .all(venue,venue,owner,org ?? null,org ?? null,digitalEfundAppId)
+      .all(venue,venue,venue,owner,org ?? null,org ?? null,digitalEfundAppId)
     return rows.map(row => ({id:String(row.id), title:String(row.title), updatedAt:Number(row.updatedAt),
       ...(row.status && {status:String(row.status)})}))
   }
-  list(owner: string, org: string | undefined, venue: VenueId, groupOnly = false): DigitalOfficeRow[] {
+  list(owner: string, org: string | undefined, venue: OfficeRoom, groupOnly = false): DigitalOfficeRow[] {
     const rows = this.db.prepare(`SELECT s.sessionId AS id, COALESCE(v.title,'新会话') AS title, v.updatedAt,
       CASE WHEN EXISTS(SELECT 1 FROM digital_office_venue_jobs WHERE sessionId=s.sessionId AND venue=v.venue AND active=1)
         THEN '可继续' WHEN v.draft IS NOT NULL THEN '草稿' END AS status
@@ -143,7 +144,7 @@ export class DigitalOfficeStore {
       return { title:String(row.title || '旧版会话'), updatedAt:Number(row.updatedAt), lines }
     })
   }
-  bind(owner: string, org: string, id: unknown, venue: VenueId) {
+  bind(owner: string, org: string, id: unknown, venue: OfficeRoom) {
     if (typeof id !== 'string' || !valid.test(id) || !org) throw missing()
     const row = this.db.prepare(`SELECT s.org, v.venue FROM project_conversations c
       LEFT JOIN digital_office_sessions s USING(owner,sessionId)
@@ -159,14 +160,14 @@ export class DigitalOfficeStore {
       ON CONFLICT(sessionId,venue) DO NOTHING`).run(id,venue,Date.now())
     return id
   }
-  draft(owner:string, org:string, id:string, venue:VenueId): OfficeDraftRecord {
+  draft(owner:string, org:string, id:string, venue:OfficeRoom): OfficeDraftRecord {
     const row = this.db.prepare(`SELECT v.draft,v.updatedAt FROM digital_office_venue_sessions v
       JOIN digital_office_sessions s USING(sessionId) WHERE s.owner=? AND s.org=? AND s.sessionId=? AND v.venue=?`)
       .get(owner,org,id,venue)
     if (!row) throw missing()
     return { ...(row.draft ? JSON.parse(String(row.draft)) : { texts:[] }), updatedAt:Number(row.updatedAt) }
   }
-  write(owner:string, org:string, id:string, venue:VenueId, data:unknown, roster:{version:string;agents:unknown[]}) {
+  write(owner:string, org:string, id:string, venue:OfficeRoom, data:unknown, roster:{version:string;agents:unknown[]}) {
     if (!data || !Array.isArray((data as OfficeDraftRecord).texts)) throw new Notice('草稿格式无效。')
     const draft = new OfficeDrafts()
     draft.bind({...roster, savedDraft:data},true)
@@ -175,7 +176,7 @@ export class DigitalOfficeStore {
       .run(draft.hasDraft ? JSON.stringify(draft.record()) : null,Date.now(),owner,org,id,venue)
     if (!result.changes) throw missing()
   }
-  history(owner:string, org:string, id:string, venue:VenueId): SavedOfficeJob[] {
+  history(owner:string, org:string, id:string, venue:OfficeRoom): SavedOfficeJob[] {
     return this.db.prepare(`SELECT j.payload, j.cursor FROM digital_office_venue_jobs j
       JOIN digital_office_sessions s USING(sessionId) WHERE s.owner=? AND s.org=? AND s.sessionId=? AND j.venue=?
       ORDER BY j.rowid`).all(owner,org,id,venue).map(row => ({
@@ -186,7 +187,8 @@ export class DigitalOfficeStore {
   // sign-in generations, draft plans or approvals are stored with jobs.
   checkpoint(owner:string, org:string, {job,cursor,submitted}:SavedOfficeJob, active:boolean) {
     const {version:_, offered:_offered, ...value} = job
-    const {officeSession:id, venue} = job
+    const { officeSession:id } = job
+    const venue = officeRoom(job.venue,job.theaterOrg)
     const team = job.target === '*'
     const title = job.intent === 'delegate' ? '给我的分身的任务' : team ? job.text.replace(/\s+/g,' ').trim().slice(0,48)
       : '与' + job.parts[0]!.agent.name + '的对话'

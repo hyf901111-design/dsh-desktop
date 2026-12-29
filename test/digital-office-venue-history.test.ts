@@ -16,7 +16,7 @@ const newSession = () => 'session-' + randomUUID()
 const names = {office:'富凯白板', mcdonalds:'餐厅菜单', theater:'剧院排片', library:'馆藏索引'}
 
 function setup(follow = false, members = ['reader','u0','u1'], allowed = venues, theaters?: {org:string; area:string}[]) {
-  const presence = {venue:'office' as VenueId, revision:0, allowed, theaters}
+  const presence = {venue:'office' as VenueId, revision:0, allowed, theaters, theaterOrg:undefined as string | undefined}
   const root = mkdtempSync(join(tmpdir(), 'venue-history-'))
   const officeSession = newSession()
   let db = new FactoryProjectStore(root)
@@ -30,6 +30,7 @@ function setup(follow = false, members = ['reader','u0','u1'], allowed = venues,
       if (follow && path === '/digital-office/presence') {
         const data = JSON.parse(String(init.body))
         expect(data.revision).toBe(presence.revision)
+        presence.theaterOrg = new Headers(init.headers).get('x-ework-organization') ?? undefined
         presence.venue = data.venue
         presence.revision++
         return Response.json(presence)
@@ -40,8 +41,13 @@ function setup(follow = false, members = ['reader','u0','u1'], allowed = venues,
       const venue = (new Headers(init.headers).get('x-ework-digital-venue') ?? 'office') as VenueId
       const {layout,automaticDesks:seats} = venuePlans[venue]
       // Deliberately reuse the same account, organization, area and contacts.
-      return Response.json({...await result.json(),digitalOffice:{
+      const directory = await result.json()
+      // A directory with two memberships always offers a choice in production.
+      if (!theaters) directory.organizations = directory.organizations.slice(0,1)
+      else directory.contacts.find((p:{id:string}) => p.id === 'u1').organizationIds = ['second']
+      return Response.json({...directory,digitalOffice:{
         id:'main',name:'主办公区',organizationId:'same',layout,
+        theaterOrg:new Headers(init.headers).get('x-ework-organization') ?? undefined,
         ...(follow && {presence}),
         seats:members.map((userId,i)=>({userId,floor:1,deskId:seats[i]}))
           .filter(s=>!follow || s.userId!=='reader' || presence.venue===venue),
@@ -93,6 +99,36 @@ it('opens a shared theater only for the active profile and mounted theater sessi
     expect(scope()).toMatchObject({org:'same', area:'main'})
     l.restart()
     expect(scope()).toBeUndefined()
+  } finally { l.close() }
+})
+
+it('isolates both theater casts, drafts, titles and messages under one native session, including after restart',async()=>{
+  const l=setup(true, ['reader','u0','u1'],venues,[{org:'same',area:'main'},{org:'second',area:'main'}])
+  const enter=(theaterOrg:string)=>l.ok({action:'enter-venue',venue:'theater',theaterOrg,nativeSidebar:true})
+  try {
+    await l.attach('office')
+    const first=await enter('same')
+    expect(first.agents).toMatchObject([{id:'reader'},{id:'u0'}])
+    await l.ok({action:'post',version:first.version,text:'第一场内容'})
+    await l.ok({action:'save-draft',version:first.version,draft:{texts:[['@broadcast','第一场草稿']]}})
+    const other=await enter('second')
+    expect(other.version).not.toBe(first.version)
+    expect(other.agents).toMatchObject([{id:'reader'},{id:'u1'}])
+    expect(other.jobs).toEqual([])
+    expect(other.savedDraft).toMatchObject({texts:[]})
+    expect(JSON.stringify(other.rows)).not.toContain('第一场')
+    expect((await l.call({action:'save-draft',version:first.version,draft:{texts:[['*','迟到的输入']]}})).status).toBe(409)
+    await l.ok({action:'save-draft',version:other.version,draft:{texts:[['@broadcast','第二场草稿']]}})
+    for(const restarting of [false,true]){
+      if(restarting){l.restart();await l.attach('office')}
+      const again=await enter('same')
+      expect(again.savedDraft).toMatchObject({texts:[['@broadcast','第一场草稿']]})
+      expect(again.jobs).toMatchObject([{text:'第一场内容'}])
+      const second=await enter('second')
+      expect(second.savedDraft).toMatchObject({texts:[['@broadcast','第二场草稿']]})
+      expect(JSON.stringify(second)).not.toContain('第一场')
+      expect(l.f.service.theaterScope('fixture',l.officeSession)).toMatchObject({org:'second'})
+    }
   } finally { l.close() }
 })
 

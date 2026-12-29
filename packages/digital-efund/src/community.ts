@@ -67,7 +67,10 @@ export function place(el: HTMLElement, x: number, y: number) {
 export function viewLimits(w: number, h: number) {
   const minimum = max(w / (plan.width - 4), h / (plan.height - 12))
   const fit = max(minimum, min(w / 124, h / 113))
-  return { fit, min: max(minimum, fit * 0.76), max: fit * 2.85 }
+  // Frame the plaza between the office roof and the market on the south bank.
+  // Manual zoom still uses the wider residential overview as its reference.
+  const entry = max(minimum, min(w / 78, h / 70))
+  return { entry, fit, min: max(minimum, fit * 0.76), max: fit * 2.85 }
 }
 export function bounded(x: number, y: number, unit: number, w: number, h: number) {
   const limit = (v: number, maxDistance: number) => max(-maxDistance, min(maxDistance, v))
@@ -76,8 +79,8 @@ export function bounded(x: number, y: number, unit: number, w: number, h: number
   return { x: limit(x, edge(plan.width, w, 31)), y: max(-edge(plan.height, h, 53), min(y, edge(plan.height, h, 27))) }
 }
 
-// Leave room above the northernmost gables and below the last southern
-// terraces. On a short or narrow viewport, centre on the public buildings.
+// The square is the visual centre. Leave a little extra space south of
+// the fountain for the restaurant and market just across the bridge.
 export function townFraming(h: number, unit: number) {
-  return { x: 4 * unit, y: -min(13.7 * unit, max(0, h / 2 - 40.65 * unit)) }
+  return { x: 1.5 * unit, y: -min(3.4 * unit, h * 0.045) }
 }

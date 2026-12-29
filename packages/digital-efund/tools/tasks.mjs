@@ -1,4 +1,4 @@
-import { isVenue } from './seating.mjs'
+import { isVenue, officeRoom } from './seating.mjs'
 import { randomUUID } from 'node:crypto'
 import { primaryReply } from '../../dsh-research-task-runtime/primary-identity.js'
 import { busyWith, interpretDecision, route } from './routing.mjs'
@@ -187,9 +187,15 @@ export class Office {
   get venue() {
     return this.directory.area?.venue ?? this.directory.venue ?? 'office'
   }
+  get room() {
+    // No contact or historical text can be attributed to an unchosen
+    // auditorium. Keep this pre-entry view separate from legacy records.
+    if (this.venue === 'theater' && this.directory.presence?.theaters && !this.directory.theaterOrg) return 'theater:'
+    return officeRoom(this.venue, this.directory.theaterOrg)
+  }
   get jobs() {
-    if (!this.threads.has(this.venue)) this.threads.set(this.venue, [])
-    return this.threads.get(this.venue)
+    if (!this.threads.has(this.room)) this.threads.set(this.room, [])
+    return this.threads.get(this.room)
   }
   get allJobs() {
     return [...this.threads.values()].flat()
@@ -215,7 +221,7 @@ export class Office {
   // Acknowledged writes can be observed again but are never posted again.
   restore(id, entries) {
     for (const { job, cursor } of entries) {
-      if (job.venue !== this.venue || job.officeSession !== id || this.jobs.some(item => item.id === job.id)) continue
+      if (officeRoom(job.venue, job.theaterOrg) !== this.room || job.officeSession !== id || this.jobs.some(item => item.id === job.id)) continue
       // The lobby may preload a room while our twin is elsewhere. Preserve
       // the pause without authorizing a resume until the final roster matches.
       const placement = this.directory.presence
@@ -297,6 +303,7 @@ export class Office {
     return {
       organization,
       venue: this.venue,
+      ...(this.directory.theaterOrg && { theaterOrg: this.directory.theaterOrg }),
       ...(area && { area }),
       ...(this.directory.presence && { presence: this.directory.presence, selfId: this.directory.accountId }),
       me,
@@ -309,23 +316,29 @@ export class Office {
       changed: this.updates,
     }
   }
-  async refresh(venue, force = false) {
+  async refresh(venue, force = false, selection) {
+    const target = venue ?? this.venue
+    const theaterOrg = target === 'theater' ? selection ?? this.directory.theaterOrg : undefined
     // A changed venue must not reuse an in-flight refresh of the old one.
     // Revalidation of an existing task always uses the active venue.
     if (this.reloading) {
       await this.reloading
-      if (force || (venue !== undefined && this.venue !== venue)) return this.refresh(venue, force)
+      if (force || (venue !== undefined && (this.venue !== venue || (selection && selection !== this.directory.theaterOrg))))
+        return this.refresh(venue, force, selection)
       return
     }
     this.reloading = this.link
-      .roster(venue ?? this.venue)
+      .roster(target, theaterOrg)
       .then((directory) => {
         ensure(
           !this.closed && directory.orgId === this.directory.orgId,
           '所属组织已切换，请重新连接。',
           401,
         )
-        const moved = this.venue !== (directory.area?.venue ?? directory.venue ?? 'office')
+        const moved = this.room !== officeRoom(directory.area?.venue ?? directory.venue ?? 'office', directory.theaterOrg)
+        if (theaterOrg && !selection && !moved && this.directory.presence?.theaterOrg === theaterOrg &&
+            directory.presence?.venue === 'theater' && directory.presence.theaterOrg !== theaterOrg)
+          throw new Notice('剧院已切换，请重新进入。', 403)
         const renamed = this.directory.officeThreads !== directory.officeThreads ||
           this.directory.officeReplies !== directory.officeReplies ||
           this.directory.aliases !== directory.aliases || this.directory.area?.id !== directory.area?.id ||
@@ -416,6 +429,7 @@ export class Office {
       created: Date.now(),
       officeSession,
       venue: this.venue,
+      ...(this.directory.theaterOrg && { theaterOrg: this.directory.theaterOrg }),
       text: text.trim(),
       target,
       source,
@@ -497,16 +511,18 @@ export class Office {
   }
   async command(data) {
     if (this.expired) throw new Notice('登录已过期，请重新连接。', 401)
+    if (this.room === 'theater:' && !['status', 'refresh', 'enter-venue'].includes(data.action))
+      throw new Notice('请先选择所属组织的剧院。', 409)
     // Sessions share the authenticated queue and its delivery limits. An
     // approval, retry, or intervention is only valid in its original session.
     if (typeof data.id === 'string') {
       const task = this.pending.get(data.id) ?? this.allJobs.find((item) => item.id === data.id)
-      ensure(!task || (task.venue === this.venue && task.officeSession === data.officeSession), '会话已切换，请返回原会话继续。', 409)
+      ensure(!task || (officeRoom(task.venue, task.theaterOrg) === this.room && task.officeSession === data.officeSession), '会话已切换，请返回原会话继续。', 409)
     }
-    const origin = this.venue
+    const origin = this.room
     const recheck = async () => {
       await this.refresh()
-      ensure(this.venue === origin, '场景已切换，请回到原场景重试。', 409)
+      ensure(this.room === origin, '场景已切换，请回到原场景重试。', 409)
     }
     let posted
     switch (data.action) {
@@ -525,21 +541,30 @@ export class Office {
         // permissions and the revision on the selected floor, never from a
         // cached card, an older session, or a caller-provided identity.
         ensure(isVenue(data.venue), '场景无效。')
-        await this.refresh(data.venue)
+        const chosen = data.theaterOrg
+        ensure(chosen === undefined || (data.venue === 'theater' &&
+          this.directory.presence?.theaters?.some(room => room.org === chosen)), '剧院选择无效。', 403)
+        await this.refresh(data.venue, false, chosen)
         const current = this.directory.presence
-        if (!current?.allowed.includes(data.venue) || current.venue === data.venue) break
+        const arrived = presence => presence?.venue === data.venue &&
+          (!this.directory.theaterOrg || presence.theaterOrg === this.directory.theaterOrg)
+        // Revision zero is the default location, not an actual visit. Announce
+        // the first visit even when the default venue is already the office.
+        if (!current?.allowed.includes(data.venue) ||
+          (arrived(current) && (current.revision !== 0 || data.venue !== 'office'))) break
         try {
-          await this.link.setPresence(data.venue, current.revision)
+          await this.link.setPresence(data.venue, current.revision, this.directory.theaterOrg)
         } catch (error) {
           if (error.status !== 409 && error.status !== 403) throw error
           // Do not force a second move over a concurrent change on another
           // device. A newly restricted venue can still be viewed.
-          await this.refresh(data.venue, true)
+          await this.refresh(data.venue, true, chosen)
           const latest = this.directory.presence
-          if (latest?.allowed.includes(data.venue) && latest.venue !== data.venue) throw error
+          if (latest?.allowed.includes(data.venue) && !arrived(latest)) throw error
           break
         }
-        await this.refresh(data.venue, true)
+        await this.refresh(data.venue, true, chosen)
+        ensure(arrived(this.directory.presence), '入场信息已变化，请重新进入。', 409)
         break
       }
       case 'set-presence': {
@@ -952,7 +977,7 @@ export class Office {
       if (part.status !== 'sending' || this.closed || this.expired) return
       const checkRecipient = () =>
         ensure(
-          !this.expired && job.venue === this.venue && this.directory.agents.some((agent) => fingerprint(agent) === fingerprint(a)),
+          !this.expired && officeRoom(job.venue, job.theaterOrg) === this.room && this.directory.agents.some((agent) => fingerprint(agent) === fingerprint(a)),
           '主智能体已变化，未发送。',
           409,
         )
@@ -982,7 +1007,7 @@ export class Office {
           job.held = decision.held
           if (decision.question) {
             const helper = job.helper
-            if (job.venue !== this.venue || job.version !== this.version || !this.directory.agents.some(p => !p.mine && fingerprint(p) === fingerprint(helper))
+            if (officeRoom(job.venue, job.theaterOrg) !== this.room || job.version !== this.version || !this.directory.agents.some(p => !p.mine && fingerprint(p) === fingerprint(helper))
                 || this.jobs.some(j => busyWith(j,helper.id))) {
               part.answer = '协作者忙碌或名单已变化，未发出问题。'
             } else {

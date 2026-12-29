@@ -47,7 +47,8 @@ export class TheaterStage {
   async fetch(request) {
     const key = JSON.parse(request.headers.get('x-seat'))
     const grant = () => admit(this.env.ACCOUNTS_DB, key)
-    const seat = await grant()
+    if (this.stage.size >= 96) return error(429, 'THEATER_FULL')
+    const seat = await admit(this.env.ACCOUNTS_DB, key, true)
     if (!seat) return error(403, 'THEATER_UNAVAILABLE')
     if (this.stage.size >= 96) return error(429, 'THEATER_FULL')
     const [client, server] = Object.values(new WebSocketPair())

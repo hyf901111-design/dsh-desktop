@@ -149,10 +149,10 @@ export class Worker {
     readonly index: number,
     seed: number,
     plan = officePlan,
-    assigned?: string,
+    assigned?: string | Place,
   ) {
-    const desk = assigned ? plan.byId.get(assigned) : undefined
-    const home = desk?.kind === 'work' ? desk : plan.homeDesks[index]
+    const desk = typeof assigned === 'string' ? plan.byId.get(assigned) : assigned
+    const home = desk?.kind === 'work' || desk?.kind === 'visit' ? desk : plan.homeDesks[index]
     if (!home) throw Error('当前场景的座位不足')
     this.desk = home
     this.place = assigned ? home : plan.byId.get(plan.initial[index] ?? '') ?? home
@@ -308,7 +308,7 @@ export class OfficeLife {
     this.seed = (Math.imul(this.seed, 1664525) + 1013904223) >>> 0
     return this.seed / 4294967296
   }
-  constructor(seeds: number[], private plan = officePlan, assignments?: (string | undefined)[]) {
+  constructor(seeds: number[], private plan = officePlan, assignments?: (string | Place | undefined)[]) {
     this.workers = seeds.map((seed, i) => new Worker(i, seed, plan, assignments?.[i]))
   }
   private tryTo(actor: Worker, p: Place, called = false) {
@@ -347,7 +347,7 @@ export class OfficeLife {
     if (w.busy) return false
     const used = new Set(this.workers.flatMap((a) => [a.place.id, a.destination.id]))
     const count = (name: Place['kind']) => this.workers.filter((a) => a.destination.kind === name).length
-    if (this.workers.length - count('work') >= Math.max(1, Math.ceil(this.workers.length / 4))) return false
+    if (this.workers.filter(a => a.destination !== a.desk).length >= Math.max(1, Math.ceil(this.workers.length / 4))) return false
     const meetings = count('meeting')
     const weights: Record<Place['kind'], number> = {
       work: 0,

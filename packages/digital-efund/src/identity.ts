@@ -1,18 +1,9 @@
 import { readAppearance, type Appearance } from '../tools/appearance.mjs'
-import { homeDesks, meetingPlaces } from './layout'
 
-export type Identity = { id: string; name: string; character: string; owner: string; mine: boolean; appearance?: Appearance; deskId?: string; floor?: number }
+export type Identity = { id: string; name: string; character: string; owner: string; mine: boolean; appearance?: Appearance; deskId?: string; floor?: number; visiting?: boolean }
 // Names are locked to the display name. Two owners can still share one.
 // Keep the label stable while the member list is filtered or reordered.
 export { memberName } from '../tools/address.mjs'
-// Every visible participant has a distinct desk to return to.
-export const capacity = Math.min(homeDesks.length, meetingPlaces.length)
-export function floorOf(people: Identity[], index: number) {
-  return people[index]?.floor ?? Math.floor(index / capacity) + 1
-}
-export function occupiedFloors(people: Identity[]) {
-  return [...new Set(people.map((_, i) => floorOf(people, i)))].sort((a, b) => a - b)
-}
 // The offline rehearsal has its own 12 scripted parts. Never invent extra
 // participants or omit an actual colleague to match that cast.
 export const standIns: Identity[] = Array.from({ length: 12 }, (_, i) => ({

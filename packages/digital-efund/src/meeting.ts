@@ -56,6 +56,9 @@ export class Meeting {
   private heard = new Set<number>()
   private turn?: Worker
   private group: Worker[]
+  private inPerson: Worker[]
+  // The room has 17 places. Additional participants join from their desks.
+  private connected = (w: Worker) => this.inPerson.includes(w) ? present(w) : settled(w)
   private outside: Worker[]
   phase: MeetingPhase
   constructor(
@@ -64,7 +67,8 @@ export class Meeting {
     now: number,
   ) {
     this.group = people.filter((w) => directive.attending.includes(w.index))
-    this.outside = people.filter((w) => !this.group.includes(w))
+    this.inPerson = this.group.slice(0, seats.length)
+    this.outside = people.filter((w) => !this.inPerson.includes(w))
     this.phase = directive.stage === 'discussion' ? 'gathering' : 'returning'
     this.next = now + 0.22
   }
@@ -85,15 +89,15 @@ export class Meeting {
     // A newly joined colleague on a refreshed floor was not a recipient.
     // Clear their seat without attributing any speech to them.
     for (const w of this.outside) if (!w.journey && w.place !== w.desk && move(w, w.desk)) return true
-    const available = this.group.filter((w) => !w.journey && !inRoom(w.place))
+    const available = this.inPerson.filter((w) => !w.journey && !inRoom(w.place))
     if (!available.length) return false
     const reserved = new Set(this.people.map((w) => w.destination))
     // Fill window seats from the far end so nobody has to pass a seated
     // colleague's knees. The presenter and the table remain clear.
-    const extra = Math.min(windowSeats.length, Math.max(0, this.group.length - chairs.length - 1))
+    const extra = Math.min(windowSeats.length, Math.max(0, this.inPerson.length - chairs.length - 1))
     const first = Math.floor((windowSeats.length - extra) / 2)
     const order = [
-      ...(this.group.length > chairs.length ? [speaker] : []),
+      ...(this.inPerson.length > chairs.length ? [speaker] : []),
       ...windowSeats.slice(first, first + extra),
       ...chairs,
       ...standing,
@@ -101,7 +105,7 @@ export class Meeting {
     // A colleague still finishing an errand is not available yet. Keep
     // the aisle to the bench clear for them as well, even on a new round.
     const vacant = facingSeats(
-      this.group,
+      this.inPerson,
       order.filter((p) => !reserved.has(p)),
     )
     const options = vacant.filter((p) =>
@@ -125,11 +129,11 @@ export class Meeting {
   private respond(now: number) {
     if (this.turn && now < this.utterance && this.directive.voices.includes(this.turn.index)) return
     this.turn = undefined
-    if (this.phase === 'gathering' && waitingForCompany(this.group.filter(present).length, this.group.length))
+    if (this.phase === 'gathering' && waitingForCompany(this.group.filter(this.connected).length, this.group.length))
       return
     for (const i of this.directive.voices) {
       const worker = this.people[i]
-      if (!worker || !this.group.includes(worker) || !present(worker) || this.heard.has(i)) continue
+      if (!worker || !this.group.includes(worker) || !this.connected(worker) || this.heard.has(i)) continue
       this.heard.add(i)
       this.turn = worker
       // Replies often arrive as a batch. Give each real speaker time for a
@@ -148,7 +152,7 @@ export class Meeting {
       revision: this.directive.revision,
       phase: this.phase,
       total: this.group.length,
-      present: this.group.filter(present).map((w) => w.index),
+      present: this.group.filter(this.connected).map((w) => w.index),
       seated: this.group.filter(settled).map((w) => w.index),
       speaker: this.turn?.index,
     }
@@ -158,7 +162,7 @@ export class Meeting {
     const stage = this.directive.stage
     if (this.phase === 'gathering' || this.phase === 'meeting') {
       this.respond(now)
-      if (this.phase === 'gathering' && this.group.every(present)) {
+      if (this.phase === 'gathering' && this.group.every(this.connected)) {
         this.phase = 'meeting'
         this.gathered = now
       }

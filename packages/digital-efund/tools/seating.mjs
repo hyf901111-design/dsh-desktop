@@ -14,11 +14,12 @@ export const officeRows = [
 ]
 export const deskIds = [...officeRows.flat().sort((a,b) => +a.slice(1) - +b.slice(1)), 'director']
 const extraLabels = ['A11', 'A12', 'B11', 'B12', 'C11', 'C12', 'D04']
-export const automaticDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28, 30, 18, 26, 12, 32].map(i => 'd' + i)
-export const floorCapacity = automaticDesks.length
-export const maxFloor = 100
-// The two visitor spaces belong to each office. Only home positions are
-// assignable. Never reserve a discussion seat, the pickup queue or the
+const preferredDesks = [7, 1, 8, 0, 13, 10, 21, 4, 23, 15, 5, 28, 30, 18, 26, 12, 32].map(i => 'd' + i)
+// 2.1.1 validates up to 17 occupants per room, independent of the seat plan.
+export const legacyRoomLimit = 17
+export const automaticDesks = [...preferredDesks, ...deskIds.filter(id => !preferredDesks.includes(id))]
+// Only home positions are assignable. Leave discussion seats, the pickup queue
+// and standing spots available to visitors. Also keep clear the
 // central theater seat used for first-person viewing.
 const pairs = (prefix, n) => Array.from({ length:n }, (_, i) => [prefix+i+'a',prefix+i+'b']).flat()
 const reader = i => 'reading-' + 'abc'[Math.floor(i / 6)] + (1 + i % 6)
@@ -43,6 +44,12 @@ export const venuePlans = {
   }
 }
 export const isVenue = id => typeof id === 'string' && Object.hasOwn(venuePlans,id)
+
+// Keep the native session shared across town while scoping theater
+// conversations and drafts to the server-confirmed auditorium.
+export function officeRoom(venue, theaterOrg) {
+  return venue === 'theater' && theaterOrg ? 'theater:' + theaterOrg : venue
+}
 
 // Project a single editable layout. Other scenes never travel back in a
 // write and a legacy office-only save cannot accidentally replace them.
@@ -79,39 +86,67 @@ export function emptyArea(id, name) {
   return { id, name, layout: layoutId, mode: 'selected', members: [], seats: [] }
 }
 
-// Legacy mode/members remain readable for editing old plans. They never
-// gate a seat. Rejoining the organization assigns a new membership id.
+// Old editors could store pins on additional floors. Keep first-floor pins
+// first, then retain the same desk number when free. Never mutate the plan
+// on read or let two pins overlap. People without a desk can still be found.
+export function singleLevelPins(seats, plan) {
+  if (seats.every(s => s.floor === 1)) return seats
+  const pins = seats.filter(s => s.floor === 1)
+  const taken = new Set(pins.map(s => s.deskId))
+  const displaced = []
+  for (const pin of seats) {
+    if (pin.floor === 1) continue
+    if (taken.has(pin.deskId)) displaced.push(pin)
+    else {
+      taken.add(pin.deskId)
+      pins.push({...pin, floor:1})
+    }
+  }
+  for (const pin of displaced) {
+    const deskId = seatOrder(plan).find(id => !taken.has(id))
+    if (!deskId) break
+    taken.add(deskId)
+    pins.push({...pin, floor:1, deskId})
+  }
+  return pins
+}
+
+// Preferred seats are the original starting positions for the offline
+// cast. Every physical, assignable position belongs to the same room.
+export function seatOrder(plan) {
+  return [...plan.automaticDesks, ...plan.deskIds.filter(id => !plan.automaticDesks.includes(id))]
+}
+
+// Legacy mode/members never gate entry. Offices only supply reserved desks.
+// Other venues can give guests a temporary place without editing the plan.
 export function arrange(area, members) {
   const plan = Object.values(venuePlans).find(p => p.layout === (area.layout ?? layoutId))
   if (!plan) throw new Error('未知的场景布局。')
-  const homes = plan.automaticDesks
   const people = members.filter(m => m.available)
-  const pins = new Map(area.seats.map(s => [s.memberId, s]))
-  const counts = new Map(), occupied = new Set(), result = []
-  function seat(person, floor, deskId, fixed) {
-    counts.set(floor, (counts.get(floor) ?? 0) + 1)
-    occupied.add(floor + '/' + deskId)
-    result.push({ memberId: person.membershipId, userId: person.id, floor, deskId, fixed })
+  const available = new Set(people.map(m => m.membershipId))
+  // Project old pins before filtering attendance so an absent colleague
+  // cannot change another person's fixed position when they enter or leave.
+  const seats = singleLevelPins(area.seats, plan).filter(s => available.has(s.memberId))
+  const pins = new Map(seats.map(s => [s.memberId, s.deskId]))
+  const occupied = new Set(pins.values())
+  const result = []
+  const seat = (person, deskId, fixed) => {
+    occupied.add(deskId)
+    result.push({ memberId: person.membershipId, userId: person.id, floor:1, deskId, fixed })
   }
   for (const person of people) {
-    const pin = pins.get(person.membershipId)
-    if (pin) seat(person, pin.floor, pin.deskId, true)
+    if (pins.has(person.membershipId)) seat(person, pins.get(person.membershipId), true)
   }
-  // Moving one person to an empty chair should not shift all subsequent
-  // occupants. Preserve each automatic seat unless a pin displaced it.
+  if (plan === venuePlans.office) return result
+  const homes = seatOrder(plan)
   const displaced = []
   people.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
   for (const [i, person] of people.entries()) {
     if (pins.has(person.membershipId)) continue
-    const floor = Math.floor(i / floorCapacity) + 1
-    const id = homes[i % floorCapacity]
-    if (occupied.has(floor + '/' + id) || counts.get(floor) >= floorCapacity) displaced.push(person)
-    else seat(person, floor, id, false)
+    if (!homes[i] || occupied.has(homes[i])) displaced.push(person)
+    else seat(person, homes[i], false)
   }
-  let floor = 1
-  for (const person of displaced) {
-    while (counts.get(floor) >= floorCapacity) floor++
-    seat(person, floor, homes.find(id => !occupied.has(floor + '/' + id)), false)
-  }
+  const free = homes.filter(id => !occupied.has(id))
+  free.forEach((id, i) => { if (displaced[i]) seat(displaced[i], id, false) })
   return result
 }

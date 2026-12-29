@@ -1,25 +1,40 @@
 .office-page {
   --office-ink:#315f75; --office-fixed:#286689; --office-selected:#1a537b;
-  --office-auto:#dcefe6; --office-green:#2b644f; --office-muted:#eff2f4;
+  --office-muted:#eff2f4;
   --plan-floor:#f4f5f3; --plan-room:#e9eeef; --plan-line:#cdd5d7;
   --plan-furniture:#e2e7e7; --plan-wall:#acbabe; --plan-glass:#82abb9;
   --plan-ink:#647478; --plan-leaf:#83aa91; --plan-plant:#b4c9ad;
 }
 [data-theme=dark] .office-page {
   --office-ink:#b0d4ed; --office-fixed:#3e769b; --office-selected:#85caff;
-  --office-auto:#284a40; --office-green:#ace3c5; --office-muted:#30373e;
+  --office-muted:#30373e;
   --plan-floor:#25292b; --plan-room:#272e33; --plan-line:#495254;
   --plan-furniture:#323b3e; --plan-wall:#606e72; --plan-glass:#5d8f9e;
   --plan-ink:#aab7ba; --plan-leaf:#658b72; --plan-plant:#506952;
 }
 .office-page .page-heading {margin-bottom:20px}
+.office-batch-open {color:var(--office-selected);font-size:13px}
+.office-batch {display:flex;flex-direction:column;gap:12px;font-size:13px}
+.office-batch .dialog-description,.office-batch .dialog-footer {margin:0}
+.office-batch .dialog-footer {flex-wrap:wrap;padding-top:4px}
+.office-batch .search {width:100%;min-width:0}
+.office-batch .office-line {flex-wrap:wrap}
+.office-batch-list {overflow:auto;max-height:min(42vh,388px);overscroll-behavior:contain;border-block:1px solid var(--border);padding:4px 0}
+.office-batch-item {display:flex;align-items:center;gap:10px;padding:8px;border-radius:8px}
+.office-batch-item:has(input:enabled) {cursor:pointer}
+.office-batch-item:has(input:checked),.office-batch-item:has(input:enabled):hover {background:var(--active)}
+.office-batch-item:has(input:disabled) {opacity:.55}
+.office-batch-item input {width:16px;height:16px;accent-color:var(--office-fixed)}
+.office-batch-item strong {font-weight:500}
+.office-batch small {color:var(--muted);font-size:12px}
+.office-batch-desk {font-variant-numeric:tabular-nums;color:var(--office-selected)}
 .office-tools,.office-map-bar,.office-bar,.office-line,.office-legend,.office-legend span {
   display:flex;align-items:center;gap:10px;
 }
 .office-bar,.office-map-bar,.office-line {justify-content:space-between}
 .office-bar,.office-tools {flex-wrap:wrap}
 .office-bar {margin:0 0 16px}
-.office-bar select,.office-map-bar select {
+.office-bar select,.office-map-bar select,.office-destination select {
   min-height:32px;border:1px solid var(--border);border-radius:8px;padding:5px 9px;
   font-size:12px;max-width:240px;background-color:var(--control);cursor:pointer;
 }
@@ -28,11 +43,10 @@
 .office-map {display:flex;flex-direction:column;min-width:0}
 .office-map-bar {padding:16px 20px 7px;font-size:12px;flex-wrap:wrap}
 .office-drawing {overflow:auto;display:flex;align-items:center;flex:1;padding:0 8px}
-.office-drawing svg {display:block;flex:none;width:100%;min-width:552px;max-height:660px}
+.office-drawing svg {display:block;flex:none;width:100%;min-width:0;max-height:660px}
 .office-legend {padding:9px 21px 19px;color:var(--muted);font-size:11px;flex-wrap:wrap;gap:16px}
 .office-legend span {gap:6px}
 .office-legend i {width:11px;height:11px;border:1px solid var(--plan-wall);background:var(--card);border-radius:3px}
-.office-legend i[data-kind=auto] {background:var(--office-auto);border-color:var(--plan-leaf)}
 .office-legend i[data-kind=fixed] {background:var(--office-fixed);border-color:transparent}
 .office-hint {margin-left:auto}
 .office-desk {cursor:pointer;color:var(--plan-ink);outline:none;user-select:none}
@@ -41,9 +55,6 @@
 .office-top {fill:var(--control);stroke:var(--plan-line);stroke-width:1.2}
 .office-desk[data-kind=fixed] {color:white}
 .office-desk[data-kind=fixed] .office-top,.office-desk[data-kind=fixed] .office-chair {fill:var(--office-fixed);stroke:var(--office-fixed)}
-.office-desk[data-kind=auto] {color:var(--office-green)}
-.office-desk[data-kind=auto] .office-top {fill:var(--office-auto);stroke:var(--plan-leaf)}
-.office-desk[data-kind=auto] .office-chair {fill:var(--plan-leaf);stroke:var(--plan-leaf)}
 .office-desk:hover .office-top,.office-desk:focus-visible .office-top,.office-desk[aria-pressed=true] .office-top {
   stroke:var(--office-selected);stroke-width:2.8;
 }
@@ -57,7 +68,10 @@
 .office-tabs {display:flex;border-radius:9px;gap:3px;background:var(--active);padding:3px}
 .office-tabs button {flex:1;padding:7px 3px;background:transparent;border:0;color:var(--muted);border-radius:7px;font-size:12px}
 .office-tabs button[aria-pressed=true] {background:var(--card);color:var(--text);font-weight:500;box-shadow:0 1px 3px #0001}
-.office-detail {display:flex;flex-direction:column;gap:5px;min-height:83px;padding:1px 3px}
+.office-detail {display:flex;flex-direction:column;gap:6px;min-height:96px;padding:0 2px 12px;border-bottom:1px solid var(--border)}
+.office-detail .office-link {min-height:24px}
+.office-detail .office-owner .office-link {padding:4px 10px;background:var(--active);border-radius:18px}
+.office-inspector > .office-help {margin:-5px 2px 0;font-size:11px}
 .office-detail strong {font-size:16px;font-weight:500;line-height:24px}
 .office-avatar {width:32px;height:32px;border-radius:50%;flex:none;background:var(--office-muted)}
 .office-owner {margin-top:4px}
@@ -65,7 +79,10 @@
 .office-detail .secondary,.office-help,.office-inspector small,.office-results,.office-none {color:var(--muted);font-size:11px;line-height:18px}
 .office-detail small {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .office-help {font-size:12px;line-height:20px}
-.office-detail .office-help {margin-top:6px}
+.office-detail .office-help {margin:2px 0 0}
+.office-destination {display:flex;align-items:center;gap:12px;font-size:13px;margin:4px 0}
+.office-destination select {flex:1;min-width:0;color:var(--office-selected)}
+.office-hint {max-width:100%;overflow-wrap:anywhere}
 .office-inspector .search {flex:none}
 .office-inspector .search input {width:100%;min-width:0;font-size:12px}
 .office-results {padding:0 3px}
@@ -100,7 +117,6 @@
   .office-page .page-heading p {max-width:none}
   .office-hint {margin:0;width:100%}
   .office-map-bar {font-size:11px}
-  .office-drawing svg {min-width:0}
 }
 @media (min-width:1081px) {
   .workspace:has(.office-page) .page-content {padding-top:8px}

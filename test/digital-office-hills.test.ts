@@ -2,6 +2,8 @@ import { bounded, viewLimits, townFraming, project } from '../packages/digital-e
 import { askGuard } from '../packages/digital-efund/src/hills-directions'
 import {
   areaFraming,
+  gatePin,
+  marketPin,
   communityOutline,
   canopyLimit,
   overviewFrame,
@@ -339,16 +341,28 @@ it('整片南岸共用同一投影，所有街道、院落和屋顶始终留在�
   }
 })
 
-it('标准视口展开侧栏或恢复宽度后，所有实际地块仍可直接访问', () => {
+it('首屏拉近中央广场且保留市场和南桥住宅入口，缩回全景后所有住宅仍可访问', () => {
   for (const [w, h] of [
+    [1280, 830],
     [905, 831],
     [1333, 831],
     [970, 715],
     [1040, 720],
   ] as const) {
-    const { fit } = viewLimits(w, h)
-    const start = townFraming(h, fit)
-    const { x, y } = bounded(start.x, start.y, fit, w, h)
+    const { fit, entry, min } = viewLimits(w, h)
+    expect(entry / fit).toBeGreaterThan(1.5)
+    expect(entry / fit).toBeLessThan(1.65)
+    const start = townFraming(h, entry)
+    const centre = bounded(start.x, start.y, entry, w, h)
+    expect(Math.abs(centre.x)).toBeLessThan(w*.04)
+    expect(Math.abs(centre.y)).toBeLessThan(h*.05)
+    for (const pin of [marketPin(), gatePin()]) {
+      expect(Math.abs(centre.x + pin.x * entry)).toBeLessThan(w / 2 - 40)
+      expect(Math.abs(centre.y + pin.y * entry)).toBeLessThan(h / 2 - 40)
+    }
+    // The old overview remains reachable by zooming and panning south.
+    expect(min).toBeLessThanOrEqual(fit)
+    const { x, y } = bounded(4*fit, -13.7*fit, fit, w, h)
     for (const { plots, lens } of [{ plots: hillside.plots, lens: valley }, ...residentialAreas])
       for (const p of plots) {
         const q = townPoint({ ...p, y: (p.level ?? groundHeight)(p.x, p.z) + 2.1 }, lens)

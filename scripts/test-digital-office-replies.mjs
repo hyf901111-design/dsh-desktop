@@ -44,7 +44,7 @@ try {
   const dir = 'services/accounts/migrations/'
   for (const file of (await readdir(dir)).sort()) {
     const n = parseInt(file,10)
-    if (n<=4 || (n>=10 && n<=37 && n!==18) || (n>=41 && n<=43))
+    if (n<=4 || (n>=10 && n<=37 && n!==18) || (n>=41 && n<=43) || n===55)
       await db.exec((await readFile(dir+file,'utf8')).replace(/^--.*$/gm,'').replaceAll('\n',' '))
   }
   const run = (sql,...args) => db.prepare(sql).bind(...args).run()
@@ -63,7 +63,7 @@ try {
       instructionSkills:[{name:'文字校对',description:'修正错句',instructions:'按需纠正错字'}],
     }))
   }
-  await run("INSERT INTO digital_office_presence VALUES('u4','theater',1,unixepoch())")
+  await run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) VALUES('u4','theater',1,unixepoch())")
   const routes=[]
   const base = 'https://local.test/v1/messaging'
   const transport = id => (url,init={}) => {
@@ -105,6 +105,8 @@ try {
   await run("INSERT INTO digital_office_settings VALUES('ef',1,'test',?,unixepoch())",
     JSON.stringify([{id:'test',name:'指定席',mode:'selected',members:[membership.membership_id],seats:[]}]))
   assert.equal(calls.length,0)
+  assert.equal((await request()).status,403)
+  await run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) VALUES('u1','office',1,unixepoch()),('u0','office',1,unixepoch())")
   assert.equal((await request()).status,200)
   assert.equal((await request({ownerId:'u0'},'u1')).status,200)
   assert.equal(calls.length,2)
@@ -154,11 +156,11 @@ try {
   console.log('ordinary speech: scene answer saved; zero room, reception, mailbox, task or history changes on either account')
   pending=()=>run("UPDATE yigoutong_assistant_sync SET revision=revision+1 WHERE user_id='u1'")
   assert.equal((await request()).status,403)
-  pending=()=>run("INSERT INTO digital_office_presence VALUES('u1','library',1,unixepoch())")
+  pending=()=>run("UPDATE digital_office_presence SET venue='library',revision=2 WHERE user_id='u1'")
   assert.equal((await request()).status,403)
   pending=undefined
   assert.equal((await request()).status,403)
-  await run("DELETE FROM digital_office_presence WHERE user_id='u1'")
+  await run("UPDATE digital_office_presence SET venue='office',revision=3 WHERE user_id='u1'")
   assert.deepEqual(await conversations(),before)
   console.log('authorization: wrong scene, disabled profile, foreign organization and in-flight changes blocked')
   const addressed=await post('@小岚 只回复我一句话')
@@ -179,6 +181,36 @@ try {
   assert.deepEqual(await conversations(),after)
   assert.equal(office.snapshot().jobs.length,3)
   console.log('explicit mention: both parties see the direct turn; following public turn stays in the scene; 3 scene records retained')
+  // Two real orgs, one viewer. A delayed or guessed request must not make
+  // a member of the previous auditorium speak in the new one.
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',1)")
+  await run("INSERT INTO digital_office_presence(user_id,venue,revision,updated_at) VALUES('u2','theater',1,unixepoch())")
+  const send = (route,org,body) => transport('u0')(base+'/digital-office/'+route,{
+    method:'POST',headers:{'content-type':'application/json',...(org && {'x-ework-organization':org})},
+    body:JSON.stringify(body),
+  })
+  const choose = async (org,revision) => {
+    const response = await send('presence',org,{venue:'theater',revision})
+    assert.equal(response.status,200)
+  }
+  const speak = (org,ownerId) => send('reply',org,{
+    venue:'theater',ownerId,id:crypto.randomUUID(),mode:'same',text:'同场交流',
+  })
+  await choose('ef',1)
+  const beforeTheater=calls.length
+  for (const [org,ownerId] of [['ef','u2'],['other','u2'],[undefined,'u4']])
+    assert.equal((await speak(org,ownerId)).status,403)
+  assert.equal(calls.length,beforeTheater)
+  assert.equal((await speak('ef','u4')).status,200)
+  pending=()=>choose('other',2)
+  assert.equal((await speak('ef','u4')).status,403)
+  pending=undefined
+  assert.equal((await speak('other','u2')).status,200)
+  assert.equal((await speak('ef','u4')).status,403)
+  await run("DELETE FROM yigoutong_org_assignments WHERE organization_id='other' AND user_id='u0'")
+  await run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('other','u0',2)")
+  assert.equal((await speak('other','u2')).status,403)
+  console.log('theater reply: selected room required on both sides, switching during inference and rejoining denied')
 } finally {
   await office?.close()
   await mf.dispose()

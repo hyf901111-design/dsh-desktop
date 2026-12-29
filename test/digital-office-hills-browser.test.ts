@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { plotFor, groundHeight } from '../packages/digital-efund/src/hills-plan'
-import { townPoint, valley } from '../packages/digital-efund/src/hills-overview'
+import { gatePin, townPoint, valley } from '../packages/digital-efund/src/hills-overview'
 import { build } from 'esbuild'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -157,7 +157,18 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     expect(await shopWindow.locator('[data-counter]').count()).toBe(6)
     expect(await shopWindow.locator('.hm-balance').isVisible()).toBe(false)
     expect(await hills.locator('.hill-canvas canvas').count()).toBe(0)
+    const customer = shopWindow.locator('#market-self')
+    await customer.waitFor()
+    const normal = await customer.boundingBox()
     await capture('market-on-map')
+    await customer.click()
+    await shopWindow.locator('.hm-hall[data-focused]:not([inert])').waitFor()
+    expect((await customer.boundingBox()).height).toBeGreaterThan(normal.height * 1.5)
+    expect(await shopWindow.locator('[data-counter]:visible').count()).toBe(0)
+    await capture('market-focus')
+    await customer.click()
+    await shopWindow.locator('.hm-hall:not([data-focused]):not([inert])').waitFor()
+    expect(await shopWindow.locator('[data-counter]:visible').count()).toBe(6)
     await shopWindow.getByRole('button', { name: '关闭市场' }).click()
     await scene.locator('#hills-view[open]').waitFor({ state: 'hidden' })
     await balance.click()
@@ -166,7 +177,14 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await shopWindow.locator('.hm-back').click()
     await hills.waitFor({ state: 'hidden' })
     const box = await landmark.boundingBox()
-    await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    // The closer plaza view includes the south entrance, but the centre
+    // of the entire residential canvas can be below the viewport.
+    const onMap = ({ x, y }: { x: number; y: number }) => [
+      box.x + box.width * (0.5 + (x - valley.x) / valley.width),
+      box.y + box.height * (0.5 + (y - valley.y) / valley.height),
+    ] as const
+    const entrance = onMap(gatePin())
+    await tab.mouse.move(...entrance)
     await scene.locator('#venue-pin').filter({ hasText: '南桥住宅用地' }).waitFor()
     await capture('town')
     if (process.env.OFFICE_CAPTURE) {
@@ -182,10 +200,7 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     const approach = scene.locator('#venue-home #hill-name')
     const lot = plotFor(2)
     const roof = townPoint({ ...lot, y: groundHeight(lot.x, lot.z) + 1.6 })
-    await tab.mouse.move(
-      box.x + box.width * (0.5 + (roof.x - valley.x) / valley.width),
-      box.y + box.height * (0.5 + (roof.y - valley.y) / valley.height),
-    )
+    await tab.mouse.move(...onMap(roof))
     await approach.waitFor()
     expect(await approach.innerText()).toContain('小岚 · 002 号')
     await landmark.locator('canvas.hill-patch[data-open]').waitFor()
@@ -197,11 +212,11 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
       )
       .toBe('1')
     await capture('town-hover')
-    await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await tab.mouse.move(...entrance)
     await approach.waitFor({ state: 'hidden' })
     expect(queries).toEqual([])
     await tab.emulateMedia({ reducedMotion: 'no-preference' })
-    await tab.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    await tab.mouse.click(...entrance)
     await hills.locator('.hill-pins button').first().waitFor({ state: 'attached' })
     if (process.env.OFFICE_CAPTURE) {
       await tab.waitForTimeout(475)
@@ -284,7 +299,16 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     expect(await back.innerText()).toContain('返回数字社区')
     expect(await study.getAttribute('data-resident')).toBe('u0')
     expect(await hills.locator('#hills-owner').innerText()).toBe('小岚的家 · 山景别墅')
+    const insideSelf = hills.locator('#hills-self')
+    await insideSelf.waitFor()
+    const startSize = (await insideSelf.boundingBox()).height
     await capture('house')
+    await insideSelf.click()
+    await hills.locator('#hills-self[aria-pressed=true]').waitFor()
+    expect((await insideSelf.boundingBox()).height).toBeGreaterThan(startSize * 1.5)
+    await capture('guest-focus')
+    await insideSelf.click()
+    await hills.locator('#hills-self[aria-pressed=false]').waitFor()
     await study.evaluate((button: HTMLButtonElement) => button.click())
     expect(queries).toEqual([])
     await study.click()
@@ -293,6 +317,7 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await folder.waitFor()
     expect(await shelf.innerText()).not.toContain('内部存档')
     expect(await shelf.getByRole('button', { name: /上传共享|我的共享/ }).count()).toBe(0)
+    expect(await insideSelf.isVisible()).toBe(false)
     await capture('study')
     await tab.evaluate(() => {
       document.documentElement.dataset.odysseyTheme = 'dark'
@@ -324,6 +349,8 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await mineButton.click()
     await study.waitFor()
     expect(await study.getAttribute('data-resident')).toBe('reader')
+    await insideSelf.waitFor()
+    expect(await hills.locator('button.town-figure:visible').count()).toBe(1)
     await capture('own')
     await study.click()
     const own = tab.getByRole('dialog', { name: '演练用户的书房' })
@@ -408,6 +435,13 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     await back.click()
     await hills.waitFor({ state: 'hidden' })
     await capture('town-full')
+    // The first view is centered on the square. Zoom out from the north
+    // edge to bring the far south street into frame before pointing at it.
+    const street = await landmark.boundingBox()
+    const town = await scene.locator('#venue-home').boundingBox()
+    await tab.mouse.move(town.x + town.width / 2, town.y + town.height * 0.19)
+    await tab.mouse.wheel(0, 234)
+    await expect.poll(async () => (await landmark.boundingBox()).height).toBeLessThan(street.height * 0.8)
     const farLot = plotFor(111)
     const farRoof = townPoint({ ...farLot, y: groundHeight(farLot.x, farLot.z) + 1.6 })
     const farBox = await landmark.boundingBox()

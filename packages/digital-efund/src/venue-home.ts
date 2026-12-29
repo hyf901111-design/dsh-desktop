@@ -286,7 +286,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     w = dialog.clientWidth
     h = dialog.clientHeight
     limits = viewLimits(w, h)
-    const scale = clamp(limits.fit * (manualView?.zoom ?? 1), limits.min, limits.max)
+    const scale = clamp(manualView ? limits.fit * manualView.zoom : limits.entry, limits.min, limits.max)
     const start = townFraming(h, scale)
     if (manualView) draw(manualView.x * scale, manualView.y * scale, scale)
     else draw(start.x, start.y, scale)

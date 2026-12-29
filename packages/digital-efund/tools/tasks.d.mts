@@ -4,7 +4,7 @@ import type { EWork } from './ework.mjs'
 type SavedPart = { agent:{id:string; name:string}; answeredAt?:number }
 export type SavedOfficeJob = {
   job:{
-    id:string; officeSession:string; venue:VenueId; version?:string; offered?:boolean; text:string; target:string; source?:string; intent?:string
+    id:string; officeSession:string; venue:VenueId; theaterOrg?:string; version?:string; offered?:boolean; text:string; target:string; source?:string; intent?:string
     created:number; assignedAt?:number; reportedAt?:number; interventions?:{at:number}[]
     parts:SavedPart[]; discussion?:SavedPart[]
   }
@@ -19,12 +19,14 @@ export class Office {
   readonly directory: {
     accountId: string
     orgId: string
+    theaterOrg?: string
     organizationIds: string[]
     agents: unknown[]
     area?: {id:string; venue?: import('./seating.mjs').VenueId}
-    presence?: { venue: VenueId; revision: number; allowed: VenueId[]; theaters?: {org:string; area:string; name:string}[] }
+    presence?: { venue: VenueId; revision: number; allowed: VenueId[]; theaterOrg?:string; theaters?: {org:string; area:string; name:string}[] }
   }
   readonly venue: VenueId
+  readonly room: import('./seating.mjs').OfficeRoom
   readonly version: string
   checkpoint?: (entry:SavedOfficeJob, active:boolean) => void
   restore(id:string, history:SavedOfficeJob[]): void

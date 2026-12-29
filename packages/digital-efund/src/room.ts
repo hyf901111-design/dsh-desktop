@@ -347,17 +347,11 @@ export class Room {
     if (!this.sample && !short && (count || job.round === 'work' || job.resumeAt)) {
       return (job.round === 'discussion' ? '已发言 ' : '已交付 ') + count + ' / ' + job.parts.length
     }
-    const floor =
-      !this.sample && job.parts.length > this.state.visible.length
-        ? short
-          ? '本层 '
-          : '第 ' + this.state.floor + ' 层 '
-        : ''
     if (current && current.phase === 'gathering')
-      return floor + '集合中  ' + current.present.length + ' / ' + current.total
+      return '集合中  ' + current.present.length + ' / ' + current.total
     if (current?.phase === 'meeting' || job.round === 'discussion') return '会议讨论中'
     if (current?.phase === 'returning')
-      return floor + (inTheater() ? '入座  ' : inRestaurant() ? '回餐位  ' : '回工位  ') + current.seated.length + ' / ' + current.total
+      return (inTheater() ? '入座  ' : inRestaurant() ? '回餐位  ' : '回工位  ') + current.seated.length + ' / ' + current.total
     return '已交付  ' + job.parts.filter((p) => p.answer).length + ' / ' + job.parts.length
   }
   private activeSpeaker() {
@@ -401,7 +395,7 @@ export class Room {
       waitingForCompany(progress.present.length, progress.total)
     ) {
       const prefix =
-        (job.round === 'work' ? '回看 · ' : '') + (job.parts.length > progress.total ? '本层到场 ' : '到场 ')
+        (job.round === 'work' ? '回看 · ' : '') + '到场 '
       return prefix + progress.present.length + '/' + progress.total + ' · ' + label
     }
     return label

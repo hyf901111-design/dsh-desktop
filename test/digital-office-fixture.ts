@@ -117,7 +117,8 @@ export function officeFixture(peers: { name?: string; owner?: string; voice?: st
       return new Response('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\ndata: [DONE]\n\n')
     },
   }
-  const service = createDigitalOffice(account, () => (account.authenticated ? 'fixture' : null), localLook, storage)
+  const service = createDigitalOffice(account, () => (account.authenticated ? 'fixture' : null),
+    id => ({ character: 'athena', appearance: localLook?.(id) }), storage)
   return {
     account,
     people,

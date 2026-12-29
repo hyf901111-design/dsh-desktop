@@ -235,6 +235,21 @@ try {
   await enter(departing, { expected: 403 })
   unseated.send('take')
   await waitFor(() => unseated.mine, 'an unpublished assistant blocked presenting')
+  // 2.1.1 names the organization only on its socket. A new authenticated
+  // join supersedes that legacy binding. A heartbeat cannot reverse it.
+  await local.run("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('annex','u4',1)")
+  await local.run("UPDATE digital_office_presence SET venue='theater',revision=2 WHERE user_id='u4'")
+  const previous = await enter('u4')
+  const next = await enter('u4', { org: 'annex' })
+  previous.send('ping')
+  await waitFor(() => previous.closed === 4003, 'legacy connection remained after switching auditoriums')
+  await local.run(`UPDATE digital_office_presence SET theater_member=(SELECT membership_id FROM
+    yigoutong_org_assignments WHERE user_id='u4' AND organization_id='hall'),theater_legacy_member=NULL,
+    revision=revision+1 WHERE user_id='u4'`)
+  next.send('ping')
+  await waitFor(() => next.closed === 4003, 'old connection retained access after explicit selection')
+  await enter('u4', { org: 'annex', expected: 403 })
+  await enter('u4')
   const { n } = await local.db.prepare('SELECT COUNT(*) AS n FROM yigoutong_account_history').first()
   assert.equal(n, 0)
   console.log('unseated playback, presence and organization revocation, disconnect and zero chat writes passed')

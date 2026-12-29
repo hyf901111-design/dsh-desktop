@@ -108,11 +108,11 @@
   outline: 2px solid var(--hm-active);
   outline-offset: 2px;
 }
-#hills-market button:enabled:hover {
+#hills-market button:enabled:hover:not(.town-figure) {
   filter: brightness(1.09);
   box-shadow: inset 0 0 0 1px var(--hm-line);
 }
-#hills-market button:enabled:active {
+#hills-market button:enabled:active:not(.town-figure) {
   transform: scale(0.985);
 }
 #hills-market .hm-close {
@@ -408,6 +408,9 @@
 #hills-market .hm-hall canvas {
   cursor: default;
   filter: drop-shadow(0 18px 17px #001a202d);
+}
+#hills-market .hm-hall[data-focused] button[data-counter] {
+  visibility: hidden;
 }
 #hills-market button[data-counter] {
   position: absolute;

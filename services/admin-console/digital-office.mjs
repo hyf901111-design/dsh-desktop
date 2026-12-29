@@ -1,6 +1,6 @@
 import { AdminError } from './repository.mjs'
 import { officeCandidates, officeSettings } from '../messaging/digital-office.js'
-import { efundOrganization, floorCapacity, isVenue, maxFloor, venuePlans } from '../../packages/digital-efund/tools/seating.mjs'
+import { areaForVenue, efundOrganization, isVenue, singleLevelPins, venuePlans } from '../../packages/digital-efund/tools/seating.mjs'
 
 function requireValue(valid, message, status = 400) {
   if (!valid) throw new AdminError(message, status)
@@ -18,11 +18,12 @@ async function officeContext(repo, organizationId) {
   return { organization, organizations }
 }
 
-function trimScenes(area, valid) {
+function trimScenes(area, valid, flatten = false) {
   if (!area.scenes) return
-  for (const scene of Object.values(area.scenes)) {
+  for (const [venue,scene] of Object.entries(area.scenes)) {
     scene.members = scene.members.filter(id => valid.has(id))
     scene.seats = scene.seats.filter(seat => valid.has(seat.memberId))
+    if (flatten && venuePlans[venue]) scene.seats = singleLevelPins(scene.seats,venuePlans[venue])
   }
 }
 
@@ -33,7 +34,8 @@ export async function readOffice(repo, organizationId) {
   for (const area of settings.areas) {
     area.members = area.members.filter(id => valid.has(id))
     area.seats = area.seats.filter(s => valid.has(s.memberId))
-    trimScenes(area,valid)
+    area.seats = singleLevelPins(area.seats,venuePlans.office)
+    trimScenes(area,valid,true)
   }
   return { ...context, ...settings }
 }
@@ -57,17 +59,20 @@ function validateArea(input, settings, venue) {
   const valid = new Set(settings.members.filter(m => m.available).map(m => m.membershipId))
   const chosen = new Set(members)
   requireValue(chosen.size === members.length && members.every(id => valid.has(id)), '成员不可用或重复，请刷新后核对。')
-  const fixed = new Set(), taken = new Set(), counts = new Map()
-  const pins = seats.map(({ memberId, deskId, floor } = {}) => {
+  const fixed = new Set(), taken = new Set()
+  const previous = new Map((parent ? areaForVenue(parent,venue).seats : []).map(pin=>[pin.memberId,pin]))
+  const pins = seats.map(({ memberId, deskId, floor, join } = {}) => {
     requireValue(valid.has(memberId), '只能固定本组织已开放的主智能体。')
-    requireValue(plan.deskIds.includes(deskId) && Number.isInteger(floor) && floor >= 1 && floor <= maxFloor, '工位或楼层无效。')
-    const key = floor + '/' + deskId
-    requireValue(!fixed.has(memberId) && !taken.has(key), '每个工位和每位成员只能分配一次。')
+    requireValue(floor === 1, plan.name + '只有一层，请刷新后重新选择座位。')
+    requireValue(plan.deskIds.includes(deskId), '所选位置无效。')
+    requireValue(!fixed.has(memberId) && !taken.has(deskId), '每个位置和每位成员只能分配一次。')
     fixed.add(memberId)
-    taken.add(key)
-    counts.set(floor, (counts.get(floor) ?? 0) + 1)
-    requireValue(counts.get(floor) <= floorCapacity, '每层最多安排 ' + floorCapacity + ' 位智能体。')
-    return { memberId, deskId, floor }
+    taken.add(deskId)
+    // Only a new batch assignment can establish a default scene. Manual
+    // moves and older editors must not change it or supply a revision.
+    const prior = previous.get(memberId)
+    const joined = !prior && join === true ? settings.revision + 1 : prior?.joined
+    return { memberId, deskId, floor, ...(joined ? {joined} : {}) }
   })
   return { id: creating ? crypto.randomUUID() : id, name: name.trim(), layout, mode, members, seats: pins }
 }

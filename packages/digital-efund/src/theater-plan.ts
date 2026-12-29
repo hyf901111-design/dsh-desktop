@@ -1,4 +1,5 @@
-import { obstacleDistance, type Block, type FloorPlan, type Place } from './layout'
+import { seatOrder, venuePlans } from '../tools/seating.mjs'
+import { obstacleDistance, standingSpots, type Block, type FloorPlan, type Place } from './layout'
 
 // The auditorium faces -Z. Each row has a level cross aisle in front of
 // its seats. Only the two longitudinal aisles climb between those landings.
@@ -117,12 +118,14 @@ export const landing: Place = {
   seat: 0,
 }
 // The middle seat stays free for the local viewer, irrespective of roster order.
-const homeDesks = [24, 12, 32, 38, 5, 16, 28, 34, 20, 48, 42, 9, 3, 26, 46, 52, 36].map((i) => auditorium[i]!)
+const byId = new Map<string, Place>(auditorium.map(p => [p.id, p]))
+const initial = seatOrder(venuePlans.theater)
 export const theaterPlan: FloorPlan = {
-  homeDesks,
-  places: auditorium,
-  initial: homeDesks.map((p) => p.id),
-  byId: new Map<string, Place>(auditorium.map((p) => [p.id, p])),
+  homeDesks: initial.map(id => byId.get(id)!),
+  // Leave the entry landing (row 2) and the sight line to the stage clear.
+  visitorPlaces: standingSpots([5, 4, 3].flatMap(row => [-aisleX, aisleX].map(dx =>
+    [stageX + dx, aisleStart(row) + bow(dx), Math.PI + tangent(dx)] as const))),
+  places: auditorium, initial, byId,
   clearance(x, z) {
     const dx = x - stageX
     const depth = z - bow(dx)

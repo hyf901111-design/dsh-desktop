@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { Resident } from './resident'
+import type { Resident, TownAvatar } from './resident'
 import { district, districtLights, terrace, type Parcel } from './hills-park'
 import { Avenue, streetFinishes } from './hills-kit'
 import { areaFraming, streetYaw, pitch, valley, valleyFlight, overviewFrame } from './hills-overview'
@@ -60,15 +60,15 @@ function scenicArc(a: Shot, b: Shot) {
   }
 }
 
-function cutaway(p: Parcel, night: boolean, s: Surfaces) {
-  const inside = interior(p, s, night)
+function cutaway(p: Parcel, night: boolean, s: Surfaces, viewer?: TownAvatar) {
+  const inside = interior(p, s, night, viewer)
   // Slice the walls that face the viewer, even when the street camera
   // looks in from the back garden. As it turns toward the front door,
   // the walls slide back into view. Shared materials stay untouched.
   const planes = [new T.Plane(), new T.Plane(), new T.Plane()]
   const materials: T.Material[] = []
   for (const node of inside.structure.children) {
-    if (!(node instanceof T.Mesh) || Array.isArray(node.material)) continue
+    if (!(node instanceof T.Mesh) || node instanceof T.SkinnedMesh || Array.isArray(node.material)) continue
     const mat: T.Material = node.material.clone()
     mat.clippingPlanes = planes
     mat.clipShadows = true
@@ -179,6 +179,7 @@ export class HillsStage {
   private park: ReturnType<typeof district>
   private lights: ReturnType<typeof districtLights>
   private house?: ReturnType<typeof cutaway>
+  private focused = false
   private flight?: Flight
   private blueprint?: Avenue
   private site?: {
@@ -254,6 +255,16 @@ export class HillsStage {
         reading: 1,
       }
     }
+    if (this.focused && inside.self) {
+      return {
+        center: inside.self.center(),
+        span: max(4.65, 3.85 * this.h / this.w) * houseScale,
+        yaw: plot.yaw + design.living * 0.38,
+        pitch: 0.5,
+        indoors: 1,
+        reading: 0,
+      }
+    }
     const span = max(
       design.level === 1 ? 10.62 : design.level === 2 ? 11.6 : 0,
       (design.width * (design.sideStudy ? 1.363 : 1.267) * this.h) / this.w,
@@ -262,7 +273,7 @@ export class HillsStage {
     return {
       center: center.clone().add(new T.Vector3(0, 0.768, 0)),
       span: span * houseScale,
-      yaw: plot.yaw + design.living * (design.sideStudy ? 0.34 : 0.125),
+      yaw: plot.yaw + design.living * (parcel.home.interior && inside.peer && inside.self ? 0.495 : design.sideStudy ? 0.34 : 0.125),
       pitch: design.sideStudy ? 0.873 : 0.81,
       indoors: 1,
       reading: 0,
@@ -761,16 +772,31 @@ export class HillsStage {
       h: (this.h / this.span) * houseScale * (side ? 3.55 : 2.5),
     }
   }
+  people() {
+    const inside = this.house?.inside
+    if (!inside || this.moving || this.current.reading) return
+    return {
+      focused: this.focused,
+      self: inside.self?.bounds(this.camera, this.w, this.h),
+      peer: inside.peer?.bounds(this.camera, this.w, this.h),
+    }
+  }
+  toggleSelf(done: () => void) {
+    if (!this.house?.inside.self || this.moving || this.current.reading) return
+    this.focused = !this.focused
+    this.fly(this.insideShot(), 630, done)
+  }
   private clearRoom() {
     if (!this.house) return
     this.house.dispose()
+    this.focused = false
     this.house = undefined
     this.park.roof()
     this.shadowSpan = 0
   }
-  enter(p: Parcel, done: () => void, revealed = 0) {
+  enter(p: Parcel, done: () => void, revealed = 0, viewer?: TownAvatar) {
     this.street = { ...this.current, indoors: 0, reading: 0 }
-    this.house = cutaway(p, this.night, this.surfaces)
+    this.house = cutaway(p, this.night, this.surfaces, viewer)
     this.park.roof(p.home.lot)
     this.scene.add(this.house.root)
     if (revealed > 0) {
@@ -782,6 +808,7 @@ export class HillsStage {
     this.fly(this.insideShot(), 1090, done)
   }
   read(on: boolean, done: () => void) {
+    this.focused = false
     if (this.house) this.fly(this.insideShot(on), 793, done)
   }
   exit(done: () => void) {
@@ -791,11 +818,12 @@ export class HillsStage {
       done()
     })
   }
-  restore(from: HillsStage, reading: boolean) {
+  restore(from: HillsStage, reading: boolean, viewer?: TownAvatar) {
     if (this.page === from.page) this.street = this.current = from.street
     const same = this.parcels.find((p) => p.home.id === from.currentParcel?.home.id)
     if (same) {
-      this.house = cutaway(same, this.night, this.surfaces)
+      this.house = cutaway(same, this.night, this.surfaces, viewer)
+      this.focused = !reading && from.focused && !!this.house.inside.self
       this.park.roof(same.home.lot)
       this.scene.add(this.house.root)
       this.current = this.insideShot(reading)

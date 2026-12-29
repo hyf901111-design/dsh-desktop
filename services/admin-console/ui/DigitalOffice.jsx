@@ -1,9 +1,10 @@
 import React, {useEffect, useState} from 'react'
 import {api, time, useResource} from './api'
 import {Button, Confirm, Feedback, Header, Icon, Modal} from './components'
-import {arrange, areaForVenue, deskLabel, emptyArea, floorCapacity, maxFloor, venuePlans} from '../../../packages/digital-efund/tools/seating.mjs'
+import {areaForVenue, deskLabel, emptyArea, venuePlans} from '../../../packages/digital-efund/tools/seating.mjs'
 import {profileSVG} from '../../../packages/digital-efund/src/identity'
 import {OfficePlan} from './OfficePlan'
+import {BatchSeating} from './BatchSeating'
 import {DiningPlan, TheaterPlan} from './VenuePlan'
 import {LibraryPlan} from './LibraryPlan'
 import {TownNotices} from './TownNotices'
@@ -18,7 +19,6 @@ const drawings = {
   theater: {Plan:TheaterPlan,seat:'座位',title:'观众席顶视图'},
   library: {Plan:LibraryPlan,seat:'阅览席',title:'阅览席顶视图'}
 }
-const locationOf = seat => seat.floor + 'F · ' + deskLabel(seat.deskId)
 const discard = () => window.confirm('有尚未保存的办公区配置，放弃这些修改吗？')
 
 function Portrait({person}) {
@@ -35,7 +35,7 @@ function AreaName({area, areas, close, submit}) {
       <label className="field">办公区名称
         <input required autoFocus maxLength={40} placeholder="例如 广州办公区" value={name} onChange={e => setName(e.target.value)}/>
       </label>
-      <p className="dialog-description">沿用当前楼层布局，含 {venuePlans.office.deskIds.length - 1} 个开放工位和 1 个独立工位。{!area && '保存后可设为当前办公区。'}</p>
+      <p className="dialog-description">沿用数字富凯单层布局，含 {venuePlans.office.deskIds.length - 1} 个开放工位和 1 个独立工位。{!area && '保存后可设为当前办公区。'}</p>
       {duplicate && <p className="error" role="alert">已存在同名办公区</p>}
       <div className="dialog-footer">
         <Button onClick={close}>取消</Button><Button type="submit" className="primary" disabled={!valid}>{area ? '应用名称' : '安排工位'}</Button>
@@ -46,101 +46,156 @@ function AreaName({area, areas, close, submit}) {
 
 function Editor({data, area, edit, onToast, venue}) {
   const {Plan,seat:unit,title} = drawings[venue]
-  const [floor, setFloor] = useState(1)
+  const positions = venuePlans[venue].deskIds
+  const capacity = positions.length
+  const locationOf = seat => deskLabel(seat.deskId)
   const [zoom, setZoom] = useState(false)
-  const [desk, setDesk] = useState(venuePlans[venue].deskIds[0])
+  const [batch, setBatch] = useState(false)
+  const [desk, setDesk] = useState(null)
+  const [pending, setPending] = useState(null)
   const [query, setQuery] = useState('')
-  const seats = arrange(area, data.members)
+  // Only administrative reservations belong on the plan. In-scene visitors
+  // must never become permanent occupants via a save, rename or area switch.
+  const seats = area.seats
   const byMember = new Map(seats.map(s => [s.memberId, s]))
-  const members = new Map(data.members.map(m => [m.membershipId, m]))
-  const current = seats.filter(s => s.floor === floor)
-  const seat = current.find(s => s.deskId === desk)
+  const eligible = data.members.filter(m => m.available)
+  const members = new Map(eligible.map(m => [m.membershipId, m]))
+  const byDesk = new Map(seats.map(s => [s.deskId, s]))
+  const seat = byDesk.get(desk)
   const owner = members.get(seat?.memberId)
-  const last = seats.reduce((n, s) => Math.max(n, s.floor), 1)
+  const person = members.get(pending)
+  const selected = owner || person
   const term = query.trim().toLowerCase()
-  const candidates = data.members.filter(m => {
+  const candidates = eligible.filter(m => {
     const place = byMember.get(m.membershipId)
-    return place && [m.name, m.username, m.id, m.character, place && locationOf(place)]
+    return [m.name, m.displayName, m.username, m.id, place ? locationOf(place) : '未指定' + unit]
       .some(value => value?.toLowerCase().includes(term))
   })
-  function assign(person) {
-    const memberId = person.membershipId
+  const full = seats.length >= capacity
+  const batchDisabled = full || eligible.length === seats.length
+  function clear() {
+    setDesk(null)
+    setPending(null)
+  }
+  function assign(memberId, target) {
     const previous = byMember.get(memberId)
-    const pins = area.seats.filter(s => s.memberId !== memberId && s.memberId !== seat?.memberId)
-    pins.push({memberId, deskId:desk, floor})
-    if (seat && seat.memberId !== memberId) {
-      pins.push({memberId:seat.memberId, deskId:previous.deskId, floor:previous.floor})
-    }
+    const occupant = byDesk.get(target)
+    if (!positions.includes(target) || !members.has(memberId) || occupant?.memberId === memberId) return
+    if (occupant && !previous) return onToast('此处已有固定成员，请选择空位')
+    const pins = seats.map(s => {
+      if (s === previous) return {...s,deskId:target}
+      if (s === occupant) return {...s,deskId:previous.deskId}
+      return s
+    })
+    if (!previous) pins.push({memberId, deskId:target, floor:1})
     edit({...area, seats:pins})
+    setDesk(target)
+    setPending(null)
     setQuery('')
+    onToast((occupant ? '已互换' : previous ? '已移动' : '已指定') + unit + '，保存后生效')
+  }
+  function pick(id) {
+    // Only a deliberate pick arms a move. Keep the last assignment highlighted
+    // without carrying that person into the next empty-seat selection.
+    if (id === desk && (!owner || person)) return clear()
+    const next = byDesk.get(id)
+    if (person && (!next || !owner)) return assign(person.membershipId,id)
+    setPending(next?.memberId ?? null)
+    setDesk(id)
   }
   return <div className="office-grid">
+    {batch && <BatchSeating {...{venue,unit,eligible,seats,Portrait}} close={()=>setBatch(false)} apply={pins=>{
+      clear()
+      setQuery('')
+      setBatch(false)
+      edit({...area,seats:[...seats,...pins]})
+      onToast('已为 ' + pins.length + ' 位分身排座，保存配置后生效')
+    }}/>}
     <section className="panel office-map">
       <div className="office-map-bar">
         <div className="office-tools">
           <h2>{title}</h2>
+          <Button className="office-batch-open" onClick={()=>setBatch(true)} disabled={batchDisabled}
+            title={full?'没有空位':batchDisabled?'所有可排座成员均已安排':'勾选成员，随机分配空位'}>批量排座</Button>
           <button className="office-link office-zoom" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? '看全图' : '放大'}</button>
-          <select aria-label="楼层" value={floor} onChange={e => setFloor(Number(e.target.value))}>
-            {Array.from({length:Math.max(last,floor)}, (_, i) => <option value={i+1} key={i}>第 {i+1} 层</option>)}
-            {Math.max(last,floor) < maxFloor && <option value={Math.max(last,floor)+1}>＋ 添加楼层</option>}
-          </select>
         </div>
-        <div className="office-tools">
-          <span className="secondary">本层 {current.length} / {floorCapacity} 位 · 共 {seats.length} 位</span>
-          <button className="office-link" disabled={!current.some(s => !s.fixed)} onClick={() => {
-            const pins = current.filter(s => !s.fixed).map(({memberId, floor, deskId}) => ({memberId, floor, deskId}))
-            edit({...area, seats:[...area.seats,...pins]})
-          }}>固定本层</button>
-        </div>
+        <span className="secondary">已固定 {seats.length} / {capacity} · 空位 {capacity-seats.length}</span>
       </div>
-      <Plan zoom={zoom} seats={current} members={members} selected={desk} onPick={id => {setDesk(id);setQuery('')}}/>
+      <Plan zoom={zoom} seats={seats} members={members} selected={desk} onPick={pick}/>
       <div className="office-legend">
-        <span><i data-kind="fixed"/>固定</span><span><i data-kind="auto"/>自动</span><span><i/>空位</span>
-        <span className="office-hint">{venue === 'theater' ? '观影视角为本人预留' : '点选' + unit + '后，在名单中安排智能体'}</span>
+        <span><i data-kind="fixed"/>固定</span><span><i/>空位</span>
+        <span className="office-hint">{person && !full ? '请为' + (person.displayName || person.username) + '点选空位'
+          : venue === 'theater' ? '观影视角为本人预留' : '仅显示管理员指定的' + unit}</span>
       </div>
     </section>
     <section className="panel office-inspector">
-      <p className="office-help">未固定的成员自动入座。排座不限制入场、联机或上台演示。</p>
-      <div className="office-detail">
-        <div className="office-line"><h2>{floor}F · {deskLabel(desk)} {unit}</h2>
-          <span className="secondary">{seat ? seat.fixed ? '固定' + unit : '自动安排' : '空位'}</span>
+      <div className="office-detail" aria-live="polite">
+        <div className="office-line">
+          <h2>{desk ? deskLabel(desk) + ' ' + unit : person ? '选择空位' : '固定' + unit}</h2>
+          {(desk || person) && <button className="office-link" onClick={clear}>取消选择</button>}
         </div>
-        {owner ? <>
-          <div className="office-line office-owner">
-            <Portrait person={owner}/>
-            <div className="office-person">
-              <strong title={owner.name}>{owner.name}</strong>
-              <small title={owner.id}>{owner.username} · {owner.character}{owner.presenceVenue && ' · 已选' + venuePlans[owner.presenceVenue]?.name}</small>
-            </div>
-            {seat.fixed && <button className="office-link" onClick={() =>
-              edit({...area, seats:area.seats.filter(s => s.memberId !== seat.memberId)})}>取消固定</button>}
+        {selected && <div className="office-line office-owner">
+          <Portrait person={selected}/>
+          <div className="office-person">
+            <strong title={selected.name}>{selected.displayName || selected.username}</strong>
+            <small>{selected.username}</small>
           </div>
-        </> : <p className="office-help">选择下方成员，将其移动到这个{unit}。</p>}
+          {owner && <button className="office-link" onClick={() => {
+            setPending(null)
+            edit({...area, seats:seats.filter(s => s.memberId !== seat.memberId)})
+            onToast('已取消固定，保存后生效')
+          }}>取消固定</button>}
+        </div>}
+        {selected && !full && <label className="office-destination">{owner ? '移至' : '固定到'}
+          <select aria-label={'选择目标'+unit} value="" onChange={e=>assign(selected.membershipId,e.target.value)}>
+            <option value="" disabled>选择空位编号</option>
+            {positions.filter(id=>!byDesk.has(id)).map(id=><option key={id} value={id}>{deskLabel(id)}</option>)}
+          </select>
+        </label>}
+        <p className="office-help">{full ? '位置已满。选中已固定的成员后，可从名单中选择另一人互换。'
+          : person ? owner ? '点图上空位移动，或在名单中点「互换」。保存配置后生效。' : '可在图上点选空位，也可按编号选位。保存配置后生效。'
+          : !desk ? '点空位后选人，或先选人再点空位。移动时可直接点已固定的位置。'
+          : owner ? '已选定位置。可按编号移动，或在名单中选择其他成员互换。'
+          : '从下方选择成员，将其固定在这里。'}</p>
       </div>
+      <p className="office-help">排座不限制入场、联机或上台演示。</p>
       <label className="search"><Icon name="search" size={16}/>
         <input type="search" aria-label="搜索办公区成员" placeholder={'搜索姓名、账号、' + unit + '或用户 ID'}
           value={query} onChange={e => setQuery(e.target.value)}/>
       </label>
       <div className="office-line office-results">
-        <span>可安排的智能体 · {seats.length}</span>
+        <span>{term ? '搜索结果' : '组织成员'} · {candidates.length}</span>
+        {!term && <span>未指定{unit} {eligible.length-seats.length}</span>}
       </div>
       <div className="office-people">
         {!candidates.length && <div className="office-none">{term ? '没有匹配的成员' : '暂无可排座的分身'}</div>}
         {candidates.map(m => {
           const id = m.membershipId
           const place = byMember.get(id)
-          const here = id === seat?.memberId
-          const full = !seat && current.length >= floorCapacity && place?.floor !== floor
-          const action = here ? seat.fixed ? '已固定' : '固定' : seat ? '互换' : full ? '本层已满' : '移至此处'
-          const identity = <span className="office-person" title={m.name + ' · ' + m.id}>
-            <span>{m.displayName || m.username}{m.presenceVenue && <small> · 已选{venuePlans[m.presenceVenue]?.name}</small>}</span>
-            <small>{m.username}{place && ' · ' + locationOf(place)}{place?.fixed && ' · 固定'}</small>
-          </span>
+          const here = id === seat?.memberId || id === pending
+          const blocked = full && !place
+          const action = here ? seat ? '已固定' : '已选中'
+            : blocked ? '已满' : !desk ? place ? full ? '选中' : '移动' : '选位'
+            : seat ? place ? '互换' : '选空位'
+            : place ? '移至此处' : '固定在此'
           return <button className="office-row" key={id} aria-label={action + ' ' + m.username} data-here={here}
-            disabled={full || (here && seat.fixed)} onClick={() => {
-              assign(m)
-              onToast((here ? '已固定' : seat ? '已互换两个' : '已移动') + unit + '，保存后生效')
-            }}><Portrait person={m}/>{identity}<span>{action}</span></button>
+            disabled={!!blocked || here} onClick={() => {
+              if (desk && (!seat || place)) assign(id,desk)
+              else if (place) {
+                setPending(id)
+                setDesk(place.deskId)
+              } else {
+                setPending(id)
+                setDesk(null)
+              }
+            }}>
+            <Portrait person={m}/>
+            <span className="office-person" title={m.name + ' · ' + m.id}>
+              <span>{m.displayName || m.username}{m.presenceVenue && <small> · 已选{venuePlans[m.presenceVenue]?.name}</small>}</span>
+              <small>{m.username} · {place ? locationOf(place) : '未指定' + unit}</small>
+            </span>
+            <span>{action}</span>
+          </button>
         })}
       </div>
     </section>
@@ -156,6 +211,7 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
   const [venue, setVenue] = useState('office')
   const office = venue === 'office'
   const [draft, setDraft] = useState()
+  const [reset, setReset] = useState(0)
   const [dialog, setDialog] = useState('')
   const parent = data?.areas.find(a => a.id === (selected ?? data.currentId))
   const saved = parent && {...areaForVenue(parent, venue), mode:'all', members:[]}
@@ -200,16 +256,15 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
   }
   if (!data) return <><Header title="易方达小镇" description="配置办公区与各场景的固定座位。"/><Feedback {...resource}/></>
   if (!area) return <Feedback loading={!resource.error} error={resource.error}/>
-  const total = arrange(area, data.members).length
   const close = () => setDialog('')
   return <div className="office-page">
     <Header title="易方达小镇" description={data.organization.name + ' · ' + (office
-      ? '数字富凯按组织独立排座。分身前往其他场景时保留原工位。'
+      ? '数字富凯按组织独立排座。未指定工位的成员也可到访。'
       : '分身随用户进入场景，仅同组织成员相互可见。')}>
       <Button onClick={() => setDialog('homes')}>住宅用地</Button>
       <Button onClick={() => setDialog('notices')}>公告栏</Button>
       {venue === 'theater' && <Button onClick={() => setDialog('talks')}>剧院排期</Button>}
-      {draft && <Button onClick={() => setDraft(undefined)}>撤销修改</Button>}
+      {draft && <Button onClick={() => {setDraft(undefined);setReset(n=>n+1)}}>撤销修改</Button>}
       {office && !active && !draft && <Button onClick={() => setDialog('activate')} disabled={resource.loading}>设为当前办公区</Button>}
       <Button className="primary" disabled={!draft || stale || resource.loading} onClick={() => setDialog('save')}>保存配置</Button>
     </Header>
@@ -232,9 +287,9 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
         {office && <Button icon="plus" onClick={() => {if (!draft || discard()) setDialog('new')}}>新建办公区</Button>}
       </div>
       <small className="secondary">{stale ? '配置已更新，请撤销修改后重新核对' : draft ? '有未保存的修改' :
-        !active ? '备用办公区 · 尚未启用' : data.updatedAt ? '上次更新 ' + time(data.updatedAt) : '当前使用自动排座'}</small>
+        !active ? '备用办公区 · 尚未启用' : data.updatedAt ? '上次更新 ' + time(data.updatedAt) : '尚未指定固定座位'}</small>
     </div>
-    <Editor key={data.organization.id + '/' + venue + '/' + (area.id ?? 'new')} {...{data,area,edit,onToast,venue}}/>
+    <Editor key={[data.organization.id,venue,area.id,data.revision,reset].join('/')} {...{data,area,edit,onToast,venue}}/>
     {dialog === 'homes' && <TownHomes key={data.organization.id} organization={data.organization} onClose={close} onToast={onToast}/>}
     {dialog === 'notices' && <TownNotices key={data.organization.id} organization={data.organization} onClose={close} onToast={onToast}/>}
     {dialog === 'talks' && <TheaterTalks key={data.organization.id + '/' + area.id} organization={data.organization}
@@ -243,7 +298,7 @@ export function DigitalOffice({revision, refresh, onToast, dirtyRef}) {
       close={close} submit={name => {edit(dialog === 'new' ? {...emptyArea(null,name),mode:'all'} : {...area,name});close()}}/>}
     {(dialog === 'save' || dialog === 'activate') && <Confirm action={{
       title:dialog === 'activate' ? '切换当前办公区' : '保存' + (office ? '办公区' : venuePlans[venue].name) + '配置',
-      icon:'office',target:[data.organization.name,area.name,venuePlans[venue].name,total+' 位智能体',area.seats.length+' 个固定'+drawings[venue].seat].join(' · '),
+      icon:'office',target:[data.organization.name,area.name,venuePlans[venue].name,area.seats.length+' 个固定'+drawings[venue].seat].join(' · '),
       description:(dialog === 'activate' ? '此办公区及其全部场景的配置将一起启用。' :
         !active ? '配置将保存到备用办公区，当前办公区不变。' :
         '只更新当前场景的排座，其他场景保持不变。'),
