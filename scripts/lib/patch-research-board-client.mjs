@@ -55,6 +55,7 @@ const readerBundle = await build({
       "export { enhancePeriodTable } from './period-table-reader.js'",
       "export { enhanceDatedTable } from './dated-table-reader.js'",
       "export { enhanceCorporateActions } from './financial-actions.js'",
+      "export { foldMetricDetail } from './dashboard-detail.js'",
       "export { refineStoredConversion } from './kpi-artifact.js'"
     ].join(';\n'),
     resolveDir: join(root, 'packages/dsh-research-task-runtime')
@@ -63,7 +64,7 @@ const readerBundle = await build({
   globalName: 'workbenchTableReaders', charset: 'utf8', write: false
 })
 const tableReaders = readerBundle.outputFiles[0].text +
-  'const { enhancePeriodTable, enhanceDatedTable, enhanceCorporateActions, refineStoredConversion } = workbenchTableReaders;\n'
+  'const { enhancePeriodTable, enhanceDatedTable, enhanceCorporateActions, refineStoredConversion, foldMetricDetail } = workbenchTableReaders;\n'
 const componentThemeSource = (await readFile(join(root, 'packages/dsh-research-task-runtime/html-artifact.js'), 'utf8'))
   .match(/\/\/ RESEARCH_COMPONENT_THEME_START[\s\S]*?\/\/ RESEARCH_COMPONENT_THEME_END/)[0]
   .replace(/^export /gm, '')

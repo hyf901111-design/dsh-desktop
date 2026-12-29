@@ -1,3 +1,4 @@
+import {foldMetricDetail} from './dashboard-detail.js'
 import {researchFrameWheelMessage} from './workbench-frame-wheel.js'
 import {NOTE_TOOLBAR_GEOMETRY_CSS} from './note-toolbar-style.js'
 import {installWorkbenchStructureReading} from './workbench-structure-reading.js'
@@ -87,7 +88,7 @@ export function compactHostDashboardHtml(html) {
     ? html.replace('grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr))', 'grid-template-columns:repeat(3,minmax(0,1fr))')
     : html
   display = display.replace(/<p class="research-metric-detail">([^<]+)<\/p><details><summary>详情<\/summary><p>\1<\/p><\/details>/g,
-    (match, detail) => detail.length > 40 ? `<details><summary>查看口径</summary><p>${detail}</p></details>` : `<p class="research-metric-detail">${detail}</p>`)
+    (match, detail) => foldMetricDetail(detail, true) ? `<details><summary>查看口径</summary><p>${detail}</p></details>` : `<p class="research-metric-detail">${detail}</p>`)
   return display
 }
 
