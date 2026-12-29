@@ -43,6 +43,13 @@ it('recognizes the actual canonical SVG click then Arrow journal and the exact r
  expect(noteChartNavigationAllowed(pointerNative,routedClick(pointerNative,'details > summary'))).toBe(true)
 })
 
+it('leaves the extra footer disclosure interactive and rejects copied projection markers',()=>{
+ const footer=routedClick(pointerNative,'footer details > summary')
+ expect(noteChartNavigationAllowed(pointerNative,footer)).toBe(false)
+ const marked=pointerNative.replace('<details>','<details data-workbench-default-open="component-details-v1">')
+ expect(noteChartNavigationAllowed(marked,routedClick(marked,'details > summary'))).toBe(false)
+})
+
 const pointClick=pointerEvents[0]
 const routedClick=(html:string,selector:string)=>{
  const document=new DOMParser().parseFromString('<!doctype html><html><head></head><body>'+researchHtmlDisplayHtml(html,true)+'</body></html>','text/html'),target=document.querySelector(selector)!,targetRoute:number[]=[]

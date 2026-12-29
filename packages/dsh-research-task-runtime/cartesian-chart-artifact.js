@@ -2,6 +2,11 @@ import {installChartComparison} from './chart-comparison-view.js';
 import {chartExceptionLedger,CHART_READING_LAYOUT_CSS} from './chart-reading-layout.js';
 import {CARTESIAN_CHART_TEMPLATES,chartDataIssue} from './chart-template-contract.js';
 
+// Use only on our own serialized templates, never on a document being checked.
+export function compactNoteChartProgram(source) {
+  return source.replace(/^[ \t]*\/\/[^\n]*\n/gm,'').replace(/^[ \t]+/gm,'');
+}
+
 // Pure SVG geometry is also used in the sandbox. Never evaluates model code.
 // Axis domains stay fixed while toggling series, preserving visual comparison.
 export function cartesianChartSvg(spec, width = 620, visible = spec.series.map(() => true), availableHeight = 240) {

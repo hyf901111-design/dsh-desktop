@@ -1,4 +1,6 @@
 import {hydrateCompactChartNavigationDisplay} from './chart-navigation-display'
+import {compactNoteChartProgram} from '../../../packages/dsh-research-task-runtime/cartesian-chart-artifact.js'
+import cartesian143 from './cartesian-navigation-1.4.3.js?raw'
 import cartesian169 from './cartesian-navigation-1.6.9.js?raw'
 import fixedSource from '../../../packages/dsh-research-task-runtime/fixed-chart-runtime.js?raw'
 import cartesianSource from '../../../packages/dsh-research-task-runtime/cartesian-chart-artifact.js?raw'
@@ -14,32 +16,46 @@ const functionSource=(source:string,name:string,next?:string)=>{
  return source.slice(start+'export '.length,end).trim()
 }
 const fixed=functionSource(fixedSource,'fixedChartRuntime')
-const cartesianPrograms=(source:string,legacy=false)=>{
- const runtime=functionSource(source,'cartesianChartRuntime',legacy?'cartesianChartAxisPrecision':'renderCartesianChart')
+const cartesianPrograms=(source:string,version:'current'|'1.6.9'|'1.4.3')=>{
+ const legacy=version!=='current'
+ const runtime=functionSource(source,'cartesianChartRuntime',version==='1.6.9'?'cartesianChartAxisPrecision':version==='current'?'renderCartesianChart':undefined)
  const geometry=functionSource(source,'cartesianChartSvg','cartesianChartRuntime')
+ if(!runtime||!geometry)return []
+ const regular={runtime,suffix:','+geometry+');',fixed:false,precise:false,legacy}
+ if(version==='1.4.3')return [regular]
  const precision=functionSource(source,'cartesianChartAxisPrecision')
- if(!runtime||!geometry||!precision)return []
- return [
-  {runtime,suffix:','+geometry+');',fixed:false,precise:false,legacy},
-  {runtime,suffix:',('+precision+')('+geometry+'));',fixed:false,precise:true,legacy}
- ]
+ if(!precision)return []
+ const precise={...regular,suffix:',('+precision+')('+geometry+'));',precise:true}
+ return [regular,precise]
 }
+const current=cartesianPrograms(cartesianSource,'current')
 const programs=[
  {runtime:fixed,suffix:');',fixed:true,precise:false,legacy:false},
- ...cartesianPrograms(cartesianSource),
- ...cartesianPrograms(cartesian169,true)
+ ...current,
+ ...cartesianPrograms(cartesian169,'1.6.9'),
+ ...cartesianPrograms(cartesian143,'1.4.3')
 ]
+// The guide emits an exact second spelling of our precise program. Generate
+// the allowed bytes here instead of normalizing any incoming script.
+const compactPrograms=current.filter(program=>program.precise).map(program=>({
+ ...program,runtime:compactNoteChartProgram(program.runtime),suffix:compactNoteChartProgram(program.suffix)
+}))
 
 const interactive='a,button,label,input,select,textarea,[contenteditable],[role="button"],[role="menuitem"],[data-chart-series]'
 const passiveSvg=new Set(['SVG','G','PATH','RECT','CIRCLE','ELLIPSE','LINE','POLYGON','POLYLINE','TEXT','TSPAN','TITLE','DESC','DEFS','CLIPPATH','MASK','LINEARGRADIENT','RADIALGRADIENT','STOP'])
 
 // Both host disclosures contain only the complete immutable chart model.
 // Its exact table structure has no editable controls or delegated commands.
-const readOnlyDataDisclosure=(body:HTMLElement,target:Element|undefined,model:any,fixed:boolean)=>{
+const readOnlyDataDisclosure=(original:HTMLElement,body:HTMLElement,target:Element|undefined,model:any,fixed:boolean)=>{
  const shape=(node:Element|undefined,tag:string,attrs:Record<string,string>={})=>!!node&&node.namespaceURI==='http://www.w3.org/1999/xhtml'&&node.tagName===tag&&node.attributes.length===Object.keys(attrs).length&&Object.entries(attrs).every(([key,value])=>node.getAttribute(key)===value)
  const leaf=(node:Element|undefined,tag:string,value:unknown)=>shape(node,tag)&&!node!.children.length&&node!.textContent===String(value??'—').replace(/\r\n?/g,'\n').replace(/\0/g,'\ufffd')
- const disclosures=body.querySelectorAll('details'),details=disclosures[0]
- if(disclosures.length!==1||!shape(details,'DETAILS')||details!.parentElement!==body||details!.children.length!==2||details!.closest(interactive+',summary'))return false
+ // The host may add a distinct footer disclosure while projecting a saved
+ // chart. Only the original bare table, still directly under body, is passive.
+ const source=original.querySelectorAll('details')
+ if(source.length!==1||!shape(source[0],'DETAILS')||source[0]!.parentElement!==original)return false
+ const disclosures=body.querySelectorAll(':scope > details'),details=disclosures[0]
+ const projected=shape(details,'DETAILS')||shape(details,'DETAILS',{'data-workbench-default-open':'component-details-v1'})
+ if(disclosures.length!==1||!projected||details!.children.length!==2||details!.closest(interactive+',summary'))return false
  const [summary,content]=[...details!.children]
  if(target!==summary||!leaf(summary,'SUMMARY',fixed?'查看全部数据':'查看完整数据'))return false
  if(!fixed&&(!shape(content,'DIV',{class:'data-scroll'})||content!.children.length!==1))return false
@@ -64,7 +80,9 @@ export function noteChartNavigationAllowed(html:string,event:any):boolean{
   const scripts=elements.filter(node=>node.localName==='script'&&attr(node,'type')!=='application/json')
   if(scripts.length!==1||attr(scripts[0]!,'src')!==undefined)return false
   const script=scripts[0]!.textContent??''
-  const program=programs.find(({runtime,suffix})=>runtime&&script.startsWith('('+runtime+')(')&&script.endsWith(suffix))
+  const compact=attr(document.body,'data-note-chart-compact')
+  const candidates=compact==='1'?[...current,...compactPrograms]:programs
+  const program=candidates.find(({runtime,suffix})=>runtime&&script.startsWith('('+runtime+')(')&&script.endsWith(suffix))
   if(!program)return false
   if(!pointer&&program.fixed&&!['ArrowLeft','ArrowRight'].includes(event.key))return false
   const model=JSON.parse(script.slice(('('+program.runtime+')(').length,-program.suffix.length))
@@ -72,7 +90,7 @@ export function noteChartNavigationAllowed(html:string,event:any):boolean{
   if(program.legacy&&model.series.some((series:{values:unknown[]})=>series.values.includes(null)))return false
   // Resolve against the exact display projection embedded by the sandbox.
   const display=parse(researchHtmlDisplayHtml(html,true))
-  if(!hydrateCompactChartNavigationDisplay(display,model,!!program.precise,attr(document.body,'data-note-chart-compact')))return false
+  if(!hydrateCompactChartNavigationDisplay(display,model,!!program.precise,compact))return false
   const target=event.targetRoute.reduce((node:Element|undefined,index:number)=>node?.children[index],display.body),svgs=[...display.querySelectorAll('svg')]
   const svg=svgs[0]
   if(svgs.length!==1||!svg||!program.fixed&&!(attr(svg,'class')??'').split(/\s+/).includes('template-chart'))return false
@@ -80,7 +98,7 @@ export function noteChartNavigationAllowed(html:string,event:any):boolean{
   // Only passive geometry inside this exact host chart can locate a point.
   // Legend handlers also bind data-chart-series on non-button elements.
   if(![svg,...svg.querySelectorAll('*')].every(node=>node.namespaceURI==='http://www.w3.org/2000/svg'&&passiveSvg.has(node.tagName.toUpperCase())))return false
-  if(event.tag==='SUMMARY')return readOnlyDataDisclosure(display.body,target,model,program.fixed)
+  if(event.tag==='SUMMARY')return readOnlyDataDisclosure(document.body,display.body,target,model,program.fixed)
   return !!target&&target.namespaceURI==='http://www.w3.org/2000/svg'&&target.tagName.toUpperCase()===event.tag&&target.closest('svg')===svg&&
    !target.closest(interactive+',summary')
  }catch{return false}

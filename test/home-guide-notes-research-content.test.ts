@@ -1,13 +1,13 @@
 import {createHash} from 'node:crypto'
 import {expect,it} from 'vitest'
-import {HOME_NOTES_CHART_SPEC,HOME_NOTES_GUIDE_STOCK,HOME_NOTES_GUIDE_SELECTION,HOME_NOTES_REWRITE_RESULT,HOME_NOTES_TASK_RESULT} from '../packages/dsh-research-task-runtime/home-notes-guide-contract.js'
+import {HOME_NOTES_GUIDE_REFERENCE_LIMIT,HOME_NOTES_CHART_SPEC,HOME_NOTES_GUIDE_STOCK,HOME_NOTES_GUIDE_SELECTION,HOME_NOTES_REWRITE_RESULT,HOME_NOTES_TASK_RESULT} from '../packages/dsh-research-task-runtime/home-notes-guide-contract.js'
 import {HOME_NOTES_GUIDE_TITLE,HOME_NOTES_GUIDE_WRITING_STAGES,HOME_NOTES_REPORT_EVIDENCE,homeNotesGuideChallengeResult} from '../src/preload/home-guide-notes-data'
 import {homeNotesGuideChart} from '../packages/dsh-research-task-runtime/home-notes-guide-artifacts.js'
 
-it('fits the unmodified 30000-character Notes reference budget without dropping any daily data',()=>{
+it('fits the dedicated offline guide reference budget without dropping any daily data',()=>{
  const chart=homeNotesGuideChart('reference-budget').node
  const context=JSON.stringify({spec:chart.containerSpec,sourceText:chart.sourceText,visibleText:'一年股价与基准表现 · 查看完整数据',status:'completed'})
- expect(context.length).toBeLessThan(30000)
+ expect(context.length).toBeLessThan(HOME_NOTES_GUIDE_REFERENCE_LIMIT)
  expect(JSON.parse(context).spec.html).toContain('2026-10-23')
 })
 
