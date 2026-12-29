@@ -36,3 +36,14 @@ it('图片导出遵循contain的可见比例与位置',()=>{
  expect(destinations).toEqual([[150,0,100,200]])
  expect(result).toContain('width="200" height="100"');expect(isPassiveWorkbenchSvg(result,s=>new win.DOMParser().parseFromString(s,'image/svg+xml'))).toBe(true)
 })
+
+it('导出表格图表时保留数值标签，移除仅用于交互的指针属性',()=>{
+ const win=new Window(),doc=win.document,root=doc.createElement('div')
+ doc.body.append(root)
+ root.innerHTML='<svg viewBox="0 0 540 240"><rect x="8" width="10" height="20" data-point="0"/><text x="13" y="12" pointer-events="none" aria-hidden="true">22</text></svg>'
+ root.getBoundingClientRect=root.firstElementChild.getBoundingClientRect=()=>({left:0,top:0,width:540,height:240})
+ const svg=serializeWorkbenchContent(root,540,240,true)
+ expect(svg).toContain('>22</text>')
+ expect(svg).not.toContain('pointer-events')
+ expect(isPassiveWorkbenchSvg(svg,s=>new win.DOMParser().parseFromString(s,'image/svg+xml'))).toBe(true)
+})

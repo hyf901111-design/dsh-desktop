@@ -161,7 +161,7 @@ await build({stdin:{resolveDir:root,contents:`
    await select('A1')
    report.push('dark grid stays uniform through incremental vertical and horizontal scroll')
    assert.equal(await js('document.querySelector(".ew-sheet-title")'),null)
-   assert.equal(await js('document.querySelectorAll("[data-srb-session-header] [data-ework-spreadsheet-actions] button").length'),1)
+   assert.deepEqual(await js('Array.from(document.querySelectorAll("[data-srb-session-header] [data-ework-spreadsheet-actions] button"),b=>[b.dataset.action,b.disabled])'),[['view-mode',false],['menu',false]])
    assert.equal(snapshot().name,'消费行业周报')
    assert.equal(await js('!!document.querySelector(".ew-sheet-ribbon-tabs")'),false)
    const toolbarGap=await js('document.querySelector(".ew-sheet-ribbon").getBoundingClientRect().top-document.querySelector("[data-srb-session-header]").getBoundingClientRect().bottom')
