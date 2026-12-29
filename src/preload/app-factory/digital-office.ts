@@ -35,7 +35,7 @@ export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOff
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean, canUseComputer: boolean, returning?: 'office' | 'home') {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialLocale: 'zh' | 'en', initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean, canUseComputer: boolean, returning?: 'office' | 'home') {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -44,6 +44,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     root.style.colorScheme = theme
     window.dispatchEvent(new Event('odyssey:themechange'))
   }
+  document.documentElement.dataset.odysseyLocale = initialLocale
   applyTheme(initialTheme)
   document.documentElement.dataset.odysseyVenue = initialVenue
   if (pinnedPoints) document.documentElement.setAttribute('data-town-points', '')
@@ -144,6 +145,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     host = event.ports[0]!
     host.onmessage = ({ data }) => {
       if (data?.theme === 'light' || data?.theme === 'dark') {
+        if (data.locale === 'zh' || data.locale === 'en') document.documentElement.dataset.odysseyLocale = data.locale
         applyTheme(data.theme)
         return
       }
@@ -397,8 +399,10 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   frame.style.cssText =
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
   let theme = workspaceColorScheme(doc)
+  const language = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'
+  let locale = language()
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${returning ? 'office' : preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints},${canUseComputer},${JSON.stringify(returning)})`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${locale}","${returning ? 'office' : preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints},${canUseComputer},${JSON.stringify(returning)})`
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
@@ -421,11 +425,13 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   return {
     frame,
     port: port1,
-    setTheme(next: Theme) {
-      if (theme === next) return
+    setAppearance(next: Theme) {
+      const nextLocale = language()
+      if (theme === next && locale === nextLocale) return
+      locale = nextLocale
       theme = next
       frame.style.colorScheme = theme
-      port1.postMessage({ theme })
+      port1.postMessage({ theme, locale })
     },
     get ready() {
       return ready
@@ -926,15 +932,15 @@ export function mountDigitalOffice(
   // replace either document on theme changes, even while its tab is hidden.
   const themes = new win.MutationObserver(() => {
     const next = workspaceColorScheme(doc)
-    scene.setTheme(next)
-    right?.setTheme(next)
+    scene.setAppearance(next)
+    right?.setAppearance(next)
     syncDirect()
     renderComposer()
     twin?.theme(next === 'dark')
   })
   themes.observe(doc.documentElement, {
     attributes: true,
-    attributeFilter: ['data-odyssey-theme', 'data-theme', 'class'],
+    attributeFilter: ['data-odyssey-theme', 'data-odyssey-locale', 'data-theme', 'class'],
   })
   themes.observe(doc.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
   const hidePane = () => {

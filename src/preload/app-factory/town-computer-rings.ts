@@ -15,6 +15,7 @@ export function computerRings(doc: Document) {
   const ctx = canvas.getContext('2d')
   const edges: HTMLElement[] = []
   const reference = { innerWidth: 1440, innerHeight: 900 }
+  const inset = (1 - framing(reference).scale) * 50 + '%'
 
   function position() {
     const glass = framing(win, undefined, edges.length)
@@ -22,11 +23,7 @@ export function computerRings(doc: Document) {
     style.setProperty('--town-scale', String(glass.scale))
     style.setProperty('--town-screen-x', glass.x + 'px')
     style.setProperty('--town-screen-y', glass.y + 'px')
-    style.setProperty('--town-rim-y', framing(win).y + 'px')
-    edges.forEach((edge, i) => {
-      const rect = framing(win, undefined, i + 1)
-      edge.style.inset = rect.y + 'px ' + rect.x + 'px'
-    })
+    style.setProperty('--town-rim', inset)
   }
 
   function show(level: number, shot?: ComputerFlight, image?: HTMLImageElement) {
@@ -51,6 +48,9 @@ export function computerRings(doc: Document) {
       ctx?.restore()
       const edge = doc.createElement('div')
       edge.dataset.townMonitor = String(level)
+      // Scale the whole rim so its corner radius, outline and shadow
+      // shrink together with the scene instead of staying five pixels thick.
+      edge.style.scale = String(parent.scale)
       edges.push(edge)
       room.append(edge)
     }
@@ -64,7 +64,7 @@ export function computerRings(doc: Document) {
     for (const edge of edges) edge.remove()
     edges.length = 0
     canvas.width = canvas.height = 1
-    for (const key of ['--town-scale', '--town-screen-x', '--town-screen-y', '--town-rim-y'])
+    for (const key of ['--town-scale', '--town-screen-x', '--town-screen-y', '--town-rim'])
       doc.documentElement.style.removeProperty(key)
   }
   return { room, show, clear }

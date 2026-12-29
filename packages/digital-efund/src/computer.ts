@@ -1,12 +1,31 @@
 import { recordFlight, type ComputerFlight } from './computer-flight'
 import type { Tour } from './camera'
 import { desktop } from './desktop'
+import { deskLabel } from '../tools/seating.mjs'
 import css from './computer.css?raw'
 
 export type OfficeStop = { desk: string; view: ReturnType<Tour['bookmark']> }
 export type HomeStop = { lot: number; org?: string; focused?: boolean }
 export type Stop = { id: string; index: number } & (OfficeStop | HomeStop)
 export type Computer = ReturnType<typeof createComputer>
+
+function english() {
+  const root = document.documentElement
+  return /^en(?:-|$)/i.test(root.dataset.odysseyLocale || root.lang)
+}
+
+export function labelComputer(button: HTMLButtonElement, owner = button.dataset.screenOwner) {
+  const en = english()
+  const desk = button.dataset.desk
+  if (owner !== undefined && owner !== button.dataset.screenOwner) button.dataset.screenOwner = owner
+  // The projected label already acts as a tooltip. A native title would
+  // show up a second time over the monitor on a stationary pointer.
+  const action = en ? 'Observe screen' : '观察屏幕'
+  button.dataset.screenAction = action
+  const name = owner && owner + (en ? '’s computer' : '的电脑')
+  const seat = desk && (en && desk === 'director' ? 'Private office' : deskLabel(desk))
+  button.setAttribute('aria-label', [action, name, seat].filter(Boolean).join(' · '))
+}
 
 // The sandbox can animate the camera, but the signed-in workspace is owned
 // by the host. Authorize the handoff at the original click, before the flight.
@@ -17,7 +36,14 @@ export function createComputer(signal: AbortSignal) {
   const root = document.documentElement
   const shield = document.createElement('dialog')
   shield.id = 'computer-flight'
-  shield.setAttribute('aria-label', '正在打开 EWork Odyssey')
+  function localize() {
+    shield.setAttribute('aria-label', english() ? 'Opening EWork Odyssey' : '正在打开 EWork Odyssey')
+    for (const button of document.querySelectorAll<HTMLButtonElement>('#office-computers button, #hills-view button[data-computer]'))
+      labelComputer(button)
+  }
+  localize()
+  const locale = new MutationObserver(localize)
+  locale.observe(root, { attributes: true, attributeFilter: ['lang', 'data-odyssey-locale'] })
   document.body.append(shield)
   let flight: { stop: Stop; recorder: ReturnType<typeof recordFlight>; exit(): void; enter(shot?: ComputerFlight): void; sent: boolean } | undefined
   let timer = 0
@@ -52,6 +78,7 @@ export function createComputer(signal: AbortSignal) {
     'abort',
     () => {
       window.clearTimeout(timer)
+      locale.disconnect()
       shield.remove()
       style.remove()
       delete root.dataset.computer

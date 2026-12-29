@@ -36,13 +36,12 @@ export function trimFlights(levels: { shot?: ComputerFlight }[]) {
   }
 }
 
-// Insets are a function of each monitor's own depth, never of the total
-// stack size. Adding a level cannot move any previously visible bezel.
+// Each desk occupies its parent's glass. Use one ratio for the live
+// desktop, the photographed surroundings and both directions of the flight.
+const screenRatio = .828
 export function framing(win: Pick<Window, 'innerWidth' | 'innerHeight'>, shot?: ComputerFlight, depth = 1) {
   const w = win.innerWidth, h = win.innerHeight
-  // A monitor is a scaled copy of the whole viewport. Keep its aspect ratio
-  // even in narrow windows, with progressively thinner rims at deeper levels.
-  const scale = depth ? .828 * (.64 + .36 * Math.pow(.6, depth - 1)) : 1
+  const scale = screenRatio ** depth
   const width = w * scale, height = h * scale
   const x = (w - width) / 2, y = (h - height) / 2
   const ratio = shot?.ratio ?? 16 / 9

@@ -49,7 +49,7 @@
 }
 #office-computers button:is([data-lit], :focus-visible)::after,
 #hills-view button[data-computer]:is(:hover, :focus-visible)::after {
-  content: '奥德赛';
+  content: attr(data-screen-action);
   position: absolute;
   left: 50%;
   bottom: calc(100% + 7px);

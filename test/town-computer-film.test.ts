@@ -37,20 +37,21 @@ it('keeps the monitor in view when resizing and degrades safely for a bad photo'
   }
 })
 
-it('keeps every older glass fixed and progressively reduces the space used by each new rim', () => {
+it('scales the glass, surroundings and gaps by the same ratio at every depth', () => {
   const viewport = { innerWidth: 1380, innerHeight: 900 }
   const stack = Array.from({ length: 9 }, (_, depth) => framing(viewport, undefined, depth))
   expect(stack[0]).toMatchObject({ x: 0, y: 0, width: 1380, height: 900, scale: 1 })
   for (let i = 1; i < stack.length; i++) {
     const prev = stack[i - 1]!, next = stack[i]!
-    expect(next.width).toBeLessThan(prev.width)
-    expect(next.height).toBeLessThan(prev.height)
-    expect(next.width / prev.width).toBeCloseTo(next.height / prev.height)
+    expect(next.width / prev.width).toBeCloseTo(.828, 8)
+    expect(next.height / prev.height).toBeCloseTo(.828, 8)
+    expect(next.photoWidth / prev.photoWidth).toBeCloseTo(.828, 8)
+    expect(next.photoHeight / prev.photoHeight).toBeCloseTo(.828, 8)
     expect(next.photoWidth).toBeGreaterThan(prev.width)
     expect(next.photoHeight).toBeGreaterThan(prev.height)
     expect(next.x * 2 + next.width).toBeCloseTo(viewport.innerWidth)
     expect(next.y * 2 + next.height).toBeCloseTo(viewport.innerHeight)
-    expect(next.height).toBeGreaterThan(450)
-    if (i > 1) expect(next.x - prev.x).toBeLessThan(prev.x - stack[i - 2]!.x)
+    expect((next.x - prev.x) / prev.width).toBeCloseTo(.086, 8)
+    expect((next.y - prev.y) / prev.height).toBeCloseTo(.086, 8)
   }
 })

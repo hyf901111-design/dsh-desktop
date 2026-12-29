@@ -29,6 +29,8 @@
 }
 #town-computer-room [data-town-monitor] {
   position: absolute;
+  inset: var(--town-rim);
+  transform-origin: center;
   border-radius: 9px;
   box-shadow: inset 0 0 0 1px #fff2, 0 0 0 4px #10151c, 0 0 0 5px #29313b;
 }
@@ -46,31 +48,33 @@ html[data-town-pulling] [data-town-opening] { visibility: hidden; }
 }
 #town-computer-exit {
   position: absolute;
-  top: calc(var(--town-rim-y) / 2 - 14px);
-  max-width: min(65vw, 300px);
+  top: clamp(6px, var(--town-rim) / 2 - 17px, 16px);
+  left: 13px;
   z-index: 1;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 10px;
+  height: 34px;
+  min-width: 104px;
+  padding: 0 14px;
   margin: 0;
   border: 1px solid #14171c24;
-  border-radius: 16px;
+  border-radius: 18px;
   box-sizing: border-box;
   color: #24282c;
   background: #fffffff0;
   box-shadow: 0 2px 7px #0b112015, inset 0 1px #ffffff2e;
   backdrop-filter: blur(16px);
-  font: 560 12px/1 var(--odyssey-font-ui, system-ui);
+  font: 550 13px/1 var(--odyssey-font-ui, system-ui);
   white-space: nowrap;
   user-select: none;
   cursor: pointer;
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }
+/* Leave the native traffic lights clear in a windowed Mac client. */
+html:not([data-native-fullscreen]) #town-computer-exit[data-mac] { left: 84px; }
 :is(html[data-odyssey-theme=dark], body[data-ds-dark-theme]) #town-computer-exit {
   border-color: #ffffff27;
   color: #f4f5f7;
@@ -79,30 +83,6 @@ html[data-town-pulling] [data-town-opening] { visibility: hidden; }
 #town-computer-exit:hover { border-color: currentColor; }
 #town-computer-exit:focus-visible { outline: 2px solid var(--odyssey-active, #477ef3); outline-offset: 2px; }
 #town-computer-exit svg { width: 14px; height: 14px; flex: none; }
-#town-computer-exit bdi {
-  margin-left: 3px;
-  padding-left: 9px;
-  border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-  color: inherit;
-  opacity: .76;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-weight: 450;
-  line-height: 14px;
-}
-#town-computer-exit small {
-  flex: none;
-  font: 600 11px/16px var(--odyssey-font-ui, system-ui);
-  font-variant-numeric: tabular-nums;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  border-radius: 9px;
-  min-width: 16px;
-}
-#town-computer-exit small:empty,
-body:has(.VOzbGW_overlay:not([hidden]), [data-sherlock-settings-panel]:not([hidden])) #town-computer-exit {
-  display: none;
-}
-
 
 html[data-town-zoom]::view-transition-group(root),
 html[data-town-zoom]::view-transition-image-pair(root) {

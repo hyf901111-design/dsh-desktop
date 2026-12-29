@@ -18,10 +18,11 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   const exit = doc.createElement('button')
   exit.id = 'town-computer-exit'
   exit.type = 'button'
+  exit.toggleAttribute('data-mac', win.navigator.platform.startsWith('Mac'))
   exit.innerHTML = `
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M13.5 8h-11m4.75-4.75L2.5 8l4.75 4.75"/>
-    </svg><span></span><bdi></bdi><small></small>`
+    </svg><span></span>`
   const rings = computerRings(doc)
   bezel.append(rings.room, exit)
   let shot: ComputerFlight | undefined
@@ -35,13 +36,10 @@ export function townComputerChrome(doc: Document, leave: () => void) {
 
   function localize() {
     const en = html.dataset.odysseyLocale === 'en'
-    const action = en ? 'Exit computer' : '退出电脑'
+    const action = en ? 'Back to town' : '返回小镇'
     const name = owner ? owner + (en ? '’s computer' : '的电脑') : en ? 'My computer' : '我的电脑'
     exit.querySelector('span')!.textContent = action
-    exit.querySelector('bdi')!.textContent = name
-    exit.querySelector('small')!.textContent = depth > 1 ? String(depth) : ''
     exit.title = action + ' · ' + name + (depth > 1 ? (en ? ' · Level ' : ' · 第 ') + depth + (en ? '' : ' 层') : '')
-    exit.setAttribute('aria-label', exit.title)
   }
 
   const locale = new win.MutationObserver(localize)

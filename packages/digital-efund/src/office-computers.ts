@@ -1,12 +1,11 @@
 import * as T from 'three'
 import { monitors, screenPose, type Monitor } from './kit'
 import { insideMonitor, placeMonitor, projectMonitor, type MonitorOutline } from './monitor-outline'
-import type { Computer, Stop, OfficeStop } from './computer'
+import { labelComputer, type Computer, type Stop, type OfficeStop } from './computer'
 import { computerDistance } from './camera-travel'
 import type { Tour } from './camera'
 import type { Identity } from './identity'
 import type { Surfaces } from './surfaces'
-import { deskLabel } from '../tools/seating.mjs'
 
 // The office is built in world coordinates. A single instanced layer lights
 // up the assigned monitors, without rebuilding the furniture on seat changes.
@@ -62,7 +61,7 @@ export function officeComputers(
         t.button.remove()
         continue
       }
-      t.button.setAttribute('aria-label', (person.owner || person.name) + '的电脑 · ' + deskLabel(t.desk))
+      labelComputer(t.button, person.owner || person.name)
       if (!t.button.isConnected) group.append(t.button)
     }
     if (changed) {

@@ -3,7 +3,7 @@ import { readFloor, type FloorPlan } from '../../../src/shared/town-floor'
 import { homeEditor } from './hills-editor'
 import { parkAddresses, residentialMarker } from './hills-outer'
 import { porch } from './hills-porch'
-import type { Computer, HomeStop, Stop } from './computer'
+import { labelComputer, type Computer, type HomeStop, type Stop } from './computer'
 import { placeMonitor } from './monitor-outline'
 import { createMarket } from './hills-market'
 import { hallBase, hallFocus, type MarketTrip } from './market-flight'
@@ -509,7 +509,8 @@ export function createHills(
         button = document.createElement('button')
         button.type = 'button'
         button.dataset.computer = String(index)
-        button.setAttribute('aria-label', '打开电脑 · 奥德赛')
+        const person = stage?.currentParcel?.home
+        labelComputer(button, person?.owner || person?.name)
         button.setAttribute('aria-haspopup', 'dialog')
         button.onclick = event => openScreen(index, event)
         controls.awards.after(button)
