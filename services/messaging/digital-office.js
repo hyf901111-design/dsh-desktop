@@ -108,7 +108,17 @@ const peers = `
 function activeOffice(row) {
   const office = plans(row).find(a => a.id === row.currentId)
   if (!office) throw Error('Missing active office')
-  return { ...row, office, members: [], present: new Set(), residents: new Set(office.seats.map(s => s.memberId)) }
+  // An administrator can place an idle assistant, never connect its owner.
+  // The latest batch within this membership wins until the user chooses a
+  // scene. Other reservations, attendance and theater access stay untouched.
+  const defaults = new Map(office.seats.map(pin => [pin.memberId, {venue:'office',revision:0}]))
+  for (const venue of Object.keys(venuePlans)) {
+    for (const pin of areaForVenue(office,venue).seats) {
+      if (pin.joined > (defaults.get(pin.memberId)?.revision ?? 0))
+        defaults.set(pin.memberId,{venue,revision:pin.joined})
+    }
+  }
+  return { ...row, office, members: [], present: new Set(), defaults }
 }
 
 // Resolve the pair in one read. Two independent grants (or an existing
@@ -126,13 +136,13 @@ export async function officeSpeaker(db, self, owner, venue, theaterOrg) {
     JOIN users u ON u.id=peer.user_id AND u.disabled=0
     JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND ${publicProfile}
     LEFT JOIN digital_office_presence p ON p.user_id=u.id
-    WHERE coalesce(p.venue,'office')=?3 AND ${contactAssistantEnabled}
-      AND (?3<>'theater' OR (me.theaterMember=mine.membershipId AND ${theaterMember}=peer.membership_id
+    WHERE (p.venue IS NULL OR p.venue=?3) AND ${contactAssistantEnabled}
+      AND (?3<>'theater' OR (me.theaterMember=mine.membershipId AND (p.venue IS NULL OR ${theaterMember}=peer.membership_id)
         AND (mine.orgId=?4 OR (?4 IS NULL AND NOT EXISTS (
           SELECT 1 FROM yigoutong_org_assignments alt WHERE alt.user_id=?1 AND alt.organization_id<>mine.orgId)))))
     ORDER BY mine.orgId`).bind(self,owner,venue,theaterOrg ?? null).all()
   for (const row of results) {
-    if (venue === 'office' && !row.peerLocation && !activeOffice(row).residents.has(row.peerId)) continue
+    if (!row.peerLocation && activeOffice(row).defaults.get(row.peerId)?.venue !== venue) continue
     const [persona, model, skillIds, instructionSkills] = JSON.parse(row.settings)
     return {
       name: primaryName(row.speakerName), profile: { persona, model, skillIds, instructionSkills },
@@ -236,14 +246,15 @@ export async function applyOfficeDirectory(db, directory, venue = 'office', thea
     if (venue === 'theater') {
       // A 2.1.1 multi-org request doesn't say which auditorium is on screen.
       // Never guess from an earlier connection or expose the union of rooms.
-      if (person.id !== self && (!selected || person.membershipId !== person.theaterMember)) continue
+      if (person.id !== self && (!selected || (person.venue != null && person.membershipId !== person.theaterMember))) continue
       if (selected ? selected !== person.orgId : person.orgId !== anchor?.id) continue
     }
     group.members.push(person)
-    // A missing presence used to put every account in the office permanently.
-    // Only fixed residents default there. Other users appear on explicit entry.
+    // No automatic seat for unassigned members. A user's actual choice
+    // always supersedes the default placement, even if they hold other seats.
     if (person.venue == null) {
-      if (venue !== 'office' || (person.id !== self && !group.residents.has(person.membershipId))) continue
+      const initial = person.id === self ? 'office' : group.defaults.get(person.membershipId)?.venue
+      if (initial !== venue) continue
     } else if (person.venue !== venue) continue
     if (person.id !== self && (!assistants.has(person.id) || !contacts.get(person.id)?.includes(person.orgId))) continue
     group.present.add(person.id)

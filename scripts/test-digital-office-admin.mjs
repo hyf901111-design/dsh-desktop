@@ -11,6 +11,7 @@ import {hash, passwordHash} from '../services/accounts/auth.js'
 import {EWork, scope} from '../packages/digital-efund/tools/ework.mjs'
 import {Office} from '../packages/digital-efund/tools/tasks.mjs'
 import {arrange, deskIds, legacyRoomLimit} from '../packages/digital-efund/tools/seating.mjs'
+import {officeSpeaker} from '../services/messaging/digital-office.js'
 
 const origin = 'https://admin.test'
 const bundle = await build({stdin:{resolveDir:process.cwd(),contents:`
@@ -742,6 +743,38 @@ try {
   await assert.rejects(readers.command({action:'send',id:ask.id}),e=>e.status===409)
   assert.deepEqual(occupantIds(await sceneRead('library','u3')),['u3'])
   await readers.close()
+  // Batch seats supply an idle assistant's default without moving an actual
+  // visitor, changing an existing seat or impersonating a theater attendee.
+  const beforeBatch = await expect(call())
+  const priorLocations = await locations()
+  const withBatch = {...library,seats:[...library.seats,
+    {...pin(6,'reading-b2'),join:true},{...pin(5,'reading-b3'),join:true}]}
+  await expect(saveVenue('library',withBatch,beforeBatch.revision))
+  await expect(saveVenue('library',withBatch,beforeBatch.revision),409)
+  const afterBatch = await expect(call())
+  const batchSeats = afterBatch.areas[0].scenes.library.seats
+  assert.deepEqual(batchSeats.slice(0,2),library.seats)
+  assert.equal(batchSeats[2].joined,afterBatch.revision)
+  assert.deepEqual(await locations(),priorLocations)
+  assert.equal((await sceneRead('library','u3')).seats.find(s=>s.userId==='u6').deskId,'reading-b2')
+  assert.ok(await officeSpeaker(db,'u3','u6','library'))
+  assert.equal(await officeSpeaker(db,'u3','u5','library'),undefined)
+  assert.ok(!occupantIds(await sceneRead('office','u4')).includes('u6'))
+  assert.ok(!occupantIds(await sceneRead('library','u23')).includes('u6'))
+  const batchFilm = {...movie,seats:[...movie.seats,{...pin(6,'cinema-1-1'),join:true}]}
+  await expect(saveVenue('theater',batchFilm,afterBatch.revision))
+  assert.equal((await auditorium('u1','ef')).digitalOffice.seats.find(s=>s.userId==='u6').deskId,'cinema-1-1')
+  assert.ok(!occupantIds((await auditorium('u0','other')).digitalOffice).includes('u6'))
+  await auditorium('u23','other',403)
+  assert.ok(await officeSpeaker(db,viewers[0],'u6','theater','ef'))
+  assert.equal(await officeSpeaker(db,viewers[0],'u6','theater','other'),undefined)
+  assert.ok(!occupantIds(await sceneRead('library','u3')).includes('u6'))
+  assert.equal(await officeSpeaker(db,'u3','u6','library'),undefined)
+  assert.deepEqual(await locations(),priorLocations)
+  await move('u6','library')
+  assert.ok(!occupantIds((await auditorium('u1','ef')).digitalOffice).includes('u6'))
+  assert.equal((await sceneRead('library','u3')).seats.find(s=>s.userId==='u6').deskId,'reading-b2')
+  console.log('批量排座验证通过，保留手动座位，未入场分身按组织加入，用户选择优先且不代替本人联机。')
   console.log('图书馆验证通过，迁移保留在场信息，双方座位一致，旧客户端兼容，离场后任务重验。')
   console.log('共同组织、个人联系人隔离、跨组织配置、单一场景、移出组织、过期收件人和双设备并发验证通过。')
 } finally {await mf.dispose()}

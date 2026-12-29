@@ -13,6 +13,21 @@
   --plan-ink:#aab7ba; --plan-leaf:#658b72; --plan-plant:#506952;
 }
 .office-page .page-heading {margin-bottom:20px}
+.office-batch-open {color:var(--office-selected);font-size:13px}
+.office-batch {display:flex;flex-direction:column;gap:12px;font-size:13px}
+.office-batch .dialog-description,.office-batch .dialog-footer {margin:0}
+.office-batch .dialog-footer {flex-wrap:wrap;padding-top:4px}
+.office-batch .search {width:100%;min-width:0}
+.office-batch .office-line {flex-wrap:wrap}
+.office-batch-list {overflow:auto;max-height:min(42vh,388px);overscroll-behavior:contain;border-block:1px solid var(--border);padding:4px 0}
+.office-batch-item {display:flex;align-items:center;gap:10px;padding:8px;border-radius:8px}
+.office-batch-item:has(input:enabled) {cursor:pointer}
+.office-batch-item:has(input:checked),.office-batch-item:has(input:enabled):hover {background:var(--active)}
+.office-batch-item:has(input:disabled) {opacity:.55}
+.office-batch-item input {width:16px;height:16px;accent-color:var(--office-fixed)}
+.office-batch-item strong {font-weight:500}
+.office-batch small {color:var(--muted);font-size:12px}
+.office-batch-desk {font-variant-numeric:tabular-nums;color:var(--office-selected)}
 .office-tools,.office-map-bar,.office-bar,.office-line,.office-legend,.office-legend span {
   display:flex;align-items:center;gap:10px;
 }

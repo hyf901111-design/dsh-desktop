@@ -4,6 +4,7 @@ import {Button, Confirm, Feedback, Header, Icon, Modal} from './components'
 import {areaForVenue, deskLabel, emptyArea, venuePlans} from '../../../packages/digital-efund/tools/seating.mjs'
 import {profileSVG} from '../../../packages/digital-efund/src/identity'
 import {OfficePlan} from './OfficePlan'
+import {BatchSeating} from './BatchSeating'
 import {DiningPlan, TheaterPlan} from './VenuePlan'
 import {LibraryPlan} from './LibraryPlan'
 import {TownNotices} from './TownNotices'
@@ -49,6 +50,7 @@ function Editor({data, area, edit, onToast, venue}) {
   const capacity = positions.length
   const locationOf = seat => deskLabel(seat.deskId)
   const [zoom, setZoom] = useState(false)
+  const [batch, setBatch] = useState(false)
   const [desk, setDesk] = useState(null)
   const [pending, setPending] = useState(null)
   const [query, setQuery] = useState('')
@@ -70,6 +72,7 @@ function Editor({data, area, edit, onToast, venue}) {
       .some(value => value?.toLowerCase().includes(term))
   })
   const full = seats.length >= capacity
+  const batchDisabled = full || eligible.length === seats.length
   function clear() {
     setDesk(null)
     setPending(null)
@@ -101,10 +104,19 @@ function Editor({data, area, edit, onToast, venue}) {
     setDesk(id)
   }
   return <div className="office-grid">
+    {batch && <BatchSeating {...{venue,unit,eligible,seats,Portrait}} close={()=>setBatch(false)} apply={pins=>{
+      clear()
+      setQuery('')
+      setBatch(false)
+      edit({...area,seats:[...seats,...pins]})
+      onToast('已为 ' + pins.length + ' 位分身排座，保存配置后生效')
+    }}/>}
     <section className="panel office-map">
       <div className="office-map-bar">
         <div className="office-tools">
           <h2>{title}</h2>
+          <Button className="office-batch-open" onClick={()=>setBatch(true)} disabled={batchDisabled}
+            title={full?'没有空位':batchDisabled?'所有可排座成员均已安排':'勾选成员，随机分配空位'}>批量排座</Button>
           <button className="office-link office-zoom" aria-pressed={zoom} onClick={() => setZoom(!zoom)}>{zoom ? '看全图' : '放大'}</button>
         </div>
         <span className="secondary">已固定 {seats.length} / {capacity} · 空位 {capacity-seats.length}</span>
