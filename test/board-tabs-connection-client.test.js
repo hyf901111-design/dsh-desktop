@@ -1,12 +1,14 @@
-import {afterEach,it,expect,vi} from 'vitest'
-import {financialClientFixture} from './helpers/financial-widget-client-fixture.js'
+import {afterEach,beforeAll,it,expect,vi} from 'vitest'
+import {financialClientFixture,prepareFinancialClientSource} from './helpers/financial-widget-client-fixture.js'
 
 let f
+const options={refreshState:true,creation:true,boardTabs:true}
+beforeAll(async()=>{await prepareFinancialClientSource(options)},60000)
 afterEach(async()=>{await f?.dispose();f=null})
 const first={market:'SH',code:'600519',name:'贵州茅台'},second={market:'SZ',code:'000858',name:'五粮液'}
 const rect=(left,top,width,height)=>({left,top,width,height,right:left+width,bottom:top+height})
 async function setup(){
- f=await financialClientFixture({financialWidget:{request:async q=>q.action==='history'?{bars:[]}:{quotes:(q.symbols||[]).map(s=>({...s,price:10,changePercent:1})),news:[],announcements:[],receivedAt:'2026-10-28T00:00:00Z',source:'测试'}}},{refreshState:true,creation:true,boardTabs:true})
+ f=await financialClientFixture({financialWidget:{request:async q=>q.action==='history'?{bars:[]}:{quotes:(q.symbols||[]).map(s=>({...s,price:10,changePercent:1})),news:[],announcements:[],receivedAt:'2026-10-28T00:00:00Z',source:'测试'}}},options)
  let watch,quote
  await f.act(()=>{
   watch=f.workspace.createFinancialWidget('watchlist');quote=f.workspace.createFinancialWidget('quote')
@@ -36,6 +38,10 @@ async function setup(){
   canvas.getBoundingClientRect=()=>rect(layout.outerLeft,50,1000,700)
   Object.defineProperty(canvas,'clientLeft',{configurable:true,value:2});Object.defineProperty(canvas,'clientTop',{configurable:true,value:3})
   const screen=(x,y,w,h)=>rect(x+layout.outerLeft-100-canvas.scrollLeft,y-canvas.scrollTop,w,h)
+  // happy-dom has no SVG layout. The overlay starts inside the canvas border
+  // and scrolls with the nodes, unlike the outer canvas rectangle.
+  const overlay=canvas.querySelector(':scope > .ew-financial-connections')
+  overlay.getBoundingClientRect=()=>screen(100+canvas.clientLeft,50+canvas.clientTop,1000,700)
   navEl.getBoundingClientRect=()=>screen(112,62,976,34)
   list.getBoundingClientRect=()=>screen(116,66,layout.listWidth,26)
   for(const [i,tab] of [...list.querySelectorAll('[data-board-tab]')].entries())tab.getBoundingClientRect=()=>screen((i?layout.tab2Left:116)-list.scrollLeft,66,i?layout.tab2Width:100,26)
