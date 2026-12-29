@@ -2116,7 +2116,10 @@ if (process.argv.includes('--serve')) {
     })
     await page.waitForFunction(() => document.querySelector('[data-research-conversation-host]').scrollTop === 0)
     await page.evaluate(() => window.fixture.setResearchPanelActive(false))
-    await page.locator('[data-research-conversation-panel]').getAttribute('aria-hidden').then(v => assert.equal(v, 'true'))
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('[data-research-conversation-panel]')
+      return panel?.inert && !panel.contains(document.activeElement)
+    })
     await page.evaluate(() => window.fixture.setResearchPanelActive(true))
     await page.waitForFunction(() => {
       const port = document.querySelector('[data-research-conversation-host]')

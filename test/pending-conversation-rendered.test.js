@@ -509,6 +509,55 @@ it.each(['back', 'home'])('restores the conversation homepage with the right pan
  } finally { await page.close() }
 },15000)
 
+it('keeps Work drafts while automatic file tab activation hides the focused composer from accessibility clients', async () => {
+ const page=await browser.newPage({viewport:{width:1380,height:900}})
+ try {
+  page.setDefaultTimeout(4500)
+  await page.route('http://workspace.test/focused-work',route=>route.fulfill({
+   contentType:'text/html',
+   body:'<style>'+css+'body{margin:0}#app{height:100vh;width:1000px}#right{position:fixed;right:10px;top:10px;bottom:10px;width:340px}</style><div id="app" class="pI_x6G_centerCol"></div><aside id="right" class="t8lSSG_panel"><div id="right-body" class="t8lSSG_panelBody"></div></aside>'
+  }))
+  await page.goto('http://workspace.test/focused-work')
+  await page.evaluate(value=>window.pendingInput={...value,recentWorkspaceId:'A',verifyRightProject:true,verifyHistory:true},input)
+  await page.addScriptTag({content:script})
+  const right=page.locator('#right'),files=right.locator('[role=tab]').filter({hasText:'文件'}),work=right.getByRole('tab',{name:'工作',exact:true})
+  await files.waitFor()
+  await page.evaluate(()=>window.pendingFixture.openSurface('browser'))
+  await work.click()
+  const panel=right.locator('[data-research-conversation-panel]'),field=panel.locator('textarea')
+  const draft='切换面板保留待发送内容'
+  const cdp=await page.context().newCDPSession(page),warnings=[]
+  cdp.on('Log.entryAdded',({entry})=>{if(/Blocked aria-hidden/.test(entry.text))warnings.push(entry.text)})
+  await cdp.send('Log.enable')
+  await cdp.send('Accessibility.enable')
+  const exposed=async()=>(await cdp.send('Accessibility.getFullAXTree')).nodes.some(node=>
+   !node.ignored&&node.role?.value==='textbox'&&node.value?.value===draft)
+  await field.fill(draft)
+  expect(await field.evaluate(el=>el===document.activeElement)).toBe(true)
+  await expect.poll(exposed).toBe(true)
+  // Chromium can warn only once per root. Observe the actual transition as well.
+  await panel.evaluate(el=>{
+   window.hidFocusedComposer=false
+   const observer=new MutationObserver(()=>{
+    if (el.getAttribute('aria-hidden')==='true' && el.contains(document.activeElement))
+      window.hidFocusedComposer=true
+   })
+   observer.observe(el,{attributes:true,attributeFilter:['aria-hidden']})
+  })
+  // Automatic steps activate tabs without a preceding pointerdown to move focus.
+  await files.evaluate(el=>el.click())
+  await expect.poll(()=>panel.evaluate(el=>el.inert&&!el.contains(document.activeElement))).toBe(true)
+  await expect.poll(exposed).toBe(false)
+  expect(await page.evaluate(()=>window.hidFocusedComposer)).toBe(false)
+  expect(await field.inputValue()).toBe(draft)
+  await work.click()
+  await expect.poll(exposed).toBe(true)
+  expect(await field.inputValue()).toBe(draft)
+  expect(await page.evaluate(()=>window.pendingFixture.events)).toEqual([])
+  expect(warnings).toEqual([])
+ } finally { await page.close() }
+},15000)
+
 it.each(['browser','scheduled','integrations'])('shows the right-hand Work tab in %s and hides it when an opened session returns to ordinary chat', async surface => {
  const page = await browser.newPage({ viewport: { width: 1380, height: 900 } });
  try {
