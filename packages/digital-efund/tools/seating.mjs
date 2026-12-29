@@ -47,6 +47,12 @@ export const venuePlans = {
 }
 export const isVenue = id => typeof id === 'string' && Object.hasOwn(venuePlans,id)
 
+// Keep the native session shared across town while scoping theater
+// conversations and drafts to the server-confirmed auditorium.
+export function officeRoom(venue, theaterOrg) {
+  return venue === 'theater' && theaterOrg ? 'theater:' + theaterOrg : venue
+}
+
 // Project a single editable layout. Other scenes never travel back in a
 // write and a legacy office-only save cannot accidentally replace them.
 export function areaForVenue(office, venue) {

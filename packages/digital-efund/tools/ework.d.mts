@@ -7,6 +7,6 @@ export class EWork {
   constructor(transport: OfficeTransport)
   community(orgId: string): Promise<object[]>
   attach(accountId: string, venue?: import('./seating.mjs').VenueId): Promise<object>
-  setPresence(venue: import('./seating.mjs').VenueId, revision: number): Promise<void>
+  setPresence(venue: import('./seating.mjs').VenueId, revision: number, theaterOrg?: string): Promise<void>
   close(): Promise<void>
 }

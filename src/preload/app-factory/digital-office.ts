@@ -1,6 +1,7 @@
 import {findItem,itemPrice,isHouseStyle} from '../../shared/town-decor'
 import {readFloor,kitOf} from '../../shared/town-floor'
 import { readWallet } from '../../shared/town-points'
+import { officeRoom, type OfficeRoom } from '../../../packages/digital-efund/tools/seating.mjs'
 import { preferredVenue, rememberVenue, venueNames, type Venue } from '../../../packages/digital-efund/src/venue-switch'
 import { chatHistory, type ChatHistory, type ChatWelcome } from '../../../packages/digital-efund/src/chat-history'
 import type { Identity } from '../../../packages/digital-efund/src/identity'
@@ -429,8 +430,8 @@ const pending = (job: OfficeJob, status: string) =>
 // and meeting notes are restored only after a fresh, account-bound attach.
 export class OfficeSessions {
   private drafts = new Map<string, OfficeDrafts>()
-  private parked = new Map<Venue, Map<string, OfficeDraftRecord>>()
-  private venue?: Venue
+  private parked = new Map<OfficeRoom, Map<string, OfficeDraftRecord>>()
+  private venue?: OfficeRoom
   private saved = new Map<string, DigitalOfficeRow>()
   private version = ''
   private managedOwner = ''
@@ -523,7 +524,8 @@ export class OfficeSessions {
     if (typeof body.version !== 'string' || !Array.isArray(body.agents) || !Array.isArray(body.jobs)) return body
     const owner = typeof body.selfId === 'string' ? body.selfId : ''
     let rebound: OfficeDraftRecord | undefined
-    const venue = body.venue as Venue | undefined
+    const venue = body.venue ? officeRoom(body.venue as Venue,
+      typeof body.theaterOrg === 'string' ? body.theaterOrg : undefined) : undefined
     if (this.version !== body.version || venue !== this.venue) {
       if (this.version && venue && this.venue && venue !== this.venue && this.managedOwner === owner) {
         // Desktop storage supplies its own fresh rows and editors. Hosts
@@ -1305,11 +1307,13 @@ export function mountDigitalOffice(
       } else if (result.status === 200) {
         if (Array.isArray(result.body.agents)) {
           const {posted, hasLegacy:_, ...snapshot} = result.body
-          const moved = !!lastSnapshot && lastSnapshot.venue !== snapshot.venue
+          const moved = !!lastSnapshot && (lastSnapshot.venue !== snapshot.venue ||
+            lastSnapshot.theaterOrg !== snapshot.theaterOrg)
           const attached = data.data.action === 'attach' || moved
           if (moved) {
             // Invalidate pending IPC, approvals and speech from the old scene
             // before returning the first snapshot for the new one.
+            disconnectStage()
             voice.clear()
             status = undefined
             lastSnapshot = undefined

@@ -3,7 +3,7 @@ import { readAppearance } from '../../packages/digital-efund/tools/appearance.mj
 import { requestTalks } from './theater-talks'
 import { limitedResponse } from './messaging/attachments'
 import { matchesMediaHeader, maxNoticeBytes, maxNoticeFiles, validMediaId, validPlayback } from '../../packages/digital-efund/tools/notice-media.mjs'
-import { isVenue, type VenueId } from '../../packages/digital-efund/tools/seating.mjs'
+import { isVenue, type VenueId, type OfficeRoom } from '../../packages/digital-efund/tools/seating.mjs'
 import { EWork, Notice, type OfficeTransport } from '../../packages/digital-efund/tools/ework.mjs'
 import { Office } from '../../packages/digital-efund/tools/tasks.mjs'
 import type { OfficeReply } from '../shared/digital-office'
@@ -158,7 +158,7 @@ type Session = {
   ready: Promise<Office>
   office?: Office
   auditorium?: string
-  loaded: Map<string, Set<VenueId>>
+  loaded: Map<string, Set<OfficeRoom>>
 }
 
 // One coordination session per signed-in account generation. Detaching a
@@ -211,7 +211,7 @@ export function createDigitalOffice(
     if (
       !session || disposed || !office || office.expired || owner !== session.owner ||
       account.generation !== session.generation || !account.authenticated || profile() !== owner ||
-      typeof id !== 'string' || !session.loaded.get(id)?.has('theater') || office.venue !== 'theater'
+      typeof id !== 'string' || !session.loaded.get(id)?.has(office.room) || office.venue !== 'theater'
     ) return
     const { orgId, area, presence, accountId } = office.directory
     if (!accountId || accountId !== account.accountId) return
@@ -222,7 +222,8 @@ export function createDigitalOffice(
     }
     if (presence.venue !== 'theater' || !area?.id) return
     const room = presence.theaters?.find(t => t.org === session!.auditorium)
-    if (room) return { org: room.org, area: room.area, generation: session.generation }
+    if (room && room.org === office.directory.theaterOrg && room.org === presence.theaterOrg)
+      return { org: room.org, area: room.area, generation: session.generation }
     // Losing membership must stop the link. Never redirect a running show.
     if (presence.theaters || (session.auditorium && session.auditorium !== orgId)) return
     return { org: orgId, area: area.id, generation: session.generation }
@@ -298,8 +299,9 @@ export function createDigitalOffice(
           if (!isVenue(venue)) return failure(400,'场景无效。')
           const db = storage?.()
           const org = session?.office?.directory.orgId
+          const room = session?.office?.venue === venue ? session.office.room : venue
           const rows = (data as {nativeSidebar?:unknown}).nativeSidebar === true
-            ? db?.sidebar(owner,org,venue) : db?.list(owner,org,venue)
+            ? db?.sidebar(owner,org,room) : db?.list(owner,org,room)
           return { status:200, body:{ rows:rows ?? [], venue } }
         }
         if (!session && action !== 'attach') throw loggedOut()
@@ -329,7 +331,7 @@ export function createDigitalOffice(
         // action for an unopened session. Entry may move the account's twin,
         // so it must also originate from an attached native session.
         const loaded = typeof input.officeSession === 'string' && used.loaded.get(input.officeSession)
-        if (db && ((!entering && (!loaded || !loaded.has(current))) || (action === 'enter-venue' && !loaded)))
+        if (db && ((!entering && (!loaded || !loaded.has(office.room))) || (action === 'enter-venue' && !loaded)))
           return failure(409,'请先打开对应的办公室会话。')
         if (action === 'community') {
           const visitors = await used.link.community(org)
@@ -346,17 +348,20 @@ export function createDigitalOffice(
           }
           if (!validChoice()) return failure(403,'请选择当前所属组织的剧院。')
           await office.command(data)
-          if (!validChoice()) return failure(409,'所属组织已更新，请重新进入剧院。')
+          if (!validChoice() || (chosen !== undefined &&
+              (office.directory.theaterOrg !== chosen || office.directory.presence?.theaterOrg !== chosen)))
+            return failure(409,'所属组织已更新，请重新进入剧院。')
           used.auditorium = typeof chosen === 'string' ? chosen : undefined
         } else if (reopening || action === 'refresh' || changedVenue) await office.refresh(current)
         if (used !== session || profile() !== owner || account.generation !== used.generation) throw loggedOut()
         if (current !== office.venue) return failure(409,'场景已切换，请重新打开。')
-        const scope = db?.bind(owner,org,input.officeSession,current)
+        const room = office.room
+        const scope = db?.bind(owner,org,input.officeSession,room)
         if (db && scope) {
-          const rooms = used.loaded.get(scope) ?? new Set<VenueId>()
-          if (!rooms.has(current)) {
-            office.restore(scope,db.history(owner,org,scope,current))
-            rooms.add(current)
+          const rooms = used.loaded.get(scope) ?? new Set<OfficeRoom>()
+          if (!rooms.has(room)) {
+            office.restore(scope,db.history(owner,org,scope,room))
+            rooms.add(room)
             used.loaded.set(scope,rooms)
           }
         }
@@ -364,17 +369,17 @@ export function createDigitalOffice(
         if (action === 'save-draft') {
           if (office.version !== input.version) return failure(409,'成员已变化，请刷新后重新选择。')
           if (db && scope)
-            db.write(owner,org,scope,current,input.draft,{version:office.version,agents:office.directory.agents})
+            db.write(owner,org,scope,room,input.draft,{version:office.version,agents:office.directory.agents})
           return {status:200,body:{}}
         }
         if (primaryAvatar) office.setLocalAppearance(id, primaryAvatar(id)?.appearance)
         const body = opening || changedVenue ? {
           ...office.snapshot(), session:'client',
-          ...(db && scope && { rows:input.nativeSidebar === true ? db.sidebar(owner,org,current) : db.list(owner,org,current),
-            savedDraft:db.draft(owner,org,scope,current),
+          ...(db && scope && { rows:input.nativeSidebar === true ? db.sidebar(owner,org,room) : db.list(owner,org,room),
+            savedDraft:db.draft(owner,org,scope,room),
             hasLegacy:db.hasLegacy(owner,org) })
         } : action === 'refresh' ? office.snapshot() : await office.command(data)
-        if (current !== office.venue) return failure(409,'场景已切换，请重新打开。')
+        if (current !== office.venue || room !== office.room) return failure(409,'场景已切换，请重新打开。')
         if (
           used !== session ||
           !account.authenticated ||

@@ -94,14 +94,27 @@ it('checks direct shared organizations and the selected seat even with stale cha
   const digitalOffice = {id:'main',name:'主办公区',organizationId:'east',layout:plan.layout,seats,presence}
   const directory = { self, organizations:orgs, contacts, contactAssistants, digitalOffice }
   const roster = () => scope(directory,{name:'自己',character:'athena'},'me','theater')
-  expect(roster().agents.map(a=>a.id)).toEqual(['east','west'])
+  expect(roster().agents).toEqual([])
   self.organizationIds = ['east']
   expect(roster).toThrow(/组织/)
   self.organizationIds.push('west')
   seats.push({userId:'me',floor:1,deskId:plan.deskIds[3]})
   expect(roster).toThrow(/场景/)
   presence.venue = 'theater'
-  expect(roster().agents.map(a=>a.id)).toEqual(['me','east','west'])
+  expect(roster().agents.map(a=>a.id)).toEqual(['me'])
+  // Keep a deliberately stale union of contacts and seats. Neither side of
+  // the transport may broaden a selection made by this signed-in account.
+  presence.theaters=orgs.map(({id})=>({org:id,area:'main'}))
+  const room = org=>scope(directory,{name:'自己',character:'athena'},'me','theater',org)
+  expect(()=>room('west')).toThrow(/组织/)
+  digitalOffice.theaterOrg = presence.theaterOrg = 'east'
+  expect(room('east').agents.map(a=>a.id)).toEqual(['me','east'])
+  expect(()=>room('west')).toThrow(/组织/)
+  digitalOffice.theaterOrg='west'
+  expect(room('west').agents.map(a=>a.id)).toEqual(['me'])
+  presence.theaterOrg='west'
+  expect(room('west').agents.map(a=>a.id)).toEqual(['me','west'])
+  delete digitalOffice.theaterOrg
   presence.allowed = ['office']
   expect(roster).toThrow(/场景/)
 })

@@ -34,6 +34,7 @@ type State = {
   organization: string
   area?: { id: string; name: string; venue?: Venue }
   presence?: Presence
+  theaterOrg?: string
   venue?: Venue
   version: string
   jobs: Task[]
@@ -1234,7 +1235,7 @@ export function mountChat(
         if (rooms && !theaterOrg) return false
         const result = await call({ action: 'enter-venue', venue: next, ...(theaterOrg && { theaterOrg }) })
         if (!result.agents || (result.area?.venue ?? result.venue) !== next) throw Error('场景名单未更新。')
-        if (next !== venue) {
+        if (next !== venue || result.theaterOrg !== state.theaterOrg) {
           // Replace the conversation atomically. Rendering a signed-out
           // state between two rooms would also erase the viewer's seat.
           window.dispatchEvent(new Event('odyssey:office-venue'))

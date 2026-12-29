@@ -1,4 +1,4 @@
-import { efundOrganization, isVenue, venuePlans } from './seating.mjs'
+import { efundOrganization, isVenue, officeRoom, venuePlans } from './seating.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { readAppearance, primaryName, readVoice, outfitCount } from './appearance.mjs'
 import { primaryIdentityPrompt, primaryIntroduction, primaryReply } from '../../dsh-research-task-runtime/primary-identity.js'
@@ -51,7 +51,7 @@ function officeSeats(office, orgId, venue) {
   }
   return seats
 }
-export function scope(directory, profile, expected, venue = 'office') {
+export function scope(directory, profile, expected, venue = 'office', theaterOrg) {
   ensure(isVenue(venue), '场景无效。')
   const self = directory?.self
   ensure(self?.id === expected && idPattern.test(expected), '登录账号已改变，请重新连接。', 401)
@@ -62,8 +62,8 @@ export function scope(directory, profile, expected, venue = 'office') {
       (Array.isArray(self.organizationIds) && self.organizationIds.includes(o.id)))), invalid, 403)
   const shared = new Set(orgs.map(o => o.id))
   ensure(shared.size === orgs.length, invalid, 403)
-  // The anchor preserves existing local conversations. Membership and display
-  // rights use the union of shared organizations, not the anchor's name.
+  // The anchor preserves the native session. A theater has its own room
+  // within that session and cannot use a union of organization directories.
   const org = efundOrganization(orgs) ?? orgs[0]
   const office = directory.digitalOffice
   const seats = officeSeats(office, org?.id ?? null, venue)
@@ -83,13 +83,25 @@ export function scope(directory, profile, expected, venue = 'office') {
       list.some(t => t.org === org.id && t.area === office.id), invalid, 403)
     theaters = list.map(({org, area}) => ({org, area, name: clean(orgs.find(o => o.id === org).name)}))
   }
+  // Verify the server echo independently of the contact list. Before a
+  // multi-org choice is acknowledged, never mount someone else's twin.
+  const auditorium = venue === 'theater' ? theaterOrg ?? (orgs.length === 1 ? org.id : undefined) : undefined
+  if (theaterOrg !== undefined || office?.theaterOrg !== undefined)
+    ensure(auditorium && shared.has(auditorium) && office?.theaterOrg === auditorium, invalid, 403)
+  if (presence?.theaterOrg !== undefined)
+    ensure(presence.venue === 'theater' && shared.has(presence.theaterOrg), invalid, 403)
+  const room = theaters?.find(t => t.org === auditorium)
   const people = new Map()
   for (const contact of directory.contacts ?? []) {
     if (!idPattern.test(contact.id) || !clean(contact.name) || contact.id === self.id) continue
     const member = contact.organizationIds === undefined
       ? orgs.length === 1 && directory.organization?.id === org.id
       : Array.isArray(contact.organizationIds) && contact.organizationIds.some(id => shared.has(id))
-    if (member) people.set(contact.id, clean(contact.name))
+    if (!member) continue
+    if (venue === 'theater' && (!auditorium ||
+        (orgs.length > 1 && (!room || !contact.organizationIds?.includes(auditorium) ||
+          presence.theaterOrg !== auditorium)))) continue
+    people.set(contact.id, clean(contact.name))
   }
   const agents = new Map()
   function add(id, owner, identity, mine) {
@@ -109,12 +121,14 @@ export function scope(directory, profile, expected, venue = 'office') {
   }
   return {
     accountId: expected,
-    organization: orgs.map(o => clean(o.name)).join('、') || '个人空间',
+    ...(office?.theaterOrg && { theaterOrg: auditorium }),
+    organization: room?.name || orgs.map(o => clean(o.name)).join('、') || '个人空间',
     organizationIds: [...shared].sort(),
     me: clean(self.name),
     orgId: org?.id ?? 'private:' + expected,
-    ...(presence && { presence: { venue: presence.venue, revision: presence.revision, allowed: presence.allowed, ...(theaters && { theaters }) } }),
-    ...(office && { area: { id: office.id, name: clean(office.name), venue } }),
+    ...(presence && { presence: { venue: presence.venue, revision: presence.revision, allowed: presence.allowed,
+      ...(presence.theaterOrg && { theaterOrg:presence.theaterOrg }), ...(theaters && { theaters }) } }),
+    ...(office && { area: { id: room?.area ?? office.id, name: clean(office.name), venue } }),
     agents: [...agents.values()],
   }
 }
@@ -160,7 +174,7 @@ export class EWork {
   constructor(transport = fetch) {
     this.transport = transport
   }
-  async #request(path, body, requestId, stream = false, venue) {
+  async #request(path, body, requestId, stream = false, venue, theaterOrg) {
     const live = this.#abort.signal
     const headers = {
       'content-type': 'application/json',
@@ -175,6 +189,10 @@ export class EWork {
       headers['x-ework-digital-library'] = '1'
       if (venue === 'office') headers['x-ework-fukai-single-floor'] = '1'
       else headers['x-ework-digital-venue'] = venue
+    }
+    if (theaterOrg !== undefined) {
+      ensure(venue === 'theater' && typeof theaterOrg === 'string' && idPattern.test(theaterOrg), '剧院选择无效。')
+      headers['x-ework-organization'] = theaterOrg
     }
     if (requestId) headers['x-ework-request-id'] = requestId
     let response
@@ -255,10 +273,10 @@ export class EWork {
     return view.agents.map(({id, name, owner, mine, character, appearance}) =>
       ({id, name, owner, mine, character, ...(appearance && {appearance})}))
   }
-  async roster(venue = 'office') {
+  async roster(venue = 'office', theaterOrg) {
     ensure(isVenue(venue), '场景无效。')
-    const directory = await this.#request(im + '/directory', undefined, undefined, false, venue)
-    scope(directory, null, this.#account, venue)
+    const directory = await this.#request(im + '/directory', undefined, undefined, false, venue, theaterOrg)
+    scope(directory, null, this.#account, venue, theaterOrg)
     let profile
     if (directory.assistantSync && (!directory.digitalOffice || directory.digitalOffice.seats.some(s => s.userId === this.#account) ||
       directory.digitalOffice.visitors?.includes(this.#account))) {
@@ -271,7 +289,7 @@ export class EWork {
     }
     // Validate the wire identity separately. Older servers can still use
     // a private alias while every displayed primary is named after its owner.
-    const roster = scope(directory, profile, this.#account, venue)
+    const roster = scope(directory, profile, this.#account, venue, theaterOrg)
     const members = new Set(roster.agents.filter(a => !a.mine).map(a => a.id))
     this.#aliases = new Map((directory.contactAssistants ?? [])
       .filter(a => members.has(a.ownerId) && !a.unavailable)
@@ -289,9 +307,9 @@ export class EWork {
     roster.aliases = JSON.stringify(roster.agents.map(a => this.#aliases.get(a.id)))
     return roster
   }
-  async setPresence(venue, revision) {
+  async setPresence(venue, revision, theaterOrg) {
     ensure(isVenue(venue) && Number.isSafeInteger(revision) && revision >= 0, '场景选择无效。')
-    const result = await this.#request(im + '/digital-office/presence', { venue, revision })
+    const result = await this.#request(im + '/digital-office/presence', { venue, revision }, undefined, false, venue, theaterOrg)
     ensure(result.venue === venue && result.revision === revision + 1, '未能确认分身位置，请刷新。', 502)
   }
   async sceneReply(agent, id, text, job) {
@@ -299,7 +317,7 @@ export class EWork {
       '场景发言不完整或过长。')
     const data = await this.#request(im + '/digital-office/reply', {
       id, ownerId:agent.id, venue:job.venue, mode:job.mode, text,
-    })
+    }, undefined, false, job.venue, job.theaterOrg)
     ensure(data?.id === id && typeof data.text === 'string' && data.text.trim() && data.text.length <= 8000,
       '未收到有效的场景回应。', 502)
     return data.text.trim()
@@ -335,7 +353,7 @@ export class EWork {
     // The IM room belongs to the same two people across scenes. Do not
     // expose a native session id, or let a private question prime a group.
     const officeThread = createHash('sha256').update(JSON.stringify([
-      job.officeSession || this.#standalone, job.venue, job.target === '*' ? 'team' : 'direct',
+      job.officeSession || this.#standalone, officeRoom(job.venue, job.theaterOrg), job.target === '*' ? 'team' : 'direct',
     ])).digest('hex')
     ensure(text.trim() && text.length <= 8000, '消息过长。')
     const roomId = destination.room
