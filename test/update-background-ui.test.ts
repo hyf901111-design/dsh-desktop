@@ -103,3 +103,53 @@ it('keeps a retry entry for a failed automatic transfer and never treats a retry
  expect(f.panel().querySelector('[data-update-install]')).not.toBeNull()
  expect(f.callbacks.install).not.toHaveBeenCalled()
 })
+
+it('shows elapsed time only for a slow preparation, follows its stages and stops ticking when ready', () => {
+  const f = fixture('zh')
+  const started = Date.now()
+  const now = vi.spyOn(Date, 'now').mockReturnValue(started)
+  const timer = vi.spyOn(f.doc.defaultView!, 'setTimeout')
+  const cancel = vi.spyOn(f.doc.defaultView!, 'clearTimeout')
+  try {
+    const status: UpdateStatus = { ...base, phase: 'preparing', prepareStage: 'verifying', prepareStartedAt: started }
+    f.control.render(status)
+    expect(f.button().title).toBe('正在解压并验证应用签名…')
+    expect(f.panel().hidden).toBe(true)
+    const tick = timer.mock.calls.find(call => call[1] === 30_000)![0] as () => void
+    now.mockReturnValue(started + 31_500)
+    tick()
+    expect(f.panel().hidden).toBe(false)
+    expect(f.panel().textContent).toContain('已等待 31 秒')
+    expect(f.panel().textContent).toContain('可以继续工作')
+    expect(f.panel().querySelector('[role=progressbar]')).toBeNull()
+    f.control.render({ ...status, prepareStage: 'confirming' })
+    expect(f.panel().textContent).toContain('正在确认是否仍为最新版本')
+    expect(f.panel().textContent).toContain('已等待 31 秒')
+    const id = timer.mock.results.at(-1)!.value
+    f.control.render({ ...base, phase: 'downloaded' })
+    expect(cancel).toHaveBeenCalledWith(id)
+    expect(f.panel().textContent).not.toContain('已等待')
+    expect(f.panel().querySelector('[data-update-install]')).not.toBeNull()
+  } finally {
+    now.mockRestore()
+    timer.mockRestore()
+    cancel.mockRestore()
+  }
+})
+
+it.each([false, true])('explains a signature failure without retrying the rejected package (manual=%s)', async manual => {
+  const f = fixture('zh')
+  const status: UpdateStatus = { ...base, phase: 'error', errorStage: 'install', failureReason: 'signature', manual, message: 'Code signature at file:///Users/private/app did not pass validation' }
+  f.control.render(status)
+  expect(f.panel().hidden).toBe(false)
+  expect(f.panel().textContent).toContain('签名与当前应用不匹配')
+  expect(f.panel().textContent).not.toContain('/Users/')
+  expect(f.button().title).not.toContain('/Users/')
+  const action = f.panel().querySelector<HTMLButtonElement>('.ework-notice-primary')!
+  expect(action.textContent).toBe('检查新版本')
+  f.callbacks.retry.mockImplementation(() => f.control.render({ ...base, phase: 'downloaded' }))
+  action.click()
+  await vi.waitFor(() => expect(f.callbacks.retry).toHaveBeenCalledOnce())
+  expect(f.callbacks.download).not.toHaveBeenCalled()
+  expect(f.callbacks.install).not.toHaveBeenCalled()
+})

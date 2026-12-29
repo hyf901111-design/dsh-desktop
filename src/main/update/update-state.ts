@@ -16,10 +16,10 @@ export type UpdateStateEvent =
       fallbackReason?: UpdateStatus['fallbackReason']
     }
   | { type: 'downloaded'; version: string; releaseNotes?: string }
-  | { type: 'prepare'; version: string; releaseNotes?: string }
+  | { type: 'prepare'; version: string; releaseNotes?: string; stage?: UpdateStatus['prepareStage']; startedAt?: number }
   | { type: 'install'; stage?: UpdateStatus['installStage'] }
   | { type: 'not-available' }
-  | { type: 'error'; message: string; errorStage?: UpdateStatus['errorStage'] }
+  | { type: 'error'; message: string; errorStage?: UpdateStatus['errorStage']; failureReason?: UpdateStatus['failureReason']; version?: string }
   | { type: 'unsupported'; message: string }
   | { type: 'reset' }
 
@@ -63,14 +63,18 @@ export function reduceUpdateStatus(
     case 'downloaded':
       return { ...base, phase: 'downloaded', ...target(event.version, event.releaseNotes) }
     case 'prepare':
-      return { ...base, phase: 'preparing', ...target(event.version, event.releaseNotes), installStage: 'preparing' }
+      return {
+        ...base, phase: 'preparing', ...target(event.version, event.releaseNotes), installStage: 'preparing',
+        prepareStage: event.stage, prepareStartedAt: event.startedAt
+      }
     case 'install':
       return { ...base, ...currentTarget, phase: 'installing', installStage: event.stage }
     case 'not-available':
       return { ...base, phase: 'up-to-date' }
     case 'error':
       return {
-        ...base, ...currentTarget, phase: 'error', message: event.message,
+        ...base, ...(event.version ? target(event.version) : currentTarget), phase: 'error', message: event.message,
+        ...(event.failureReason ? { failureReason: event.failureReason } : {}),
         errorStage: event.errorStage ?? (
           current.phase === 'checking' ? 'check'
             : current.phase === 'available' || current.phase === 'downloading' ? 'download'

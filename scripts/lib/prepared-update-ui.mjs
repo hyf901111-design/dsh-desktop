@@ -5,6 +5,20 @@ export function patchPreparedAboutUpdates(source){
  const replace=(from,to)=>{if(source.includes(to))return;if(source.split(from).length!==2)throw Error('Prepared About update anchor drifted: '+from.slice(0,90));source=source.replace(from,to)}
  const current='(update.phase === "up-to-date" || update.phase === "updated") ? t("about.upToDate")'
  replace(current,current+'.replace(/^EWork Odyssey\\s*/, "")')
+ // Apply this independently of the original patch marker so an existing
+ // workspace also gets the new feedback on its next development build.
+ replace('const error = update.phase === "error" || update.phase === "unsupported";', `const localTest = update.phase === "unsupported" && update.message === "local-test";
+            const error = update.phase === "error" || (update.phase === "unsupported" && !localTest);
+            const [, refreshElapsed] = (0, react.useReducer)(value => value + 1, 0);
+            (0, react.useEffect)(() => {
+              if (update.phase !== "preparing" || !Number.isFinite(update.prepareStartedAt)) return;
+              const timer = window.setInterval(refreshElapsed, 5000);
+              return () => window.clearInterval(timer);
+            }, [update.phase, update.prepareStartedAt]);
+            const feedback = update.phase === "preparing" || localTest || error
+              ? window.sherlockAbout?.getUpdateFeedback?.(update) : undefined;`)
+ replace('children: message || "\\u00a0"', 'children: feedback?.message || message || "\\u00a0"')
+ replace('jsx("span", { children: label })] })\n', 'jsx("span", { children: feedback?.label ?? label })] })\n')
  if(source.includes(PREPARED_UPDATE_UI_MARKER))return source
  replace('const downloading = update.phase === "available";','const restarting = update.phase === "downloaded";\nconst downloading = update.phase === "available";')
  replace('if (!downloading) setUpdate({ ...update, phase: "checking" });','if (!downloading && !restarting) setUpdate({ ...update, phase: "checking" });')

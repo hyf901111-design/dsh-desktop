@@ -18,6 +18,11 @@ export function normalizeUpdateNotification(value: unknown): UpdateStatus | unde
   if (typeof input.releaseNotes === 'string' && input.releaseNotes.trim()) status.releaseNotes = input.releaseNotes.slice(0, 16_000)
   if (typeof input.message === 'string') status.message = input.message.slice(0, 1200)
   if (input.phase === 'error' && ['check', 'download', 'install'].includes(String(input.errorStage))) status.errorStage = input.errorStage as UpdateStatus['errorStage']
+  if (input.phase === 'error' && (input.failureReason === 'signature' || input.failureReason === 'timeout')) status.failureReason = input.failureReason
+  if (input.phase === 'preparing') {
+    if (input.prepareStage === 'checksum' || input.prepareStage === 'checking' || input.prepareStage === 'verifying' || input.prepareStage === 'confirming') status.prepareStage = input.prepareStage
+    if (typeof input.prepareStartedAt === 'number' && Number.isSafeInteger(input.prepareStartedAt) && input.prepareStartedAt >= 0) status.prepareStartedAt = input.prepareStartedAt
+  }
   if (input.phase === 'installing' && ['preparing', 'saving', 'restarting'].includes(String(input.installStage))) status.installStage = input.installStage as UpdateStatus['installStage']
   if (input.downloadKind === 'differential' || input.downloadKind === 'full') status.downloadKind = input.downloadKind
   if (['no-cache','no-blockmap','range-unsupported','differential-disabled','no-reusable-blocks'].includes(String(input.fallbackReason))) status.fallbackReason = input.fallbackReason as UpdateStatus['fallbackReason']

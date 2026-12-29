@@ -3,6 +3,7 @@ import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { resolveDesktopBuild, resolveDesktopIdentity } from '../src/main/app-identity'
 
 const fixtures: string[] = []
 
@@ -79,7 +80,25 @@ ${started ? 'touch "$fixture/target.alive"' : ':'}
     else expect(result.stderr).toContain('EWork Odyssey did not stay running.')
   }, 30_000)
 
-  it('embeds the notarized update feed in local directory builds', async () => {
+  it('marks only local directory builds without changing the signed release identity or profile', async () => {
+    const { scripts } = JSON.parse(await readFile('package.json', 'utf8')) as { scripts: Record<string, string> }
+    const marker = '--config.extraMetadata.eworkBuildPurpose=local-test'
+    expect(Object.keys(scripts).filter(name => scripts[name]?.includes(marker))).toEqual(['package:formal:dir'])
+    const fixture = await mkdtemp(path.join(tmpdir(), 'ework-test-metadata-'))
+    fixtures.push(fixture)
+    const metadata = { dshDesktopChannel: 'notarized' }
+    const manifest = path.join(fixture, 'package.json')
+    await writeFile(manifest, JSON.stringify(metadata))
+    const release = resolveDesktopBuild(fixture)
+    expect(release).toEqual({ channel: 'notarized', localTestBuild: false })
+    await writeFile(manifest, JSON.stringify({ ...metadata, eworkBuildPurpose: 'local-test' }))
+    const local = resolveDesktopBuild(fixture)
+    expect(local).toEqual({ channel: 'notarized', localTestBuild: true })
+    expect(resolveDesktopIdentity(fixture, local.channel, '')).toEqual(resolveDesktopIdentity(fixture, release.channel, ''))
+    expect(resolveDesktopBuild()).toEqual({ channel: 'development', localTestBuild: false })
+  })
+
+  it('keeps the notarized release feed configuration free of local build flags', async () => {
     const builderConfig = await readFile(
       path.resolve('electron-builder.notarized.cjs'),
       'utf8'
@@ -90,6 +109,7 @@ ${started ? 'touch "$fixture/target.alive"' : ':'}
     )
 
     expect(builderConfig).toContain("from: 'build/app-update-notarized.yml'")
+    expect(builderConfig).not.toContain('eworkBuildPurpose')
     expect(builderConfig).toContain("to: 'app-update.yml'")
     expect(updateConfig).toContain('provider: generic')
     expect(updateConfig).toContain(

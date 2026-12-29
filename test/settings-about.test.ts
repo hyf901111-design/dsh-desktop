@@ -399,6 +399,51 @@ describe('EWork Odyssey About settings', () => {
     expect(unsubscribe).toHaveBeenCalledOnce()
   })
 
+  it('shows the same preparation, signature and local-build feedback in the patched settings bundle', async () => {
+    const { createSherlockAboutBridge } = await import('../src/preload/about-info')
+    const browserWindow = new Window({ url: 'https://sherlock.local/settings/about' })
+    const restoreGlobals = installBrowserGlobals(browserWindow)
+    let listener!: (status: UpdateStatus) => void
+    const initial: UpdateStatus = { currentVersion: '2.1.2', phase: 'unsupported', message: 'local-test', manual: false }
+    const check = vi.fn(async () => initial)
+    const actions = {
+      installUpdate: vi.fn(), downloadUpdate: vi.fn(),
+      onUpdateStatusChanged: (callback: typeof listener) => { listener = callback; return () => {} }
+    }
+    const bridge = createSherlockAboutBridge(async () => initial, check, 'zh', actions)
+    const bundle = await loadSettingsBundle({ browserWindow, aboutBridge: bridge })
+    const host = browserWindow.document.createElement('div')
+    browserWindow.document.body.append(host)
+    const root = createRoot(host)
+    const clear = vi.spyOn(browserWindow, 'clearInterval')
+    try {
+      await act(async () => root.render(createElement(bundle.SherlockAboutSection, { t: (key: string) => key === 'about.nav' ? '关于' : key })))
+      const button = () => host.querySelector<HappyButton>('.sherlock-about-check')!
+      const feedback = () => host.querySelector('.sherlock-about-check-state')!
+      expect(feedback().textContent).toBe('本地测试版已关闭在线更新。')
+      expect(feedback().getAttribute('role')).toBe('status')
+      expect(button().disabled).toBe(true)
+      await act(async () => listener({ ...initial, phase: 'preparing', prepareStage: 'verifying', prepareStartedAt: Date.now() - 40_000 }))
+      expect(feedback().textContent).toContain('解压并验证应用签名')
+      expect(feedback().textContent).toContain('已等待')
+      expect(button().disabled).toBe(true)
+      await act(async () => listener({ ...initial, phase: 'error', failureReason: 'signature', message: 'file:///Users/private/path' }))
+      expect(clear).toHaveBeenCalled()
+      expect(feedback().textContent).toContain('签名与当前应用不匹配')
+      expect(feedback().textContent).not.toContain('/Users/')
+      expect(button().textContent).toBe('检查新版本')
+      await act(async () => button().click())
+      expect(check).toHaveBeenCalledOnce()
+      expect(actions.downloadUpdate).not.toHaveBeenCalled()
+      expect(actions.installUpdate).not.toHaveBeenCalled()
+    } finally {
+      await act(async () => root.unmount())
+      clear.mockRestore()
+      restoreGlobals()
+      await browserWindow.happyDOM.close()
+    }
+  })
+
   it('registers About immediately after Models in the settings navigation', async () => {
     const bundle = await loadSettingsBundle()
     const registrations: Array<{ options: Record<string, unknown>; component: unknown }> = []

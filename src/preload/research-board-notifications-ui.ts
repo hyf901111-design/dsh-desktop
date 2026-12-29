@@ -800,7 +800,7 @@ export function mountResearchBoardNotifications(
     const notifications = centerItems()
     const signature = JSON.stringify([filter, state?.account.status, state?.account.user?.userId,
       notifications, updateReadVersion,
-      latestUpdate?.availableVersion, latestUpdate?.phase, latestUpdate?.errorStage, liveUpdatePhase,
+      latestUpdate?.availableVersion, latestUpdate?.phase, latestUpdate?.errorStage, latestUpdate?.failureReason, liveUpdatePhase,
       [...marking], feedback, loadFailed, reconnecting, [...invitationStates]])
     if (signature === panelSignature) {
       const message = panel.querySelector('[data-update-notification] .srb-notification-subtitle')
