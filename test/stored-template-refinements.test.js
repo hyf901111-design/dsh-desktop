@@ -52,7 +52,11 @@ it('restores the observed domain for saved trend charts and preserves legend, cu
  expect(w.document.querySelector('.chart-readout').textContent).toContain('基准 101');
  w.document.querySelector('.template-chart').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Home',bubbles:true}));
  expect(w.document.querySelector('.chart-readout').textContent).toContain('基准 100');
- expect(embeddedRoutes(next)).toEqual(embeddedRoutes(old));expect(routes(next)).toEqual(routes(old));
+ // The appended source footer owns three extra controls. All original
+ // interaction targets must remain at their exact previous paths.
+ expect(embeddedRoutes(next).slice(0,embeddedRoutes(old).length)).toEqual(embeddedRoutes(old));
+ expect(routes(next).slice(0,routes(old).length)).toEqual(routes(old));
+ expect(w.document.querySelectorAll('.component-reading-footer :is(summary,button)')).toHaveLength(3);
  expect(readTemplateModel({type:'html',html:next})).toEqual(readTemplateModel({type:'html',html:old}));
  expect(researchInteractionVersion(next)).toBe(researchInteractionVersion(old));
  expect(compactHostDashboardHtml(next)).toBe(next);w.close();
@@ -158,4 +162,21 @@ it('corrects saved KPI date text without altering records or expansion routes',(
  const shipped=patchLegacyDashboardPreview(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'));
  const start=shipped.indexOf('const MARKET_PRESENTATION_CSS = '),end=shipped.indexOf('const TERMINAL_PRESENTATION_CSS = ',start);
  expect(vm.runInNewContext(shipped.slice(start,end)+'\nrefineStoredTemplateHtml')(old)).toBe(next);
+});
+
+it('isolates a failed legacy presentation upgrade without losing the saved card or the next preview',()=>{
+ const first=savedTrend(),second=savedRanking(),warnings=[];
+ const source=readFileSync('packages/dsh-research-task-runtime/html-artifact.js','utf8');
+ const renderer=source.slice(source.indexOf('function researchHtmlDisplayHtml('),source.indexOf('export function buildResearchHtmlPreview(')).trim();
+ const show=vm.runInNewContext('('+renderer+')',{
+  compactHostDashboardHtml:html=>{if(html===first)throw new Error('bad legacy data');return 'readable '+html;},
+  applyWorkbenchPresentation:html=>'board '+html,applyTerminalPresentation:html=>'terminal '+html,
+  console:{warn:message=>warnings.push(message)}
+ });
+ expect(show(first,true)).toBe(first);
+ expect(warnings).toHaveLength(1);
+ expect(show(second,true)).toBe('board readable '+second);
+ expect(show(second,false)).toBe('terminal readable '+second);
+ expect(refineStoredTemplateHtml('<script id="sherlock-template-data" type="application/json">null</script>'))
+  .toBe('<script id="sherlock-template-data" type="application/json">null</script>');
 });

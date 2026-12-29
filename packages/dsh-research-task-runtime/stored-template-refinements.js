@@ -1,6 +1,7 @@
 import {timelineWallTime as readWallTime} from './timeline-template-contract.js';
 const timelineWallTime=readWallTime;
-import {refineStoredConversion} from './kpi-artifact.js';
+import {refineStoredConversion as upgradeSavedConversion} from './kpi-artifact.js';
+const refineStoredConversion=upgradeSavedConversion;
 import {displayKpiValue as formatKpiValue} from './kpi-value-format.js';
 const displayKpiValue=formatKpiValue;
 export {displayKpiValue};
@@ -24,7 +25,8 @@ import {priceVolumeRuntime,PRICE_VOLUME_PANEL_CSS} from './market-price-volume.j
 import {valuationBandRuntime,VALUATION_BAND_CSS} from './market-valuation-band.js';
 import {equityDrawdownRuntime,EQUITY_DRAWDOWN_CSS} from './market-equity-drawdown.js';
 import {trendRuntime,trendAxisLabels} from './market-trend-runtime.js';
-import {refineTrendPresentation} from './market-trend-presentation.js';
+import {refineTrendPresentation as upgradeSavedTrend} from './market-trend-presentation.js';
+const refineTrendPresentation=upgradeSavedTrend;
 import {marketSeriesViewport,observeMarketSeries,installMarketStudy,marketStudyRanges} from './market-series-viewport.js';
 import {FEED_CONTEXT_CSS as FEED_CONTEXT_STYLE} from './feed-context.js';
 import {cartesianChartReadingRuntime,cartesianChartSvg,cartesianChartAxisPrecision,cartesianChartPresentation} from './cartesian-chart-artifact.js';
@@ -40,7 +42,7 @@ export const CARTESIAN_AXIS_PRECISION=cartesianChartAxisPrecision.toString();
 export const CARTESIAN_PRESENTATION=cartesianChartPresentation.toString();
 export const CARTESIAN_COMPARISON=installChartComparison.toString();
 
-export const MARKET_SERIES_RUNTIME={study:installMarketStudy.toString(),ranges:marketStudyRanges.toString(),studyCss:{'valuation-band':VALUATION_BAND_CSS,'equity-drawdown':EQUITY_DRAWDOWN_CSS},'price-volume':priceVolumeRuntime.toString(),trend:trendRuntime.toString(),trendAxisLabels:trendAxisLabels.toString(),'valuation-band':valuationBandRuntime.toString(),'equity-drawdown':equityDrawdownRuntime.toString()};
+export const MARKET_SERIES_RUNTIME={priceVolumeCss:PRICE_VOLUME_PANEL_CSS,study:installMarketStudy.toString(),ranges:marketStudyRanges.toString(),studyCss:{'valuation-band':VALUATION_BAND_CSS,'equity-drawdown':EQUITY_DRAWDOWN_CSS},'price-volume':priceVolumeRuntime.toString(),trend:trendRuntime.toString(),trendAxisLabels:trendAxisLabels.toString(),'valuation-band':valuationBandRuntime.toString(),'equity-drawdown':equityDrawdownRuntime.toString()};
 export const MARKET_SERIES_VIEWPORT_RUNTIME=marketSeriesViewport.toString();
 export const MARKET_SERIES_OBSERVE_RUNTIME=observeMarketSeries.toString();
 
@@ -58,7 +60,7 @@ export function refineStoredTemplateHtml(html){
  const encoded=html.match(/<script id="sherlock-template-data" type="application\/json">([^<]*)<\/script>/)?.[1];
  if(!encoded||encoded.length>512000)return html;
  let model;try{model=JSON.parse(encoded);}catch{return html;}
- if(!model.data||typeof model.data!=='object')return html;
+ if(!model?.data||typeof model.data!=='object')return html;
  if(model.templateId==='timeline'&&model.version==='21z-timeline-20261001'&&model.data.type==='timeline'&&model.data.version===1&&
     Array.isArray(model.data.items)&&model.data.items.length<=60&&html.includes('<body data-sherlock-template="timeline"')){
   // Saved rows can be sorted, so match escaped stable ids, never indices.
@@ -136,7 +138,8 @@ export function refineStoredTemplateHtml(html){
   }else if(seriesVariant==='price-volume'){
    if(!values(data.prices)||data.prices.some(x=>x<=0)||!Array.isArray(data.volumes)||data.volumes.length!==labels.length||data.volumes.some(x=>x!==null&&(!finite(x)||x<0))||!data.volumes.some(finite)||!unit(data.priceUnit)||!unit(data.volumeUnit))return html;
    args=[labels,data.prices,data.volumes,data.priceUnit,data.volumeUnit];
-   if(!html.includes(PRICE_VOLUME_PANEL_CSS))html+=`<style data-price-volume-viewport="v2">${PRICE_VOLUME_PANEL_CSS}</style>`;
+   const css=MARKET_SERIES_RUNTIME.priceVolumeCss;
+   if(!html.includes(css))html+=`<style data-price-volume-viewport="v2">${css}</style>`;
   }else if(seriesVariant==='valuation-band'){
    const quantiles=['p10','p25','p50','p75','p90'].map(key=>data.bands?.[key]);
    if(!values(data.values)||data.values.some(x=>x<=0)||quantiles.some((x,i)=>!finite(x)||x<=0||i>0&&x<quantiles[i-1])||!unit(data.unit))return html;

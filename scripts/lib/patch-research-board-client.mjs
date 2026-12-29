@@ -46,19 +46,24 @@ import { installWorkbenchNaturalCharts } from '../../packages/dsh-research-task-
 import { researchFrameWheelMessage } from '../../packages/dsh-research-task-runtime/workbench-frame-wheel.js'
 import { installWorkbenchStructureReading } from '../../packages/dsh-research-task-runtime/workbench-structure-reading.js'
 const root = fileURLToPath(new URL('../..', import.meta.url))
-// Source-backed readers depend on shared markup installation, styling
-// and the publication validators. Serializing just the exported functions
-// drops those bindings and can break even a plain, unrelated preview.
+// Readers and saved KPI upgrades depend on the complete renderers and
+// validators. Serializing only the calling functions loses those bindings
+// and can take down the entire conversation when one card appears.
 const readerBundle = await build({
   stdin: {
-    contents: "export { enhancePeriodTable } from './period-table-reader.js'; export { enhanceDatedTable } from './dated-table-reader.js'; export { enhanceCorporateActions } from './financial-actions.js'",
+    contents: [
+      "export { enhancePeriodTable } from './period-table-reader.js'",
+      "export { enhanceDatedTable } from './dated-table-reader.js'",
+      "export { enhanceCorporateActions } from './financial-actions.js'",
+      "export { refineStoredConversion } from './kpi-artifact.js'"
+    ].join(';\n'),
     resolveDir: join(root, 'packages/dsh-research-task-runtime')
   },
   bundle: true, platform: 'browser', target: 'es2022', format: 'iife',
   globalName: 'workbenchTableReaders', charset: 'utf8', write: false
 })
 const tableReaders = readerBundle.outputFiles[0].text +
-  'const { enhancePeriodTable, enhanceDatedTable, enhanceCorporateActions } = workbenchTableReaders;\n'
+  'const { enhancePeriodTable, enhanceDatedTable, enhanceCorporateActions, refineStoredConversion } = workbenchTableReaders;\n'
 const componentThemeSource = (await readFile(join(root, 'packages/dsh-research-task-runtime/html-artifact.js'), 'utf8'))
   .match(/\/\/ RESEARCH_COMPONENT_THEME_START[\s\S]*?\/\/ RESEARCH_COMPONENT_THEME_END/)[0]
   .replace(/^export /gm, '')

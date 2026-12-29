@@ -73,8 +73,16 @@ it.each([false,true])('upgrades an already saved host price-volume chart (previo
   const a = new JSDOM(old), b = mount(upgraded)
   try {
     expect(b.doc.querySelector('svg').getAttribute('viewBox')).toBe('0 0 292 180')
-    expect(b.doc.querySelector('tbody').textContent).toBe(a.window.document.querySelector('tbody').textContent)
-    expect([...b.doc.querySelectorAll('button,summary')].map(x => x.textContent)).toEqual([...a.window.document.querySelectorAll('button,summary')].map(x => x.textContent))
+    // The compact clock uses a line break. Its machine-readable value and
+    // tooltip must still be the exact original timestamp, including seconds.
+    const records = doc => [...doc.querySelectorAll('tbody tr')].map(row =>
+      [...row.cells].map(cell => cell.querySelector('time')?.dateTime ?? cell.textContent))
+    expect(records(b.doc)).toEqual(records(a.window.document))
+    expect([...b.doc.querySelectorAll('tbody time')].map(time => time.title)).toEqual(labels)
+    const controls = doc => [...doc.querySelectorAll('[data-price-volume-range], .price-volume > details > summary')]
+      .map(el => [el.getAttribute('data-price-volume-range'), el.textContent])
+    expect(controls(a.window.document)).toHaveLength(4)
+    expect(controls(b.doc)).toEqual(controls(a.window.document))
     expect(compactHostDashboardHtml(upgraded)).toBe(upgraded)
   } finally { a.window.close(); b.close() }
 })

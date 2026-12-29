@@ -48,14 +48,25 @@ it.each(['v1','v4','v5','v9','v10','v12'])('upgrades %s paired disclosures while
   expect(refineComponentReadingFooter(next)).toBe(next);
  }finally{old.close();w.close();}
 });
-it('ships the same saved-component refinement in the real serialized client factory',()=>{
+it('ships KPI, price-volume and linked table refinements in the real serialized client factory',()=>{
+ const linked=render({version:1,type:'market',variant:'table',title:'年报',asOf:'2026-11-06',columns:['公司','年报','营业收入（元）','归母净利润（元）','披露日','证券代码'],rows:[['甲','2025',100,7,'2026-03-26','甲01']]}).html
+   .replace('<script id="sherlock-template-data" type="application/json">{','<script id="sherlock-template-data" type="application/json">{"reading":{"rows":["ledger"]},');
+ const originals=[render(footerFixture).html,
+  render({version:1,type:'market',variant:'price-volume',title:'历史量价',asOf:'原数据',labels:['01','02'],prices:[1,2],volumes:[3,4],priceUnit:'元',volumeUnit:'股'}).html,
+  linked];
+ expect(compactHostDashboardHtml(linked)).toContain('data-composition-runtime');
  const output=execFileSync(process.execPath,['--input-type=module','-e',`
  import vm from 'node:vm';import {readFileSync} from 'node:fs'; import {patchLegacyDashboardPreview} from './scripts/lib/patch-research-board-client.mjs';
+ import {compactHostDashboardHtml as host} from './packages/dsh-research-task-runtime/html-artifact.js';
  const s=patchLegacyDashboardPreview(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'));
  const a=s.indexOf('function candleRuntime(groups) {'),b=s.indexOf('const TERMINAL_PRESENTATION_CSS = ',a);
- process.stdout.write(vm.runInNewContext(s.slice(a,b)+'\\ncompactHostDashboardHtml',{URL})(readFileSync(0,'utf8')));
- `.replace(/^\+/gm,'')],{input:render(footerFixture).html,maxBuffer:8*1024*1024,encoding:'utf8'});
- expect(output).toBe(compactHostDashboardHtml(render(footerFixture).html));
+ const preview=vm.runInNewContext(s.slice(a,b)+'\\ncompactHostDashboardHtml',{URL,TextEncoder});
+ const inputs=JSON.parse(readFileSync(0,'utf8'));
+ // Run both factories against the same untransformed JS. Vite changes the
+ // text of embedded runtime functions when compiling the outer test file.
+ process.stdout.write(JSON.stringify(inputs.map(html=>preview(html)===host(html))));
+ `.replace(/^\+/gm,'')],{input:JSON.stringify(originals),maxBuffer:8*1024*1024,encoding:'utf8'});
+ expect(JSON.parse(output)).toEqual([true,true,true]);
 });
 it.each(['scatter','bubble'])('keeps the %s points in view with the full sample table available on disclosure', variant=>{
  const spec=render({version:1,type:'chart',variant,title:'样本关系',xAxis:{label:'增长',unit:'%'},
