@@ -68,14 +68,22 @@ export function ResearchSystemYoutubeFrame({node,sessionId,src,reload,browserLog
 export function ResearchYoutubePreset({node,sessionId}){
  const spec=node.containerSpec,ref=react.useRef(null),inputRef=react.useRef(null)
  const [editing,setEditing]=react.useState(false),[error,setError]=react.useState(''),[reload,setReload]=react.useState(0)
- const [frame,setFrame]=react.useState(null)
+ const [frame,setFrame]=react.useState(null),[authorizationAttempt,requestAuthorization]=react.useState(0)
  const [playerMode,setPlayerMode]=react.useState(null)
  const [notice,setNotice]=react.useState('')
  react.useEffect(()=>{let active=true;Promise.resolve(window.dshDesktop?.researchYoutube?.available?.()).then(value=>{if(active&&value?.available===true)setPlayerMode(value.loginMode==='browser'?'browser':'system')}).catch(()=>{});return()=>{active=false}},[])
  const browserLogin=playerMode==='browser',systemPlayer=playerMode!==null
  react.useSyncExternalStore(sherlockBoardsAdapter?.subscribe??(()=>()=>{}),sherlockBoardsAdapter?.version??(()=>0))
  const readOnly=sherlockShared(sessionId)&&sherlockBoardsAdapter?.getView(sessionId)?.permissions.edit!==true
- react.useLayoutEffect(()=>{const host=ref.current;if(!host)return;host.__eworkEditYoutube=()=>{if(!readOnly){setEditing(true);setError('')}};host.__eworkReloadYoutube=()=>{if(!spec.url)throw Error('请先添加视频网址');setReload(n=>n+1);setError('')};return()=>{delete host.__eworkEditYoutube;delete host.__eworkReloadYoutube}},[readOnly,spec.url])
+ // A mounted system player reloads in place to keep its signed-in session.
+ // The web player and failed authorizations need a fresh validated frame.
+ const retry=()=>{
+  setError('')
+  if(systemPlayer&&frame){setReload(n=>n+1);return}
+  setFrame(null)
+  requestAuthorization(n=>n+1)
+ }
+ react.useLayoutEffect(()=>{const host=ref.current;if(!host)return;host.__eworkEditYoutube=()=>{if(!readOnly){setEditing(true);setError('')}};host.__eworkReloadYoutube=()=>{if(!spec.url)throw Error('请先添加视频网址');retry()};return()=>{delete host.__eworkEditYoutube;delete host.__eworkReloadYoutube}},[readOnly,spec.url,systemPlayer,frame])
  const submit=e=>{
   e.preventDefault();e.stopPropagation();if(readOnly)return
   const url=inputRef.current.value.trim(),next=researchYoutubeSpec({...spec,url:url||null})
@@ -106,7 +114,7 @@ export function ResearchYoutubePreset({node,sessionId}){
    setFrame({src,name:result.frameName})
   }).catch(unavailable)
   return()=>{active=false;Promise.resolve(bridge.release?.(identity)).catch(()=>{})}
- },[sessionId,node.id,src])
+ },[sessionId,node.id,src,authorizationAttempt])
  if(!video||editing)children.push(react_jsx_runtime.jsxs('form',{className:'ew-youtube-empty',onSubmit:submit,onPointerDown:e=>e.stopPropagation(),children:[
   react_jsx_runtime.jsx('strong',{children:'YouTube 视频网址'}),
   react_jsx_runtime.jsx('input',{ref:inputRef,type:'url','aria-label':'YouTube视频网址',defaultValue:spec.url??'',placeholder:'输入 YouTube 视频网址',disabled:readOnly,autoFocus:editing,onKeyDown:e=>{e.stopPropagation();if(e.key==='Enter'&&!e.nativeEvent?.isComposing&&e.keyCode!==229)submit(e)}}),
@@ -118,7 +126,7 @@ export function ResearchYoutubePreset({node,sessionId}){
    frame?.src===src?(systemPlayer?react_jsx_runtime.jsx(ResearchSystemYoutubeFrame,{node,sessionId,src,reload,browserLogin,thumbnailUrl:spec.thumbnailUrl,onError:setError,onNotice:setNotice}):react_jsx_runtime.jsx('iframe',{'data-youtube-player':'',name:frame.name,title:spec.title+'（YouTube 官方播放器）',src,sandbox:'allow-scripts allow-same-origin allow-presentation',allow:'encrypted-media; picture-in-picture; fullscreen',allowFullScreen:true,referrerPolicy:'strict-origin-when-cross-origin',loading:'lazy',onError:()=>setError('视频未能载入，请重试或打开原视频。')},String(reload)+spec.url)):react_jsx_runtime.jsx('div',{className:'ew-youtube-loading',role:'status',children:error?'视频尚未载入':'正在安全载入视频…'}),
    notice&&react_jsx_runtime.jsx('p',{role:'status',children:notice}),
    error&&react_jsx_runtime.jsx('p',{role:'alert',className:'ew-youtube-error',children:error}),
-   react_jsx_runtime.jsxs('div',{className:'ew-youtube-actions',onPointerDown:e=>e.stopPropagation(),children:[react_jsx_runtime.jsx('button',{type:'button',onClick:()=>{setReload(n=>n+1);setError('')},children:'重试载入'}),react_jsx_runtime.jsx('button',{type:'button',onClick:()=>openInBrowser('watch'),children:'在浏览器观看'}),react_jsx_runtime.jsx('button',{type:'button',onClick:()=>openInBrowser('login'),children:systemPlayer&&!browserLogin?'登录 YouTube':'在浏览器登录'}),spec.durationSeconds!==undefined&&react_jsx_runtime.jsx('span',{children:'已提供时长：'+spec.durationSeconds+' 秒'})]}),
+   react_jsx_runtime.jsxs('div',{className:'ew-youtube-actions',onPointerDown:e=>e.stopPropagation(),children:[react_jsx_runtime.jsx('button',{type:'button',onClick:retry,children:'重试载入'}),react_jsx_runtime.jsx('button',{type:'button',onClick:()=>openInBrowser('watch'),children:'在浏览器观看'}),react_jsx_runtime.jsx('button',{type:'button',onClick:()=>openInBrowser('login'),children:systemPlayer&&!browserLogin?'登录 YouTube':'在浏览器登录'}),spec.durationSeconds!==undefined&&react_jsx_runtime.jsx('span',{children:'已提供时长：'+spec.durationSeconds+' 秒'})]}),
    react_jsx_runtime.jsx('p',{className:'ew-youtube-login-hint',children:systemPlayer&&!browserLogin?'登录窗口与组件使用同一系统会话，完成后自动返回原视频。':'账号验证在系统浏览器内完成，需要登录的视频也在浏览器观看。'}),
    (spec.description||spec.subtitles||spec.thumbnailUrl)&&react_jsx_runtime.jsxs('details',{children:[react_jsx_runtime.jsx('summary',{children:'已提供说明与字幕'}),react_jsx_runtime.jsxs('div',{children:[spec.description&&react_jsx_runtime.jsx('p',{children:spec.description}),spec.subtitles&&react_jsx_runtime.jsx('pre',{children:spec.subtitles}),spec.thumbnailUrl&&react_jsx_runtime.jsx('img',{src:spec.thumbnailUrl,alt:'已提供的视频封面',loading:'lazy',referrerPolicy:'no-referrer'})]})]})
   ]}))
