@@ -35,3 +35,20 @@ it('keeps the monitor in view when resizing and degrades safely for a bad photo'
     expect(rect.height).toBeGreaterThanOrEqual(580)
   }
 })
+
+it('keeps every older glass fixed and progressively reduces the space used by each new rim', () => {
+  const viewport = { innerWidth: 1380, innerHeight: 900 }
+  const stack = Array.from({ length: 9 }, (_, depth) => framing(viewport, undefined, depth))
+  expect(stack[0]).toMatchObject({ x: 0, y: 0, width: 1380, height: 900 })
+  for (let i = 1; i < stack.length; i++) {
+    const prev = stack[i - 1]!, next = stack[i]!
+    expect(next.width).toBeLessThan(prev.width)
+    expect(next.height).toBeLessThan(prev.height)
+    expect(next.photoWidth).toBeGreaterThan(prev.width)
+    expect(next.photoHeight).toBeGreaterThan(prev.height)
+    expect(next.x * 2 + next.width).toBeCloseTo(viewport.innerWidth)
+    expect(next.y * 2 + next.height).toBeCloseTo(viewport.innerHeight)
+    expect(next.height).toBeGreaterThan(450)
+    if (i > 1) expect(next.x - prev.x).toBeLessThan(prev.x - stack[i - 2]!.x)
+  }
+})

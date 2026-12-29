@@ -9,6 +9,7 @@ import { hallDepth, hallWidth, marketLayer } from './hills-workshop'
 import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-plan'
 import { buildSeconds, construction, constructionPhase } from './hills-construction'
 import { monitors, screenPose } from './kit'
+import { projectMonitor } from './monitor-outline'
 import { interior } from './hills-interior'
 import { shell, garden } from './hills-villas'
 import { houseScale, houseZ, type HomeDesign } from './home-design'
@@ -246,11 +247,14 @@ export class HillsStage {
   computers() {
     const layer = this.house?.inside.structure
     if (!layer) return []
-    return monitors(layer).map(({ matrix }) => {
-      const pose = screenPose(new T.Matrix4().multiplyMatrices(layer.matrixWorld, matrix))
-      const height = this.h / this.current.span * new T.Vector3().setFromMatrixScale(matrix).y * houseScale
-      return { ...pose, ...this.project(pose.center), width: height * pose.ratio, height }
-    })
+    return monitors(layer).map(({ matrix }) => screenPose(new T.Matrix4().multiplyMatrices(layer.matrixWorld, matrix)))
+  }
+  computerOutlines() {
+    const layer = this.house?.inside.structure
+    if (!layer) return []
+    const projection = new T.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
+    projection.multiply(layer.matrixWorld)
+    return monitors(layer).map(screen => projectMonitor(screen, projection, this.w, this.h))
   }
   computer(index: number | undefined, done: () => void, restore = false) {
     if (!this.house) return

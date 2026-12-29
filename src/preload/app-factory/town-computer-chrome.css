@@ -16,7 +16,7 @@
   clip-path: polygon(evenodd, 0 0,100% 0,100% 100%,0 100%,0 0,
     var(--x) var(--y),var(--r) var(--y),var(--r) var(--b),var(--x) var(--b),var(--x) var(--y));
 }
-#town-computer-room img, #town-computer-film > :is(img,canvas) {
+#town-computer-room canvas, #town-computer-film > :is(img,canvas) {
   position: absolute;
   max-width: none;
   max-height: none;
@@ -26,10 +26,8 @@
   user-select: none;
   pointer-events: none;
 }
-#town-computer-bezel::after {
-  content: '';
+#town-computer-room [data-town-monitor] {
   position: absolute;
-  inset: var(--town-screen-y) var(--town-screen-x);
   border-radius: 9px;
   box-shadow: inset 0 0 0 1px #fff2, 0 0 0 4px #10151c, 0 0 0 5px #29313b;
 }
@@ -47,7 +45,7 @@ html[data-town-pulling] [data-town-opening] { visibility: hidden; }
 }
 #town-computer-exit {
   position: absolute;
-  top: calc(var(--town-screen-y) / 2 - 14px);
+  top: calc(var(--town-rim-y) / 2 - 14px);
   max-width: min(65vw, 300px);
   z-index: 1;
   left: 50%;
@@ -127,4 +125,21 @@ html[data-town-zoom]::view-transition-old(root) {
 @keyframes town-screen-out {
   0%, 58% { opacity: 1; }
   100% { opacity: 0; }
+}
+
+/* Pin the old surroundings over the zoom. Only the next desk and the
+   workspace inside the previous monitor participate in the camera move. */
+html[data-town-nesting] #town-computer-bezel { view-transition-name: town-rims; }
+html[data-town-nesting]::view-transition-group(town-rims),
+html[data-town-nesting]::view-transition-image-pair(town-rims),
+html[data-town-nesting]::view-transition-old(town-rims) {
+  z-index: 2;
+  animation: none;
+  mix-blend-mode: normal;
+  pointer-events: none;
+}
+html[data-town-nesting]::view-transition-new(town-rims) {
+  clip-path: inset(var(--town-parent));
+  mix-blend-mode: normal;
+  animation: town-screen-in 470ms cubic-bezier(.21, .76, .22, 1) both;
 }

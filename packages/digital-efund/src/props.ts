@@ -159,8 +159,8 @@ export function laptop(k: Kit, desk?: string) {
   k.box(0, 0.027, -0.027, 0.369, 0.006, 0.137, ink)
   k.box(0, 0.028, 0.091, 0.147, 0.003, 0.075, 0x8a99ab)
   const lid = k.at(0, 0.024, -0.137, 0, 1, -0.24)
-  lid.round(0, 0.134, 0, 0.42, 0.268, 0.024, 0.01, iron, s.metal)
-  if (desk) lid.monitor(desk, 0.135, 0.013, 0.389, 0.231, desk === 'home' ? s.computer : s.screens[2])
+  const bezel = lid.bezel(0.134, 0.42, 0.268, 0.024, 0.01, iron, s.metal)
+  if (desk) lid.monitor(desk, bezel, 0.135, 0.013, 0.389, 0.231, desk === 'home' ? s.computer : s.screens[2])
   else lid.face(0, 0.135, 0.013, 0.389, 0.231, s.screens[2], 0xdaeaff, 0.72)
   lid.box(0, 0.147, -0.012, 0.051, 0.039, 0.006, 0xb5c3c4)
 }

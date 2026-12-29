@@ -159,15 +159,35 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await film.waitFor({ state: 'detached' })
     expect(await tab.evaluate(() => (window as any).flights)).toBe(0)
     await tab.emulateMedia({ reducedMotion: 'no-preference' })
-    async function checkMonitor(place: string) {
-      const photo = tab.locator('html:not([data-town-zoom]) #town-computer-room img')
-      await photo.waitFor()
-      expect(await photo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(600)
+    const rings = tab.locator('#town-computer-room [data-town-monitor]')
+    const rim = async () => tab.locator('#town-computer-room canvas').evaluate((canvas: HTMLCanvasElement) => {
+      const ctx = canvas.getContext('2d')!
+      // Sample across the first desk, excluding the glass, to catch a
+      // later level accidentally painting over its parent's environment.
+      return Array.from(ctx.getImageData(0, 0, 20, canvas.height).data)
+        .reduce((a, b) => (a * 31 + b) >>> 0, 0)
+    })
+    let first: number
+    let outer: { width: number; height: number }
+    async function checkMonitor(place: string, count: number) {
+      await tab.locator('html:not([data-town-zoom]) #town-computer-room canvas').waitFor()
+      expect(await rings.count()).toBe(count)
       const bounds = (await tab.locator('#root').boundingBox())!
+      expect(await rings.last().boundingBox()).toEqual(bounds)
       expect(bounds.x).toBeGreaterThan(40)
       expect(bounds.y).toBeGreaterThan(40)
       expect(bounds.width).toBeGreaterThan(900)
-      expect(bounds.height).toBeGreaterThan(620)
+      expect(bounds.height).toBeGreaterThan(580)
+      if (count === 1) {
+        first = await rim()
+        expect(first).not.toBe(0)
+        outer = bounds
+      } else {
+        expect(await rim()).toBe(first)
+        expect(await rings.first().boundingBox()).toEqual(outer)
+        expect(bounds.width).toBeLessThan(outer.width)
+        expect(bounds.height).toBeLessThan(outer.height)
+      }
       if (process.env.OFFICE_CAPTURE)
         await tab.screenshot({ path: resolve(process.env.OFFICE_CAPTURE, place + '-computer.png') })
     }
@@ -197,11 +217,24 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await scene.locator('#computer-flight[open]').count()).toBe(0)
     await moveToScreen()
     await scene.locator('button[data-desk=d7][data-lit]').first().waitFor()
+    const outline = (selector: string) => scene.locator(selector).first().locator('svg polygon')
+      .evaluate((polygon: SVGPolygonElement) => {
+        const points = polygon.points
+        const box = polygon.getBBox()
+        const corners = [[box.x + .1, box.y + .1], [box.x + box.width - .1, box.y + .1],
+          [box.x + .1, box.y + box.height - .1], [box.x + box.width - .1, box.y + box.height - .1]]
+        return points.length >= 4 && getComputedStyle(polygon).stroke === 'rgb(209, 248, 255)' &&
+          polygon.isPointInFill(new DOMPoint(box.x + box.width / 2, box.y + box.height / 2)) &&
+          corners.some(([x, y]) => !polygon.isPointInFill(new DOMPoint(x, y)))
+      })
+    expect(await outline('button[data-desk=d7][data-lit]')).toBe(true)
+    if (process.env.OFFICE_CAPTURE)
+      await tab.screenshot({path: resolve(process.env.OFFICE_CAPTURE, 'office-hover.png')})
     await tab.mouse.down()
     await tab.mouse.up()
     await launch.waitFor()
     expect(await exit.textContent()).toContain('演练用户')
-    await checkMonitor('office')
+    await checkMonitor('office', 1)
     await tab.locator('main textarea').fill('保留工作区草稿')
     await launch.click()
     await map.waitFor()
@@ -211,9 +244,13 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     const screens = scene.locator('#hills-view button[data-computer]')
     await screens.first().waitFor()
     expect(await screens.count()).toBe(4)
+    await screens.last().hover()
+    expect(await outline('#hills-view button[data-computer]:hover')).toBe(true)
+    if (process.env.OFFICE_CAPTURE)
+      await tab.screenshot({path: resolve(process.env.OFFICE_CAPTURE, 'home-hover.png')})
     await screens.last().click()
     await launch.waitFor()
-    await checkMonitor('home')
+    await checkMonitor('home', 2)
     expect(await depth()).toBe('2')
     expect(await tab.locator('main textarea').inputValue()).toBe('保留工作区草稿')
     expect(tab.frames().length).toBe(1)
@@ -224,6 +261,9 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     await scene.locator('html[data-odyssey-theme=light] #town-hills canvas[data-ready]').first().waitFor()
     expect(tab.frames().length).toBe(frames)
     await leave('home', 1)
+    expect(await rings.count()).toBe(1)
+    expect(await rings.first().boundingBox()).toEqual(outer!)
+    expect(await rim()).toBe(first!)
     await screens.first().waitFor()
     expect(await depth()).toBe('1')
     expect(await screens.count()).toBe(4)

@@ -7,7 +7,7 @@ export const TAU = PI * 2
 export const sides = [-1, 1]
 export type XYZ = [number, number, number]
 export type Surface = T.Material
-export type Monitor = { desk: string; matrix: T.Matrix4 }
+export type Monitor = { desk: string; matrix: T.Matrix4; bezel: T.Vector3[] }
 
 export function monitors(layer: T.Object3D): Monitor[] {
   return layer.userData.monitors ?? []
@@ -87,6 +87,25 @@ function cached(key: string, make: () => T.BufferGeometry) {
   return shapes.get(key)!
 }
 
+function roundedBox(w: number, h: number, d: number, radius: number) {
+  return cached(`soft/${w}/${h}/${d}/${radius}`, () => new RoundedBoxGeometry(w, h, d, 1, radius))
+}
+
+const casingVertices = new WeakMap<T.BufferGeometry, T.Vector3[]>()
+function corners(shape: T.BufferGeometry) {
+  const vertices = casingVertices.get(shape)
+  if (vertices) return vertices
+  const position = shape.getAttribute('position')
+  const points = new Map<string, T.Vector3>()
+  for (let i = 0; i < position.count; i++) {
+    const p = new T.Vector3().fromBufferAttribute(position, i)
+    points.set(p.toArray().join(','), p)
+  }
+  const unique = Array.from(points.values())
+  casingVertices.set(shape, unique)
+  return unique
+}
+
 function frame(x: number, y: number, z: number, yaw: number, pitch: number, roll: number) {
   return new T.Matrix4().makeRotationFromEuler(new T.Euler(pitch, yaw, roll, 'YXZ')).setPosition(x, y, z)
 }
@@ -157,7 +176,7 @@ export class Kit {
     color: number,
     surface: Surface = this.surfaces.paint,
   ) {
-    const geo = cached(`soft/${w}/${h}/${d}/${radius}`, () => new RoundedBoxGeometry(w, h, d, 1, radius))
+    const geo = roundedBox(w, h, d, radius)
     this.shape(geo, new T.Matrix4().setPosition(x, y, z), color, surface)
   }
 
@@ -260,12 +279,22 @@ export class Kit {
     this.shape(geo, new T.Matrix4().setPosition(x, y, z), color, surface, gain)
   }
 
-  // Preserve the screen plane before the geometry is batched by finish.
-  // Both the hit target and the final camera pose use this exact transform.
-  monitor(desk: string, y: number, z: number, w: number, h: number, material = this.surfaces.computer, gain = 1) {
+  // Save the actual casing vertices before batching. Its thickness and the
+  // offset between the glass and the chin matter at oblique viewing angles.
+  bezel(y: number, w: number, h: number, d: number, radius: number, color: number, surface = this.surfaces.paint) {
+    const shape = radius ? roundedBox(w, h, d, radius) : cube
+    const local = new T.Matrix4().makeTranslation(0, y, 0)
+    if (!radius) local.scale(new T.Vector3(w, h, d))
+    this.shape(shape, local, color, surface)
+    const matrix = new T.Matrix4().multiplyMatrices(this.transform, local)
+    return corners(shape).map(p => p.clone().applyMatrix4(matrix))
+  }
+
+  // The flight still targets the glass, independently of the outer casing.
+  monitor(desk: string, bezel: T.Vector3[], y: number, z: number, w: number, h: number, material = this.surfaces.computer, gain = 1) {
     const matrix = this.transform.clone().multiply(new T.Matrix4().makeScale(w, h, 1).setPosition(0, y, z))
     const screens: Monitor[] = this.layer.userData.monitors ??= []
-    screens.push({ desk, matrix })
+    screens.push({ desk, matrix, bezel })
     this.face(0, y, z, w, h, material, 0xffffff, gain)
   }
 

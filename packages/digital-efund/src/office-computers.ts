@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { monitors, screenPose } from './kit'
+import { monitors, screenPose, type Monitor } from './kit'
+import { insideMonitor, placeMonitor, projectMonitor, type MonitorOutline } from './monitor-outline'
 import type { Computer, Stop, OfficeStop } from './computer'
 import { computerDistance } from './camera-travel'
 import type { Tour } from './camera'
@@ -14,32 +15,25 @@ export function officeComputers(
   surfaces: Surfaces,
   select: (index: number, event: MouseEvent) => void,
 ) {
-  const screens = scene.children.flatMap(monitors)
+  const screens: Monitor[] = scene.children.flatMap(monitors)
   const panels = new T.InstancedMesh(new T.PlaneGeometry(), surfaces.computer, screens.length)
   panels.frustumCulled = false
   panels.count = 0
   scene.add(panels)
   const projection = new T.Matrix4()
   const last = new T.Matrix4()
-  const m = new T.Matrix4()
-  const corners = [new T.Vector3(), new T.Vector3(), new T.Vector3(), new T.Vector3()]
-  const targets = screens.map(({ desk, matrix }, index) => {
+  const targets = screens.map((screen, index) => {
     const button = document.createElement('button')
     button.type = 'button'
-    button.dataset.desk = desk
+    button.dataset.desk = screen.desk
     button.hidden = true
     button.setAttribute('aria-haspopup', 'dialog')
     const target = {
-      desk,
+      ...screen,
       index,
-      matrix,
       button,
       person: undefined as Identity | undefined,
-      x: 0,
-      y: 0,
-      w: 0,
-      h: 0,
-      depth: 0,
+      outline: undefined as MonitorOutline | undefined,
     }
     button.onclick = (event) => select(index, event)
     return target
@@ -93,31 +87,8 @@ export function officeComputers(
     highlight()
     for (const t of targets) {
       if (!t.person) continue
-      m.multiplyMatrices(projection, t.matrix)
-      let left = Infinity,
-        top = Infinity,
-        right = -Infinity,
-        bottom = -Infinity
-      for (const [i, corner] of corners.entries()) {
-        corner.set(i & 1 ? 0.5 : -0.5, i & 2 ? 0.5 : -0.5, 0).applyMatrix4(m)
-        left = Math.min(left, corner.x)
-        top = Math.min(top, corner.y)
-        right = Math.max(right, corner.x)
-        bottom = Math.max(bottom, corner.y)
-      }
-      t.depth = m.elements[14] / m.elements[15]
-      t.x = w * (0.5 + (left + right) / 4)
-      t.y = h * (0.5 - (top + bottom) / 4)
-      t.w = ((right - left) * w) / 2
-      t.h = ((bottom - top) * h) / 2
-      t.button.hidden = corners.some((p) => Math.abs(p.z) > 1) || t.x < 0 || t.y < 0 || t.x > w || t.y > h
-      if (!t.button.hidden)
-        Object.assign(t.button.style, {
-          left: t.x + 'px',
-          top: t.y + 'px',
-          width: t.w + 'px',
-          height: t.h + 'px',
-        })
+      t.outline = projectMonitor(t, projection, w, h)
+      placeMonitor(t.button, t.outline)
     }
   }
   function pick(x: number, y: number, click: MouseEvent | undefined, foreground = Infinity) {
@@ -125,15 +96,11 @@ export function officeComputers(
       best = Infinity
     if (x >= 0 && !group.hidden)
       for (const t of targets) {
-        if (!t.person || t.button.hidden || foreground <= t.depth) continue
-        const dx = Math.abs(x - t.x),
-          dy = Math.abs(y - t.y)
-        const a = Math.max(9, t.w / 2 + 2)
-        const b = Math.max(8, t.h / 2 + 2)
-        const score = (dx / a) ** 2 + (dy / b) ** 2 + t.depth
-        if (dx <= a && dy <= b && score < best) {
+        const shape = t.outline
+        if (!t.person || !shape || foreground <= shape.depth || best <= shape.depth) continue
+        if (insideMonitor(shape, x, y)) {
           match = t
-          best = score
+          best = shape.depth
         }
       }
     highlight(click ? undefined : match)

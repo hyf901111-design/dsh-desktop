@@ -4,6 +4,7 @@ import { homeEditor } from './hills-editor'
 import { parkAddresses, residentialMarker } from './hills-outer'
 import { porch } from './hills-porch'
 import type { Computer, HomeStop, Stop } from './computer'
+import { placeMonitor } from './monitor-outline'
 import { createMarket } from './hills-market'
 import { hallBase, hallFocus, type MarketTrip } from './market-flight'
 import { workshopSite } from './hills-plan'
@@ -500,9 +501,9 @@ export function createHills(
       stage.computer(index, computer.arrived)
   }
   function locateComputers() {
-    const screens = desktop?.computer && !reading && !returning && !refreshing && !stage?.moving && !computer.current ? stage?.computers() ?? [] : []
+    const screens = desktop?.computer && !reading && !returning && !refreshing && !stage?.moving && !computer.current ? stage?.computerOutlines() ?? [] : []
     while (computers.length > screens.length) computers.pop()!.remove()
-    screens.forEach(({ x, y, width, height }, index) => {
+    screens.forEach((outline, index) => {
       let button = computers[index]
       if (!button) {
         button = document.createElement('button')
@@ -514,9 +515,7 @@ export function createHills(
         controls.awards.after(button)
         computers.push(button)
       }
-      Object.assign(button.style, {
-        left: x + 'px', top: y + 'px', width: Math.max(26, width) + 'px', height: Math.max(22, height) + 'px',
-      })
+      placeMonitor(button, outline)
     })
   }
   function locate(rendered?: HTMLCanvasElement) {

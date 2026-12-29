@@ -1,3 +1,4 @@
+import { computerRings } from './town-computer-rings'
 import { framing, fromScene, pullBack } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import viewport from './town-computer-viewport.css?raw'
@@ -21,17 +22,15 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M13.5 8h-11m4.75-4.75L2.5 8l4.75 4.75"/>
     </svg><span></span><bdi></bdi><small></small>`
-  const room = doc.createElement('div')
-  room.id = 'town-computer-room'
-  bezel.append(room, exit)
-  let photo = new win.Image()
+  const rings = computerRings(doc)
+  bezel.append(rings.room, exit)
   let shot: ComputerFlight | undefined
   let film: ReturnType<typeof pullBack> | undefined
   let disposed = false, entering = false
   let transition: ViewTransition | undefined
   let owner = '', depth = 0
   exit.onclick = event => {
-    if (event.isTrusted && !disposed && !entering && depth && !event.button && event.detail <= 1) leave()
+    if (event.isTrusted && !disposed && !entering && !film && depth && !event.button && event.detail <= 1) leave()
   }
 
   function localize() {
@@ -45,51 +44,29 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     exit.setAttribute('aria-label', exit.title)
   }
 
-  function position() {
-    const { x, y, photoWidth, photoHeight } = framing(win, shot)
-    html.style.setProperty('--town-screen-x', x + 'px')
-    html.style.setProperty('--town-screen-y', y + 'px')
-    photo.style.width = photoWidth + 'px'
-    photo.style.height = photoHeight + 'px'
-  }
   const locale = new win.MutationObserver(localize)
 
-  function release() {
-    if (photo.src) win.URL.revokeObjectURL(photo.src)
-    photo.remove()
-    photo.removeAttribute('src')
-    shot = undefined
-  }
   function show(label: string, level: number, view?: ComputerFlight, image?: HTMLImageElement) {
     if (disposed) return
     owner = label.trim()
     depth = level
-    if (view !== shot || image) {
-      release()
-      shot = view
-      photo = image ?? new win.Image()
-      if (!photo.src && shot) photo.src = win.URL.createObjectURL(shot.photo)
-      if (photo.src) room.append(photo)
-    }
+    shot = view
+    rings.show(level, shot, image)
     html.dataset.townDepth = String(depth)
     localize()
     if (!bezel.isConnected) {
       doc.body.append(bezel)
       locale.observe(html, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
-      win.addEventListener('resize', position)
     }
-    position()
   }
   function hide() {
     depth = 0
     owner = ''
-    release()
+    shot = undefined
+    rings.clear()
     delete html.dataset.townDepth
-    html.style.removeProperty('--town-screen-x')
-    html.style.removeProperty('--town-screen-y')
     bezel.remove()
     locale.disconnect()
-    win.removeEventListener('resize', position)
   }
 
   const skip = () => transition?.skipTransition()
@@ -110,7 +87,12 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       if (doc.hidden || reduced.matches || !doc.startViewTransition ||
           ![left, top, width, height].every(Number.isFinite) || width <= 0 || height <= 0 || !vw || !vh)
         return await commit()
-      html.style.setProperty('--town-screen-from', fromScene(win, screen, view))
+      if (depth) {
+        const parent = framing(win, undefined, depth)
+        html.style.setProperty('--town-parent', parent.y + 'px ' + parent.x + 'px')
+        html.setAttribute('data-town-nesting', '')
+      }
+      html.style.setProperty('--town-screen-from', fromScene(win, screen, view, depth + 1))
       html.setAttribute('data-town-zoom', '')
       try {
         transition = doc.startViewTransition(async () => {
@@ -131,10 +113,12 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       win.clearTimeout(timer)
       reduced.removeEventListener('change', skip)
       doc.removeEventListener('visibilitychange', skip)
+      html.removeAttribute('data-town-nesting')
+      html.style.removeProperty('--town-parent')
       html.removeAttribute('data-town-zoom')
       html.style.removeProperty('--town-screen-from')
       transition = undefined
-      if (image !== photo && image.src) win.URL.revokeObjectURL(image.src)
+      if (image.src) win.URL.revokeObjectURL(image.src)
       entering = false
     }
   }
@@ -142,7 +126,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     show, hide, enter,
     pullBack() {
       film?.finish()
-      film = pullBack(doc, shot, photo, reduced, () => { film = undefined })
+      film = pullBack(doc, shot, depth, reduced, () => { film = undefined })
       return film
     },
     clearFlight() {

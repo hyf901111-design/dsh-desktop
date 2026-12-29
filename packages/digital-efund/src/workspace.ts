@@ -26,9 +26,9 @@ function monitor(k: Kit, desk: string, screen: number, arm: boolean) {
   } else {
     k.box(0, 0.334, -0.097, 0.083, 0.071, 0.193, iron, s.metal)
   }
-  k.round(0, 0.378, 0, 0.778, 0.458, 0.052, 0.024, ink, s.metal)
+  const bezel = k.bezel(0.378, 0.778, 0.458, 0.052, 0.024, ink, s.metal)
   k.round(0, 0.373, -0.036, 0.52, 0.248, 0.063, 0.025, iron)
-  k.monitor(desk, 0.384, 0.027, 0.731, 0.407, s.screens[screen], screen === 2 ? 0.86 : 1.36)
+  k.monitor(desk, bezel, 0.384, 0.027, 0.731, 0.407, s.screens[screen], screen === 2 ? 0.86 : 1.36)
   k.box(0.34, 0.164, 0.027, 0.021, 0.007, 0.004, 0x85fbe5, s.light, 2)
   k.box(0, 0.169, 0.027, 0.067, 0.009, 0.003, 0x7d8893, s.metal)
 }

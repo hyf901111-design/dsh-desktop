@@ -36,11 +36,16 @@ export function trimFlights(levels: { shot?: ComputerFlight }[]) {
   }
 }
 
-export function framing(win: Window, shot?: ComputerFlight) {
+// Insets are a function of each monitor's own depth, never of the total
+// stack size. Adding a level cannot move any previously visible bezel.
+export function framing(win: Pick<Window, 'innerWidth' | 'innerHeight'>, shot?: ComputerFlight, depth = 1) {
   const w = win.innerWidth, h = win.innerHeight
-  const x = Math.round(Math.min(w * .086, Math.max(20, (w - 920) / 2)))
-  const y = Math.round(Math.min(h * .10, Math.max(44, (h - 620) / 2)))
-  const width = w - x * 2, height = h - y * 2
+  const rimX = Math.min(w * .086, Math.max(20, (w - 920) / 2))
+  const rimY = Math.min(h * .10, Math.max(44, (h - 620) / 2))
+  const scale = .64 + .36 * Math.pow(.6, Math.max(0, depth - 1))
+  const width = depth ? (w - rimX * 2) * scale : w
+  const height = depth ? (h - rimY * 2) * scale : h
+  const x = (w - width) / 2, y = (h - height) / 2
   const ratio = shot?.ratio ?? 16 / 9
   const aspect = shot?.aspect ?? w / h
   const photoWidth = width / (glassFill * Math.min(1, ratio / aspect))
@@ -48,8 +53,8 @@ export function framing(win: Window, shot?: ComputerFlight) {
   return { x, y, width, height, photoWidth, photoHeight }
 }
 
-export function fromScene(win: Window, box: DOMRect, shot?: ComputerFlight) {
-  const { photoWidth, photoHeight } = framing(win, shot)
+export function fromScene(win: Window, box: DOMRect, shot?: ComputerFlight, depth = 1) {
+  const { photoWidth, photoHeight } = framing(win, shot, depth)
   return 'translate(' + (box.left + (box.width - win.innerWidth) / 2) + 'px,' +
     (box.top + (box.height - win.innerHeight) / 2) + 'px) scale(' +
     box.width / photoWidth + ',' + box.height / photoHeight + ')'
@@ -58,17 +63,22 @@ export function fromScene(win: Window, box: DOMRect, shot?: ComputerFlight) {
 // Decode a small sliding window of the real approach in reverse. The town
 // starts rebuilding at the same time, under the moving picture. No second
 // WebGL context, timer or decoder runs while the computer is in use.
-export function pullBack(doc: Document, shot: ComputerFlight | undefined, photo: HTMLImageElement, reduced: MediaQueryList, done: () => void) {
+export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth: number, reduced: MediaQueryList, done: () => void) {
   const win = doc.defaultView!
   const layer = doc.createElement('div')
   layer.id = 'town-computer-film'
   layer.setAttribute('aria-hidden', 'true')
   const canvas = doc.createElement('canvas')
   const paint = canvas.getContext('bitmaprenderer')
-  const { photoWidth, photoHeight } = framing(win, shot)
+  const { photoWidth, photoHeight } = framing(win, shot, depth)
   Object.assign(canvas.style, { width: photoWidth + 'px', height: photoHeight + 'px' })
-  const still = photo.cloneNode() as HTMLImageElement
-  if (photo.src) layer.append(still)
+  const parent = framing(win, undefined, depth - 1)
+  layer.style.clipPath = 'inset(' + parent.y + 'px ' + parent.x + 'px)'
+  const still = new win.Image()
+  if (shot) {
+    still.src = win.URL.createObjectURL(shot.photo)
+    layer.append(still)
+  }
   still.style.cssText = canvas.style.cssText
   layer.append(canvas)
   doc.body.append(layer)
@@ -98,6 +108,7 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, photo:
     queue.clear()
     landing?.cancel()
     fading?.cancel()
+    if (still.src) win.URL.revokeObjectURL(still.src)
     layer.remove()
     doc.documentElement.removeAttribute('data-town-pulling')
     reduced.removeEventListener('change', skip)
@@ -130,7 +141,7 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, photo:
       }
     }
     if (target && !landing && target.clientWidth && target.clientHeight) {
-      const end = fromScene(win, target.getBoundingClientRect(), shot)
+      const end = fromScene(win, target.getBoundingClientRect(), shot, depth)
       const options = { duration: reduced.matches ? 0 : 400, easing: 'cubic-bezier(.24,.68,.22,1)', fill: 'forwards' as const }
       landing = canvas.animate([{ transform: 'none' }, { transform: end }], options)
       still.animate([{ transform: 'none' }, { transform: end }], options)
