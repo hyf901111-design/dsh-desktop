@@ -5,7 +5,13 @@ import {getComponentSourceInfo} from '../scripts/lib/component-source-info.mjs'
 import {acceptArtifactOutput, workbenchMarketVariantIssue, workbenchMarketRecencyIssue} from '../packages/dsh-research-task-runtime/artifact-output.js'
 import {compactHostDashboardHtml,RESEARCH_COMPONENT_CONTROLS_CSS} from '../packages/dsh-research-task-runtime/html-artifact.js'
 import {marketVariant,workbenchDesignTemplate} from '../packages/dsh-research-task-runtime/workbench-design-contract.js'
-const render=spec=>{const out=acceptArtifactOutput(JSON.stringify({version:1,type:'market',title:'源稿行情',asOf:'09.21 15:00 · 情景模拟',...spec}));expect(out).toBeDefined();const w=new Window();w.document.write(JSON.parse(out).html);return w.document}
+const render=spec=>{const out=acceptArtifactOutput(JSON.stringify({version:1,type:'market',title:'源稿行情',asOf:'09.21 15:00 · 情景模拟',...spec}));expect(out).toBeDefined();const w=new Window();w.document.write(JSON.parse(out).html)
+ // Happy DOM implements table.rows but not rows on thead/tbody.
+ for(const group of w.document.querySelectorAll('thead,tbody,tfoot')){
+  if(!group.rows)Object.defineProperty(group,'rows',{get:()=>group.querySelectorAll(':scope > tr')})
+ }
+ return w.document
+}
 it('keeps long trend methodology accessible without expanding the default card',()=>{
  const note='两期匹配产品，缺失不补零；收益不含分红。'.repeat(20);
  const d=render({variant:'trend',labels:['01','02'],series:[{name:'指标',values:[100,102]}],note});
@@ -62,8 +68,10 @@ it('shows the actual quote date and unavailable-source disclosure in the metrics
  const d=render({variant:'metrics',asOf,items:[{label:'点位',value:'100 点'}],note:'已保留来源原始单位。',sources:[{label:'实际来源'}]})
  expect(d.body.querySelector('.market-footer').textContent).toContain(asOf)
  expect(d.body.querySelector('.market-footer').textContent).toContain('已保留来源原始单位')
- expect(d.body.querySelector('.market-footer').textContent).toContain('实际来源')
- expect(d.body.dataset.metricsFooterLines).toBe('3')
+ const sourceInfo=getComponentSourceInfo({containerSpec:{html:d.documentElement.outerHTML}})
+ expect(sourceInfo.records).toContainEqual(expect.objectContaining({label:'实际来源',url:''}))
+ expect(sourceInfo.asOf).toBe(asOf)
+ expect(d.body.dataset.metricsFooterLines).toBe('2')
 })
 it('retains every table column, decimal, time and neutral sorting control',()=>{
  const d=render({variant:'table',columns:['时间','成交价','量 / 手','金额 / 万','方向'],rows:[['14:59:58.124','4.521','128','5.79','主动卖']],tones:[['','','','','negative']]})
