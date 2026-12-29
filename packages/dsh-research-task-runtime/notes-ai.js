@@ -305,7 +305,10 @@ export async function generateNoteSuggestion(ctx, input, requestedSignal, progre
     assembler=new BlockAssembler();lastProgress=0;stage='thinking';report()
    }
   }
-  const publicText=liveLead&&!conversationOnly?consumeNoteLead(output):output
+  // A model can repeat its lead on the read → edit turn. Only stream the
+  // first lead, but remove this optional header before parsing every sidebar
+  // envelope. The remainder still needs the current wire token and schema.
+  const publicText=!inline&&!textOnly&&!conversationOnly?consumeNoteLead(output):output
   stage='validating';report()
   // Representation intent only: no topic/capability whitelist. Whole objects
   // matching our wire format may themselves be the JSON/code the user asked for.

@@ -18,3 +18,16 @@ it('plans native read then apply through the existing capability loop without cr
  expect(f.seen).toEqual(['read',expect.objectContaining({revision:'actual-read'})]);expect(result.capabilityReceipts.map(row=>row.capability)).toEqual(['notes.blocks.read','notes.blocks.apply']);expect(result.requiresReply).not.toBe(true)
  expect(f.requests[0].system).toMatch(/需要定位并编排现有块[^。]*documentSnapshot[^。]*notes\.blocks\.apply[^。]*notes\.blocks\.read/);expect(f.requests).toHaveLength(3)
 })
+
+it('keeps a valid sidebar edit when a model repeats its progress sentence after reading blocks',async()=>{
+ const apply={requestId:'apply',capability:'notes.blocks.apply',arguments:{revision:'actual-read',operations:[
+  {op:'insert',anchor:{blockId:'anchor',placement:'after'},blocks:[{type:'paragraph',content:'两日合计 18 单。'}]}
+ ]}}
+ const f=fixture([{publicLead:'我会核对两天的数据。',kind:'capabilities',calls:[apply],completion:'complete'}])
+ const {entryPoint,insertionAnchor,...input}=f.input
+ const read={requestId:'read',capability:'notes.blocks.read',status:'succeeded',data:{revision:'actual-read',blocks:[{block:{id:'anchor',type:'paragraph',content:[]},index:0}]}}
+ const result=await generateNoteSuggestion(f.ctx,{...input,prompt:'把两天的数据合计追加在笔记末尾。',clientReceipts:[read]})
+ expect(result).toEqual({kind:'capabilities',calls:[apply],completion:'complete'})
+ expect(f.requests).toHaveLength(1)
+ expect(f.seen).toEqual([])
+})
