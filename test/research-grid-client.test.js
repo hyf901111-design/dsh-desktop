@@ -9,7 +9,7 @@ import {beforeAll,afterEach,it,expect,vi} from 'vitest'
 import {patchResearchGridWorkbench,restoreResearchGridWorkbench} from '../scripts/lib/research-grid-workbench.mjs'
 import {patchCanvasCreationTools} from '../scripts/lib/canvas-creation-tools.mjs'
 import {patchAttachmentClient} from '../scripts/lib/attachment-client.mjs'
-import {workbenchRefreshTooltip,measureWorkbenchContents} from '../scripts/lib/research-grid-ui.mjs'
+import {workbenchRefreshTooltip,measureWorkbenchContents,workbenchReadingDimensions} from '../scripts/lib/research-grid-ui.mjs'
 import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
 import {researchOptimalDimensions,researchCandleTemplate} from '../packages/dsh-research-task-runtime/bento-layout.js'
 import {financialClientFixture} from './helpers/financial-widget-client-fixture.js'
@@ -147,7 +147,7 @@ it('音频整理保留展开的完整转写高度，不把默认播放器高度�
  const f=await fixture(true),spec={version:1,type:'audio',title:'长转写',url:'http://127.0.0.1:58183/tone.wav',transcript:'本人完整转写\n'.repeat(60)},node={...text('audio-fit'),kind:'generated-container',containerPrompt:'音频',generationStatus:'completed',generationLastSeq:1,refreshMinutes:0,containerSpec:spec}
  await act(async()=>f.workspace.setArtifacts([node]));const preset=f.host.querySelector('[data-research-audio-preset]');preset.querySelector('details').open=true
  Object.defineProperties(preset,{offsetHeight:{configurable:true,value:720},scrollHeight:{configurable:true,value:720}});f.host.querySelector('[data-research-preview-body]').style.setProperty('padding','12px','important');preset.closest('.rScV5Q_containerContent').style.setProperty('padding','8px','important')
- expect(runInNewContext('('+measureWorkbenchContents.toString().replace(/__vite_ssr_import_\d+__\.researchCandleTemplate/g,'researchCandleTemplate')+')(root,nodes)',{root:f.host,nodes:[node],CSS:f.win.CSS,researchOptimalDimensions,researchCandleTemplate}).get(node.id).height).toBe(822)
+ expect(runInNewContext('('+measureWorkbenchContents.toString().replace(/__vite_ssr_import_\d+__\.researchCandleTemplate/g,'researchCandleTemplate')+')(root,nodes)',{root:f.host,nodes:[node],CSS:f.win.CSS,researchOptimalDimensions,researchCandleTemplate,workbenchReadingDimensions}).get(node.id).height).toBe(822)
  await f.event('click',f.document.querySelector('[data-research-global-arrange]'))
  await vi.waitFor(async()=>{await act(async()=>{});expect(f.workspace.getSnapshot().artifacts[0].height).toBeGreaterThanOrEqual(822)},{timeout:1500,interval:50})
  expect(preset.querySelector('.ew-audio-transcript').textContent).toBe(spec.transcript);expect(f.workspace.getSnapshot().artifacts[0].containerSpec).toEqual(spec)
@@ -185,7 +185,7 @@ async function fixture(mount=false,desktop={},creation=false){
  win.dshDesktop=desktop;win.__ModuleLoader__={load:d=>descriptor=d};win.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}})
  let source=gridSource
  if(creation)source=require('../scripts/lib/canvas-creation-tools.mjs').patchCanvasCreationTools(source)
- runInNewContext(source,{window:win,document,localStorage:win.localStorage,navigator:win.navigator,CSS:win.CSS,DOMParser:win.DOMParser,HTMLElement:win.HTMLElement,HTMLTextAreaElement:win.HTMLTextAreaElement,Text:win.Text,CustomEvent:win.CustomEvent,Event:win.Event,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),structuredClone,AbortController,TextDecoder,TextEncoder,setTimeout,clearTimeout,setInterval,clearInterval,console})
+ runInNewContext(source,{window:win,document,getComputedStyle:win.getComputedStyle.bind(win),localStorage:win.localStorage,navigator:win.navigator,CSS:win.CSS,DOMParser:win.DOMParser,HTMLElement:win.HTMLElement,HTMLTextAreaElement:win.HTMLTextAreaElement,Text:win.Text,CustomEvent:win.CustomEvent,Event:win.Event,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),structuredClone,AbortController,TextDecoder,TextEncoder,setTimeout,clearTimeout,setInterval,clearInterval,console})
  // Desktop preload supplies this stylesheet from the current checkout; the
  // dependency bundle can still embed a previous build's shared color tokens.
  const refinementStyle=document.createElement('style');refinementStyle.textContent=await readFile('src/preload/figma-refinements.css','utf8');document.documentElement.append(refinementStyle)
@@ -255,7 +255,10 @@ it('对话视图先收到工作台规划时保留模板尺寸，首次打开研�
  await f.render()
  const nodes=w.getSnapshot().artifacts
  expect(Math.abs(nodes[0].height-428)).toBeLessThan(25)
- expect(Math.abs(nodes[1].height-328)).toBeLessThan(25)
+ // The first row uses the taller template's frame for both columns.
+ expect(nodes[1].height).toBe(nodes[0].height)
+ expect(nodes[1].y).toBe(nodes[0].y)
+ expect(nodes[1].x-nodes[1].width/2).toBeGreaterThan(nodes[0].x+nodes[0].width/2)
  expect(nodes.every(n=>n.width>=400&&n.containerSpec)).toBe(true)
  await vi.waitFor(async()=>{await act(async()=>{});expect(f.host.querySelectorAll('iframe[data-research-html-artifact]')).toHaveLength(2)},{timeout:2000,interval:50})
 })
@@ -1347,6 +1350,9 @@ it.each(['price-performance','valuation-multiples','price-target','company-profi
  const panel={nodeId:'series',title:'序列',prompt:variant,pending:true,width:656,height:456,x:0,y:0,size:'large'}
  const plan={id:'series-workbench',createdAt:Date.now(),panels:[panel]}
  await act(async()=>w.applyWorkbench(plan))
+ // Isolate the size report from the separate once-per-plan arrangement.
+ // The multi-card test below exercises that arrangement with real cells.
+ expect(w.consumeWorkbenchArrange([plan.id])).toBe(true)
  const before=w.getWorkbenchCells().map(({freePosition,...c})=>c)
  await act(async()=>w.applyWorkbench({...plan,panels:[{...panel,taskId:'prepared-series',preparedOutput:acceptArtifactOutput(JSON.stringify([...seriesFixtures,...fundamentalFixtures,...revenueFixtures,...actionFixtures,...ownershipFixtures,...recordsFixtures,technical].find(s=>s.variant===variant)))}]}))
  await vi.waitFor(async()=>{await act(async()=>{});expect(f.host.querySelector('iframe[data-research-html-artifact]')).not.toBeNull()},{timeout:2000,interval:50})
@@ -1361,6 +1367,7 @@ it('首次批量完成的金融序列保持半栏并按实际宽度补高',async
  const plan={id:'first-prepared-series',createdAt:Date.now(),panels:seriesFixtures.map((s,i)=>({nodeId:'ready-'+i,title:s.variant,prompt:s.variant,taskId:'prepared-'+i,preparedOutput:acceptArtifactOutput(JSON.stringify(s)),width:656,height:456,x:i%2*672,y:Math.floor(i/2)*472,size:'large'}))}
  await act(async()=>{w.setCanvasSize({width:880,height:700,availableWidth:880});w.setWorkbenchWidth(880);w.applyWorkbench({...plan,panels:plan.panels.map(({taskId,preparedOutput,...p})=>({...p,pending:true}))})})
  await act(async()=>w.applyWorkbench(plan))
+ await vi.waitFor(async()=>{await act(async()=>{});expect(w.getWorkbenchCells()[0]).toMatchObject({arrangeRow:true})})
  const canonical=w.getWorkbenchCells(),before=structuredClone(canonical),node=w.getSnapshot().artifacts[0]
  expect(canonical[0].w).toBe(20)
  expect(node.width).toBeGreaterThan(400);expect(node.width).toBeLessThan(480)
@@ -1515,12 +1522,17 @@ it('整理原生柱状图不把当前拉伸的 SVG 高度当成自然内容高�
   expect(w.getSnapshot().artifacts[0].height).toBeGreaterThanOrEqual(320)
   expect(w.getSnapshot().artifacts[0].height).toBeLessThan(350)
  }
+ const baseline=w.getSnapshot().artifacts[0].height,saved=w.getWorkbenchCells()
  const details=card.querySelector('.odyssey-native-chart-data');details.open=true
  details.querySelector('div').getBoundingClientRect=()=>({left:400,top:2120,width:320,height:180,right:720,bottom:2300})
  await f.event('click',f.document.querySelector('[data-research-global-arrange]'))
  await act(async()=>new Promise(r=>setTimeout(r,700)))
- expect(w.getSnapshot().artifacts[0].height).toBeGreaterThanOrEqual(500)
- expect(w.getSnapshot().artifacts[0].height).toBeLessThan(530)
+ const step=(1000-14)/40
+ expect(w.getSnapshot().artifacts[0].height).toBeCloseTo(baseline+Math.ceil(180/step)*step)
+ expect(w.getWorkbenchCells()).toEqual(saved)
+ details.open=false
+ await f.event('toggle',details)
+ expect(w.getSnapshot().artifacts[0].height).toBe(baseline)
 })
 
 it('一次整理等待改宽后的HTML自然高度，整次操作只撤销一步',async()=>{

@@ -816,12 +816,15 @@ export function measureWorkbenchContents(root,nodes,availableHeight=0) {
       continue
     }
     // The native plot fills its frame. Base the responsive height on the
-    // visible canvas and leave additional space for any open data viewport.
+    // visible canvas. Native disclosures already add the open data rows to
+    // the projected height. Saving those rows in the base frame a second
+    // time leaves an empty band after the user closes the data panel.
     if(node.containerSpec?.type==='chart'&&(availableHeight>0||body&&!card.hasAttribute('open')&&!body.querySelector('iframe,[data-research-native-web]'))){
       const details=body?.querySelector('.odyssey-native-chart-data[open]>div')
       const detailHeight=details?Math.min(180,Math.max(0,details.getBoundingClientRect().height/workbenchCanvasZoom(root))):0
       const plotHeight=availableHeight>0?Math.min(preferred.height,Math.max(280,Math.round(availableHeight*.72))):preferred.height
-      let height=plotHeight+detailHeight
+      const projectedDetail=root.__eworkNativeDisclosure?detailHeight:0
+      let height=plotHeight+detailHeight-projectedDetail
       const chart=body?.querySelector('.odyssey-native-chart')
       if(chart?.clientHeight>0){
         const style=element=>root.ownerDocument.defaultView.getComputedStyle(element)
@@ -836,7 +839,7 @@ export function measureWorkbenchContents(root,nodes,availableHeight=0) {
         },0)
         const chrome=card.offsetHeight-chart.clientHeight+px(chartStyle.paddingTop)+px(chartStyle.paddingBottom)
         const minimumPlot=availableHeight>0?Math.max(120,Math.min(160,Math.round(availableHeight*.4))):160
-        height=Math.max(height,Math.ceil(chrome+fixed+Math.max(0,children.length-1)*px(chartStyle.rowGap)+minimumPlot))
+        height=Math.max(height,Math.ceil(chrome+fixed-projectedDetail+Math.max(0,children.length-1)*px(chartStyle.rowGap)+minimumPlot))
       }
       measured.set(node.id,{width:preferred.width,height});continue
     }
@@ -1173,8 +1176,10 @@ export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,s
       }else if(node?.containerSpec?.type!=='html'||data.width>2400)return
       {
         const prior=contentMeasurements.get(id),identity=pageKey?{pageKey}:{html:node.containerSpec.html}
-        const chromeHeight=frame.clientHeight>0?Math.max(0,Math.min(200,card.offsetHeight-frame.offsetHeight)):58
-        const value={...identity,width:data.width,height:data.height,chromeHeight:pageKey?chromeHeight:Math.max(58,chromeHeight),...(data.intrinsicMetrics===true?{intrinsicMetrics:true}:data.intrinsicTable===true?{intrinsicTable:true}:{})}
+        // Hidden tabs and the first paint have no reliable frame geometry.
+        // Leave the template-specific fallback to workbenchMeasuredDimensions.
+        const chromeHeight=frame.clientHeight>0&&card.offsetHeight>frame.offsetHeight?Math.min(200,card.offsetHeight-frame.offsetHeight):undefined
+        const value={...identity,width:data.width,height:data.height,chromeHeight:pageKey||chromeHeight===undefined?chromeHeight:Math.max(58,chromeHeight),...(data.intrinsicMetrics===true?{intrinsicMetrics:true}:data.intrinsicTable===true?{intrinsicTable:true}:{})}
         contentMeasurements.set(id,value)
         root.__eworkScrollbars?.()
         const source=pageKey?(node.containerSpec?{native:true,contentKey:JSON.stringify(node.containerSpec)}:{fileAuthorizationId:node.authorizationId}):identity
