@@ -8,6 +8,7 @@ import {NotesApp,type NotesGuideEditorApi,type NotesGuideBinding} from './notes/
 import {noteText} from '../shared/workspace-notes'
 import type {NotesBridge} from '../shared/workspace-notes'
 import {HOME_NOTES_GUIDE_BLOCKS,HOME_NOTES_GUIDE_WRITING_STAGES,HOME_NOTES_GUIDE_TITLE,HOME_NOTES_GROWTH_REPLACEMENT,HOME_NOTES_CONSENSUS_REPLACEMENT,createHomeNotesGuideBridge} from './home-guide-notes-data'
+import {HOME_NOTES_EXAMPLE_SCENES,HOME_NOTES_EXAMPLE_WRITING} from './home-guide-notes-example'
 import {returnHomeNotesToTop} from './home-guide-notes-scroll'
 import {createHomeNotesNativeBridge,type HomeNotesNativeBridge} from './home-guide-notes-native'
 import {HOME_NOTES_CHART_PROMPT,HOME_NOTES_GUIDE_SELECTION,HOME_NOTES_TASK_RESULT,HOME_NOTES_REWRITE_RESULT,HOME_NOTES_REPORT_SOURCES} from '../../packages/dsh-research-task-runtime/home-notes-guide-contract.js'
@@ -15,7 +16,7 @@ import {noteUiText as t} from '../../packages/dsh-research-task-runtime/notes-lo
 import {homeGuideTargetPoint,type HomeGuidePointerFrame} from './home-guide-pointer'
 import type {HomeGuideMountOptions} from './home-guides'
 
-export type HomeNotesGuideStep='write'|'note-chart-compose'|'note-chart-review'|'note-chart-apply'|'note-write-middle'|'note-slash-quote'|'note-quote-configure'|'note-write-tail'|'growth-evidence'|'challenge'|'review'|'select'|'optimize'|'replace'|'consensus-select'|'consensus-optimize'|'consensus-replace'|'note-task-compose'|'note-task-review'|'note-task-apply'|'note-select-paragraph'|'note-rewrite'|'note-rewrite-apply'|'note-task-saved'|'note-return-top'
+export type HomeNotesGuideStep=typeof NOTES_GUIDE_STEPS[number]
 export type HomeNotesGuide={runStep(step:HomeNotesGuideStep):Promise<void>;canRetry(step:string):boolean;flush():Promise<void>;dispose():void}
 type PointLike={x:number;y:number}
 type Options={kind?:HomeGuideMountOptions['kind'];signal:AbortSignal;sessionId?:string;runId?:string;cwd?:string;fresh?:boolean;persistence?:NotesBridge;native?:HomeNotesNativeBridge;onStatus?(text:string):void;waitUntilPlaying?():Promise<void>;wait?(ms:number,signal?:AbortSignal):Promise<void>;workspaceActivity?:HomeGuideMountOptions['workspaceActivity']}
@@ -25,6 +26,10 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
  const scope=new AbortController(),signal=scope.signal,sessionId=options.sessionId||'home-guide-notes-'+crypto.randomUUID()
  const useNative=options.fresh!==false&&(!!options.native||!!(options.persistence&&options.sessionId&&options.cwd&&options.runId&&document.documentElement.dataset.homeGuidePointerRun===options.runId))
  if(useNative&&!options.runId)throw Error('请先准备独立的教程播放标识。')
+ // Keep the standalone editor walkthrough available to explicit step callers.
+ const homeExample=options.kind==='note'
+ const writing=homeExample?HOME_NOTES_EXAMPLE_WRITING:HOME_NOTES_GUIDE_WRITING_STAGES
+ const order:readonly HomeNotesGuideStep[]=homeExample?HOME_NOTES_EXAMPLE_SCENES.map(([id])=>id):NOTES_GUIDE_STEPS
  let native=options.native
  const menu=useNative?createHomeGuideNoteMenu(document,{runId:options.runId!,sessionId,signal,current:()=>!disposed&&host.isConnected&&!signal.aborted}):undefined
  const bridge=createHomeNotesGuideBridge(sessionId,signal,()=>playing(),options.persistence?{bridge:options.persistence,fresh:options.fresh!}:undefined,ms=>wait(ms),useNative?{generate:async input=>{if(!native)throw Error('原生笔记输入区尚未就绪。');return native.generate(input)},stop:async requestId=>{await native?.stop(requestId)}}:undefined,menu),container=document.createElement('div')
@@ -144,7 +149,7 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   options.signal.removeEventListener('abort',dispose);native?.dispose();root.unmount();container.remove()
   void finalFlush.catch(()=>{}).finally(()=>{scope.abort(new DOMException('演示已结束。','AbortError'));bridge.dispose()})
  }
- const interrupted=(event:Event)=>{if((event.target as Element)?.closest?.('.bn-editor,.en-title,.en-challenge-reply')){if(options.runId)emitNotesGuideDiagnostic({runId:options.runId,sessionId,step:NOTES_GUIDE_STEPS[completed]??'write',phase:'cancelled',reason:'editor-input'});dispose()}}
+ const interrupted=(event:Event)=>{if((event.target as Element)?.closest?.('.bn-editor,.en-title,.en-challenge-reply')){if(options.runId)emitNotesGuideDiagnostic({runId:options.runId,sessionId,step:order[completed]??'write',phase:'cancelled',reason:'editor-input'});dispose()}}
  if(options.fresh!==false){host.addEventListener('beforeinput',interrupted,true);host.addEventListener('paste',interrupted,true);host.addEventListener('drop',interrupted,true)}
  options.signal.addEventListener('abort',dispose,{once:true})
  if(options.signal.aborted){dispose();throw abortError()}
@@ -162,7 +167,7 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   // so the existing paragraph/drag controls accompany the placeholder and caret.
   const caret=editor!.paragraphStartPoint(blockId)
   row.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,clientX:caret.x,clientY:caret.y,view:document.defaultView}))
-  await frame();await wait(650)
+  await frame();await wait(homeExample?350:650)
   unchanged();validTarget(row,true);editor!.paragraphStartPoint(blockId)
  }
  const typeBlocks=async(blocks:typeof HOME_NOTES_GUIDE_BLOCKS)=>{
@@ -188,12 +193,12 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
     await click(rendered,'在首行文字光标处落笔');unchanged()
     host.dataset.notesGuideCaretHidden='false';focusText(block.id)
    }
-   const stride=reduced?block.content.length:block.type==='heading'?4:8
+   const stride=reduced?block.content.length:block.type==='heading'?4:homeExample?5:8
    for(let offset=stride;offset<block.content.length+stride;offset+=stride){
     await playing();if(fingerprint()!==expected)throw Error('演示笔记已被编辑，请重新播放。')
     editor!.updateText(block.id,block.content.slice(0,Math.min(offset,block.content.length)));expected=fingerprint();focusText(block.id)
     const written=block.content.slice(0,Math.min(offset,block.content.length))
-    await wait(reduced?20:/[。；！？]$/.test(written)?155:80)
+    if(offset<block.content.length)await wait(reduced?20:/[。；！？]$/.test(written)?160:90)
    }
    // Let a paragraph settle before one deliberate scroll; never restart smooth
    // scrolling on every streamed token.
@@ -204,7 +209,7 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
  const write=async()=>{
   if(options.fresh===false)throw Error('此笔记已保留；重播时请创建新的教程副本。')
   await playing();options.onStatus?.('先记录观察窗口与待核算数字')
-  const blocks=HOME_NOTES_GUIDE_WRITING_STAGES[0]!,first=blocks[0]!,title=await until(()=>query<HTMLInputElement>('.en-title'))
+  const blocks=writing[0]!,first=blocks[0]!,title=await until(()=>query<HTMLInputElement>('.en-title'))
   await click(title,'填写笔记标题')
   const reduced=document.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches
   const titleStride=reduced?HOME_NOTES_GUIDE_TITLE.length:3
@@ -241,7 +246,8 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   if(!documentId||input.closest('.en-document')?.getAttribute('data-note-document-id')!==documentId)throw Error('行内 AI 插入位置已变化。')
   await click(input,'使用空格功能画一年股价与基准折线图')
   const setter=Object.getOwnPropertyDescriptor(document.defaultView!.HTMLTextAreaElement.prototype,'value')!.set!
-  for(let offset=4;offset<HOME_NOTES_CHART_PROMPT.length+4;offset+=4){await playing();unchanged();validTarget(input,true);setter.call(input,HOME_NOTES_CHART_PROMPT.slice(0,offset));input.dispatchEvent(new Event('input',{bubbles:true}));await wait(70)}
+  const stride=homeExample?2:4
+  for(let offset=stride;offset<HOME_NOTES_CHART_PROMPT.length+stride;offset+=stride){await playing();unchanged();validTarget(input,true);setter.call(input,HOME_NOTES_CHART_PROMPT.slice(0,offset));input.dispatchEvent(new Event('input',{bubbles:true}));await wait(70)}
   await click(await until(()=>query<HTMLButtonElement>('.en-space-ai-send:not(:disabled)')),'生成一年股价与基准折线图')
  }
  const chartReview=async()=>{
@@ -323,11 +329,17 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   await until(()=>toolQuery('.en-challenge-grade')?.textContent?.includes(t('严格')))
  }
  const review=async()=>{
-  options.onStatus?.('逐项核对归因、计算和表达')
+  options.onStatus?.(homeExample?'核对季度收入的同比与环比':'逐项核对归因、计算和表达')
   const trigger=await until(()=>toolQuery<HTMLButtonElement>('.en-challenge-trigger'))
   if(trigger.getAttribute('aria-expanded')==='true')await click(trigger,'确认严格模式并开始检查')
-  await until(()=>new Set([...host.querySelectorAll<HTMLElement>('.bn-editor [data-bn-thread-id]')].map(node=>node.dataset.bnThreadId)).size===3,10000)
-  expected=fingerprint();options.onStatus?.('发现整段归因、一处环比统计和一句表达三处问题');await flush()
+  await until(()=>{
+   const marks=host.querySelectorAll<HTMLElement>('.bn-editor [data-bn-thread-id]')
+   return new Set([...marks].map(node=>node.dataset.bnThreadId)).size===(homeExample?1:3)
+     && !!query('[data-id="guide-note-growth"] [data-bn-thread-id]')
+  },10000)
+  expected=fingerprint()
+  options.onStatus?.(homeExample?'发现一处环比统计错误':'发现整段归因、一处环比统计和一句表达三处问题')
+  await flush()
  }
  const select=async()=>{
   options.onStatus?.('点击小段季度环比统计标记')
@@ -397,14 +409,18 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   const panel=await until(()=>[...document.querySelectorAll<HTMLElement>('[data-notes-challenge-panel]')].find(node=>{
    try{validTarget(node,true);return labels.every(label=>node.textContent?.includes(label))&&node.querySelector('blockquote')?.textContent?.includes(quote)}catch{return false}
   }))
-  for(const label of labels){
+  // Keep all three sources in the panel, but only walk to the calculation once.
+  if(homeExample)await wait(750)
+  for(const label of homeExample?labels.slice(-1):labels){
    await playing();unchanged();const heading=[...panel.querySelectorAll<HTMLElement>('article h4')].find(node=>node.textContent===label)
    if(!heading)throw Error('年报原始表依据已变化。')
    const reveal=async(target:HTMLElement)=>{const area=panel.getBoundingClientRect(),box=target.getBoundingClientRect();if(box.top<area.top+12||box.bottom>area.bottom-12){panel.scrollTo({top:panel.scrollTop+box.top-area.top-24,behavior:scrollBehavior()});await wait(500)}validTarget(target,true)}
-   await reveal(heading)
-   await point(heading,'核对'+label,'move');await wait(300)
+   if(!homeExample){await reveal(heading);await point(heading,'核对'+label,'move');await wait(300)}
    const formula=[...heading.closest('article')!.querySelectorAll('dt')].find(node=>node.textContent==='环比计算')?.nextElementSibling as HTMLElement|undefined
-   if(formula&&label===labels[labels.length-1]){await reveal(formula);await point(formula,'按报告元值核对季度环比14.29%','move');await wait(600)}
+   if(label===labels[labels.length-1]){
+    if(!formula)throw Error('原始报告的环比计算尚未显示。')
+    await reveal(formula);await point(formula,'按报告元值核对季度环比14.29%','move')
+   }
   }
   await flush()
  }
@@ -495,13 +511,20 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   await until(()=>query<HTMLElement>('[data-id="'+CSS.escape(last.id)+'"]')?.textContent?.includes(HOME_NOTES_TASK_RESULT),10000)
   await flush();await wait(650)
  }
- const order=['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review','consensus-select','consensus-optimize','consensus-replace','select','growth-evidence','optimize','replace','note-select-paragraph','note-rewrite','note-rewrite-apply','note-task-compose','note-task-review','note-task-apply','note-task-saved','note-return-top'] as const
- const steps=[write,chartCompose,chartReview,chartApply,()=>typeBlocks(HOME_NOTES_GUIDE_WRITING_STAGES[1]!),slashQuote,configureQuote,()=>typeBlocks(HOME_NOTES_GUIDE_WRITING_STAGES[2]!),challenge,review,selectConsensus,optimize,replaceConsensus,select,growthEvidence,optimize,replace,selectParagraph,rewrite,rewriteApply,taskCompose,taskReview,taskApply,taskSaved,returnTop]
+ const steps:Record<HomeNotesGuideStep,()=>Promise<void>>={
+  write,'note-chart-compose':chartCompose,'note-chart-review':chartReview,'note-chart-apply':chartApply,
+  'note-write-middle':()=>typeBlocks(writing[1]!),'note-slash-quote':slashQuote,'note-quote-configure':configureQuote,
+  'note-write-tail':()=>typeBlocks(writing[2]!),challenge,review,select,'growth-evidence':growthEvidence,optimize,replace,
+  'consensus-select':selectConsensus,'consensus-optimize':optimize,'consensus-replace':replaceConsensus,
+  'note-select-paragraph':selectParagraph,'note-rewrite':rewrite,'note-rewrite-apply':rewriteApply,
+  'note-task-compose':taskCompose,'note-task-review':taskReview,'note-task-apply':taskApply,
+  'note-task-saved':taskSaved,'note-return-top':returnTop
+ }
  return {canRetry:step=>step===retryableStep,async runStep(step){assert();if(failed)throw abortError();const index=order.indexOf(step)
    // Older sequences can still request the complete summary before returning to the top.
    const finishAfterRewrite=step==='note-return-top'&&order[completed]==='note-task-compose'
    if(busy||index<0||index!==completed&&!finishAfterRewrite)throw Error('演示步骤顺序已变化，请重新播放。');busy=true;retryableStep=undefined
-   try{await steps[index]!();assert();completed=index+1}catch(error){
+   try{await steps[step]();assert();completed=index+1}catch(error){
     options.workspaceActivity?.(false)
     const reason=notesGuideFailureReason(error)
     if((step==='optimize'||step==='consensus-optimize')&&(reason==='target-not-ready'||reason==='target-changed')&&editor&&!disposed&&!signal.aborted&&host.isConnected&&fingerprint()===expected){retryableStep=step;throw error}

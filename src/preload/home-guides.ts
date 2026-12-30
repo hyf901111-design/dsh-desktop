@@ -1,5 +1,6 @@
 import {emitHomeGuideEntryDiagnostic} from '../shared/home-guide-entry-diagnostics'
 import styles from './home-guides.css?raw'
+import { HOME_NOTES_EXAMPLE_SCENES } from './home-guide-notes-example'
 import {emitNotesGuideDiagnostic} from './notes-guide-diagnostics'
 import {NOTES_GUIDE_STEPS,notesGuideFailureReason,type NotesGuideDiagnosticPhase,type NotesGuideDiagnosticReason} from '../shared/notes-guide-diagnostics'
 import { HOME_WORKBENCH_STEPS } from '../../packages/dsh-research-task-runtime/home-workbench-contract.js'
@@ -62,29 +63,7 @@ const EXAMPLES: Record<HomeGuideKind,{title:string;view:string;intro:string;step
   ['board-link','连接行情、资讯与公告','自选股切换行情标的，行情再带动相关资讯和公告。',1900],
   ['board-add','切换到五粮液，查看行情联动','5只自选股已齐，当前选中五粮液（000858），可以对照行情、资讯和公告。',2600]
  ]},
- note:{title:'AI 护航研究笔记',view:'笔记',intro:'逐步写作，用空格生成图表、斜杠插入相关行情，再核对数据、改写段落。',steps:[
-  ["write","先写下想复盘的问题","先记录观察窗口和待核算的数字，再用空格画图。",1100],
-  ["note-chart-compose","用空格画一年价格比较图","按243个共同交易日比较中际旭创前复权股价与沪深300价格指数。",700],
-  ["note-chart-review","阅读一年股价与基准曲线","共同起点100，保留完整日频历史；价格比较不等于含息策略收益。",2300],
-  ["note-chart-apply","确认图表，继续记录判断","图表已确认，接着写下自己对超额回报的解释。",900],
-  ["note-write-middle","记录当前的归因判断","先把判断写出来，随后再用证据检验。",850],
-  ["note-slash-quote","斜杠插入行情面板","使用原生组件库，在当前位置插入行情。",900],
-  ["note-quote-configure","搜索中际旭创并查看真实行情","关联300308.SZ，来源和获取时间与固定历史区间独立。",2400],
-  ["note-write-tail","补上边界与后续观察","继续写两段，区分当前行情、历史采样和下一步要查的问题。",850],
-  ["challenge","打开AI随航，选择严格","开始检查全文的推理、计算和表达。",800],
-  ["review","看三种不同粒度的问题","一整段增长与估值判断、一小段环比统计，还有一句空泛表达。",2100],
-  ["consensus-select","打开整段观点的评论气泡","先核对盈利增长是否足以证明现金质量与估值安全。",1300],
-  ["consensus-optimize","优化整段归因","保留财务事实，补上现金回款与估值条件。",2100],
-  ["consensus-replace","替换这一段","修订保留在原位置，其余段落不变。",1800],
-  ["select","打开环比统计的短标记","这里将同比增幅误写成环比，需要回原始报告核算。",1300],
-  ["growth-evidence","查看依据，回原表核算","核对公司三份原始报告、累计差额和环比公式。",2600],
-  ["optimize","只修正这处统计","环比约14.29%，同比与相邻句子保留。",2100],
-  ["replace","替换并保存统计修订","正确数值与核验依据已保留。",1700],
-  ["note-select-paragraph","先看表达评论，再框选整段","阅读句内评论后，框选整段后续跟踪安排。",900],
-  ["note-rewrite","改写整段后续核验安排","把重复的套话改成下一次复盘可执行的核对事项。",1800],
-  ["note-rewrite-apply","替换所选整段","整段跟踪安排已改写，其余段落和组件保留。",2100],
-  ["note-return-top","自然回到笔记开头","笔记已保存，回到标题看完整复盘。",1300]
- ]},
+ note:{title:'AI 护航研究笔记',view:'笔记',intro:'用空格画图、斜杠插入行情，再通过 AI 随航核对并修正环比数据。',steps:HOME_NOTES_EXAMPLE_SCENES},
  'presentation-edit':{title:'把研究简报讲给投资委员会',view:'演示',intro:'从知识库导入研究简报，准备逐页演讲稿，局部修改图表、标题和讲稿后开始放映。',steps:[
   ['enter','打开演示欢迎页','在右侧知识库找到要编辑的演示文稿。',700],
   ['library','打开知识库','找到《人工智能周期与资产配置》演示文稿。',950],

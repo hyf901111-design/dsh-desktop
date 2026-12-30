@@ -82,7 +82,7 @@ export function createHomeNotesGuideBridge(sessionId:string,signal:AbortSignal,b
      const finish=()=>{if(settled)return;settled=true;clean();resolve()}
      const fail=(error:unknown)=>{if(settled)return;settled=true;clean();reject(error)}
      jobs.set(value.requestId,{cancel:()=>fail(new DOMException('演示检查已取消。','AbortError'))})
-     const duration=value.action==='review'?2000:1700
+     const duration=value.action==='review'?1050:1000
      if(replyWait)void replyWait(duration).then(finish,fail)
      else timer=setTimeout(finish,duration)
     })

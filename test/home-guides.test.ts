@@ -418,9 +418,9 @@ test('PPT assigns reading holds to the visible work without an introduction or b
  await vi.advanceTimersByTimeAsync(1);expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['brief','send','plan','layout','deliver'])
 })
 
-test('hands the saved scene back to the real client after completion',async()=>{
+test('corrects one verified figure and returns the saved note without repeating the edit flow',async()=>{
  vi.useFakeTimers();const f=fixture();await f.controller.start('note');await vi.advanceTimersByTimeAsync(50000)
- expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review','consensus-select','consensus-optimize','consensus-replace','select','growth-evidence','optimize','replace','note-select-paragraph','note-rewrite','note-rewrite-apply','note-return-top']);expect(f.flush).toHaveBeenCalledOnce();expect(f.release).toHaveBeenCalledOnce()
+ expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review','select','growth-evidence','optimize','replace','note-return-top']);expect(f.flush).toHaveBeenCalledOnce();expect(f.release).toHaveBeenCalledOnce()
  expect(document.querySelector('[data-home-guide]')).toBeNull();expect(document.querySelector('.odyssey-home-guide-pointer')).toBeNull();expect(f.text.parentElement?.inert).toBe(false)
 })
 test('keeps mount and completion save faults visible without playback controls',async()=>{
@@ -465,7 +465,7 @@ test('pauses a newly opened note before its first actor action when the native e
 test('preserves a note review readiness budget across window blur and resumes the same step on focus',async()=>{
  vi.useFakeTimers();const f=fixture();let reviewed=false
  f.runStep.mockImplementation(async step=>{if(step==='review'){await f.adapters.mountNotes.mock.calls[0]![2].wait(10000);reviewed=true}})
- await f.controller.start('note');await vi.advanceTimersByTimeAsync(10800);expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review'])
+ await f.controller.start('note');await vi.advanceTimersByTimeAsync(9150);expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review'])
  await vi.advanceTimersByTimeAsync(500);focus(false);await vi.advanceTimersByTimeAsync(35000)
  expect(reviewed).toBe(false);expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('paused');expect(f.release).not.toHaveBeenCalled()
  focus(true);await vi.advanceTimersByTimeAsync(9499);expect(reviewed).toBe(false);await vi.advanceTimersByTimeAsync(1);expect(reviewed).toBe(true)
