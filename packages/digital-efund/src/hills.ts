@@ -2,6 +2,8 @@ import { selectedItem, type HouseStyle, type HomeItem } from '../../../src/share
 import { readFloor, type FloorPlan } from '../../../src/shared/town-floor'
 import { homeEditor } from './hills-editor'
 import { parkAddresses, residentialMarker } from './hills-outer'
+import { roofApproach } from './hills-outer-scale'
+import { paintRoofs } from './hills-roofs'
 import { porch } from './hills-porch'
 import { labelComputer, type Computer, type HomeStop, type Stop } from './computer'
 import { placeMonitor } from './monitor-outline'
@@ -86,10 +88,10 @@ export function createHills(
   modal.setAttribute('aria-label', '住宅用地')
   document.body.append(modal)
 
-  const outer = parkAddresses(map, near)
-  let requested: ReturnType<typeof outer.pick>
   const preview = porch(button, modal)
   let parked: HillsStage | undefined
+  const outer = parkAddresses(map, near, preview, () => parked)
+  let requested: ReturnType<typeof outer.pick>
   let destination: Parcel | undefined
   button.onpointermove = (e) => preview.hover(parked, e)
   button.onpointerleave = button.onpointerdown = preview.leave
@@ -147,8 +149,9 @@ export function createHills(
     button.toggleAttribute('data-vacant', available.length > 0)
     const key = pictureKey(residents, available)
     const inPark = active && active.page < 0
-    if (picture === key && (parked || active)) {
-      outer.paint(data, night)
+    const existing = parked ?? active
+    if (picture === key && existing) {
+      outer.paint(data, night, tiles => existing.drawRoofs(tiles))
       return
     }
     release()
@@ -164,7 +167,9 @@ export function createHills(
           locate,
           preferredArea,
         ))
-      scene.aerial(image, scene === active, false, renderer => outer.paint(data, night, renderer))
+      scene.aerial(image, scene === active, false, renderer =>
+        outer.paint(data, night, tiles => paintRoofs(renderer, tiles, night)),
+      )
       placeStore(scene)
       picture = key
       image.setAttribute('data-ready', '')
@@ -755,6 +760,14 @@ export function createHills(
       // Follow the exact garden that was clicked. The old projection is
       // usable only after the same organization and residents are verified.
       if (destination && reuse?.parcels.includes(destination)) stage.approach(destination)
+      const selected = requested?.resident
+      if (inPark && selected && requested?.org === homes.organization?.id) {
+        const match = stage.parcels.find(p => p.home.id === selected.id && p.home.lot === selected.lot)
+        if (match) {
+          const { w, h } = view()
+          stage.approach(match, w / h)
+        }
+      }
       destination = undefined
       if (preferredOrg !== homes.organization?.id) {
         preferredArea = defaultPage(homes)
@@ -839,6 +852,7 @@ export function createHills(
     makeMarkers()
     area = 0
     map.style.removeProperty('--park-lots')
+    map.style.removeProperty('--park-approach')
     map.style.removeProperty('--park-markers')
     returning = false
     controls.message()
@@ -958,6 +972,7 @@ export function createHills(
     map.style.transform = map.hidden ? 'none' : 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
     const opacity = ease(clamp((phase - 0.409) / 0.432))
     map.style.setProperty('--park-lots', String(1 - opacity))
+    map.style.setProperty('--park-approach', String(roofApproach(zoom, opacity)))
     // Hide map annotations before the street zoom magnifies their text.
     map.style.setProperty('--park-markers', String(1 - ease(clamp(phase / 0.32))))
     // Reveal the street around the camera target first. Keep the other
@@ -1336,7 +1351,7 @@ export function createHills(
   }
   function open(press?: PointerEvent, target?: HTMLElement) {
     if (signal.aborted || modal.open) return
-    requested = target ? outer.pick(target) : undefined
+    requested = target ? outer.pick(target, press) : undefined
     directMarket = target === store
     if (target && !requested && !directMarket) return
     modal.toggleAttribute('data-store', directMarket)

@@ -13,6 +13,7 @@ import { buildSeconds, construction, constructionPhase } from './hills-construct
 import { monitors, screenPose } from './kit'
 import { projectMonitor } from './monitor-outline'
 import { loftScale } from './studio-stairs'
+import { paintRoofs, type RoofTile } from './hills-roofs'
 import { interior } from './hills-interior'
 import { homeEntrances } from './home-entrances'
 import { shell, garden } from './hills-villas'
@@ -531,6 +532,22 @@ export class HillsStage {
     shadow.map = null
     this.shadowSpan = 0
   }
+  // Borrow this view's renderer even when only the outlying addresses
+  // changed. Never keep a second street or a WebGL context per house.
+  drawRoofs(tiles: RoofTile[], reveal = false) {
+    const opened = reveal ? cutaway(tiles[0]!.parcel, this.night, this.surfaces) : undefined
+    const { renderer } = this
+    try {
+      renderer.setClearAlpha(0)
+      opened?.update(1, 0, streetYaw)
+      paintRoofs(renderer, tiles, this.night, opened?.root)
+    } finally {
+      opened?.dispose()
+      renderer.setClearAlpha(1)
+      if (this.canvas.isConnected) this.resize(this.w, this.h, true)
+      else this.parkBuffers()
+    }
+  }
   // Render only the neighbourhood of the house, in the unmodified map
   // projection. The resident, garden and room use their real world positions.
   // No pan or zoom is applied, and no file or conversation is requested.
@@ -658,10 +675,11 @@ export class HillsStage {
     }
     return frame
   }
-  approach(p: Parcel) {
+  approach(p: Parcel, ratio?: number) {
     const center = p.center.clone()
     center.y += 1.35
-    this.current = this.street = { ...this.street, center }
+    const span = ratio ? mapShot([p], ratio).span : this.street.span
+    this.current = this.street = { ...this.street, center, span }
   }
   overview() {
     this.street = this.page < 0 ? areaShot(this.page, this.w, this.h) : mapShot(this.parcels, this.w / this.h)

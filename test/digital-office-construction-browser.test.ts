@@ -294,7 +294,8 @@ async function exercise(park: boolean) {
       const site = district.plots[23]!
       const pt = district.town(site)
       const roof = project(pt.x, pt.z, 0.155 + (district.level(site.x, site.z) + 1.85) * district.scale)
-      const atlas = scene.locator('canvas.park-roofs')
+      const tile = mine.locator('[data-outer-home="' + site.lot + '"]')
+      const atlas = tile.locator('canvas.park-roofs')
       await atlas.waitFor()
       const pixel = await atlas.evaluate(
         (canvas: HTMLCanvasElement, p: { u: number; v: number }) => {
@@ -313,6 +314,16 @@ async function exercise(park: boolean) {
       )
       expect(pixel.alpha).toBeGreaterThan(175)
       expect(pixel.area).toBe(String(district.area.lot))
+      // Hover opens just this home. The door, shadow and neighbours stay
+      // anchored while the outer roof fades, just as on the south bank.
+      await tile.hover()
+      await scene.locator('#hill-name').filter({ hasText: '演练用户 · 04-24 号' }).waitFor()
+      await tile.locator('canvas.hill-patch[data-open]').waitFor()
+      expect(await atlas.evaluate((el: Element) => getComputedStyle(el).opacity)).toBe('0')
+      expect(await scene.locator('canvas.park-roofs').count()).toBe(2)
+      await tab.mouse.move(4, 4)
+      await tile.locator('canvas.hill-patch').waitFor({ state: 'detached' })
+      expect(await atlas.evaluate((el: Element) => getComputedStyle(el).opacity)).toBe('1')
       await mine.hover()
       await scene
         .locator('#venue-pin')
@@ -320,7 +331,7 @@ async function exercise(park: boolean) {
         .waitFor()
       expect(await outside.count()).toBe(12)
       await capture('occupied')
-      await mine.click()
+      await tile.click()
       await hills.waitFor()
       expect(await building.count()).toBe(0)
       expect(await hills.locator('.hill-pins button').count()).toBe(1)
