@@ -1,3 +1,5 @@
+import { DELTA_PART_SIZE } from './release-delta-parts.mjs'
+import { encodeReleasePart, prepareReleaseDelta } from './release-delta-upload.mjs'
 import { open, stat } from 'node:fs/promises'
 import { resolve4 } from 'node:dns/promises'
 import https from 'node:https'
@@ -119,8 +121,6 @@ export async function uploadFileMultipart(options) {
     contentType,
     cacheControl,
     sha512,
-    partSize = DEFAULT_MULTIPART_PART_SIZE,
-    concurrency = DEFAULT_MULTIPART_CONCURRENCY,
     maxPartAttempts = 4,
     retryDelayMs = 1_000,
     fetchImpl,
@@ -134,6 +134,14 @@ export async function uploadFileMultipart(options) {
     throw new Error(`Multipart uploader endpoint is not an approved Wrangler Worker: ${endpoint}`)
   }
   if (!token) throw new Error('Multipart uploader token is required.')
+  let delta
+  try {
+    delta = await prepareReleaseDelta(options)
+  } catch (error) {
+    console.warn('Cannot reuse the preceding release for %s: %s', key, error.message)
+  }
+  const partSize = options.partSize ?? (delta ? DELTA_PART_SIZE : DEFAULT_MULTIPART_PART_SIZE)
+  const concurrency = options.concurrency ?? (delta ? 3 : DEFAULT_MULTIPART_CONCURRENCY)
   if (!Number.isSafeInteger(partSize) || partSize <= 0) {
     throw new Error(`Invalid multipart part size: ${partSize}`)
   }
@@ -154,6 +162,10 @@ export async function uploadFileMultipart(options) {
         ...init.headers
       }
     })
+    if (response.status === 409 && init.headers?.['x-sherlock-delta'] && (await response.clone().json()).retryFullPart) {
+      await response.body?.cancel()
+      return undefined
+    }
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
       throw new Error(`R2 multipart ${init.method} ${pathname} failed (${response.status}): ${detail}`)
@@ -173,6 +185,7 @@ export async function uploadFileMultipart(options) {
 
   const uploadedParts = []
   let completedBytes = 0
+  let reusedBytes = 0
   try {
     const partCount = Math.ceil(totalBytes / partSize)
     const file = await open(source, 'r')
@@ -189,16 +202,24 @@ export async function uploadFileMultipart(options) {
           throw new Error(`Could only read ${bytesRead} of ${length} bytes for part ${partNumber}.`)
         }
         const query = new URLSearchParams({ key, version, uploadId, partNumber: String(partNumber) })
+        let encoded = encodeReleasePart(delta, position, chunk)
         let response
         let lastError
         for (let attempt = 1; attempt <= maxPartAttempts; attempt += 1) {
           try {
-            response = await request(`/multipart/part?${query}`, {
+            const put = (body, extra) => request(`/multipart/part?${query}`, {
               method: 'PUT',
-              headers: { 'content-type': 'application/octet-stream' },
-              body: chunk,
+              headers: { 'content-type': 'application/octet-stream', 'content-length': String(body.length), ...extra },
+              body,
               duplex: 'half'
             })
+            if (encoded) {
+              response = await put(encoded.body, {
+                'x-sherlock-delta': encoded.header
+              })
+              if (!response) encoded = undefined
+            }
+            if (!encoded) response = await put(chunk)
             break
           } catch (error) {
             lastError = error
@@ -213,6 +234,7 @@ export async function uploadFileMultipart(options) {
           throw new Error(`R2 multipart part ${partNumber} did not return an etag.`)
         }
         uploadedParts.push({ partNumber, etag: result.etag })
+        if (encoded) reusedBytes += length - encoded.body.length
         completedBytes += length
         onProgress({ key, completedBytes, totalBytes })
       }
@@ -223,6 +245,7 @@ export async function uploadFileMultipart(options) {
     const failed = results.find((result) => result.status === 'rejected')
     if (failed) throw failed.reason
     uploadedParts.sort((left, right) => left.partNumber - right.partNumber)
+    if (delta) console.error('R2 %s from %s: %d bytes reused, %d payload bytes excluding retries', key, delta.previous, reusedBytes, completedBytes - reusedBytes)
     await request('/multipart/complete', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

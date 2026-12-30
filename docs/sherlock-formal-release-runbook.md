@@ -15,7 +15,7 @@
 3. 兼容桥外层签名必须使用 `Sherlock Desktop Update Signing`，指纹 `8B8FCCFB659D94D5C9A9CE2B735EB0FAE457CC7B`；其外层 Info.plist 与指定要求都必须为 `io.dsh.desktop`，内嵌的已公证正式 App 才是 `com.evanarts.sherlock`。
 4. 公证通道必须使用 `Developer ID Application: yafeng he (FAV8TLDK73)`，指纹 `DDFBC7F4DA5EC49721E454BB06329C6D1E8A7B9F`，并通过 Apple notarization、stapling 和 Gatekeeper 检查。
 5. 旧自签名身份备份位于 `/Users/heyafeng/Documents/Sherlock Release Backup/Sherlock-Desktop-Update-Signing-8B8FCCFB.p12`；密码存于 macOS 钥匙串，service 为 `Sherlock Update Signing P12 Backup Password`，account 为 `Sherlock Release Backup`。
-6. 先上传并验证不可变版本资源。再写入一份 R2 生效记录 `channels/desktop-stable.json`，同时切换所有正式更新源和 macOS 稳定下载。
+6. 优先上传差分，先验证并开放三端客户端更新，再补传新装 DMG。按第 4.1 节切换。生效记录只允许引用可用文件，保留旧包缓存、完整下载回退和上一版 DMG。
 7. 不丢弃、覆盖或顺手提交用户的无关改动；禁止 `git add -A`、强推和直接推送上游 `origin/main`。正式构建必须从干净的本地 `main` 提交执行，且不得遗漏其他本地分支中准备发布的提交。
 8. 三端验收绑定同一版本与提交。Windows 必须通过真实可信的 Authenticode 验签。Linux 归档包含对应架构的 AppImage 和更新清单。
 9. 两个 generic 更新通道及手工嵌入的 `app-update.yml` 必须设置 `useMultipleRangeRequest: false`，以单段 Range 传输差分数据，避免 CDN 多段响应格式差异导致全量回退。保留 updater 的旧包缓存和 SHA-512 校验；没有缓存、旧 blockmap 不可用或差分校验失败时，仍由更新器安全回退全量下载。此客户端配置只对安装了该配置的新客户端生效，不能追溯修改已发布客户端。
@@ -28,7 +28,7 @@ Windows 和 Linux 的统一下载页为 [EWork Odyssey 下载](https://updates.e
 
 ## 升级验证范围（用户要求，2026-09-07）
 
-使用本地最终安装包完成新版本功能验收。公开更新阶段只做差分、签名、包完整性、更新源、Range、缓存和合成文件 SHA-512 检查。差分不可用时记录真实结果。
+使用本地最终安装包完成新版本功能验收。一次只启动一个隔离验收客户端，退出并确认进程结束后再启动下一个。不要关闭用户日常客户端或其他任务的实例。迁移和数据隔离采用先后启动验证。公开更新阶段只做差分、签名、包完整性、更新源、Range、缓存和合成文件 SHA-512 检查。差分不可用时记录真实结果。
 
 ## 1. 发布前检查
 
@@ -254,9 +254,21 @@ node scripts/publish-cloudflare-release.mjs \
 cat "$sherlock_release_tmp/cloudflare-upload-plan.json"
 ```
 
-确认计划先执行 `immutable`，最后只写一个 `activation`，再去掉 `--dry-run` 正式发布。脚本在写入 R2 前验证两套 macOS ZIP 的时间戳，重新生成 blockmap 并核对实际待上传的 blockmap，再从各自公开更新源读取上一版索引，输出预计传输字节、整包大小、复用字节和差分比例。时间戳未归一化、blockmap 缺失或不匹配、没有可复用区块时停止上传。单一发布者上传并验证全部不可变资源的公开大小、校验值和单段 Range，随后一次写入生效记录，所有更新源和 macOS 稳定下载统一切换。客户端在各自下一次检查更新时看到同一正式版本。
+确认完整计划先列出 `immutable`，最后仅有一项 `activation`。保留完整预演计划供后续清理。正式执行采用第 4.1 节的分阶段命令。脚本在写入 R2 前验证两套 macOS ZIP 的时间戳，重新生成 blockmap 并核对实际待上传的 blockmap，再从各自公开更新源读取上一版索引，输出预计传输字节、整包大小、复用字节和差分比例。时间戳未归一化、blockmap 缺失或不匹配、没有可复用区块时停止上传。
 
-传输中断时，用原归档加 `--resume` 验证并复用已上传的不可变资源。生效之后如需恢复，先按第 5 节回滚一个生效记录，再核实公开通道版本和原始归档。已被用户取得的版本号禁止复用。
+### 4.1 优先上传差分并先开放客户端更新
+
+从 2.1.3 之后的发布开始，先用上一版已验收归档生成上传差分。临时上传 Worker 从 R2 读取同通道、同名旧包片段，与新字节合并为分片。每片按本地新包的 SHA-256 验证，旧包不可用或片段不一致时补传该片。目标 ZIP、AppImage 和 EXE 必须能提供完整 GET 和任意单段 Range，保证老客户端没有缓存时也能更新。独立索引随包发布，Linux 索引内嵌。单独上传索引不能切换。
+
+先保存上一版桌面生效记录、Windows 签名清单和已核验的完整归档。将 `SHERLOCK_DELTA_BASE` 设为上一版的绝对路径 `<旧版本>/archive`，其上一级有 `acceptance.json`。新产物使用相同归档目录结构时可自动发现旧版，仍应核对实际选择的版本。记录上传正文、复用量和用户差分下载量，三者口径不同。
+
+首次使用前核对下载 Worker。两个稳定 DMG 地址均须返回相同的版本、字节数、摘要以及 `x-sherlock-dmg-version` 和 `x-sherlock-desktop-version`。缺少支持时先核对线上 Worker 版本、路由和 R2 绑定，按已验收的 `config/sherlock-stable-download-worker.toml` 更新下载 Worker，复验原有更新源、HEAD、完整回退与 Range。无法确认时保留原有通道，使用先验证全部文件的一次性发布流程。
+
+1. 同一提交完成构建、安装验收、签名和完整预演。保留上述所有发布参数，去掉 `--dry-run`，加 `--stage-updates`。Windows Dev 预览另用 `scripts/publish-windows-preview-release.mjs` 的原参数加 `--stage`，暂不传 `--publish`。此时客户端仍看到上一版。
+2. 从固定版本路径按第 5 节完成各通道公开差分、索引、签名、SHA-512、缓存和 Range 验证，核对 Windows 预览签名清单与两项已上传文件。确认旧更新源未变。桌面发布命令把阶段参数换为 `--activate-updates`，预览命令把 `--stage` 换为 `--publish`。验证五条更新源。临时记录 `desktop-updates-only.json` 的标准 Mac 清单只列 ZIP。两个新装下载地址仍提供已核验的旧 DMG，其他平台客户端和下载入口已更新。
+3. 用同一份本地构建和参数改为 `--finish-dmg`，上传 DMG。仅在先前的临时更新清单仍逐字匹配且固定文件都已验证时，才把下载入口切换到新 DMG 并恢复完整清单。核对第 5 节所有公开链接，之后才允许推进 Homebrew 和清理历史文件。
+
+上传中断时，暂存阶段加 `--resume` 复用已校验文件。DMG 阶段可以用同一份已验收归档重试 `--finish-dmg`。临时阶段保留旧 DMG、旧索引和回滚记录。若切换中断，先对照实际桌面与预览清单，按第 5 节恢复受影响的生效记录，重新核验各通道。禁止覆盖已发布文件或复用已被用户取得的版本号。
 
 ## 5. 公开更新源验证
 

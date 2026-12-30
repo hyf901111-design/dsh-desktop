@@ -4,6 +4,11 @@ declare const worker: {
     RELEASE_VERSION: string
     RELEASE_NAMESPACE?: 'windows-preview'
     SHERLOCK_RELEASES: {
+      get?(key: string, options: { range: { offset: number; length: number } }): Promise<{
+        size: number
+        range?: { offset: number; length: number }
+        arrayBuffer(): Promise<ArrayBuffer>
+      } | null>
       createMultipartUpload(key: string, options?: unknown): Promise<{ uploadId: string }>
       resumeMultipartUpload?(key: string, uploadId: string): unknown
     }
