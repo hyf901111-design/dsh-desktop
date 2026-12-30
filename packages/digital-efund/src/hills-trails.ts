@@ -73,8 +73,10 @@ function trailSamples() {
   }))
 }
 let samples: ReturnType<typeof trailSamples> | undefined
+export function parkWalks() {
+  return (samples ??= trailSamples())
+}
 export function parkSurroundings({ local, scale }: AreaSurvey) {
-  samples ??= trailSamples()
   const walks: { points: Point[]; radius: number }[] = []
   const margin = 340 * scale
   // Index the occupied ground in street metres, so a tall tree and a
@@ -92,7 +94,7 @@ export function parkSurroundings({ local, scale }: AreaSurvey) {
       }
     }
   }
-  for (const { points, radius } of samples) {
+  for (const { points, radius } of parkWalks()) {
     let run: Point[] = []
     const width = radius / scale
     function flush() {

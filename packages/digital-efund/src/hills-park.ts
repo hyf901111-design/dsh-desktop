@@ -980,12 +980,7 @@ export function district(homes: Resident[], night: boolean, page = 0, roomLot?: 
   const room = roomLot === undefined ? undefined : plotFor(roomLot)
   const terrain = countryside.bind(null, night, river, [...occupied], roads, local)
   const land = new T.Mesh(terrain(room), new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))
-  const shade = new T.ShadowMaterial({
-    color: 0x182219,
-    opacity: night ? 0.26 : 0.36,
-    side: T.DoubleSide,
-    depthWrite: false,
-  })
+  const shade = groundShadow(night)
   const overlay = new T.Mesh(land.geometry, [shade, land.material])
   land.receiveShadow = overlay.receiveShadow = true
   overlay.visible = false
@@ -1052,6 +1047,15 @@ export function district(homes: Resident[], night: boolean, page = 0, roomLot?: 
   }
 }
 export type Parcel = ReturnType<typeof district>['parcels'][number]
+
+export function groundShadow(night: boolean) {
+  return new T.ShadowMaterial({
+    color: 0x182219,
+    opacity: night ? 0.26 : 0.36,
+    side: T.DoubleSide,
+    depthWrite: false,
+  })
+}
 
 export function districtLights(night: boolean, span: number, focus: T.Vector3) {
   const sky = new T.HemisphereLight(night ? 0x98b8ed : 0xfff8f0, night ? 0x737087 : 0xd9cba9, night ? 1.36 : 1.87)

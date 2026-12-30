@@ -289,7 +289,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   const residentialTarget = (node?: HTMLElement) => node?.matches('[data-outer-lot], #town-market')
   function highlight(target?: HTMLElement) {
     if (lit === target) return
-    if (lit === hills.button || lit?.id === 'town-market') hills.leave()
+    if (lit === hills.button || residentialTarget(lit)) hills.leave()
     lit?.removeAttribute('data-lit')
     lit = target
     if (!target) {

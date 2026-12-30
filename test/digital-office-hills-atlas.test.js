@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { DirectionalLight, Group, Vector3, WebGLRenderer, WebGLRenderTarget } from 'three'
-import { paintAtlas } from '../packages/digital-efund/src/hills-kit'
+import { paintRoofs } from '../packages/digital-efund/src/hills-roofs'
+import { homeDesign } from '../packages/digital-efund/src/home-design'
+import { residentialAreas } from '../packages/digital-efund/src/hills-plan'
 import { valley } from '../packages/digital-efund/src/hills-overview'
 import { HillsStage } from '../packages/digital-efund/src/hills-stage'
 
@@ -82,14 +84,22 @@ function atlas(width, height, sample, renderer) {
 it('主区与外区分片覆盖全部行，两张图共用一块缓冲并在完成后释放阴影', () => {
   const { stage, canvas, renderer, release } = setup()
   const main = atlas(1352, 832, 2, renderer)
-  const outer = atlas(2304, 1728, 1, renderer)
-  const drawRoofs = vi.fn()
-  stage.aerial(main.target, false, false, gl => paintAtlas(gl, outer.target, 1, drawRoofs))
-  expect([main.covered(), outer.covered()]).toEqual([832, 1728])
-  expect(renderer.render).toHaveBeenCalledTimes(4)
-  expect(drawRoofs).toHaveBeenCalledTimes(4)
-  expect(renderer.setDrawingBufferSize.mock.calls).toEqual([[2704, 432, 1], [1, 1, 1]])
-  expect(release).toHaveBeenCalledOnce()
+  const drawImage = vi.fn()
+  const getContext = () => ({ drawImage, createRadialGradient: () => ({ addColorStop() {} }), fillRect() {} })
+  vi.stubGlobal('document', { createElement: () => ({ getContext }) })
+  const tiles = residentialAreas.flatMap(a => a.plots).slice(0, 33).map(plot => ({
+    parcel: { plot, design: homeDesign('resident-' + plot.lot, plot.lot, 1) },
+    canvas: { getContext },
+  }))
+  stage.aerial(main.target, false, false, gl => paintRoofs(gl, tiles, false))
+  expect(main.covered()).toBe(832)
+  expect(renderer.render).toHaveBeenCalledTimes(6)
+  expect(drawImage).toHaveBeenCalledTimes(33)
+  for (const [i, args] of drawImage.mock.calls.entries()) {
+    expect(args).toEqual([canvas, (i % 16) * 160, Math.floor((i % 32) / 16) * 160, 160, 160, 0, 0, 80, 80])
+  }
+  expect(renderer.setDrawingBufferSize.mock.calls).toEqual([[2704, 432, 1], [2560, 320, 1], [1, 1, 1]])
+  expect(release).toHaveBeenCalledTimes(2)
   expect([stage.width, stage.height]).toEqual([2704, 1664])
   const landmark = new Vector3(83, 3, 14)
   const center = stage.project(landmark)
@@ -97,10 +107,10 @@ it('主区与外区分片覆盖全部行，两张图共用一块缓冲并在完�
   expect([canvas.width, canvas.height]).toEqual([1020, 1820])
   stage.aerial(main.target, false, true)
   expect(stage.project(landmark)).toEqual(center)
-  expect(renderer.render).toHaveBeenCalledTimes(5)
-  expect(release).toHaveBeenCalledTimes(2)
+  expect(renderer.render).toHaveBeenCalledTimes(7)
+  expect(release).toHaveBeenCalledTimes(3)
   stage.dispose()
-  expect(release).toHaveBeenCalledTimes(2)
+  expect(release).toHaveBeenCalledTimes(3)
   expect(renderer.forceContextLoss).toHaveBeenCalledOnce()
 })
 
