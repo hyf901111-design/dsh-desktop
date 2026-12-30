@@ -97,15 +97,22 @@ function cutaway(p: Parcel, night: boolean, s: Surfaces, viewer?: TownAvatar) {
     edge(planes[1]!, -1, 0, spanX, side)
     edge(planes[2]!, 0, 1, spanZ, -cos(angle))
   }
-  const finishes = streetFinishes()
-  const roof = new Avenue(night, finishes)
-  shell(roof.at(), p.design)
-  const outside = roof.finish()
-  outside.position.copy(p.center)
-  outside.rotation.y = p.plot.yaw
-  for (const m of [finishes.stone, finishes.light]) m.transparent = true
   const root = new T.Group()
-  root.add(inside.structure, outside)
+  root.add(inside.structure)
+  // A direct return or a map preview shows only the interior. The extra
+  // transparent shell is needed only while entering or leaving the room.
+  function makeShell() {
+    const finishes = streetFinishes()
+    const roof = new Avenue(night, finishes)
+    shell(roof.at(), p.design)
+    const outside = roof.finish()
+    outside.position.copy(p.center)
+    outside.rotation.y = p.plot.yaw
+    for (const m of [finishes.stone, finishes.light]) m.transparent = true
+    root.add(outside)
+    return { finishes, roof, outside }
+  }
+  let exterior: ReturnType<typeof makeShell> | undefined
   // Give rooms their own warm daylight, without brightening the rest
   // of the district when the exterior is in evening mode.
   const glow = new T.PointLight(0xffd59c, 0, 9, 1.36)
@@ -122,24 +129,28 @@ function cutaway(p: Parcel, night: boolean, s: Surfaces, viewer?: TownAvatar) {
     update(amount: number, reading: number, yaw: number) {
       section(yaw, reading)
       const reveal = smoothstep(amount, 0.39, 0.954)
-      outside.visible = reveal < 1
       inside.structure.visible = reveal > 0.003
-      finishes.stone.opacity = finishes.light.opacity = 1 - reveal
-      finishes.shade.opacity = finishes.glow.opacity = 0.412 * (1 - reveal)
       glow.intensity = reveal * (night ? 19 : 5)
       entrance.intensity = reveal * (night ? 5.7 : 2.2)
       skylight.intensity = reveal * (night ? 3.65 : 0.97) + reading * 1.7
       // Light an adjacent property if applicable, but do not let a tall
       // plant or the former rooftop cast a shadow across the living room.
-      outside.traverse((n) => {
-        if (n instanceof T.Mesh && n.material === finishes.stone) n.castShadow = reveal < 0.08
-      })
+      if (reveal < 1) exterior ??= makeShell()
+      if (exterior) {
+        const { outside, finishes } = exterior
+        outside.visible = reveal < 1
+        finishes.stone.opacity = finishes.light.opacity = 1 - reveal
+        finishes.shade.opacity = finishes.glow.opacity = 0.412 * (1 - reveal)
+        outside.traverse((n) => {
+          if (n instanceof T.Mesh && n.material === finishes.stone) n.castShadow = reveal < 0.08
+        })
+      }
     },
     dispose() {
       for (const m of materials) m.dispose()
       inside.dispose()
-      roof.dispose()
-      finishes.dispose()
+      exterior?.roof.dispose()
+      exterior?.finishes.dispose()
       root.removeFromParent()
     },
   }
@@ -211,6 +222,7 @@ export class HillsStage {
     private reduced: MediaQueryList,
     private redraw: (rendered: HTMLCanvasElement) => void,
     readonly page = 0,
+    roomLot?: number,
   ) {
     this.renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
     this.renderer.localClippingEnabled = true
@@ -218,7 +230,7 @@ export class HillsStage {
     this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.setClearColor(night ? 0x142537 : 0x9eb78a, 1)
-    this.park = district(homes, night, page)
+    this.park = district(homes, night, page, roomLot)
     this.lights = districtLights(night, 98, new T.Vector3())
     this.scene.add(this.park.root, this.lights.root)
     this.w = canvas.clientWidth || 1
@@ -431,6 +443,7 @@ export class HillsStage {
   }
   private draw() {
     const lens = this.projectCamera()
+    this.park.ensureTerrain?.(lens)
     this.shadows()
     this.renderer.render(this.scene, lens)
   }
@@ -878,6 +891,7 @@ export class HillsStage {
     if (this.house) this.fly(this.insideShot(on), 793, done)
   }
   exit(done: () => void) {
+    this.park.ensureTerrain?.()
     this.fly(this.street, 885, () => {
       this.clearRoom()
       this.draw()

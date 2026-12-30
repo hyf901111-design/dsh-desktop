@@ -669,7 +669,7 @@ export function createHills(
     stage = undefined
     sites.bind(controls.wrapper, homes, index)
     try {
-      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, index)
+      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, index, resume?.lot)
       if (reuse) stage.arrive(view().w, view().h)
       // Follow the exact garden that was clicked. The old projection is
       // usable only after the same organization and residents are verified.

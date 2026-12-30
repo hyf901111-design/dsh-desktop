@@ -85,10 +85,7 @@ function terrainBuffer(night: boolean, level: typeof groundHeight) {
     geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
     geometry.setIndex(indices)
     geometry.computeVertexNormals()
-    const surface = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })
-    const land = new T.Mesh(geometry, surface)
-    land.receiveShadow = true
-    return land
+    return geometry
   }
   return { positions, faces, push, quad, finish }
 }
@@ -98,12 +95,18 @@ function terrainBuffer(night: boolean, level: typeof groundHeight) {
 type LocalStreets = (typeof residentialAreas)[number] &
   ReturnType<typeof parkSurroundings> &
   ReturnType<typeof areaRiver>
+
+// A return through a computer starts in a cutaway. Terrain only receives
+// shadows, so we need the part under the camera, not the distant valley.
+const roomRadius = 72
+
 function countryside(
   night: boolean,
   river: River | undefined,
   residents: Plot[],
   roads: StreetEnds,
   local?: LocalStreets,
+  room?: Point,
 ) {
   const mains = local?.avenues ?? avenueCount
   const lots: Point[] = local ? residents : [...residents, workshopSite, firstCrossing]
@@ -114,36 +117,73 @@ function countryside(
   const zs = [-1200, -500, -280, ...Array.from({ length: 133 }, (_, i) => -198 + 3 * i), 280, 500, 1200, -19]
   xs.sort((a, b) => a - b)
   zs.sort((a, b) => a - b)
+  // Preserve one extra quad outside each edge for vertex normals. Advance
+  // the seed even over skipped vertices so lawn and flowers stay identical.
+  function extent(axis: number[], center: number) {
+    if (!room) return [0, axis.length - 1] as const
+    const start = axis.findIndex((value) => value >= center - roomRadius)
+    const end = axis.findIndex((value) => value > center + roomRadius)
+    return [max(0, start - 2), end < 0 ? axis.length - 1 : min(axis.length - 1, end + 1)] as const
+  }
+  const [left, right] = extent(xs, room?.x ?? 0)
+  const [top, bottom] = extent(zs, room?.z ?? 0)
+  const stride = right - left + 1
   const rng = random(224)
-  for (const [j, z] of zs.entries())
+  for (const [j, z] of zs.entries()) {
+    const rowLots = lots.filter((p) => abs(z - p.z) < 19)
+    const rowFronts = frontages.filter((p) => abs(z - p.z) < 11)
     for (const [i, x] of xs.entries()) {
-      if (i && j) quad(positions.length / 3 - 1 - xs.length, xs.length)
-      const light = 0.87 + 0.107 * cos(z * 0.16 + x * 0.13) + 0.065 * sin(x * 0.4 - z * 0.11) + 0.083 * rng()
+      const variation = rng()
+      if (i < left || i > right || j < top || j > bottom) continue
+      if (i > left && j > top) quad(positions.length / 3 - 1 - stride, stride)
+      const light = 0.87 + 0.107 * cos(z * 0.16 + x * 0.13) + 0.065 * sin(x * 0.4 - z * 0.11) + 0.083 * variation
       // Join adjoining gardens with soft patches of grass. Do not paint
       // road markings, curbs or empty lots onto the overview.
       let radius = 19 * 19
-      for (const p of lots) {
+      for (const p of rowLots) {
         const dx = x - p.x,
           dz = z - p.z
-        if (abs(dx) < 19 && abs(dz) < 19) radius = min(radius, dx * dx + dz * dz)
+        if (abs(dx) < 19) radius = min(radius, dx * dx + dz * dz)
       }
       const garden = 1 - T.MathUtils.smoothstep(radius, 55, 361)
       let front = 0
-      for (const p of frontages) {
+      for (const p of rowFronts) {
         const dx = x - p.x,
           dz = z - p.z
-        if (abs(dx) < 20 && abs(dz) < 11)
-          front = max(front, 1 - T.MathUtils.smoothstep((dx * dx) / 400 + (dz * dz) / 121, 0, 1))
+        if (abs(dx) < 20) front = max(front, 1 - T.MathUtils.smoothstep((dx * dx) / 400 + (dz * dz) / 121, 0, 1))
       }
       const color = abs(x) + abs(z) > 260 ? (night ? 0x2f4f4c : 0x719666) : night ? 0x344b3f : grass
       push(x, z, 0, color, light * (1 - 0.169 * garden + 0.129 * front), garden, front)
     }
+  }
+
+  // Retain all crossing segments (even with both ends outside), plus their
+  // neighbours for smooth normals. Use original indices for curves and flares.
+  function ribbon(points: Point[], radius: number) {
+    if (!room) return [0, points.length - 1] as const
+    const r = roomRadius + radius
+    let start = points.length,
+      end = -1
+    for (let i = 1; i < points.length; i++) {
+      const a = points[i - 1]!,
+        b = points[i]!
+      if (
+        max(a.x, b.x) < room.x - r || min(a.x, b.x) > room.x + r ||
+        max(a.z, b.z) < room.z - r || min(a.z, b.z) > room.z + r
+      ) continue
+      start = min(start, max(0, i - 2))
+      end = min(points.length - 1, i + 1)
+    }
+    return [start, end] as const
+  }
 
   // Use one ribbon per route. Curb stones, concrete strips and the driving
   // surface share vertices all the way around the bend.
   function strip(points: Point[], segments: [number, number, number][], flare = 0) {
     const bands = segments.length * 2 - 2
-    for (const [i, p] of points.entries()) {
+    const [start, end] = ribbon(points, max(...segments.map(([w]) => abs(w))) * (1 + flare))
+    for (let i = start; i <= end; i++) {
+      const p = points[i]!
       const a = points[i - 1] ?? p
       const b = points[i + 1] ?? p
       const cross = (1 + flare * Math.min(1, i / 37) ** 2) / (distance(a, b) || 1)
@@ -152,7 +192,7 @@ function countryside(
       for (let j = 1; j < segments.length; j++) {
         const [w0, y0, c] = segments[j - 1]!
         const [w1, y1] = segments[j]!
-        if (i) quad(positions.length / 3 - bands, bands)
+        if (i > start) quad(positions.length / 3 - bands, bands)
         push(p.x + w0 * dx, p.z + w0 * dz, y0, c)
         push(p.x + w1 * dx, p.z + w1 * dz, y1, c)
       }
@@ -238,9 +278,14 @@ function countryside(
       [1.025, night ? 0x625836 : 0xd8bd82],
       [1.11, night ? 0x293c2e : 0x89ae66],
     ]
-    for (const [i, { left, right }] of water.rows.entries()) {
+    const [start, end] = ribbon(
+      water.rows.map((row) => row.point),
+      max(...water.rows.map((row) => row.half)) * 1.11,
+    )
+    for (let i = start; i <= end; i++) {
+      const { left, right } = water.rows[i]!
       for (const [j, [v, col]] of border.entries()) {
-        if (i && j) quad(positions.length / 3 - 1 - border.length, border.length)
+        if (i > start && j) quad(positions.length / 3 - 1 - border.length, border.length)
         const t = (1 + v) / 2
         push(left.x + (right.x - left.x) * t, left.z + (right.z - left.z) * t, 0.129, col)
       }
@@ -289,6 +334,7 @@ function countryside(
       z = rng() * 375 - 190
     const w = 0.048 + rng() * 0.193
     const color = night ? (rng() < 0.5 ? 0x3d574b : 0x5d806a) : rng() < 0.5 ? 0x779451 : 0x9dbd78
+    if (room && (abs(x - room.x) > roomRadius + 1 || abs(z - room.z) > roomRadius + 1)) continue
     const n = positions.length / 3
     push(x - w, z, 0.016, color)
     push(x + w, z - 0.06, 0.017, color)
@@ -298,19 +344,10 @@ function countryside(
   // In the overview the baked grass already contains the town's trees,
   // lamp posts and paths. Draw only contact shadows and the approach
   // to the market over it. Never wash the park out with a second lawn.
-  const land = finish()
-  const shade = new T.ShadowMaterial({
-    color: 0x182219,
-    opacity: night ? 0.26 : 0.36,
-    side: T.DoubleSide,
-    depthWrite: false,
-  })
-  land.geometry.addGroup(0, streetsStart, 0)
-  land.geometry.addGroup(streetsEnd, approachEnd - streetsEnd, 1)
-  const overlay = new T.Mesh(land.geometry, [shade, land.material])
-  overlay.receiveShadow = true
-  overlay.visible = false
-  return { land, overlay, shade }
+  const geometry = finish()
+  geometry.addGroup(0, streetsStart, 0)
+  geometry.addGroup(streetsEnd, approachEnd - streetsEnd, 1)
+  return geometry
 }
 
 // Taller pines and broad crowns carry the silhouette of the park through
@@ -399,19 +436,38 @@ function siteClearance(plots: Plot[]) {
   }
 }
 const clearOfSites = siteClearance(hillside.plots)
-function awayFromRoad(p: Point, river: River) {
-  if (gardenWalks.some((path) => path.some((q, i) => distance(p, q) < 4.1 + Math.min(1, i / 37) ** 2 * 4.45)))
-    return false
-  if (
-    river.walk.some((t) => distance(p, t) < 3.9) ||
-    river.farWalk.some((t) => distance(p, t) < 5.2) ||
-    river.nearDiner(p, 3.8) ||
-    river.wet(p, 3.5)
-  )
-    return false
-  for (const route of hillside.paths)
-    for (const pt of route) if (abs(pt.x - p.x) < 5.6 && distance(p, pt) < 5.6) return false
-  return true
+function nearSample(p: Point, path: readonly Point[], radius: number, step = 1) {
+  for (let i = 0; i < path.length; i += step) {
+    const q = path[i]!
+    if (abs(p.x - q.x) < radius && abs(p.z - q.z) < radius && distance(p, q) < radius) return true
+  }
+  return false
+}
+
+// For each planting candidate only test the road samples whose clearance
+// extends into its row. The final distance and boundary test are unchanged.
+function roadside(river: River) {
+  const rows = new Map<number, { p: Point; r: number }[]>()
+  function add(p: Point, r: number) {
+    const entry = { p, r }
+    for (let i = Math.floor((p.z - r) / 8); i <= Math.floor((p.z + r) / 8); i++) {
+      let row = rows.get(i)
+      if (!row) rows.set(i, (row = []))
+      row.push(entry)
+    }
+  }
+  for (const path of gardenWalks) path.forEach((p, i) => add(p, 4.1 + min(1, i / 37) ** 2 * 4.45))
+  for (const path of hillside.paths) for (const p of path) add(p, 5.6)
+  for (const p of river.walk) add(p, 3.9)
+  for (const p of river.farWalk) add(p, 5.2)
+  return (p: Point) => {
+    const row = rows.get(Math.floor(p.z / 8))
+    return (
+      row?.some(({ p: q, r }) => abs(q.x - p.x) < r && distance(q, p) < r) ||
+      river.nearDiner(p, 3.8) ||
+      river.wet(p, 3.5)
+    )
+  }
 }
 
 // The broad public walks are quiet, planted boulevards at street level.
@@ -428,7 +484,7 @@ function avenueGardens(k: Builder, local: LocalStreets, roads: StreetEnds, clear
       const p = feeder[i]!,
         next = feeder[i + side]!
       if (local.reserved(p, 2.25)) continue
-      if (paths.some((path, j) => j !== index && path.some((q) => distance(q, p) < 4.75))) break
+      if (paths.some((path, j) => j !== index && nearSample(p, path, 4.75))) break
       const bearing = Math.atan2(next.x - p.x, next.z - p.z)
       for (let stripe = -3; stripe <= 3; stripe++) {
         const x = p.x + stripe * 0.53 * cos(bearing)
@@ -467,8 +523,8 @@ function avenueGardens(k: Builder, local: LocalStreets, roads: StreetEnds, clear
         Math.abs(p.x) > 212 ||
         Math.abs(p.z) > 212 ||
         distance(p, points.at(-1)!) < 5 ||
-        walks.some((w) => w !== walk && w.points.some((q) => distance(p, q) < w.radius + 5)) ||
-        paths.some((path) => path.some((q) => distance(p, q) < 9)) ||
+        walks.some((w) => w !== walk && nearSample(p, w.points, w.radius + 5)) ||
+        paths.some((path) => nearSample(p, path, 9)) ||
         local.rows.some((row) => Math.abs(p.z - row.point.z) < row.half + 19 && distance(p, row.point) < row.half + 19)
       )
         continue
@@ -560,7 +616,7 @@ function landscape(
       next += distance(a, p)
       if (next < 5.64 || abs(p.x) > 245) continue
       next = 0
-      if (nearCourt(p, 1.8) || paths.some((path, k) => k !== index && path.some((t) => distance(p, t) < 6.32))) continue
+      if (nearCourt(p, 1.8) || paths.some((path, k) => k !== index && nearSample(p, path, 6.32))) continue
       if (local ? local.reserved(p, 5) : distance(p, firstCrossing) < 5.5) continue
       const y = level(p.x, p.z)
       const angle = Math.atan2(p.x - a.x, p.z - a.z)
@@ -584,7 +640,7 @@ function landscape(
         continue
       if (local && (local.reserved({ x, z }, 1) || !clear(x, z, 3.7, 0.51))) continue
       if (plots.some((lot) => distance({ x, z }, lot.gate) < 3.35 || distance({ x, z }, lot) < 8.15)) continue
-      if (paths.some((path, k) => k !== index && path.some((t) => distance({ x, z }, t) < 4.1))) continue
+      if (paths.some((path, k) => k !== index && nearSample({ x, z }, path, 4.1))) continue
       const side = beyond.at(x, level(x, z) + 0.009, z)
       lamps.push({ x, z })
       lantern(side, 3.7)
@@ -605,7 +661,7 @@ function landscape(
         plots.some((p) => distance(p, spot) < 9.6) ||
         lamps.some((p) => distance(p, spot) < 3.9) ||
         trees.some((p) => distance(p, spot) < 4.75) ||
-        paths.some((path) => path.some((p, i) => i % 4 === 0 && distance(p, spot) < 6))
+        paths.some((path) => nearSample(spot, path, 6, 4))
       )
         return
       const height = limit(x, z, h)
@@ -628,7 +684,7 @@ function landscape(
         local.reserved(spot, 1.25) ||
         !clear(spot.x, spot.z, 1.3, 0.71) ||
         lamps.some((a) => distance(a, spot) < 2.9) ||
-        paths.some((path) => path.some((a, i) => i % 3 === 0 && distance(a, spot) < 4.31))
+        paths.some((path) => nearSample(spot, path, 4.31, 3))
       )
         continue
       const patch = b.at(spot.x, level(spot.x, spot.z), spot.z, p.yaw)
@@ -650,7 +706,7 @@ function landscape(
       lamps.some((p) => distance(p, at) < 12.9) ||
       distance(at, firstCrossing) < 4.7 ||
       distance(at, workshopSite) < 10.6 ||
-      hillside.paths.slice(avenueCount).some((path) => path.some((q) => distance(q, at) < 4.37))
+      hillside.paths.slice(avenueCount).some((path) => nearSample(at, path, 4.37))
     )
       continue
     lamps.push(at)
@@ -663,18 +719,19 @@ function landscape(
   // including the future yards of residents who have not moved in yet.
   // Keep the survey and each crown on independent seeds. A moved house
   // may clear its own sight line, without reshuffling the rest of the park.
+  const isRoad = roadside(river)
   const position = random(527)
   for (let i = 0; i < 2770; i++) {
     const x = position() * 474 - 228,
       z = position() * 397 - 193
     if (
-      lamps.some((p) => distance({ x, z }, p) < 3.9) ||
+      nearSample({ x, z }, lamps, 3.9) ||
       (abs(x) < 12 && abs(z) < 8) ||
       distance({ x, z }, entrance) < 8.4 ||
       distance({ x, z }, workshopSite) < 10.6 ||
-      !awayFromRoad({ x, z }, river) ||
-      hillside.plots.some((lot) => distance({ x, z }, lot) < 9.79) ||
-      trees.some((t) => abs(t.x - x) < 3.89 && distance({ x, z }, t) < 3.89)
+      isRoad({ x, z }) ||
+      nearSample({ x, z }, hillside.plots, 9.79) ||
+      nearSample({ x, z }, trees, 3.89)
     )
       continue
     const r = random(2009 + i * 80747)
@@ -749,7 +806,7 @@ function landscape(
     const at = { x, z }
     if (
       !inOrchard(x, z, lens) ||
-      !awayFromRoad(at, river) ||
+      isRoad(at) ||
       limit(x, z, h) < h ||
       trees.some((p) => distance(at, p) < 4.15) ||
       !clearOfSites(x, z, h * 1.15, max(1.8, h * 0.4))
@@ -784,7 +841,7 @@ function landscape(
         distance({ x, z }, workshopSite) < 10.6 ||
         promenade.some((t) => distance({ x, z }, t) < 4.3) ||
         hillside.plots.some((lot) => distance(lot, { x, z }) < 8.95 || distance(lot.gate, { x, z }) < 6.11) ||
-        hillside.paths.slice(avenueCount).some((path) => path.some((q) => distance(q, { x, z }) < 5.1))
+        hillside.paths.slice(avenueCount).some((path) => nearSample({ x, z }, path, 5.1))
       )
         continue
       if (!clearOfSites(x, z, 8.7, 2.12)) continue
@@ -874,7 +931,7 @@ export function pathsToDoors(k: Builder, p: Plot) {
   }
 }
 
-export function district(homes: Resident[], night: boolean, page = 0) {
+export function district(homes: Resident[], night: boolean, page = 0, roomLot?: number) {
   const area = residentialAreas[-page - 1]
   const local = area && { ...area, ...parkSurroundings(area), ...areaRiver(area) }
   const finishes = streetFinishes()
@@ -920,7 +977,42 @@ export function district(homes: Resident[], night: boolean, page = 0) {
     local?.walks ?? [],
     local?.rows ?? river!.rows,
   )
-  const { land, overlay, shade } = countryside(night, river, [...occupied], roads, local)
+  const room = roomLot === undefined ? undefined : plotFor(roomLot)
+  const terrain = countryside.bind(null, night, river, [...occupied], roads, local)
+  const land = new T.Mesh(terrain(room), new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))
+  const shade = new T.ShadowMaterial({
+    color: 0x182219,
+    opacity: night ? 0.26 : 0.36,
+    side: T.DoubleSide,
+    depthWrite: false,
+  })
+  const overlay = new T.Mesh(land.geometry, [shade, land.material])
+  land.receiveShadow = overlay.receiveShadow = true
+  overlay.visible = false
+  // An extreme window shape or a wide reading lens can expose more ground.
+  // Check the whole frustum before rendering and expand once, in place.
+  let ensureTerrain: ((camera?: T.Camera) => void) | undefined
+  if (room) {
+    // Keep the road survey only in this one-shot closure. A full street
+    // and the parked overview have no use for the generator afterwards.
+    const expand = terrain
+    const corner = new T.Vector3()
+    const covers = (camera: T.Camera) => {
+      camera.updateMatrixWorld()
+      for (const x of sides) for (const y of sides) for (const z of sides) {
+        corner.set(x, y, z).unproject(camera)
+        if (abs(corner.x - room.x) > roomRadius || abs(corner.z - room.z) > roomRadius) return false
+      }
+      return true
+    }
+    ensureTerrain = (camera) => {
+      if (camera && covers(camera)) return
+      const patch = land.geometry
+      land.geometry = overlay.geometry = expand()
+      patch.dispose()
+      ensureTerrain = undefined
+    }
+  }
   const stream = local ?? river
   stream?.decorate(meadows.at())
   landscape(avenue.at(), meadows.at(), groves, lens, occupied, river, limit, roads, local)
@@ -932,8 +1024,12 @@ export function district(homes: Resident[], night: boolean, page = 0) {
   return {
     root,
     lens,
+    get ensureTerrain() {
+      return ensureTerrain
+    },
     level: local?.level ?? groundHeight,
     setOverview(far: boolean) {
+      if (far) ensureTerrain?.()
       overlay.visible = far
       land.visible = !far
       beyond.visible = !far
@@ -944,6 +1040,7 @@ export function district(homes: Resident[], night: boolean, page = 0) {
     roof: (lot = 0) => avenue.cutaway(lot),
     hideYard: (lot = 0) => meadows.cutaway(lot),
     dispose() {
+      ensureTerrain = undefined
       gardens.dispose()
       beyond.removeFromParent()
       meadows.dispose()
