@@ -64,7 +64,7 @@ describe('Cyclops update introduction', () => {
 })
 
 describe('E Fund Town update introduction', () => {
-  it.each(['2.1.0', '2.1.1', '2.1.2', '3.0.0'])('shows the town only once when upgrading from 2.0.6 to %s', version => {
+  it.each(['2.1.0', '2.1.1', '2.1.2', '2.1.3', '3.0.0'])('shows the town only once when upgrading from 2.0.6 to %s', version => {
     installReceipt('2.0.6')
     writeFileSync(join(profile, 'post-update-intro-cyclops-2.0.0.shown'), '')
     preparePostUpdateIntro(profile, version)
@@ -88,7 +88,7 @@ describe('E Fund Town update introduction', () => {
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it.each(['2.1.0', '2.1.1', '2.1.2'])('introduces the town once on a fresh %s install', version => {
+  it.each(['2.1.0', '2.1.1', '2.1.2', '2.1.3'])('introduces the town once on a fresh %s install', version => {
     preparePostUpdateIntro(profile, version)
     expect(claimPostUpdateIntro(profile)).toBe('town')
     installReceipt(version)
@@ -112,7 +112,7 @@ describe('E Fund Town update introduction', () => {
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it.each(['2.1.0', '2.1.1', '2.1.2'])('includes existing profiles without a plugin receipt on %s', version => {
+  it.each(['2.1.0', '2.1.1', '2.1.2', '2.1.3'])('includes existing profiles without a plugin receipt on %s', version => {
     mkdirSync(join(profile, 'launch-root'))
     preparePostUpdateIntro(profile, version)
     expect(claimPostUpdateIntro(profile)).toBe('town')
@@ -120,27 +120,30 @@ describe('E Fund Town update introduction', () => {
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it.each(['shown', 'pending', 'missing'])('shows the new map once after a %s 2.1.1 tour', state => {
-    installReceipt('2.1.1')
-    if (state !== 'missing') writeFileSync(join(profile, 'post-update-intro-town-2.1.1.' + state), '')
-    preparePostUpdateIntro(profile, '2.1.2')
-    // A quit before login can leave a new receipt and an unclaimed prompt.
-    installReceipt('2.1.2')
-    preparePostUpdateIntro(profile, '2.1.2')
-    expect(claimPostUpdateIntro(profile)).toBe('town')
-    expect(claimPostUpdateIntro(profile)).toBe(false)
-    for (const version of ['2.1.2', '2.1.3', '3.0.0']) {
-      preparePostUpdateIntro(profile, version)
+  describe.each([
+    ['2.1.1', '2.1.2'],
+    ['2.1.2', '2.1.3'],
+  ])('town guide on %s → %s', (previous, current) => {
+    it.each(['shown', 'pending', 'missing'])('plays once after a %s guide', state => {
+      installReceipt(previous)
+      if (state !== 'missing') writeFileSync(join(profile, 'post-update-intro-town-' + previous + '.' + state), '')
+      preparePostUpdateIntro(profile, current)
+      // A quit before login can leave a new receipt and an unclaimed prompt.
+      installReceipt(current)
+      preparePostUpdateIntro(profile, current)
+      expect(claimPostUpdateIntro(profile)).toBe('town')
       expect(claimPostUpdateIntro(profile)).toBe(false)
-    }
-    installReceipt('2.1.1')
-    preparePostUpdateIntro(profile, '2.1.2')
-    expect(claimPostUpdateIntro(profile)).toBe(false)
+      preparePostUpdateIntro(profile, current)
+      expect(claimPostUpdateIntro(profile)).toBe(false)
+      installReceipt(previous)
+      preparePostUpdateIntro(profile, current)
+      expect(claimPostUpdateIntro(profile)).toBe(false)
+    })
   })
 
   it('consolidates all interrupted tours when upgrading past the new map', () => {
     for (const marker of ['first-install-intro', 'post-update-intro-cyclops-2.0.0',
-      'post-update-intro-town-2.1.0', 'post-update-intro-town-2.1.1'])
+      'post-update-intro-town-2.1.0', 'post-update-intro-town-2.1.1', 'post-update-intro-town-2.1.2'])
       writeFileSync(join(profile, marker + '.pending'), '')
     installReceipt('2.1.1')
     preparePostUpdateIntro(profile, '2.2.0')
@@ -172,10 +175,10 @@ describe('E Fund Town update introduction', () => {
   })
 
   it('keeps the creation guide on other fresh installs and ignores unrelated upgrades and downgrades', () => {
-    preparePostUpdateIntro(profile, '2.1.3')
+    preparePostUpdateIntro(profile, '2.1.4')
     expect(claimPostUpdateIntro(profile)).toBe('app-factory')
-    installReceipt('2.1.2')
-    for (const release of ['2.0.6', '2.1.0', '2.1.2', '2.1.3']) {
+    installReceipt('2.1.3')
+    for (const release of ['2.0.6', '2.1.0', '2.1.2', '2.1.3', '2.1.4']) {
       preparePostUpdateIntro(profile, release)
       expect(claimPostUpdateIntro(profile)).toBe(false)
     }
