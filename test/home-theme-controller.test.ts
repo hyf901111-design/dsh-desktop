@@ -256,6 +256,23 @@ describe('home background theme controller', () => {
         expect(f.frames.size).toBe(1)
         expect(f.background()!.querySelector('canvas')).toBe(canvas)
     })
+    it('resumes the wallpaper after the town screen handoff has set the desktop scale', async () => {
+        const f = fixture()
+        f.mount()
+        f.surface('app-factory')
+        await f.settle()
+        const photo = f.doc.createElement('div')
+        photo.id = 'town-computer-approach'
+        f.doc.body.append(photo)
+        const before = f.drawCount()
+        f.surface()
+        expect(f.drawCount()).toBe(before)
+        f.doc.documentElement.dataset.townDepth = '1'
+        await f.settle()
+        expect(visible(f.background())).toBe(true)
+        expect(f.drawCount()).toBeGreaterThan(before)
+        expect(f.frames.size).toBe(1)
+    })
     it('hides and pauses behind workspaces, conversations, settings and detached homes', async () => {
         const f = fixture();
         f.mount();

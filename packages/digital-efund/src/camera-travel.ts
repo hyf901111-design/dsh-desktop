@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { approachMs } from './computer-flight'
+import { approachMs, approachProgress } from './computer-flight'
 import { ledger } from './library-targets'
 import { shelfDistance } from './library-shelf'
 import { canopyAt, pavilion, programSign, screen } from './theater-plan'
@@ -148,7 +148,7 @@ export class CameraTravel {
       this.path = undefined
       return
     }
-    const u = t * t * (3 - 2 * t)
+    const u = kind === 'computer' ? approachProgress(t) : t * t * (3 - 2 * t)
     const f = this.last = between(path.from, end, u, aspect)
     const cam = this.lens
     // A long focal length at the start of a dolly needs a near plane close

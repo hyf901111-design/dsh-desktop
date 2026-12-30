@@ -9,14 +9,14 @@ export type HomeStop = { lot: number; org?: string; focused?: boolean; studioAge
 export type Stop = { id: string; index: number } & (OfficeStop | HomeStop)
 export type Computer = ReturnType<typeof createComputer>
 
-// With reduced motion the final desk JPEG and the scenery PNG can finish
-// on consecutive tasks. A stalled GPU must never hold up the handoff.
+// With reduced motion the desk JPEG and the scenery PNG can finish on
+// consecutive tasks. Share the final encode's time budget with the scenery.
 async function readBackdrop(snapshot: Promise<ParkPhoto | undefined>) {
   let timer: number | undefined
   try {
     return await Promise.race([
       snapshot,
-      new Promise<undefined>(resolve => { timer = window.setTimeout(() => resolve(undefined), 32) }),
+      new Promise<undefined>(resolve => { timer = window.setTimeout(() => resolve(undefined), 16) }),
     ])
   } finally {
     window.clearTimeout(timer)
@@ -131,13 +131,11 @@ export function createComputer(signal: AbortSignal) {
       flight.sent = true
       timer = window.setTimeout(dismiss, 8000)
       const active = flight
-      void active.recorder.finish().catch(() => undefined).then(async shot => {
+      const background = active.park && readBackdrop(active.park)
+      void Promise.all([active.recorder.finish().catch(() => undefined), background]).then(([shot, park]) => {
         if (active !== flight || signal.aborted) return
-        if (shot && active.park) {
-          const park = await readBackdrop(active.park)
-          if (park) shot.park = park
-        }
-        if (active === flight && !signal.aborted) active.enter(shot)
+        if (shot && park) shot.park = park
+        active.enter(shot)
       })
     },
     dismiss,

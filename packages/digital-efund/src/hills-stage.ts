@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { approachMs } from './computer-flight'
+import { approachMs, approachProgress } from './computer-flight'
 import { scenePixelRatio } from './desktop'
 import type { Resident, TownAvatar } from './resident'
 import { district, districtLights, terrace, type Parcel } from './hills-park'
@@ -378,7 +378,7 @@ export class HillsStage {
     if (f) {
       f.first ??= time
       const t = f.duration ? clamp((time - f.first) / f.duration, 0, 1) : 1
-      const v = ease(t)
+      const v = f.end.computer ? approachProgress(t) : ease(t)
       const a = f.start,
         b = f.end
       // In optical space, equal travel per second is a ratio, not a fixed

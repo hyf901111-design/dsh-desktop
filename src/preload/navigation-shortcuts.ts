@@ -284,7 +284,9 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
       more?.querySelector('button.st-more')?.toggleAttribute('data-navigation-unread', messaging.hidden && unread > 0)
       more?.querySelector('button.st-more')?.toggleAttribute('data-navigation-overflow-active', overflowActive)
     }
-    if (doc.documentElement.dataset.townDepth) syncComputerRail(doc, group)
+    // Keep the pins while React replaces the compact group with Home's.
+    if (group && (doc.documentElement.dataset.townDepth || doc.documentElement.hasAttribute('data-town-zoom')))
+      syncComputerRail(doc, group)
     if (menuAnchor && (!menuAnchor.isConnected || menuAnchor.closest('[aria-hidden=true],[hidden]'))) closeMenu()
     if (tooltipAnchor && (!tooltipAnchor.isConnected || tooltipAnchor.closest('[hidden],[data-empty]') ||
         (tooltip.isConnected && tooltip.textContent !== tooltipAnchor.getAttribute('aria-label')))) hideTooltip()
@@ -727,7 +729,7 @@ export function mountNavigationShortcuts(doc: Document, bridge: Bridge) {
   })
   observer.observe(doc.documentElement, {
     subtree: true, childList: true, attributes: true,
-    attributeFilter: ['data-town-depth', 'data-dsh-sidebar-wide', 'data-workspace-surface', 'data-workspace-welcome-app', 'data-app-factory-app-id', 'data-app-factory-entry', 'data-odyssey-locale', 'data-odyssey-page',
+    attributeFilter: ['data-town-depth', 'data-town-zoom', 'data-dsh-sidebar-wide', 'data-workspace-surface', 'data-workspace-welcome-app', 'data-app-factory-app-id', 'data-app-factory-entry', 'data-odyssey-locale', 'data-odyssey-page',
       'data-srb-selected-session', 'data-ework-notes-session', 'data-messaging-unread', 'aria-selected', 'aria-hidden', 'hidden',
       workspaceModeNavigationAttribute]
   })
