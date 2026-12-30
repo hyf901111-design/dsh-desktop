@@ -86,6 +86,42 @@
           "电脑默认显示奥德赛首页预览，进入使用本人已登录的客户端，不提供其他用户的桌面或聊天内容"
         ],
         "generatedAt": "2026-12-30T17:12:03.829Z"
+      },
+      "merged": {
+        "mergeCommit": "02d5da3fbb75251c6e0f6c04cac0674733885d0f",
+        "verificationCommit": "02d5da3fbb75251c6e0f6c04cac0674733885d0f",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/digital-office-home-studio.test.js",
+              "test/digital-office-studio-figure.test.js",
+              "test/digital-office-homes.test.ts",
+              "test/digital-office-hills.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/digital-office-home-studio.test.js test/digital-office-studio-figure.test.js test/digital-office-homes.test.ts test/digital-office-hills.test.ts",
+            "verifiedCommit": "02d5da3fbb75251c6e0f6c04cac0674733885d0f",
+            "completedAt": "2026-12-30T17:12:10.683Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "02d5da3fbb75251c6e0f6c04cac0674733885d0f",
+            "completedAt": "2026-12-30T17:12:10.683Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-30T17:12:10.683Z"
       }
     }
   ],
