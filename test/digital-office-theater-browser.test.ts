@@ -108,7 +108,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       expect(await building.getAttribute('data-lit')).toBe('')
       expect(await home.locator('#venue-pin').innerText()).toBe(name)
       expect(await home.locator('button[data-lit]').count()).toBe(1)
-      const roofs = await home.locator('.venue-roof').evaluateAll((images: HTMLImageElement[]) =>
+      const roofs = await home.locator('.venue-roof').evaluateAll((images: HTMLElement[]) =>
         images.map(img => [img.parentElement!.hasAttribute('data-lit'), getComputedStyle(img).opacity,
           getComputedStyle(img.previousElementSibling!).opacity]))
       expect(roofs.filter(([lit]:boolean[])=>lit)).toEqual([[true,'0','1']])
@@ -129,8 +129,7 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     expect(await home.locator('button[data-venue]').count()).toBe(4)
     expect(await home.getByRole('button', { name: '公告栏' }).count()).toBe(1)
     expect(await home.locator('#venue-pin').isVisible()).toBe(false)
-    await home.locator('#community-map img').evaluateAll(async (images: HTMLImageElement[]) =>
-      Promise.all(images.map((img) => img.decode())))
+    await expect.poll(() => home.locator('#community-map .venue-layer > canvas').count()).toBe(9)
     expect(await back.isVisible()).toBe(false)
     await shots('home')
     await home.getByRole('button', { name: '公告栏' }).click()
@@ -150,12 +149,11 @@ it('projects only local media inside the installed sandbox, seats the owner and 
     await shots('home-theater')
     // The selector uses the current client theme even before the first
     // visit. Neither a theme change nor a preview persists a selection.
-    const image = scene.locator('img[data-preview=theater]')
-    // Blob URLs have the same length for day and night. Compare decoded
-    // pixels so a new URL for the same image cannot satisfy the theme check.
+    const image = scene.locator('[data-preview=theater] > canvas')
+    // The previous layer stays in place while the replacement decodes.
+    // Compare the actual pixels after each change of theme.
     const artPixels = () =>
-      image.evaluate(async (el: HTMLImageElement) => {
-        await el.decode()
+      image.evaluate((el: HTMLCanvasElement) => {
         const canvas = document.createElement('canvas')
         canvas.width = canvas.height = 64
         const context = canvas.getContext('2d')!
@@ -174,10 +172,10 @@ it('projects only local media inside the installed sandbox, seats the owner and 
       expect(await chosen()).toBe('office')
     }
     await setTheme('light')
-    expect(await artPixels()).not.toBe(dark)
+    await expect.poll(artPixels).not.toBe(dark)
     await shots('home-day')
     await setTheme('dark')
-    expect(await artPixels()).toBe(dark)
+    await expect.poll(artPixels).toBe(dark)
     expect(await persisted()).toBeNull()
     expect(await view.getAttribute('data-venue')).toBe('office')
     await tab.emulateMedia({ reducedMotion: 'no-preference' })

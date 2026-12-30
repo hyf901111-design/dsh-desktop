@@ -192,8 +192,12 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       const frame = tab.locator('iframe[data-digital-office=scene]')
       expect(await frame.evaluate((el: Element) => getComputedStyle(el).opacity)).toBe('1')
       expect(await scene.locator('#view[data-ready]').count()).toBe(1)
-      expect(await scene.locator('#community-map img').evaluateAll((images: HTMLImageElement[]) =>
-        images.length >= 10 && images.every(image => image.complete && image.naturalWidth > 0))).toBe(true)
+      expect(await scene.locator('#community-map').evaluate((map: HTMLElement) => {
+        const layers = map.querySelectorAll<HTMLCanvasElement>('.venue-layer > canvas')
+        const park = map.querySelector<HTMLCanvasElement>('.park-ground')!
+        return layers.length === 9 && [...layers].every(layer => layer.width > 1 && layer.height > 1) &&
+          !park.hidden && park.width > 1 && park.getContext('2d')!.getImageData(park.width >> 1, park.height >> 1, 1, 1).data.subarray(0, 3).some(Boolean)
+      })).toBe(true)
     }
     await expectMapPresented()
     const depth = () => tab.locator('html').getAttribute('data-town-depth')

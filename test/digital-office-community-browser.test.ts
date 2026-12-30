@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { build } from 'esbuild'
 import { expect, it } from 'vitest'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 
@@ -55,23 +56,20 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     // Verify the shipped WebPs, not just the identical CSS boxes around them.
     // Even the last pixel of a pitched roof must fall on the permanent layer.
     const checkLayers = async () => {
-      const layers = await map.locator('button[data-venue]').evaluateAll(async (buttons: HTMLButtonElement[]) => {
+      await expect.poll(() => map.locator('.venue-layer > canvas').count()).toBe(9)
+      const layers = await map.locator('button[data-venue]').evaluateAll((buttons: HTMLButtonElement[]) => {
         const canvas = document.createElement('canvas')
         const ctx = canvas.getContext('2d', { willReadFrequently: true })!
-        const near = buttons[0]!.parentElement!.lastElementChild as HTMLImageElement
-        await near.decode()
+        const near = buttons[0]!.parentElement!.querySelector<HTMLCanvasElement>(':scope > .venue-layer > canvas')!
         const front = near.getBoundingClientRect()
         const result = []
         for (const button of buttons) {
-          const shell = button.querySelector<HTMLImageElement>('[data-preview]')!
-          const roof = button.querySelector<HTMLImageElement>('.venue-roof')!
-          await Promise.all([shell.decode(), roof.decode()])
-          const width = (canvas.width = shell.naturalWidth)
-          const height = (canvas.height = shell.naturalHeight)
-          function pixels(image: HTMLImageElement) {
-            ctx.clearRect(0, 0, width, height)
-            ctx.drawImage(image, 0, 0)
-            return ctx.getImageData(0, 0, width, height).data
+          const shell = button.querySelector<HTMLCanvasElement>('[data-preview] > canvas')!
+          const roof = button.querySelector<HTMLCanvasElement>('.venue-roof > canvas')!
+          const width = (canvas.width = shell.width)
+          const height = (canvas.height = shell.height)
+          function pixels(layer: HTMLCanvasElement) {
+            return layer.getContext('2d')!.getImageData(0, 0, width, height).data
           }
           const wall = pixels(shell),
             lid = pixels(roof)
@@ -87,7 +85,7 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
           // Check the actual overlap in projected coordinates. Each
           // entrance has foreground landscaping, never on top of a roof.
           const rect = shell.getBoundingClientRect()
-          const overlap = (image: HTMLImageElement) => {
+          const overlap = (image: HTMLCanvasElement) => {
             ctx.clearRect(0, 0, width, height)
             ctx.drawImage(near, (front.x - rect.x) * width / rect.width, (front.y - rect.y) * height / rect.height,
               front.width * width / rect.width, front.height * height / rect.height)
@@ -101,10 +99,11 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
           }
           result.push({
             venue: button.dataset.venue,
-            foregroundAbove: +getComputedStyle(near).zIndex > +getComputedStyle(button).zIndex,
+            foregroundAbove: +getComputedStyle(near.parentElement!).zIndex > +getComputedStyle(button).zIndex,
             aboveSteps: overlap(shell),
             aboveRoof: overlap(roof),
-            registered: width === roof.naturalWidth && height === roof.naturalHeight,
+            registered: width === 1200 && height === 1000 && width === roof.width && height === roof.height &&
+              near.width === 2000 && near.height === 1400,
             overhang,
             lowerFacade,
             area,
@@ -240,9 +239,11 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     await tab.mouse.move(15, 15)
     await expect.poll(opacity).toBe('1')
     expect(await fixed.boundingBox()).toEqual(bounds)
-    await tab.evaluate(() => {
+    await map.locator('.venue-layer > canvas').evaluateAll((layers: HTMLCanvasElement[]) => {
+      for (const layer of layers) layer.dataset.day = ''
       document.documentElement.dataset.odysseyTheme = 'dark'
     })
+    await expect.poll(() => map.locator('.venue-layer > canvas[data-day]').count()).toBe(0)
     await checkLayers()
     const walker = map.locator('[data-walker]').first()
     const position = () => walker.boundingBox()
@@ -293,7 +294,7 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
         await tab.mouse.down()
         await tab.mouse.move(width * to, height * to, { steps: 5 })
         await tab.mouse.up()
-        const field = await map.locator(':scope > img').first().boundingBox()
+        const field = await map.locator(':scope > canvas.park-ground').boundingBox()
         expect(field.x).toBeLessThan(0)
         expect(field.y).toBeLessThan(0)
         expect(field.x + field.width).toBeGreaterThan(width)
@@ -318,3 +319,128 @@ it('opens only the hovered roof, animates distinct twins and preserves map cover
     await browser.close()
   }
 }, 90000)
+
+it('keeps the original park pixels registered during office flights, nested zoom and theme changes', async () => {
+  const pw = await import(
+    process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
+  )
+  // Drive the real map and camera clock without allocating a room or waiting for the roster.
+  const bundle = await build({
+    stdin: { resolveDir: process.cwd(), contents: `
+      import {createVenueHome} from './packages/digital-efund/src/venue-home'
+      import day from './packages/digital-efund/assets/venues/park-base-light.webp'
+      import night from './packages/digital-efund/assets/venues/park-base-dark.webp'
+      window.reference = { day, night }
+      window.parks = []
+      window.layersDecoded = []
+      const decode = window.createImageBitmap.bind(window)
+      window.createImageBitmap = async (...args) => {
+        const bitmap = await decode(...args)
+        if (bitmap.width === 3560) window.parks.push(bitmap)
+        if (bitmap.width === 1200 || bitmap.width === 2000) window.layersDecoded.push(bitmap)
+        return bitmap
+      }
+      const home = createVenueHome(matchMedia('(prefers-reduced-motion: reduce)'), new AbortController().signal, {})
+      home.connect(async () => true)
+      home.show('office')
+      window.home = home
+    ` },
+    write: false, bundle: true, format: 'iife',
+    loader: { '.webp': 'dataurl', '.png': 'dataurl', '.webm': 'dataurl', '.svg': 'text', '.css': 'text' },
+  })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const tab = await browser.newPage({ offline: true, viewport: { width: 1100, height: 900 }, reducedMotion: 'no-preference' })
+    const errors: string[] = []
+    tab.on('pageerror', (error: Error) => errors.push(error.message))
+    await tab.setContent('<iframe style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>')
+    const frame = tab.frames()[1]!
+    await frame.setContent('<main><canvas id="view" data-ready tabindex="0"></canvas></main>')
+    await frame.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    for (const scale of [1, .828 ** 4]) {
+      await tab.locator('iframe').evaluate((el: HTMLElement, k: number) => { el.style.transform = 'scale(' + k + ')' }, scale)
+      await frame.evaluate(async (dark: boolean) => {
+        const home = (window as any).home
+        const map = document.getElementById('community-map')!
+        const ground = map.querySelector<HTMLCanvasElement>('canvas.park-ground')!
+        const sample = document.createElement('canvas')
+        sample.width = sample.height = 8
+        const ctx = sample.getContext('2d', { willReadFrequently: true })!
+        const source = new Image()
+        source.src = (window as any).reference[dark ? 'night' : 'day']
+        await source.decode()
+        function covered() {
+          const rect = ground.getBoundingClientRect()
+          return !ground.hidden && rect.left < 0 && rect.top < 0 && rect.right > innerWidth && rect.bottom > innerHeight
+        }
+        function pixels() {
+          const full = map.getBoundingClientRect(), crop = ground.getBoundingClientRect()
+          const decoded: ImageBitmap[] = (window as any).layersDecoded
+          if (decoded.length < 9 || decoded.some(image => image.width > 0) ||
+            map.querySelectorAll('.venue-layer > canvas').length !== 9)
+            throw Error('Layer bitmap was not transferred and closed')
+          if ((window as any).parks.filter((image: ImageBitmap) => image.width > 0).length !== 1)
+            throw Error('Expected exactly one live park bitmap')
+          if (ground.width * ground.height >= source.naturalWidth * source.naturalHeight / 2 ||
+            Math.abs(crop.width / full.width * source.naturalWidth - ground.width) > .1 ||
+            Math.abs(crop.height / full.height * source.naturalHeight - ground.height) > .1)
+            throw Error('Unexpected map crop density')
+          const left = Math.round((crop.left - full.left) / full.width * source.naturalWidth)
+          const top = Math.round((crop.top - full.top) / full.height * source.naturalHeight)
+          for (const x of [0, ground.width - 8]) for (const y of [0, ground.height - 8]) {
+            ctx.drawImage(source, left + x, top + y, 8, 8, 0, 0, 8, 8)
+            const ref = ctx.getImageData(0, 0, 8, 8).data
+            const patch = ground.getContext('2d')!.getImageData(x, y, 8, 8).data
+            if (!ref.every((v,i) => v === patch[i])) throw Error('Map crop changed the source pixels')
+          }
+        }
+        await home.decodeMap()
+        const office = map.querySelector<HTMLButtonElement>('button[data-venue=office]')!
+        office.focus({ preventScroll: true })
+        document.documentElement.dataset.odysseyTheme = dark ? 'dark' : 'light'
+        await Promise.resolve()
+        if (!covered()) throw Error('Blank map during a theme change')
+        await home.decodeMap()
+        if (document.activeElement !== office) throw Error('Theme change stole office focus')
+        pixels()
+        for (const returning of [false, true]) {
+          if (returning) {
+            home.show('office', true)
+            await home.decodeMap()
+          } else {
+            office.click()
+            await Promise.resolve()
+          }
+          const layers = Array.from(map.querySelectorAll<HTMLCanvasElement>('.venue-layer > canvas'))
+          home.presented()
+          const start = performance.now()
+          for (let i = 0; i <= 100; i++) {
+            const arrival = home.arrival(start + (returning ? 1190 : 1290) * i / 100)
+            await Promise.resolve()
+            if (i < 100 && !arrival) throw Error('Missing office flight')
+            if ((returning || i < 39) && !covered()) throw Error('Map edge exposed at step ' + i)
+          }
+          if (!returning && layers.some(layer => layer.isConnected || layer.width !== 1 || layer.height !== 1))
+            throw Error('Layer buffer retained in the office')
+          if (!returning && (ground.width !== 1 || ground.height !== 1)) throw Error('Map buffer retained in the office')
+          if (!returning && (window as any).parks.some((image: ImageBitmap) => image.width > 0))
+            throw Error('Park bitmap was not closed on entry')
+        }
+        pixels()
+      }, scale < 1)
+    }
+    // Even after a lost 2D surface the facade remains in its registered
+    // slot, and a real pointer click still reaches the office underneath.
+    await tab.locator('iframe').evaluate((el: HTMLElement) => { el.style.transform = 'none' })
+    const office = frame.locator('#community-map button[data-venue=office]')
+    await office.locator('[data-preview] > canvas').dispatchEvent('contextlost')
+    await office.locator('[data-preview] > img').waitFor()
+    expect(await office.locator('[data-preview] > img').evaluate((image: HTMLImageElement) =>
+      [image.naturalWidth, image.naturalHeight])).toEqual([1200, 1000])
+    await office.click()
+    await frame.locator('#venue-home[data-entering]').waitFor()
+    await frame.evaluate(() => (window as any).home.close())
+    expect(await frame.locator('.venue-layer > *').count()).toBe(0)
+    expect(errors).toEqual([])
+  } finally { await browser.close() }
+}, 20000)

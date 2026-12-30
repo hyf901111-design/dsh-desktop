@@ -8,6 +8,8 @@ import type { Identity } from './identity'
 import { streetLife } from './community-walkers'
 import { createTownBoard } from './town-board'
 import { arrivalTiming, bounded, building, plan, place, viewLimits, townFraming } from './community'
+import { createVenueGround } from './venue-ground'
+import { createVenueLayer } from './venue-layer'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
 import nearDay from '../assets/venues/park-near-light.webp'
@@ -39,22 +41,23 @@ const buildings = {
   mcdonalds: [dinerDay, dinerNight],
   theater: [hallDay, hallNight],
   library: [libraryDay, libraryNight],
-}
+} as const
 const roofs = {
   office: [officeRoofDay, officeRoofNight],
   mcdonalds: [dinerRoofDay, dinerRoofNight],
   theater: [hallRoofDay, hallRoofNight],
   library: [libraryRoofDay, libraryRoofNight],
-}
+} as const
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 
 // Keep the transparent corners available for dragging, including the
 // space around the theater's curved facade and the office roof terrace.
-function silhouette(img: HTMLImageElement, button: HTMLButtonElement) {
+function silhouette(img: HTMLCanvasElement | HTMLImageElement, button: HTMLButtonElement) {
   const mask = document.createElement('canvas')
   mask.width = 120
   mask.height = 100
-  const brush = mask.getContext('2d')!
+  const brush = mask.getContext('2d', { willReadFrequently: true })
+  if (!brush) return
   brush.drawImage(img, 0, 0, 120, 100)
   const data = brush.getImageData(0, 0, 120, 100).data
   const left = [],
@@ -63,7 +66,7 @@ function silhouette(img: HTMLImageElement, button: HTMLButtonElement) {
     let a = 120,
       b = 0
     for (let x = 0; x < 120; x++)
-      if (data[4 * (120 * y + x) + 3] > 48) {
+      if (data[4 * (120 * y + x) + 3]! > 48) {
         a = Math.min(a, x)
         b = x + 1
       }
@@ -88,15 +91,15 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   dialog.setAttribute('aria-label', '选择场景')
   dialog.innerHTML = `
     <div id="community-map">
-      <img alt="" draggable="false">
-      <img alt="" draggable="false">
+      <canvas class="park-ground" hidden></canvas>
     </div>
     <div id="venue-pin" aria-hidden="true" hidden></div>
     <p id="venue-error" role="alert" hidden></p>`
   document.body.append(dialog)
   const map = dialog.querySelector<HTMLElement>('#community-map')!
-  const ground = map.firstElementChild as HTMLImageElement
-  const near = map.lastElementChild as HTMLImageElement
+  const foreground = createVenueLayer()
+  const near = foreground.node
+  map.append(near)
   near.style.width = (plan.foreground.width / plan.width) * 100 + '%'
   near.style.height = (plan.foreground.height / plan.height) * 100 + '%'
   const error = dialog.querySelector<HTMLElement>('#venue-error')!
@@ -111,19 +114,14 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       button.style.zIndex = String(box.order)
       place(button, box.x, box.y)
       button.style.width = (box.width * 100) / plan.width + '%'
-      const image = new Image()
-      image.alt = ''
-      image.draggable = false
-      image.dataset.preview = key
-      const roof = new Image()
-      roof.alt = ''
-      roof.draggable = false
-      roof.className = 'venue-roof'
       // The permanent facade defines the hit area, including when the roof is transparent.
-      image.onload = () => {
-        if (image.naturalWidth && !button.style.getPropertyValue('--building')) silhouette(image, button)
-      }
-      button.append(image, roof)
+      const image = createVenueLayer(source => {
+        if (!button.style.getPropertyValue('--building')) silhouette(source, button)
+      })
+      image.node.dataset.preview = key
+      const roof = createVenueLayer()
+      roof.node.classList.add('venue-roof')
+      button.append(image.node, roof.node)
       map.insertBefore(button, near)
       button.onclick = (e) => {
         if (!e.detail) void accept(key)
@@ -142,7 +140,6 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       return [key, { button, image, roof, box }] as const
     }),
   )
-  const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
   let decoded: Promise<void> | undefined
   let active: Venue = 'office',
     selected: Venue = 'office'
@@ -167,6 +164,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   let life: ReturnType<typeof streetLife> | undefined
   let street: ((eye: PerspectiveCamera, night: boolean, waterTime?: number) => void) | undefined
   const mapView = () => ({ dx, dy, w, h, unit })
+  const ground = createVenueGround(map, mapView)
   function showStreet(frame?: StreetFrame, waterTime?: number) {
     if (!frame) {
       map.style.transform = `translate3d(${dx}px,${dy}px,0)`
@@ -217,7 +215,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   }, { signal })
 
   function decodeMap() {
-    return decoded ??= Promise.allSettled(layers.map(image => image.decode())).then(() => {})
+    return decoded ?? Promise.resolve()
   }
   function releaseMap() {
     if (lastTheme === undefined) return
@@ -226,7 +224,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     lastTheme = undefined
     decoded = undefined
     map.style.visibility = 'hidden'
-    for (const image of layers) image.removeAttribute('src')
+    ground.release()
+    foreground.release()
+    for (const { image, roof } of cards.values()) {
+      image.release()
+      roof.release()
+    }
     hills.hide()
     board.hide()
     life?.hide()
@@ -243,16 +246,19 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     hills.theme(dark)
     life?.theme(dark)
     refreshStreet()
-    ground.src = dark ? fieldNight : fieldDay
-    near.src = dark ? nearNight : nearDay
+    const pending = [ground.load(dark ? fieldNight : fieldDay), foreground.load(dark ? nearNight : nearDay)]
     for (const [key, { image, roof }] of cards) {
-      image.src = buildings[key][dark ? 1 : 0]
-      roof.src = roofs[key][dark ? 1 : 0]
+      pending.push(image.load(buildings[key][dark ? 1 : 0]), roof.load(roofs[key][dark ? 1 : 0]))
     }
+    // First-view callers can already be waiting when the theme changes.
+    // Follow the replacement load instead of revealing an incomplete map.
+    const ready: Promise<void> = Promise.allSettled(pending).then(() => {
+      if (decoded !== ready) return decoded
+    })
+    decoded = ready
     // Decode behind the room, including for reduced motion. A new theme or
     // another departure invalidates the pending reveal.
     if (dialog.style.visibility === 'hidden') {
-      const ready = decodeMap()
       void ready.then(() => {
         if (ready !== decoded) return
         dialog.style.removeProperty('visibility')
@@ -330,6 +336,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     if (manualView) draw(manualView.x * scale, manualView.y * scale, scale)
     else draw(start.x, start.y, scale)
     refreshStreet()
+    ground.resize()
   }
   const bounds = new ResizeObserver(measure)
   bounds.observe(dialog)
@@ -458,7 +465,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       }
       if (Object.hasOwn(direction, e.key)) {
         e.preventDefault()
-        const key = direction[e.key]
+        const key = direction[e.key]!
         select(key)
         focusControl(cards.get(key)!.button)
       } else if (e.key === 'Enter' || e.key === ' ') {

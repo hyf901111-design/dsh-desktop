@@ -151,7 +151,11 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         // remain safe to read back in canvas and WebGL.
         const files: Record<string, string | Blob> = {}
         for (const [key, blob] of Object.entries(data.townMedia)) {
-          if (blob instanceof Blob) files[key] = blob.type === 'video/webm' ? blob : URL.createObjectURL(blob)
+          if (!(blob instanceof Blob)) continue
+          // These layers are only visible on the map. Give the scene the
+          // compressed bytes so it can release decoded pixels on departure.
+          const layer = /^assets\/venues\/(?:park-(?:base|near)|(?:office|theater|mcdonalds|library)(?:-roof)?)-(?:light|dark)\.webp$/.test(key)
+          files[key] = layer || blob.type === 'video/webm' ? blob : URL.createObjectURL(blob)
         }
         window.addEventListener('pagehide', event => {
           if (!event.persisted) for (const url of Object.values(files))
@@ -408,6 +412,14 @@ const unavailable = { status: 503, body: { error: '暂时无法连接主智能�
 // Only the installed pages are accepted here. A trip owns one set of Blobs
 // and each fresh sandbox gets references through its private MessagePort.
 const documents = new WeakMap<OfficePages, { html: string; files: Record<string, Blob> }>()
+function mediaBytes(base64: string) {
+  const typed = Uint8Array as Uint8ArrayConstructor & { fromBase64?: (input: string) => Uint8Array<ArrayBuffer> }
+  if (typed.fromBase64) return typed.fromBase64(base64)
+  const bytes = atob(base64)
+  const binary = new Uint8Array(bytes.length)
+  for (let i = 0; i < bytes.length; ++i) binary[i] = bytes.charCodeAt(i)
+  return binary
+}
 function sceneDocument(pages: OfficePages) {
   const cached = documents.get(pages)
   if (cached) return cached
@@ -419,9 +431,7 @@ function sceneDocument(pages: OfficePages) {
   const manifest: Record<string, string> = JSON.parse(pages.html.slice(start + marker.length, end))
   for (const [key, url] of Object.entries(manifest)) {
     const type = url.slice(5, url.indexOf(';'))
-    const bytes = atob(url.slice(url.indexOf(',') + 1))
-    const binary = new Uint8Array(bytes.length)
-    for (let i = 0; i < bytes.length; ++i) binary[i] = bytes.charCodeAt(i)
+    const binary = mediaBytes(url.slice(url.indexOf(',') + 1))
     files[key] = new Blob([binary], { type })
   }
   const doc = { html: pages.html.slice(0, start) + pages.html.slice(end + '</script>'.length), files }
