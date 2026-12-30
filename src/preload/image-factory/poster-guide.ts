@@ -94,10 +94,19 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
   async function typePrompt() {
     const chat = () => panel()?.querySelector<HTMLElement>('[data-odyssey-panel-tab-id="sherlock-research-conversation"]') ?? undefined
     if (chat()?.getAttribute('aria-selected') === 'false') await click(chat, status.composer)
-    await click(composer, status.composer, input => {
-      if (input.value.trim()) throw Error(status.composer)
-      input.focus({preventScroll:true})
-    })
+    const initial = await waitFor(composer, status.composer)
+    if (initial.value) throw Error(status.composer)
+    if (doc.activeElement === initial) {
+      // Follow the viewer's gaze from the template, without clicking a live caret.
+      await options.point?.({ target:initial, action:'move', hover:'none' })
+      check()
+      if (composer() !== initial || doc.activeElement !== initial || initial.value) throw Error(status.composer)
+    } else {
+      await click(composer, status.composer, input => {
+        if (input.value) throw Error(status.composer)
+        input.focus({preventScroll:true})
+      })
+    }
     const setValue = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, 'value')!.set!
     let written = ''
     for (const part of copy.prompt.match(/.{1,3}/gsu) ?? []) {
