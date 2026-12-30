@@ -94,3 +94,28 @@ export function easel(k: Kit) {
   front.box(0, 1.451, 0.114, 0.209, 0.06, 0.026, walnut, s.wood)
   front.at(0, 1.479, 0.138, 0, 1, PI / 2).cyl(0, 0, 0, 0.027, 0.036, gold, s.metal, 1, 8)
 }
+
+export function draftingTable(desk: Kit, side: number, wood: number, trim: number, hue: number) {
+  const s = desk.surfaces
+  const wing = desk.at(-side * 0.88, 0, 0.57)
+  for (const end of sides) {
+    const foot = desk.at(end * 0.753, 0, end === side ? 0 : 0.129)
+    foot.slab(0, 0.04, 0, 0.116, 0.08, 0.702, 0.057, trim, s.wood)
+    foot.box(0, 0.384, 0, 0.082, 0.651, 0.167, hue)
+    foot.box(0, 0.172, 0, 0.089, 0.042, 0.172, gold, s.metal)
+    foot.box(0, 0.68, 0, 0.114, 0.092, 0.559, wood, s.wood)
+  }
+  desk.box(0, 0.617, -0.085, 1.532, 0.089, 0.068, trim, s.wood)
+  desk.slab(0, 0.723, 0, 1.9, 0.057, 0.864, 0.107, hue)
+  desk.slab(0, 0.779, 0, 1.932, 0.062, 0.896, 0.12, 0xffe3b6, s.wood)
+  desk.slab(0, 0.81, 0.16, 1.036, 0.004, 0.431, 0.075, hue)
+  wing.slab(0, 0.756, 0, 0.379, 0.104, 0.5, 0.102, hue)
+  wing.slab(0, 0.704, 0, 0.349, 0.019, 0.482, 0.086, gold, s.metal)
+  const swatches = wing.at(-side * 0.071, 0.808, 0.121)
+  pigments.forEach((color, i) => {
+    const card = swatches.at(0, 0.004 + i * 0.007, 0, side * (0.177 - i * 0.384))
+    card.box(0, 0, -0.071, 0.066, 0.007, 0.208, porcelain)
+    card.box(0, 0.004, -0.12, 0.059, 0.002, 0.099, color)
+  })
+  swatches.cyl(0, 0.029, 0, 0.014, 0.007, gold, s.metal, 1, 8)
+}

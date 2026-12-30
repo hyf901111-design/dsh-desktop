@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { Box3 } from 'three'
 import { expect, it } from 'vitest'
 import avatars from '../build/brand/subagent-avatars/manifest.json'
+import { studioPlan } from '../packages/digital-efund/src/studio-worktables'
 import { studioFigure } from '../packages/digital-efund/src/studio-figure'
 
 it('每个聊天角色只渲染浮空头像和眼睛，改名不换造型', () => {
@@ -102,5 +103,26 @@ it('两侧工位各自朝向屏幕，回看时不把头像镜像翻转', () => {
   } finally {
     left.dispose()
     right.dispose()
+  }
+})
+
+it('通排桌共用连续桌面，按名单为每位子智能体保留独立工位', () => {
+  const groupSizes = [[], [1], [2], [2, 1], [2, 1, 1], [3, 1, 1], [3, 1, 2]]
+  for (const [count, groups] of groupSizes.entries()) {
+    const { tables, positions } = studioPlan(count)
+    expect(tables.map(table => table.seats)).toEqual(groups)
+    expect(positions).toHaveLength(count)
+    let index = 0
+    for (const table of tables) {
+      const row = positions.slice(index, index + table.seats)
+      index += table.seats
+      for (const [i, place] of row.entries()) {
+        expect(place.kind).toBe(table.kind)
+        expect(place.yaw).toBe(table.yaw)
+        const dx = place.x - table.x, dz = place.z - table.z
+        expect(dx * Math.sin(table.yaw) + dz * Math.cos(table.yaw)).toBeCloseTo(0)
+        if (i) expect(Math.hypot(place.x - row[i - 1].x, place.z - row[i - 1].z)).toBeGreaterThan(2)
+      }
+    }
   }
 })
