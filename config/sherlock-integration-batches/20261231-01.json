@@ -169,6 +169,43 @@
           "仅访问本人的子智能体配置，沿用聊天设置权限及数据存储。"
         ],
         "generatedAt": "2026-12-30T23:41:06.603Z"
+      },
+      "merged": {
+        "mergeCommit": "aa5a2615f5137518e61ce61e10bbdd5013ca6ddf",
+        "verificationCommit": "aa5a2615f5137518e61ce61e10bbdd5013ca6ddf",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/digital-office-home-studio.test.js",
+              "test/digital-office-homes.test.ts",
+              "test/digital-office-studio-browser.test.ts",
+              "test/town-computer-film.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/town-computer-rail-browser.test.ts test/digital-office-home-studio.test.js test/digital-office-homes.test.ts test/digital-office-studio-browser.test.ts test/town-computer-film.test.ts",
+            "verifiedCommit": "aa5a2615f5137518e61ce61e10bbdd5013ca6ddf",
+            "completedAt": "2026-12-30T23:41:12.234Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "aa5a2615f5137518e61ce61e10bbdd5013ca6ddf",
+            "completedAt": "2026-12-30T23:41:12.234Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-30T23:41:12.234Z"
       }
     }
   ],
