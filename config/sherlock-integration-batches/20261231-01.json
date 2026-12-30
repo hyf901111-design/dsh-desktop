@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261231-01",
+  "branch": "codex/integration/20261231-01",
+  "baseMainCommit": "74c8d11a8a72a737e5c765ad16beaae62b246c9a",
+  "expectedMainCommit": "74c8d11a8a72a737e5c765ad16beaae62b246c9a",
+  "createdAt": "2026-12-30T23:41:08.529Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修复小镇显示器外框与居中，在个人工作室中编辑子智能体",
+        "branch": "codex/feat/town-frame-20261231",
+        "baseCommit": "74c8d11a8a72a737e5c765ad16beaae62b246c9a",
+        "tipCommit": "83fb208013be7fe4111473237de34d41666a45ff",
+        "commits": [
+          {
+            "commit": "36ab2328e4ceee34296f59e631f6b8a6055ccb46",
+            "parents": [
+              "74c8d11a8a72a737e5c765ad16beaae62b246c9a"
+            ],
+            "subject": "保留小镇显示器外层顶栏与圆角，按应用区居中镜头和客户端交互"
+          },
+          {
+            "commit": "ec66b8444a1a96903fe3dbb11726734f77f60549",
+            "parents": [
+              "36ab2328e4ceee34296f59e631f6b8a6055ccb46"
+            ],
+            "subject": "点击自己工作室的悬浮子智能体打开聊天设置，保存后同步工位并限制访客编辑"
+          },
+          {
+            "commit": "83fb208013be7fe4111473237de34d41666a45ff",
+            "parents": [
+              "ec66b8444a1a96903fe3dbb11726734f77f60549"
+            ],
+            "subject": "在工作室访客权限测试中按沙箱页面上下文访问桥接对象"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-stage.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-studio.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/studio-controls.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/studio-figure.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/studio.css"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/patch-sherlock-better-sidebar.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-chrome.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-chrome.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-film.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-rail.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-rail.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-rings.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-viewport.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/client-viewport.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/office-twin.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-computer-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-studio-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-panel-drag-recovery.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/town-computer-rail-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/figma-panel-drag-recovery.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/workspace-sidebars.test.ts",
+              "test/digital-office-home-studio.test.js",
+              "test/digital-office-studio-figure.test.js",
+              "test/digital-office-homes.test.ts",
+              "test/digital-office-studio-browser.test.ts",
+              "test/digital-office-computer-browser.test.ts",
+              "test/digital-office-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "办公区、住宅、工作室、形象设置保存、访客保护、显示器居中、多层镜头与侧栏拖拽聚焦测试通过",
+            "verifiedCommit": "83fb208013be7fe4111473237de34d41666a45ff",
+            "completedAt": "2026-12-30T23:41:06Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过",
+            "verifiedCommit": "83fb208013be7fe4111473237de34d41666a45ff",
+            "completedAt": "2026-12-30T23:41:06Z",
+            "timeoutMs": 420000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "通过 Chrome 实际渲染和点击，核对缩放前后顶栏、圆角、居中，验证子智能体设置保存与访客限制。"
+        },
+        "acceptanceCriteria": [
+          "显示器以小镇内容区域为中心，外侧顶栏、圆角与导航保持可见",
+          "进入、嵌套、取消和返回的镜头均不覆盖窗口控件",
+          "房主点击悬浮角色打开对应设置，可保存并更新工位，姓名牌和屏幕保持原操作",
+          "访客无法修改其他用户的子智能体"
+        ],
+        "risks": [
+          "仅访问本人的子智能体配置，沿用聊天设置权限及数据存储。"
+        ],
+        "generatedAt": "2026-12-30T23:41:06.603Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/town-computer-rail-browser.test.ts",
+        "test/digital-office-home-studio.test.js",
+        "test/digital-office-homes.test.ts",
+        "test/digital-office-studio-browser.test.ts",
+        "test/town-computer-film.test.ts"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
