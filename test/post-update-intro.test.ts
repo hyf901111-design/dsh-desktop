@@ -64,7 +64,7 @@ describe('Cyclops update introduction', () => {
 })
 
 describe('E Fund Town update introduction', () => {
-  it.each(['2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '3.0.0'])('shows the town only once when upgrading from 2.0.6 to %s', version => {
+  it.each(['2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '3.0.0'])('shows the town only once when upgrading from 2.0.6 to %s', version => {
     installReceipt('2.0.6')
     writeFileSync(join(profile, 'post-update-intro-cyclops-2.0.0.shown'), '')
     preparePostUpdateIntro(profile, version)
@@ -88,7 +88,7 @@ describe('E Fund Town update introduction', () => {
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it.each(['2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4'])('introduces the town once on a fresh %s install', version => {
+  it.each(['2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5'])('introduces the town once on a fresh %s install', version => {
     preparePostUpdateIntro(profile, version)
     expect(claimPostUpdateIntro(profile)).toBe('town')
     installReceipt(version)
@@ -112,7 +112,7 @@ describe('E Fund Town update introduction', () => {
     expect(claimPostUpdateIntro(profile)).toBe(false)
   })
 
-  it.each(['2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4'])('includes existing profiles without a plugin receipt on %s', version => {
+  it.each(['2.1.0', '2.1.1', '2.1.2', '2.1.3', '2.1.4', '2.1.5'])('includes existing profiles without a plugin receipt on %s', version => {
     mkdirSync(join(profile, 'launch-root'))
     preparePostUpdateIntro(profile, version)
     expect(claimPostUpdateIntro(profile)).toBe('town')
@@ -125,6 +125,8 @@ describe('E Fund Town update introduction', () => {
     ['2.1.2', '2.1.3'],
     ['2.1.3', '2.1.4'],
     ['2.1.1', '2.1.4'],
+    ['2.1.4', '2.1.5'],
+    ['2.1.2', '2.1.5'],
   ])('town guide on %s → %s', (previous, current) => {
     it.each(['shown', 'pending', 'missing'])('plays once after a %s guide', state => {
       installReceipt(previous)
@@ -147,7 +149,7 @@ describe('E Fund Town update introduction', () => {
   it('consolidates all interrupted tours when upgrading past the new map', () => {
     for (const marker of ['first-install-intro', 'post-update-intro-cyclops-2.0.0',
       'post-update-intro-town-2.1.0', 'post-update-intro-town-2.1.1', 'post-update-intro-town-2.1.2',
-      'post-update-intro-town-2.1.3'])
+      'post-update-intro-town-2.1.3', 'post-update-intro-town-2.1.4'])
       writeFileSync(join(profile, marker + '.pending'), '')
     installReceipt('2.1.1')
     preparePostUpdateIntro(profile, '2.2.0')
@@ -179,10 +181,10 @@ describe('E Fund Town update introduction', () => {
   })
 
   it('keeps the creation guide on other fresh installs and ignores unrelated upgrades and downgrades', () => {
-    preparePostUpdateIntro(profile, '2.1.5')
+    preparePostUpdateIntro(profile, '2.1.6')
     expect(claimPostUpdateIntro(profile)).toBe('app-factory')
-    installReceipt('2.1.4')
-    for (const release of ['2.0.6', '2.1.0', '2.1.2', '2.1.3', '2.1.4', '2.1.5']) {
+    installReceipt('2.1.5')
+    for (const release of ['2.0.6', '2.1.0', '2.1.2', '2.1.3', '2.1.4', '2.1.5', '2.1.6']) {
       preparePostUpdateIntro(profile, release)
       expect(claimPostUpdateIntro(profile)).toBe(false)
     }
