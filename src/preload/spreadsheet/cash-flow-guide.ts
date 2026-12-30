@@ -342,10 +342,10 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
       if (step === 'open-component') {
         if (!clickable(check().cashFlowGuideInsertButton())) {
           await clickControl(() => check().cashFlowGuideMenuButton(), '表格菜单尚未就绪。')
-          await options.wait(750, requestAbort.signal)
+          await options.wait(400, requestAbort.signal)
         }
         await clickControl(() => check().cashFlowGuideInsertButton(), '插入菜单尚未就绪。')
-        await options.wait(1000, requestAbort.signal)
+        await options.wait(450, requestAbort.signal)
         await clickControl(() => check().cashFlowGuideSmartButton(), '智能组件菜单尚未就绪。')
         return
       }
@@ -363,20 +363,20 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
           check()
           if (input.value !== prompt || submit.disabled) throw abort()
           inserting = check().insertCashFlowGuideComponent(async () => {
-            await options.wait(1800, requestAbort.signal)
+            await options.wait(1500, requestAbort.signal)
             check()
           })
           void inserting.catch(() => {})
         })
-        const card = await inserting
-        if (card) await moveWhenVisible(card)
+        if (!inserting) throw abort()
+        await inserting
         return
       }
       if (step === 'component-theme') {
         await clickControl(() => check().cashFlowGuideThemeControl('more'), '组件更多操作尚未就绪。')
-        await options.wait(600, requestAbort.signal)
+        await options.wait(400, requestAbort.signal)
         await clickControl(() => check().cashFlowGuideThemeControl('theme'), '组件主题菜单尚未就绪。')
-        await options.wait(600, requestAbort.signal)
+        await options.wait(400, requestAbort.signal)
         await clickControl(() => check().cashFlowGuideThemeControl('theme-enterprise'), '易方达主题尚未就绪。')
         await waitFor(() => check().cashFlowGuideEnterpriseThemeSaved || undefined, '易方达主题尚未保存。')
         completed = true

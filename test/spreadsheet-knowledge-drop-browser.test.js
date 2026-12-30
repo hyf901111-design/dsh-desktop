@@ -41,8 +41,25 @@ beforeAll(async () => {
       window.selectGuideRange = async target => {
         const pointer = createHomeGuidePointer(document,{runId:'range-guide',signal:new AbortController().signal,waitUntilPlaying:async()=>{},wait:async()=>{}})
         const view = spreadsheet.cashFlowGuideView('sheet')
-        try { await view.dragCashFlowGuideRange(target,action=>pointer.perform(action),()=>{}) }
+        let beforePress
+        try {
+          await view.dragCashFlowGuideRange(target,action=>{
+            beforePress=document.querySelector('[data-field=address]').value
+            return pointer.perform(action)
+          },()=>{})
+          return beforePress
+        }
         finally { pointer.dispose() }
+      }
+      window.insertGuideComponent = async () => {
+        const view = spreadsheet.cashFlowGuideView('sheet')
+        if (!view.cashFlowGuideInsertButton()) view.cashFlowGuideMenuButton().click()
+        view.cashFlowGuideInsertButton().click()
+        view.cashFlowGuideSmartButton().click()
+        const { input } = view.cashFlowGuideComponentForm()
+        input.value = '按框选的数据生成现金流拆解台'
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+        await view.insertCashFlowGuideComponent(async () => {})
       }
       installSpreadsheetReferences({win:window,doc:document,
         sessions:{list:{getSnapshot:()=>({current:'sheet'}),subscribe:()=>()=>{}}},
@@ -173,9 +190,15 @@ it('updates the right composer coordinate chip for both cash flow guide selectio
     await page.getByRole('tab',{name:'季度分析'}).click({timeout:6000})
     const chip=page.locator('[data-input-backdrop] [data-reference-source="spreadsheet-range"]')
     for (const [range, label] of [['trend','季度分析!A1:C5'],['component','季度分析!A35:E41']]) {
-      await page.evaluate(range=>window.selectGuideRange(range),range)
+      const previous=await page.locator('[data-field=address]').inputValue()
+      expect(await page.evaluate(range=>window.selectGuideRange(range),range)).toBe(previous)
       expect(await chip.textContent({timeout:1500})).toBe(label)
     }
+    await page.evaluate(()=>window.insertGuideComponent())
+    expect(store.load(key).workbook.components).toMatchObject([{componentId:'cash-flow-guide-bridge',range:'A35:E41'}])
+    expect(await page.locator('[data-component-footer-range]').textContent({timeout:1500})).toContain('A35:E41')
+    expect(await page.locator('[data-field=address]').inputValue()).toBe('A35')
+    expect(await chip.textContent({timeout:1500})).toBe('季度分析!A35:E41')
   } finally { await page.close() }
 }, 20000)
 
