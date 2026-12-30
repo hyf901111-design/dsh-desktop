@@ -428,7 +428,7 @@ class SpreadsheetView{
   header.querySelector<HTMLButtonElement>('[data-action=view-mode]')!.disabled=!this.record.workbook||!this.canEdit||this.busy||this.switchingMode
  }
  private sessionTitle(){return this.headerActions?.dataset.eworkSpreadsheetTitle?.trim()||undefined}
- private paint(){
+ private paint(openingSheet?:string){
   if(this.disposed)return
   this.syncHeader();this.paintHeader()
   const book=this.record.workbook
@@ -453,11 +453,11 @@ class SpreadsheetView{
    return
   }
   if(this.empty.hasChildNodes())this.empty.replaceChildren()
-  const current=this.current()
+  const activeId=this.current()?.getSheetId()??openingSheet??this.selection?.sheetId??book.sheetOrder[0]
   const tabScroll=this.foot.querySelector('.ew-sheet-tab-list')?.scrollLeft??0
   this.chrome.innerHTML='<div class="ew-sheet-ribbon" role="toolbar" aria-label="表格工具栏">'+button('menu','菜单',{glyph:'menu',value:'commands',className:'dropdown',withLabel:true})+toolbarDivider+'<div class="ew-sheet-ribbon-tools">'+this.toolbar()+'</div><div class="ew-sheet-ribbon-end">'+button('menu','',{glyph:'more',label:'更多工具',value:'overflow'})+button('search','',{glyph:'search',label:'查找'})+(this.sharedReadOnly?'':this.focusButton())+'</div></div><div class="ew-sheet-formula"><div class="ew-sheet-name"><input data-field="address" aria-label="单元格地址" autocomplete="off" spellcheck="false" value="'+text(this.active)+'">'+button('menu','',{glyph:'down',value:'ranges',label:'前往单元格'})+'</div><span class="ew-sheet-fx" aria-hidden="true">fx</span><input data-field="formula" aria-label="公式栏" autocomplete="off" spellcheck="false" '+(!this.editable?'readonly ':'')+'value="'+text(this.formula)+'"></div>'
   this.foot.innerHTML='<div class="ew-sheet-tabs"><div class="ew-sheet-tab-controls">'+button('menu','',{glyph:'grid',label:'工作表列表',value:'sheets'})+'</div><div class="ew-sheet-tab-list" role="tablist" aria-label="工作表">'+book.sheetOrder.map(id=>{
-   const sheet=book.sheets[id]!,active=(current?.getSheetId()??this.selection?.sheetId??book.sheetOrder[0])===id
+   const sheet=book.sheets[id]!,active=activeId===id
    return '<div class="ew-sheet-tab" data-current="'+active+'"><button type="button" role="tab" aria-selected="'+active+'" data-action="sheet" data-value="'+text(id)+'" data-ui-preserve title="'+text(sheet.name)+'">'+text(sheet.name)+'</button>'+(active&&!this.sharedReadOnly?button('menu','',{glyph:'down',label:'工作表选项',value:'sheet'}):'')+'</div>'
   }).join('')+'</div>'+button('add-sheet','',{glyph:'plus',label:'新增工作表',disabled:!this.editable||book.sheetOrder.length>=MAX_SHEETS})+'<span class="ew-sheet-sheet-count">'+book.sheetOrder.length+' 个工作表</span>'+(book.components?.length?button('menu','组件 '+book.components.length,{glyph:'grid',value:'components',label:'查看工作簿组件'}):'')+(book.charts?.length?button('menu','图表 '+book.charts.length,{glyph:'chart',value:'charts',label:'查看工作簿图表'}):'')+'</div><div class="ew-sheet-status"><span class="ew-sheet-status-text" role="status"></span><div><span class="ew-sheet-selection-count">计数：'+this.count+'</span>'+button('zoom-minus','',{glyph:'minus',label:'缩小表格'})+button('zoom-reset',this.zoom+'%',{label:'重置表格缩放'})+button('zoom-plus','',{glyph:'plus',label:'放大表格'})+'</div></div>'
   const tabList=this.foot.querySelector<HTMLElement>('.ew-sheet-tab-list')!
@@ -511,6 +511,9 @@ class SpreadsheetView{
   const tools=this.chrome.querySelector<HTMLElement>('.ew-sheet-ribbon-tools')
   const more=this.chrome.querySelector<HTMLButtonElement>('[data-value=overflow]')
   if(!tools||!more||!tools.getClientRects().length)return
+  // This pass measures the current copy, including changes made by paint().
+  // Later translations and font changes still trigger a fresh measurement.
+  this.toolbarCopyObserver.takeRecords()
   const controls=Array.from(tools.children) as HTMLElement[]
   const previous=controls.map(node=>node.hidden)
   const focused=this.doc.activeElement
@@ -606,6 +609,19 @@ class SpreadsheetView{
   if(this.record.workbook)this.refreshFields()
   else this.paint()
  }
+ private showImportFrame(){
+  // The drop target is inert during import. Let the browser draw the opening
+  // grid before starting the synchronous engine, even for a cached module.
+  if(this.doc.hidden)return
+  return new Promise<void>(resolve=>{
+   const frame=this.win.requestAnimationFrame(()=>{
+    this.win.clearTimeout(fallback)
+    this.win.setTimeout(resolve,0)
+   })
+   // A window minimized between scheduling and painting can suspend frames.
+   const fallback=this.win.setTimeout(()=>{this.win.cancelAnimationFrame(frame);resolve()},100)
+  })
+ }
  private async install(record:WorkbookRecord,position?:Selection){
   if(this.disposed)return
   this.closeMenu()
@@ -634,11 +650,13 @@ class SpreadsheetView{
   this.record=record;this.dirty=false;this.contentDirty=false;this.calculationDirty=false;this.formulaDirty=false
   if(!this.sharedReadOnly&&workbookHasContent(record.workbook))markWorkspaceProjectEdited(this.doc,this.sessionId)
   this.selection=undefined;this.summary='';this.active='A1';this.formula='';this.zoom=100;this.count=1
-  this.paint()
+  const targetSheet=position?.sheetId??added?.sheetId??previous?.sheetId
+  this.paint(targetSheet&&record.workbook?.sheetOrder.includes(targetSheet)?targetSheet:undefined)
   this.renderChart()
   this.renderComponent()
   if(!record.workbook)return
   try{
+   if(loadingGrid&&this.root.inert)await this.showImportFrame()
    const {createSheetEngine}=await import('./engine')
    if(this.disposed||token!==this.modeToken)return
    this.engine=createSheetEngine(this.grid,record.workbook,this.canEdit,(derived,content)=>this.changed(derived,content),navigation=>this.readSelection(navigation),this.sharedReadOnly?undefined:this.contextAction,this.positionSheetObjects,this.sharedReadOnly)
@@ -658,7 +676,11 @@ class SpreadsheetView{
     book.setActiveSheet(position.sheetId)
     try{const {r0,c0}=parseRange(position.range);this.jump(address(r0,c0))}catch{}
    }
-   this.paint();this.readSelection();this.renderChart();this.renderComponent()
+   // The toolbar and tabs already belong to this revision. Rebuild them only
+   // when restoring a different tab. readSelection refreshes cell formatting.
+   const tab=this.foot.querySelector<HTMLElement>('[data-action=sheet][aria-selected=true]')
+   if(tab?.dataset.value!==this.current()?.getSheetId())this.paint()
+   this.readSelection();this.renderChart();this.renderComponent()
    if(added&&same&&this.chartCards.has(added.chartId))this.selectChart(added.chartId)
    if(recheck)this.win.requestAnimationFrame(()=>this.win.requestAnimationFrame(()=>{
     if(!this.disposed&&token===this.modeToken)recheck()
