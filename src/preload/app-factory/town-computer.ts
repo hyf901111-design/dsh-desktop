@@ -2,6 +2,7 @@ import { checkFlight, framing, rememberFrame, trimFlights } from './town-compute
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import type { OfficePages } from '../../shared/digital-office'
 import { townComputerChrome } from './town-computer-chrome'
+import { enterComputerSidebar } from './office-sidebar'
 
 export type TownComputerStop = { id: string; index: number } & (
   | { desk: string; view: unknown }
@@ -15,6 +16,7 @@ type Level = {
   pages: OfficePages
   shot?: ComputerFlight
   frame: ReturnType<typeof rememberFrame>
+  parentSidebar?: boolean
 }
 type Transfer = { host: HTMLElement; frame: HTMLIFrameElement }
 
@@ -82,6 +84,7 @@ export function mountTownComputers(
   doc: Document,
   profile: () => string | null,
   openTown: (signal: AbortSignal) => Promise<void>,
+  onReturn?: (parentSidebar: boolean | undefined) => void,
 ) {
   const win = doc.defaultView!
   const levels: Level[] = []
@@ -176,7 +179,8 @@ export function mountTownComputers(
         entering = owner
         if (owner !== profile() || !(await showHome(doc, task.signal)) || task.signal.aborted || owner !== profile())
           return false
-        levels.push({ stop, label, profile: owner, pages, shot, frame })
+        const parentSidebar = enterComputerSidebar(doc)
+        levels.push({ stop, label, profile: owner, pages, shot, frame, parentSidebar })
         trimFlights(levels)
         refresh(image)
         return true
@@ -230,6 +234,9 @@ export function mountTownComputers(
       mount(scene: HTMLIFrameElement) {
         if (returning !== trip) return
         levels.pop()
+        // Transfer the surrounding client's choice only on a committed pop.
+        // Cancelled returns leave this computer and its sidebar untouched.
+        onReturn?.(trip.level.parentSidebar)
         refresh()
         trip.flight.mount(scene)
       },

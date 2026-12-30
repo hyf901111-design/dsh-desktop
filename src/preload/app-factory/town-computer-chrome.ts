@@ -1,3 +1,5 @@
+import { digitalEfundAppId } from '../../shared/builtin-workspace-apps'
+import railStyles from './town-computer-rail.css?raw'
 import { computerRings } from './town-computer-rings'
 import { framing, fromScene, pullBack, releaseDeskPhoto, showDeskPhoto, type rememberFrame } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
@@ -11,7 +13,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   const html = doc.documentElement
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
   const style = doc.createElement('style')
-  style.textContent = viewport + styles
+  style.textContent = viewport + styles + railStyles
   doc.head.append(style)
   const bezel = doc.createElement('div')
   bezel.id = 'town-computer-bezel'
@@ -30,9 +32,11 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   let disposed = false, entering = false
   let cancelApproach: (() => void) | undefined
   let owner = '', depth = 0
-  exit.onclick = event => {
+  bezel.addEventListener('click', event => {
+    const button = event.target instanceof win.Element ? event.target.closest('button') : null
+    if (button !== exit && button?.dataset.townAction !== digitalEfundAppId) return
     if (event.isTrusted && !disposed && !entering && !film && depth && !event.button && event.detail <= 1) leave()
-  }
+  })
 
   function localize() {
     const en = html.dataset.odysseyLocale === 'en'
@@ -63,6 +67,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     shot = undefined
     rings.clear()
     delete html.dataset.townDepth
+    bezel.querySelector('#town-computer-rail')?.remove()
     bezel.remove()
     locale.disconnect()
   }
