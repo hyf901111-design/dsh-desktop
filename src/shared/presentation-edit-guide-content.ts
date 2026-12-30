@@ -33,7 +33,6 @@ export const PRESENTATION_EDIT_GUIDE_CONTENT = {
   filename: '人工智能周期与资产配置.pptx',
   notesPrompt: '给这份 PPT 每页写一段能直接照着讲的逐字稿，放在演讲者备注里，翻页时衔接自然一点。',
   notes,
-  reviewPages: [4, 8],
   chart,
   title: {
     page: 13,

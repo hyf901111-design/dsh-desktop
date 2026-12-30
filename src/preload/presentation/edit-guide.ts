@@ -132,17 +132,18 @@ export async function mountPresentationEditGuide(
     await command('click', args)
   }
   async function page(number: number) {
+    if ((await command<EditorState>('state')).page === number) return
     await hit('page', { page: number })
     await until((s) => s.page === number, '所选幻灯片未打开。')
     await wait(200)
   }
   async function returnToCover() {
     const list = await command<Bounds & { scrollTop: number }>('directory-position')
-    await point?.({
-      target: frame()!, action: 'move', hover: 'none',
-      targetPoint: () => screenPoint({ x: list.left + list.width / 2, y: list.top + list.height / 2 })
-    })
     if (list.scrollTop > 0) {
+      await point?.({
+        target: frame()!, action: 'move', hover: 'none',
+        targetPoint: () => screenPoint({ x: list.left + list.width / 2, y: list.top + list.height / 2 })
+      })
       const reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
       const duration = Math.min(900, Math.sqrt(list.scrollTop) * 26)
       const steps = reduced ? 1 : Math.max(1, Math.ceil(duration / 24))
@@ -266,20 +267,19 @@ export async function mountPresentationEditGuide(
           await chat!.reply(content.replies.notes)
           options.workspaceActivity?.(false)
           break
-        case 'review-notes':
-          for (const number of content.reviewPages) {
-            await page(number)
-            await until((s) => s.notes === content.notes[number - 1], '此页备注尚未更新。')
-            const b = await command<Bounds>('bounds', { target: 'notes' })
-            await point?.({
-              target: frame()!,
-              action: 'move',
-              hover: 'none',
-              targetPoint: () => screenPoint({ x: b.left + b.width * 0.3, y: b.top + b.height * 0.32 })
-            })
-            await wait(1750)
-          }
+        case 'review-notes': {
+          const number = content.chart.page
+          await page(number)
+          await until(s => s.page === number && s.notes === content.notes[number - 1], '此页备注尚未更新。')
+          const b = await command<Bounds>('bounds', { target: 'notes' })
+          await point?.({
+            target: frame()!,
+            action: 'move',
+            hover: 'none',
+            targetPoint: () => screenPoint({ x: b.left + b.width * 0.3, y: b.top + b.height * 0.32 })
+          })
           break
+        }
         case 'mark-chart':
           chartMarkId = await markChart()
           break
