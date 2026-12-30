@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
+import { activeInstaller, deferredActivation } from './deferred-mac-installer.mjs'
 import { buildCloudflareReleasePlan } from './cloudflare-release-plan.mjs'
 import { releaseFileDigest, requireDesktopReleaseSource, verifyDesktopReleaseCohort } from './desktop-release-cohort.mjs'
 import {
@@ -18,7 +19,7 @@ import {
   validateExistingImmutableResponse
 } from './cloudflare-r2-multipart-client.mjs'
 
-import { DESKTOP_UPDATE_FEEDS, WINDOWS_STABLE_FEED } from './desktop-release-channels.mjs'
+import { DESKTOP_UPDATE_FEEDS, WINDOWS_STABLE_FEED, WINDOWS_PREVIEW_INSTALLER, windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
 import { reportMacReleaseDifferentials, verifyMacReleaseArchives } from './lib/macos-release-preflight.mjs'
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -28,9 +29,15 @@ export function parsePublisherArguments(argv) {
   let dryRun = false
   let resume = false
   let windowsPreview = false
+  let phase
 
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index]
+    if (['--stage-updates', '--activate-updates', '--finish-dmg'].includes(argument)) {
+      if (phase) throw Error('Choose only one publication phase.')
+      phase = argument.slice(2)
+      continue
+    }
     if (argument === '--dry-run') {
       dryRun = true
       continue
@@ -67,6 +74,7 @@ export function parsePublisherArguments(argv) {
     assetDirectory: path.resolve(values.get('assets')),
     outputDirectory: path.resolve(values.get('prepared')),
     dryRun,
+    ...(phase ? { phase } : {}),
     ...(windowsPreview ? { windowsPreview: true } : {}),
     resume
   }
@@ -82,17 +90,59 @@ export async function publishCloudflareRelease(options) {
     ...options,
     activateDesktopCohort: options.bucket === 'sherlock-releases' && Boolean(options.sourceCommit)
   })
-  if (options.dryRun) return plan
-  if (production) await preflightProductionPublication(plan, options)
+  const { phase } = options
+  if (options.dryRun && !phase) return plan
+  if (phase && (options.bucket !== 'sherlock-releases' || !options.sourceCommit || !['stage-updates', 'activate-updates', 'finish-dmg'].includes(phase))) {
+    throw Error('Phased publishing requires a verified production release.')
+  }
+  const finishing = phase === 'finish-dmg'
+  const staging = phase === 'stage-updates'
+  const activating = phase === 'activate-updates'
+  const activation = plan.find(entry => entry.phase === 'activation')
+  const updateFiles = plan.filter(entry => entry.phase === 'immutable' && !entry.key.endsWith('.dmg'))
+  const installers = plan.filter(entry => entry.phase === 'immutable' && entry.key.endsWith('.dmg'))
+  const preview = phase && options.windowsPreview
+    ? updateFiles.filter(entry => path.basename(entry.key).startsWith(WINDOWS_PREVIEW_INSTALLER))
+      .map(entry => ({ ...entry, key: windowsPreviewInstallerKey(options.version) + (entry.key.endsWith('.blockmap') ? '.blockmap' : '') }))
+    : []
+  if (phase && options.windowsPreview && preview.length !== 2) throw Error('Expected the Windows preview installer and index.')
+  let publish = plan
+  let before, early
+  if (phase) {
+    if (installers.length !== 1 || !activation) throw Error('Expected one Mac installer and activation record')
+    before = await activeInstaller()
+    const alreadyActive = before.version === options.version
+    const complete = alreadyActive && before.dmgVersion === options.version
+    if (!complete) early = await deferredActivation(activation, before)
+    if (alreadyActive && !staging && options.resume && (complete || activating)) {
+      // Response lost after the final PUT. Accept only identical feeds and verified artifacts.
+      await verifyDesktopActivation(complete ? activation : early)
+      await verifyPublishedArtifacts([...(complete ? plan : updateFiles), ...preview])
+      if (complete && before.sha512 !== (await releaseFileDigest(installers[0].source)).sha512) {
+        throw Error('Unexpected installer for completed release.')
+      }
+      return []
+    }
+    if (finishing ? !alreadyActive || complete : alreadyActive || before.version !== before.dmgVersion) {
+      throw Error('Unexpected active release or pending Mac installer.')
+    }
+    publish = staging ? updateFiles : activating ? [early] : [...installers, activation]
+    if (options.dryRun) return publish
+  }
+  if (finishing) {
+    // A same-version finish is permitted only for this exact temporary activation.
+    await verifyDesktopActivation(early)
+    await verifyMacReleaseArchives(plan)
+  } else if (production) await preflightProductionPublication(plan, { ...options, resume: options.resume || activating })
   else await verifyMacReleaseArchives(plan)
 
   let uploads = await Promise.all(
-    plan.map(async (entry) => ({
+    publish.map(async (entry) => ({
       entry,
       transport: selectUploadTransport((await stat(entry.source)).size)
     }))
   )
-  if (options.resume) uploads = await skipVerifiedImmutableUploads(uploads, production)
+  if (options.resume || finishing) uploads = await skipVerifiedImmutableUploads(uploads, production)
   const needsMultipart = uploads.some(({ transport }) => transport === 'multipart')
   const multipart = needsMultipart
     ? await startMultipartWorker({ bucket: options.bucket, version: options.version })
@@ -102,7 +152,13 @@ export async function publishCloudflareRelease(options) {
     let verifiedImmutableUploads = false
     for (const { entry, transport } of uploads) {
       if (production && !verifiedImmutableUploads && entry.phase !== 'immutable') {
-        await verifyPublishedArtifacts(plan)
+        await verifyPublishedArtifacts([...(activating ? updateFiles : plan), ...preview])
+        if (phase) {
+          if (JSON.stringify(before) !== JSON.stringify(await activeInstaller())) {
+            throw Error('Desktop activation changed while publishing.')
+          }
+          if (finishing) await verifyDesktopActivation(early)
+        }
         verifiedImmutableUploads = true
       }
       if (multipart && entry.key === 'download/sherlock-mac-arm64.dmg') {
@@ -150,7 +206,18 @@ export async function publishCloudflareRelease(options) {
   } finally {
     await multipart?.stop()
   }
-  if (production) await verifyDesktopActivation(plan.find(entry => entry.phase === 'activation'))
+  if (staging) await verifyPublishedArtifacts(updateFiles)
+  else if (production) await verifyDesktopActivation(activating ? early : activation)
+  if (activating || finishing) {
+    const live = await activeInstaller()
+    const sameInstaller = live.dmgVersion === before.dmgVersion && live.sha512 === before.sha512 && live.size === before.size
+    if (live.version !== options.version || (activating ? !sameInstaller : live.dmgVersion !== options.version)) {
+      throw Error('Unexpected public Mac installer after activation.')
+    }
+    if (finishing && live.sha512 !== (await releaseFileDigest(installers[0].source)).sha512) {
+      throw Error('The public installer differs from the verified Mac build.')
+    }
+  }
   return plan
 }
 
@@ -244,7 +311,8 @@ export async function preflightProductionPublication(plan, { version, resume }, 
     if (response.headers.get('x-sherlock-release-route') !== 'r2') {
       throw new Error(`The public release Worker is not ready for ${entry.key}.`)
     }
-    if (response.status === 404 || (resume && response.ok)) return
+    if (response.status === 404) return
+    if (resume && response.ok) return verifyPublishedArtifact(entry, response)
     if (response.ok) throw new Error(`Refusing to overwrite the immutable release object ${entry.key}.`)
     throw new Error(`Could not verify that ${entry.key} is unused: HTTP ${response.status}.`)
   }))

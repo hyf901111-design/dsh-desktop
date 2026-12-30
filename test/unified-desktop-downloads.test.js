@@ -42,7 +42,8 @@ function fixture() {
         const feeds = ['latest/latest-linux.yml', 'latest/latest-mac.yml', 'notarized/latest/latest-mac.yml']
         if (state.arm64) feeds.push('latest/latest-linux-arm64.yml')
         if (state.stableWindows) feeds.push('latest/latest.yml')
-        return { json: async () => ({ schemaVersion: 1, version: state.desktop,
+        return { json: async () => ({ schemaVersion: 1, version: state.desktop, dmgVersion: state.dmgVersion,
+          dmgSha512: state.dmgSha512 ?? sha('mac 1.9.1'), dmgSize: 9,
           ...(state.stableWindows ? {} : { windowsPreview: 'sherlock-dev-windows-x64-setup.exe' }),
           feeds: Object.fromEntries(feeds.map(feed => [feed, 'version: ' + state.desktop])) }) }
       }
@@ -172,4 +173,29 @@ it('exposes ARM64 only when its update feed is active and keeps x64 independent'
     }
     expect(await (await get(linux)).text()).toBe('linux ' + state.desktop)
   }
+})
+
+it('serves the previous DMG on both Mac aliases while clients and Linux downloads advance', async () => {
+  const { state, get } = fixture()
+  state.desktop = '1.9.2'
+  state.dmgVersion = '1.9.1'
+  for (const url of [mac, '/download/sherlock-mac-arm64.dmg']) {
+    const result = await get(url)
+    expect(result.headers.get('x-sherlock-dmg-version')).toBe('1.9.1')
+    expect(result.headers.get('x-sherlock-desktop-version')).toBe('1.9.2')
+    expect(result.headers.get('cache-control')).toContain('no-store')
+    expect(await result.text()).toBe('mac 1.9.1')
+  }
+  expect(await (await get('/latest/latest-mac.yml')).text()).toBe('version: 1.9.2')
+  expect(await (await get(linux)).text()).toBe('linux 1.9.2')
+  expect((await get(mac, { headers: { range: 'bytes=0-2' } })).status).toBe(206)
+  state.dmgSha512 = sha('corrupt')
+  expect((await get(mac)).status).toBe(503)
+  delete state.dmgSha512
+  state.dmgVersion = '1.9.3'
+  expect((await get(mac)).status).toBe(503)
+  state.dmgVersion = '../1.9.1'
+  expect((await get(mac)).status).toBe(503)
+  delete state.dmgVersion
+  expect(await (await get(mac)).text()).toBe('mac 1.9.2')
 })

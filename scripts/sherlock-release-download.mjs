@@ -1,3 +1,4 @@
+import { priorReleaseKey } from './release-delta-parts.mjs'
 import { DESKTOP_ACTIVATION_KEY, DESKTOP_UPDATE_FEEDS, WINDOWS_PREVIEW_ASSET_KEY, WINDOWS_PREVIEW_INSTALLER, WINDOWS_PREVIEW_MANIFEST_PATH, WINDOWS_STABLE_FEED, windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
 import {
   desktopDownloadHtml, DOWNLOAD_PAGE, BRANDED_DOWNLOAD, WINDOWS_X64_DOWNLOAD, ARTWORK, WORDMARK,
@@ -108,7 +109,7 @@ export async function serveReleaseDownload(request, bucket) {
     return new Response(request.method === 'HEAD' ? null : html, { headers })
   }
   let key = stableDownload ? STABLE : requestedKey
-  let platformVersion, previewInstaller
+  let platformVersion, previewInstaller, dmgVersion, pinnedDmg
   if (stableDownload || updateFeed) {
     const active = await bucket.get(DESKTOP_ACTIVATION_KEY)
     if (active) {
@@ -150,7 +151,16 @@ export async function serveReleaseDownload(request, bucket) {
           key = windowsPreviewInstallerKey(platformVersion)
         }
       } else {
-        key = `releases/v${release.version}/sherlock-mac-arm64.dmg`
+        platformVersion = release.version
+        dmgVersion = release.dmgVersion ?? release.version
+        key = `releases/v${platformVersion}/sherlock-mac-arm64.dmg`
+        if (release.dmgVersion !== undefined) {
+          key = priorReleaseKey(key, platformVersion, dmgVersion)
+          if (!key || !Number.isSafeInteger(release.dmgSize) || !/^[a-zA-Z0-9+/]{86}==$/.test(release.dmgSha512)) {
+            return unavailableDownload()
+          }
+          pinnedDmg = { size: release.dmgSize, sha512: release.dmgSha512 }
+        }
       }
     } else if (platformArchive) {
       return new Response('Not found', { status: 404, headers: { 'cache-control': NO_CACHE, [RELEASE_ROUTE_HEADER]: 'r2' } })
@@ -164,6 +174,7 @@ export async function serveReleaseDownload(request, bucket) {
   info.writeHttpMetadata(headers)
   headers.set('etag', info.httpEtag)
   const sha512 = info.customMetadata?.sha512
+  if (pinnedDmg && (info.size !== pinnedDmg.size || sha512 !== pinnedDmg.sha512)) return unavailableDownload()
   if (previewInstaller && (info.size !== previewInstaller.size || sha512 !== previewInstaller.sha512)) return unavailableDownload()
   if (sha512) headers.set('x-sherlock-sha512', sha512)
   if (info.checksums?.md5) {
@@ -174,6 +185,10 @@ export async function serveReleaseDownload(request, bucket) {
   headers.set('accept-ranges', 'bytes')
   headers.set('cache-control', stableDownload || updateFeed || previewManifest ? NO_CACHE : 'public, max-age=31536000, immutable')
   if (previewManifest) headers.set('content-type', 'application/json')
+  if (dmgVersion) {
+    headers.set('x-sherlock-desktop-version', platformVersion)
+    headers.set('x-sherlock-dmg-version', dmgVersion)
+  }
   if (requestedKey === BRANDED_DOWNLOAD) {
     headers.set('content-disposition', 'attachment; filename="EWork-Odyssey-mac-arm64.dmg"')
   } else if (platformArchive) {
