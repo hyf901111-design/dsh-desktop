@@ -3276,11 +3276,9 @@ async function bootstrap(): Promise<void> {
 const initializeAppData = configureAppIdentity()
 configureApplicationLocale()
 
-// On Apple silicon the Graphite tile cache, transfer buffers and WebGL
-// attachments can coexist across several map / desktop transitions.
-// Raster ordinary page tiles straight into shared surfaces. Keep Metal
-// compositing and WebGL enabled, including the town's MSAA and HDR passes.
-// These process-wide switches must be set before Chromium starts the GPU.
+// On Apple silicon keep the existing shared-surface path for ordinary pages.
+// A map and a returning desktop can otherwise leave two sets of compositor
+// tiles behind. Limit that cache without changing WebGL, MSAA, HDR or DPR.
 if (process.platform === 'darwin' && process.arch === 'arm64' &&
     !app.commandLine.hasSwitch('enable-gpu-rasterization') &&
     !app.commandLine.hasSwitch('disable-zero-copy') &&
@@ -3288,6 +3286,10 @@ if (process.platform === 'darwin' && process.arch === 'arm64' &&
   app.commandLine.appendSwitch('disable-gpu-rasterization')
   app.commandLine.appendSwitch('enable-zero-copy')
   app.commandLine.appendSwitch('disable-skia-graphite')
+  if (!app.commandLine.hasSwitch('force-gpu-mem-available-mb'))
+    app.commandLine.appendSwitch('force-gpu-mem-available-mb', '160')
+  if (!app.commandLine.hasSwitch('enable-features') && !app.commandLine.hasSwitch('disable-features'))
+    app.commandLine.appendSwitch('enable-features', 'ScheduleReduceTileMemoryWhenIdle')
 }
 
 const upgradeSwitch = beginLinuxUpgradeSwitch(app, dialog, harnessLocale)
