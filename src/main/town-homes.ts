@@ -5,7 +5,9 @@ import { deepSeekFlash } from '../../packages/dsh-research-task-runtime/deepseek
 import { isHomeLevel, readWallet, homeLevels } from '../shared/town-points'
 import { primaryName, readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import type { Neighborhood, Resident } from '../../packages/digital-efund/src/resident'
-import type { OfficeReply } from '../shared/digital-office'
+import type { OfficeReply, StudioAgent } from '../shared/digital-office'
+import { ATHENA_NAME_LIMIT, athenaCharacter } from '../shared/athena-profile'
+import { isMessagingAssistant, MESSAGING_ATHENA } from '../shared/messaging'
 import type { AccountService } from './account-service'
 import type { MessagingCloudRoute } from './messaging/cloud'
 import { limitedResponse } from './messaging/attachments'
@@ -24,6 +26,53 @@ const fail = (status: number): OfficeReply => ({
           : '暂时无法读取住宅信息。',
   },
 })
+
+// The signed-in owner sees edits immediately, including offline changes that
+// have not reached assistant sync. Never substitute local agents for a guest.
+export async function readHomeStudio(
+  account: Pick<AccountService, 'messagingRequest' | 'accountId'>,
+  input: Record<string, unknown>,
+  current: () => boolean,
+  local?: (accountId: string) => StudioAgent[] | undefined,
+): Promise<OfficeReply> {
+  const { org, resident } = input
+  if (!key(resident) || (org !== undefined && !key(org)) || (!org && resident !== account.accountId) ||
+      Object.keys(input).some(k => !['action', 'org', 'resident'].includes(k))) return fail(400)
+  if (!current()) return fail(401)
+  try {
+    let rows: unknown
+    if (resident === account.accountId) {
+      rows = local?.(resident)
+      if (rows === undefined) return fail(503)
+    } else {
+      const response = await account.messagingRequest(
+        `/digital-office/homes?org=${org}&resident=${resident}&studio=1`,
+        { method: 'GET', cache: 'no-store' },
+        AbortSignal.timeout(15_000),
+      )
+      if (!current() || !response.ok) {
+        await response.body?.cancel().catch(() => {})
+        return fail(current() ? response.status : 401)
+      }
+      const body = JSON.parse(new TextDecoder().decode(await limitedResponse(response, 1024 * 1024)))
+      if (body.resident !== resident) return fail(502)
+      rows = body.agents
+    }
+    if (!current()) return fail(401)
+    if (!Array.isArray(rows)) return fail(502)
+    const agents: StudioAgent[] = []
+    const ids = new Set<string>()
+    for (const { id, name, character } of rows) {
+      if (!isMessagingAssistant(id) || id === MESSAGING_ATHENA || ids.has(id) ||
+          !title(name) || name.length > ATHENA_NAME_LIMIT || !athenaCharacter(character)) return fail(502)
+      ids.add(id)
+      agents.push({ id, name, character })
+    }
+    return { status: 200, body: { agents } }
+  } catch {
+    return fail(current() ? 502 : 401)
+  }
+}
 
 // Read only the public projection of one membership at a time. The host uses
 // share ids as a second filter on the viewer's own knowledge-library access.

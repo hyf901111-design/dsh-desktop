@@ -304,6 +304,12 @@ export class MessagingService {
     }) : []
   }
 
+  townStudioAgents(accountId: string) {
+    const session = this.ensureSession()
+    if (session?.accountId !== accountId || !this.options.athena) return
+    return session.store.subAssistants()
+  }
+
   primaryTownAvatar(accountId: string) {
     const session = this.ensureSession()
     if (session?.accountId !== accountId) return

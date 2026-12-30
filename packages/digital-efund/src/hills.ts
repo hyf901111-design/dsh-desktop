@@ -12,6 +12,9 @@ import { homeLevels, type HomeLevel } from '../../../src/shared/town-points'
 import { place, plan } from './community'
 import { desktop } from './desktop'
 import { figureButton } from './hills-people'
+import { studioControls } from './studio-controls'
+import { studioCapacity } from './hills-studio'
+import type { StudioAgent } from '../../../src/shared/digital-office'
 import { HillsStage } from './hills-stage'
 import { hillControls } from './hills-controls'
 import type { Parcel } from './hills-park'
@@ -492,13 +495,81 @@ export function createHills(
     controls.wrapper.toggleAttribute('data-home', !!p)
     locate()
   }
+  function studioAction() {
+    return !stage?.moving && !reading && !returning && !leaving && !refreshing && !computer.current
+      ? stage?.studio : undefined
+  }
+  function focusStudio(open: boolean, index?: number) {
+    const studio = studioAction()
+    if (!stage || !studio) return
+    studio.open = open
+    studio.selected = index === undefined ? undefined : studio.room.agents[index]?.id
+    controls.leave.focus({ preventScroll: true })
+    stage.frameStudio(menu)
+    menu()
+  }
+  const locateStudio = studioControls(modal,
+    () => focusStudio(true),
+    index => focusStudio(true, stage?.studio?.selected ? undefined : index),
+    step => {
+      const studio = studioAction()
+      if (!stage || !studio?.open || studio.selected) return
+      studio.show(studio.agents, studio.page + step)
+      stage.studioChanged()
+      menu()
+    },
+  )
+  // Scope every reply to the actual cutaway. A late result from a previous
+  // visit (even to the same person) must never populate a different house.
+  let studioRead = 0
+  let readingStudio: HillsStage | undefined
+  let afterFlight: (() => void) | undefined
+  async function syncStudio(resume?: string, force = false) {
+    const scene = stage
+    const studio = scene?.studio
+    const resident = scene?.currentParcel?.home.id
+    const org = homes?.organization?.id
+    if (!scene || !studio || !resident || !desktop || returning || leaving || signal.aborted ||
+        document.hidden || computer.current || (readingStudio === scene && !force && !resume)) return
+    const turn = ++studioRead
+    readingStudio = scene
+    const result = await desktop.request({ action: 'home-studio', org, resident }).catch(() => undefined)
+    if (result?.body?.agents?.length) await surfaces?.prepareStudio()
+    if (turn !== studioRead) return
+    readingStudio = undefined
+    const apply = () => {
+      if (scene !== stage || scene.studio !== studio || turn !== studioRead ||
+          returning || leaving || signal.aborted || org !== homes?.organization?.id || computer.current) return
+      const agents: StudioAgent[] | undefined = result?.status === 200 && Array.isArray(result.body?.agents)
+        ? result.body.agents : undefined
+      studio.unavailable = !agents
+      const revoked = result?.status === 401 || result?.status === 403 || result?.status === 404
+      const index = resume ? agents?.findIndex(a => a.id === resume) ?? -1 : -1
+      const visible = agents ?? (revoked ? undefined : studio.agents)
+      const changed = studio.show(visible, index < 0 ? studio.page : Math.floor(index / studioCapacity))
+      if (changed) scene.studioChanged()
+    }
+    if (scene.moving && studio.open) afterFlight = apply
+    else {
+      apply()
+      if (scene === stage && !scene.moving && !computer.current) menu()
+    }
+  }
+  window.addEventListener('odyssey:studio-changed', () => {
+    if (stage?.currentParcel?.home.mine) void syncStudio(undefined, true)
+  }, { signal })
+
   const computers: HTMLButtonElement[] = []
   function openScreen(index: number, event: MouseEvent) {
     const person = stage?.currentParcel?.home
     if (!person || !stage || stage.moving || reading || leaving || returning || refreshing || computer.current) return
     const screen = stage.computers()[index]
     if (!screen) return
-    const stop = { id: person.id, lot: person.lot, org: homes?.organization?.id, index, focused: stage.people()?.focused }
+    const studio = stage.studio
+    const stop = { id: person.id, lot: person.lot, org: homes?.organization?.id, index,
+      ...(studio?.open
+        ? { studioAgent: studio.room.agents[index]?.id, focused: !!studio.selected }
+        : { focused: stage.people()?.focused }) }
     if (computer.open(event, stop, screen.ratio, () => stage?.computer(undefined, menu))) {
       locateComputers()
       stage.computer(index, computer.arrived)
@@ -513,14 +584,16 @@ export function createHills(
         button = document.createElement('button')
         button.type = 'button'
         button.dataset.computer = String(index)
-        const person = stage?.currentParcel?.home
-        labelComputer(button, person?.owner || person?.name)
         button.setAttribute('aria-haspopup', 'dialog')
         button.onclick = event => openScreen(index, event)
-        controls.awards.after(button)
+        const previous = computers.at(-1) ?? controls.awards
+        previous.after(button)
         computers.push(button)
       }
-      placeMonitor(button, outline)
+      const studio = stage?.studio
+      const person = stage?.currentParcel?.home
+      labelComputer(button, studio?.open ? studio.room.agents[index]?.name : person?.owner || person?.name)
+      placeMonitor(button, studio?.selected && index !== studio.index ? undefined : outline)
     })
   }
   function locate(rendered?: HTMLCanvasElement) {
@@ -530,6 +603,7 @@ export function createHills(
       return
     }
     locateComputers()
+    locateStudio(!returning && !reading && !refreshing ? stage : undefined)
     const people = !reading && !returning && !refreshing ? stage?.people() : undefined
     self.place(people?.self, people?.focused)
     host.place(desktop?.openPeer && homes?.organization ? people?.peer : undefined, false, stage?.currentParcel?.home.owner)
@@ -623,7 +697,15 @@ export function createHills(
   }
   function menu() {
     const resident = stage?.currentParcel?.home
-    controls.show(homes, area, resident, !stage?.moving && !returning, reading)
+    if (afterFlight && !stage?.moving) {
+      const apply = afterFlight
+      afterFlight = undefined
+      apply()
+    }
+    const studio = stage?.studio
+    controls.show(homes, area, resident, !stage?.moving && !returning, reading, studio?.open
+      ? { total: studio.agents?.length, close: studio.room.agents[studio.index]?.name } : undefined)
+    modal.toggleAttribute('data-studio', !!studio?.open)
     modal.dataset.level = reading ? 'study' : resident ? 'house' : 'map'
     locate()
   }
@@ -687,7 +769,7 @@ export function createHills(
         const parcel = stage.parcels.find(p => p.home.id === resume.id && p.home.lot === resume.lot)
         if (!parcel || preferredOrg !== resume.org) throw Error('住宅位置已变化')
         if (!inPark) preferredArea = index
-        stage.resumeHouse(parcel, !!resume.focused, homes.viewer ?? homes.homes.find(h => h.mine))
+        stage.resumeHouse(parcel, !!resume.focused, homes.viewer ?? homes.homes.find(h => h.mine), resume.studioAgent)
       } else {
         // Allocate the street buffer only once, after any atlas work.
         paintArea(stage)
@@ -702,11 +784,13 @@ export function createHills(
       // Restore the screen only if it still belongs to this resident.
       if (screen) {
         if (same && homes.organization?.id === screen.org && stage.currentParcel?.home.lot === screen.lot &&
-            stage.currentParcel.home.id === screen.id && stage.computers()[screen.index]) {
+            stage.currentParcel.home.id === screen.id && stage.computers()[screen.index] &&
+            (!screen.studioAgent || stage.studio?.room.agents[screen.index]?.id === screen.studioAgent)) {
           stage.computer(screen.index, computer.arrived, true)
         } else computer.dismiss()
       }
       returning = false
+      if (stage.studio) void syncStudio(resume?.studioAgent)
       makeMarkers()
       menu()
       if (offers.length)
@@ -740,6 +824,8 @@ export function createHills(
     pose()
   }
   function clear() {
+    studioRead++
+    readingStudio = afterFlight = undefined
     map.hidden = false
     if (computer.current && 'lot' in computer.current) computer.dismiss()
     editor.exit()
@@ -823,7 +909,7 @@ export function createHills(
                 : defaultPage(next)
         if (!surfaces) area = nextPage
         else changeArea(nextPage, same, resume)
-      }
+      } else if (stage.studio) void syncStudio()
     } else {
       invalidateRoster()
       clear()
@@ -851,6 +937,7 @@ export function createHills(
       revealed,
       homes.viewer ?? homes.homes.find(h => h.mine),
     )
+    void syncStudio(undefined, true)
     menu()
   }
   function pose() {
@@ -969,7 +1056,10 @@ export function createHills(
       stage?.read(false, menu)
       return
     }
+    if (stage?.studio?.open) return focusStudio(!!stage.studio.selected)
     if (stage?.currentParcel && !returning) {
+      studioRead++
+      readingStudio = afterFlight = undefined
       returning = true
       stage.exit(() => {
         returning = false

@@ -402,7 +402,7 @@ export function garden(base: Builder, d: HomeDesign, miniature = false, k = base
       k.orb(-d.living * (4.799 - i * 0.846), 0.681, -5.193, 0.569, 0.666, 0.515, i % 2 ? 0x567746 : 0x699151)
   } else if (d.garden === 1) {
     for (const s of sides) palm(k.at(s * 4.539, 0, -5.08), 3.399 + r() * 1.23, r() * PI)
-  } else for (const x of [-4.8, -2.44, 1.8, 4.34]) cypress(k.at(x, 0, -5.25), 2.72 + r() * 1.1)
+  } else for (const x of [-4.8, -2.67, 2.66, 4.34]) cypress(k.at(x, 0, -5.25), 2.72 + r() * 1.1)
   if (d.look.yard) return yardFeature(k, d)
   if (d.pool) {
     const pool = k.at(-left * 3.36, 0, 3.98)

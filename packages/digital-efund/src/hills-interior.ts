@@ -11,6 +11,7 @@ import { wallShelf } from './library-shelf'
 import { shelfInset, shelfMiddle } from './hills-bookcase'
 import { bedroom, dining, kitchen, lamp, lounge, music, study, windows } from './hills-furniture'
 import type { Surfaces } from './surfaces'
+import { HomeStudio } from './hills-studio'
 import { townFigure } from './hills-people'
 import type { TownAvatar } from './resident'
 
@@ -166,12 +167,15 @@ export function interior(parcel: Parcel, s: Surfaces, night: boolean, viewer?: T
   const cabinet = home.interior?.pieces.find((p) => p.kind === 'cabinet')
   const bay = cabinet && placement(cabinet, d)
   const showcase = bay && structure.localToWorld(new T.Vector3(bay.x, 2.653 * bay.scale, bay.z))
+  const studio = new HomeStudio(structure, d, s, night)
   const animateOwner = (t: number) => {
     host.update(t)
     guest?.update(t)
+    studio.room.update(t)
   }
   return {
     structure,
+    studio,
     focus,
     shelfYaw,
     showcase,
@@ -180,6 +184,7 @@ export function interior(parcel: Parcel, s: Surfaces, night: boolean, viewer?: T
     peer: home.mine ? undefined : host,
     animateOwner,
     dispose() {
+      studio.room.dispose()
       guest?.dispose()
       host.dispose()
       disposeScene(structure)

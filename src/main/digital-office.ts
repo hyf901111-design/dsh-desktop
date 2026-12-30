@@ -1,4 +1,4 @@
-import { askTownGuard, buildTownHome, decorateTownHome, furnishTownHome, readTownHomes, upgradeHome } from './town-homes'
+import { askTownGuard, buildTownHome, decorateTownHome, furnishTownHome, readHomeStudio, readTownHomes, upgradeHome } from './town-homes'
 import { readAppearance } from '../../packages/digital-efund/tools/appearance.mjs'
 import { requestTalks } from './theater-talks'
 import { limitedResponse } from './messaging/attachments'
@@ -6,7 +6,7 @@ import { matchesMediaHeader, maxNoticeBytes, maxNoticeFiles, validMediaId, valid
 import { isVenue, type VenueId, type OfficeRoom } from '../../packages/digital-efund/tools/seating.mjs'
 import { EWork, Notice, type OfficeTransport } from '../../packages/digital-efund/tools/ework.mjs'
 import { Office } from '../../packages/digital-efund/tools/tasks.mjs'
-import type { OfficeReply } from '../shared/digital-office'
+import type { OfficeReply, StudioAgent } from '../shared/digital-office'
 import type { AccountService } from './account-service'
 import type { MessagingCloudRoute } from './messaging/cloud'
 import type { DigitalOfficeStore } from './digital-office-store'
@@ -36,6 +36,7 @@ const actions = new Set([
   'decorate-home',
   'furnish-home',
   'study-catalog',
+  'home-studio',
   'notices',
   'notice-screen',
   'notice-media',
@@ -169,6 +170,7 @@ export function createDigitalOffice(
   primaryAvatar?: (accountId: string) => { character: string; appearance?: unknown } | undefined,
   storage?: () => DigitalOfficeStore,
   syncUploads?: () => Promise<void>,
+  studioAgents?: (accountId: string) => StudioAgent[] | undefined,
 ) {
   let session: Session | undefined
   let disposed = false
@@ -261,11 +263,12 @@ export function createDigitalOffice(
           const scope = input.officeSession
           return await requestTalks(account, input, () => theaterScope(owner,scope))
         }
-        if (action === 'ask-guard' || action === 'homes' || action === 'study-catalog' || action === 'build-home' || action === 'upgrade-home' || action === 'decorate-home' || action === 'furnish-home') {
+        if (action === 'ask-guard' || action === 'homes' || action === 'home-studio' || action === 'study-catalog' || action === 'build-home' || action === 'upgrade-home' || action === 'decorate-home' || action === 'furnish-home') {
           const generation = account.generation
           const current = () => !disposed && account.authenticated && account.accountId === id &&
             account.generation === generation && profile() === owner
           const input = data as Record<string,unknown>
+          if (action === 'home-studio') return await readHomeStudio(account, input, current, studioAgents)
           if (action === 'ask-guard') return await askTownGuard(account,input,current)
           if (action === 'build-home') return await buildTownHome(account,input,current)
           if (action === 'upgrade-home') return await upgradeHome(account,input,current)

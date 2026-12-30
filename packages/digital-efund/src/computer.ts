@@ -5,7 +5,7 @@ import { deskLabel } from '../tools/seating.mjs'
 import css from './computer.css?raw'
 
 export type OfficeStop = { desk: string; view: ReturnType<Tour['bookmark']>; park?: ParkPhoto }
-export type HomeStop = { lot: number; org?: string; focused?: boolean }
+export type HomeStop = { lot: number; org?: string; focused?: boolean; studioAgent?: string }
 export type Stop = { id: string; index: number } & (OfficeStop | HomeStop)
 export type Computer = ReturnType<typeof createComputer>
 
