@@ -38,6 +38,39 @@ function paintAckFixture(painted = false, removed = () => false, source = patchR
   return { ...api, source, scans: () => scans, frames, timers, frame: () => runNext(frames), timeout: () => runNext(timers) }
 }
 
+it('consumes workbench admission and acknowledgement responses, including error bodies', async () => {
+  const source = patchResearchCreationProgress(currentClient())
+  const helpers = source.slice(source.indexOf('const odysseyBoardDeliveries ='), source.indexOf('function odysseyCreationEmit('))
+  const ack = source.split('\n').find(line => line.includes('if ((acknowledged.length || mounted.length) && active)'))
+  const requests = []
+  const send = async (url, options) => {
+    const response = new Response('{"plans":[]}', { status: requests.length === 1 ? 409 : 200 })
+    requests.push({ url, signal: options.signal, payload: JSON.parse(options.body), response })
+    return response
+  }
+  const client = new Function('fetch', 'sherlockShared', 'localStorage', `
+    ${helpers}
+    return {
+      admit: odysseyAdmitBoardDelivery,
+      acknowledge: async (sessionId, acknowledged, mounted, controller, active = true) => { ${ack} }
+    }
+  `)(send, () => false, { setItem() {} })
+  const controller = new AbortController()
+  client.admit('board', '请创建研究工作台，展示指标、趋势和明细。', 123)
+  await client.acknowledge('board', [], ['plan'], controller)
+  await client.acknowledge('board', ['plan'], [], controller)
+  await client.acknowledge('board', [], [], controller)
+  await client.acknowledge('board', ['stale'], [], controller, false)
+  expect(requests.map(r => r.payload)).toEqual([
+    { parentSessionId: 'board', delivery: expect.objectContaining({ startedAt: 123 }) },
+    { parentSessionId: 'board', acknowledged: [], mounted: ['plan'] },
+    { parentSessionId: 'board', acknowledged: ['plan'], mounted: [] }
+  ])
+  expect(requests.every(r => r.url === '/sherlock/research-workbenches/list')).toBe(true)
+  expect(requests.slice(1).every(r => r.signal === controller.signal)).toBe(true)
+  expect(requests.map(r => r.response.bodyUsed)).toEqual([true, true, true])
+})
+
 it('acknowledges a mounted plan even if the user removed one card before paint',async()=>{
  const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
  const f=paintAckFixture(true,(planId,nodeId)=>planId==='plan'&&nodeId==='removed',installed)

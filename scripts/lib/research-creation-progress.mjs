@@ -107,6 +107,14 @@ function odysseyCreationDeal(sessionId, plan, origin) {
   scan();
 }
 const odysseyBoardDeliveries = new Map();
+async function odysseyNotifyWorkbench(payload, signal) {
+  const response = await fetch('/sherlock/research-workbenches/list', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload), signal
+  });
+  // Only the plan poll applies results. Finish these POSTs without parsing a
+  // second copy of the plan or leaving the response streams open.
+  await response.arrayBuffer();
+}
 function odysseyBoardDelivery(sessionId) {
   if (odysseyBoardDeliveries.has(sessionId)) return odysseyBoardDeliveries.get(sessionId);
   try { return JSON.parse(localStorage.getItem('odyssey:board-delivery:' + sessionId)); } catch { return null; }
@@ -122,7 +130,7 @@ function odysseyAdmitBoardDelivery(sessionId, draft, startedAt) {
   odysseyBoardDeliveries.set(sessionId, delivery);
   try { localStorage.setItem('odyssey:board-delivery:' + sessionId, JSON.stringify(delivery)); } catch {}
   // Record the originating board even when its tab changes before a model calls a tool.
-  void fetch('/sherlock/research-workbenches/list', {method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({parentSessionId:sessionId,delivery})}).catch(()=>{});
+  void odysseyNotifyWorkbench({parentSessionId:sessionId,delivery}).catch(()=>{});
 }
 function odysseyCreationEmit(sessionId) {
   window.dispatchEvent(new CustomEvent('odyssey:creation-progress', { detail: { sessionId, intent: odysseyCreationIntents.get(sessionId) ?? null } }));
@@ -380,6 +388,7 @@ export function patchResearchCreationProgress(source) {
   if(!source.includes('/* ODYSSEY_PLANNING_COMPOSER_STOP */'))source=replaceOnce(source,
     'stop=()=>{if(canvasRunning)',
     "stop=()=>{/* ODYSSEY_PLANNING_COMPOSER_STOP */ const intent=odysseyCreationIntents.get(sessionId);if(intent?.state==='planning'){odysseyCreationIntents.set(sessionId,{...intent,state:'stopping'});odysseyCreationEmit(sessionId);}if(canvasRunning)")
+  const notifyMount = 'if ((acknowledged.length || mounted.length) && active) await odysseyNotifyWorkbench({ parentSessionId: sessionId, acknowledged, mounted }, controller.signal);'
   if (!source.includes('/* ODYSSEY_WORKBENCH_MOUNT_ACK */')) {
     source = replaceOnce(source, 'const acknowledged = [];\n                        for (const plan of plans ?? []) {',
       'const acknowledged = [], mounted = [];\n                        for (const plan of plans ?? []) {')
@@ -396,10 +405,13 @@ export function patchResearchCreationProgress(source) {
                             }`)
     source = replaceOnce(source,
       "if (acknowledged.length && active) await fetch('/sherlock/research-workbenches/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ parentSessionId: sessionId, acknowledged }), signal: controller.signal });",
-      "if ((acknowledged.length || mounted.length) && active) await fetch('/sherlock/research-workbenches/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ parentSessionId: sessionId, acknowledged, mounted }), signal: controller.signal });")
+      notifyMount)
     source = replaceOnce(source, 'timer = setTimeout(poll, 1500);',
       "timer = setTimeout(poll, odysseyCreationIntents.get(sessionId)?.state === 'planning' || researchWorkspace.getSnapshot().artifacts.some(node => node.workbenchId && node.generationStatus === 'queued' && !node.generationTaskId) ? 250 : 1500);")
   }
+  if (!source.includes(notifyMount)) source = replaceOnce(source,
+    "if ((acknowledged.length || mounted.length) && active) await fetch('/sherlock/research-workbenches/list', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ parentSessionId: sessionId, acknowledged, mounted }), signal: controller.signal });",
+    notifyMount)
   const oldDeal = `/* ODYSSEY_WORKBENCH_MOUNT_ACK */ if (researchWorkspace.applyWorkbench(plan)) {
                                 if ((plan.createdAt ?? 0) >= (odysseyCreationIntents.get(sessionId)?.startedAt ?? Infinity) - 1000) odysseyCreationFinish(sessionId);`
   const newDeal = `/* ODYSSEY_WORKBENCH_MOUNT_ACK */ const dealOrigin = odysseyCreationOrigin(sessionId, plan);
