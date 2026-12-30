@@ -635,7 +635,7 @@ it.each(['hidden','visible'])('finishes native arrange without chasing an option
   await page.evaluate(()=>{window.guideProbe.arrangePointer=window.guideProbe.createPointer({runId:'guide-browser-run',signal:new AbortController().signal,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms)),waitUntilPlaying:()=>Promise.resolve()})})
   const before=await page.evaluate(()=>window.guideProbe.registry.for('guide-browser-session').getSnapshot().artifacts.map(node=>node.id))
   expect(await command(page,'board-arrange')).toMatchObject({ok:true})
-  expect(await page.evaluate(()=>window.guideProbe.arrangeCues.some(cue=>cue.label==='整理六个组件，保留完整阅读空间'&&cue.action==='click'))).toBe(true)
+  expect(await page.evaluate(()=>window.guideProbe.arrangeCues.some(cue=>cue.label==='整理看板，保留完整阅读空间'&&cue.action==='click'))).toBe(true)
   expect(await page.evaluate(()=>window.guideProbe.arrangeCues.some(cue=>cue.label==='关闭整理结果提示'))).toBe(false)
   expect(await page.evaluate(()=>window.guideProbe.registry.for('guide-browser-session').getSnapshot().artifacts.map(node=>node.id))).toEqual(before)
   expect(await page.locator('[data-home-guide-cue-target]').count()).toBe(0);await preserved(page);expect(errors).toEqual([])

@@ -317,14 +317,14 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
      const reveal=createAssistantTextPaint(backdrop,{epoch:1,live:true},'composer'),paintObserver=new MutationObserver(()=>{if(owned===ticket&&!ticket.controller.signal.aborted)reveal.update()})
      reveal.update();paintObserver.observe(backdrop,{childList:true,subtree:true,characterData:true})
      try{
-      for(const{segment}of new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(brief)){
+      for(const{segment,index:offset}of new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(brief)){
        await playing(ticket);if(!unchanged())throw Error('输入内容已更改，已停止自动填写。')
        prior+=segment;ticket.shell.setDraft(prior);revision=ticket.shell.snapshot.draftRev
        await waitFor(ticket,()=>input.value.length===prior.length)
        if(inputFor(ticket)!==input||!input.isConnected)throw changed()
        if(!unchanged())throw Error('输入内容已更改，已停止自动填写。')
        input.setSelectionRange(input.value.length,input.value.length);ticket.shell.track(prior,prior.length);reveal.update()
-       await delay(ticket,/[，。；！？]$/.test(segment)?240:50)
+       if(offset+segment.length<brief.length)await delay(ticket,/[，。；！？]$/.test(segment)?160:45)
       }
      }finally{paintObserver.disconnect();reveal.dispose()}
      if(!unchanged())throw Error('输入内容已更改，已停止自动填写。')

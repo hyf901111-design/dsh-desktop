@@ -193,11 +193,11 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
     await playing();if(fingerprint()!==expected)throw Error('演示笔记已被编辑，请重新播放。')
     editor!.updateText(block.id,block.content.slice(0,Math.min(offset,block.content.length)));expected=fingerprint();focusText(block.id)
     const written=block.content.slice(0,Math.min(offset,block.content.length))
-    await wait(reduced?20:/[。；！？]$/.test(written)?180:95)
+    await wait(reduced?20:/[。；！？]$/.test(written)?155:80)
    }
    // Let a paragraph settle before one deliberate scroll; never restart smooth
    // scrolling on every streamed token.
-   await wait(reduced?20:block.type==='heading'?140:220)
+   await wait(reduced?20:block.type==='heading'?120:180)
   }
   await flush()
  }
@@ -285,7 +285,7 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   const surface=await until(()=>menu?.element())
   const locate=(pane:MenuPane,key:string)=>until(()=>itemsFor(surface,pane).find(item=>item.dataset.noteMenuItem?.startsWith(key+'-')))
   const open=async(pane:MenuPane,key:string,label:string)=>{
-   await wait(1000)
+   await wait(650)
    const target=await revealItem(surface,await locate(pane,key),pane)
    await point(target,label,'move')
    if(!itemsFor(surface,pane).includes(target))throw Error('组件库菜单已变化。')
@@ -293,7 +293,7 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
   }
   await open('root','library','移动到组件库，展开组件分类')
   await open('child','component-library-market','移动到市场行情，展开行情组件')
-  await wait(1000)
+  await wait(650)
   const quote=await revealItem(surface,await locate('grandchild','builtin-quote'),'grandchild')
   await point(quote,'在市场行情分类选择行情面板')
   if(!itemsFor(surface,'grandchild').includes(quote))throw Error('组件库菜单已变化。')
@@ -497,8 +497,11 @@ export async function mountHomeNotesGuide(document:Document,host:HTMLElement,opt
  }
  const order=['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review','consensus-select','consensus-optimize','consensus-replace','select','growth-evidence','optimize','replace','note-select-paragraph','note-rewrite','note-rewrite-apply','note-task-compose','note-task-review','note-task-apply','note-task-saved','note-return-top'] as const
  const steps=[write,chartCompose,chartReview,chartApply,()=>typeBlocks(HOME_NOTES_GUIDE_WRITING_STAGES[1]!),slashQuote,configureQuote,()=>typeBlocks(HOME_NOTES_GUIDE_WRITING_STAGES[2]!),challenge,review,selectConsensus,optimize,replaceConsensus,select,growthEvidence,optimize,replace,selectParagraph,rewrite,rewriteApply,taskCompose,taskReview,taskApply,taskSaved,returnTop]
- return {canRetry:step=>step===retryableStep,async runStep(step){assert();if(failed)throw abortError();const index=order.indexOf(step);if(busy||index<0||index!==completed)throw Error('演示步骤顺序已变化，请重新播放。');busy=true;retryableStep=undefined
-   try{await steps[index]!();assert();completed++}catch(error){
+ return {canRetry:step=>step===retryableStep,async runStep(step){assert();if(failed)throw abortError();const index=order.indexOf(step)
+   // Older sequences can still request the complete summary before returning to the top.
+   const finishAfterRewrite=step==='note-return-top'&&order[completed]==='note-task-compose'
+   if(busy||index<0||index!==completed&&!finishAfterRewrite)throw Error('演示步骤顺序已变化，请重新播放。');busy=true;retryableStep=undefined
+   try{await steps[index]!();assert();completed=index+1}catch(error){
     options.workspaceActivity?.(false)
     const reason=notesGuideFailureReason(error)
     if((step==='optimize'||step==='consensus-optimize')&&(reason==='target-not-ready'||reason==='target-changed')&&editor&&!disposed&&!signal.aborted&&host.isConnected&&fingerprint()===expected){retryableStep=step;throw error}

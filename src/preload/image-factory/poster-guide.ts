@@ -106,7 +106,7 @@ export function mountImagePosterGuide(doc: Document, options: HomeGuideMountOpti
       setValue.call(input, written)
       input.setSelectionRange(written.length, written.length)
       input.dispatchEvent(new win.InputEvent('input', { bubbles:true, inputType:'insertText', data:part }))
-      if (written !== copy.prompt) await options.wait(28, signal)
+      if (written !== copy.prompt) await options.wait(42, signal)
     }
   }
 

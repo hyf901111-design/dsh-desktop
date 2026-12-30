@@ -917,7 +917,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
           await settle(ticket)
         }
       } else {
-        if(!ticket.arranged)await arrangeBoard('整理六个组件，保留完整阅读空间')
+        if(!ticket.arranged)await arrangeBoard('整理看板，保留完整阅读空间')
         else { clearOwnedSelection(ticket); await settle(ticket) }
       }
       await save(ticket)

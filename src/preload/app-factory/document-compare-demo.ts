@@ -172,7 +172,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
         if (input.value !== turn.prompt) {
           await click(input, () => input.focus({ preventScroll: true }))
           await type(input, turn.prompt, { current: () => composer() === input, onWrite: value => { typed = value } })
-          await wait(350)
+          await wait(180)
         }
         await rpc('arm')
         const send = await until(() => composer()?.closest('.uV2eYG_root')?.querySelector<HTMLButtonElement>(
@@ -208,9 +208,9 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       })
     }
     const input = await until(() => visible<HTMLTextAreaElement>('.af-board-editor', factory()), '原型文字编辑器尚未就绪。')
-    if (isButton) await wait(280)
+    if (isButton) await wait(190)
     await type(input, after, { characterInterval: isButton ? 165 : undefined })
-    await wait(isButton ? 480 : 180)
+    await wait(isButton ? 350 : 140)
     input.dispatchEvent(new win.KeyboardEvent('keydown', {
       bubbles: true, cancelable: true, key: 'Enter',
     }))
@@ -373,7 +373,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     if (snapshot?.text.includes(analysisRecommendation)) return
     if (!snapshot?.controls.some(item => item.label === '总结全部差异')) await clickPreview(compareAnalysisTab)
     if (!(await draft!.observe())?.text.includes('正在解读差异…')) await clickPreview('总结全部差异', async analysisSignal => {
-      await wait(1700)
+      await wait(1250)
       analysisSignal.throwIfAborted()
       return { text: sampleAnalysis, model: '文档比对演示', requestId: runId }
     })
@@ -388,11 +388,11 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     const publish = await until(publication, '发布对话框尚未就绪。')
     await until(() => visible('.af-publish-avatar i', publish)?.style.maskImage.includes(documentCompareDemoIcon) ? true : undefined,
       '应用图标尚未就绪。')
-    await wait(550)
+    await wait(450)
     const submit = publish.querySelector<HTMLButtonElement>('[type=submit]')!
     if (!submit.disabled) await click(submit)
     await until(() => draft!.published() ? true : undefined, '暂时未确认发布成功。')
-    await wait(950)
+    await wait(800)
   }
 
   async function playScenes() {

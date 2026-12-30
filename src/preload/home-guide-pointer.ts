@@ -162,13 +162,15 @@ export function createHomeGuidePointer(document:Document,options:Options){
      await wait(reduced()?0:208)
     }else{
      const distance=position?Math.hypot(target.x-position.x,target.y-position.y):120
-     await travel(readTarget,action.approachMs??Math.max(280,Math.min(620,230+distance*.4)))
+     // Do not replay an approach when the pointer is already over the target.
+     const approach=distance<4?0:Math.max(195,Math.min(415,155+distance*.32))
+     await travel(readTarget,action.approachMs??approach)
      if(action.action!=='move'){
-      paint(await settlePoint(readTarget),'pressed');await wait(reduced()?0:104)
+      paint(await settlePoint(readTarget),'pressed');await wait(reduced()?0:88)
       const releasedAt=await settlePoint(readTarget)
       paint(releasedAt,'released')
       if(action.onClick){ensure();action.onClick();committedPosition=releasedAt}
-      await wait(reduced()?0:208)
+      await wait(reduced()?0:130)
      }
     }
     ensure();paint(committedPosition??await settlePoint(readTarget),'idle');completed=true

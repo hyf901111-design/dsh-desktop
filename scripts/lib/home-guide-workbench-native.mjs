@@ -142,7 +142,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
 
   const typeTo=async(t,length)=>{
    const input=await readyInput(t),chars=[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(HomeWorkbenchPrompt)].map(p=>p.segment),backdrop=input.closest('.uV2eYG_root')?.querySelector('[data-input-backdrop]'),paint=backdrop&&typeof createAssistantTextPaint==='function'?createAssistantTextPaint(backdrop,{epoch:1,live:true},'composer'):null
-   try{for(let i=t.typedCount;i<length;i++){await playing(t);if(inputFor(t)!==input)throw changed();const s=t.shell.snapshot;if(s.draft!==t.draft||s.draftRev!==t.revision||s.imageIds?.length||s.occurrences?.length)throw Error('输入内容已变化，自动填写已停止并保留草稿。');t.draft+=chars[i];t.shell.setDraft(t.draft);t.revision=t.shell.snapshot.draftRev;t.typedCount=i+1;await waitFor(t,()=>input.value===t.draft);if(inputFor(t)!==input)throw changed();input.focus();input.setSelectionRange(input.value.length,input.value.length);t.shell.track(t.draft,t.draft.length);paint?.update();await hold(t,/[，。！？]$/.test(chars[i])?220:52)}}finally{paint?.dispose()}
+   try{for(let i=t.typedCount;i<length;i++){await playing(t);if(inputFor(t)!==input)throw changed();const s=t.shell.snapshot;if(s.draft!==t.draft||s.draftRev!==t.revision||s.imageIds?.length||s.occurrences?.length)throw Error('输入内容已变化，自动填写已停止并保留草稿。');t.draft+=chars[i];t.shell.setDraft(t.draft);t.revision=t.shell.snapshot.draftRev;t.typedCount=i+1;await waitFor(t,()=>input.value===t.draft);if(inputFor(t)!==input)throw changed();input.focus();input.setSelectionRange(input.value.length,input.value.length);t.shell.track(t.draft,t.draft.length);paint?.update();if(i+1<length)await hold(t,/[，。！？]$/.test(chars[i])?155:45)}}finally{paint?.dispose()}
   }
   const layout=(t,tab)=>{
    const w=t.resource.workspace,s=w.getSnapshot(),m=createResearchGrid().metrics(s.canvasSize.availableWidth||s.canvasSize.width),cells=new Map(homeWorkbenchReplayCells(tab,m,sessionId).map(cell=>[cell.id,cell]))
@@ -216,7 +216,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    const index=HomeWorkbenchSteps.findIndex(s=>s.id===d.command);if(index<0||index>t.index+1)throw Error('工作台步骤顺序已变化。');if(index<=t.index)return;await playing(t)
    if(index===0){const input=await readyInput(t);await cue(t,input,'输入研究需求');if(inputFor(t)!==input)throw changed();input.focus()}
    if(index===1)await typeTo(t,32)
-   if(index===2){await typeTo(t,[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(HomeWorkbenchPrompt)].length);await cue(t,inputFor(t)?.closest('.uV2eYG_root')?.querySelector('button.uV2eYG_primary'),'准备发送研究需求','move')}
+   if(index===2)await typeTo(t,[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(HomeWorkbenchPrompt)].length)
    if(index===3){
     const unchanged=()=>t.shell.snapshot.draft===HomeWorkbenchPrompt&&t.shell.snapshot.draftRev===t.revision&&!t.shell.snapshot.imageIds?.length&&!t.shell.snapshot.occurrences?.length
     if(!unchanged())throw Error('需求已编辑，演示已停止并保留草稿。')
@@ -230,7 +230,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    await playing(t)
    if(index===5){
     setPlanning(value=>({...value,phase:'组织研究页签',detail:'行情与业绩 / 估值与回报 / 公告与关注'}))
-    await hold(t,1400)
+    await hold(t,900)
     setPlanning(value=>({...value,phase:'对齐数据口径',detail:'2025年报 · 2026Q1 · 2026-04-30 日终'}))
    }
    if(index===6)setPlanning(value=>({...value,phase:'规划已完成',detail:'三个页签 · 标的切换与参数联动'}))
