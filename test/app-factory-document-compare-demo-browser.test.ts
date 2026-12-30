@@ -8,6 +8,8 @@ import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { compareAnalysisTab, compareDemoTurns, compareDraftTitle, compareReviewControls } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { documentCompareDraftIcon, documentComparePreviewLayout } from '../src/preload/app-factory/document-compare/preview-layout'
+import { buildDocumentCompareDraft } from '../src/preload/app-factory/document-compare/demo-draft'
+import { documentComparePrototype } from '../src/preload/app-factory/document-compare/demo-prototype'
 
 it('moves the export command from the duplicate header in old document-compare previews', () => {
   const old = '<head></head><main class="compare-app"><header class="app-header"><h1>文档比对</h1><div class="header-actions">' +
@@ -21,8 +23,52 @@ it('moves the export command from the duplicate header in old document-compare p
   expect(preview).not.toContain('data-icon="download"')
 })
 
-it('plays the ninth demo in the native creator, sends two prompts, drops two library PDFs, and publishes', async () => {
+async function compareBrowser() {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  return pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+}
+
+it('keeps the prototype frames aligned with the actual preview grid across its breakpoints', async () => {
+  const browser = await compareBrowser()
+  try {
+    const page = await browser.newPage({ javaScriptEnabled: false })
+    await page.setContent(buildDocumentCompareDraft(await renderDocumentCompare()))
+    for (const width of [420, 519, 520, 600, 740, 741, 950, 1040, 1041, 1280, 1520]) {
+      const height = width === 420 ? 450 : 810
+      await page.setViewportSize({ width, height })
+      const preview = await page.locator('.file-slot, #inspector').evaluateAll((panes: Element[]) =>
+        panes.map(pane => pane.getBoundingClientRect().toJSON()))
+      const canvasHeight = height - 43 // The board toolbar sits outside the drawing surface.
+      const { layout, controls, content } = documentComparePrototype(width, canvasHeight)
+      const frames = layout.filter(item => item.kind === 'frame')
+      expect(frames).toHaveLength(3)
+      expect(preview).toHaveLength(3)
+      frames.forEach((frame, index) => {
+        const pane = preview[index]
+        expect(Math.abs(frame.x - pane.x)).toBeLessThanOrEqual(10)
+        expect(Math.abs(frame.x + frame.width - pane.right)).toBeLessThanOrEqual(10)
+      })
+      const [left, right, inspector] = frames
+      expect(left!.height).toBe(right!.height)
+      expect(inspector!.y + inspector!.height).toBeGreaterThan(canvasHeight - 12)
+      if (preview[2].x === 0) {
+        expect(left!.y + left!.height).toBeLessThan(inspector!.y)
+        expect(Math.abs(inspector!.y + 43 - preview[2].y)).toBeLessThan(35)
+      } else {
+        expect(left!.height).toBeGreaterThan(canvasHeight * .9)
+        expect(inspector!.y).toBeLessThan(left!.y)
+      }
+      for (const item of [...controls, ...content]) {
+        expect(frames.some(frame => item.x >= frame.x && item.y >= frame.y &&
+          item.x + item.width <= frame.x + frame.width && item.y + item.height <= frame.y + frame.height),
+        width + 'px ' + item.text).toBe(true)
+      }
+    }
+  } finally { await browser.close() }
+}, 30_000)
+
+it('plays the ninth demo in the native creator, sends two prompts, drops two library PDFs, and publishes', async () => {
   const [template, script] = await Promise.all([renderDocumentCompare(), build({
     stdin: { resolveDir: process.cwd(), contents: FIXTURE },
     bundle: true, format: 'iife', write: false, loader: { '.css': 'text' },
@@ -45,8 +91,7 @@ it('plays the ninth demo in the native creator, sends two prompts, drops two lib
       },
     }],
   })])
-  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+  const browser = await compareBrowser()
   const dir = await mkdtemp(resolve(tmpdir(), 'ework-compare-demo-'))
   const store = new FactoryProjectStore(dir)
   try {
@@ -173,6 +218,11 @@ it('plays the ninth demo in the native creator, sends two prompts, drops two lib
     expect(labelAfter.y).toBeCloseTo(labelBefore.y, 0)
     expect(button.y).toBeGreaterThan(searchBefore.y + searchBefore.height)
     expect(button.y + button.height).toBeLessThan(labelAfter.y)
+    expect(button.x).toBeCloseTo(searchBefore.x, 0)
+    expect(button.width).toBeCloseTo(searchBefore.width, 0)
+    expect(button.height).toBeCloseTo(searchBefore.height, 0)
+    const frameBounds = await board.locator('[data-item][data-kind=frame]').evaluateAll((items: Element[]) =>
+      items.map(item => item.getBoundingClientRect().toJSON()))
     const edits = await page.evaluate(() => Reflect.get(window, 'demoBoardEdits'))
     expect(edits.map((edit: { kind: string; value: string }) => [edit.kind, edit.value])).toEqual([
       ...Array.from(compareReviewControls.filter, (_, index) => ['type', compareReviewControls.filter.slice(0, index + 1)]),
@@ -203,6 +253,14 @@ it('plays the ninth demo in the native creator, sends two prompts, drops two lib
       })
     })
     const initialLayout = await compareLayout()
+    const previewBox = (await page.locator('.af-preview-frame iframe').boundingBox())!
+    expect(frameBounds).toHaveLength(3)
+    frameBounds.forEach((frame: DOMRect, index: number) => {
+      const column = initialLayout[index]!
+      expect(Math.abs(frame.x - previewBox.x - column.x)).toBeLessThanOrEqual(10)
+      expect(Math.abs(frame.width - column.width)).toBeLessThanOrEqual(14)
+      expect(Math.abs(frame.bottom - previewBox.y - previewBox.height)).toBeLessThanOrEqual(10)
+    })
     expect(initialLayout[1]!.x).toBeGreaterThan(initialLayout[0]!.x)
     expect(initialLayout[2]!.x).toBeGreaterThan(initialLayout[1]!.x)
     expect(initialLayout[2]!.y).toBeLessThan(initialLayout[0]!.y)

@@ -1,4 +1,4 @@
-import { compareAnalysisTab, compareDemoTurns, compareDraftTitle, compareReviewControls } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareAnalysisTab, compareDemoTurns, compareReviewControls } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { KNOWLEDGE_FILE_DRAG_TYPE } from '../../shared/knowledge-drag'
 import { createHomeGuidePointer, homeGuideTargetPoint } from '../home-guide-pointer'
 import { observeHomeGuideUserActions } from '../home-guide-user-actions'
@@ -6,11 +6,10 @@ import { closeExploreWithGuidePointer } from '../home-guide-explore-entry'
 import { createHomeGuideTimeline, type GuideTimeline } from '../home-guide-timeline'
 import type { HomeOperationActionContext } from '../home-operations'
 import type { AppFactoryObservation } from './runtime'
-import type { FactoryBoardData, FactoryBoardItem } from './board'
+import { reviewControlGap, reviewControlHeight } from './document-compare/demo-prototype'
 import type { FactoryAiResult } from '../../shared/app-factory-ai'
 import { documentCompareIcon, documentCompareIconSvg } from './document-compare/branding'
 
-const exampleChange = '修改 · 保留期限'
 const analysisRecommendation = '执行建议：更新文档和日志的清理周期，核对临时权限到期设置，并将导出审批编号纳入审计记录。'
 const sampleAnalysis = [
   '留存与权限：文档归档由 30 天延长至 90 天，操作日志由 180 天延长至 365 天，临时访问权限由 14 天缩短至 7 天。',
@@ -28,29 +27,6 @@ function delay(win: Window, milliseconds: number, signal: AbortSignal) {
     const cancel = () => { win.clearTimeout(timer); cleanup(); reject(signal.reason) }
     signal.addEventListener('abort', cancel, { once: true })
   })
-}
-
-export function documentComparePrototype(width: number): FactoryBoardData {
-  const frame = (id: string, text: string, x: number, y: number, width: number, height: number): FactoryBoardItem =>
-    ({ id, kind: 'frame', text, x, y, width, height })
-  const text = (id: string, value: string, x: number, y: number, width: number): FactoryBoardItem =>
-    ({ id, kind: 'text', text: value, x, y, width, height: 40 })
-  const items: FactoryBoardItem[] = [
-    text('title', compareDraftTitle, 20, 13, 180),
-    frame('old', '旧稿', 20, 77, 165, 236),
-    frame('new', '新稿', 199, 77, 165, 236),
-    frame('changes', '差异列表', 378, 77, 155, 236),
-    { id: 'old-import', kind: 'button', text: '选择旧稿', x: 42, y: 132, width: 122, height: 36 },
-    { id: 'new-import', kind: 'button', text: '选择新稿', x: 220, y: 132, width: 122, height: 36 },
-    { id: 'search', kind: 'input', text: compareReviewControls.search, x: 390, y: 132, width: 131, height: 36 },
-    text('old-content', '档案保留 30 天', 39, 196, 125),
-    text('new-content', '档案保留 90 天', 218, 196, 125),
-    text('change-content', exampleChange, 394, 236, 122),
-  ]
-  const zoom = Math.min(1, Math.max(.42, (width - 24) / 550))
-  const center = Math.max(0, (width - 550 * zoom) / 2)
-  return { items: items.map(item => ({ ...item, x: center + item.x * zoom, y: 22 + item.y * zoom,
-    width: item.width * zoom, height: item.height * zoom })), viewport: { x: 0, y: 0, zoom: 1 } }
 }
 
 type DemoDraft = {
@@ -245,11 +221,12 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   let filterButtonId: string | undefined
   async function adjustPrototype() {
     if (boardItem('button', compareReviewControls.filter)) return
-    const review = await until(() => boardItem('frame', '差异列表'), '差异列表原型尚未就绪。')
-    const stage = review.closest<HTMLElement>('.af-board-stage')!
-    const point = (x: number, y: number) => {
-      const bounds = review.getBoundingClientRect()
-      return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }
+    const search = await until(() => boardItem('input', compareReviewControls.search), '差异搜索框原型尚未就绪。')
+    const stage = search.closest<HTMLElement>('.af-board-stage')!
+    const filterCorner = (end: boolean) => {
+      const bounds = search.getBoundingClientRect()
+      const top = bounds.bottom + reviewControlGap * bounds.height / reviewControlHeight
+      return { x: end ? bounds.right : bounds.left, y: end ? top + bounds.height : top }
     }
     let filter = filterButtonId ? visible<HTMLElement>('[data-item="' + filterButtonId + '"]', stage) : boardItem('button', '按钮')
     if (!filter) {
@@ -260,7 +237,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
         await click(await until(() => visible('.af-board-menu [data-action="components"]', factory()), '原型组件菜单尚未就绪。'))
       }
       await click(await until(() => visible('.af-board-menu [data-action="button"]', factory()), '原型按钮工具尚未就绪。'))
-      await drawFilterButton(stage, { from: () => point(.08, .44), to: () => point(.92, .60) })
+      await drawFilterButton(stage, { from: () => filterCorner(false), to: () => filterCorner(true) })
       filter = await until(() => boardItem('button', '按钮'), '新插入的按钮尚未就绪。')
     }
     filterButtonId = filter.dataset.item

@@ -19,7 +19,7 @@ import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type 
 import {
   compareDemoDescription, compareDemoName, compareReviewControls,
 } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
-import { documentCompareDemoIcon, documentCompareDemoIconSvg, documentComparePrototype, playDocumentCompareDemo } from './document-compare-demo'
+import { documentCompareDemoIcon, documentCompareDemoIconSvg, playDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
 import { emptyFactoryBoard, describeFactoryBoard, mountFactoryBoard } from './board'
 import { requestsFactoryAppFromPrototype, requestsFactoryPrototype } from './prototype-intent'
@@ -35,6 +35,7 @@ import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
 import { completeFactoryAppAi } from './ai'
 import type { FactoryAiResult } from '../../shared/app-factory-ai'
 import { buildDocumentCompareDraft, documentCompareDraftSource } from './document-compare/demo-draft'
+import { documentComparePrototype } from './document-compare/demo-prototype'
 import { ensureDocumentCompareDemoFiles, readCompareKnowledgeFile, readDocumentCompareTemplate } from './document-compare/knowledge'
 import { documentCompareDraftIcon, documentComparePreviewLayout } from './document-compare/preview-layout'
 import { appFactoryOpening, mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
@@ -1151,6 +1152,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
           throw Error('请从首页的加号创建新的应用演示。')
         draft.icon = documentCompareDraftIcon
         let prototypePart = 0
+        let prototype: ReturnType<typeof documentComparePrototype> | undefined
         const clearActivity = () => { delete root.dataset.eworkDemoAgent; setFactoryChatActivity(root) }
         documentCompareDemo = { draft, dispose() { clearActivity(); stop() } }
         const ensure = () => {
@@ -1168,23 +1170,22 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
               if (!sessionId) throw Error('右侧应用对话尚未就绪。')
               if (turn === 'prototype') {
                 const board = clearBoard
-                if (!board || view !== 'board') throw Error('应用原型画板尚未打开。')
+                const stage = content.querySelector<HTMLElement>('.af-board-stage')
+                if (!board || view !== 'board' || !stage?.clientWidth || !stage.clientHeight) throw Error('应用原型画板尚未打开。')
                 setFactoryChatActivity(root, sessionId, '正在绘制应用原型')
-                const changes = documentComparePrototype(content.clientWidth).items.map(({ id: _id, ...item }) => ({
-                  action: 'add', ...item,
-                }))
+                prototype ??= documentComparePrototype(stage.clientWidth, stage.clientHeight)
                 if (prototypePart < 1) {
-                  await board.editPrototype(changes.slice(0, 4), board.prototypeRevision())
+                  await board.editPrototype(prototype.layout, board.prototypeRevision())
                   prototypePart = 1
                   await wait(1200)
                 }
                 await reportProgress()
                 if (prototypePart < 2) {
-                  await board.editPrototype(changes.slice(4, 7), board.prototypeRevision())
+                  await board.editPrototype(prototype.controls, board.prototypeRevision())
                   prototypePart = 2
                   await wait(1450)
                 }
-                await board.editPrototype(changes.slice(7), board.prototypeRevision())
+                await board.editPrototype(prototype.content, board.prototypeRevision())
                 return
               }
               const hasSearch = draft.board.items.some(item => item.kind === 'input' && item.text === compareReviewControls.search)
