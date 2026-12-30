@@ -340,7 +340,9 @@ it('keeps the original park pixels registered during office flights, nested zoom
         if (bitmap.width === 1200 || bitmap.width === 2000) window.layersDecoded.push(bitmap)
         return bitmap
       }
-      const home = createVenueHome(matchMedia('(prefers-reduced-motion: reduce)'), new AbortController().signal, {})
+      const teardown = new AbortController()
+      window.destroyOffice = () => teardown.abort()
+      const home = createVenueHome(matchMedia('(prefers-reduced-motion: reduce)'), teardown.signal, {})
       home.connect(async () => true)
       home.show('office')
       window.home = home
@@ -418,6 +420,10 @@ it('keeps the original park pixels registered during office flights, nested zoom
             const arrival = home.arrival(start + (returning ? 1190 : 1290) * i / 100)
             await Promise.resolve()
             if (i < 100 && !arrival) throw Error('Missing office flight')
+            if (!returning && i === 0 && (window as any).parks.some((image: ImageBitmap) => image.width > 0))
+              throw Error('The initial office crop covers the entire flight but retained its source')
+            if (!returning && i === 35 && map.querySelector('[data-venue=mcdonalds] .venue-layer > canvas'))
+              throw Error('Offscreen restaurant was retained until the map faded')
             if ((returning || i < 39) && !covered()) throw Error('Map edge exposed at step ' + i)
           }
           if (!returning && layers.some(layer => layer.isConnected || layer.width !== 1 || layer.height !== 1))
@@ -439,8 +445,49 @@ it('keeps the original park pixels registered during office flights, nested zoom
       [image.naturalWidth, image.naturalHeight])).toEqual([1200, 1000])
     await office.click()
     await frame.locator('#venue-home[data-entering]').waitFor()
-    await frame.evaluate(() => (window as any).home.close())
-    expect(await frame.locator('.venue-layer > *').count()).toBe(0)
+    const start = await frame.evaluate(() => {
+      const { home } = window as any
+      home.presented()
+      const now = performance.now()
+      home.arrival(now + 75)
+      return now
+    })
+    // Resize after the full bitmap has already been closed. A theme
+    // replacement must cover this new aspect ratio through the dissolve.
+    await tab.setViewportSize({ width: 1480, height: 720 })
+    await frame.waitForFunction(() => !!document.getElementById('community-map')!.style.scale)
+    await frame.evaluate(async (now: number) => {
+      const { home, destroyOffice } = window as any
+      const map = document.getElementById('community-map')!
+      const covered = () => {
+        const r = map.querySelector('.park-ground')!.getBoundingClientRect()
+        if (r.left > 0 || r.top > 0 || r.right < innerWidth || r.bottom < innerHeight)
+          throw Error('Exposed map edge during resize or theme change')
+      }
+      covered()
+      document.documentElement.dataset.odysseyTheme = 'light'
+      await Promise.resolve()
+      await home.decodeMap()
+      home.arrival(now + 310)
+      await Promise.resolve()
+      covered()
+      home.arrival(now + 1300)
+      home.show('office', true)
+      await home.decodeMap()
+      home.presented()
+      home.arrival(performance.now() + 1200)
+      await Promise.resolve()
+      if (map.style.scale || map.querySelectorAll('.venue-layer > canvas').length !== 9)
+        throw Error('The updated map was not restored on return')
+      covered()
+      home.close()
+      home.close()
+      if (map.querySelector('.venue-layer > *')) throw Error('Map layers were retained after closing')
+      destroyOffice()
+      home.show('office')
+      home.close()
+    }, start)
+    expect(await frame.locator('#venue-home').count()).toBe(0)
     expect(errors).toEqual([])
   } finally { await browser.close() }
 }, 20000)

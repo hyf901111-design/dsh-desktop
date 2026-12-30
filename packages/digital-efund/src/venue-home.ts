@@ -9,6 +9,7 @@ import { streetLife } from './community-walkers'
 import { createTownBoard } from './town-board'
 import { arrivalTiming, bounded, building, plan, place, viewLimits, townFraming } from './community'
 import { createVenueGround } from './venue-ground'
+import { flightBounds, flightZoom } from './venue-flight'
 import { createVenueLayer } from './venue-layer'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
@@ -328,6 +329,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   }
   function measure() {
     if (!dialog.open || !dialog.clientWidth || !dialog.clientHeight) return
+    // If the pane changes shape during the brief dissolve, keep the
+    // registered camera and cover the new viewport with the same pixels.
+    if (journey && !journey.returning && w && h) {
+      map.style.scale = String(Math.max(dialog.clientWidth / w, dialog.clientHeight / h))
+      return
+    }
     w = dialog.clientWidth
     h = dialog.clientHeight
     limits = viewLimits(w, h)
@@ -344,6 +351,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     cards.get(selected)?.button.removeAttribute('data-opening')
     highlight()
     drag = pending = journey = undefined
+    map.style.removeProperty('scale')
     busy = false
     dialog.removeAttribute('data-dragging')
     dialog.removeAttribute('aria-busy')
@@ -352,6 +360,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     dialog.removeAttribute('data-returning')
   }
   function close() {
+    if (!dialog.open && lastTheme === undefined && !journey) return
     deferred = false
     releaseMap()
     // A direct house return can open the hillside without a map.
@@ -367,6 +376,33 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   function finishEntry() {
     close()
     focusControl(document.getElementById('view'))
+  }
+  // A hover can finish lifting the roof before the room is ready. Check
+  // once on departure, then only at the end of its opacity transition.
+  function retireRoof() {
+    if (!journey || journey.returning || lastTheme === undefined) return
+    const { roof } = cards.get(journey.key)!
+    if (roof.node.firstChild && getComputedStyle(roof.node).opacity === '0') roof.release()
+  }
+  map.addEventListener('transitionend', event => {
+    if (event.propertyName === 'opacity' && event.target instanceof Element &&
+      event.target.classList.contains('venue-roof')) retireRoof()
+  }, { signal })
+  function retireOutside(travel: number, aimX: number, aimY: number) {
+    if (!unit || !w || !h || lastTheme === undefined) return
+    const area = flightBounds(mapView(), travel, aimX, aimY)
+    ground.depart(area)
+    const margin = 48 / unit // keep the full envelope of animated drop shadows
+    function outside(x: number, y: number, width: number, height: number) {
+      return x + width / 2 + margin < area.left || x - width / 2 - margin > area.right ||
+        y + height / 2 + margin < area.top || y - height / 2 - margin > area.bottom
+    }
+    if (near.firstChild && outside(0, 0, plan.foreground.width, plan.foreground.height)) foreground.release()
+    for (const { box, image, roof } of cards.values()) {
+      if (!outside(box.x, box.y, box.width, box.width / 1.2)) continue
+      if (image.node.firstChild) image.release()
+      if (roof.node.firstChild) roof.release()
+    }
   }
   // Match the rendered room to its exact on-map silhouette. Wait for its
   // first real frame before fading the surrounding landscape.
@@ -386,15 +422,17 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     const t = returning ? 1 - elapsed : elapsed
     const card = cards.get(key)!
     const { travel, opacity, progress } = arrivalTiming(key, t)
-    const scale = 1 + travel * 0.61
+    const scale = 1 + travel * (flightZoom - 1)
     // Keep the opening aligned with the live room as the map moves.
     const crop = framing[key].entry
     const ratio = card.box.width / crop.width
-    const x = dx - travel * (dx + unit * (card.box.x - ratio * crop.x) * scale)
-    const y = dy - travel * (dy + unit * (card.box.y + ratio * crop.y) * scale)
+    const aimX = card.box.x - ratio * crop.x, aimY = card.box.y + ratio * crop.y
+    const x = dx - travel * (dx + unit * aimX * scale)
+    const y = dy - travel * (dy + unit * aimY * scale)
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
     dialog.style.opacity = String(opacity)
     if (!returning && opacity === 0) releaseMap()
+    else if (!returning) retireOutside(travel, aimX, aimY)
     if (!returning && t > 0.76) document.documentElement.toggleAttribute('data-arriving', true)
     if (returning && opacity === 1) card.button.removeAttribute('data-opening')
     return {
@@ -434,6 +472,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
         hills.depart()
         journey = { key, duration: resuming ? 1050 : 1290, returning: false }
         dialog.setAttribute('data-entering', '')
+        retireRoof()
         return
       }
     } catch (err) {
@@ -603,7 +642,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       life?.members(people)
     },
     show(current: Venue, returning = false, deferMap = false) {
-      if (dialog.open) return
+      if (dialog.open || signal.aborted) return
       active = current
       back = returning
       deferred = deferMap

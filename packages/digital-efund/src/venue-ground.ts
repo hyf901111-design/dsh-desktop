@@ -75,6 +75,18 @@ export function createVenueGround(map: HTMLElement, view: () => MapView) {
   sheet.addEventListener('contextlost', fallback)
   return {
     resize: paint,
+    // Keep the original for unusual pans until the existing crop alone
+    // covers every remaining frame. Never redraw or resample on departure.
+    depart(bounds: { left: number; top: number; right: number; bottom: number }) {
+      if (!active || sheet.hidden) return
+      const sx = active.width / plan.width, sy = active.height / plan.height
+      const x = active.width / 2 - left, y = active.height / 2 - top
+      if (x + bounds.left * sx < 8 || x + bounds.right * sx > sheet.width - 8 ||
+        y + bounds.top * sy < 8 || y + bounds.bottom * sy > sheet.height - 8) return
+      movement.disconnect()
+      active.close()
+      active = undefined
+    },
     async load(file: string | Blob) {
       const ticket = ++revision
       source = file
