@@ -3,7 +3,7 @@ import { Floors, visiblePeople } from '../packages/digital-efund/src/floors'
 import { restaurantPlan } from '../packages/digital-efund/src/restaurant-plan'
 import { libraryPlan } from '../packages/digital-efund/src/library-plan'
 import { auditorium, centralSeat, theaterPlan } from '../packages/digital-efund/src/theater-plan'
-import { deskLabel, seatOrder, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
+import { deskLabel, isCinemaSeat, seatOrder, venuePlans } from '../packages/digital-efund/tools/seating.mjs'
 
 it('uses every dining seat, without treating the counter, terrace or discussion area as home seats', () => {
   const plan = venuePlans.mcdonalds
@@ -16,6 +16,8 @@ it('keeps the cinema entry and the central viewer seat free', () => {
   expect(plan.deskIds).toHaveLength(53)
   expect(plan.deskIds).toEqual(auditorium.filter(p => p !== centralSeat).map(p => p.id))
   expect(plan.deskIds).not.toContain('cinema-entry')
+  expect(auditorium.every(p => isCinemaSeat(p.id))).toBe(true)
+  expect(['cinema-entry', 'cinema-lectern', 'cinema-6-2', 'cinema-0-9', 'd1'].some(isCinemaSeat)).toBe(false)
 })
 
 for (const [venue, scene] of [['mcdonalds', restaurantPlan], ['theater', theaterPlan], ['library', libraryPlan]] as const) {

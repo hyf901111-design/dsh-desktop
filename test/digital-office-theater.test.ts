@@ -17,6 +17,93 @@ import {
 import { findPath } from '../packages/digital-efund/src/routes'
 
 const seeds = Array.from({ length: 17 }, (_, i) => i * 3467)
+it('shows matching audience poses to both owners across entry, a walk, roster changes, handoff and departure', () => {
+  const show = (ids: string[], mine: string) => {
+    const life = new OfficeLife(ids.map(id => id.charCodeAt(0)), theaterPlan,
+      ids.map(id => id === 'a' ? 'cinema-2-6' : id === 'b' ? 'cinema-1-3' : 'cinema-0-1'))
+    life.enterTheater(ids.indexOf(mine), mine)
+    return {
+      life, ids,
+      actor: (id: string) => life.workers[ids.indexOf(id)]!,
+      sync(seats: { id: string; seat: string; moving: boolean }[], host?: string, walk = false) {
+        life.observeSeats(ids, seats, host, walk)
+      },
+    }
+  }
+  const a = show(['a', 'b'], 'a'), b = show(['b', 'a'], 'b')
+  const same = (other = b) => {
+    for (const id of ['a', 'b']) {
+      const { x, z, seat } = a.actor(id).pose
+      expect(other.actor(id).pose).toMatchObject({ x, z, seat })
+      expect(other.actor(id).destination).toBe(a.actor(id).destination)
+    }
+  }
+  a.sync([])
+  b.sync([])
+  same()
+  expect(a.life.takeSeat(centralSeat)).toBe(true)
+  const first = { id: 'a', seat: centralSeat.id, moving: true }
+  a.sync([first], undefined, true)
+  b.sync([first], undefined, true)
+  expect(b.actor('a').journey?.to).toBe(centralSeat)
+  for (let i = 0; i < 12; i++) {
+    a.life.advance(.1)
+    b.life.advance(.1)
+  }
+  same()
+  advance(a.life, () => !a.actor('a').journey)
+  first.moving = false
+  b.sync([first])
+  same()
+  const newcomer = show(['c','b','a'], 'c')
+  newcomer.sync([first])
+  same(newcomer)
+  const second = { id: 'b', seat: 'cinema-2-6', moving: false }
+  a.sync([first, second])
+  b.sync([second, first])
+  same()
+  expect(b.actor('b').place).toBe(a.actor('a').desk)
+  expect(a.life.takeStage()).toBe(true)
+  advance(a.life, () => !a.actor('a').journey)
+  b.life.observeStage(1)
+  a.sync([second], 'a')
+  b.sync([second], 'a')
+  same()
+  expect(b.actor('a').place).toBe(presenter)
+  a.life.leaveStage()
+  b.life.observeStage(-1)
+  for (const room of [a,b]) room.sync([second])
+  same()
+  expect(a.actor('a').place).not.toBe(a.actor('b').place)
+  for (const room of [a,b]) room.sync([])
+  same()
+  expect(a.actor('a').place).toBe(a.actor('a').desk)
+  expect(a.actor('b').place).toBe(a.actor('b').desk)
+})
+
+it('resolves a reallocated default chair identically with opposite roster orders and no invented avatars', () => {
+  const claims = [{ id: 'a', seat: 'cinema-1-2', moving: false }, { id: 'absent', seat: 'cinema-2-4', moving: true }]
+  for (const ids of [['a','b'],['b','a']]) {
+    const life = new OfficeLife([1,2], theaterPlan, ids.map(id => id === 'a' ? 'cinema-0-0' : 'cinema-1-2'))
+    life.enterTheater(0, ids[0])
+    life.observeSeats(ids, claims, undefined, false)
+    expect(life.workers[ids.indexOf('a')]!.place.id).toBe('cinema-1-2')
+    expect(life.workers[ids.indexOf('b')]!.place.id).not.toBe('cinema-1-2')
+    expect(life.workers).toHaveLength(2)
+    expect(life.workers.some(w => w.place === centralSeat)).toBe(false)
+  }
+})
+it('leaves every figure a distinct place if a roster refresh fills a previously available house', () => {
+  const all = [...theaterPlan.homeDesks, ...theaterPlan.visitorPlaces]
+  const ids = all.map(p => p.id)
+  const life = new OfficeLife(ids.map((_, i) => i), theaterPlan, all)
+  life.enterTheater(0, ids[0])
+  const live = theaterPlan.visitorPlaces.map((p,i) => ({ id: p.id, seat: ids[i]!, moving: false }))
+  life.observeSeats(ids, live, undefined, false)
+  expect(new Set(life.workers.map(w => w.destination.id)).size).toBe(all.length)
+  for (const { id, seat } of live) expect(life.workers[ids.indexOf(id)]!.place.id).toBe(seat)
+})
+
 it('shows the assigned speaker at the stand, protects the audience seat and returns the stand on handoff',()=>{
   const life=new OfficeLife(seeds,theaterPlan)
   life.enterTheater(1)

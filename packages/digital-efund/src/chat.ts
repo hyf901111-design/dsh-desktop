@@ -1204,6 +1204,25 @@ export function mountChat(
   }
   updateStage()
   if (desktop) {
+    // A stage entry can arrive just after the directory was fetched. Resolve
+    // new avatars from the authenticated roster, never from socket identities.
+    let attendance: number | undefined, refreshCast: number | undefined
+    window.addEventListener('odyssey:theater-live', event => {
+      const data = (event as CustomEvent).detail
+      if (data?.type === 'offline') attendance = undefined
+      if (data?.type !== 'stage' || !data.seating || venue !== 'theater') return
+      const count = data.viewers + Number(!!data.host)
+      if (attendance !== undefined && attendance !== count && !refreshCast) {
+        const current = generation
+        refreshCast = window.setTimeout(() => {
+          refreshCast = undefined
+          if (current === generation && venue === 'theater' && !signal.aborted &&
+              !document.documentElement.hasAttribute('data-venue-home')) void sync(true)
+        }, 350)
+      }
+      attendance = count
+    }, { signal })
+    signal.addEventListener('abort', () => clearTimeout(refreshCast), { once: true })
     // An edit from the native dialog only needs a local status read. Keep
     // the active task, unsent notes and current camera in this document.
     window.addEventListener('odyssey:office-voice', (event) => {

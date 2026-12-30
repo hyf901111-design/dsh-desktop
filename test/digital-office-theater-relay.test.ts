@@ -132,6 +132,24 @@ it('drops a lost grant permanently on reconnect and never replays private media 
   expect(a.port.close).toHaveBeenCalledOnce()
 })
 
+it('forwards only an audience chair and its current epoch, never a claimed identity, coordinate or lectern', () => {
+  const a = setup()
+  const socket = a.sockets[0]!
+  const select = { op: 'seat', epoch: 12, seat: 'cinema-2-4' }
+  a.port.receive(select)
+  socket.message({ ...stage, mine: false, seating: [] })
+  a.port.receive({ ...select, epoch: 11 })
+  for (const seat of ['cinema-lectern', 'cinema-entry', 'cinema-6-0', 'cinema-1-9', 3])
+    a.port.receive({ ...select, seat })
+  expect(socket.send).not.toHaveBeenCalled()
+  a.port.receive({ ...select, id: 'other', x: 1, room: 'other' })
+  a.port.receive({ ...select, op: 'seated' })
+  socket.message(stage)
+  a.port.receive(select)
+  expect(socket.send.mock.calls.map(([raw]) => JSON.parse(raw))).toEqual([select, { ...select, op: 'seated' }])
+  a.close()
+})
+
 it('checks for an enabled service before using credentials, and discards a late response on logout', async () => {
   const old = setup(true, 'hall', async () => false)
   await Promise.resolve()

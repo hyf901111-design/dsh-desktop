@@ -1,6 +1,8 @@
 import type { Projector } from './projector'
 import type { Cinema } from './theater'
 import { liveScreen } from './live-screen'
+import { LiveSeats } from './live-seats'
+import type { AudienceSeat } from './theater-plan'
 import style from './live-theater.css?raw'
 
 type Person = { id: string; name: string }
@@ -18,9 +20,11 @@ type Stage = {
   mine: boolean
   waiting: boolean
   requests: Person[]
+  seating?: AudienceSeat[]
 }
 type Hooks = {
   active: () => boolean
+  viewer: () => string | undefined
   offer: () => boolean
   leave: (returnToSeat?: boolean) => void
   locate: (id?: string, walk?: boolean) => void
@@ -79,6 +83,7 @@ export function liveTheater(
     hooks.message('当前画面无法同步，请换一份材料。'),
   )
   let state: Stage | undefined
+  const seats = new LiveSeats(send, hooks.message)
   let personal = false
   let giving: 'grant' | 'release' | 'return' | undefined
   let blocked: (typeof disconnects)[keyof typeof disconnects] | undefined
@@ -239,6 +244,7 @@ export function liveTheater(
     const last = state
     const changed = last?.epoch !== next.epoch
     state = next
+    seats.join(next)
     blocked = undefined
     reconnecting = false
     if (changed) {
@@ -272,6 +278,7 @@ export function liveTheater(
   function reset(disconnected = false, denied?: typeof blocked) {
     const occupied = state?.mine || personal
     state = undefined
+    seats.reset(disconnected && !denied ? hooks.viewer() : undefined)
     personal = false
     giving = undefined
     reconnecting = disconnected
@@ -290,8 +297,12 @@ export function liveTheater(
       if (state?.host && !state.mine && data.byteLength >= 7 && new DataView(data).getUint32(1) === state.epoch)
         void screen.receive(data)
     } else if (data.type === 'stage') change(data)
-    else if (data.type === 'personal') {
+    else if (data.type === 'seating') {
+      seats.update(data, data.denied)
+      redraw()
+    } else if (data.type === 'personal') {
       personal = true
+      seats.reset()
       blocked = undefined
       settle(true)
       render()
@@ -349,6 +360,10 @@ export function liveTheater(
     get presenter() {
       return state?.mine ? undefined : state?.host?.id
     },
+    get host() {
+      return state?.host?.id
+    },
+    seats,
     claim,
     release,
     reset,

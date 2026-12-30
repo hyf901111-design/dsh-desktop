@@ -250,7 +250,10 @@ async function picture(src: string) {
   }
   return { cyan, pink, green, orange, width, height }
 }
-it('shares only the screen with late arrivals and hands off the live lectern by consent', async () => {
+it('shares only the screen with late arrivals and hands off the live lectern by consent', () => runTheater('projection'), 180000)
+it('syncs audience seats both ways through the real stage without moving a previewing speaker', () => runTheater('seating'), 180000)
+
+async function runTheater(scenario: 'projection' | 'seating') {
   const pw = await import(
     process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
   )
@@ -305,6 +308,7 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
         : r.abort(),
     )
     const links = new Map<string, EventEmitter>()
+    let connection: WebSocket | undefined
     const stats = { still: 0, movie: 0, sound: 0, peak: 0, controls: [] as string[] }
     await tab.exposeFunction('officeRequest', async (data: object) => {
       const result = await f.request(data)
@@ -330,10 +334,10 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
       const stop = relayTheater(
         port as any,
         scope,
-        ({ org, area }) =>
-          new WebSocket(local.endpoint, {
-            headers: local.headers(user.id, org, area),
-          }),
+        ({ org, area }) => {
+          connection = new WebSocket(local.endpoint, { headers: local.headers(user.id, org, area) })
+          return connection
+        },
         (listener) => f.account.subscribeSessionChanged(listener),
       )
       cleanup.push(stop)
@@ -388,13 +392,88 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     }
     const back = () => scene.getByRole('button', { name: '返回小镇' }).click()
     const reads = () => tab.evaluate(() => (window as any).reads)
-    return { f, role, page, tab, scene, media, shot, pick, back, reads, stats, bookings }
+    return { f, role, page, tab, scene, media, shot, pick, back, reads, stats, bookings,
+      interrupt: () => connection!.terminate() }
   }
   try {
     const a = await start(users[0])
     await a.role('ready')
     expect(await a.scene.locator('#on-air-name').innerText()).toBe('已联机')
     expect(await a.media.innerText()).toBe('上台主持')
+    if (scenario === 'seating') {
+      // One WebGL world and a socket-only participant exercise the actual
+      // relay in both directions, including a late join and an open seat map.
+      const scene = a.scene
+      const button = (id: string) => scene.locator('button[data-seat="' + id + '"]')
+      const chairs = scene.locator('#chairs')
+      const seated = (id: string) => scene.locator('#view[data-seat="' + id + '"]:not([data-walking])')
+        .waitFor({ timeout: 45000 })
+      await seated('cinema-2-6')
+      await chairs.click()
+      expect(await button('cinema-1-3').isDisabled()).toBe(true)
+      await button('cinema-2-4').click()
+      await scene.locator('#view[data-walking]').waitFor()
+      const peer = new WebSocket(local.endpoint, { headers: local.headers('u1') })
+      cleanup.push(() => peer.terminate())
+      let epoch = 0
+      let positions: { id: string; seat: string; moving: boolean }[] = []
+      peer.on('message', (data, binary) => {
+        if (binary) return
+        const msg = JSON.parse(data.toString())
+        if (msg.type === 'stage') epoch = msg.epoch
+        if (msg.seating) positions = msg.seating
+      })
+      const send = (op: string, seat?: string) => peer.send(JSON.stringify({ op, seat, epoch }))
+      const pulse = setInterval(() => { if (peer.readyState === WebSocket.OPEN) send('ping') }, 5000)
+      cleanup.push(() => clearInterval(pulse))
+      const owner = () => positions.find(p => p.id === 'u0')
+      await expect.poll(() => owner()?.seat).toBe('cinema-2-4')
+      await seated('cinema-2-4')
+      await expect.poll(() => owner()?.moving).toBe(false)
+      await chairs.click()
+      send('seat', 'cinema-5-8')
+      await expect.poll(() => button('cinema-5-8').isDisabled()).toBe(true)
+      expect(await button('cinema-1-3').isDisabled()).toBe(false)
+      send('seated', 'cinema-5-8')
+      send('seat', 'cinema-4-7')
+      await expect.poll(() => button('cinema-4-7').isDisabled()).toBe(true)
+      expect(await button('cinema-5-8').isDisabled()).toBe(false)
+      send('seated', 'cinema-4-7')
+      await a.shot('seats-together')
+      await button('cinema-2-3').click()
+      await seated('cinema-2-3')
+      await expect.poll(owner).toEqual({ id: 'u0', seat: 'cinema-2-3', moving: false })
+      a.interrupt()
+      await expect.poll(owner).toBeUndefined()
+      await expect.poll(owner, { timeout: 15000 }).toEqual({ id: 'u0', seat: 'cinema-2-3', moving: false })
+      await seated('cinema-2-3')
+      await a.media.click()
+      await a.role('host')
+      await scene.locator('#view[data-presenter]').waitFor()
+      const claims = () => a.stats.controls.filter(c => c === 'seat').length
+      const before = claims()
+      await scene.locator('#speaker-seat').click()
+      await scene.locator('#view[data-projection=inside][data-seat^=cinema-]').waitFor()
+      expect(claims()).toBe(before)
+      expect(owner()).toBeUndefined()
+      await scene.locator('#leave-lectern').click()
+      await a.role('ready')
+      await seated('cinema-2-3')
+      await expect.poll(owner).toEqual({ id: 'u0', seat: 'cinema-2-3', moving: false })
+      await chairs.click()
+      expect(await button('cinema-4-7').isDisabled()).toBe(true)
+      await chairs.click()
+      await scene.locator('#watch').click()
+      await scene.locator('#view[data-projection=overview]').waitFor()
+      await a.shot('shared-overview')
+      await chairs.click()
+      peer.close()
+      await expect.poll(() => button('cinema-4-7').isDisabled()).toBe(false)
+      expect(await button('cinema-1-3').isDisabled()).toBe(true)
+      await a.shot('seats-return')
+      expect(errors).toEqual([])
+      return
+    }
     await a.shot('ready')
     // The screen is in the sandbox. A physical submission crosses the preload
     // exactly once and never acquires the live lectern or creates a chat.
@@ -740,4 +819,4 @@ it('shares only the screen with late arrivals and hands off the live lectern by 
     await browser.close()
     await local.close()
   }
-}, 180000)
+}

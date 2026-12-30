@@ -24,6 +24,10 @@ export const automaticDesks = [...preferredDesks, ...deskIds.filter(id => !prefe
 const pairs = (prefix, n) => Array.from({ length:n }, (_, i) => [prefix+i+'a',prefix+i+'b']).flat()
 const reader = i => 'reading-' + 'abc'[Math.floor(i / 6)] + (1 + i % 6)
 const cinema = i => 'cinema-' + Math.floor(i / 9) + '-' + (i % 9)
+const cinemaSeats = Array.from({length:54}, (_, i) => cinema(i))
+// A live audience can choose the middle seat too. The entry and lectern
+// are never seats and cannot be selected through the theater relay.
+export const isCinemaSeat = id => cinemaSeats.includes(id)
 export const venuePlans = {
   office: { name:'数字富凯', layout:layoutId, deskIds, automaticDesks },
   mcdonalds: {
@@ -34,7 +38,7 @@ export const venuePlans = {
   },
   theater: {
     name:'方达剧院', layout:'theater-v1',
-    deskIds:Array.from({length:54}, (_, i) => cinema(i)).filter(id => id !== 'cinema-2-4'),
+    deskIds:cinemaSeats.filter(id => id !== 'cinema-2-4'),
     automaticDesks:[24,12,32,38,5,16,28,34,20,48,42,9,3,26,46,52,36].map(cinema)
   },
   library: {

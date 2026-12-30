@@ -3,6 +3,7 @@ export const deskIds: string[]
 export const officeRows: string[][]
 export const legacyRoomLimit: number
 export function deskLabel(id: string): string
+export function isCinemaSeat(id: unknown): id is string
 
 export type VenueId = 'office' | 'mcdonalds' | 'theater' | 'library'
 type VenuePlan = { name:string; layout:string; deskIds:string[]; automaticDesks:string[] }

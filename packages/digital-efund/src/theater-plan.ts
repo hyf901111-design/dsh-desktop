@@ -69,6 +69,7 @@ export function floorHeight(x: number, worldZ: number) {
   return levelAt(Math.min(rows - 1, row + t))
 }
 export type CinemaSeat = Place & { row: number; column: number }
+export type AudienceSeat = { id: string; seat: string; moving: boolean }
 export const seatName = (seat: CinemaSeat) => `${seat.row + 1} 排 ${seat.column + 1} 座`
 const chairX = [-6.25, -5.04, -2.42, -1.21, 0, 1.21, 2.42, 5.04, 6.25]
 export const auditorium: CinemaSeat[] = []
@@ -117,7 +118,7 @@ export const landing: Place = {
   turn: 0,
   seat: 0,
 }
-// The middle seat stays free for the local viewer, irrespective of roster order.
+// The middle seat is available for a live choice, never a directory assignment.
 const byId = new Map<string, Place>(auditorium.map(p => [p.id, p]))
 const initial = seatOrder(venuePlans.theater)
 export const theaterPlan: FloorPlan = {

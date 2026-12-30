@@ -1,3 +1,5 @@
+import { isCinemaSeat } from '../../packages/digital-efund/tools/seating.mjs'
+
 // Wire frames are [kind, four-byte host generation, bytes]. 1 and 2 are
 // self-contained JPEGs (slide or video). 3 is a short, mono 24 kHz PCM block.
 // Slow viewers skip video frames; nobody can run a queue of obsolete slides.
@@ -28,19 +30,24 @@ const validFrame = (data) => {
 
 export class Auditorium {
   seats = new Set()
+  // Only manual choices override the directory. Multiple windows share one
+  // avatar, and a choice lasts only while that member is in this auditorium.
+  seating = new Map()
   epoch = crypto.getRandomValues(new Uint32Array(1))[0] || 1
   get size() {
     return this.seats.size
   }
-  join(socket, { id, name }, verify) {
+  join(socket, { id, name, visible }, verify) {
     const now = Date.now()
     const seat = {
       socket,
       id,
       name,
+      visible,
       verify,
       until: now + 16000,
       commands: 0,
+      moves: 0,
       window: now,
       media: 0,
       bytes: 0,
@@ -80,6 +87,7 @@ export class Auditorium {
     this.send(seat, {
       type: 'stage',
       epoch: this.epoch,
+      seating: [...this.seating.values()],
       mine,
       viewers: this.size - (host ? 1 : 0),
       audience: audience ? [...audience.values()] : null,
@@ -96,6 +104,29 @@ export class Auditorium {
   announce() {
     for (const seat of this.seats) this.state(seat)
   }
+  seatsChanged(recipient, denied) {
+    const update = { type: 'seating', epoch: this.epoch, seating: [...this.seating.values()], denied }
+    if (recipient) this.send(recipient, update)
+    else for (const peer of this.seats) this.send(peer, update)
+  }
+  move(viewer, msg) {
+    const { id } = viewer
+    const current = this.seating.get(id)
+    if (!isCinemaSeat(msg.seat) || this.host?.id === id || !viewer.visible)
+      return this.seatsChanged(viewer, 'unavailable')
+    if (msg.op === 'seated') {
+      // A late arrival cannot reclaim an old seat or undo another device's move.
+      if (current?.seat !== msg.seat || !current.moving) return
+      current.moving = false
+    } else {
+      if (++viewer.moves > 5) return this.seatsChanged(viewer, 'slow')
+      if (current?.seat === msg.seat) return this.seatsChanged(viewer)
+      for (const person of this.seating.values())
+        if (person.seat === msg.seat) return this.seatsChanged(viewer, 'occupied')
+      this.seating.set(id, { id, seat: msg.seat, moving: true })
+    }
+    this.seatsChanged()
+  }
   clearRequests(reason) {
     for (const seat of this.seats) {
       if (seat.request) this.send(seat, { type: 'notice', reason })
@@ -104,6 +135,7 @@ export class Auditorium {
   }
   change(host) {
     this.host = host
+    if (host) this.seating.delete(host.id)
     this.epoch = (this.epoch + 1) >>> 0 || 1
     this.latest = undefined
     this.clearRequests('changed')
@@ -112,6 +144,7 @@ export class Auditorium {
   }
   depart(seat, code = 1000) {
     if (!this.seats.delete(seat)) return
+    if (![...this.seats].some(other => other.id === seat.id)) this.seating.delete(seat.id)
     try {
       seat.socket.close(code, '')
     } catch {}
@@ -148,6 +181,8 @@ export class Auditorium {
       const allowed = await seat.verify()
       if (!allowed) this.depart(seat, 4003)
       else if (this.seats.has(seat) && started + 16000 > Date.now()) {
+        seat.visible = allowed.visible
+        if (!seat.visible && this.seating.delete(seat.id)) this.seatsChanged()
         seat.until = Math.max(seat.until, started + 16000)
         return true
       }
@@ -161,6 +196,7 @@ export class Auditorium {
     // Re-check after awaiting D1. A simultaneous claim or an old approval
     // cannot replace an owner who has changed in the meantime.
     if (msg.epoch !== this.epoch) return this.state(seat)
+    if (msg.op === 'seat' || msg.op === 'seated') return this.move(seat, msg)
     if (msg.op === 'take' && !this.host) {
       if ((await this.check(seat)) && !this.host && msg.epoch === this.epoch) this.change(seat)
       else this.state(seat)
@@ -207,7 +243,7 @@ export class Auditorium {
     if (seat.until < now) return this.depart(seat, 4001)
     if (now - seat.window >= 1000) {
       seat.window = now
-      seat.commands = seat.media = seat.bytes = 0
+      seat.commands = seat.media = seat.bytes = seat.moves = 0
     }
     if (typeof data === 'string') {
       if (data.length > 512 || ++seat.commands > 72) return this.depart(seat, 4008)

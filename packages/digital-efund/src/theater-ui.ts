@@ -23,6 +23,7 @@ import {
   rows,
   screen,
   seatName,
+  type AudienceSeat,
   type CinemaSeat,
 } from './theater-plan'
 
@@ -214,6 +215,7 @@ export function mountTheater(
   let approaching = false, openSources = false
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   let returnSeat: CinemaSeat | undefined
+  let seating: AudienceSeat[] | undefined
   // Looking at the projected result does not move the host out of the
   // audience's shot or give up the lectern, even before a source is chosen.
   let previewSeat: CinemaSeat | undefined
@@ -221,6 +223,7 @@ export function mountTheater(
   const wire = desktop?.projection?.sendStage
   const live = wire && liveTheater(root, cinema, player, signal, wire, redraw, {
     active: () => active && !signal.aborted,
+    viewer: () => staff.ownerAnchor?.id,
     offer: () => beginStage(true),
     leave: (sit) => {
       input.value = ''
@@ -230,6 +233,7 @@ export function mountTheater(
       if (sit && me()) return stepDown()
       if (approaching || consolePad.active || previewSeat) overview()
       staff.life.leaveStage(returnSeat)
+      if (live?.seats.current && returnSeat && me()?.place === returnSeat) shareSeat(returnSeat)
       returnSeat = previewSeat = pending = undefined
       dismiss(false)
       redraw()
@@ -239,8 +243,13 @@ export function mountTheater(
   })
   function canProject() { return active && (!live || live.allowed) }
   const occupied = (place: CinemaSeat) =>
-    staff.life.workers.some((w) => w !== staff.life.viewer && w.destination === place)
+    staff.life.workers.some((w) => w !== staff.life.viewer && w.destination === place) ||
+    !!live?.seats.current?.some(p => p.seat === place.id && p.id !== staff.ownerAnchor?.id)
   const me = () => staff.life.viewer
+  function shareSeat(seat: CinemaSeat) {
+    const id = staff.ownerAnchor?.id
+    if (id && active && live && !live.allowed) live.seats.choose(id, seat.id)
+  }
   const program = mountTalkDisplay(root,cinema,tour,canvas,signal,redraw,()=>{
     prepare()
     dismiss(false)
@@ -359,7 +368,9 @@ export function mountTheater(
       button.title = title
       button.setAttribute('aria-label', title)
       button.setAttribute('aria-pressed', String(mine === seat))
-      button.toggleAttribute('data-preferred', !mine && seat === centralSeat)
+      button.toggleAttribute('data-preferred', !mine && !taken && seat === centralSeat)
+      if (button.matches(':hover, :focus')) find('seat-preview').textContent = title
+      if (taken && focusSeat === seat) highlight()
     })
   }
   function lowerDesk() {
@@ -493,11 +504,12 @@ export function mountTheater(
       // A cast refresh may have interrupted the aisle route. Never leave
       // an ex-host occupying the podium, or displace a seated colleague.
       staff.life.leaveStage(seat)
-      if (me()?.place === seat) { frameSeat(seat); enter(seat) }
+      if (me()?.place === seat) { shareSeat(seat); frameSeat(seat); enter(seat) }
       else overview()
       return
     }
     pending = seat
+    shareSeat(seat)
     hint.hidden = status.hidden = true
     if (tour.visit.active || reduced.matches) frameSeat(seat)
     else highlight(seat)
@@ -526,8 +538,12 @@ export function mountTheater(
     if (riding) lastSteps()
     lowerDesk()
     dismiss()
-    if (viewer.place === seat) return enter(seat)
+    if (viewer.place === seat) {
+      if (!live?.seats.current?.some(p => p.seat === seat.id)) shareSeat(seat)
+      return enter(seat)
+    }
     pending = seat
+    shareSeat(seat)
     if (riding) frameSeat(seat)
     else highlight(seat)
     hint.hidden = status.hidden = true
@@ -813,13 +829,30 @@ export function mountTheater(
   function step() {
     if (!active) return
     syncLamp()
-    if (staff.life !== life) {
+    const changed = staff.life !== life
+    if (changed || seating !== live?.seats.current) {
       const previous = life
       life = staff.life
-      staff.observeStage(live?.presenter)
-      if (!life.continueView(previous)) {
+      const before = previous.viewer?.destination
+      const next = live?.seats.current
+      if (changed) staff.observeStage(live?.presenter)
+      // Apply the live overrides before checking whether a refreshed cast
+      // still has room for the local walk. Never replay a late joiner's trip.
+      if (next) staff.observeSeats(next, live?.host, !changed && !!seating && !reduced.matches)
+      seating = next
+      const samePlace = !next || before === me()?.destination || before === presenter
+      const continuing = !changed || (samePlace && life.continueView(previous))
+      if (!continuing) {
         previewSeat = returnSeat = undefined
         if ((tour.visit.active && !program.active) || pending || approaching) overview()
+      } else if (before !== me()?.destination && !previewSeat && !approaching && !program.active) {
+        pending = undefined
+        highlight()
+        if (tour.visit.kind === 'seat') {
+          const seat = getSeat()
+          if (seat) frameSeat(seat)
+          else overview()
+        }
       } else if (previewSeat && occupied(previewSeat)) {
         previewSeat = nearestFree(previewSeat)
         if (tour.visit.kind === 'seat') {
@@ -827,13 +860,14 @@ export function mountTheater(
           else overview()
         }
       }
-      renderMode()
+      if (changed || before !== me()?.destination || previewSeat) renderMode()
       if (!seatPane.hidden) renderSeats()
     }
     // Begin the final, seated shot as the owner lowers into the chair.
     // Moving directly between seats never detours through the overview.
     if (approaching) approachDesk()
-    const trip = me()?.journey
+    const viewer = me(), trip = viewer?.journey
+    if (!trip && viewer?.place.seat) live?.seats.arrived(viewer.place.id)
     if (pending && trip?.from === presenter) {
       // In the wide shot show the descent first. Cover the long walk once
       // the camera has passed the speaker, as on the way up to the podium.
