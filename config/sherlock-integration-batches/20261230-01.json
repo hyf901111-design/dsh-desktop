@@ -9,17 +9,17 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "住宅工作室的悬浮子智能体、错落工位与楼梯",
+        "featureName": "住宅工作室的通排长台、独立绘图桌与悬浮子智能体",
         "branch": "codex/feat/town-studio-20261230",
-        "baseCommit": "ef88a8826e2679f8daf0603ec3587bfe9abed465",
-        "tipCommit": "95e5efce6751349f9a3bf712ab4f10ca156f1291",
+        "baseCommit": "95e5efce6751349f9a3bf712ab4f10ca156f1291",
+        "tipCommit": "0cf19bc0070308fe335c6806f70896849c55abdd",
         "commits": [
           {
-            "commit": "95e5efce6751349f9a3bf712ab4f10ca156f1291",
+            "commit": "0cf19bc0070308fe335c6806f70896849c55abdd",
             "parents": [
-              "ef88a8826e2679f8daf0603ec3587bfe9abed465"
+              "95e5efce6751349f9a3bf712ab4f10ca156f1291"
             ],
-            "subject": "让子智能体以精修头像悬浮工作，为夹层增设楼梯并按人数错落布置创作空间"
+            "subject": "给工作室混排双人和三人通排长台、带侧翼的绘图桌与独立木桌"
           }
         ],
         "files": [
@@ -33,43 +33,11 @@
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/hills-villas.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/hills.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/life.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/motion.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/sculpt.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/studio-atelier.ts"
-          },
-          {
-            "status": "M",
-            "path": "packages/digital-efund/src/studio-figure.ts"
-          },
-          {
-            "status": "A",
-            "path": "packages/digital-efund/src/studio-stairs.ts"
-          },
-          {
-            "status": "A",
             "path": "packages/digital-efund/src/studio-tools.ts"
           },
           {
-            "status": "M",
-            "path": "test/digital-office-decor-browser.test.ts"
+            "status": "A",
+            "path": "packages/digital-efund/src/studio-worktables.ts"
           },
           {
             "status": "M",
@@ -90,9 +58,9 @@
               "test/digital-office-studio-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "通过 27 项角色造型与动画、名单同步、住宅、工位与屏幕浏览器联动验证",
-            "verifiedCommit": "95e5efce6751349f9a3bf712ab4f10ca156f1291",
-            "completedAt": "2026-12-30T16:09:12.853Z",
+            "summary": "28 项通过，覆盖通排布局、子智能体造型与动画、名单同步、住宅、工位与屏幕浏览器联动",
+            "verifiedCommit": "0cf19bc0070308fe335c6806f70896849c55abdd",
+            "completedAt": "2026-12-30T16:21:31.538Z",
             "timeoutMs": 240000
           },
           {
@@ -103,14 +71,14 @@
             ],
             "outcome": "passed",
             "summary": "桌面端类型检查通过",
-            "verifiedCommit": "95e5efce6751349f9a3bf712ab4f10ca156f1291",
-            "completedAt": "2026-12-30T16:09:12.853Z",
+            "verifiedCommit": "0cf19bc0070308fe335c6806f70896849c55abdd",
+            "completedAt": "2026-12-30T16:21:31.538Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "已对照全部 30 个头像及其三维悬浮形象。渲染一到六个工位和七人翻层，检查左右朝向、窄屏、屏幕可点击范围、拉近返回、楼梯连接、书房及别墅花丛间距。"
+          "summary": "浏览器实测一到六位子智能体对应的桌型和布局，检查三人长台、双人长台、转角和独立桌混排，核验七人翻层、名字与屏幕点击、楼梯、住宅原设施和窄屏。"
         },
         "acceptanceCriteria": [
           "所有户型默认提供工作室，不覆盖书房、家具和住宅电脑",
@@ -118,49 +86,14 @@
           "可从住宅平滑进入工作室并拉近工位，屏幕使用既有奥德赛电脑交互",
           "访客只读所在组织内可访问住宅的角色展示资料",
           "只显示悬浮子智能体，不绘制躯干或工位椅子",
-          "按人数错落布置工作台，提供可见的夹层楼梯与画室陈设"
+          "按人数错落布置工作台，提供可见的夹层楼梯与画室陈设",
+          "按人数混搭通排长台和不同样式的独立桌，每位保留一块可点击的奥德赛屏幕"
         ],
         "risks": [
           "访客需要消息服务端更新后才能在线读取房主的工作室，当前未部署",
           "电脑默认显示奥德赛首页预览，进入使用本人已登录的客户端，不提供其他用户的桌面或聊天内容"
         ],
-        "generatedAt": "2026-12-30T16:09:12.853Z"
-      },
-      "merged": {
-        "mergeCommit": "41075289ec949c5cb1413b5a335cfcdb9d0c092f",
-        "verificationCommit": "41075289ec949c5cb1413b5a335cfcdb9d0c092f",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--maxWorkers=1",
-              "test/digital-office-home-studio.test.js",
-              "test/digital-office-studio-figure.test.js",
-              "test/digital-office-homes.test.ts",
-              "test/digital-office-hills.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/digital-office-home-studio.test.js test/digital-office-studio-figure.test.js test/digital-office-homes.test.ts test/digital-office-hills.test.ts",
-            "verifiedCommit": "41075289ec949c5cb1413b5a335cfcdb9d0c092f",
-            "completedAt": "2026-12-30T16:09:25.903Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "41075289ec949c5cb1413b5a335cfcdb9d0c092f",
-            "completedAt": "2026-12-30T16:09:25.903Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-12-30T16:09:25.903Z"
+        "generatedAt": "2026-12-30T16:21:31.538Z"
       }
     }
   ],
