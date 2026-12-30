@@ -9,28 +9,13 @@ import { landing, loftHeight, loftScale, studioStairs, studioStairSide } from '.
 import { keyboard } from './workspace'
 import { disposeScene } from './hills-kit'
 import { seedOf } from './identity'
+import { sharedTable, studioPlan } from './studio-worktables'
+import { draftingTable } from './studio-tools'
 import { studioFigure } from './studio-figure'
 
 // Each storey has the same minimum aisle and desk clearance. Only the
 // selected storey needs meshes, even for a very large synced directory.
 export const studioCapacity = 6
-// Each layout leaves the back workbench and the landing clear. The signed
-// angle alternates the side of the display that the agent works from.
-const layouts: [number, number, number][][] = [
-  [],
-  [[0.12, 0.38, -1.015]],
-  [[-1.454, 0.872, -0.794], [1.356, -0.201, 1.095]],
-  [[-2.729, 0.768, -0.847], [-0.094, -0.465, -1.105], [2.539, 0.562, 0.878]],
-  [[-1.506, -0.901, -1.033], [1.226, -1.233, 0.811], [-1.813, 1.664, -0.795], [1.388, 1.477, -1.071]],
-  [[-2.583, -0.901, -0.835], [0.061, -1.495, 1.093], [2.648, -0.856, 0.846], [-1.455, 1.571, -1.105], [1.198, 1.905, 0.898]],
-  [[-2.633, -0.938, -0.836], [-0.034, -1.529, -1.107], [2.61, -0.938, 0.876], [-2.656, 1.79, -1.086], [0.123, 1.253, 0.819], [2.72, 1.901, 1.063]],
-]
-export function studioPlan(count: number) {
-  const positions = layouts[count]!.map(([x, z, yaw]) => ({x, z, yaw, side: yaw < 0 ? 1 : -1}))
-  const width = count < 2 ? 6.38 : count === 2 ? 7.47 : count === 4 ? 8.05 : 9.1
-  const depth = count < 2 ? 4.75 : count <= 3 ? 5.27 : count === 4 ? 6.59 : 7.1
-  return { width, depth, positions }
-}
 
 function envelope(k: Kit, d: HomeDesign, width: number, depth: number, night: boolean) {
   const s = k.surfaces
@@ -57,15 +42,8 @@ function envelope(k: Kit, d: HomeDesign, width: number, depth: number, night: bo
   studioStairs(k, d, width, depth)
 }
 
-// Keep the hovering portrait to one side of the keyboard so visitors
-// can see the agent and the entire screen at the same time.
-function workstation(station: Kit, d: HomeDesign, agent: StudioAgent, side: number, yaw: number) {
-  const s = station.surfaces
-  const seed = seedOf(agent.id)
-  const hue = [d.cloth, teal, 0x566991, 0xa65039, 0x8b6483][seed % 5]!
-  station.shadow(-0.345 * side, 0.022, -0.026, 0.92, 0.71)
-  const desk = station.at(0, 0, -0.776)
-  desk.shadow(0, 0.022, 0, 2.36, 1.63)
+function trestle(desk: Kit, d: HomeDesign, side: number, seed: number, hue: number) {
+  const s = desk.surfaces
   for (const leg of sides) {
     if (leg === side && seed % 3 === 0) {
       const drawer = desk.at(leg * 0.641, 0, 0)
@@ -84,16 +62,33 @@ function workstation(station: Kit, d: HomeDesign, agent: StudioAgent, side: numb
   }
   desk.box(0, 0.628, -0.184, 1.42, 0.159, 0.056, d.wood, s.wood)
   desk.round(0, 0.756, 0, 1.846, 0.108, 0.86, 0.044, seed % 2 ? 0xf1d8b4 : 0xd8aa7b, s.wood)
-  keyboard(desk.at(-0.029 * side, 0.81, 0.168, side * 0.048), porcelain)
-  cup(desk.at(-0.719 * side, 0.81, 0.231, seed % 4, 1.14), hue)
+}
+
+// Keep the hovering portrait to one side of the keyboard so visitors
+// can see the agent and the entire screen at the same time.
+function workstation(station: Kit, d: HomeDesign, agent: StudioAgent, position: ReturnType<typeof studioPlan>['positions'][number]) {
+  const s = station.surfaces
+  const { side, yaw, kind } = position
+  const shared = kind === 'run'
+  const seed = seedOf(agent.id)
+  const hue = [d.cloth, teal, 0x566991, 0xa65039, 0x8b6483][seed % 5]!
+  station.shadow((shared ? -0.672 : -0.345) * side, 0.022, -0.026, 0.92, 0.71)
+  const desk = station.at(0, 0, -0.776)
+  if (!shared) desk.shadow(0, 0.022, 0, 2.36, 1.63)
+  if (kind === 'drafting') draftingTable(desk, side, d.wood, d.trim, hue)
+  else if (kind === 'trestle') trestle(desk, d, side, seed, hue)
+  else desk.slab(0.105 * side, 0.811, 0.163, 1.243, 0.006, 0.498, 0.042, hue, s.fabric)
+  keyboard(desk.at((shared ? 0.07 : -0.029) * side, kind === 'trestle' ? 0.81 : 0.815, 0.168, side * 0.048), porcelain)
+  cup(desk.at((shared ? -0.98 : -0.719) * side, 0.81, 0.231, seed % 4, 1.14), hue)
   pencilCup(desk.at(-0.794 * side, 0.81, -0.226))
+  const edge = (shared ? 0.964 : 0.719) * side
   if (seed % 2) {
-    notebook(desk.at(0.719 * side, 0.81, 0.174, -0.19 * side), hue)
-    plant(desk.at(0.812 * side, 0.81, -0.184, 0, 0.15), seed, hue)
+    notebook(desk.at(edge, 0.81, 0.174, -0.19 * side), hue)
+    plant(desk.at(edge * 1.10, 0.81, -0.184, 0, 0.15), seed, hue)
   } else {
-    stack(desk.at(0.717 * side, 0.81, 0.145, 0.138 * side), seed % 3 + 2)
+    stack(desk.at(edge, 0.81, 0.145, 0.138 * side), seed % 3 + 2)
   }
-  const display = desk.at(0.032 * side, 0.81, -0.212, -yaw - side * 0.385)
+  const display = desk.at((shared ? 0.364 : 0.032) * side, 0.81, -0.212, -yaw - side * (shared ? 0.281 : 0.385))
   display.slab(0, 0.019, 0, 0.41, 0.038, 0.201, 0.034, ink, s.metal)
   display.box(0, 0.167, -0.027, 0.085, 0.329, 0.046, ink, s.metal)
   const panel = display.at(0, 0.498, 0, 0, 1, -0.154)
@@ -107,10 +102,15 @@ export function buildStudio(d: HomeDesign, surfaces: Surfaces, night: boolean, a
   const figures = agents.map((agent, index) => studioFigure(agent, plan.positions[index]!.side))
   const layer = Kit.build('home-studio', surfaces, (k) => {
     envelope(k, d, plan.width, plan.depth, night)
-    for (const [index, { x, z, yaw, side }] of plan.positions.entries()) {
+    for (const table of plan.tables) if (table.kind === 'run') sharedTable(k, table)
+    for (const [index, position] of plan.positions.entries()) {
+      const { x, z, yaw, side, kind } = position
       const station = k.at(x, 0.009, z, yaw).at(0, 0, 0.469)
-      workstation(station, d, agents[index]!, side, yaw)
-      station.at(-0.305 * side, -0.07, 0.222, 0, 1.08).mount(figures[index]!.mesh)
+      workstation(station, d, agents[index]!, position)
+      const portrait = kind === 'run'
+        ? station.at(-0.689 * side, 1.431, -0.016, -yaw - 1.014 * side, 1.045).at(0.04, -1.39, 0.23)
+        : station.at(-0.305 * side, -0.07, 0.222, 0, 1.08)
+      portrait.mount(figures[index]!.mesh)
     }
   })
   // A mezzanine over the back wall leaves even completely furnished
