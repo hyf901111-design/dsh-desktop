@@ -165,11 +165,6 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    await waitFor(t,()=>buttons().some(b=>b.textContent?.includes(name)))
    const button=buttons().find(b=>b.textContent?.includes(name));await cue(t,button,'查看'+name);button.click();await waitFor(t,()=>w.getActiveBoardTab()===button.dataset.boardTab);w.setViewport({x:0,y:0,scale:1})
   }
-  const revealLinks=async(t,tab,role)=>{
-   const id=nodeId(tab,role),target=()=>{const card=t.host.querySelector('[data-research-node-id="'+id+'"]');return card?.querySelector('.ew-grid-header .ew-grid-title')||card?.querySelector('[data-research-node-title]')}
-   await waitFor(t,()=>!!target());await cue(t,target(),'查看组件联动');
-   t.resource.workspace.setSelection({selectedNodeIds:[id],orderedFileIds:[]})
-  }
   const phase=(t,p,stage)=>{const node=panelNode(t,p),w=t.resource.workspace;if(!node||node.generationStatus==='completed')return;const status=stage>=p.begin?'running':'queued';HomeWorkbenchGenerationStages.set(node.id,{role:p.role,stage,parent:p.parent});w.setArtifacts(w.getSnapshot().artifacts.map(n=>n.id===node.id?{...n,generationStatus:status,...status==='running'?{generationStartedAt:n.generationStatus==='running'?(n.generationStartedAt??Date.now()):Date.now()}:{}}:n))}
   const completePanel=async(t,p)=>{
    const w=t.resource.workspace,node=panelNode(t,p);if(node?.generationStatus==='completed')return
@@ -265,9 +260,6 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    if(index===15){await selectTab(t,'valuation');createPage(t,'valuation')}
    if(index===20){await selectTab(t,'documents');createPage(t,'documents')}
    if(index>=8){const tab=index>=20?'documents':index>=15?'valuation':'overview';for(const p of HomeWorkbenchPanels.filter(p=>p.tab===tab))phase(t,p,index);for(const p of HomeWorkbenchPanels.filter(p=>p.tab===tab&&p.complete===index))await completePanel(t,p);save(t)}
-   if(index===14)await revealLinks(t,'overview','watchlist')
-   if(index===19)await revealLinks(t,'valuation','valuation')
-   if(index===24)await revealLinks(t,'documents','directory')
    if(index===24){if(!HomeWorkbenchPanels.every(p=>{const node=panelNode(t,p);return node?.generationStatus==='completed'&&node.containerSpec}))throw Error('仍有研究组件未生成完成。');save(t);await rpc(t,'checkpoint',{stage:'completed'});t.complete=true;await rpc(t,'flush');save(t);activity(t,false)}t.index=index
   }
   const receive=e=>{const d=e.detail;if(stopped||!d||d.sessionId!==sessionId||typeof d.requestId!=='string')return;const fingerprint=JSON.stringify(d),prior=requests.get(d.requestId);if(prior){if(prior.fingerprint!==fingerprint)return reply(d,false,'请求标识已使用。');prior.promise.then(()=>reply(d,true),error=>reply(d,false,error.message));return}const promise=execute(d);requests.set(d.requestId,{fingerprint,promise});if(requests.size>128)requests.delete(requests.keys().next().value);promise.then(()=>reply(d,true),error=>{if(owned?.detail.runId===d.runId)dispose();reply(d,false,error.message)})}
