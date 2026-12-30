@@ -896,7 +896,7 @@ export class HillsStage {
     if (!studio?.open || this.moving) return []
     const { room } = studio
     const scale = this.h * houseScale * loftScale / this.span
-    return room.plan.positions.map(({ x, z, side, kind }) => {
+    return room.plan.positions.map(({ x, z, side, kind }, index) => {
       const rear = room.agents.length > 3 && z < 0 && !studio.selected
       const shared = kind === 'run'
       const pin = this.project(rear
@@ -905,7 +905,11 @@ export class HillsStage {
       // A readable label has a minimum pixel height even when its desk
       // shrinks with a narrow window. Leave the entire bezel clickable.
       if (rear) pin.y -= Math.max(0, 24 - scale * 0.19)
-      return { ...pin, width: scale * (shared ? 1.76 : 2.15) }
+      // The animated face and the desk label have different projections,
+      // especially for the rear row. Only owners get a settings target.
+      const portrait = this.currentParcel?.home.mine && !studio.unavailable && (!studio.selected || index === studio.index)
+        ? { ...this.project(room.portrait(index)), size: Math.max(24, scale * 0.58) } : undefined
+      return { ...pin, width: scale * (shared ? 1.76 : 2.15), portrait }
     })
   }
   frameStudio(entering: boolean, done: () => void) {

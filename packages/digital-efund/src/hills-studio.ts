@@ -119,6 +119,7 @@ export function buildStudio(d: HomeDesign, surfaces: Surfaces, night: boolean, a
   layer.position.set(0, loftHeight, -d.depth / 2 + landing - plan.depth * loftScale / 2)
   return {
     layer, plan, agents,
+    portrait: (index: number) => figures[index]!.center(),
     world(x: number, y: number, z: number) {
       return layer.localToWorld(new T.Vector3(x, y, z))
     },

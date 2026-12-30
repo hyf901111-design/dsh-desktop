@@ -67,10 +67,11 @@ export function rememberFrame(win: Pick<Window, 'innerWidth' | 'innerHeight'>, b
   if (!w || !h || !box.width || !box.height) return
   return { left: box.left / w, top: box.top / h, width: box.width / w, height: box.height / h }
 }
-export function fromScene(win: Window, box: ScreenBox, shot?: ComputerFlight, depth = 1) {
-  const { photoWidth, photoHeight } = framing(win, shot, depth)
-  return 'translate(' + (box.left + (box.width - win.innerWidth) / 2) + 'px,' +
-    (box.top + (box.height - win.innerHeight) / 2) + 'px) scale(' +
+export function fromScene(space: HTMLElement, box: ScreenBox, shot?: ComputerFlight, depth = 1) {
+  const origin = space.getBoundingClientRect()
+  const { photoWidth, photoHeight } = framing(space.ownerDocument.defaultView!, shot, depth)
+  return 'translate(' + (box.left - origin.left + (box.width - origin.width) / 2) + 'px,' +
+    (box.top - origin.top + (box.height - origin.height) / 2) + 'px) scale(' +
     box.width / photoWidth + ',' + box.height / photoHeight + ')'
 }
 
@@ -110,8 +111,8 @@ export function releaseDeskPhoto(canvas: HTMLCanvasElement) {
 // Decode a small sliding window of the real approach in reverse. The town
 // starts rebuilding at the same time, under the moving picture. No second
 // WebGL context, timer or decoder runs while the computer is in use.
-export function pullBack(bezel: HTMLElement, shot: ComputerFlight | undefined, depth: number, reduced: MediaQueryList, done: () => void, previous?: ScreenBox) {
-  const doc = bezel.ownerDocument
+export function pullBack(space: HTMLElement, shot: ComputerFlight | undefined, depth: number, reduced: MediaQueryList, done: () => void, previous?: ScreenBox) {
+  const doc = space.ownerDocument
   const win = doc.defaultView!
   const layer = doc.createElement('div')
   layer.id = 'town-computer-film'
@@ -125,7 +126,7 @@ export function pullBack(bezel: HTMLElement, shot: ComputerFlight | undefined, d
   layer.style.setProperty('--flight-y', parent.y + 'px')
   const frames = reduced.matches || !paint ? [] : shot?.frames ?? []
   layer.append(canvas)
-  bezel.append(layer)
+  space.append(layer)
   doc.documentElement.toggleAttribute('data-town-pulling', true)
   const start = win.performance.now()
   let ended = false, ready = false, frame = 0, fallback = 0
@@ -141,7 +142,7 @@ export function pullBack(bezel: HTMLElement, shot: ComputerFlight | undefined, d
   let aligned = false
   let destination: string | undefined
   function land(box: ScreenBox) {
-    const end = fromScene(win, box, shot, depth)
+    const end = fromScene(space, box, shot, depth)
     if (destination === end) return
     destination = end
     // Commit the first transform to the compositor before workspace

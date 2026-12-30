@@ -41,7 +41,9 @@ export function syncComputerRail(doc: Document, group: Element | null) {
       original.getAttribute('aria-label') || original.title || original.textContent?.trim() || ''
     set(button, 'title', name)
     set(button, 'aria-label', name)
-    set(button, 'aria-pressed', original.getAttribute('aria-pressed'))
+    // The outer shell stays in Town even when the inner client opens Home.
+    const pressed = original.getAttribute('aria-pressed')
+    set(button, 'aria-pressed', key === digitalEfundAppId ? 'true' : pressed === null ? null : 'false')
     set(button, 'data-count', original.getAttribute('data-messaging-count'))
     if (button.disabled !== original.disabled) button.disabled = original.disabled
     if (button.style.getPropertyValue('--town-glyph') !== icon) button.style.setProperty('--town-glyph', icon)

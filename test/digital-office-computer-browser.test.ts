@@ -114,7 +114,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
   )
   const host = await build({
     stdin: { contents: boot, resolveDir: process.cwd() },
-    loader: { '.css': 'text' },
+    loader: { '.css': 'text', '.svg': 'dataurl' },
     define: { 'process.env.NODE_ENV': '"production"' },
     bundle: true,
     write: false,
@@ -266,7 +266,12 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       expect(edgeScale).toBeCloseTo(.828 ** (count - 1), 5)
       const back = (await exit.boundingBox())!
       expect((await exit.textContent())!.trim()).toBe('返回小镇')
-      expect(back.x).toBeLessThan(100)
+      const bar = (await tab.locator('#town-computer-topbar').boundingBox())!
+      expect(bar.height).toBe(44)
+      expect(back.x).toBeGreaterThanOrEqual(bar.x)
+      expect(back.x + back.width).toBeLessThanOrEqual(bar.x + bar.width)
+      expect(back.y).toBeGreaterThanOrEqual(bar.y)
+      expect(back.y + back.height).toBeLessThanOrEqual(bar.y + bar.height)
       expect(back.y + back.height).toBeLessThan((await rings.first().boundingBox())!.y)
       const layout = await tab.locator('#root').evaluate((root: HTMLElement) => ({
         width: root.clientWidth, height: root.clientHeight,

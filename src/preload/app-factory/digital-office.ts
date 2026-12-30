@@ -30,7 +30,7 @@ export type OfficeSettings = (
   dark: boolean,
   saved: () => void,
   voice: HTMLElement,
-) => { theme: (dark: boolean) => void; dispose: () => void }
+) => { theme: (dark: boolean) => void; editSubagent?: (id: string) => void; dispose: () => void }
 export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOfficeComposer; direct?: CommunityChat['open'] }
 
 // Serialized with the built-in document. A port is handed in by the trusted
@@ -359,6 +359,16 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   // A map drag captures the pointer on the dialog. Use the original press
   // to identify the visitor, never the element under the release position.
   const handled = new WeakSet<Event>()
+  // The sandbox can identify a figure on a real click. All profile data,
+  // authorization and writes stay in the host's existing settings editor.
+  if (pinnedPoints && !conversation) window.addEventListener('click', event => {
+    if (!event.isTrusted || event.button !== 0 || event.detail > 1 || handled.has(event) ||
+        !(event.target instanceof HTMLButtonElement) || !event.target.matches(
+          '#hills-view[open][data-level="house"][data-studio]:not([data-checking]) > button[data-studio-edit]:enabled:not([hidden])'
+        ) || document.documentElement.hasAttribute('data-computer')) return
+    handled.add(event)
+    send({ editStudioAgent: event.target.dataset.studioEdit, revision })
+  }, true)
   // Bind a single real tap to its original screen before the camera moves.
   // The renderer spends this one-shot gesture only if the flight finishes.
   const computer = canUseComputer ? (event: MouseEvent, stop: object, ratio: number) => {
@@ -1024,7 +1034,9 @@ export function mountDigitalOffice(
     owner = id
     const valid = () => owner === id && active()
     twin = id ? settings.mount(settings.topbar, id, valid, workspaceColorScheme(doc) === 'dark', () => {
-      if (valid()) scene.port.postMessage('profileChanged')
+      if (!valid()) return
+      scene.port.postMessage('profileChanged')
+      onMessagingChanged()
     }, voiceControl) : undefined
     if (twin) points?.afterSettings()
   }
@@ -1127,6 +1139,16 @@ export function mountDigitalOffice(
     }
     if (data?.townPresented === true) {
       if (active()) revealTown()
+      return
+    }
+    if (data?.editStudioAgent) {
+      const id = data.editStudioAgent
+      if (!active() || !sessionId || data.revision !== revision || entered || study || guard || marketVenue ||
+          !scene.frame.clientWidth || !scene.frame.clientHeight || !studio?.mine || studio.resident !== owner ||
+          !neighborhood || neighborhood.organization?.id !== studio.org ||
+          !neighborhood.homes.some(h => h.mine && h.id === owner && h.lot === studio!.lot) ||
+          !studio.agents.some(a => a.id === id)) return
+      twin?.editSubagent?.(id)
       return
     }
     if (data?.computerEnter) {
@@ -1362,6 +1384,8 @@ export function mountDigitalOffice(
       const valid = before && after && before.lot === after.lot && before.mine === after.mine
       if (valid && result.status === 200 && Array.isArray(result.body.agents)) {
         studio = { org, resident, lot: after.lot, mine: after.mine, agents: result.body.agents }
+        // On a direct return from a monitor the home can precede the office snapshot.
+        if (after.mine && !owner) bindSettings(after.id)
       } else if (valid && (result.status === 401 || result.status === 403)) studio = undefined
       if (!disposed) scene.port.postMessage({ id: data.id, result: valid ? result : closed })
       return

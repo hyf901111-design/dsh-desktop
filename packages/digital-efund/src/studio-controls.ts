@@ -35,6 +35,7 @@ export function studioControls(
   next.onclick = () => page(1)
   modal.append(style, door, labels, floor)
   const tags: HTMLButtonElement[] = []
+  const editors = new Map<string, HTMLButtonElement>()
   return (stage?: HillsStage, box?: Entrance) => {
     const studio = stage?.studio
     door.hidden = !studio || !box
@@ -45,6 +46,7 @@ export function studioControls(
     }
     const ready = studio?.open && !stage?.moving
     const pins = ready ? stage!.studioNames() : []
+    const visible = new Set<string>()
     while (tags.length > pins.length) tags.pop()!.remove()
     pins.forEach((pin, index) => {
       let button = tags[index]
@@ -60,6 +62,23 @@ export function studioControls(
         tags.push(button)
       }
       const agent = studio!.room.agents[index]!
+      if (pin.portrait) {
+        const { x, y, size } = pin.portrait
+        visible.add(agent.id)
+        let editor = editors.get(agent.id)
+        if (!editor) {
+          editor = document.createElement('button')
+          editor.type = 'button'
+          editor.className = 'town-figure'
+          editor.dataset.studioEdit = agent.id
+          editor.setAttribute('aria-haspopup', 'dialog')
+          labels.before(editor)
+          editors.set(agent.id, editor)
+        }
+        const en = document.documentElement.dataset.odysseyLocale === 'en'
+        editor.setAttribute('aria-label', (en ? 'Edit ' : '设置子智能体 · ') + agent.name)
+        Object.assign(editor.style, { left: x + 'px', top: y + 'px', width: size + 'px', height: size + 'px' })
+      }
       const close = !!studio!.selected
       button.hidden = close && studio!.selected !== agent.id
       if (button.dataset.character !== agent.character) {
@@ -74,6 +93,11 @@ export function studioControls(
         maxWidth: Math.max(54, Math.min(200, pin.width)) + 'px',
       })
     })
+    for (const [id, editor] of editors) {
+      if (visible.has(id)) continue
+      editor.remove()
+      editors.delete(id)
+    }
     floor.hidden = !ready || !!studio?.selected || (studio?.pages === 1 && !studio.unavailable)
     if (!floor.hidden && studio) {
       const multi = studio.pages > 1

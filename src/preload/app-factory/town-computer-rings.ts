@@ -5,7 +5,8 @@ import type { ComputerFlight } from '../../../packages/digital-efund/src/compute
 // paints only the previous glass, a pop just clears it. No live scenes or
 // per-level decoded photos are retained. The same fractions of the window
 // are reserved for each ring at every window size.
-export function computerRings(doc: Document) {
+export function computerRings(space: HTMLElement) {
+  const doc = space.ownerDocument
   const win = doc.defaultView!
   const room = doc.createElement('div')
   room.id = 'town-computer-room'
@@ -20,6 +21,9 @@ export function computerRings(doc: Document) {
   function position() {
     const glass = framing(win, undefined, edges.length)
     const style = doc.documentElement.style
+    const origin = space.getBoundingClientRect()
+    style.setProperty('--town-offset-x', origin.left + 'px')
+    style.setProperty('--town-offset-y', origin.top + 'px')
     style.setProperty('--town-scale', String(glass.scale))
     style.setProperty('--town-screen-x', glass.x + 'px')
     style.setProperty('--town-screen-y', glass.y + 'px')
@@ -63,7 +67,7 @@ export function computerRings(doc: Document) {
     for (const edge of edges) edge.remove()
     edges.length = 0
     canvas.width = canvas.height = 1
-    for (const key of ['--town-scale', '--town-screen-x', '--town-screen-y'])
+    for (const key of ['--town-scale', '--town-offset-x', '--town-offset-y', '--town-screen-x', '--town-screen-y'])
       doc.documentElement.style.removeProperty(key)
   }
   return { room, inset, show, clear }
