@@ -125,11 +125,14 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
     // Commit the first transform to the compositor before workspace
     // navigation. Reconcile a resized window / changed sidebar in flight.
     const startAt = landing ? win.getComputedStyle(canvas).transform : 'none'
-    const remaining = landing ? Math.max(80, 300 - (win.performance.now() - start)) : 300
+    // Keep the compositor moving through the whole pullback, including
+    // the tail where the room is being rebuilt and the next decoded frame
+    // may be late. The fast initial ease still uncovers the desk promptly.
+    const remaining = landing ? Math.max(80, duration - (win.performance.now() - start)) : duration
     landing?.cancel()
     cover?.cancel()
     const frames = [{ transform: startAt }, { transform: end }]
-    const options = { duration: reduced.matches ? 0 : remaining, easing: 'cubic-bezier(.24,.68,.22,1)', fill: 'forwards' as const }
+    const options = { duration: reduced.matches ? 0 : remaining, easing: 'cubic-bezier(.15,.72,.18,1)', fill: 'forwards' as const }
     landing = canvas.animate(frames, options)
     if (still.isConnected) cover = still.animate(frames, options)
   }
