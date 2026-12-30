@@ -1,0 +1,217 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261230-01",
+  "branch": "codex/integration/20261230-01",
+  "baseMainCommit": "d92cd869f643d7fcd4b194b3443c22cc2e3ce90f",
+  "expectedMainCommit": "d92cd869f643d7fcd4b194b3443c22cc2e3ce90f",
+  "createdAt": "2026-12-30T15:50:40.418Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "住宅内的子智能体工作室",
+        "branch": "codex/feat/town-studio-20261230",
+        "baseCommit": "d92cd869f643d7fcd4b194b3443c22cc2e3ce90f",
+        "tipCommit": "ef88a8826e2679f8daf0603ec3587bfe9abed465",
+        "commits": [
+          {
+            "commit": "ef88a8826e2679f8daf0603ec3587bfe9abed465",
+            "parents": [
+              "d92cd869f643d7fcd4b194b3443c22cc2e3ce90f"
+            ],
+            "subject": "为小镇住宅增加随聊天子智能体同步的三维工作室和奥德赛工位"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/computer.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-controls.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-interior.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-stage.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/hills-studio.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-villas.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/life.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/motion.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/sculpt.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/studio-controls.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/studio-figure.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/studio.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/surfaces.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/town-homes.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/town-homes.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-hills-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-home-studio.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-studio-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-studio-figure.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/digital-office-home-studio.test.js",
+              "test/digital-office-studio-figure.test.js",
+              "test/digital-office-homes.test.ts",
+              "test/digital-office-hills.test.ts",
+              "test/digital-office-studio-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "工作室、角色匹配、住宅目录与浏览器联动共 26 项通过",
+            "verifiedCommit": "ef88a8826e2679f8daf0603ec3587bfe9abed465",
+            "completedAt": "2026-12-30T15:50:33.244Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端类型检查通过",
+            "verifiedCommit": "ef88a8826e2679f8daf0603ec3587bfe9abed465",
+            "completedAt": "2026-12-30T15:50:33.244Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "真实 Chromium 场景中验证住宅夹层、工作室与工位拉近、头像和姓名变更、增删、翻层、长名字与窄屏、点击电脑及返回、访客名单隔离。核对了全部 30 个三维角色与聊天头像。"
+        },
+        "acceptanceCriteria": [
+          "所有户型默认提供工作室，不覆盖书房、家具和住宅电脑",
+          "按照聊天子智能体的数量、姓名与头像同步生成工作角色和独立工位",
+          "可从住宅平滑进入工作室并拉近工位，屏幕使用既有奥德赛电脑交互",
+          "访客只读所在组织内可访问住宅的角色展示资料"
+        ],
+        "risks": [
+          "访客需要消息服务端更新后才能在线读取房主的工作室，当前未部署",
+          "电脑默认显示奥德赛首页预览，进入使用本人已登录的客户端，不提供其他用户的桌面或聊天内容"
+        ],
+        "generatedAt": "2026-12-30T15:50:33.244Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/digital-office-home-studio.test.js",
+        "test/digital-office-studio-figure.test.js",
+        "test/digital-office-homes.test.ts",
+        "test/digital-office-hills.test.ts"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
