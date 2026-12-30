@@ -136,6 +136,42 @@
           "外圈地图保留原测绘坐标，临路或邻户紧密时按可用空间调整显示大小。"
         ],
         "generatedAt": "2026-12-30T20:18:18.085Z"
+      },
+      "merged": {
+        "mergeCommit": "457e09405ec780ef0c02b8739da4058a839cf1a0",
+        "verificationCommit": "457e09405ec780ef0c02b8739da4058a839cf1a0",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/digital-office-home-studio.test.js",
+              "test/digital-office-studio-figure.test.js",
+              "test/digital-office-homes.test.ts",
+              "test/digital-office-hills.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/digital-office-home-studio.test.js test/digital-office-studio-figure.test.js test/digital-office-homes.test.ts test/digital-office-hills.test.ts",
+            "verifiedCommit": "457e09405ec780ef0c02b8739da4058a839cf1a0",
+            "completedAt": "2026-12-30T20:18:22.872Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "457e09405ec780ef0c02b8739da4058a839cf1a0",
+            "completedAt": "2026-12-30T20:18:22.872Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-30T20:18:22.872Z"
       }
     }
   ],
