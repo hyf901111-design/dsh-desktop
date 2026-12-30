@@ -14,11 +14,18 @@ export const glassFill = 0.79
 // Camera travel leaves room for the handoff to the live desktop.
 export const approachMs = 330
 
+// The host continues moving through the glass. Keep some velocity at
+// the end of the dolly so both parts feel like a single movement.
+export function approachProgress(t: number) {
+  return t * t * (1 + 1.8 * (1 - t))
+}
+
 export function recordFlight(ratio: number, screenScale = 1) {
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const scratch = document.createElement('canvas')
   const context = scratch.getContext('2d', { alpha: false })
   const frames: (Blob | null)[] = []
+  const idle = new Map<number, ImageBitmap>()
   // The surrounding desk is composited into the previous monitor. Recording
   // more pixels at deeper levels does not add detail to that composite.
   const width = Math.max(480, Math.round(1024 * screenScale))
@@ -29,6 +36,11 @@ export function recordFlight(ratio: number, screenScale = 1) {
 
   function reset() {
     source = undefined
+    for (const [handle, bitmap] of idle) {
+      cancelIdleCallback(handle)
+      bitmap.close()
+    }
+    idle.clear()
     scratch.width = scratch.height = 1
   }
 
@@ -37,16 +49,16 @@ export function recordFlight(ratio: number, screenScale = 1) {
     reset()
   }
 
-  function encode(canvas: HTMLCanvasElement, width: number, quality: number, done: BlobCallback) {
-    const scale = Math.min(1, width / Math.max(canvas.width, canvas.height))
-    const w = Math.max(1, Math.round(scale * canvas.width))
-    const h = Math.max(1, Math.round(scale * canvas.height))
+  function size(canvas: HTMLCanvasElement, limit: number) {
+    const scale = Math.min(1, limit / Math.max(canvas.width, canvas.height))
+    return { w: Math.max(1, Math.round(scale * canvas.width)), h: Math.max(1, Math.round(scale * canvas.height)) }
+  }
+
+  function encode(canvas: HTMLCanvasElement | ImageBitmap, { w, h }: { w: number; h: number }, quality: number, done: BlobCallback) {
     if (scratch.width !== w || scratch.height !== h) {
       scratch.width = w
       scratch.height = h
     }
-    // Snapshot inside the renderer's frame, before WebGL discards the buffer.
-    // toBlob encodes asynchronously, so no synchronous data URLs on the flight.
     try {
       if (context) {
         context.drawImage(canvas, 0, 0, w, h)
@@ -56,16 +68,34 @@ export function recordFlight(ratio: number, screenScale = 1) {
     done(null)
   }
 
-  function preview() {
+  async function preview() {
     queued = false
     if (!source) return
+    const dimensions = size(source, width)
     const index = frames.length
     frames.push(null)
     encoding++
-    encode(source, width, 0.81, blob => {
+    const done = (blob: Blob | null) => {
       encoding--
       if (index < frames.length) frames[index] = blob
-    })
+    }
+    if (typeof createImageBitmap !== 'function' || typeof requestIdleCallback !== 'function')
+      return encode(source, dimensions, 0.81, done)
+    // drawImage(WebGL) + toBlob can force a GPU readback before presentation.
+    // Snapshot the current buffer now and use idle time for the reverse film.
+    // Only the two bounded previews may own bitmaps, never a whole flight.
+    try {
+      const bitmap = await createImageBitmap(source, { resizeWidth: dimensions.w, resizeHeight: dimensions.h })
+      if (!source) return bitmap.close()
+      const handle = requestIdleCallback(() => {
+        idle.delete(handle)
+        encode(bitmap, dimensions, 0.81, done)
+        bitmap.close()
+      }, { timeout: 32 })
+      idle.set(handle, bitmap)
+    } catch {
+      done(null)
+    }
   }
   return {
     release,
@@ -86,11 +116,15 @@ export function recordFlight(ratio: number, screenScale = 1) {
         release()
         return
       }
-      const aspect = source.width / source.height
+      const canvas = source
+      const aspect = canvas.width / canvas.height
       // toBlob snapshots synchronously. Only the encoders need to survive
       // while we wait for their compressed output.
-      const pending = new Promise<Blob | null>(resolve => encode(source!, width * 2, 0.93, resolve))
+      const pending = new Promise<Blob | null>(resolve => encode(canvas, size(canvas, width * 2), 0.93, resolve))
       reset()
+      // Both render loops stop on arrival. Give Chromium one more idle
+      // period for the large JPEG, without rendering or capturing again.
+      requestAnimationFrame(() => {})
       const photo = await pending
       // A delayed preview must never hold up the live desktop. Keep the
       // completed samples in capture order and ignore any late callbacks.
