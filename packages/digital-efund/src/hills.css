@@ -177,6 +177,9 @@
   gap: 8px;
   pointer-events: none;
 }
+#hills-view[data-level='house'] .hill-nav {
+  z-index: 2;
+}
 #hills-view .hill-nav > * {
   pointer-events: auto;
 }
@@ -295,19 +298,52 @@
   opacity: 0.77;
   margin: 16px 0;
 }
-#hills-view :is(#hills-study, #hills-awards) {
+#hills-view :is(#hills-study, #hills-studio, #hills-awards) {
   position: absolute;
   transform: translate(-50%, -50%);
   transition: filter 0.18s;
 }
-#hills-view :is(#hills-study, #hills-awards) span {
+#hills-view :is(#hills-study, #hills-studio) {
+  padding: 0;
+  overflow: visible;
+}
+#hills-view .hill-target {
+  position: absolute;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+#hills-view .hill-target path {
+  pointer-events: visibleFill;
+  fill: transparent;
+  stroke: transparent;
+  stroke-linejoin: round;
+  transition: fill 0.14s, stroke 0.14s;
+}
+#hills-view button:is(:hover, :focus-visible) .hill-target path {
+  fill: #fff5ce1a;
+  stroke: #fffae8bd;
+  stroke-width: 1.5;
+}
+#hills-view :is(#hills-study, #hills-studio, #hills-awards) span {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 7px 11px;
   white-space: nowrap;
 }
-#hills-view :is(#hills-study, #hills-awards):is(:hover, :focus-visible) span {
+#hills-view :is(#hills-study, #hills-studio)[data-compact] {
+  font-size: 12px;
+  min-height: 26px;
+}
+#hills-view :is(#hills-study, #hills-studio)[data-compact] span {
+  padding: 4px 8px;
+}
+#hills-view :is(#hills-study, #hills-studio)[data-compact] span svg {
+  display: none;
+}
+#hills-view :is(#hills-study, #hills-studio, #hills-awards):is(:hover, :focus-visible) span {
   background: #fff8e8;
   color: #30221a;
 }
@@ -406,7 +442,7 @@
   }
 }
 
-#venue-home:has(#town-hills[data-preview]) #venue-pin {
+#venue-home:has(:is(#town-hills, [data-outer-home])[data-preview]) #venue-pin {
   visibility: hidden;
 }
 #venue-home #hill-name {
@@ -428,7 +464,7 @@
   text-overflow: ellipsis;
   overflow: hidden;
 }
-#town-hills canvas.hill-patch,
+:is(#town-hills, [data-outer-home]) canvas.hill-patch,
 #hills-view .hill-canvas canvas.hill-patch {
   position: absolute;
   inset: auto;
@@ -439,25 +475,25 @@
 }
 /* Both views contain premultiplied shadows and empty pixels. Dissolve
    between the two without tinting the lawn or doubling the shadows. */
-#town-hills canvas.hill-patch {
+:is(#town-hills, [data-outer-home]) canvas.hill-patch {
   mask-image: none;
   mix-blend-mode: plus-lighter;
 }
-#town-hills > canvas[data-ready] {
+:is(#town-hills, [data-outer-home]) > canvas[data-ready] {
   transition: opacity 260ms ease-out;
 }
-#town-hills:has(canvas.hill-patch[data-open]) > canvas[data-ready] {
+:is(#town-hills, [data-outer-home]):has(canvas.hill-patch[data-open]) > canvas[data-ready] {
   opacity: 0;
   transition: opacity 325ms 35ms ease-in-out;
 }
-#town-hills canvas.hill-patch[data-open],
+:is(#town-hills, [data-outer-home]) canvas.hill-patch[data-open],
 #hills-view .hill-canvas canvas.hill-patch[data-open] {
   opacity: 1;
   transition: opacity 325ms 35ms ease-in-out;
 }
 @media (prefers-reduced-motion: reduce) {
-  #town-hills > canvas[data-ready],
-  :is(#town-hills, #hills-view) canvas.hill-patch {
+  :is(#town-hills, [data-outer-home]) > canvas[data-ready],
+  :is(#town-hills, #hills-view, [data-outer-home]) canvas.hill-patch {
     transition: none !important;
   }
 }
@@ -715,9 +751,29 @@
   overflow: visible;
   pointer-events: none;
 }
-#community-map .park-roofs {
+#community-map .park-addresses button[data-occupied] {
+  filter: none;
+}
+#community-map [data-outer-home] {
   position: absolute;
-  transform: translate(-50%, -50%);
+  aspect-ratio: 1;
+  isolation: isolate;
+  transform: translate(-50%, -50%) scale(calc(1 - var(--shrink) * var(--park-approach, 0)));
+  pointer-events: none;
+}
+#community-map [data-outer-home]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  clip-path: var(--home-outline);
+  pointer-events: auto;
+  cursor: pointer;
+}
+#community-map [data-outer-home] canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
 }
 #community-map .park-addresses polygon {
@@ -734,7 +790,7 @@
   fill: #f0cb86bb;
   stroke-dasharray: 4 3;
 }
-#community-map .park-addresses button:is([data-lit], :focus-visible) polygon {
+#community-map .park-addresses button:is([data-lit], :focus-visible):not(:has([data-preview])) polygon {
   opacity: 1;
   filter: drop-shadow(0 0 2px #66fc8d);
 }

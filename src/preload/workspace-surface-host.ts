@@ -306,6 +306,8 @@ export class WorkspaceSurfaceHost {
     private onNavigate = (event: Event) => {
         const target = event.target as Element;
         if(target?.closest?.('[data-sidebar-home],[data-sidebar-chat-entry],[data-sidebar-session-view],[data-sidebar-add-workspace]')) return;
+        // Restoring the rail during an app exit is not another navigation.
+        if (target?.closest?.('[data-dsh-sidebar-root] .hHd-Xa_toggle')) return;
         if (this.document.documentElement.dataset.sidebarFilter && target?.closest?.('[data-srb-workspace-list],[data-srb-section-header]')) return;
         if(this.departure && target?.closest?.('[data-dsh-sidebar-root] button,[data-dsh-sidebar-root] [role=row],.VOzbGW_trigger')) this.closeAll();
         if (!this.current())return;

@@ -1,7 +1,7 @@
 import { furnishHome, decorateHome, inventory } from './town-decor.js'
 import { townGuard } from './town-guard.js'
 import { townTransaction, wallet } from './town-points.js'
-import { townHomes, studyShares, buildHome } from './town-homes.js'
+import { townHomes, studyShares, homeStudio, buildHome } from './town-homes.js'
 import { applyOfficeDirectory, isVenue, legacyVenueSeats, setOfficePresence, townNotices, townPoster } from './digital-office.js'
 import { officeReply } from './office-reply.js'
 import { markTalks, schedule, talkInbox } from './theater-talks.js'
@@ -602,7 +602,7 @@ export async function handleMessaging(request, env, ctx) {
   if (!db || (!assistantSync && !bucket)) return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
   try {
     requireRequest(!url.search || path === '/history' || ((attachmentId || historyAttachmentId) && method === 'PUT') ||
-      (path === '/digital-office/homes' && (url.search === '?mine=1' || /^\?org=[a-zA-Z0-9_-]{1,128}(?:&resident=[a-zA-Z0-9_-]{1,128})?$/.test(url.search))) ||
+      (path === '/digital-office/homes' && (url.search === '?mine=1' || /^\?org=[a-zA-Z0-9_-]{1,128}(?:&resident=[a-zA-Z0-9_-]{1,128}(?:&studio=1)?)?$/.test(url.search))) ||
       (path === '/digital-office/notices' && /^\?(?:before=[1-9]\d{0,15}|screen=1|media=[1-9]\d{0,15}-[1-9]\d{0,15}-\d)$/.test(url.search)) ||
       (cloudKnowledge && !cloudKnowledge.id && method === 'GET') ||
       (assistantSync?.kind === 'memory' && !assistantSync.operation && method === 'GET'))
@@ -656,6 +656,10 @@ export async function handleMessaging(request, env, ctx) {
     if (path === '/digital-office/homes') {
       const org = url.searchParams.get('org')
       const resident = url.search === '?mine=1' ? user.id : url.searchParams.get('resident')
+      if (url.searchParams.has('studio')) {
+        const room = await homeStudio(db, user.id, org, resident)
+        return room ? json(room) : authError('FORBIDDEN', 403)
+      }
       const homes = resident ? await studyShares(db,user.id,org,resident) : await townHomes(db,user.id,org)
       if (!homes) return authError('FORBIDDEN',403)
       if (resident) return json(homes)

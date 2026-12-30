@@ -1,5 +1,7 @@
+import { digitalEfundAppId } from '../../shared/builtin-workspace-apps'
+import railStyles from './town-computer-rail.css?raw'
 import { computerRings } from './town-computer-rings'
-import { framing, fromScene, pullBack, releaseDeskPhoto, showDeskPhoto, type rememberFrame } from './town-computer-film'
+import { firstPaint, framing, fromScene, pullBack, releaseDeskPhoto, showDeskPhoto, type rememberFrame } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import viewport from './town-computer-viewport.css?raw'
 import styles from './town-computer-chrome.css?raw'
@@ -11,7 +13,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   const html = doc.documentElement
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
   const style = doc.createElement('style')
-  style.textContent = viewport + styles
+  style.textContent = viewport + styles + railStyles
   doc.head.append(style)
   const bezel = doc.createElement('div')
   bezel.id = 'town-computer-bezel'
@@ -24,15 +26,22 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       <path d="M13.5 8h-11m4.75-4.75L2.5 8l4.75 4.75"/>
     </svg><span></span>`
   const rings = computerRings(doc)
+  bezel.style.setProperty('--town-rim', rings.inset)
   bezel.append(rings.room, exit)
   let shot: ComputerFlight | undefined
   let film: ReturnType<typeof pullBack> | undefined
   let disposed = false, entering = false
   let cancelApproach: (() => void) | undefined
   let owner = '', depth = 0
-  exit.onclick = event => {
+  // Leave the pins in place without allowing a concurrent route change.
+  bezel.addEventListener('click', event => {
+    if (entering || film) event.stopPropagation()
+  }, true)
+  bezel.addEventListener('click', event => {
+    const button = event.target instanceof win.Element ? event.target.closest('button') : null
+    if (button !== exit && button?.dataset.townAction !== digitalEfundAppId) return
     if (event.isTrusted && !disposed && !entering && !film && depth && !event.button && event.detail <= 1) leave()
-  }
+  })
 
   function localize() {
     const en = html.dataset.odysseyLocale === 'en'
@@ -44,6 +53,17 @@ export function townComputerChrome(doc: Document, leave: () => void) {
 
   const locale = new win.MutationObserver(localize)
 
+  function attach() {
+    if (bezel.isConnected) return
+    doc.body.append(bezel)
+    locale.observe(html, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
+  }
+  function detachIfIdle() {
+    if (depth || (!disposed && (entering || film))) return
+    bezel.querySelector('#town-computer-rail')?.remove()
+    bezel.remove()
+    locale.disconnect()
+  }
   function show(label: string, level: number, view?: ComputerFlight, image?: HTMLCanvasElement) {
     if (disposed) return
     owner = label.trim()
@@ -52,10 +72,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     rings.show(level, shot, image)
     html.dataset.townDepth = String(depth)
     localize()
-    if (!bezel.isConnected) {
-      doc.body.append(bezel)
-      locale.observe(html, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
-    }
+    attach()
   }
   function hide() {
     depth = 0
@@ -63,13 +80,16 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     shot = undefined
     rings.clear()
     delete html.dataset.townDepth
-    bezel.remove()
-    locale.disconnect()
+    detachIfIdle()
   }
 
   async function enter(screen: DOMRect, view: ComputerFlight | undefined, navigate: (image?: HTMLCanvasElement) => Promise<boolean>): Promise<boolean> {
     if (disposed || entering) return false
     entering = true
+    // Prepare the same rail that will surround the live desktop before
+    // either the moving photo or the route switch can cover the town.
+    attach()
+    html.setAttribute('data-town-zoom', '')
     const image = doc.createElement('canvas')
     const layer = doc.createElement('div')
     let timer = 0
@@ -93,25 +113,31 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       const desk = framing(win, view, depth + 1)
       layer.id = 'town-computer-approach'
       layer.setAttribute('aria-hidden', 'true')
-      layer.style.clipPath = 'inset(' + parent.y + 'px ' + parent.x + 'px)'
+      layer.style.setProperty('--flight-x', parent.x + 'px')
+      layer.style.setProperty('--flight-y', parent.y + 'px')
       Object.assign(image.style, { width: desk.photoWidth + 'px', height: desk.photoHeight + 'px' })
       layer.append(image)
-      doc.body.append(layer)
-      html.setAttribute('data-town-zoom', '')
+      bezel.append(layer)
       cancelApproach = skip
       reduced.addEventListener('change', skip)
       doc.addEventListener('visibilitychange', skip)
-      timer = win.setTimeout(skip, 650)
+      const duration = 216
       const zoom = image.animate([{ transform: fromScene(win, screen, view, depth + 1) }, { transform: 'none' }],
-        { duration: 175, easing: 'cubic-bezier(.21,.76,.22,1)', fill: 'both' })
+        { duration, easing: 'cubic-bezier(.28,.42,.26,1)', fill: 'both' })
       const moved = zoom.finished.catch(() => {})
-      // At the steep end of the ease the photo covers the previous UI.
-      // Start navigation underneath it, preserving the real save path.
-      await new Promise<void>(resolve => win.setTimeout(resolve, 36))
+      // Submit the transform before tearing down WebGL and mounting Home.
+      await firstPaint(win)
       if (disposed || !await navigate(image)) return false
-      await moved
-      if (layer.isConnected && !doc.hidden && !reduced.matches)
-        await image.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 50, fill: 'forwards' }).finished.catch(() => {})
+      if (layer.isConnected && !doc.hidden && !reduced.matches) {
+        timer = win.setTimeout(skip, 650)
+        // Crossfade during the last part of the zoom. A slow save retains
+        // the desk until Home is ready, without revealing an empty viewport.
+        const fade = image.animate([{ opacity: 1 }, { opacity: 0 }], {
+          delay: Math.max(34, duration - 100 - Number(zoom.currentTime)), duration: 100,
+          easing: 'ease-in-out', fill: 'forwards',
+        })
+        await Promise.all([moved, fade.finished.catch(() => {})])
+      }
       return true
     } finally {
       win.clearTimeout(timer)
@@ -122,13 +148,17 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       skip()
       releaseDeskPhoto(image)
       entering = false
+      detachIfIdle()
     }
   }
   return {
     show, hide, enter,
     pullBack(previous: ReturnType<typeof rememberFrame>) {
       film?.finish()
-      film = pullBack(doc, shot, depth, reduced, () => { film = undefined }, previous)
+      film = pullBack(bezel, shot, depth, reduced, () => {
+        film = undefined
+        detachIfIdle()
+      }, previous)
       return film
     },
     clearFlight() {

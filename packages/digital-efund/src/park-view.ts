@@ -222,6 +222,11 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
         clearSaved()
       }
       const park = district(night)
+      // Reuse the window scenery during the short push to an office screen,
+      // just as we do for a restored photo. Leave the live desk and occupants
+      // in 3D and avoid reallocating the park target as the lens changes.
+      if (approaching && !shadows && last === 'office' && venue === last && progress === 1 && lastProgress === 1)
+        return { texture: target.texture, opacity: night ? 0.37 : 0.32 }
       if (
         shadows ||
         last !== venue ||

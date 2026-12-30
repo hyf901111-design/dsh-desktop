@@ -43,12 +43,62 @@ function canvasCapture(reduced = false) {
   }
   vi.stubGlobal('document', { createElement: () => scratch })
   vi.stubGlobal('matchMedia', () => ({ matches: reduced }))
+  vi.stubGlobal('requestAnimationFrame', vi.fn())
   return { writes, scratch, clock: vi.spyOn(performance, 'now') }
 }
 
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+it('encodes only idle snapshots, closing queued bitmaps as soon as the live screen arrives', async () => {
+  const { writes, clock } = canvasCapture()
+  const first = { close: vi.fn() }, next = { close: vi.fn() }
+  const snapshot = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(next)
+  const jobs: (() => void)[] = []
+  const cancel = vi.fn()
+  vi.stubGlobal('createImageBitmap', snapshot)
+  vi.stubGlobal('requestIdleCallback', (job: () => void) => jobs.push(job))
+  vi.stubGlobal('cancelIdleCallback', cancel)
+  const flight = recordFlight(16 / 9, .5)
+  const canvas = { width: 1920, height: 1080 } as HTMLCanvasElement
+  for (const time of [0, 20, 40]) {
+    clock.mockReturnValue(time)
+    flight.capture(canvas)
+    await Promise.resolve()
+    await Promise.resolve()
+  }
+  expect(snapshot).toHaveBeenCalledTimes(2)
+  expect(snapshot).toHaveBeenCalledWith(canvas, { resizeWidth: 512, resizeHeight: 288 })
+  expect(writes).toHaveLength(0)
+  jobs[0]!()
+  expect(first.close).toHaveBeenCalledOnce()
+  const preview = jpeg(1024)
+  writes[0]!.finish(preview)
+  const result = flight.finish()
+  expect(cancel).toHaveBeenCalledExactlyOnceWith(2)
+  expect(requestAnimationFrame).toHaveBeenCalledOnce()
+  expect(next.close).toHaveBeenCalledOnce()
+  expect(writes.map(w => w.width)).toEqual([512, 1024])
+  writes[1]!.finish(photo)
+  expect(await result).toMatchObject({ photo, frames: [preview] })
+})
+
+it('releases an asynchronous GPU snapshot resolved after cancellation', async () => {
+  const { writes } = canvasCapture()
+  const bitmap = { close: vi.fn() }
+  const idle = vi.fn()
+  vi.stubGlobal('createImageBitmap', () => Promise.resolve(bitmap))
+  vi.stubGlobal('requestIdleCallback', idle)
+  const flight = recordFlight(16 / 9)
+  flight.capture({ width: 960, height: 540 } as HTMLCanvasElement)
+  await Promise.resolve()
+  flight.release()
+  await Promise.resolve()
+  expect(bitmap.close).toHaveBeenCalledOnce()
+  expect(idle).not.toHaveBeenCalled()
+  expect(writes).toHaveLength(0)
 })
 
 it('bounds pending encodes without sacrificing the final desk photo in a nested screen', async () => {

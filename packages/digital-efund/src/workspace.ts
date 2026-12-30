@@ -33,7 +33,7 @@ function monitor(k: Kit, desk: string, screen: number, arm: boolean) {
   k.box(0, 0.169, 0.027, 0.067, 0.009, 0.003, 0x7d8893, s.metal)
 }
 
-function keyboard(k: Kit, mouseColor: number) {
+export function keyboard(k: Kit, mouseColor: number) {
   const s = k.surfaces
   k.slab(0, 0.006, 0, 1.027, 0.012, 0.339, 0.032, 0x2f3031, s.fabric)
   k.round(-0.099, 0.031, -0.019, 0.541, 0.041, 0.179, 0.018, ink)

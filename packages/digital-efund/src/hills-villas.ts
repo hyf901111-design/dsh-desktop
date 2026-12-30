@@ -329,7 +329,7 @@ export function garden(base: Builder, d: HomeDesign, miniature = false, k = base
   const stepZ = villa ? 2.256 : houseZ + depth / 2 + 0.849
   base.box(0, 0.059, stepZ, 2.42, 0.125, 1.11, 0xe7dbc7)
   if (!villa) {
-    const bed = k.at(d.porch * (w / 2 + 0.863), 0, houseZ - 0.315)
+    const bed = k.at(d.porch * (w / 2 + 1.37), 0, houseZ - 0.315)
     for (let i = -1; i <= 1; i++) {
       bed.box(0, 0.121, i * 0.881, 1.026, 0.221, 0.681, d.wood)
       bed.box(0, 0.24, i * 0.881, 0.85, 0.043, 0.55, 0x653f27)
@@ -377,7 +377,10 @@ export function garden(base: Builder, d: HomeDesign, miniature = false, k = base
       k.light(side * 1.39, 0.058, 5.618, 2.51, 2.46)
     }
     for (let i = 0; i < 5; i++) {
-      const flower = k.at(side * 5.29, 0, -4 + i * 1.83)
+      // Keep the steps clear even if a custom floor plan swaps the
+      // library and moves the gallery to the other side of the villa.
+      const border = villa && i >= 3
+      const flower = k.at(side * (border ? 5.605 : 5.29), 0, -4 + i * 1.83, 0, border ? 0.396 : 1)
       flower.orb(0, 0.49, 0, 0.57, 0.58, 0.61, 0x46764d)
       for (let j = 0; j < 3; j++)
         flower.orb(
@@ -402,7 +405,7 @@ export function garden(base: Builder, d: HomeDesign, miniature = false, k = base
       k.orb(-d.living * (4.799 - i * 0.846), 0.681, -5.193, 0.569, 0.666, 0.515, i % 2 ? 0x567746 : 0x699151)
   } else if (d.garden === 1) {
     for (const s of sides) palm(k.at(s * 4.539, 0, -5.08), 3.399 + r() * 1.23, r() * PI)
-  } else for (const x of [-4.8, -2.44, 1.8, 4.34]) cypress(k.at(x, 0, -5.25), 2.72 + r() * 1.1)
+  } else for (const x of [-4.8, -2.67, 2.66, 4.34]) cypress(k.at(x, 0, -5.25), 2.72 + r() * 1.1)
   if (d.look.yard) return yardFeature(k, d)
   if (d.pool) {
     const pool = k.at(-left * 3.36, 0, 3.98)

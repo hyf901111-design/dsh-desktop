@@ -445,6 +445,11 @@ export function mountHomeThemes(
     })
   }
   const onSurfaceChange = (event: Event) => {
+    // During a screen approach the sidebar and the desktop scale are still
+    // changing. Resume Home behind the photo at its final size, avoiding a
+    // full-window wallpaper draw in the middle of the handoff.
+    if (!doc.body.hasAttribute('data-workspace-surface') && doc.getElementById('town-computer-approach'))
+      return scheduleSync()
     if (background || doc.body.hasAttribute('data-workspace-surface')) synchronize()
     else scheduleSync()
     // A town visit can leave Home mounted under the workspace. Keep its

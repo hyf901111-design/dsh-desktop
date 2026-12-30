@@ -54,6 +54,14 @@ it('retains the office background if the GPU finishes reading it during the fina
   owner.abort()
 })
 
+it('does not start a second wait for scenery when the final desk encode spans a frame', async () => {
+  finish.mockReturnValueOnce(new Promise(resolve => setTimeout(() => resolve(shot()), 20)))
+  const { owner } = visit(new Promise(() => {}))
+  await vi.advanceTimersByTimeAsync(20)
+  expect(enter).toHaveBeenCalledExactlyOnceWith(shot())
+  owner.abort()
+})
+
 it('continues entering a computer if the optional background fails or never resolves', async () => {
   finish.mockImplementation(async () => shot())
   const failed = visit(Promise.reject(new Error('lost context')))

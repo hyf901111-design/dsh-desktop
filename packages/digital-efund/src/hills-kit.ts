@@ -2,7 +2,7 @@ import * as T from 'three'
 
 // Keep the original camera, MSAA and pixel grid, but allocate one strip
 // of the atlas at a time. A four-pixel gutter keeps the 2x downsampling
-// filter away from the cut. Both town atlases use a 432px-high buffer.
+// filter away from the cut. The south panorama uses a 432px-high buffer.
 export function paintAtlas(renderer: T.WebGLRenderer, target: HTMLCanvasElement, sample: 1 | 2, draw: () => void) {
   const canvas = renderer.domElement
   const rows = Math.ceil(target.height / 4)

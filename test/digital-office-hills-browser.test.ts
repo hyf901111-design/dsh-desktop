@@ -69,6 +69,7 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
       return Response.json({ organizations: [], homes: residents.slice(0, 1) })
     }
     if (revoked) return new Response(null, { status: 403 })
+    if (params.has('studio')) return Response.json({ resident, agents: [] })
     if (resident) {
       queries.push(org + '/' + resident)
       return Response.json({
@@ -444,7 +445,7 @@ it('visits a mapped home, reads only its shared shelves, moves between organizat
     // edge to bring the far south street into frame before pointing at it.
     const street = await landmark.boundingBox()
     const town = await scene.locator('#venue-home').boundingBox()
-    await tab.mouse.move(town.x + town.width / 2, town.y + town.height * 0.19)
+    await tab.mouse.move(town.x + town.width / 2, town.y + town.height * 0.06)
     await tab.mouse.wheel(0, 234)
     await expect.poll(async () => (await landmark.boundingBox()).height).toBeLessThan(street.height * 0.8)
     const farLot = plotFor(111)

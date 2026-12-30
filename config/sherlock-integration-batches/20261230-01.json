@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261230-01",
+  "branch": "codex/integration/20261230-01",
+  "baseMainCommit": "d92cd869f643d7fcd4b194b3443c22cc2e3ce90f",
+  "expectedMainCommit": "d92cd869f643d7fcd4b194b3443c22cc2e3ce90f",
+  "createdAt": "2026-12-30T15:50:40.418Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "小镇 12 片外圈住宅统一南桥远景、逐户悬停和拉近",
+        "branch": "codex/feat/town-studio-20261230",
+        "baseCommit": "0996b62e81af219621f78af091087687b85d03d2",
+        "tipCommit": "db25fc865f59cc30708bf5918555b86f1fde444e",
+        "commits": [
+          {
+            "commit": "db25fc865f59cc30708bf5918555b86f1fde444e",
+            "parents": [
+              "0996b62e81af219621f78af091087687b85d03d2"
+            ],
+            "subject": "小镇外圈住宅沿用南桥远景比例与光影，按院落间距适配并支持逐户预览和拉近"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-kit.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/hills-outer-scale.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-outer.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-park.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-porch.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/hills-roofs.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-stage.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-trails.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-construction-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-hills-atlas.test.js"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-outer-scale.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/digital-office-outer-scale.test.ts",
+              "test/digital-office-hills.test.ts",
+              "test/digital-office-hills-atlas.test.js",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-construction-browser.test.ts",
+              "test/digital-office-hills-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "通过总图房屋比例、288 户间距、建筑渲染与内存、住宅镜头、外圈建房流程、悬停和进出住宅检查",
+            "verifiedCommit": "db25fc865f59cc30708bf5918555b86f1fde444e",
+            "completedAt": "2026-12-30T20:18:18.085Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面端类型检查通过",
+            "verifiedCommit": "db25fc865f59cc30708bf5918555b86f1fde444e",
+            "completedAt": "2026-12-30T20:18:18.085Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "实际渲染十二片各建一户、同片多户和 288 户满住的地图，检查白天、夜间、09 号悬停和连续拉近与返回，04-24 建成后门牌与室内预览检查通过。"
+        },
+        "acceptanceCriteria": [
+          "所有户型默认提供工作室，不覆盖书房、家具和住宅电脑",
+          "按照聊天子智能体的数量、姓名与头像同步生成工作角色和独立工位",
+          "可从住宅平滑进入工作室并拉近工位，屏幕使用既有奥德赛电脑交互",
+          "访客只读所在组织内可访问住宅的角色展示资料",
+          "只显示悬浮子智能体，不绘制躯干或工位椅子",
+          "按人数错落布置工作台，提供可见的夹层楼梯与画室陈设",
+          "按人数混搭通排长台和不同样式的独立桌，每位保留一块可点击的奥德赛屏幕",
+          "进入电脑外侧仍有应用导航，离开后原侧栏状态不变。住宅工作室与书房独立命中，标签和可见场景均能点击。",
+          "点应用栏小镇图标返回不会误弹会话列表，实际悬停以及键盘操作继续可用。",
+          "左栏在镜头推进、首页接管和逐层返回时没有空白，录制返程动画不会同步阻塞每一帧。",
+          "其他 12 片住宅建成后采用南桥的建筑远景、受光和室内预览，邻近道路和密集住宅保持净距，点击实际房屋后居中拉近。"
+        ],
+        "risks": [
+          "访客需要消息服务端更新后才能在线读取房主的工作室，当前未部署",
+          "电脑默认显示奥德赛首页预览，进入使用本人已登录的客户端，不提供其他用户的桌面或聊天内容",
+          "外圈地图保留原测绘坐标，临路或邻户紧密时按可用空间调整显示大小。"
+        ],
+        "generatedAt": "2026-12-30T20:18:18.085Z"
+      },
+      "merged": {
+        "mergeCommit": "457e09405ec780ef0c02b8739da4058a839cf1a0",
+        "verificationCommit": "457e09405ec780ef0c02b8739da4058a839cf1a0",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/digital-office-home-studio.test.js",
+              "test/digital-office-studio-figure.test.js",
+              "test/digital-office-homes.test.ts",
+              "test/digital-office-hills.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/digital-office-home-studio.test.js test/digital-office-studio-figure.test.js test/digital-office-homes.test.ts test/digital-office-hills.test.ts",
+            "verifiedCommit": "457e09405ec780ef0c02b8739da4058a839cf1a0",
+            "completedAt": "2026-12-30T20:18:22.872Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "457e09405ec780ef0c02b8739da4058a839cf1a0",
+            "completedAt": "2026-12-30T20:18:22.872Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-30T20:18:22.872Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/digital-office-home-studio.test.js",
+        "test/digital-office-studio-figure.test.js",
+        "test/digital-office-homes.test.ts",
+        "test/digital-office-hills.test.ts"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

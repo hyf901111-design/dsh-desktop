@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { approachMs } from './computer-flight'
+import { approachMs, approachProgress } from './computer-flight'
 import { scenePixelRatio } from './desktop'
 import type { Resident, TownAvatar } from './resident'
 import { district, districtLights, terrace, type Parcel } from './hills-park'
@@ -12,7 +12,10 @@ import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-
 import { buildSeconds, construction, constructionPhase } from './hills-construction'
 import { monitors, screenPose } from './kit'
 import { projectMonitor } from './monitor-outline'
+import { loftScale } from './studio-stairs'
+import { paintRoofs, type RoofTile } from './hills-roofs'
 import { interior } from './hills-interior'
+import { homeEntrances } from './home-entrances'
 import { shell, garden } from './hills-villas'
 import { houseScale, houseZ, type HomeDesign } from './home-design'
 import { shelfLayout, wallShelf, shelfDistance } from './library-shelf'
@@ -32,6 +35,7 @@ type Shot = {
   indoors: number
   reading: number
   computer?: number
+  desk?: number
 }
 type Flight = {
   start: Shot
@@ -121,7 +125,9 @@ function cutaway(p: Parcel, night: boolean, s: Surfaces, viewer?: TownAvatar) {
   skylight.position.copy(inside.focus).add(direction(inside.shelfYaw, 0.596).multiplyScalar(1.66))
   const entrance = new T.PointLight(0xffefd4, 0, 5.17, 1.73)
   entrance.position.copy(p.center).add(direction(p.plot.yaw, 0.47).multiplyScalar(3.35))
-  root.add(glow, skylight, entrance)
+  const loft = new T.PointLight(0xffe4be, 0, 3.3, 1.52)
+  loft.position.copy(inside.structure.localToWorld(new T.Vector3(0, 5.53, -inside.design.depth / 2)))
+  root.add(glow, skylight, entrance, loft)
   return {
     root,
     inside,
@@ -130,6 +136,7 @@ function cutaway(p: Parcel, night: boolean, s: Surfaces, viewer?: TownAvatar) {
       section(yaw, reading)
       const reveal = smoothstep(amount, 0.39, 0.954)
       inside.structure.visible = reveal > 0.003
+      loft.intensity = reveal * (night ? 1.51 : 0.65)
       glow.intensity = reveal * (night ? 19 : 5)
       entrance.intensity = reveal * (night ? 5.7 : 2.2)
       skylight.intensity = reveal * (night ? 3.65 : 0.97) + reading * 1.7
@@ -261,14 +268,20 @@ export class HillsStage {
   get span() {
     return this.current.span
   }
+  get studio() {
+    return this.house?.inside.studio
+  }
+  private get computerLayer() {
+    return this.studio?.open ? this.studio.room.layer : this.house?.inside.structure
+  }
   private monitor?: number
   computers() {
-    const layer = this.house?.inside.structure
+    const layer = this.computerLayer
     if (!layer) return []
     return monitors(layer).map(({ matrix }) => screenPose(new T.Matrix4().multiplyMatrices(layer.matrixWorld, matrix)))
   }
   computerOutlines() {
-    const layer = this.house?.inside.structure
+    const layer = this.computerLayer
     if (!layer) return []
     const projection = new T.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
     projection.multiply(layer.matrixWorld)
@@ -288,6 +301,21 @@ export class HillsStage {
       if (screen) return {
         center: screen.center, yaw: screen.yaw, pitch: screen.pitch,
         span: screen.span(this.w / this.h), indoors: 1, reading: 0, computer: 1,
+      }
+    }
+    const studio = inside.studio
+    if (studio.open) {
+      const { room } = studio
+      const desk = room.plan.positions[studio.index]
+      const { width, depth } = room.plan
+      const ratio = this.w / this.h
+      const span = desk ? max(1.99, 2.82 / ratio) : max(depth * 0.68 + 2.22, (width + 0.87) / ratio)
+      return {
+        center: desk ? room.world(desk.x + 0.03 * desk.side, 1.195, desk.z) : room.world(0, 1.193, -0.025),
+        span: span * loftScale * houseScale,
+        yaw: plot.yaw + (desk ? 0.222 * desk.side : 0.034),
+        pitch: desk ? 0.308 : depth > 5 ? 0.657 : 0.53,
+        indoors: 1, reading: 0, desk: desk ? 1 : 0,
       }
     }
     if (reading) {
@@ -312,12 +340,12 @@ export class HillsStage {
       }
     }
     const span = max(
-      design.level === 1 ? 10.62 : design.level === 2 ? 11.6 : 0,
-      (design.width * (design.sideStudy ? 1.363 : 1.267) * this.h) / this.w,
+      design.depth * 0.751 + 8.38,
+      (max(design.width + 3.8, design.width * (design.sideStudy ? 1.363 : 1.267)) * this.h) / this.w,
       design.depth * (design.sideStudy ? 1.465 : 1.29),
     )
     return {
-      center: center.clone().add(new T.Vector3(0, 0.768, 0)),
+      center: center.clone().add(direction(plot.yaw, -0.81).multiplyScalar(-1.37)).add(new T.Vector3(0, 0.511, 0)),
       span: span * houseScale,
       yaw: plot.yaw + design.living * (parcel.home.interior && inside.peer && inside.self ? 0.495 : design.sideStudy ? 0.34 : 0.125),
       pitch: design.sideStudy ? 0.873 : 0.81,
@@ -351,7 +379,7 @@ export class HillsStage {
     if (f) {
       f.first ??= time
       const t = f.duration ? clamp((time - f.first) / f.duration, 0, 1) : 1
-      const v = ease(t)
+      const v = f.end.computer ? approachProgress(t) : ease(t)
       const a = f.start,
         b = f.end
       // In optical space, equal travel per second is a ratio, not a fixed
@@ -368,6 +396,7 @@ export class HillsStage {
         pitch: lerp(a.pitch, b.pitch, amount),
         indoors: lerp(a.indoors, b.indoors, amount),
         reading: lerp(a.reading, b.reading, amount),
+        desk: lerp(a.desk ?? 0, b.desk ?? 0, amount),
         computer: lerp(a.computer ?? 0, b.computer ?? 0, amount),
       }
       if (t >= 1) {
@@ -435,7 +464,9 @@ export class HillsStage {
     const nearRoom = lerp(far, max(p.span * 1.1, 9), smoothstep(p.indoors, 0.41, 1))
     // Isolate the laptop as the camera swings around its lid. A chair,
     // wall or visitor behind the desk must not obscure the screen.
-    const clearance = lerp(nearRoom, 0.12 * houseScale, smoothstep(p.computer ?? 0, .18, .85))
+    // Clip the nearer row when looking across it to a rear workstation.
+    const nearDesk = lerp(nearRoom, 1.19 * loftScale * houseScale, smoothstep(p.desk ?? 0, .25, .95))
+    const clearance = lerp(nearDesk, 0.12 * houseScale, smoothstep(p.computer ?? 0, .18, .85))
     lens.near = max(0.045, distance - lerp(clearance, 0.412, close))
     lens.far = distance + lerp(far, 2.4, close)
     lens.updateProjectionMatrix()
@@ -500,6 +531,22 @@ export class HillsStage {
     shadow.map?.dispose()
     shadow.map = null
     this.shadowSpan = 0
+  }
+  // Borrow this view's renderer even when only the outlying addresses
+  // changed. Never keep a second street or a WebGL context per house.
+  drawRoofs(tiles: RoofTile[], reveal = false) {
+    const opened = reveal ? cutaway(tiles[0]!.parcel, this.night, this.surfaces) : undefined
+    const { renderer } = this
+    try {
+      renderer.setClearAlpha(0)
+      opened?.update(1, 0, streetYaw)
+      paintRoofs(renderer, tiles, this.night, opened?.root)
+    } finally {
+      opened?.dispose()
+      renderer.setClearAlpha(1)
+      if (this.canvas.isConnected) this.resize(this.w, this.h, true)
+      else this.parkBuffers()
+    }
   }
   // Render only the neighbourhood of the house, in the unmodified map
   // projection. The resident, garden and room use their real world positions.
@@ -628,10 +675,11 @@ export class HillsStage {
     }
     return frame
   }
-  approach(p: Parcel) {
+  approach(p: Parcel, ratio?: number) {
     const center = p.center.clone()
     center.y += 1.35
-    this.current = this.street = { ...this.street, center }
+    const span = ratio ? mapShot([p], ratio).span : this.street.span
+    this.current = this.street = { ...this.street, center, span }
   }
   overview() {
     this.street = this.page < 0 ? areaShot(this.page, this.w, this.h) : mapShot(this.parcels, this.w / this.h)
@@ -839,20 +887,44 @@ export class HillsStage {
     const focus = this.house?.inside.showcase
     if (focus) return { ...this.project(focus), size: (this.h / this.span) * houseScale * 1.95 }
   }
-  study() {
-    if (!this.house) return
-    const { x, y } = this.project(this.house.inside.focus)
-    const side = this.house.inside.design.sideStudy
-    return {
-      x,
-      y,
-      w: (this.h / this.span) * houseScale * (side ? 2.45 : 3.86),
-      h: (this.h / this.span) * houseScale * (side ? 3.55 : 2.5),
-    }
+  entrances() {
+    if (!this.house || this.studio?.open || this.focused || this.moving || this.current.reading) return
+    return homeEntrances(this.house.inside, p => this.project(p), this.w, this.h)
+  }
+  studioNames() {
+    const studio = this.studio
+    if (!studio?.open || this.moving) return []
+    const { room } = studio
+    const scale = this.h * houseScale * loftScale / this.span
+    return room.plan.positions.map(({ x, z, side, kind }) => {
+      const rear = room.agents.length > 3 && z < 0 && !studio.selected
+      const shared = kind === 'run'
+      const pin = this.project(rear
+        ? room.world(x - 0.53 * side, 2.29, z - 0.29)
+        : room.world(x - (shared ? 0.67 : 0.566) * side, studio.selected ? 0.951 : 0.651, z + (shared ? 0.4 : 0.181)))
+      // A readable label has a minimum pixel height even when its desk
+      // shrinks with a narrow window. Leave the entire bezel clickable.
+      if (rear) pin.y -= Math.max(0, 24 - scale * 0.19)
+      return { ...pin, width: scale * (shared ? 1.76 : 2.15) }
+    })
+  }
+  frameStudio(entering: boolean, done: () => void) {
+    if (!this.studio || this.moving) return
+    this.focused = false
+    if ((entering || this.studio.selected) && !this.reduced.matches) this.studio.room.greet(this.studio.index, performance.now() / 1000)
+    this.fly(this.insideShot(), this.studio.open && this.studio.selected ? 560 : 786, done)
+  }
+  studioChanged() {
+    if (!this.studio) return
+    this.renderer.shadowMap.needsUpdate = true
+    if (this.moving) return
+    if (this.studio.open && this.monitor === undefined) this.current = this.insideShot()
+    this.studio.room.update(this.reduced.matches ? 0 : performance.now() / 1000)
+    this.draw()
   }
   people() {
     const inside = this.house?.inside
-    if (!inside || this.moving || this.current.reading) return
+    if (!inside || inside.studio.open || this.moving || this.current.reading) return
     return {
       focused: this.focused,
       self: inside.self?.bounds(this.camera, this.w, this.h),
@@ -909,17 +981,27 @@ export class HillsStage {
     this.house.inside.animateOwner(0)
     if (!this.current.reading && !this.reduced.matches) this.invalidate()
   }
-  resumeHouse(p: Parcel, focused: boolean, viewer?: TownAvatar) {
-    this.placeInside(p, false, focused, viewer)
+  resumeHouse(p: Parcel, focused: boolean, viewer?: TownAvatar, agent?: string) {
+    this.placeInside(p, false, !agent && focused, viewer)
+    if (agent && this.studio) {
+      this.studio.open = true
+      this.studio.selected = focused ? agent : undefined
+    }
     this.resize(this.w, this.h, true)
   }
   bookmark() {
-    return { page: this.page, street: this.street, resident: this.currentParcel?.home.id, focused: this.focused }
+    return { page: this.page, street: this.street, resident: this.currentParcel?.home.id, focused: this.focused, studio: this.studio?.snapshot() }
   }
   restore(from: ReturnType<HillsStage['bookmark']>, reading: boolean, viewer?: TownAvatar) {
     if (this.page === from.page) this.street = this.current = from.street
     const same = this.parcels.find((p) => p.home.id === from.resident)
-    if (same) this.placeInside(same, reading, from.focused, viewer)
+    if (same) {
+      this.placeInside(same, reading, from.focused, viewer)
+      if (from.studio) {
+        this.studio?.restore(from.studio)
+        this.current = this.insideShot(reading)
+      }
+    }
     this.draw()
   }
   dispose() {

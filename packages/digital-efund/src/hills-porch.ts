@@ -16,6 +16,7 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
   const layers = new Map<Subject, HTMLCanvasElement>()
   const removals = new Map<HTMLCanvasElement, number>()
   let current: Subject | undefined
+  let host: HTMLElement | undefined
   let timer = 0
   function discard(layer: HTMLCanvasElement) {
     layer.remove()
@@ -26,8 +27,8 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
     if (!current) return
     const p = current
     current = undefined
-    button.removeAttribute('data-preview')
-    modal.removeAttribute('data-preview')
+    host?.removeAttribute('data-preview')
+    host = undefined
     name.hidden = true
     name.textContent = ''
     const layer = layers.get(p)
@@ -51,19 +52,20 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
     for (const timeout of removals.values()) clearTimeout(timeout)
     removals.clear()
   }
-  function show(stage: HillsStage, p: Subject, far: boolean) {
+  function show(stage: HillsStage, p: Subject, far: boolean, tile?: HTMLElement) {
     if (current === p) return
     leave()
     current = p
-    const parent = far ? button : modal
+    const parent = tile ?? (far ? button : modal)
+    host = parent
     if (far) {
-      const rect = button.getBoundingClientRect()
-      const pos = p === 'market' ? stage.workshopPoint() : stage.project(p.center, p.design.height)
+      const rect = parent.getBoundingClientRect()
+      const pos = tile ? undefined : p === 'market' ? stage.workshopPoint() : stage.project(p.center, p.design.height)
       name.textContent = p === 'market' ? '市场' : p.home.owner + ' · ' + address(p.home.lot) + ' 号'
       name.hidden = false
       const pad = name.offsetWidth / 2 + 8
-      const x = rect.left + (pos.x * rect.width) / stage.width
-      const y = rect.top + (pos.y * rect.height) / stage.height
+      const x = rect.left + rect.width * (pos ? pos.x / stage.width : 0.5)
+      const y = rect.top + rect.height * (pos ? pos.y / stage.height : 0.19)
       name.style.left = Math.max(pad, Math.min(town.clientWidth - pad, x)) + 'px'
       name.style.top = Math.max(name.offsetHeight + 6, y - 7) + 'px'
     }
@@ -80,7 +82,9 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
       const layer = document.createElement('canvas')
       layer.className = 'hill-patch'
       layer.setAttribute('aria-hidden', 'true')
-      if (
+      if (tile && p !== 'market') {
+        stage.drawRoofs([{ parcel: p, canvas: layer }], true)
+      } else if (
         !stage.preview(
           p,
           layer,
@@ -89,7 +93,7 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
       )
         return leave()
       layers.set(p, layer)
-      ;(far ? button : stage.canvas.parentElement!).append(layer)
+      ;(far ? parent : stage.canvas.parentElement!).append(layer)
       // Establish the closed state before starting the same transition on
       // the first hover as on subsequent hovers.
       void layer.offsetWidth
