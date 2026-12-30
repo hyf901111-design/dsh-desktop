@@ -4,6 +4,7 @@ import { patchResearchBoardWorkspace } from '../scripts/lib/patch-research-board
 import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
+import { digitalEfundAppId } from '../src/shared/builtin-workspace-apps'
 
 const { PNG } = createRequire(import.meta.url)('pngjs') as {
   PNG: { sync: { read(buffer: Buffer): { width: number; data: Buffer } } }
@@ -124,6 +125,35 @@ async function fixture() {
 
 const settleSwitcher = (panel: any) => panel.evaluate(async (nav: HTMLElement) => {
   await Promise.allSettled(nav.getAnimations().map(animation => animation.finished))
+})
+
+it('keeps the room clear when leaving a computer uncovers the town pin under a stationary pointer', async () => {
+  const { page } = await fixture()
+  try {
+    await page.evaluate((id: string) => {
+      document.body.dataset.appFactoryProject = id
+      ;(window as any).fixture.mountApp(id)
+      const cover = document.createElement('button')
+      cover.id = 'town-computer-film'
+      cover.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:2147483501'
+      cover.onclick = () => cover.remove()
+      document.body.append(cover)
+    }, digitalEfundAppId)
+    const pin = page.locator('[data-navigation-app="' + digitalEfundAppId + '"][aria-controls]')
+    const box = await pin.boundingBox()
+    const x = box.x + box.width / 2, y = box.y + box.height / 2
+    await page.mouse.click(x, y)
+    await page.waitForFunction(() => document.querySelector('[data-navigation-app]:hover'))
+    // Hold beyond the switcher's 170 ms intent threshold without moving.
+    await page.waitForTimeout(320)
+    expect(await pin.getAttribute('aria-expanded')).toBe('false')
+    await page.mouse.move(x + 3, y)
+    await expect.poll(() => pin.getAttribute('aria-expanded')).toBe('true')
+    await page.mouse.move(700, 300)
+    await expect.poll(() => pin.getAttribute('aria-expanded')).toBe('false')
+    await pin.hover()
+    await expect.poll(() => pin.getAttribute('aria-expanded')).toBe('true')
+  } finally { await page.close() }
 })
 
 it('closes Chat history while holding the icon to drag and when it folds into More', async () => {
