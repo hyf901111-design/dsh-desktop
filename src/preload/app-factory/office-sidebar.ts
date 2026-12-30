@@ -13,7 +13,7 @@ function show(doc: Document, target: boolean | undefined) {
   if (target === undefined || wide === undefined || target === wide) return wide
   // The shell uses an overlay on its narrow track. Leave it user-initiated.
   if (target && (frame?.hasAttribute('data-sidebar-narrow-track') ||
-    (frame?.offsetWidth || doc.defaultView!.innerWidth) <= 840)) return wide
+    doc.defaultView!.innerWidth <= 840)) return wide
   rail?.querySelector<HTMLButtonElement>('.hHd-Xa_toggle')?.click()
   return wide
 }

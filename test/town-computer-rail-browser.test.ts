@@ -82,3 +82,148 @@ it('keeps pinned apps outside the glass, including overflowed pins and a trusted
     await browser.close()
   }
 }, 120000)
+
+it('keeps the left shortcuts clear throughout an animated computer handoff, even if Home stalls or cancels', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH
+    ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const bundle = await build({
+    stdin: { resolveDir: process.cwd(), contents: `
+      import { mountNavigationShortcuts } from './src/preload/navigation-shortcuts'
+      import { mountTownComputers } from './src/preload/app-factory/town-computer'
+      mountNavigationShortcuts(document, {
+        read: () => ({ side: ['${digitalEfundAppId}', 'note'], messagingIndex: 1 }),
+        save: () => true, open() {}
+      })
+      const center = document.querySelector('main')
+      const scene = document.querySelector('iframe')
+      const home = document.createElement('div')
+      home.className = 'wSkVaW_root'
+      home.dataset.odysseyPage = 'home'
+      function showTown() {
+        document.body.dataset.workspaceSurface = 'app-factory'
+        center.replaceChildren(scene)
+      }
+      const computers = mountTownComputers(document, () => 'reader', async () => {
+        const trip = computers.takeReturn()
+        showTown()
+        trip.mount(scene)
+        trip.presented(scene)
+      })
+      // Supply a real decodable desk photo so the compositor takes the animated path.
+      const canvas = document.createElement('canvas')
+      canvas.width = 480
+      canvas.height = 270
+      canvas.getContext('2d').fillRect(0, 0, 480, 270)
+      const photo = new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg'))
+      window.enter = async mode => {
+        if (mode === 'nested') showTown()
+        document.addEventListener('sherlock:sidebar-show-home', event => {
+          event.preventDefault()
+          if (mode === 'cancel') {
+            setTimeout(() => document.dispatchEvent(new Event('sherlock:conversation-exit-failed')), 80)
+            return
+          }
+          const show = () => {
+            delete document.body.dataset.workspaceSurface
+            center.replaceChildren(home)
+          }
+          // Keep Home pending beyond the old 650 ms cutoff.
+          if (mode === 'slow') setTimeout(show, 850)
+          else show()
+        }, { once: true })
+        const image = await photo
+        const shot = { photo: image, frames: [image], ratio: 16 / 9, aspect: 16 / 9 }
+        const owner = mode === 'nested' ? '远山' : '晨星'
+        return computers.enter({ id: 'reader', index: 0, lot: 1 }, owner, scene.getBoundingClientRect(), {}, shot)
+      }
+    ` },
+    bundle: true, write: false, format: 'iife', loader: { '.svg': 'dataurl', '.css': 'text' }
+  })
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    const tab = await browser.newPage({ viewport: { width: 1380, height: 900 }, reducedMotion: 'no-preference' })
+    tab.setDefaultTimeout(5000)
+    const errors: string[] = []
+    tab.on('pageerror', (error: Error) => errors.push(error.message))
+    await tab.setContent(`<!doctype html><style>
+      body { margin: 0 } #root { display:flex; height:100vh }
+      aside { width:80px; padding-top:36px }
+      aside, .hHd-Xa_newSessionGroup { display:flex; flex-direction:column; gap:8px; align-items:center }
+      [data-sidebar-session-search], [data-sidebar-home] { width:36px; height:36px }
+      main { flex:1 } iframe { width:100%; height:100%; border:0 }
+    </style><body data-workspace-surface="app-factory"><div id="root">
+      <aside data-dsh-sidebar-root data-dsh-sidebar-wide="false">
+        <button data-sidebar-session-search aria-label="搜索">⌕</button>
+        <div class="hHd-Xa_newSessionGroup"><button data-sidebar-home aria-label="主页">⌂</button></div>
+      </aside>
+      <main class="pI_x6G_centerCol"><iframe></iframe></main>
+    </div></body>`)
+    await tab.addScriptTag({ content: bundle.outputFiles[0]!.text })
+    // The next visit must still work after cancelling a pending navigation.
+    for (const mode of ['normal', 'cancel', 'slow']) {
+      const entered = await tab.evaluate(async ({ mode, town }: { mode: string; town: string }) => {
+        // Use the original buttons' screen positions. Either rail can take
+        // over, but a shortcut inside the scaled desktop cannot mask a gap.
+        const controls = Object.entries({
+          search: '[data-sidebar-session-search], [data-town-action="search"]',
+          home: '[data-sidebar-home], [data-town-action="home"]',
+          chat: '[data-messaging-entry], [data-town-action="messaging"]',
+          town: `[data-navigation-app="${town}"], [data-town-action="${town}"]`,
+        }).map(([name, selector]) => {
+          const box = document.querySelector(selector)!.getBoundingClientRect()
+          return { name, selector, x: box.x + box.width / 2, y: box.y + box.height / 2 }
+        })
+        let frame = 0, phase = 'enter'
+        const animations = new Set<string>()
+        const blocked = new Set<string>()
+        function sample() {
+          if (document.getAnimations().some(a => a.playState === 'running' && a.effect instanceof KeyframeEffect &&
+            a.effect.getKeyframes().some(k => k.transform))) animations.add(phase)
+          for (const { name, selector, x, y } of controls) {
+            const button = document.elementFromPoint(x, y)?.closest('button')
+            const box = button?.getBoundingClientRect()
+            if (!box || !button?.matches(selector) || box.width < 24 || box.height < 24 ||
+              !button.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ||
+              Math.abs(box.x + box.width / 2 - x) > 1 || Math.abs(box.y + box.height / 2 - y) > 1 ||
+              [-10, 10].some(dx => document.elementFromPoint(x + dx, y)?.closest('button') !== button))
+              blocked.add(phase + ' ' + name)
+          }
+          frame = requestAnimationFrame(sample)
+        }
+        sample()
+        const entered = await (window as any).enter(mode)
+        if (entered && mode === 'normal') {
+          phase = 'nested'
+          if (!await (window as any).enter('nested')) throw Error('Second computer did not open')
+        }
+        phase = entered ? 'return' : 'cancel'
+        ;(window as any).finishCheck = async () => {
+          await new Promise(requestAnimationFrame)
+          cancelAnimationFrame(frame)
+          return { animations: [...animations], blocked: [...blocked] }
+        }
+        return entered
+      }, { mode, town: digitalEfundAppId })
+      expect(entered).toBe(mode !== 'cancel')
+      const levels = mode === 'normal' ? ['远山', '晨星'] : entered ? ['晨星'] : []
+      for (const [i, owner] of levels.entries()) {
+        expect(await tab.locator('#town-computer-rail').count()).toBe(1)
+        expect(await tab.locator('[data-town-monitor]').count()).toBe(levels.length - i)
+        const exit = tab.locator('#town-computer-exit')
+        expect(await exit.getAttribute('title')).toContain(owner)
+        await exit.click()
+        await tab.locator('main iframe').click({ trial: true })
+      }
+      await tab.locator('canvas').first().waitFor({ state: 'detached' })
+      await tab.locator('main iframe').click({ trial: true })
+      const result = await tab.evaluate(() => (window as any).finishCheck())
+      expect.soft(result.animations, mode).toEqual(mode === 'normal' ? ['enter', 'nested', 'return'] :
+        entered ? ['enter', 'return'] : ['enter'])
+      expect.soft(result.blocked, mode).toEqual([])
+      expect(await tab.locator('#town-computer-rail, #town-computer-exit, [data-town-monitor], [data-town-depth]').count()).toBe(0)
+    }
+    expect(errors).toEqual([])
+  } finally {
+    await browser.close()
+  }
+}, 120000)

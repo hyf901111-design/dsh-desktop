@@ -110,7 +110,8 @@ export function releaseDeskPhoto(canvas: HTMLCanvasElement) {
 // Decode a small sliding window of the real approach in reverse. The town
 // starts rebuilding at the same time, under the moving picture. No second
 // WebGL context, timer or decoder runs while the computer is in use.
-export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth: number, reduced: MediaQueryList, done: () => void, previous?: ScreenBox) {
+export function pullBack(bezel: HTMLElement, shot: ComputerFlight | undefined, depth: number, reduced: MediaQueryList, done: () => void, previous?: ScreenBox) {
+  const doc = bezel.ownerDocument
   const win = doc.defaultView!
   const layer = doc.createElement('div')
   layer.id = 'town-computer-film'
@@ -120,10 +121,11 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   const { photoWidth, photoHeight } = framing(win, shot, depth)
   Object.assign(canvas.style, { width: photoWidth + 'px', height: photoHeight + 'px' })
   const parent = framing(win, undefined, depth - 1)
-  layer.style.clipPath = 'inset(' + parent.y + 'px ' + parent.x + 'px)'
+  layer.style.setProperty('--flight-x', parent.x + 'px')
+  layer.style.setProperty('--flight-y', parent.y + 'px')
   const frames = reduced.matches || !paint ? [] : shot?.frames ?? []
   layer.append(canvas)
-  doc.body.append(layer)
+  bezel.append(layer)
   doc.documentElement.toggleAttribute('data-town-pulling', true)
   const start = win.performance.now()
   let ended = false, ready = false, frame = 0, fallback = 0
@@ -237,15 +239,7 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   return {
     // Let the browser submit the cover and transform before starting the
     // potentially expensive navigation. A suspended window must not block it.
-    firstPaint: !landing || doc.hidden ? undefined : new Promise<void>(resolve => {
-      const raf = win.requestAnimationFrame(() => win.setTimeout(next, 0))
-      const deadline = win.setTimeout(next, 32)
-      function next() {
-        win.cancelAnimationFrame(raf)
-        win.clearTimeout(deadline)
-        resolve()
-      }
-    }),
+    firstPaint: !landing || doc.hidden ? undefined : firstPaint(win),
     mount(scene: HTMLIFrameElement) { target = scene },
     present(scene: HTMLIFrameElement) {
       if (ended || ready) return
@@ -257,4 +251,19 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
     },
     finish,
   }
+}
+
+// Give the compositor a frame without blocking a suspended window.
+export function firstPaint(win: Window) {
+  return new Promise<void>(resolve => {
+    let task = 0
+    const raf = win.requestAnimationFrame(() => { task = win.setTimeout(next, 0) })
+    const deadline = win.setTimeout(next, 32)
+    function next() {
+      win.cancelAnimationFrame(raf)
+      win.clearTimeout(task)
+      win.clearTimeout(deadline)
+      resolve()
+    }
+  })
 }

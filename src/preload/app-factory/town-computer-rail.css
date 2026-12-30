@@ -1,11 +1,15 @@
 /* Only the outside rim is available. Leave the photographed bezel, native
    window controls and the scaled client's own sidebar fully interactive. */
+#town-computer-bezel:has(> #town-computer-rail) {
+  --town-rail-width: min(80px, calc(var(--town-rim) - 7px));
+}
 #town-computer-rail {
   position: absolute;
   inset: 0 auto 0 0;
-  width: min(80px, calc(var(--town-rim) - 7px));
+  width: var(--town-rail-width);
+  z-index: 3;
   box-sizing: border-box;
-  padding: 36px 0 24px;
+  padding: 36px 0 26px;
   display: flex;
   align-items: center;
   flex-direction: column;
@@ -19,7 +23,7 @@
   color: #626a70;
 }
 body[data-ds-dark-theme] #town-computer-rail, html[data-odyssey-theme=dark] #town-computer-rail {
-  background: #0d0e11;
+  background: #101010;
   color: #aaa;
 }
 #town-computer-rail > button {
@@ -41,11 +45,14 @@ body[data-ds-dark-theme] #town-computer-rail, html[data-odyssey-theme=dark] #tow
   content: '';
   width: 24px;
   height: 24px;
-  mask: var(--town-glyph) center / 21px no-repeat;
+  mask: var(--town-glyph) center / 22px no-repeat;
   background: currentColor;
 }
-#town-computer-rail > button:is([data-town-action=research],[data-town-action=spreadsheet],[data-town-action=note])::before { mask-size: 18px; }
-#town-computer-rail > button[data-town-action=knowledge]::before { mask-size: 24px; }
+#town-computer-rail > button[data-town-action=research]::before { mask-size: 18px auto; }
+#town-computer-rail > button[data-town-action=spreadsheet]::before { mask-size: 18.5px auto; }
+#town-computer-rail > button[data-town-action=note]::before { mask-size: auto 18.5px; }
+#town-computer-rail > button[data-town-action=knowledge]::before { mask-size: 25px; }
+#town-computer-rail > button[data-town-action=messaging]::before { mask-size: 21px; }
 #town-computer-rail > button:is(:hover, :focus-visible, [aria-pressed=true]) {
   background: color-mix(in srgb, currentColor 12%, transparent);
   color: var(--odyssey-text, inherit);
@@ -62,6 +69,15 @@ body[data-ds-dark-theme] #town-computer-rail, html[data-odyssey-theme=dark] #tow
   border-radius: 9px;
 }
 #town-computer-rail > [data-town-action=more] { margin-bottom: auto; }
+/* Match the compact sidebar's two 40px utilities and 40px Explore orb. */
+#town-computer-rail > :is([data-town-action=command],[data-town-action=alerts],[data-town-action=explore]) {
+  width: min(40px, 100%);
+  height: 40px;
+}
+#town-computer-rail > [data-town-action=command] { margin-bottom: -8px; }
+#town-computer-rail > [data-town-action=command]::before { width: 28px; height: 28px; mask-size: 28px; }
+#town-computer-rail > [data-town-action=alerts] { margin-bottom: 6px; }
+#town-computer-rail > [data-town-action=alerts]::before { mask-size: 20px; }
 #town-computer-rail > [data-town-action=explore]::before {
   width: 100%;
   height: 100%;

@@ -23,7 +23,6 @@ export function computerRings(doc: Document) {
     style.setProperty('--town-scale', String(glass.scale))
     style.setProperty('--town-screen-x', glass.x + 'px')
     style.setProperty('--town-screen-y', glass.y + 'px')
-    style.setProperty('--town-rim', inset)
   }
 
   function show(level: number, shot?: ComputerFlight, image?: HTMLCanvasElement) {
@@ -64,8 +63,8 @@ export function computerRings(doc: Document) {
     for (const edge of edges) edge.remove()
     edges.length = 0
     canvas.width = canvas.height = 1
-    for (const key of ['--town-scale', '--town-screen-x', '--town-screen-y', '--town-rim'])
+    for (const key of ['--town-scale', '--town-screen-x', '--town-screen-y'])
       doc.documentElement.style.removeProperty(key)
   }
-  return { room, show, clear }
+  return { room, inset, show, clear }
 }
