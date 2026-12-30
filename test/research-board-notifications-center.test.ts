@@ -20,14 +20,20 @@ function fixture(notes: Notification[] = [], load = async (state: ResearchBoards
     }
     return { ok: true as const, value: state.notifications }
   })
-  const bridge: ResearchBoardsBridge = { isSharedSession: () => false, getSnapshot: () => load(state), subscribe: () => () => {}, invoke }
+  let emit: Parameters<ResearchBoardsBridge['subscribe']>[0] = () => {}
+  const bridge: ResearchBoardsBridge = { isSharedSession: () => false, getSnapshot: () => load(state), subscribe: listener => { emit=listener; return () => {} }, invoke }
   const document = w.document as unknown as Document
   const host = new WorkspaceSurfaceHost(document)
   const dispose = mountResearchBoardNotifications(document, bridge, () => host.revealConversation(), loadFeedbackLog, announcements)
   cleanups.push(() => { dispose(); host.dispose(); w.happyDOM.abort() })
   const button = (label: string) => w.document.querySelector<HTMLButtonElement>(`.srb-notifications button[aria-label="${label}"]`)!
   const bell = () => w.document.querySelector<HTMLButtonElement>('.srb-bell')!
-  return { w, state, invoke, button, bell, host }
+  const update = (notes: Notification[]) => {
+    const eventSeq = ++state.eventSeq
+    emit({ type: 'state', eventSeq, accountGeneration: state.account.generation,
+      state: { ...state, notifications: { ...state.notifications, notifications: notes } } })
+  }
+  return { w, state, invoke, button, bell, host, update }
 }
 
 it('shows theater receipts only to their account and separates both sources when marking all read', async () => {
@@ -350,6 +356,27 @@ it('presents an initial single invitation with actions instead of a summary', as
   expect(bubble.textContent).toContain('接受')
   expect(bubble.textContent).toContain('拒绝')
   expect(f.w.localStorage.getItem('sherlock.boards.displayed.u')).toContain('new-invite')
+})
+it('reconciles an unseen invitation summary and keeps the next live invite actionable', async () => {
+  const first = note('first', null, 'pending'), second = note('second', null, 'pending')
+  const f = fixture([first, second])
+  await tick()
+  const bubble = () => f.w.document.querySelector('.srb-bubble')
+  const seen = () => f.w.localStorage.getItem('sherlock.boards.displayed.u')
+  expect(bubble()?.textContent).toContain('还有 2 条协作邀请')
+  expect(seen()).not.toContain('first')
+  const live = note('live', null, 'pending')
+  f.update([second, live])
+  expect(bubble()?.textContent).toContain('还有 1 条协作邀请')
+  visibleAccount(f)
+  f.w.document.body.append(f.w.document.createElement('span'))
+  await tick()
+  expect(seen()).toContain('second')
+  expect(seen()).not.toContain('first')
+  f.update([live])
+  expect(bubble()?.textContent).toContain('live')
+  expect(bubble()?.textContent).toContain('接受')
+  expect(seen()).toContain('live')
 })
 it('keeps an unseen invitation pending until the account anchor is ready', async () => {
   const f = fixture([note('late-anchor', null, 'pending')]); await tick()

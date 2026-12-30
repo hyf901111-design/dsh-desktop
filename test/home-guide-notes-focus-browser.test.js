@@ -11,6 +11,7 @@ const evidence=[]
 const outputDirectory='/tmp/notes-selection-sync-20261026'
 beforeAll(async()=>{
  const built=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
+ import{createHomeGuidePointer}from'./src/preload/home-guide-pointer';
  import{mountHomeNotesGuide}from'./src/preload/home-guide-notes';
  import{homeNotesGuideChart}from'./packages/dsh-research-task-runtime/home-notes-guide-artifacts.js';
  ${homeNoteComponentsSource()}
@@ -18,7 +19,22 @@ beforeAll(async()=>{
  window.focusValue=new URL(location.href).searchParams.get('focus')==='true';
  Object.defineProperty(document,'hasFocus',{configurable:true,value:()=>window.focusValue});
  window.focusRequests=[];window.focusReplies=[];window.focusAbort=new AbortController();
- document.documentElement.dataset.homeGuidePointerRun='focus-guide-run';window.addEventListener('sherlock:home-guide-cue',event=>{const value=event.detail;if(value?.requestId)window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:value.runId,requestId:value.requestId,ok:true}}))});
+ const runId='focus-guide-run'
+ document.documentElement.dataset.homeGuidePointerRun=runId
+ const pointer=createHomeGuidePointer(document,{runId,signal:window.focusAbort.signal,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms)),waitUntilPlaying:()=>Promise.resolve()})
+ window.addEventListener('sherlock:home-guide-cue',async event=>{
+  const cue=event.detail
+  if(cue?.runId!==runId||!cue.requestId)return
+  const emit=(name,value)=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-'+name,{detail:{runId,requestId:cue.requestId,...value}}))
+  // Acknowledging a drag alone would leave the review slider at its initial grade.
+  try{
+   if(cue.selection){
+    const find=token=>[...document.querySelectorAll('[data-home-guide-cue-target]')].find(node=>node.dataset.homeGuideCueTarget===token)
+    await pointer.perform({target:find(cue.targetToken),fromTarget:find(cue.fromTargetToken),action:cue.action,onFrame:frame=>emit('progress',frame)})
+   }
+   emit('reply',{ok:true})
+  }catch(error){emit('reply',{ok:false,message:error.message})}
+ })
  window.focusSaved={title:'',blocks:[],yjs:'',revision:0,updatedAt:0};const persistence={request:async(method,input)=>{if(method==='load')return{saved:window.focusSaved};if(method==='save'){window.focusSaved={...input.content,revision:input.revision+1};return{status:'saved',saved:window.focusSaved}}if(method==='library-list'||method==='library-read')return window.focusLibrary(method,input);return{ok:true}},draft:async()=>{}};
  window.focusReady=mountHomeNotesGuide(document,document.querySelector('#guide'),{sessionId:'focus-guide-session',runId:'focus-guide-run',fresh:true,persistence,native:{generate:async()=>homeNotesGuideChart('focus-guide-run'),configureQuote:()=>window.configureFixtureQuote(),type:async()=>{},stop:async()=>{},dispose:()=>{}},signal:window.focusAbort.signal,waitUntilPlaying:()=>Promise.resolve(),wait:async(ms,signal)=>{if(signal)return new Promise((resolve,reject)=>{const timer=setTimeout(resolve,ms);signal.addEventListener('abort',()=>{clearTimeout(timer);reject(new DOMException('Stopped','AbortError'))},{once:true})})}}).then(guide=>window.focusGuide=guide);
  window.changeDocumentFocus=value=>{window.focusValue=value;window.dispatchEvent(new Event(value?'focus':'blur'))};

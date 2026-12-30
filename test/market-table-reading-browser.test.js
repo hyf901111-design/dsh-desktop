@@ -1,3 +1,4 @@
+import {createRequire} from 'node:module'
 import {afterAll,beforeAll,expect,it} from 'vitest'
 import {readFileSync} from 'node:fs'
 import vm from 'node:vm'
@@ -15,8 +16,9 @@ import {WORKBENCH_PRESENTATION_CSS} from '../packages/dsh-research-task-runtime/
 // model, client connection or saved canvas mutation is needed to replay it.
 const globalObserved=JSON.parse(readFileSync(new URL('./fixtures/workbench-three-quote-table-20261023.json',import.meta.url),'utf8'))
 const observed=globalObserved
-const ui=readFileSync(new URL('../scripts/lib/research-grid-ui.mjs',import.meta.url),'utf8')
-const measured=vm.runInNewContext('('+ui.slice(ui.indexOf('export function workbenchMeasuredDimensions('),ui.indexOf('export function measureWorkbenchContents(')).replace(/^export /u,'')+')',{researchOptimalDimensions,researchMarketDimensions,researchCandleTemplate:()=>false})
+// Use the same untransformed functions as the production serializer.
+const {workbenchMeasuredDimensions,workbenchCanvasZoom,workbenchNativeTableFit,workbenchNativeTableDimensions}=createRequire(import.meta.url)('../scripts/lib/research-grid-ui.mjs')
+const measured=vm.runInNewContext('('+workbenchMeasuredDimensions.toString()+')',{researchOptimalDimensions,researchMarketDimensions,researchCandleTemplate:()=>false})
 let browser,nativeDependencies
 beforeAll(async()=>{
  const pw=await import(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js')
@@ -25,16 +27,45 @@ beforeAll(async()=>{
  nativeDependencies=bundled.outputFiles[0].text
 },20000)
 afterAll(()=>browser?.close())
-async function preview(data,width,height,mode='light'){
+async function preview(data,width,height,mode='light',ready='tbody tr'){
  const spec=renderMarketArtifact(data),page=await browser.newPage({viewport:{width:Math.ceil(width),height:Math.ceil(height)},reducedMotion:'reduce'})
  await page.route('**/*',route=>route.abort())
  await page.setContent('<script>window.tableSizes=[];addEventListener("message",event=>{if(event.data?.type==="sherlock-workbench-content-size")window.tableSizes.push(event.data)})</script>'+buildResearchHtmlPreview(spec.html,spec.title,'light',{workbench:true}))
- const frame=page.frames()[1];await frame.waitForSelector('tbody tr');await frame.evaluate(()=>document.fonts.ready)
+ const frame=page.frames()[1];await frame.waitForSelector(ready);await frame.evaluate(()=>document.fonts.ready)
  await page.evaluate(mode=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-workbench-style',mode,controlTheme:['dark','openterminal'].includes(mode)?'dark':'light'},'*'),mode)
  await frame.waitForFunction(mode=>document.documentElement.dataset.workbenchStyle===mode,mode)
  await page.evaluate(()=>document.querySelector('iframe').contentWindow.postMessage({type:'sherlock-workbench-selection',selected:true},'*'))
  return{page,frame,spec}
 }
+it.each([['light',705],['dark',350],['enterprise',705],['openterminal',350]])('fits the order-book readout, all ten levels and the collapsed five again in %s',async(mode,width)=>{
+ const levels=step=>Array.from({length:10},(_,i)=>({price:100+step*(i+1),size:100+i}))
+ const data={version:1,type:'market',variant:'order-book',title:'模拟盘口',asOf:'示例',bids:levels(-1),asks:levels(1),priceUnit:'元',sizeUnit:'股',...(width<400?{note:'模拟数据，买卖各十档。'}:{})}
+ const {page,frame}=await preview(data,width,200,mode,'.order-book-readout')
+ try{
+  const size=()=>page.evaluate(()=>window.tableSizes.at(-1))
+  const fit=async(count)=>{
+   await expect.poll(()=>frame.locator('.order-book-level:visible').count()).toBe(count*2)
+   const required=await frame.evaluate(()=>{
+    const bottom=Math.max(...[...document.querySelectorAll('.market-order-book,.market-footer')].filter(el=>el.offsetHeight).map(el=>el.getBoundingClientRect().bottom+scrollY))
+    return Math.ceil(bottom+(parseFloat(getComputedStyle(document.body).paddingBottom)||0))
+   })
+   await expect.poll(async()=>{const s=await size();return s?.intrinsicMetrics&&Math.abs(s.height-required)<=2}).toBe(true)
+   const {height}=await size()
+   await page.setViewportSize({width,height})
+   await frame.waitForFunction(height=>Math.abs(innerHeight-height)<=1,height)
+   expect(await frame.evaluate(()=>document.querySelector('.order-book-readout').getBoundingClientRect().bottom)).toBeLessThanOrEqual(height+1)
+   return height
+  }
+  const initial=await fit(5)
+  await frame.locator('[data-book-count="all"]').click()
+  expect(await fit(10)).toBeGreaterThan(initial+90)
+  await frame.locator('[data-side="卖"][data-book-index="9"]').click()
+  expect(await frame.locator('.order-book-readout').textContent()).toContain('卖10')
+  await frame.locator('[data-book-count="5"]').click()
+  expect(await fit(5)).toBe(initial)
+  expect(await frame.locator('.order-book-readout').textContent()).toContain('买1')
+ }finally{await page.close()}
+})
 async function geometry(frame){return frame.evaluate(()=>{
  const box=el=>{const r=el.getBoundingClientRect();return{top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height,client:el.clientHeight,total:el.scrollHeight}}
  return{wrap:box(document.querySelector('.market-table-wrap')),footer:box(document.querySelector('.market-footer')),rows:[...document.querySelectorAll('tbody tr')].map(box),viewport:innerHeight}
@@ -123,7 +154,7 @@ it('pages long sandbox tables without losing records, original links or full bod
 
 const nativePresentation=WORKBENCH_PRESENTATION_CSS.replaceAll(':root[data-sherlock-theme="dark"]','__DARK__').replaceAll(':root','__ROOT__').replace(/\bhtml\b|\bbody\b/g,'body [data-ework-grid] .rScV5Q_containerContent').replaceAll('__DARK__','body[data-ds-dark-theme] [data-ework-grid] .rScV5Q_containerContent').replaceAll('__ROOT__','body [data-ework-grid] .rScV5Q_containerContent')
 const nativeCss=componentSourceCss+readFileSync(new URL('../scripts/lib/research-grid-workbench.css',import.meta.url),'utf8')+nativePresentation+researchMarketNativeTableCss+readFileSync(new URL('../scripts/lib/workbench-style.css',import.meta.url),'utf8')
-const nativeMeasure=ui.slice(ui.indexOf('export function workbenchNativeTableFit('),ui.indexOf('export function workbenchMeasuredDimensions(')).replace(/^export /gmu,'')
+const nativeMeasure=[workbenchCanvasZoom,workbenchNativeTableFit,workbenchNativeTableDimensions].map(fn=>fn.toString()).join('\n')
 it.each([['light',3],['dark',3],['enterprise',3],['openterminal',3],['dark',20]])('fits actual host-native rows, full asOf/note and selected row after default sizing and Arrange in %s with %i rows',async(mode,count)=>{
  const observed=count===3?globalObserved:{...globalObserved,rows:Array.from({length:count},(_,i)=>[String(i),...globalObserved.rows[i%3].slice(1)]),note:'完整来源记录。'}
  const spec=renderMarketArtifact(observed),win=new Window(),data=parseResearchMarketNativeTable(spec.html,win.document);win.happyDOM.abort()
@@ -237,3 +268,34 @@ it.each(['light','dark','enterprise','openterminal'])('pages actual host-native 
   await page.screenshot({path:'/tmp/ework-live-rail/pagination-native-'+mode+'.png'})
  }finally{await page.close()}
 },20000)
+
+it('selects exactly one duplicate label and keeps tiny and nearby rates distinguishable and searchable',async()=>{
+ const model={...observed,columns:['品类','变动率','批次'],rows:[
+  ['样本甲','0.00041%','第一期'],['样本甲','1.236%','第二期'],['样本乙','1.239%','第三期'],['样本丙','12.347%','第四期']
+ ]}
+ const win=new Window()
+ const data=parseResearchMarketNativeTable(renderMarketArtifact(model).html,win.document)
+ win.happyDOM.abort()
+ const page=await browser.newPage()
+ try{
+  await page.setContent('<main></main>')
+  await page.addScriptTag({content:nativeDependencies})
+  await page.addScriptTag({content:'window.react=nativeDeps.react;window.react_jsx_runtime=nativeDeps.jsx;window.NativeTable=('+ResearchMarketNativeTable.toString()+')'})
+  await page.evaluate(data=>nativeDeps.flushSync(()=>nativeDeps.createRoot(document.querySelector('main')).render(react.createElement(NativeTable,{data}))),data)
+  const rows=page.locator('tbody tr'),selected=page.locator('tbody tr[aria-selected=true]'),detail=page.locator('.terminal-native-readout')
+  await rows.nth(1).click()
+  expect(await selected.count()).toBe(1)
+  expect(await detail.innerText()).toContain('第二期')
+  expect(await detail.innerText()).toContain('1.236%')
+  await rows.first().press('Enter')
+  expect(await detail.innerText()).toContain('第一期')
+  expect(await rows.locator('td:nth-child(2)').allTextContents()).toEqual(['0.00041%','1.236%','1.239%','12.35%'])
+  await page.getByRole('button',{name:'按变动率排序'}).click()
+  expect(await selected.count()).toBe(0)
+  for(const value of ['12.35%', '12.347%']){
+   await page.getByRole('searchbox').fill(value)
+   expect(await rows.count()).toBe(1)
+   expect(await rows.first().innerText()).toContain('第四期')
+  }
+ }finally{await page.close()}
+})

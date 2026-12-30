@@ -19,7 +19,7 @@ export function serializeWorkbenchContent(root,width,height,includeBackground=fa
       const clone=el.cloneNode(true),originals=[el,...el.querySelectorAll('*')],copies=[clone,...clone.querySelectorAll('*')]
       for(let i=0;i<copies.length;i++){
         const c=copies[i],s=style(originals[i]);c.removeAttribute('class');c.removeAttribute('style')
-        for(const a of [...c.attributes])if(/^on/i.test(a.name)||['role','tabindex','focusable','cursor'].includes(a.name)||/^(?:href|xlink:href|src)$/i.test(a.name)&&!a.value.startsWith('#'))c.removeAttribute(a.name)
+        for(const a of [...c.attributes])if(/^on/i.test(a.name)||['role','tabindex','focusable','cursor','pointer-events'].includes(a.name)||/^(?:href|xlink:href|src)$/i.test(a.name)&&!a.value.startsWith('#'))c.removeAttribute(a.name)
         if(c.matches('script,foreignObject,image,style,animate,animateTransform,set')){c.remove();continue}
         for(const k of ['fill','stroke','stroke-width','stroke-linecap','stroke-linejoin','opacity','font-family','font-size','font-weight','text-anchor','dominant-baseline']){const value=s.getPropertyValue(k);c.setAttribute(k,/url\(/.test(value)?(/#[a-zA-Z][\w-]*/.exec(value)?.[0]?('url('+/#[a-zA-Z][\w-]*/.exec(value)[0]+')'):'none'):value)}
         if(c.tagName.toLowerCase()==='rect'&&transparent(s.fill))c.setAttribute('fill','none')

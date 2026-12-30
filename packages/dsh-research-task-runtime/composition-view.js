@@ -3718,6 +3718,7 @@ export const COMPOSITION_RUNTIME=Object.freeze({common:[
  trends:[',',filingTrends.toString(),',',drawFilingTrends.toString(),',',JSON.stringify(filingTrendStyle)].join(''),
  growth:[',',annualGrowth.toString(),',',drawGrowth.toString(),',',JSON.stringify(growthStyle)].join(''),
  filings:[',',drawFilingGroup.toString(),',',JSON.stringify(filingStyle)].join(''),
+ amountHeaders:[amountColumns,shareColumns].map(columns=>'"columns":'+JSON.stringify(columns)),
  amounts:[',{columns:',JSON.stringify(amountColumns),',shares:',JSON.stringify(shareColumns),',draw:',drawReportedAmounts.toString(),',style:',JSON.stringify(amountStyle),'}'].join(''),
  ordering:[',',rankAgreement.toString(),',',drawOrdering.toString(),',',JSON.stringify(orderingStyle)].join(''),
  ranks:[',',datedLevels.toString(),',',drawTimelineRank.toString(),',',JSON.stringify(timelineRankStyle),',',mountDatedConversion.toString(),',',drawDatePosition.toString(),',',JSON.stringify(positionStyle),',',JSON.stringify(ecbLabels),',',focusConversion.toString(),',',drawFixings.toString(),',',drawFixingOrder.toString(),',',JSON.stringify(fixingTableStyle)].join(''),
@@ -3751,7 +3752,7 @@ export function enhanceComposition(html) {
     (tag.includes('"previousRain":{')?COMPOSITION_RUNTIME.rainChanges:',undefined')+
     (tag.includes('"clock":0')&&tag.includes('气温')?COMPOSITION_RUNTIME.temperature:',undefined,undefined')+
     (tag.includes('"columns":[')&&tag.includes('"rows":[')&&!tag.includes('"exploration":{')?COMPOSITION_RUNTIME.ledger:',undefined,undefined')+
-    ([amountColumns,shareColumns].some(cols=>tag.includes('"columns":'+JSON.stringify(cols)))?',undefined,undefined'+COMPOSITION_RUNTIME.amounts:
+    (COMPOSITION_RUNTIME.amountHeaders.some(header=>tag.includes(header))?',undefined,undefined'+COMPOSITION_RUNTIME.amounts:
      (tag.includes('"columns":["公司"')&&tag.includes('"年报"')?COMPOSITION_RUNTIME.filings:',undefined,undefined')+',undefined')+
     (tag.includes('"columns":["公司"')&&tag.includes('"growth"')?COMPOSITION_RUNTIME.growth:',undefined,undefined,undefined')+
     (tag.includes('"columns":["公司"')&&(tag.includes('"trends"')||

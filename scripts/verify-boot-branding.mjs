@@ -36,7 +36,17 @@ function check(source, label) {
     const context = { ...react, navigator: { language }, props: { settled: store(settled), status: store(failed ? { '@deepseek-ai/compat-id': 'failed' } : {}), error: store(failed ? 'HARNESS_COMPAT diagnostic' : undefined), renderApp: () => 'real application' } }
     for (const m of code.matchAll(/([\w$]+)\.(?:useSyncExternalStore|jsx|jsxs)/g)) context[m[1]] = react
     for (const m of code.matchAll(/className:\s*([\w$]+)\./g)) context[m[1]] = {}
-    return text(runInNewContext(`(${code})(props)`, context))
+    const tree = runInNewContext(`(${code})(props)`, context)
+    if (failed && !settled) {
+      const panel = tree.children.children[1]
+      assert.equal(panel.id, 'ework-plugin-boot-failure')
+      assert.equal(text(panel.children[0]), 'Failed to load plugins')
+      assert.ok(text(panel).includes('@deepseek-ai/compat-id'))
+      assert.ok(text(panel).includes('HARNESS_COMPAT diagnostic'))
+    } else {
+      assert.ok(!JSON.stringify(tree).includes('ework-plugin-boot-failure'))
+    }
+    return text(tree)
   }
   for (const language of ['zh-CN', 'zh-TW', 'en-US']) {
     const loading = render(language, false, false)

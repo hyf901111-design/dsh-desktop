@@ -102,11 +102,11 @@ function workbench(k: Kit, d: HomeDesign, kind: Furnishing) {
     for (const i of sides) {
       const b = top.at(i * 0.53, 0.861, -0.134, -i * 0.177)
       b.box(0, 0.19, 0, 0.084, 0.341, 0.052, ink, s.metal)
-      b.box(0, 0.471, 0, 1.024, 0.638, 0.067, ink)
-      b.face(0, 0.471, 0.036, 0.956, 0.577, s.screens[i === 1 ? 0 : 1]!)
+      const bezel = b.bezel(0.471, 1.024, 0.638, 0.067, 0, ink)
+      b.monitor('home', bezel, 0.471, 0.036, 0.956, 0.577)
       b.box(0, 0.029, 0.359, 0.677, 0.038, 0.177, 0xddd6ca)
     }
-  } else laptop(top.at(0, 0.864, 0, 0, 0.78))
+  } else laptop(top.at(0, 0.864, 0, 0, 0.78), 'home')
   stack(top.at(-w / 2 + 0.224, 0.852, -0.112, 0, 0.828), 4)
   cup(top.at(w / 2 - 0.272, 0.855, 0.072))
   barrelChair(k.at(0, 0, 0.382, PI, 0.813), d.cloth)

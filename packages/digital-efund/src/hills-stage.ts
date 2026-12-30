@@ -1,13 +1,17 @@
 import * as T from 'three'
+import { approachMs } from './computer-flight'
+import { scenePixelRatio } from './desktop'
 import type { Resident, TownAvatar } from './resident'
 import { district, districtLights, terrace, type Parcel } from './hills-park'
-import { Avenue, streetFinishes } from './hills-kit'
+import { Avenue, paintAtlas, streetFinishes } from './hills-kit'
 import { areaFraming, streetYaw, pitch, valley, valleyFlight, overviewFrame } from './hills-overview'
 import type { MapView } from './town-camera'
 import { marketHall } from './hills-hall'
 import { hallDepth, hallWidth, marketLayer } from './hills-workshop'
 import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-plan'
 import { buildSeconds, construction, constructionPhase } from './hills-construction'
+import { monitors, screenPose } from './kit'
+import { projectMonitor } from './monitor-outline'
 import { interior } from './hills-interior'
 import { shell, garden } from './hills-villas'
 import { houseScale, houseZ, type HomeDesign } from './home-design'
@@ -27,6 +31,7 @@ type Shot = {
   pitch: number
   indoors: number
   reading: number
+  computer?: number
 }
 type Flight = {
   start: Shot
@@ -92,15 +97,22 @@ function cutaway(p: Parcel, night: boolean, s: Surfaces, viewer?: TownAvatar) {
     edge(planes[1]!, -1, 0, spanX, side)
     edge(planes[2]!, 0, 1, spanZ, -cos(angle))
   }
-  const finishes = streetFinishes()
-  const roof = new Avenue(night, finishes)
-  shell(roof.at(), p.design)
-  const outside = roof.finish()
-  outside.position.copy(p.center)
-  outside.rotation.y = p.plot.yaw
-  for (const m of [finishes.stone, finishes.light]) m.transparent = true
   const root = new T.Group()
-  root.add(inside.structure, outside)
+  root.add(inside.structure)
+  // A direct return or a map preview shows only the interior. The extra
+  // transparent shell is needed only while entering or leaving the room.
+  function makeShell() {
+    const finishes = streetFinishes()
+    const roof = new Avenue(night, finishes)
+    shell(roof.at(), p.design)
+    const outside = roof.finish()
+    outside.position.copy(p.center)
+    outside.rotation.y = p.plot.yaw
+    for (const m of [finishes.stone, finishes.light]) m.transparent = true
+    root.add(outside)
+    return { finishes, roof, outside }
+  }
+  let exterior: ReturnType<typeof makeShell> | undefined
   // Give rooms their own warm daylight, without brightening the rest
   // of the district when the exterior is in evening mode.
   const glow = new T.PointLight(0xffd59c, 0, 9, 1.36)
@@ -117,24 +129,28 @@ function cutaway(p: Parcel, night: boolean, s: Surfaces, viewer?: TownAvatar) {
     update(amount: number, reading: number, yaw: number) {
       section(yaw, reading)
       const reveal = smoothstep(amount, 0.39, 0.954)
-      outside.visible = reveal < 1
       inside.structure.visible = reveal > 0.003
-      finishes.stone.opacity = finishes.light.opacity = 1 - reveal
-      finishes.shade.opacity = finishes.glow.opacity = 0.412 * (1 - reveal)
       glow.intensity = reveal * (night ? 19 : 5)
       entrance.intensity = reveal * (night ? 5.7 : 2.2)
       skylight.intensity = reveal * (night ? 3.65 : 0.97) + reading * 1.7
       // Light an adjacent property if applicable, but do not let a tall
       // plant or the former rooftop cast a shadow across the living room.
-      outside.traverse((n) => {
-        if (n instanceof T.Mesh && n.material === finishes.stone) n.castShadow = reveal < 0.08
-      })
+      if (reveal < 1) exterior ??= makeShell()
+      if (exterior) {
+        const { outside, finishes } = exterior
+        outside.visible = reveal < 1
+        finishes.stone.opacity = finishes.light.opacity = 1 - reveal
+        finishes.shade.opacity = finishes.glow.opacity = 0.412 * (1 - reveal)
+        outside.traverse((n) => {
+          if (n instanceof T.Mesh && n.material === finishes.stone) n.castShadow = reveal < 0.08
+        })
+      }
     },
     dispose() {
       for (const m of materials) m.dispose()
       inside.dispose()
-      roof.dispose()
-      finishes.dispose()
+      exterior?.roof.dispose()
+      exterior?.finishes.dispose()
       root.removeFromParent()
     },
   }
@@ -197,16 +213,16 @@ export class HillsStage {
   private current: Shot
   private w = 1
   private h = 1
-  private dpr = 1
+  private dpr = 0
   constructor(
     canvas: HTMLCanvasElement,
     homes: Resident[],
     private night: boolean,
     private surfaces: Surfaces,
     private reduced: MediaQueryList,
-    private redraw: () => void,
-    aerial = false,
+    private redraw: (rendered: HTMLCanvasElement) => void,
     readonly page = 0,
+    roomLot?: number,
   ) {
     this.renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' })
     this.renderer.localClippingEnabled = true
@@ -214,16 +230,21 @@ export class HillsStage {
     this.renderer.shadowMap.autoUpdate = false
     this.renderer.shadowMap.type = T.PCFShadowMap
     this.renderer.setClearColor(night ? 0x142537 : 0x9eb78a, 1)
-    this.park = district(homes, night, page)
+    this.park = district(homes, night, page, roomLot)
     this.lights = districtLights(night, 98, new T.Vector3())
     this.scene.add(this.park.root, this.lights.root)
     this.w = canvas.clientWidth || 1
     this.h = canvas.clientHeight || 1
     this.current = this.street = page < 0 ? areaShot(page, this.w, this.h) : mapShot(this.parcels, this.w / this.h)
-    if (!aerial) this.resize(this.w, this.h, true)
   }
   get canvas() {
     return this.renderer.domElement
+  }
+  get width() {
+    return this.w
+  }
+  get height() {
+    return this.h
   }
   get lens() {
     return this.park.lens
@@ -240,10 +261,35 @@ export class HillsStage {
   get span() {
     return this.current.span
   }
+  private monitor?: number
+  computers() {
+    const layer = this.house?.inside.structure
+    if (!layer) return []
+    return monitors(layer).map(({ matrix }) => screenPose(new T.Matrix4().multiplyMatrices(layer.matrixWorld, matrix)))
+  }
+  computerOutlines() {
+    const layer = this.house?.inside.structure
+    if (!layer) return []
+    const projection = new T.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
+    projection.multiply(layer.matrixWorld)
+    return monitors(layer).map(screen => projectMonitor(screen, projection, this.w, this.h))
+  }
+  computer(index: number | undefined, done: () => void, restore = false) {
+    if (!this.house) return
+    this.monitor = index
+    this.fly(this.insideShot(), restore ? 0 : approachMs, done)
+  }
   private insideShot(reading = false): Shot {
     const { inside, parcel } = this.house!
     const { plot, center } = parcel
     const { design } = inside
+    if (this.monitor !== undefined) {
+      const screen = this.computers()[this.monitor]
+      if (screen) return {
+        center: screen.center, yaw: screen.yaw, pitch: screen.pitch,
+        span: screen.span(this.w / this.h), indoors: 1, reading: 0, computer: 1,
+      }
+    }
     if (reading) {
       const row = shelfLayout(4, this.w, this.h).row
       return {
@@ -283,7 +329,7 @@ export class HillsStage {
     if (!this.frame) this.frame = requestAnimationFrame(this.tick)
   }
   private fly(end: Shot, duration: number, done?: () => void) {
-    const arc = scenicArc(this.current, end)
+    const arc = duration ? scenicArc(this.current, end) : undefined
     this.flight = {
       start: this.current,
       end,
@@ -322,6 +368,7 @@ export class HillsStage {
         pitch: lerp(a.pitch, b.pitch, amount),
         indoors: lerp(a.indoors, b.indoors, amount),
         reading: lerp(a.reading, b.reading, amount),
+        computer: lerp(a.computer ?? 0, b.computer ?? 0, amount),
       }
       if (t >= 1) {
         this.current = b
@@ -358,12 +405,12 @@ export class HillsStage {
       this.house.inside.animateOwner(this.reduced.matches ? 0 : time / 1000)
     }
     this.draw()
-    if (!this.site && (f || !this.house)) this.redraw()
+    if (!this.site && (f || !this.house)) this.redraw(this.canvas)
     completed?.done?.()
-    if (this.flight || this.site || (this.house && !this.reduced.matches && shot.reading < 1)) this.invalidate()
+    if (this.flight || this.site || (this.house && !this.reduced.matches && shot.reading < 1 && !shot.computer)) this.invalidate()
   }
-  private draw() {
-    const { camera, renderer, current: p } = this
+  private projectCamera() {
+    const { camera, current: p } = this
     const wide = (p.span * this.w) / this.h
     // Shift continuously from the map lens to a reader's perspective.
     // The sheet of interactive covers never changes its projected width.
@@ -386,11 +433,19 @@ export class HillsStage {
     // of the valley must never cut through the cover of a book.
     const close = smoothstep(p.reading, 0.15, 0.93)
     const nearRoom = lerp(far, max(p.span * 1.1, 9), smoothstep(p.indoors, 0.41, 1))
-    lens.near = max(0.045, distance - lerp(nearRoom, 0.412, close))
+    // Isolate the laptop as the camera swings around its lid. A chair,
+    // wall or visitor behind the desk must not obscure the screen.
+    const clearance = lerp(nearRoom, 0.12 * houseScale, smoothstep(p.computer ?? 0, .18, .85))
+    lens.near = max(0.045, distance - lerp(clearance, 0.412, close))
     lens.far = distance + lerp(far, 2.4, close)
     lens.updateProjectionMatrix()
+    return lens
+  }
+  private draw() {
+    const lens = this.projectCamera()
+    this.park.ensureTerrain?.(lens)
     this.shadows()
-    renderer.render(this.scene, lens)
+    this.renderer.render(this.scene, lens)
   }
   private shadows() {
     const {
@@ -416,7 +471,7 @@ export class HillsStage {
   }
   resize(w: number, h: number, first = false) {
     if (!w || !h) return
-    const dpr = min(window.devicePixelRatio || 1, 2, 2688 / max(w, h))
+    const dpr = min(scenePixelRatio(), 2, 2688 / max(w, h))
     if (!first && this.w === w && this.h === h && this.dpr === dpr) return
     if (!first && this.page < 0 && !this.house && !this.flight && this.current === this.street) {
       const previous = areaShot(this.page, this.w, this.h)
@@ -426,8 +481,9 @@ export class HillsStage {
     this.dpr = dpr
     this.w = w
     this.h = h
-    this.renderer.setPixelRatio(dpr)
-    this.renderer.setSize(w, h, false)
+    // Setting the ratio separately first reallocates the old aerial buffer
+    // at the new density, just before we replace it with the smaller room.
+    this.renderer.setDrawingBufferSize(w, h, dpr)
     if (this.house) {
       if (this.flight?.end.indoors === 1) {
         this.flight.end = this.insideShot(!!this.flight.end.reading)
@@ -435,6 +491,15 @@ export class HillsStage {
       } else if (!this.flight) this.current = this.insideShot(!!this.current.reading)
     }
     this.draw()
+  }
+  // The 2D atlas now owns the pixels. Preserve the lens for hit testing
+  // and the scene for the next flight, but not its MSAA or shadow targets.
+  private parkBuffers() {
+    this.renderer.setDrawingBufferSize(1, 1, 1)
+    const { shadow } = this.lights.sun
+    shadow.map?.dispose()
+    shadow.map = null
+    this.shadowSpan = 0
   }
   // Render only the neighbourhood of the house, in the unmodified map
   // projection. The resident, garden and room use their real world positions.
@@ -447,13 +512,15 @@ export class HillsStage {
     // On the town map a pixel is a 2×2 block in the WebGL buffer. Align
     // the cut to that grid, otherwise fixed objects shift by half a pixel.
     const sample = overview ? 2 : 1
-    const size = sample * Math.ceil(((p === 'market' ? 32 : 22.8) * canvas.height) / (sample * this.span))
+    const width = overview ? this.w : canvas.width
+    const height = overview ? this.h : canvas.height
+    const size = sample * Math.ceil(((p === 'market' ? 32 : 22.8) * height) / (sample * this.span))
     const x = sample * Math.round((xy.x * dpr - size / 2) / sample)
     const y = sample * Math.round((xy.y * dpr - size / 2) / sample)
     const left = max(x, 0),
       top = max(y, 0)
-    const w = min(canvas.width, x + size) - left
-    const h = min(canvas.height, y + size) - top
+    const w = min(width, x + size) - left
+    const h = min(height, y + size) - top
     if (w <= 0 || h <= 0) return false
     if (overview) {
       layer.width = overview.width
@@ -474,10 +541,17 @@ export class HillsStage {
     this.scene.add(opened.root)
     this.park.roof(p === 'market' ? marketLayer : p.home.lot)
     try {
-      if (overview) renderer.setClearAlpha(0)
+      if (overview) {
+        // Keep the full map projection, translated into a patch-sized
+        // buffer. The GL viewport origin is at the bottom left.
+        renderer.setClearAlpha(0)
+        renderer.setDrawingBufferSize(w, h, 1)
+        renderer.setViewport(-left, top + h - height, width, height)
+      } else {
+        renderer.setScissor(left / dpr, (height - top - h) / dpr, w / dpr, h / dpr)
+        renderer.setScissorTest(true)
+      }
       if ('update' in opened) opened.update(1, 0, this.current.yaw)
-      renderer.setScissor(left / dpr, (canvas.height - top - h) / dpr, w / dpr, h / dpr)
-      renderer.setScissorTest(true)
       this.shadowSpan = 0
       this.draw()
       const ctx = layer.getContext('2d')!
@@ -487,19 +561,21 @@ export class HillsStage {
         ctx.drawImage(overview, 0, 0)
         ctx.clearRect(left / 2, top / 2, w / 2, h / 2)
         ctx.imageSmoothingQuality = 'high'
-        ctx.drawImage(canvas, left, top, w, h, left / 2, top / 2, w / 2, h / 2)
+        ctx.drawImage(canvas, left / 2, top / 2, w / 2, h / 2)
       } else ctx.drawImage(canvas, left, top, w, h, left - x, top - y, w, h)
       return true
     } finally {
-      renderer.setScissorTest(false)
-      if (overview) renderer.setClearAlpha(1)
+      if (overview) {
+        renderer.setClearAlpha(1)
+        this.parkBuffers()
+      } else renderer.setScissorTest(false)
       this.park.roof()
       opened.dispose()
       this.shadowSpan = 0
-      if (canvas.isConnected) this.draw()
+      if (!overview && canvas.isConnected) this.draw()
     }
   }
-  aerial(target: HTMLCanvasElement, restore: boolean) {
+  aerial(target: HTMLCanvasElement, restore: boolean, reuse = false, roofs?: (renderer: T.WebGLRenderer) => void) {
     if (this.house) return
     if (!restore) {
       this.flight = undefined
@@ -511,18 +587,20 @@ export class HillsStage {
     this.current = { ...this.street, center: new T.Vector3(center.x, center.y, center.z), span }
     this.w = valley.width * 26
     this.h = valley.height * 26
+    this.park.setOverview(true)
+    if (reuse && !restore && target.width === this.w / 2 && target.height === this.h / 2) {
+      // Return to the same verified atlas. Only the picking camera changed.
+      this.projectCamera().updateMatrixWorld()
+      this.parkBuffers()
+      return
+    }
     target.width = this.w / 2
     target.height = this.h / 2
-    this.renderer.setPixelRatio(1)
-    this.renderer.setSize(this.w, this.h, false)
-    this.park.setOverview(true)
     this.shadowSpan = 0
     try {
       this.renderer.setClearAlpha(0)
-      this.draw()
-      const context = target.getContext('2d')!
-      context.imageSmoothingQuality = 'high'
-      context.drawImage(this.canvas, 0, 0, target.width, target.height)
+      paintAtlas(this.renderer, target, 2, () => this.draw())
+      roofs?.(this.renderer)
     } finally {
       this.renderer.setClearAlpha(1)
       this.shadowSpan = 0
@@ -530,7 +608,7 @@ export class HillsStage {
         this.park.setOverview(false)
         this.current = current
         this.resize(w, h, true)
-      }
+      } else this.parkBuffers()
     }
   }
   // The overview and the full-size view use the same GPU objects. Reuse
@@ -701,7 +779,7 @@ export class HillsStage {
     this.current = this.street
     this.shadowSpan = 0
     this.draw()
-    this.redraw()
+    this.redraw(this.canvas)
     done()
   }
   /**
@@ -788,6 +866,7 @@ export class HillsStage {
   }
   private clearRoom() {
     if (!this.house) return
+    this.monitor = undefined
     this.house.dispose()
     this.focused = false
     this.house = undefined
@@ -812,26 +891,35 @@ export class HillsStage {
     if (this.house) this.fly(this.insideShot(on), 793, done)
   }
   exit(done: () => void) {
+    this.park.ensureTerrain?.()
     this.fly(this.street, 885, () => {
       this.clearRoom()
       this.draw()
       done()
     })
   }
-  restore(from: HillsStage, reading: boolean, viewer?: TownAvatar) {
+  private placeInside(p: Parcel, reading: boolean, focused: boolean, viewer?: TownAvatar) {
+    this.house = cutaway(p, this.night, this.surfaces, viewer)
+    this.focused = !reading && focused && !!this.house.inside.self
+    this.park.roof(p.home.lot)
+    this.scene.add(this.house.root)
+    this.current = this.insideShot(reading)
+    this.house.update(1, this.current.reading, this.current.yaw)
+    this.lights.sky.intensity = 1.96
+    this.house.inside.animateOwner(0)
+    if (!this.current.reading && !this.reduced.matches) this.invalidate()
+  }
+  resumeHouse(p: Parcel, focused: boolean, viewer?: TownAvatar) {
+    this.placeInside(p, false, focused, viewer)
+    this.resize(this.w, this.h, true)
+  }
+  bookmark() {
+    return { page: this.page, street: this.street, resident: this.currentParcel?.home.id, focused: this.focused }
+  }
+  restore(from: ReturnType<HillsStage['bookmark']>, reading: boolean, viewer?: TownAvatar) {
     if (this.page === from.page) this.street = this.current = from.street
-    const same = this.parcels.find((p) => p.home.id === from.currentParcel?.home.id)
-    if (same) {
-      this.house = cutaway(same, this.night, this.surfaces, viewer)
-      this.focused = !reading && from.focused && !!this.house.inside.self
-      this.park.roof(same.home.lot)
-      this.scene.add(this.house.root)
-      this.current = this.insideShot(reading)
-      this.house.update(1, this.current.reading, this.current.yaw)
-      this.lights.sky.intensity = 1.96
-      this.house.inside.animateOwner(0)
-      if (!this.current.reading && !this.reduced.matches) this.invalidate()
-    }
+    const same = this.parcels.find((p) => p.home.id === from.resident)
+    if (same) this.placeInside(same, reading, from.focused, viewer)
     this.draw()
   }
   dispose() {

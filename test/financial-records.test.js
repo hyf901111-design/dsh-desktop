@@ -7,7 +7,7 @@ import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifa
 import {readTemplateModel,templateFor} from '../packages/dsh-research-task-runtime/component-template-registry.js';
 import {marketVariant} from '../packages/dsh-research-task-runtime/workbench-design-contract.js';
 import {templateSourceDataIssue} from '../packages/dsh-research-task-runtime/template-data-contract.js';
-import {WORKBENCH_EARLY_PLAN} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js';
+import {simulatedWorkbenchPlan} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js';
 import {createWorkbenchRefreshSurface} from '../packages/dsh-research-task-runtime/workbench-refresh.js';
 import {financialRecordsDataIssue,renderFinancialRecords,financialRecordsCsv,financialRecordsActionPayload} from '../packages/dsh-research-task-runtime/financial-records.js';
 const dom=s=>{const out=renderFinancialRecords(s),d=new JSDOM(out.body,{runScripts:'outside-only'});d.window.eval(out.script);return d;};
@@ -15,7 +15,7 @@ const choose=(d,q,v,event='change')=>{const el=d.window.document.querySelector(q
 const codes={'stock-ownership':'1917:350483','company-filings':'1917:351460','historical-price':'1917:351969'};
 describe('remaining source financial record templates',()=>{
  it.each(recordsFixtures)('retains every supplied $variant field in a trusted template',s=>{
-  const spec=JSON.parse(acceptArtifactOutput(JSON.stringify(s)));expect(readTemplateModel(spec).data).toEqual(s);expect(templateFor(s)?.figma).toBe(codes[s.variant]);expect(WORKBENCH_EARLY_PLAN).toContain('market.'+s.variant);
+  const spec=JSON.parse(acceptArtifactOutput(JSON.stringify(s)));expect(readTemplateModel(spec).data).toEqual(s);expect(templateFor(s)?.figma).toBe(codes[s.variant]);expect(simulatedWorkbenchPlan('market.'+s.variant)).toContain('market.'+s.variant);
  });
  it('routes each requested card before a repeated workbench request',()=>{
   const prompt='创建股东持仓、公司公告和历史行情';for(const [title,variant]of [['股东持仓','stock-ownership'],['公司公告与披露','company-filings'],['历史行情逐日核对','historical-price']])expect(marketVariant({title,prompt})).toBe(variant);

@@ -649,6 +649,14 @@ function useSidebarReveal(previewWidth, collapsed, compactWidth) {
 }
 
 function patchSidebarReveal(source) {
+  // Also upgrade installed layouts that already have the two-position rail.
+  // Layout widths are local. Both captured and window events use viewport pixels.
+  const delta = '(latest.current - origin.current) / (Number(globalThis.document?.documentElement.style.getPropertyValue("--town-scale")) || 1)'
+  source = exact(source, 'callbacks.current.onDrag(latest.current - origin.current);', 'callbacks.current.onDrag(' + delta + ');')
+  source = exact(source, 'const dx = latest.current - origin.current;', 'const dx = ' + delta + ';')
+  source = exact(source, 'const width = el.getBoundingClientRect().width;', 'const width = el.offsetWidth;')
+  source = exact(source, 'sidebarBase.current = frameRef.current.querySelector(".pI_x6G_sidebarCol").getBoundingClientRect().width;',
+    'sidebarBase.current = frameRef.current.querySelector(".pI_x6G_sidebarCol").offsetWidth;')
   const prefix = '/* ODYSSEY_SCOPED_SIDEBAR_REVEAL */ const reveal = ('
   const suffix = ')(previewWidth, sidebarCollapsed, COLLAPSED_SIDEBAR_WIDTH);'
   if (source.includes(prefix)) {

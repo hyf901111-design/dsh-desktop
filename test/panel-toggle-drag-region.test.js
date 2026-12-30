@@ -118,6 +118,30 @@ it.each(['home', 'research'])('keeps the portaled panel button clickable over th
   } finally { await page.close() }
 })
 
+it('releases the browser tab strip for outside clicks while view settings is open', async () => {
+  const page = await browser.newPage()
+  try {
+    await page.setContent(`
+      <div id="dsh-desktop-drag-region"></div>
+      <div class="eb-root"><div class="workspace-app-topbar eb-tabs"></div></div>
+      <dialog class="workspace-view-settings"></dialog>
+    `)
+    await page.addScriptTag({ content: script })
+    const states = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog')
+      const strip = document.querySelector('.eb-tabs')
+      const drag = document.getElementById('dsh-desktop-drag-region')
+      const read = () => [getComputedStyle(strip).webkitAppRegion, getComputedStyle(drag).display]
+      const initial = read()
+      dialog.show()
+      const open = read()
+      dialog.close()
+      return [initial, open, read()]
+    })
+    expect(states).toEqual([['drag', 'block'], ['no-drag', 'none'], ['drag', 'block']])
+  } finally { await page.close() }
+})
+
 it('temporarily releases native header dragging while the mode menu is open', async () => {
  const page=await browser.newPage()
  try {

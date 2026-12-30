@@ -721,7 +721,20 @@ it.concurrent.each([[1380,true],[1380,false],[820,true],[820,false]] as const)('
  }finally{await f.close()}
 },20000)
 
-const builtins=['messaging',digitalEfundAppId,'browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','odyssey-cyclops','odyssey-sirens','odyssey-ithaca',troyAppId]
+const builtins=['messaging',digitalEfundAppId,'browser','knowledge','image-factory','plugin','scheduled','research','note','spreadsheet','presentation','games']
+const gameApps = [
+  ['独眼巨人之窟', 'odyssey-cyclops'], ['塞壬之歌', 'odyssey-sirens'],
+  ['伊萨卡之战', 'odyssey-ithaca'], ['保卫特洛伊', troyAppId]
+] as const
+
+function gameFolderEdges(root:HTMLElement) {
+  return [root,...root.querySelectorAll('.odyssey-games-icon, section, [data-game-app], [data-game-app] > div')]
+    .filter(node => {
+      const style = getComputedStyle(node)
+      return style.boxShadow !== 'none' || style.textShadow !== 'none' || style.filter.includes('drop-shadow(') ||
+        style.borderWidth !== '0px' || style.outlineStyle !== 'none'
+    }).map(node => node.className || node.tagName)
+}
 
 it('pages the live application grid with the wheel, dots and keyboard and opens the selected destinations', async () => {
   const f=await fixture({width:1200,height:850,dark:true,reduced:true})
@@ -735,20 +748,30 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     expect(await messaging.locator('i').evaluate((icon:HTMLElement)=>icon.style.maskImage)).toBe(`url("${messagingAppIcon}")`)
     await messaging.click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('messaging')
-    await selectApps()
-    const game=panel.getByRole('button',{name:'独眼巨人之窟',exact:true})
-    await uiExpect(game).toBeVisible()
-    await game.click()
-    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('odyssey-cyclops')
-    await selectApps()
-    await panel.getByRole('button',{name:'塞壬之歌',exact:true}).click()
-    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('odyssey-sirens')
-    await selectApps()
-    await panel.getByRole('button',{name:'伊萨卡之战',exact:true}).click()
-    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('odyssey-ithaca')
-    await selectApps()
-    await panel.getByRole('button',{name:'保卫特洛伊',exact:true}).click()
-    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe(troyAppId)
+    const folder = page.locator('[data-game-folder-panel="explore"]')
+    for (const [name, app] of gameApps) {
+      await selectApps()
+      const launcher = panel.getByRole('button',{name:'游戏',exact:true})
+      if (app === 'odyssey-cyclops') {
+        expect(await launcher.evaluate(gameFolderEdges)).toEqual([])
+        const background = (node:HTMLElement) => getComputedStyle(node).backgroundColor
+        const resting = await launcher.evaluate(background)
+        await launcher.hover()
+        await expect.poll(()=>launcher.evaluate(background)).not.toBe(resting)
+        expect(await launcher.evaluate(gameFolderEdges)).toEqual([])
+      }
+      await launcher.click()
+      const tile = folder.getByRole('button',{name,exact:true})
+      if (app === 'odyssey-cyclops') {
+        await page.screenshot({path:evidence+'/explore-games.png'})
+        await tile.hover()
+        expect(await folder.evaluate(gameFolderEdges)).toEqual([])
+        expect(await tile.evaluate((node:HTMLElement)=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+      }
+      await tile.click()
+      await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe(app)
+      await uiExpect(folder).toHaveCount(0)
+    }
     await selectApps()
     await panel.getByRole('button',{name:'易方达小镇',exact:true}).click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe(digitalEfundAppId)
@@ -800,11 +823,72 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
     await page.evaluate(()=>{document.documentElement.dataset.odysseyLocale='en'})
     await uiExpect(page.getByRole('tab',{name:'Applications',exact:true})).toHaveAttribute('aria-selected','true')
     await uiExpect(panel.getByRole('button',{name:'Chat',exact:true})).toBeVisible()
+    await uiExpect(panel.locator('[data-game-folder=explore]')).toHaveAttribute('aria-label','Games')
     await panel.getByRole('button',{name:'Browser',exact:true}).click()
     await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe('browser')
     expect(f.errors).toEqual([])
   } finally {await f.close()}
 },25000)
+
+it('keeps the game folder and keyboard focus on the current nested desktop across a page resize', async () => {
+  const f = await fixture({width:1200, height:850, dark:false})
+  const page = f.page, scale = .828 ** 4
+  try {
+    await page.addStyleTag({content: await readFile('src/preload/app-factory/town-computer-viewport.css','utf8')})
+    await page.evaluate((value:number) => {
+      const root = document.createElement('div')
+      root.id = 'root'
+      const sidebar = document.getElementById('sidebar')!
+      sidebar.style.zIndex = '1'
+      root.append(sidebar, document.querySelector('main')!)
+      document.body.prepend(root)
+      document.documentElement.dataset.townDepth = '4'
+      document.documentElement.style.setProperty('--town-scale', String(value))
+    }, scale)
+    await open(page)
+    await page.getByRole('tab',{name:'应用程序',exact:true}).click()
+    const launcher = page.locator('[data-game-folder=explore]')
+    const folder = page.locator('[data-game-folder-panel=explore]')
+    const games = folder.locator('[data-game-app]')
+    await launcher.press('Enter')
+    await uiExpect(games.first()).toBeFocused()
+    expect(await games.evaluateAll((nodes:HTMLElement[]) => nodes.map(node => node.dataset.gameApp)))
+      .toEqual(gameApps.map(([, id]) => id))
+    await page.keyboard.press('ArrowRight')
+    await uiExpect(games.nth(1)).toBeFocused()
+    expect(await folder.evaluate(gameFolderEdges)).toEqual([])
+    expect(await games.nth(1).evaluate((node:HTMLElement)=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+    await page.screenshot({path:evidence+'/explore-games-nested.png'})
+    await page.setViewportSize({width:650,height:510})
+    await uiExpect(page.locator('#odyssey-explore-apps')).toHaveAttribute('data-apps-page','2')
+    await uiExpect(games.nth(1)).toBeFocused()
+    for (const surface of [page.locator('dialog.odyssey-explore'), folder]) {
+      const box = await surface.boundingBox()
+      expect(box.width).toBeCloseTo(650 * scale, 0)
+      expect(box.height).toBeCloseTo(510 * scale, 0)
+      expect(box.x + box.width / 2).toBeCloseTo(325, 0)
+      expect(box.y + box.height / 2).toBeCloseTo(255, 0)
+    }
+    expect(await games.evaluateAll((nodes:HTMLElement[]) => nodes.every(node => {
+      const r = node.getBoundingClientRect()
+      return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+    }))).toBe(true)
+    await page.keyboard.press('Escape')
+    await uiExpect(folder).toHaveCount(0)
+    await uiExpect(launcher).toBeFocused()
+    expect(await launcher.evaluate(gameFolderEdges)).toEqual([])
+    expect(await launcher.evaluate((node:HTMLElement)=>node.matches(':focus-visible'))).toBe(true)
+    await page.keyboard.press('ArrowRight')
+    await uiExpect(page.locator('[data-explore-app="manage-apps"]')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Space')
+    await page.keyboard.press('End')
+    await uiExpect(games.last()).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect.poll(()=>page.evaluate(()=>(window as any).calls.at(-1)?.openApp)).toBe(troyAppId)
+    expect(f.errors).toEqual([])
+  } finally { await f.close() }
+}, 15000)
 
 it.each([false, true])('fades application tile backgrounds on pointer entry and exit in dark=%s', async dark => {
   const f = await fixture({dark, reduced:false})
@@ -860,7 +944,7 @@ it('centers each application page and fits the visible artwork of stock and publ
     })
     const appCount = builtins.length + 11 + 2 // Published icons and the two management buttons.
     await uiExpect(panel.locator('[data-explore-app]')).toHaveCount(appCount)
-    const icons = visible.locator('i')
+    const icons = visible.locator('button:not([data-game-folder]) > i')
     await expect.poll(() => icons.evaluateAll((nodes:HTMLElement[]) => nodes.every(n => !!n.style.maskSize))).toBe(true)
     await page.addStyleTag({content:'.odyssey-explore .odyssey-apps-page button{background:#111!important;color:#fff!important}'})
     // Read the painted mask, including SVG padding and strokes, from the real page.
@@ -870,7 +954,7 @@ it('centers each application page and fits the visible artwork of stock and publ
       const c = document.createElement('canvas'); c.width=image.width; c.height=image.height
       const ctx=c.getContext('2d')!; ctx.drawImage(image,0,0)
       const box=p.getBoundingClientRect()
-      return Array.from(p.querySelectorAll('i'), node => {
+      return Array.from(p.querySelectorAll('button:not([data-game-folder]) > i'), node => {
         const r=node.getBoundingClientRect()
         const x=Math.round(r.left)-Math.floor(box.left), y=Math.round(r.top)-Math.floor(box.top)
         const pixels=ctx.getImageData(x,y,32,32).data
@@ -887,7 +971,7 @@ it('centers each application page and fits the visible artwork of stock and publ
       expect(Math.abs(icon.x-15.5)).toBeLessThanOrEqual(1.5)
       expect(Math.abs(icon.y-15.5)).toBeLessThanOrEqual(1.5)
     }
-    const wide = await visible.locator('button').evaluateAll((buttons: HTMLElement[]) =>
+    const wide = await visible.locator('button:not([data-game-folder])').evaluateAll((buttons: HTMLElement[]) =>
       buttons.findIndex(button => button.textContent?.includes('宽图标 0')))
     expect(wide).toBeGreaterThanOrEqual(0)
     expect(sizes[wide].w/sizes[wide].h).toBeGreaterThan(2)

@@ -141,6 +141,12 @@ if(["save","delete","complete"].includes(action)&&researchPreviewWorkspaces.get(
  change("canvasToolRef.current=sharedReadOnly?'select':canvasTool;","canvasToolRef.current=structureReadOnly?'select':canvasTool;")
  change('"data-canvas-tool":sharedReadOnly?"select":canvasTool,','"data-canvas-tool":structureReadOnly?"select":canvasTool,"data-research-preview-mode":previewMode?"preview":"edit","data-research-preview-session":sessionId,')
  for(const anchor of ['onDropCapture: event => {if(sharedReadOnly)','onPasteCapture: event => {if(sharedReadOnly)'])change(anchor,anchor.replace('sharedReadOnly','structureReadOnly'))
+ // Only the native table filter has local-only state. Preserve the canvas
+ // propagation barrier, but let the browser focus, paste and delete text.
+ const filter="[data-research-artifact-card] [data-sherlock-market-native] > .terminal-native-filters > input[type=search]"
+ const captureGuards=read().match(/on(?:PointerDown|KeyDown|Paste)Capture: event => \{if\((?:shared|structure)ReadOnly[^\n{]*\)\{event\.preventDefault\(\);event\.stopPropagation\(\);\}\},/g)??[]
+ if(new Set(captureGuards.map(guard=>guard.split(':')[0])).size!==3)throw Error('Missing read-only board capture guard')
+ for(const guard of captureGuards)change(guard,guard.replace('event.preventDefault();',`if(!event.target.matches?.('${filter}'))event.preventDefault();`))
  change('useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef:canvasToolRef,selectTool:selectCanvasTool,readOnly:sharedReadOnly});','useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef:canvasToolRef,selectTool:selectCanvasTool,readOnly:structureReadOnly});\nreact.useEffect(()=>workspace.subscribePreviewCancel(()=>{selectCanvasTool("select");setLinkPopoverOpen(false);setEditingNodeId(null);setEditingContentNodeId(null);setContextMenu(null);closeSelectedCreate();}),[workspace,closeSelectedCreate]);')
  // Preserve the producer's research-surface boundary; older resident bundles
  // emit the same call without that explicit scope. Unknown/mixed shapes fail.

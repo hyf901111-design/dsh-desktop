@@ -10,7 +10,7 @@ beforeAll(async () => {
 })
 afterAll(async () => browser?.close())
 
-for (const dark of [false, true]) it(`clips ${dark ? 'dark' : 'light'} research header glass at both top corners`, async () => {
+for (const dark of [false, true]) it(`rounds the ${dark ? 'dark' : 'light'} research header and covers its top-right cutout`, async () => {
   const page = await browser.newPage()
   try {
     const styles = await Promise.all(['figma-final-shell.css', 'figma-refinements.css'].map(name => readFile(`src/preload/${name}`, 'utf8')))
@@ -21,12 +21,14 @@ for (const dark of [false, true]) it(`clips ${dark ? 'dark' : 'light'} research 
         </div>
       </main></body>`)
     const result = await page.locator('header').evaluate(header => {
-      const surface = getComputedStyle(header), blur = getComputedStyle(header, '::before')
+      const surface = getComputedStyle(header), blur = getComputedStyle(header, '::before'), corner = getComputedStyle(header, '::after')
       return { radius: surface.borderRadius, clip: surface.clipPath, gradient: surface.backgroundImage,
+        corner: [corner.top, corner.right, corner.width, corner.height, corner.pointerEvents, corner.backgroundColor],
         blurRadius: blur.borderRadius, blurMask: blur.maskImage, blurFilter: blur.backdropFilter }
     })
     expect(result.radius).toBe('16px 16px 0px 0px')
-    expect(result.clip).toBe('inset(0px round 16px 16px 0px 0px)')
+    expect(result.clip).toBe('none')
+    expect(result.corner).toEqual(['0px', '0px', '16px', '16px', 'none', dark ? 'rgb(31, 31, 31)' : 'rgb(242, 242, 242)'])
     expect(result.gradient).toContain('linear-gradient')
     expect(result.blurRadius).toBe('16px 16px 0px 0px')
     expect(result.blurMask).toContain('linear-gradient')

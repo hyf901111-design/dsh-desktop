@@ -1,44 +1,23 @@
 import { readFile, readdir, mkdir, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
-import { createRequire } from 'node:module'
 import { build } from 'esbuild'
 import { createSourceFile, ScriptTarget, ScriptKind, forEachChild, isFunctionDeclaration } from 'typescript'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { patchNoteSessionRuntime } from '../scripts/lib/notes-session.mjs'
 import { HOME_BOARD_SMART_PATH, HOME_BOARD_SMART_PROMPT, HOME_BOARD_SMART_ARTIFACT } from '../packages/dsh-research-task-runtime/home-board-smart-contract.js'
-import {stripWorkbenchReplay} from './fixtures/strip-workbench-replay.mjs'
-import {stripConversationLiveUi} from './fixtures/strip-conversation-live-ui.mjs'
-
 // Browser plugin not available. Use the existing Playwright/Chromium runtime;
 // this fixture mounts production native components and blocks all live providers.
 const evidence = process.env.SHERLOCK_HOME_GUIDE_EVIDENCE || '/tmp/home-guide-native-browser-20261024'
 const runId = 'guide-browser-run'
 const sessionId = 'guide-browser-session'
 const draft = '保留我的原生输入草稿\n第二行 🔎'
-// Serialize the production functions without Vitest's imported-binding rewrites.
-const requireNative=createRequire(import.meta.url)
-const {patchComposerDeliverablePreview}=requireNative('../scripts/lib/figma-composer-deliverable-preview.mjs')
-const {stripPlainSlashInput}=requireNative('../scripts/lib/plain-slash-input.mjs')
-const {patchNotesSidebar}=requireNative('../scripts/lib/notes-sidebar.mjs')
-const {patchBoardTabsClient,stripBoardTabsClient}=requireNative('../scripts/lib/board-tabs-client.mjs')
-const {stripConversationHistoryClient}=requireNative('../scripts/lib/conversation-history-page.mjs')
-const {stripConversationSubmission}=requireNative('../scripts/lib/conversation-submission.mjs')
-const {stripConversationResponseProgress}=requireNative('../scripts/lib/conversation-response-progress.mjs')
-const {stripHomeGuidePresentationNative}=requireNative('../scripts/lib/home-guide-presentation-native.mjs')
-const {stripPptxAnnotationMessages}=requireNative('../scripts/lib/pptx-annotation-message.mjs')
-const {stripPptxAnnotationInput}=requireNative('../scripts/lib/pptx-annotation-native.mjs')
-const {patchHomeGuideNative,stripHomeGuideNative}=requireNative('../scripts/lib/home-guide-native.mjs')
-const {stripSidebarNewNoteConversation}=requireNative('../scripts/lib/sidebar-new-note.mjs')
 let browser, runtimeSource, conversationSource, entry, styles
 
 beforeAll(async () => {
   runtimeSource = patchNoteSessionRuntime(await readFile('node_modules/@deepseek-ai/dsh-client-runtime/lib/client.js', 'utf8'))
-  // Board tabs own the outer restore records, matching the production unwind
-  // order before refreshing native guide and annotation renderer anchors.
-  const unTabbed = stripWorkbenchReplay(stripBoardTabsClient(stripConversationLiveUi(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8'))))
-  const submitted = stripConversationResponseProgress(stripConversationSubmission(stripConversationHistoryClient(unTabbed)))
-  const native = stripHomeGuideNative(stripHomeGuidePresentationNative(stripPptxAnnotationInput(stripPptxAnnotationMessages(stripSidebarNewNoteConversation(stripPlainSlashInput(submitted))))))
-  conversationSource = patchBoardTabsClient(patchHomeGuideNative(patchComposerDeliverablePreview(patchNotesSidebar(native))))
+  // Use the installed client. Removing individual overlays disconnects
+  // shared sidebar state and the resident workspace lifecycle.
+  conversationSource = (await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
     .replace('exports.apply = apply;', 'exports.apply = apply;exports.__InputBar=InputBar;exports.__header=ConversationSessionHeader;exports.__setGuidePage=page=>{sherlockBoardsAdapter=page};exports.__page=sherlockBoardsPage;')
   const workspaceSource=await readFile('node_modules/@deepseek-ai/dsh-client-ui-workspace/lib/client.js','utf8'),pickerStart=workspaceSource.indexOf('function WorkspacePickFlow('),pickerEnd=workspaceSource.indexOf('\n\t\t/**',pickerStart),workspacePicker=workspaceSource.slice(pickerStart,pickerEnd)
   const selectStart=conversationSource.indexOf('selectWorkspace: async (workspaceId) => {'),workspaceSelect=conversationSource.slice(selectStart,conversationSource.indexOf('\n\t\t\t\t})',selectStart))
@@ -52,7 +31,7 @@ beforeAll(async () => {
   styles = [...frontend, ...bundles.flatMap(source => [...source.matchAll(/const css(?:\$\d+)? = ("(?:[^"\\]|\\.)*");/g)].map(match => JSON.parse(match[1]))),
     ...conversationSource.matchAll(/tag\.textContent \+?= ("(?:[^"\\]|\\.)*");/g)].map(value => typeof value === 'string' ? value : JSON.parse(value[1])).join('\n')
   const sidebarSource=(await readFile('node_modules/@deepseek-ai/dsh-client-ui-sidebar/lib/client.js','utf8')).replace('exports.apply = apply;','exports.apply = apply;exports.SidebarRoot=SidebarRoot;')
-  const pageBundle = await build({stdin:{contents:"export * from './src/preload/research-boards-ui.ts'",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'browser',format:'cjs',write:false,external:['react','@deepseek-ai/dsh-client-ui-primitives'],target:'chrome120',logLevel:'silent'})
+  const pageBundle = await build({stdin:{contents:"export * from './src/preload/research-boards-ui.ts'",resolveDir:process.cwd(),loader:'ts'},bundle:true,platform:'browser',format:'cjs',write:false,external:['react','react-dom','@deepseek-ai/dsh-client-ui-primitives'],target:'chrome120',logLevel:'silent'})
   const output = await build({
     stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
       import * as React from 'react';import * as jsx from 'react/jsx-runtime';import * as dom from 'react-dom';import {createRoot}from'react-dom/client';import{Menu as NativeMenu}from'@deepseek-ai/dsh-client-ui-primitives';import{createHomeGuidePointer}from'./src/preload/home-guide-pointer';import{homeGuideFinancialBridgeFixture}from'./test/fixtures/home-guide-financial-bridge.js';
@@ -64,7 +43,7 @@ beforeAll(async () => {
       const cordis=new Proxy({Service:class{constructor(ctx){this.ctx=ctx}}},{get:(target,key)=>target[key]??fake});
       const primitives=new Proxy({Tooltip:({children})=>children,MarkdownText:({text})=><p>{text}</p>},{get:(target,key)=>target[key]??(()=>null)});
       const WorkspacePickFlow=new Function('react','react_jsx_runtime','_deepseek_ai_dsh_client_ui_primitives','WorkspacePicker_module_css_default','ADD_WORKSPACE',${JSON.stringify(workspacePicker)}+'\\nreturn WorkspacePickFlow;')(React,jsx,new Proxy({Menu:NativeMenu},{get:(target,key)=>target[key]??(()=>null)}),{},'::add-workspace');
-      const guidePageModule=(()=>{const module={exports:{}},exports=module.exports,require=id=>id==='react'?React:id==='@deepseek-ai/dsh-client-ui-primitives'?primitives:fake;${pageBundle.outputFiles[0].text};return module.exports})();
+      const guidePageModule=(()=>{const module={exports:{}},exports=module.exports,require=id=>id==='react'?React:id==='react/jsx-runtime'?jsx:id==='react-dom'?dom:id==='@deepseek-ai/dsh-client-ui-primitives'?primitives:fake;${pageBundle.outputFiles[0].text};return module.exports})();
       let sidebarDescriptor;const priorLoader=window.__ModuleLoader__;window.__ModuleLoader__={load:value=>sidebarDescriptor=value};new Function('window',${JSON.stringify(sidebarSource)})(window);window.__ModuleLoader__=priorLoader;const sidebarUi=sidebarDescriptor.factory(id=>id==='react'?React:id==='react/jsx-runtime'?jsx:id==='@deepseek-ai/cordis'?cordis:id==='@deepseek-ai/dsh-client-ui-primitives'?primitives:fake);
       const runtime=window.runtimeDescriptor.factory(id=>id==='react'?React:id==='react/jsx-runtime'?jsx:id==='@deepseek-ai/cordis'?cordis:fake);
       const native=window.conversationDescriptor.factory(id=>id==='react'?React:id==='react/jsx-runtime'?jsx:id==='react-dom'?dom:id==='@deepseek-ai/dsh-client-runtime/client'?runtime:id==='@deepseek-ai/dsh-client-ui-primitives'?primitives:id==='@deepseek-ai/dsh-client-ui-attachment'?{DropOverlay:()=>null,AttachmentRail:()=>null}:fake);
@@ -93,9 +72,9 @@ beforeAll(async () => {
         frameRoot=createRoot(host);dom.flushSync(()=>frameRoot.render(React.createElement(NativeFrame)));
       }
       const sidebarState={composerHost:document.querySelector('#side-composer'),conversationHost:document.querySelector('#side-history')},sidebarStore={subscribe:()=>()=>{},getSnapshot:()=>sidebarState};
-      let sidebar={storeFor:()=>sidebarStore,publish(){},enter(){},leave(){}};
+      let sidebar={sessions:{list:summary},storeFor:()=>sidebarStore,publish(){},enter(){},leave(){}};
       if(window.guideProbe.nativeLayout){
-        sidebar=new native.ResearchSidebarCoordinator();sidebar.setComposerHost('${sessionId}',sidebarState.composerHost);sidebar.setConversationHost('${sessionId}',sidebarState.conversationHost);
+        sidebar=new native.ResearchSidebarCoordinator();sidebar.sessions={list:summary};sidebar.setComposerHost('${sessionId}',sidebarState.composerHost);sidebar.setConversationHost('${sessionId}',sidebarState.conversationHost);
         const panel={panelOpen:false,width:384,activePane:'main',splits:{kind:'leaf',id:'main',tabs:[],active:null}};window.guideProbe.rightPanel=panel;window.guideProbe.rightChanges=[];
         sidebar.service={getSnapshot:()=>({sessionId:'${sessionId}',state:panel}),openTab:tab=>{if(!panel.splits.tabs.some(t=>t.id===tab.id))panel.splits.tabs.push(tab);panel.splits.active=tab.id},closeTab:id=>{panel.splits.tabs=panel.splits.tabs.filter(t=>t.id!==id)},activateTab:id=>{panel.splits.active=id},updateTab(){},setPanelState:patch=>{window.guideProbe.rightChanges.push(patch);if(typeof patch.open==='boolean')panel.panelOpen=patch.open;if(patch.width!==undefined)panel.width=patch.width}};
       }
@@ -121,10 +100,11 @@ afterAll(() => browser?.close())
 async function fixture({nativeLayout=false,width=1460,height=960,guideTop=70,guideBottom=70,deviceScaleFactor=1,reducedMotion='reduce',diskEntries=[],workspaceItems,guideKind,accountOwner,initialDraft,seedGuideRegistration,guideSurface=true,deferRegistration=false,smartMode='ready'}={}) {
   const page = await browser.newPage({ viewport: { width: 1460, height: 960 }, deviceScaleFactor, reducedMotion }), errors = [], external = []
   page.on('pageerror', error => errors.push(error.stack||error.message))
-  const smartRequests=[];let releaseSmart;const smartGate=new Promise(resolve=>releaseSmart=resolve)
+  const smartRequests=[], inspections=[];let releaseSmart;const smartGate=new Promise(resolve=>releaseSmart=resolve)
   await page.route('**/*', async route => {
     const url = new URL(route.request().url())
     if (url.origin !== 'https://guide.local') { external.push(route.request().url()); return route.abort() }
+    if (url.pathname === '/sherlock/research-tasks/inspect') inspections.push(route.request().postDataJSON())
     if(url.pathname===HOME_BOARD_SMART_PATH){
       const input=route.request().postDataJSON();smartRequests.push(input)
       if(smartMode==='deferred')await smartGate
@@ -143,7 +123,7 @@ async function fixture({nativeLayout=false,width=1460,height=960,guideTop=70,gui
   await page.waitForSelector('textarea', { timeout: 3000 }).catch(error=>{throw Error(JSON.stringify(errors)+' '+error.message)})
   await page.evaluate(() => { window.guideProbe.originalInput = document.querySelector('textarea'); window.guideProbe.originalRoot = document.querySelector('.wSkVaW_root'); document.querySelector('[data-srb-session-header]')?.setAttribute('data-ework-notes-session', 'guide-browser-session') })
   expect(errors).toEqual([])
-  return { page, errors, external, smartRequests, releaseSmart }
+  return { page, errors, external, smartRequests, releaseSmart, inspections }
 }
 
 async function command(page, name, overrides = {}, replyTimeout = name==='board-add'?40000:name==='board-link'?20000:8000) {
@@ -266,7 +246,14 @@ it.each([{width:1380,height:900},{width:1900,height:1090}])('keeps native readin
   const adding=await snapshot(),{watchlist:watch,quote,indices,news,announcements,calendar}=adding.nodes
   await writeFile(output+'/adding-diagnostic.json',JSON.stringify({normal,adding},null,2))
   expect(watch.height).toBe(quote.height);expect(quote.height).toBeGreaterThanOrEqual(normal.quote.height);expect(watch.width).toBeLessThan(quote.width)
-  for(const kind of ['watchlist','quote','news','announcements','calendar']){expect(Math.abs(adding.nodes[kind].width-normal[kind].width),kind+' native width').toBeLessThan(40);expect(adding.nodes[kind].height,kind+' normal height').toBeGreaterThanOrEqual(kind==='watchlist'?normal.quote.height:normal[kind].height)}
+  for(const kind of ['watchlist','quote','news','announcements','calendar']){
+    // The quote occupies the remaining usable space beside the watchlist.
+    const expected=kind==='quote'?Math.min(normal.quote.width,indices.width-watch.width-10):normal[kind].width
+    expect(Math.abs(adding.nodes[kind].width-expected),kind+' native width').toBeLessThan(40)
+    expect(adding.nodes[kind].height,kind+' normal height').toBeGreaterThanOrEqual(kind==='watchlist'?normal.quote.height:normal[kind].height)
+  }
+  expect(watch.top).toBe(quote.top)
+  expect(quote.width).toBeGreaterThanOrEqual(500)
   expect(calendar.width).toBeLessThan(indices.width*.8);expect(news.width).toBeGreaterThanOrEqual(600)
   const overlap=(a,b)=>a.left<b.right-1&&a.right>b.left+1&&a.top<b.bottom-1&&a.bottom>b.top+1;const nodes=Object.values(adding.nodes);for(let i=0;i<nodes.length;i++)for(let j=i+1;j<nodes.length;j++)expect(overlap(nodes[i],nodes[j]),nodes[i].title+' overlaps '+nodes[j].title).toBe(false)
   await page.screenshot({path:output+'/adding-native-size.png'})
@@ -529,7 +516,7 @@ it.each([{width:1460,height:1000},{width:1080,height:900,compact:true}])('genera
 },45000)
 
 it.each(['no-preference','reduce'])('uses native running grid motion and pause/resume for the smart demo with %s',async reducedMotion=>{
- const{page,errors,smartRequests,releaseSmart}=await fixture({nativeLayout:true,reducedMotion,smartMode:'deferred'})
+ const{page,errors,smartRequests,releaseSmart,inspections}=await fixture({nativeLayout:true,reducedMotion,smartMode:'deferred'})
  try{
   await page.evaluate(()=>{document.documentElement.dataset.homeGuidePointerRun='guide-browser-run';window.addEventListener('sherlock:home-guide-cue',event=>{const d=event.detail;if(d.requestId)window.guideProbe.ackCue(d)})})
   for(const step of ['mount-board','board-calendar','board-smart-container'])await succeeds(page,step)
@@ -550,6 +537,7 @@ it.each(['no-preference','reduce'])('uses native running grid motion and pause/r
   if(reducedMotion==='reduce')expect(afterResume.phase).toBe(resumed.phase);else expect(afterResume.phase).not.toBe(resumed.phase)
   await writeFile(evidence+'/board-smart-motion-'+reducedMotion+'.json',JSON.stringify({before,during,paused,resumed,afterResume},null,2))
   releaseSmart();expect(await pending).toMatchObject({ok:true});expect(errors).toEqual([])
+  expect(inspections.filter(r=>r.canvasNodeId===smartRequests[0].canvasNodeId)).toEqual([])
  }finally{releaseSmart();await page.close()}
 },25000)
 it('arranges the first three components natively and paints new feeds directly in their third row',async()=>{
@@ -574,7 +562,7 @@ it('arranges the first three components natively and paints new feeds directly i
 },20000)
 
 it.each(['paused','deleted','moved','disposed'])('guards a native prepared smart response when %s during the request',async outcome=>{
- const{page,errors,smartRequests,releaseSmart}=await fixture({nativeLayout:true,smartMode:'deferred'})
+ const{page,errors,smartRequests,releaseSmart,inspections}=await fixture({nativeLayout:true,smartMode:'deferred'})
  try{
   await page.evaluate(()=>{document.documentElement.dataset.homeGuidePointerRun='guide-browser-run';window.addEventListener('sherlock:home-guide-cue',event=>{const d=JSON.parse(JSON.stringify(event.detail));if(d.requestId)window.guideProbe.ackCue(d)})})
   for(const step of ['mount-board','board-indices','board-watchlist','board-quote','board-news','board-announcements','board-calendar','board-arrange','board-link','board-add','board-smart-container'])await succeeds(page,step)
@@ -584,8 +572,26 @@ it.each(['paused','deleted','moved','disposed'])('guards a native prepared smart
   if(outcome==='disposed')await succeeds(page,'dispose')
   else await page.evaluate(({outcome,targetId})=>{
    if(outcome==='paused')window.dispatchEvent(new CustomEvent('sherlock:home-guide-playback',{detail:{runId:'guide-browser-run',sessionId:'guide-browser-session',playing:false}}))
-   else{const workspace=window.guideProbe.registry.for('guide-browser-session');if(outcome==='deleted')workspace.setArtifacts(workspace.getSnapshot().artifacts.filter(node=>node.id!==targetId));else{const before=workspace.getSnapshot().artifacts.find(node=>node.id===targetId);workspace.applyWorkbenchCells(workspace.getWorkbenchCells().map(cell=>cell.id===targetId?{...cell,y:cell.y+10,freePosition:true}:cell),true);window.guideProbe.userSmartY=workspace.getSnapshot().artifacts.find(node=>node.id===targetId).y;if(window.guideProbe.userSmartY<=before.y)throw Error('Native move fixture did not move its target')}}
+   else{
+    const workspace=window.guideProbe.registry.for('guide-browser-session')
+    if(outcome==='deleted')workspace.setArtifacts(workspace.getSnapshot().artifacts.filter(node=>node.id!==targetId))
+    else{
+      const position=()=>workspace.getSnapshot().artifacts.find(node=>node.id===targetId).y
+      const before=position()
+      const cells=workspace.getWorkbenchCells()
+      const bottom=Math.max(...cells.map(cell=>cell.y+cell.h))
+      workspace.protectWorkbenchLayout?.()
+      workspace.applyWorkbenchCells(cells.map(cell=>cell.id===targetId?{id:cell.id,x:0,y:bottom+2,w:cell.w,h:cell.h,freePosition:true}:cell),false)
+      workspace.persist()
+      window.guideProbe.userSmartY=position()
+      if(window.guideProbe.userSmartY<=before)throw Error('Native move fixture did not move its target')
+    }
+   }
   },{outcome,targetId})
+  if (outcome==='moved') {
+    // User changes revoke the local lease even before the sample reply arrives.
+    await expect.poll(()=>inspections.some(r=>r.canvasNodeId===targetId),{timeout:3000}).toBe(true)
+  }
   releaseSmart()
   if(outcome==='paused'){
    await page.waitForTimeout(180)
@@ -1099,12 +1105,16 @@ it.each(['note','ppt'])('keeps a registered %s example editable on the real blan
  const second=await fixture({...options,diskEntries,seedGuideRegistration:false})
  try{await expect.poll(()=>second.page.locator('textarea.uV2eYG_input').isEditable()).toBe(true);expect(second.errors).toEqual([])}finally{await second.page.close()}
 },10000)
-it.each([{guideKind:false,accountOwner:'owner'},{guideKind:'ppt',accountOwner:'other'}])('keeps an ordinary or other-account projectless hero disabled ($guideKind/$accountOwner)',async options=>{
+it.each([{guideKind:false,accountOwner:'owner'},{guideKind:'ppt',accountOwner:'other'}])('allows projectless drafts without claiming an ordinary or other-account hero for a demo ($guideKind/$accountOwner)',async options=>{
  const {page,errors}=await fixture({...options,workspaceItems:[],initialDraft:''})
  try{
   expect(await page.locator('.wSkVaW_root').getAttribute('data-odyssey-page')).toBe('home')
-  expect(await page.locator('textarea.uV2eYG_input').isEditable()).toBe(false)
-  expect(await page.locator('button.uV2eYG_primary').isDisabled()).toBe(true)
+  const input=page.locator('textarea.uV2eYG_input')
+  expect(await input.isEditable()).toBe(true)
+  expect(await page.locator('button.uV2eYG_primary').getAttribute('data-composer-voice-trigger')).toBe('true')
+  await input.fill('独立草稿')
+  expect(await page.evaluate(()=>window.guideProbe.shell.snapshot.draft)).toBe('独立草稿')
+  expect(await page.evaluate(()=>[window.guideProbe.registrationCalls,window.guideProbe.bindingCalls,window.guideProbe.providerCalls])).toEqual([0,0,0])
   expect(await page.evaluate(()=>window.guideProbe.guidePage.directoryChoice('guide-browser-session'))).toBe(null)
   expect(errors).toEqual([])
  }finally{await page.close()}
@@ -1126,7 +1136,7 @@ it.each(['note','ppt'])('reselects a %s example real Workspace through the nativ
   await page.getByRole('button',{name:'选择工作区',exact:true}).click()
   const choice=page.getByRole('menuitem',{name:kind==='note'?'AI 护航研究笔记示例':'公司风格演示示例',exact:true});await choice.waitFor()
   await choice.click();await page.waitForTimeout(70)
-  expect(await page.evaluate(()=>({connections:window.guideProbe.workspaceConnections,archives:window.guideProbe.workspaceArchives,opens:window.guideProbe.workspaceOpens}))).toEqual({connections:[],archives:[],opens:['guide-browser-session']})
+  expect(await page.evaluate(()=>({connections:window.guideProbe.workspaceConnections,archives:window.guideProbe.workspaceArchives,opens:window.guideProbe.workspaceOpens}))).toEqual({connections:[],archives:[],opens:[]})
   expect(await page.evaluate(()=>window.guideProbe.shell.snapshot.draft)).toBe('保留当前示例草稿')
   expect(await page.locator('textarea.uV2eYG_input').isEditable()).toBe(true)
   expect(await page.evaluate(()=>document.querySelector('textarea.uV2eYG_input')===window.guideProbe.originalInput)).toBe(true)
@@ -1134,17 +1144,21 @@ it.each(['note','ppt'])('reselects a %s example real Workspace through the nativ
  }finally{await page.close()}
 },10000)
 
-it.each(['note','ppt'])('keeps the real %s InputBar locked until legacy Workspace registration completes without remounting or losing its draft',async kind=>{
+it.each(['note','ppt'])('keeps the real %s InputBar editable during Workspace registration without remounting or losing its draft',async kind=>{
  const {page,errors}=await fixture({workspaceItems:[],guideKind:kind,initialDraft:'保留绑定前草稿',guideSurface:false,deferRegistration:true})
  try{
   const input=page.locator('textarea.uV2eYG_input')
-  expect(await input.isEditable()).toBe(false)
+  expect(await input.isEditable()).toBe(true)
   expect(await page.evaluate(()=>window.guideProbe.guidePage.directoryChoice('guide-browser-session'))).toBe(null)
-  expect(await page.locator('button.uV2eYG_primary').isDisabled()).toBe(true)
+  expect(await page.evaluate(()=>window.guideProbe.bindingCalls)).toBe(0)
+  await input.focus()
+  await input.evaluate(el=>el.setSelectionRange(el.value.length,el.value.length))
+  await page.keyboard.insertText('补充')
   await page.evaluate(()=>window.guideProbe.releaseWorkspace())
-  await expect.poll(()=>input.isEditable()).toBe(true)
+  await expect.poll(()=>page.evaluate(()=>window.guideProbe.bindingCalls)).toBe(1)
+  expect(await input.isEditable()).toBe(true)
   expect(await page.evaluate(()=>document.querySelector('textarea.uV2eYG_input')===window.guideProbe.originalInput)).toBe(true)
-  expect(await input.inputValue()).toBe('保留绑定前草稿')
+  expect(await input.inputValue()).toBe('保留绑定前草稿补充')
   expect(await page.evaluate(()=>({registration:window.guideProbe.registrationCalls,binding:window.guideProbe.bindingCalls,connections:window.guideProbe.workspaceConnections,archives:window.guideProbe.workspaceArchives,opens:window.guideProbe.workspaceOpens}))).toEqual({registration:1,binding:1,connections:[],archives:[],opens:[]})
   expect(errors).toEqual([])
  }finally{await page.close()}

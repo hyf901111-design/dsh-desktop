@@ -1,6 +1,6 @@
 {
   "name": "sherlock",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "description": "EWork Odyssey local-first desktop knowledge assistant.",
   "desktopName": "com.evanarts.sherlock.desktop",
   "private": true,
@@ -58,7 +58,7 @@
     "fund-service:deploy": "node scripts/deploy-fund-data-service.mjs",
     "package:dir": "npm run build && electron-builder --dir",
     "prepare:bundled-plugin-profile": "node scripts/prepare-bundled-plugin-profile.mjs",
-    "package:formal:dir": "npm run prepare:bundled-plugin-profile && npm run build && electron-builder --dir --publish never --config electron-builder.notarized.cjs --config.mac.notarize=false",
+    "package:formal:dir": "npm run prepare:bundled-plugin-profile && npm run build && electron-builder --dir --publish never --config electron-builder.notarized.cjs --config.mac.notarize=false --config.extraMetadata.eworkBuildPurpose=local-test",
     "package:dev:dir": "npm run build && electron-builder --dir --config electron-builder.dev.cjs",
     "package:dev:win": "node scripts/verify-target.mjs win32 x64 && npm run prepare:bundled-plugin-profile && npm run build && electron-builder --win --x64 --publish never --config electron-builder.dev.cjs",
     "package:mac": "npm run build && electron-builder --mac --publish never && npm run verify:package:mac -- --app auto",

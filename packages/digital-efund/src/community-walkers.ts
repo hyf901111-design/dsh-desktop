@@ -109,10 +109,13 @@ export function streetLife(
   // vertex against that same ray, not the bounding box of a whole tree.
   // This also clips feet and contact shadows behind benches and trunks.
   const anchors = Array.from({length:limit}, () => new T.Vector2())
-  let ready = false
-  const heights = new T.TextureLoader().load(heightURL, () => { ready = true; schedule() })
+  // Only pedestrians sample this atlas, and both shaders read exactly one
+  // channel. Returning straight to a desk should never decode the park.
+  const heights = new T.Texture()
+  heights.format = T.RedFormat
   heights.generateMipmaps = false
   heights.minFilter = heights.magFilter = T.NearestFilter
+  let terrain: HTMLImageElement | undefined
   const shadow = new T.MeshBasicMaterial({ color:0x162217, transparent:true, depthWrite:false })
   const patch = document.createElement('canvas')
   patch.width = patch.height = 48
@@ -225,7 +228,28 @@ export function streetLife(
   let paused = false
   let routes: Street[] = []
   function schedule() {
-    if (!paused && ready && venue && !signal.aborted && !frame && !document.hidden && figures.length) frame = requestAnimationFrame(render)
+    if (paused || !venue || signal.aborted || frame || document.hidden || !figures.length) return
+    if (!terrain) {
+      const image = terrain = new Image()
+      image.onload = () => {
+        if (terrain !== image) return
+        heights.image = image
+        heights.needsUpdate = true
+        schedule()
+      }
+      image.src = heightURL
+    }
+    if (heights.image) frame = requestAnimationFrame(render)
+  }
+  function releaseAtlas() {
+    if (terrain) {
+      terrain.onload = null
+      terrain.removeAttribute('src')
+      terrain = undefined
+    }
+    heights.dispose()
+    heights.image = null
+    target.dispose()
   }
   async function render(now: number) {
     frame = 0
@@ -256,6 +280,7 @@ export function streetLife(
       if (!signal.aborted && !gl.getContext().isContextLost()) console.warn('社区人物暂时无法绘制', error)
     } finally {
       drawing = false
+      if (!venue || paused) releaseAtlas()
     }
     if (!reduced.matches || batch !== figures) schedule()
   }
@@ -298,6 +323,7 @@ export function streetLife(
   function hide() {
     venue = undefined
     forgetPeers()
+    if (!drawing) releaseAtlas()
   }
   function show(next: Venue) {
     hide()
@@ -345,8 +371,6 @@ export function streetLife(
       shadow.map?.dispose()
       shadow.dispose()
       contact.dispose()
-      heights.dispose()
-      target.dispose()
     },
     { once: true },
   )
@@ -356,7 +380,10 @@ export function streetLife(
     pause(value: boolean) {
       paused = value
       last = 0
-      if (!paused) schedule()
+      if (!paused) return schedule()
+      cancelAnimationFrame(frame)
+      frame = 0
+      if (!drawing) releaseAtlas()
     },
     members(people?: Identity[]) {
       current = people

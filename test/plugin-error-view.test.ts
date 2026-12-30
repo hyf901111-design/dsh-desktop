@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   extractPluginName,
   isPluginLoadError,
+  installPluginBootRecovery,
   pluginErrorMessage
 } from '../src/preload/plugin-error-view'
 
@@ -48,18 +49,76 @@ describe('plugin load error detection and extraction', () => {
   })
 })
 
-describe('preload wiring for plugin error handling', () => {
-  it('installs error listeners and connects to unified recovery', async () => {
-    const preload = await readFile('src/preload/index.ts', 'utf8')
+describe('desktop plugin boot recovery', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
 
-    expect(preload).toContain("window.addEventListener('error'")
-    expect(preload).toContain("window.addEventListener('unhandledrejection'")
-    expect(preload).toContain('isPluginLoadError')
-    expect(preload).toContain('harness:open-recovery')
-    expect(preload).toContain('checkBootFailureInDom')
-    expect(preload).toContain('queueBootFailure(errorText)')
-    expect(preload).toContain('pendingBootFailureMessages.join')
-    expect(preload).toContain("document.body?.innerText")
-    expect(preload).toContain("text?.includes('Failed to load plugins')")
+  function fixture() {
+    vi.useFakeTimers()
+    const events = new EventTarget()
+    const unrelated = 'Private note\nFailed to load plugins\nDraft message'
+    const panel = { firstElementChild: { textContent: 'Failed to load plugins' }, innerText: 'Failed to load plugins' }
+    let visible = false
+    const getElementById = (id: string) => visible && id === 'ework-plugin-boot-failure' ? panel : null
+    vi.stubGlobal('window', Object.assign(events, { setTimeout, clearTimeout }))
+    vi.stubGlobal('document', { getElementById, body: { textContent: unrelated, innerText: unrelated } })
+    const recover = vi.fn()
+    const check = installPluginBootRecovery(recover)
+    return { events, recover, check, panel, show(on = true) { visible = on; check() } }
+  }
+
+  it('ignores text quoted in a chat or note and abandoned boot panels', () => {
+    const { check, show, recover, events } = fixture()
+    check()
+    events.dispatchEvent(Object.assign(new Event('error'), { message: 'Failed to load plugins' }))
+    vi.advanceTimersByTime(600)
+    expect(recover).not.toHaveBeenCalled()
+    show()
+    show(false)
+    vi.advanceTimersByTime(600)
+    expect(recover).not.toHaveBeenCalled()
+  })
+
+  it('reads only the failure panel, including sibling diagnostics rendered after its title', () => {
+    const { show, panel, check, recover } = fixture()
+    show()
+    vi.advanceTimersByTime(250)
+    panel.innerText += '\n  @test/one \n\n @test/two\n   loader diagnostic'
+    for (let i = 0; i < 10; i++) check()
+    vi.advanceTimersByTime(200)
+    expect(recover).toHaveBeenCalledExactlyOnceWith('Failed to load plugins\n@test/one\n@test/two\nloader diagnostic')
+    check()
+    vi.advanceTimersByTime(500)
+    expect(recover).toHaveBeenCalledOnce()
+  })
+
+  it('allows the boot panel time to render after an earlier loader error', () => {
+    const { events, recover, panel, show } = fixture()
+    events.dispatchEvent(Object.assign(new Event('error'), { message: sampleScriptError }))
+    vi.advanceTimersByTime(350)
+    show()
+    vi.advanceTimersByTime(200)
+    panel.innerText += '\nlate diagnostic'
+    vi.advanceTimersByTime(220)
+    expect(recover).toHaveBeenCalledExactlyOnceWith(sampleScriptError + '\nFailed to load plugins\nlate diagnostic')
+  })
+
+  it('keeps both loader failures and reports each once even if the boot page is missing', () => {
+    const { events, recover } = fixture()
+    events.dispatchEvent(Object.assign(new Event('error'), { error: new Error(sampleLoaderError) }))
+    for (let i = 0; i < 2; i++) {
+      events.dispatchEvent(Object.assign(new Event('unhandledrejection'), { reason: { message: sampleScriptError } }))
+    }
+    vi.advanceTimersByTime(500)
+    expect(recover).toHaveBeenCalledExactlyOnceWith([sampleLoaderError, sampleScriptError].join('\n'))
+  })
+
+  it('wires the boot check on initial load and subsequent mutations to desktop recovery', async () => {
+    const preload = await readFile('src/preload/index.ts', 'utf8')
+    expect(preload).toMatch(/installPluginBootRecovery\([\s\S]*?ipcRenderer\.invoke\('harness:open-recovery'/)
+    expect(preload).toContain('checkBootFailureInDom()\n  domObserver.observe')
+    expect(preload).toContain('new MutationObserver(records => {\n  checkBootFailureInDom()')
   })
 })

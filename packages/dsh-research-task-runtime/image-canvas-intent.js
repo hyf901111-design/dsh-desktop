@@ -62,12 +62,17 @@ export function imageFactoryNeedsCanvas(text, targeted = false, currentCanvas = 
     const instruction = clause.trim().replace(/^按(?:照)?(?:刚才|刚刚|之前|上面|这个|这套|讨论好?的|刚讨论的).{0,32}?(?:方案|构图|配色|风格|建议)\s*(?=(?:现在|请|直接|开始|生成|绘制|出图))/u, '')
     const request = instruction.replace(/^(?:(?:请(?:你)?|麻烦(?:你)?|能否|能不能|可不可以|可以|我(?:想要?|需要|希望你|要)|帮我|给我|替我|现在|立即|直接|接下来|开始|继续|重新|先|再)\s*)+/u, '')
       .replace(/^(?:(?:please|(?:can|could|would) you|help me|let's|now|go ahead and)\s+)+/iu, '')
-    const output = request.split(/(?:并且?|然后|\b(?:and|then)\b)/iu, 1)[0]
+    // Limiters narrow a specific edit. Keep “只看”, “只读” and “只讨论” intact.
+    const edit = targeted || currentCanvas
+      ? request.replace(/^(?:只|仅仅?|只需)\s*(?=把|将|修改|改|调整|替换|换|移动|删除|放大|缩小)/u, '')
+      : request
+    const output = edit.split(/(?:并且?|然后|\b(?:and|then)\b)/iu, 1)[0]
     const direction=output.replace(quotes,'…')
     const editCopy=(targeted||currentCanvas) && /^(?:(?:(?:把|将)\s*)?(?:海报|画板|画布|模板)?(?:里|上)?的?文案.{0,30}(?:改成|改为|换成|替换|删除)|(?:修改|编辑|替换)(?:一下|现有)?(?:海报|模板)?的?文案(?:里|中|上)的)/u.test(output)
     if (!editCopy && /文案|\bcopy\b/iu.test(direction)) return false
     if (/(?:提示词|教程|方案|思路|建议|步骤|如何|怎么|怎样|需要多久|要多长时间|的(?:时间|费用|价格|限制|步骤|流程)|是什么原理)|\b(?:prompt|tutorial|ideas?|suggestions?|instructions?|how to)\b/iu.test(direction)) return false
-    if (targeted && editCopy) return true
+    if ((targeted || currentCanvas) && /怎么样|好不好|行不行|(?:适合|合适|可行|好看|可以)吗|要不要|是否应该/u.test(direction)) return false
+    if (targeted && (editCopy || /^(?:修改|编辑|更改)(?:一下)?(?:当前)?(?:选中|引用)的?(?:主标题|副标题|标题|文字|文本|颜色|字号|图层)/u.test(output))) return true
     // Elliptical edits rely on a canvas already present for this conversation.
     if (currentCanvas && !/(?:怎么样|好不好|行不行|可行吗|合适吗|适合吗|你觉得|会不会|是否|有什么|好看吗|话题|聊天|回复|回答|模型|输入法|对话语言)|\b(?:topic of conversation|chat topic|reply|answer|language model)\b/iu.test(direction)) {
       if (/^(?:换成|换为|改成|改为|更改成|更改为|更换为|更换成|替换成|替换为|调整为|调整成|改换成)\s*[^\s。！？?]/u.test(output)) return true

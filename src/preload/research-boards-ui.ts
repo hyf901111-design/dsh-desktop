@@ -192,7 +192,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     activeSession: string | null = null,
     navigation = 0
   const researchTitles = new Map<string, () => void>()
-  const activations = new Map<string, Promise<void>>()
+  const activations = new Map<string, { turn: number; pending: Promise<void> }>()
   const activationErrors = new Map<string, string>()
   const listeners = new Set<() => void>(),
     editors = new Map<string, EditState>(),
@@ -1403,13 +1403,16 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
 
   const selectionIntent = () => typeof deps.sessions.selectionIntent === 'function' ? deps.sessions.selectionIntent() : current()
-  function prepareHistorySelection(id: string) {
-    if (doc.body.dataset.workspaceSurface !== 'image-factory') return
+  function prepareHistorySelection(id: string, view?: 'research') {
+    const surface = doc.body.dataset.workspaceSurface
+    const leaveWelcome = surface === 'app-welcome' && view === 'research'
+    if (surface !== 'image-factory' && !leaveWelcome) return
     const target = deps.sessions.list.getSnapshot().byId[id]
     if (!target || target.removed || deps.sessions.officeSessionHidden?.(id)) return
-    // The image tab reconciler runs synchronously inside sessions.open().
-    // Give up its selection only for an explicit, available history destination.
-    doc.dispatchEvent(new win.CustomEvent('sherlock:sidebar-document-will-open', {detail:{history:true,sessionId:id}}))
+    // Hand off only after validating the destination. The image tab reconciler
+    // runs synchronously in sessions.open(), and a welcome page can cover it.
+    const detail = leaveWelcome ? { view, sessionId: id } : { history: true, sessionId: id }
+    doc.dispatchEvent(new win.CustomEvent('sherlock:sidebar-document-will-open', { detail }))
   }
   const openingPreview = boardOpeningPreview(doc)
   cleanups.push(openingPreview.cancel, deps.sessions.list.subscribe(() => openingPreview.selectionChanged(current())))
@@ -1426,13 +1429,23 @@ export function createResearchBoardsPage(deps: PageDependencies) {
   }
   async function openBoard(boardId: string) {
     historyPreview.cancel()
-    const turn = ++navigation, generation = state.account.generation, selected = selectionIntent()
-    const stillOpening = () => !disposed && turn === navigation && generation === state.account.generation && selected === selectionIntent()
     // The account-scoped directory already identifies pinned local sessions.
     // Wait for the native catalog before opening a cached local session.
     const known = state.account.status === 'ready' && state.account.user &&
       state.boards.find(board => board.boardId === boardId && board.pinned && board.localSessionId)
     const knownSession = known && known.localSessionId
+    const selected = selectionIntent()
+    // Reopening the same pinned session must not invalidate its only read.
+    // A navigation away and back, even to the same id, requires a new one.
+    if (knownSession && knownSession === activeSession && selected === knownSession && !missingSession(knownSession)) {
+      const loading = activations.get(knownSession)
+      if (loading?.turn === navigation) {
+        await loading.pending
+        return knownSession
+      }
+    }
+    const turn = ++navigation, generation = state.account.generation
+    const stillOpening = () => !disposed && turn === navigation && generation === state.account.generation && selected === selectionIntent()
     if (knownSession) {
       const loading = waitForBoardSession(knownSession)
       if (loading) {
@@ -1441,7 +1454,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         if (!stillOpening()) return knownSession
       }
       if (!missingSession(knownSession)) {
-        prepareHistorySelection(knownSession)
+        prepareHistorySelection(knownSession, 'research')
         const preview = previewSavedBoard(knownSession)
         if (preview?.painted) {
           await preview.painted
@@ -1486,7 +1499,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       const id = await pending
       if (disposed || turn !== navigation || generation !== state.account.generation || ![selected, id].includes(selectionIntent())) return id
       stopDirectoryPreview()
-      prepareHistorySelection(id)
+      prepareHistorySelection(id, 'research')
       const preview = previewSavedBoard(id)
       try { prime(id); deps.sessions.open(id) }
       finally { preview?.opened() }
@@ -1535,8 +1548,11 @@ export function createResearchBoardsPage(deps: PageDependencies) {
       return
     }
     if (activeSession === wanted) {
-      notify()
-      return wanted ? activations.get(wanted) : undefined
+      const loading = wanted ? activations.get(wanted) : undefined
+      if (!loading || loading.turn === navigation) {
+        notify()
+        return loading?.pending
+      }
     }
     if (activeSession) clearPresence(activeSession)
     activeSession = wanted
@@ -1549,7 +1565,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
     // stale replies cannot clear a newer board's loading UI.
     let complete!: () => void
     const pending = new Promise<void>(resolve => { complete = resolve })
-    if (wanted) activations.set(wanted, pending)
+    if (wanted) activations.set(wanted, { turn, pending })
     notify()
     void (async () => {
       try {
@@ -1567,7 +1583,10 @@ export function createResearchBoardsPage(deps: PageDependencies) {
           }
         }
       } finally {
-        if (wanted && activations.get(wanted) === pending) activations.delete(wanted)
+        if (wanted && activations.get(wanted)?.pending === pending) {
+          activations.delete(wanted)
+          if (!valid() && activeSession === wanted) activeSession = null
+        }
         complete()
         if (!disposed) notify()
       }
@@ -2170,7 +2189,7 @@ export function createResearchBoardsPage(deps: PageDependencies) {
         if (disposed || turn !== navigation || generation !== state.account.generation || selected !== selectionIntent()) return
       }
       if (missingSession(id)) throw Error('该看板的会话已不可用。')
-      prepareHistorySelection(id)
+      prepareHistorySelection(id, 'research')
       const preview = previewSavedBoard(id)
       if (preview?.painted) {
         await preview.painted

@@ -150,7 +150,12 @@ export function ConversationComponentCard({sessionId,manifest}){
   const receive=event=>{
    const live=current.current,frame=host?.querySelector('iframe[data-research-html-artifact]'),data=event.data
    if(scope.current!==own||!host?.isConnected||!frame?.isConnected||event.source!==frame.contentWindow||live?.id!==componentId||live.sessionId!==sessionId||live.node?.containerSpec?.html!==html)return
-   if(!data||typeof data!=='object'||Array.isArray(data)||data.type!=='sherlock-workbench-content-size'||Object.keys(data).length!==3+Number(data.intrinsicMetrics===true||data.intrinsicTable===true)+Number(data.intrinsicTable===true&&data.scrollableRows===true)||!Object.hasOwn(data,'width')||!Object.hasOwn(data,'height')||!Number.isInteger(data.width)||data.width<1||data.width>2400||!Number.isInteger(data.height)||data.height<1||data.height>12000)return
+   if(!data||typeof data!=='object'||Array.isArray(data)||data.type!=='sherlock-workbench-content-size'||!Object.hasOwn(data,'type')||!Object.hasOwn(data,'width')||!Object.hasOwn(data,'height')||!Number.isInteger(data.width)||data.width<1||data.width>2400||!Number.isInteger(data.height)||data.height<1||data.height>12000)return
+   // Mirror the sandbox envelope. Open details temporarily expand the body
+   // and cannot simultaneously request a bounded, scrollable table.
+   const intrinsic=data.intrinsicMetrics===true||data.intrinsicTable===true,disclosureOpen=data.disclosureOpen===true
+   const scrollableRows=data.intrinsicTable===true&&data.scrollableRows===true&&!disclosureOpen
+   if(Object.keys(data).length!==3+Number(intrinsic)+Number(disclosureOpen)+Number(scrollableRows))return
    setHeight(previous=>previous===data.height?previous:data.height)
   }
   window.addEventListener('message',receive)

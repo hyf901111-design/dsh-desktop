@@ -157,7 +157,7 @@ describe('Figma cartesian templates',()=>{
  it.each(['area','stackedArea','bar','groupedBar','stackedBar','horizontal','lollipop','combo'])('%s keeps its zero baseline for magnitude comparison',variant=>{
    const svg=cartesianChartSvg(data(variant,{series:[{name:'A',values:[90,100,103]}]}));
    const ticks=svg.elements.filter(el=>el.tag==='text').slice(0,5).map(el=>el.children[0]);
-   expect(ticks[0]).toBe('0');expect(ticks[4]).toBe(['horizontal','lollipop'].includes(variant)?'120':'103');
+   expect(ticks[0]).toBe('0');expect(ticks[4]).toBe(['horizontal','lollipop','bar','groupedBar','stackedBar'].includes(variant)?'120':'103');
  });
  it('rejects malformed and semantically impossible charts without fabricating replacement values',()=>{
    for(const broken of [data('percentBar',{series:[{name:'A',values:[1,-1,0]}]}),data('dumbbell',{series:[{name:'A',values:[1,2,3]}]}),data('area',{series:[{name:'A',values:[1,null,2]}]}),data('combo',{series:[{name:'A',values:[1,2,3],kind:'pie'}]})]){
@@ -181,11 +181,20 @@ describe('Figma cartesian templates',()=>{
  it('stacks positive and negative values separately and re-stacks visible series in a fixed domain',()=>{
    const spec=data('stackedBar',{labels:['A'],series:[{name:'up1',values:[20]},{name:'up2',values:[30]},{name:'down',values:[-10]}]});
    const full=cartesianChartSvg(spec), hidden=cartesianChartSvg(spec,620,[false,true,true]);
-   // Domain -10..50: y(0)=177.666..., y(30)=80.666..., y(50)=16.
-   expect(full.markup).toContain('y="16"');
-   const rect=hidden.markup.match(/<g data-series="1"><rect[^>]+y="([^"]+)"[^>]+height="([^"]+)"/);
-   expect(Number(rect[1])).toBeCloseTo(80.6666667);
-   expect(Number(rect[2])).toBeCloseTo(97);
+   // Rounded ticks span -20..60. Hiding the first positive series moves
+   // the second to the baseline, while its magnitude and negatives stay fixed.
+   const ticks=svg=>svg.elements.filter(el=>el.tag==='text').slice(0,5).map(el=>el.children[0])
+   expect(ticks(full)).toEqual(['-20','0','20','40','60'])
+   expect(ticks(hidden)).toEqual(ticks(full))
+   const bars=svg=>Object.fromEntries([...svg.markup.matchAll(/<g data-series="(\d+)"><rect[^>]+y="([^"]+)"[^>]+height="([^"]+)"/g)]
+     .map(([,id,y,height])=>[id,{y:Number(y),height:Number(height)}]))
+   const all=bars(full), subset=bars(hidden)
+   expect(all[1].y+all[1].height).toBeCloseTo(all[0].y)
+   expect(all[0].y+all[0].height).toBeCloseTo(all[2].y)
+   expect(subset[1].y+subset[1].height).toBeCloseTo(subset[2].y)
+   expect(subset[1].height).toBeCloseTo(all[1].height)
+   expect(subset[1].height).toBeCloseTo(3*all[2].height)
+   expect(subset[2]).toEqual(all[2])
  });
  it('percent bars use original non-negative magnitudes and handle zero totals',()=>{
    const spec=data('percentBar',{labels:['A','B'],series:[{name:'one',values:[1,0]},{name:'two',values:[3,0]}]});

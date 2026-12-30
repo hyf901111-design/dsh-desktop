@@ -4,7 +4,7 @@ import {financialOwnershipDataIssue,renderFinancialOwnership,FINANCIAL_OWNERSHIP
 import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js';
 import {readTemplateModel,templateFor} from '../packages/dsh-research-task-runtime/component-template-registry.js';
 import {marketVariant} from '../packages/dsh-research-task-runtime/workbench-design-contract.js';
-import {WORKBENCH_EARLY_PLAN} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js';
+import {simulatedWorkbenchPlan} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js';
 import {createWorkbenchRefreshSurface} from '../packages/dsh-research-task-runtime/workbench-refresh.js';
 import {templateSourceDataIssue} from '../packages/dsh-research-task-runtime/template-data-contract.js';
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js';
@@ -17,7 +17,7 @@ describe('source insider and institutional ownership templates',()=>{
   const output=acceptArtifactOutput(JSON.stringify(s));expect(typeof output).toBe('string');const spec=JSON.parse(output);
   expect(readTemplateModel(spec).data).toEqual(s);
   expect(templateFor(s)?.figma).toBe(s.variant==='insider-trading'?'1917:349065':'1917:350110');
-  expect(WORKBENCH_EARLY_PLAN).toContain(FINANCIAL_OWNERSHIP_FIELDS[s.variant]);
+  expect(simulatedWorkbenchPlan('market.'+s.variant)).toContain(FINANCIAL_OWNERSHIP_FIELDS[s.variant]);
  });
  it('routes each Chinese card title before a repeated multi-card prompt',()=>{
   expect(marketVariant({title:'内幕交易来源记录',prompt:'创建内幕交易和机构持仓'})).toBe('insider-trading');

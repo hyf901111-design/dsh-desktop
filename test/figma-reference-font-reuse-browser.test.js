@@ -9,7 +9,11 @@ import {patchComposerDeliverablePreview} from '../scripts/lib/figma-composer-del
 const evidence='/tmp/home-skill-font-reuse-browser-20261024'
 let browser,entry,source,styles
 beforeAll(async()=>{
- source=patchComposerDeliverablePreview(patchFigmaInlineReferences(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')))
+ // The resident client already has downstream actions and restore records.
+ // Exercise that bundle intact, just as the desktop loads it.
+ const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
+ const prepared=installed.includes('/* sherlock-figma-inline-reference-v1 */')?installed:patchFigmaInlineReferences(installed)
+ source=(prepared.includes('/* sherlock:composer-deliverable-preview:input:v3 */')?prepared:patchComposerDeliverablePreview(prepared))
   .replace('exports.SessionInputShell = SessionInputShell;','exports.SessionInputShell = SessionInputShell;exports.__testInputBar=InputBar;')
  styles=[...source.matchAll(/const css(?:\$\d+)? = ("(?:[^"\\]|\\.)*");/g)].map(match=>JSON.parse(match[1])).filter(css=>css.includes('.uV2eYG_')).join('\n')+'\n'+readFileSync('src/preload/figma-inline-references.css','utf8')
  const output=await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`

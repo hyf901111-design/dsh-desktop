@@ -66,6 +66,8 @@ describe('isolated download-only update channel',()=>{
   it('downloads real bounded bytes, emits true progress and completes without any installer path',async()=>{
     await ready();artifact.delay=250;await manager.downloadAvailableUpdate()
     expect(manager.getUpdateStatus().phase).toBe('downloaded')
+    expect(manager.getUpdateStatus().localUpdateMode).toBe('download-only')
+    expect(fake.messages.at(-1)).toMatchObject({phase:'downloaded',localUpdateMode:'download-only'})
     expect(fake.messages.some(s=>s.phase==='downloading'&&s.percent>0&&s.percent<100&&s.totalBytes===bytes.length)).toBe(true)
     const dirs=await readdir(appData);expect(dirs).toHaveLength(1)
     const cache=join(appData,dirs[0]!,'cache','acceptance-fixture','pending')

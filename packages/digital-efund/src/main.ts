@@ -18,9 +18,11 @@ import type { StageLayout } from './actors'
 import { areas, focus, Tour, type Area } from './camera'
 import { createRenderer } from './render'
 import { daylight, lighting } from './lighting'
+import { createComputer } from './computer'
+import { officeComputers } from './office-computers'
 import { createVenueHome } from './venue-home'
 import { bind } from './controls'
-import { mountChat } from './chat'
+import { mountChat, type OfficeState } from './chat'
 import { makeStaff } from './actors'
 import { Room } from './room'
 import { pointsAtRoom } from './meeting-display'
@@ -37,34 +39,89 @@ function notice(text: string) {
 }
 
 async function start() {
-  if (
-    !canvas.getContext('webgl2', {
-      alpha: false,
-      antialias: false,
-      stencil: false,
-      powerPreference: 'high-performance',
-    })
-  ) {
-    document.getElementById('dock')!.hidden = true
-    return notice('请开启浏览器的 WebGL 2 硬件加速后重新打开。')
-  }
+  let context: WebGL2RenderingContext | null = null
   // Only assemble the requested venue. Keep the shared avatar rigs, renderer,
   // message ports and draft controls alive for the entire document lifetime.
   const root = document.documentElement
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   const abort = new AbortController()
   const { signal } = abort
+  // An iframe can leave while its assets are still loading. Release the
+  // drawing buffers on permanent teardown, never on a tab hide or BFCache.
+  window.addEventListener('pagehide', (event) => {
+    if (event.persisted) return
+    abort.abort()
+    if (context && !context.isContextLost()) context.getExtension('WEBGL_lose_context')?.loseContext()
+  }, { signal })
+  const returning = desktop?.returning
+  let sameSession = true
+  if (returning)
+    window.addEventListener('odyssey:office-session', () => { sameSession = false }, { once: true, signal })
+  if (returning === 'office') root.dataset.odysseyVenue = 'office'
   let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
   if (!desktop) root.toggleAttribute('data-night', daylight(new Date()).night >= 0.5)
-  const home = createVenueHome(reduce, signal)
+  let desks: ReturnType<typeof officeComputers> | undefined
+  const computer = createComputer(signal)
+  const home = createVenueHome(reduce, signal, computer)
   // Keep explicit camera and rehearsal links direct. The application opens
   // on the community map, with the last confirmed venue selected.
   const direct = !desktop && /^#(area=|look=|connect$|meeting$|rehearsal$)/.test(location.hash)
-  if (!direct) home.show(venue)
+  if (!direct) home.show(venue, false, !!returning)
   // Decode the map alongside the first 3D frame, without waiting for the roster or chat.
-  const mapReady = desktop && home.decodeMap()
+  let mapReady = desktop && !returning ? home.decodeMap() : undefined
+  // On return, attach while the venue loads. A house also needs private
+  // chat even when there is no public venue to receive its roster yet.
+  let room: Room
+  let pendingState: OfficeState | undefined
+  function applyState(state: OfficeState) {
+    if (!room) {
+      pendingState = state
+      return
+    }
+    home.members(state.people)
+    desks?.assign(state.visible)
+    const seat = computer.current
+    if (seat && 'desk' in seat && !state.visible.some(p => !p.visiting && p.id === seat.id && p.deskId === seat.desk))
+      computer.dismiss()
+    room.setState(state)
+  }
+  const connectChat = () => mountChat(applyState, signal, id => room?.open(id), venue)
+  const returnChat = returning ? connectChat() : undefined
   const surfaces = new Surfaces()
+  if (returning === 'home') {
+    const stop = await desktop?.returnStop
+    if (signal.aborted) return
+    home.attachHills(surfaces)
+    // The house owns its renderer. Wait for the actual exit before allocating
+    // the main drawing buffer, park, office model and staff.
+    let leave!: () => void
+    const left = new Promise<void>(resolve => { leave = resolve })
+    const restored = sameSession && stop && 'lot' in stop && await home.resumeHouse(stop, leave)
+    if (signal.aborted) return
+    if (restored) {
+      status.hidden = true
+      requestAnimationFrame(revealTown)
+      await left
+      if (signal.aborted) return
+    }
+    home.showMap()
+    if (!restored) mapReady = home.decodeMap()
+  }
+  // The hillside has no office signage. Only decode and paint it when
+  // opening the map or a public building, never on a direct house return.
   await surfaces.load()
+  if (signal.aborted) return
+  context = canvas.getContext('webgl2', {
+    alpha: false,
+    antialias: false,
+    stencil: false,
+    powerPreference: 'high-performance',
+  })
+  if (!context) {
+    abort.abort()
+    document.getElementById('dock')!.hidden = true
+    return notice('请开启浏览器的 WebGL 2 硬件加速后重新打开。')
+  }
   type World = Awaited<ReturnType<typeof buildOffice>> & {
     light: ReturnType<typeof lighting>
     layout?: StageLayout
@@ -86,18 +143,36 @@ async function start() {
       world = { ...level, light: lighting(level.scene, surfaces, venue === 'mcdonalds') }
     }
     if (venue !== 'theater') world.section = townShell(world.scene, venue, surfaces)
+    if (venue === 'office' && desktop?.computer) {
+      desks = officeComputers(world.scene, surfaces, openDesk)
+    }
     cache.set(venue, world)
     return world
   }
   let world = await load(venue)
+  if (signal.aborted) return
   // A choice can arrive over the client port while the first model is loading.
   if (desktop && venue !== toVenue(root.dataset.odysseyVenue)) {
     venue = toVenue(root.dataset.odysseyVenue)
     world = await load(venue)
+    if (signal.aborted) return
   }
   const renderer = createRenderer(canvas, world.steam, venue)
   const park = createParkView(renderer.gl, surfaces)
-  home.attachPark(renderer.gl, surfaces, park.street)
+  let bufferWidth = 0, bufferHeight = 0
+  if (returning !== 'home') home.attachHills(surfaces)
+  // Pedestrians share the context, but draw into their own small atlas.
+  // The full-size drawing buffer is only needed for a street or a room.
+  let viewportPending = true
+  function prepareViewport() {
+    if (!viewportPending || !bufferWidth || !bufferHeight) return
+    renderer.resize(bufferWidth, bufferHeight)
+    viewportPending = false
+  }
+  home.attachPark(renderer.gl, surfaces, (...args) => {
+    prepareViewport()
+    park.street(...args)
+  })
   const display = new T.Group()
   world.north.add(display)
   let frame = 0,
@@ -119,7 +194,7 @@ async function start() {
   const tour = new Tour(request, reduce)
   const staff = makeStaff(world.scene, surfaces, !!desktop, world.layout)
   let chat: ReturnType<typeof mountChat>
-  const room = new Room(
+  room = new Room(
     tour,
     staff,
     display,
@@ -134,15 +209,11 @@ async function start() {
       }
     },
   )
-  chat = mountChat(
-    (state) => {
-      home.members(state.people)
-      room.setState(state)
-    },
-    signal,
-    (id) => room.open(id),
-    venue,
-  )
+  chat = returnChat ?? connectChat()
+  if (pendingState) {
+    applyState(pendingState)
+    pendingState = undefined
+  }
   let theater: ReturnType<typeof mountTheater> | undefined
   const portrait = document.getElementById('speaker-avatar') as HTMLButtonElement
   const reflectFollow = () => {
@@ -232,6 +303,14 @@ async function start() {
     readAtDesk(open, turn, slot)
   }, {signal})
   window.addEventListener('odyssey:office-session', () => readAtDesk(false), {signal})
+  function openDesk(index: number, event: MouseEvent) {
+    if (venue !== 'office' || home.visible || switching || room.preview || computer.current) return
+    if (room.isOpen) room.close()
+    chat.hover(undefined, -1, -1)
+    desks?.open(index, tour, computer, event)
+    if (computer.current) computer.rememberPark(park.photograph())
+    request()
+  }
   bind(
     canvas,
     tour,
@@ -242,8 +321,13 @@ async function start() {
     },
     (x, y, select, tap) => {
       if (tour.travelling) return false
-      const person = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
+      const hit = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
+      const person = hit?.person
       if (tour.visit.anchored) return false
+      if (venue === 'office' && !room.preview && desks?.pick(x, y, tap, hit?.foreground)) {
+        chat.hover(undefined, -1, -1)
+        return true
+      }
       if (person?.mine && !room.preview) {
         if (select) {
           chat.hover(undefined, -1, -1)
@@ -279,15 +363,13 @@ async function start() {
     },
     signal,
   )
-  let bufferWidth = 0,
-    bufferHeight = 0
   const resize = (force = false) => {
     const { clientWidth: w, clientHeight: h } = canvas
     if (lost || !w || !h) return
     if (!force && w === bufferWidth && h === bufferHeight) return
     bufferWidth = w
     bufferHeight = h
-    renderer.resize(w, h)
+    viewportPending = true
     tour.resize(w, h)
     home.refreshStreet()
   }
@@ -347,15 +429,27 @@ async function start() {
     { signal },
   )
 
+  function presentFirstView() {
+    status.hidden = true
+    if (canvas.dataset.ready) return
+    canvas.dataset.ready = 'true'
+    if (home.visible) home.refreshStreet()
+    if (mapReady) void mapReady.then(() => requestAnimationFrame(revealTown))
+    else if (returning === 'office') requestAnimationFrame(revealTown)
+  }
   function paint(now: number) {
     frame = 0
+    // Hold the first office paint until the restored desk is confirmed.
+    if (home.deferred) return
     if (!bufferWidth || !bufferHeight) {
       resize()
       if (!bufferWidth || !bufferHeight) return
     }
     const arrival = home.arrival(now)
     if (!home.visible && pendingDesk) readAtDesk(true, pendingDesk.turn, pendingDesk.slot)
-    const browsing = home.visible && !arrival && !!canvas.dataset.ready
+    // The opaque map is already a complete view. Do not upload a hidden
+    // district, room, shadow maps and post-processing targets behind it.
+    const browsing = home.visible && !arrival
     if (!redraw && last && now - last < (browsing ? 110 : 1000 / 30 - 1)) {
       loop()
       return
@@ -370,6 +464,9 @@ async function start() {
     staff.advance(steps)
     const view = tour.update(now, arrival, tour.following ? staff.ownerAnchor : undefined)
     reflectFollow()
+    const atComputer = tour.visit.kind === 'computer'
+    desks?.place(venue === 'office' && !home.visible && !room.preview && !tour.travelling && !atComputer
+      ? tour.camera : undefined, bufferWidth, bufferHeight)
     const projection = tour.travelling ? 'moving' : view.eye ? 'inside' : 'overview'
     if (canvas.dataset.projection !== projection) canvas.dataset.projection = projection
     const date = new Date()
@@ -383,24 +480,27 @@ async function start() {
       clock = stamp
     }
     world.update?.(elapsed, tour.speaking)
-    const walls = projection + '|' + world.cutaway(view)
+    const walls = projection + '|' + world.cutaway(view, atComputer ? tour.camera : undefined)
     const progress = staff.update(elapsed, view.yaw, view.eye ? view : undefined)
     room.update(progress, steps)
     // Keep live assignments moving while browsing, but don't redraw a
     // hidden WebGL viewport or run an idle lobby at the full frame rate.
     if (browsing) {
+      presentFirstView()
       if (!paused && staff.life.meeting) loop()
       return
     }
+    prepareViewport()
     if (world.cinema) theater?.follow()
     const silhouette = walls + '|' + (world.section?.(view, root.hasAttribute('data-night'), arrival?.progress) ?? 0)
     const shadows = silhouette !== key || timeChanged || now - lastShadow > 88
     if (shadows) lastShadow = now
     key = silhouette
-    const backdrop = park.draw(tour.camera, venue, root.hasAttribute('data-night'), bufferWidth, bufferHeight, arrival?.progress)
+    const backdrop = park.draw(tour.camera, venue, root.hasAttribute('data-night'), bufferWidth, bufferHeight, arrival?.progress, atComputer)
     if (backdrop && world.cinema) backdrop.opacity *= 1 - world.cinema.darkness * 0.87
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows, backdrop)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
+    if (computer.current && 'desk' in computer.current) computer.capture(canvas)
     if (waitingForDesk !== undefined && !tour.travelling && tour.visit.anchored) {
       window.dispatchEvent(new CustomEvent('odyssey:reading-ready', {detail:waitingForDesk}))
       waitingForDesk = undefined
@@ -409,12 +509,9 @@ async function start() {
       home.presented()
       request()
     }
-    status.hidden = true
-    if (!canvas.dataset.ready) {
-      canvas.dataset.ready = 'true'
-      if (home.visible) home.refreshStreet()
-      if (mapReady) void mapReady.then(() => requestAnimationFrame(revealTown))
-    }
+    presentFirstView()
+    if (atComputer && !tour.travelling && computer.current && !computer.ready) computer.arrived()
+    if (atComputer && computer.ready) return
     if (view.moving) request()
     else if (!paused) loop()
   }
@@ -538,11 +635,9 @@ async function start() {
     },
     { signal },
   )
-  window.addEventListener(
-    'pagehide',
-    (event) => {
-      if (event.persisted) return
-      abort.abort()
+  signal.addEventListener(
+    'abort',
+    () => {
       clearInterval(timer)
       cancelAnimationFrame(frame)
       const materials = new Set<T.Material>()
@@ -567,8 +662,24 @@ async function start() {
       park.dispose()
       renderer.dispose()
     },
-    { signal },
+    { once: true },
   )
+  if (returning === 'office') {
+    const stop = await desktop?.returnStop
+    if (signal.aborted) return
+    if (sameSession && stop && 'desk' in stop && stop.park) await park.restore(stop.park, signal)
+    if (signal.aborted) return
+    if (sameSession && stop && 'desk' in stop && await home.resumeOffice()) {
+      if (!sameSession || !desks?.restore(stop, tour)) park.invalidate()
+      request()
+      return
+    }
+    if (signal.aborted) return
+    park.invalidate()
+    home.showMap()
+    mapReady = home.decodeMap()
+    request()
+  }
 }
 start().catch((error) => {
   console.error(error)

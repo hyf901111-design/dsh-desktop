@@ -3,6 +3,8 @@ import { readFloor, type FloorPlan } from '../../../src/shared/town-floor'
 import { homeEditor } from './hills-editor'
 import { parkAddresses, residentialMarker } from './hills-outer'
 import { porch } from './hills-porch'
+import { labelComputer, type Computer, type HomeStop, type Stop } from './computer'
+import { placeMonitor } from './monitor-outline'
 import { createMarket } from './hills-market'
 import { hallBase, hallFocus, type MarketTrip } from './market-flight'
 import { workshopSite } from './hills-plan'
@@ -36,6 +38,7 @@ export function createHills(
   signal: AbortSignal,
   view: () => MapView,
   pause: (paused: boolean) => void,
+  computer: Computer,
 ) {
   const style = document.createElement('style')
   style.textContent = css
@@ -71,6 +74,7 @@ export function createHills(
     store.style.width = (19.22 * scene.lens.scale * 100) / plan.width + '%'
     store.hidden = false
   }
+  let restoreMap: (() => void) | undefined
   let directMarket = false
   let returningHome: { person: Resident; arrange: boolean } | undefined
   const modal = document.createElement('dialog')
@@ -131,16 +135,22 @@ export function createHills(
   function pictureKey(residents: Resident[], available: number[]) {
     return JSON.stringify([night, residents, available])
   }
-  function paint(residents: Resident[], available: number[] = [], active?: HillsStage) {
+  function paint(data?: TownHomes, active?: HillsStage) {
     if (!surfaces) return
+    const residents = data?.homes.filter(r => districtOf(r.lot) === preferredArea) ?? []
+    const available = offeredLots(data).filter(lot => districtOf(lot) === preferredArea)
     south.hidden = residents.length > 0 || !available.length
     button.toggleAttribute('data-vacant', available.length > 0)
     const key = pictureKey(residents, available)
-    if (picture === key && (parked || active)) return
+    const inPark = active && active.page < 0
+    if (picture === key && (parked || active)) {
+      outer.paint(data, night)
+      return
+    }
     release()
     try {
       const scene =
-        active ??
+        (inPark ? undefined : active) ??
         (parked = new HillsStage(
           document.createElement('canvas'),
           residents,
@@ -148,13 +158,13 @@ export function createHills(
           surfaces,
           reduced,
           locate,
-          true,
           preferredArea,
         ))
-      scene.aerial(image, !!active)
+      scene.aerial(image, scene === active, false, renderer => outer.paint(data, night, renderer))
       placeStore(scene)
       picture = key
       image.setAttribute('data-ready', '')
+      if (inPark) release()
     } catch (error) {
       erase()
       console.warn('住宅全景暂时无法显示', error)
@@ -176,11 +186,7 @@ export function createHills(
         preferredOrg = data?.organization?.id
       }
       preferredArea = Math.min(preferredArea, townPages(data) - 1)
-      paint(
-        data?.homes.filter((r) => districtOf(r.lot) === preferredArea) ?? [],
-        offeredLots(data).filter((lot) => districtOf(lot) === preferredArea),
-      )
-      outer.paint(data, night)
+      paint(data)
       timer = window.setTimeout(() => refreshOverview(true), interval)
     })()
   }
@@ -486,7 +492,44 @@ export function createHills(
     controls.wrapper.toggleAttribute('data-home', !!p)
     locate()
   }
-  function locate() {
+  const computers: HTMLButtonElement[] = []
+  function openScreen(index: number, event: MouseEvent) {
+    const person = stage?.currentParcel?.home
+    if (!person || !stage || stage.moving || reading || leaving || returning || refreshing || computer.current) return
+    const screen = stage.computers()[index]
+    if (!screen) return
+    const stop = { id: person.id, lot: person.lot, org: homes?.organization?.id, index, focused: stage.people()?.focused }
+    if (computer.open(event, stop, screen.ratio, () => stage?.computer(undefined, menu))) {
+      locateComputers()
+      stage.computer(index, computer.arrived)
+    }
+  }
+  function locateComputers() {
+    const screens = desktop?.computer && !reading && !returning && !refreshing && !stage?.moving && !computer.current ? stage?.computerOutlines() ?? [] : []
+    while (computers.length > screens.length) computers.pop()!.remove()
+    screens.forEach((outline, index) => {
+      let button = computers[index]
+      if (!button) {
+        button = document.createElement('button')
+        button.type = 'button'
+        button.dataset.computer = String(index)
+        const person = stage?.currentParcel?.home
+        labelComputer(button, person?.owner || person?.name)
+        button.setAttribute('aria-haspopup', 'dialog')
+        button.onclick = event => openScreen(index, event)
+        controls.awards.after(button)
+        computers.push(button)
+      }
+      placeMonitor(button, outline)
+    })
+  }
+  function locate(rendered?: HTMLCanvasElement) {
+    // Only the renderer's callback still owns a valid WebGL back buffer.
+    if (computer.current && 'lot' in computer.current) {
+      if (stage && rendered === stage.canvas) computer.capture(stage.canvas)
+      return
+    }
+    locateComputers()
     const people = !reading && !returning && !refreshing ? stage?.people() : undefined
     self.place(people?.self, people?.focused)
     host.place(desktop?.openPeer && homes?.organization ? people?.peer : undefined, false, stage?.currentParcel?.home.owner)
@@ -594,13 +637,20 @@ export function createHills(
     reading = false
     window.dispatchEvent(new Event('odyssey:leave-study'))
   }
-  function changeArea(index: number, keep = false) {
+  function paintArea(current: HillsStage) {
+    if (!homes) return
+    if (current.page >= 0) preferredArea = current.page
+    paint(homes, current)
+  }
+  function changeArea(index: number, keep = false, resume?: Stop & HomeStop) {
     if (!homes || !modal.open || !surfaces) return
     area = index
     const inPark = index < 0
     const residents = homes.homes.filter((r) => districtOf(r.lot) === index)
-    const old = stage
-    const same = keep && old?.currentParcel && !returning && residents.some((r) => r.id === old.currentParcel?.home.id)
+    const old = keep && stage?.bookmark()
+    const same = old && old.resident !== undefined && !returning && residents.some((r) => r.id === old.resident)
+    const stop = computer.current
+    const screen = stop && 'lot' in stop ? stop : undefined
     if (!same) loseStudy()
     mouse = undefined
     controls.wrapper.removeAttribute('data-dragging')
@@ -613,9 +663,13 @@ export function createHills(
     canvas.setAttribute('aria-label', '住宅地图，可拖动或滚轮缩放')
     sites.close()
     controls.wrapper.replaceChildren(canvas)
+    // Keep only the view while switching districts. Release the detached
+    // renderer before allocating a new one, including during roster updates.
+    stage?.dispose()
+    stage = undefined
     sites.bind(controls.wrapper, homes, index)
     try {
-      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, false, index)
+      stage = reuse ?? new HillsStage(canvas, residents, night, surfaces, reduced, locate, index, resume?.lot)
       if (reuse) stage.arrive(view().w, view().h)
       // Follow the exact garden that was clicked. The old projection is
       // usable only after the same organization and residents are verified.
@@ -627,18 +681,30 @@ export function createHills(
         picture = ''
       }
       preferredOrg = homes.organization?.id
-      if (inPark) {
-        const locals = homes.homes.filter((r) => districtOf(r.lot) === preferredArea)
-        const empty = offers.filter((lot) => districtOf(lot) === preferredArea)
-        if (picture !== pictureKey(locals, empty)) paint(locals, empty)
+      if (resume) {
+        // The client is already playing the flight back. Render the room at
+        // its original lens, without first painting a street or an atlas.
+        const parcel = stage.parcels.find(p => p.home.id === resume.id && p.home.lot === resume.lot)
+        if (!parcel || preferredOrg !== resume.org) throw Error('住宅位置已变化')
+        if (!inPark) preferredArea = index
+        stage.resumeHouse(parcel, !!resume.focused, homes.viewer ?? homes.homes.find(h => h.mine))
       } else {
-        preferredArea = index
-        paint(residents, available, stage)
+        // Allocate the street buffer only once, after any atlas work.
+        paintArea(stage)
+        const { w, h } = view()
+        stage.resize(w, h)
       }
-      outer.paint(homes, night)
-      if (keep && old && (!old.currentParcel || same)) {
+      if (old && (old.resident === undefined || same)) {
         stage.restore(old, reading, homes.viewer ?? homes.homes.find(h => h.mine))
         if (reading) readyShelf()
+      }
+      // Polling may replace the cutaway while the user is at a computer.
+      // Restore the screen only if it still belongs to this resident.
+      if (screen) {
+        if (same && homes.organization?.id === screen.org && stage.currentParcel?.home.lot === screen.lot &&
+            stage.currentParcel.home.id === screen.id && stage.computers()[screen.index]) {
+          stage.computer(screen.index, computer.arrived, true)
+        } else computer.dismiss()
       }
       returning = false
       makeMarkers()
@@ -662,19 +728,20 @@ export function createHills(
         )
       } else controls.message()
     } catch (error) {
-      if (stage !== old) stage?.dispose()
+      stage?.dispose()
       stage = undefined
+      if (screen) computer.dismiss()
       loseStudy()
       editor.exit()
       controls.show()
       console.warn('住宅视图未能加载', error)
       controls.message('住宅视图暂时无法打开', () => changeArea(index))
-    } finally {
-      old?.dispose()
     }
     pose()
   }
   function clear() {
+    map.hidden = false
+    if (computer.current && 'lot' in computer.current) computer.dismiss()
     editor.exit()
     sites.close()
     market.close()
@@ -697,7 +764,7 @@ export function createHills(
     if (!modal.open || document.hidden || leaving || signal.aborted) return
     timer = window.setTimeout(() => void load(homes?.organization?.id, true, true), interval)
   }
-  async function load(org?: string, poll = false, conditional = false) {
+  async function load(org?: string, poll = false, conditional = false, resume?: Stop & HomeStop) {
     if (!modal.open || signal.aborted || leaving) return
     const order = ++revision
     pending = true
@@ -721,6 +788,8 @@ export function createHills(
     refreshing = pending = false
     editor.suspend(false)
     modal.removeAttribute('data-checking')
+    if (resume && (!next || next.organization?.id !== resume.org ||
+        !next.homes.some(h => h.id === resume.id && h.lot === resume.lot))) return
     if (next) {
       const same = !!homes && homes.organization?.id === next.organization?.id
       const changed = !homes || JSON.stringify(homes) !== JSON.stringify(next)
@@ -743,7 +812,7 @@ export function createHills(
         const follow = same && next.homes.find((h) => h.id === visiting)
         // The map identifies a neighbourhood, never a preapproved parcel.
         if (requested && requested.org !== next.organization?.id) requested = undefined
-        const nextPage = requested
+        const nextPage = resume ? districtOf(resume.lot) : requested
           ? requested.page
           : follow
             ? districtOf(follow.lot)
@@ -753,7 +822,7 @@ export function createHills(
                 ? Math.min(preferredArea, townPages(next) - 1)
                 : defaultPage(next)
         if (!surfaces) area = nextPage
-        else changeArea(nextPage, same)
+        else changeArea(nextPage, same, resume)
       }
     } else {
       invalidateRoster()
@@ -797,7 +866,10 @@ export function createHills(
       y: mapSize.dy,
       zoom: 1,
     }
-    map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
+    // Once the last part of the mask has opened, the opaque street covers
+    // the entire atlas. Stop compositing it at the street's magnification.
+    map.hidden = !!stage && phase >= 0.9
+    map.style.transform = map.hidden ? 'none' : 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + zoom + ')'
     const opacity = ease(clamp((phase - 0.409) / 0.432))
     map.style.setProperty('--park-lots', String(1 - opacity))
     // Hide map annotations before the street zoom magnifies their text.
@@ -817,7 +889,7 @@ export function createHills(
     preferredOrg = undefined
     preferredArea = 0
     erase()
-    if (visible && !document.hidden) paint([])
+    if (visible && !document.hidden) paint()
   }
   function hide() {
     if (directMarket && modal.open && !visible) window.dispatchEvent(new Event('odyssey:town-market-closed'))
@@ -847,15 +919,27 @@ export function createHills(
       // No second town, cutaway, or WebGL context remains alive.
       parked = stage
       stage = undefined
-      parked.aerial(image, false)
-      placeStore(parked)
+      const page = parked.page
+      const key = pictureKey(parked.parcels.map(p => p.home), offeredLots(homes).filter(lot => districtOf(lot) === page))
+      try {
+        parked.aerial(image, false, picture === key)
+        placeStore(parked)
+        picture = key
+        image.setAttribute('data-ready', '')
+      } catch (error) {
+        erase()
+        console.warn('住宅全景暂时无法显示', error)
+      }
     }
     clear()
     phase = 0
     pose()
     modal.close()
     pause(false)
-    if (visible && !signal.aborted) timer = window.setTimeout(() => refreshOverview(!fromPark), fromPark ? 0 : interval)
+    if (restoreMap) {
+      restoreMap()
+      restoreMap = undefined
+    } else if (visible && !signal.aborted) timer = window.setTimeout(() => refreshOverview(!fromPark), fromPark ? 0 : interval)
   }
   function tick(now: number) {
     const delta = Math.min(90, now - last)
@@ -890,6 +974,11 @@ export function createHills(
       stage.exit(() => {
         returning = false
         menu()
+        if (restoreMap) {
+          restoreMap()
+          restoreMap = undefined
+          if (stage) paintArea(stage)
+        }
       })
       menu()
       return
@@ -1095,6 +1184,14 @@ export function createHills(
       if (parked && !modal.open) preview.show(parked, 'market', true)
     },
     leave: preview.leave,
+    depart() {
+      // Keep the current aerial for the flight. After the host switches
+      // venues a last poll would paint an empty neighbourhood on the GPU.
+      visible = false
+      window.clearTimeout(timer)
+      revision++
+      release()
+    },
     hide() {
       visible = false
       hide()
@@ -1123,29 +1220,48 @@ export function createHills(
       } else refreshOverview()
     },
     shop() {
-      if (!modal.open) this.open(undefined, store)
+      if (!modal.open) open(undefined, store)
       else if (!market.active) openMarket()
       else market.lobby()
       return market.active
     },
-    open(press?: PointerEvent, target?: HTMLElement) {
-      if (signal.aborted || modal.open) return
-      requested = target ? outer.pick(target) : undefined
-      directMarket = target === store
-      if (target && !requested && !directMarket) return
-      modal.toggleAttribute('data-store', directMarket)
-      destination = !directMarket && !requested && parked && press ? preview.pick(parked, press) : undefined
-      preview.reset()
-      leaving = refreshing = pending = false
-      modal.removeAttribute('data-checking')
-      modal.removeAttribute('data-ready')
+    async resumeHouse(stop: Stop & HomeStop, onBack: () => void) {
+      if (modal.open || signal.aborted || !surfaces) return false
+      visible = true
+      phase = 1
       modal.showModal()
       pause(true)
-      pose()
+      await load(stop.org, false, false, stop)
+      const resident = stage?.currentParcel?.home
+      if (!modal.open || leaving || signal.aborted || homes?.organization?.id !== stop.org ||
+          resident?.id !== stop.id || resident.lot !== stop.lot) {
+        hide()
+        return false
+      }
+      restoreMap = onBack
+      modal.setAttribute('data-ready', '')
       controls.leave.focus({ preventScroll: true })
-      last = performance.now()
-      frame = requestAnimationFrame(tick)
-      void load(preferredOrg)
+      return true
     },
+    open,
+  }
+  function open(press?: PointerEvent, target?: HTMLElement) {
+    if (signal.aborted || modal.open) return
+    requested = target ? outer.pick(target) : undefined
+    directMarket = target === store
+    if (target && !requested && !directMarket) return
+    modal.toggleAttribute('data-store', directMarket)
+    destination = !directMarket && !requested && parked && press ? preview.pick(parked, press) : undefined
+    preview.reset()
+    leaving = refreshing = pending = false
+    modal.removeAttribute('data-checking')
+    modal.removeAttribute('data-ready')
+    modal.showModal()
+    pause(true)
+    pose()
+    controls.leave.focus({ preventScroll: true })
+    last = performance.now()
+    frame = requestAnimationFrame(tick)
+    void load(preferredOrg)
   }
 }

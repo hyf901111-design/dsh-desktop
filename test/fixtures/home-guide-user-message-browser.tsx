@@ -51,7 +51,7 @@ const inputTriggers={track(){},arbitrate:()=> 'pass',onSpace:()=>false,adjudicat
 for(const [id,session] of sessionsById){const shell=new native.SessionInputShell({actx:{},inputTriggers:()=>inputTriggers,defaultSink:(text:string,imageIds:string[],mode:string)=>inputHub.sink(session,text,imageIds,mode)});inputHub.shells.set(id,shell)}
 const conversation=new native.ConversationController(ctx,{input:inputHub,blocks:{}})
 const sessions={list,binding:(id:string)=>({session:sessionsById.get(id)}),subagentAddress:()=>undefined}
-const sidebarState={composerHost:null,conversationHost:null},sidebar={storeFor:()=>({getSnapshot:()=>sidebarState,subscribe:()=>()=>{}}),publish(){},enter(){},leave(){},service:{openFile:async()=>{}}}
+const sidebarState={composerHost:null,conversationHost:null},sidebar={sessions,storeFor:()=>({getSnapshot:()=>sidebarState,subscribe:()=>()=>{}}),publish(){},enter(){},leave(){},service:{openFile:async()=>{}}}
 native.__bind({sessions,inputHub,researchSidebar:sidebar,getHomeGuideSession:(id:string)=>id==='demo'&&win.registered!==false?{kind:win.actorKind,sessionId:id,cwd:win.cwd}:undefined})
 const skill=win.actorKind==='report'?{id:'builtin:ework-equity-research',revision:1,label:'ework-equity-research',name:'研报写作',invocationName:'ework-skill-778d85796a6c426b'}:{id:'builtin:efund-ppt-maker',revision:1,label:'efund-ppt-maker',name:'PPT制作助手',invocationName:'ework-skill-180a6a3f86f8942e'}
 const skillRequest=(event:Event)=>{

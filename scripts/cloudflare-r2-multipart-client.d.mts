@@ -30,6 +30,8 @@ export function uploadFileMultipart(options: {
   version: string
   key: string
   source: string
+  sha512?: string
+  deltaBase?: string
   contentType: string
   cacheControl: string
   partSize?: number

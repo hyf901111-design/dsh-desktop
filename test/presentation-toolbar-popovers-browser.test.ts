@@ -3,6 +3,91 @@ import { it, expect } from 'vitest'
 import { handleEditorAsset } from '../src/main/presentation/protocol'
 import { blankDeck } from '../src/main/presentation/store'
 
+async function openDeck(page: any, deck: ReturnType<typeof blankDeck>) {
+  await page.route('http://localhost/**', async (route: any) => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<body style="margin:0"></body>' })
+    const asset = await handleEditorAsset(process.cwd(), new Request('odyssey-presentation://editor' + path))
+    await route.fulfill({ status: asset.status, headers: Object.fromEntries(asset.headers), body: Buffer.from(await asset.arrayBuffer()) })
+  })
+  await page.goto('http://localhost/')
+  await page.evaluate((deck: any) => {
+    const editor = document.createElement('iframe')
+    editor.style.cssText = 'width:100vw;height:100vh;border:0;display:block'
+    window.addEventListener('message', (event) => {
+      const data = event.data
+      if (event.source !== editor.contentWindow || data?.channel !== 'odyssey-presentation') return
+      if (data.type === 'ready') editor.contentWindow!.postMessage({ channel: data.channel, type: 'load',
+        record: { deck, revision: 1 }, editable: true, dark: true }, location.origin)
+      if (data.type === 'save') document.body.dataset.deck = JSON.stringify(data.deck)
+    })
+    document.body.dataset.deck = JSON.stringify(deck)
+    editor.src = '/index.html?host=' + encodeURIComponent(location.origin)
+    document.body.append(editor)
+  }, deck)
+  return page.frameLocator('iframe')
+}
+
+it('keeps the slide under the pointer when a title double click reveals formatting tools', async () => {
+  const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
+  try {
+    for (const width of [750, 520, 380, 1080]) {
+      const page = await browser.newPage({ viewport: { width, height: 760 } })
+      page.setDefaultTimeout(4000)
+      const deck = blankDeck('双击检查')
+      deck.slides[0]!.elements = [{ type: 'text', id: 'title', left: 44, top: 70, width: 420, height: 26,
+        rotate: 0, content: width === 1080 ? '<p style="white-space:pre">两日工单复盘</p>' : '<p style="font-size:16px">两日工单复盘</p>',
+        defaultFontName: 'Arial', defaultColor: '#334455' }]
+      const frame = await openDeck(page, deck)
+      const title = frame.locator('.slide-area .viewport [data-pptx-node-id=title] .ProseMirror')
+      await title.waitFor()
+      const toolbar = frame.locator('.selection-format')
+      expect(await toolbar.count()).toBe(0)
+      // Use the same physical point twice. Re-resolving the locator after
+      // mousedown would hide a resize that puts the second click on blank space.
+      const before = await title.boundingBox()
+      if (!before) throw Error('No title on slide')
+      await page.mouse.dblclick(before.x + 8, before.y + before.height / 2, { delay: 75 })
+      await toolbar.waitFor()
+      await title.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      const after = await title.boundingBox()
+      expect(after?.y).toBeCloseTo(before.y, 1)
+      expect(after?.x).toBeCloseTo(before.x, 1)
+      expect(await frame.locator('.slide-area .viewport .ProseMirror').count()).toBe(1)
+      expect(await title.evaluate((el: HTMLElement) => el === document.activeElement)).toBe(true)
+      if (width === 750) {
+        await page.keyboard.press('End')
+        await page.keyboard.insertText('  复核')
+        await expect.poll(() => title.innerText()).toContain('  复核')
+      }
+      expect(await title.evaluate((el: HTMLElement) => getComputedStyle(el).whiteSpace)).toBe('pre-wrap')
+      if (width === 1080) expect(await title.locator('p').evaluate((el: HTMLElement) => getComputedStyle(el).whiteSpace)).toBe('pre')
+      expect(await toolbar.evaluate((el: HTMLElement) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+      await toolbar.getByRole('button', { name: '填充颜色', exact: true }).click()
+      await frame.locator('.format-swatches button[title="#C00000"]').click()
+      await expect.poll(async () => {
+        const value = JSON.parse(await page.locator('body').getAttribute('data-deck'))
+        return value.slides[0].elements.map((el: any) => [el.id, el.fill])
+      }).toEqual([['title', '#C00000']])
+      if (width === 750) {
+        const savedDeck = async () => JSON.parse(await page.locator('body').getAttribute('data-deck'))
+        await expect.poll(async () => (await savedDeck()).slides[0].elements[0].content, { timeout: 3000 }).toContain('  复核')
+        const saved = await savedDeck()
+        await page.unrouteAll()
+        const reopened = await openDeck(page, saved)
+        const text = reopened.locator('.slide-area .viewport [data-pptx-node-id=title] .ProseMirror')
+        await text.waitFor()
+        expect(await text.innerText()).toContain('  复核')
+        expect(await reopened.locator('.page-row .ProseMirror-static').first().innerText()).toContain('  复核')
+      }
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}, 30000)
+
 it('keeps toolbar pickers in the iframe and applies pointer and keyboard selections to the document', async () => {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
   const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH })
@@ -14,28 +99,7 @@ it('keeps toolbar pickers in the iframe and applies pointer and keyboard selecti
     const deck = blankDeck('经营复盘')
     deck.slides[0]!.elements = [{ type: 'text', id: 'headline', left: 62, top: 70, width: 450,
       height: 70, rotate: 0, content: '<p>渠道经营复盘</p>', defaultFontName: 'Arial', defaultColor: '#334455' }]
-    await page.route('http://localhost/**', async (route: any) => {
-      const path = new URL(route.request().url()).pathname
-      if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<body style="margin:0"></body>' })
-      const asset = await handleEditorAsset(process.cwd(), new Request('odyssey-presentation://editor' + path))
-      await route.fulfill({ status: asset.status, headers: Object.fromEntries(asset.headers), body: Buffer.from(await asset.arrayBuffer()) })
-    })
-    await page.goto('http://localhost/')
-    await page.evaluate((deck: any) => {
-      const editor = document.createElement('iframe')
-      editor.style.cssText = 'width:100vw;height:100vh;border:0;display:block'
-      window.addEventListener('message', (event) => {
-        const data = event.data
-        if (event.source !== editor.contentWindow || data?.channel !== 'odyssey-presentation') return
-        if (data.type === 'ready') editor.contentWindow!.postMessage({ channel: data.channel, type: 'load',
-          record: { deck, revision: 1 }, editable: true, dark: true }, location.origin)
-        if (data.type === 'save') document.body.dataset.deck = JSON.stringify(data.deck)
-      })
-      document.body.dataset.deck = JSON.stringify(deck)
-      editor.src = '/index.html?host=' + encodeURIComponent(location.origin)
-      document.body.append(editor)
-    }, deck)
-    const frame = page.frameLocator('iframe')
+    const frame = await openDeck(page, deck)
     const canvas = frame.locator('.canvas-slot .canvas')
     await canvas.waitFor()
     const bounds = await canvas.boundingBox()

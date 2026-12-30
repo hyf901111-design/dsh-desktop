@@ -27,6 +27,10 @@ it('keeps actual runtime-generated dense point and disclosure routes inside the 
 })
 it('refuses unknown programs, partial compact trees and mutable disclosures',()=>{
  const expected=parse(full),summary=expected.querySelector('details>summary')!,event={id:'dense-forged',clock:1,targetRoute:route(expected.body,summary),tag:'SUMMARY',type:'click',x:.5,y:.5}
+ expect(allowed(html.replace('data-note-chart-compact="1"',''),event)).toBe(false)
+ const altered=html.replace('function cartesianChartRuntime(spec, geometry) {','function cartesianChartRuntime(spec, geometry) {\n// untrusted comment')
+ expect(altered).not.toBe(html)
+ expect(allowed(altered,event)).toBe(false)
  expect(allowed(html.replace('Object.defineProperty(svg','spec.series[0].values[0]++;Object.defineProperty(svg'),event)).toBe(false)
  expect(allowed(html.replace('<tbody></tbody>','<tbody><tr><td>forged</td></tr></tbody>'),event)).toBe(false)
  expect(allowed(html.replace('<summary>查看完整数据</summary>','<summary><button>编辑</button></summary>'),event)).toBe(false)

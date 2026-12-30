@@ -43,6 +43,13 @@ it('recognizes the actual canonical SVG click then Arrow journal and the exact r
  expect(noteChartNavigationAllowed(pointerNative,routedClick(pointerNative,'details > summary'))).toBe(true)
 })
 
+it('leaves the extra footer disclosure interactive and rejects copied projection markers',()=>{
+ const footer=routedClick(pointerNative,'footer details > summary')
+ expect(noteChartNavigationAllowed(pointerNative,footer)).toBe(false)
+ const marked=pointerNative.replace('<details>','<details data-workbench-default-open="component-details-v1">')
+ expect(noteChartNavigationAllowed(marked,routedClick(marked,'details > summary'))).toBe(false)
+})
+
 const pointClick=pointerEvents[0]
 const routedClick=(html:string,selector:string)=>{
  const document=new DOMParser().parseFromString('<!doctype html><html><head></head><body>'+researchHtmlDisplayHtml(html,true)+'</body></html>','text/html'),target=document.querySelector(selector)!,targetRoute:number[]=[]
@@ -112,15 +119,18 @@ it('recognizes only the exact optional precision program and still rejects modif
  expect(noteChartNavigationAllowed(html.replace('"axisDecimals":2,',''),navigation)).toBe(false)
 })
 
-it.each([false,true])('retains read-only navigation for the exact saved 1.6.9 chart program (precision %s)',precise=>{
- const release=readFileSync(resolve('src/preload/notes/cartesian-navigation-1.6.9.js'),'utf8')
+it.each([['1.6.9',false],['1.6.9',true],['2.1.2',false],['2.1.2',true]] as const)('retains read-only navigation for the exact saved %s chart program (precision %s)',(version,precise)=>{
+ const release=readFileSync(resolve('src/preload/notes/cartesian-navigation-'+version+'.js'),'utf8')
  const functions=release.split('\nexport ').slice(1).map(text=>text.trim())
- const [geometry,runtime,precision]=functions
+ const [geometry,runtime,legacyPrecision]=functions
+ const precision=legacyPrecision??readFileSync(resolve('packages/dsh-research-task-runtime/cartesian-chart-artifact.js'),'utf8').split('\nexport ').at(-1)!.trim()
  const model={version:1,type:'chart',variant:'line',title:'债基净值',unit:'元',labels:['A','B'],series:[{name:'净值',values:[1.001,1.002]}],...(precise?{axisDecimals:3}:{})}
  const geometryProgram=precise?'('+precision+')('+geometry+')':geometry
  const program='('+runtime+')('+JSON.stringify(model)+','+geometryProgram+');'
  const html='<figure><svg class="template-chart"></svg></figure><script>'+program+'</script>'
  const route=routedClick(html,'svg')
  expect(noteChartNavigationAllowed(html,route)).toBe(true)
- expect(noteChartNavigationAllowed(html.replace('const fmt =','const unused = 1; const fmt ='),route)).toBe(false)
+ const changed=html.replace('function cartesianChartRuntime(', 'function otherChartRuntime(')
+ expect(changed).not.toBe(html)
+ expect(noteChartNavigationAllowed(changed,route)).toBe(false)
 })

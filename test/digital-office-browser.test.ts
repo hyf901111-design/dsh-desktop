@@ -284,9 +284,30 @@ it('shares one conversation and group draft between the trusted composer and the
       getComputedStyle(frame).opacity)).toBe('1')
     expect(await loader.evaluate((el: Element) => el.isConnected)).toBe(false)
     expect(await scene.locator('#view[data-ready]').count()).toBe(1)
-    expect(await scene.locator('#community-map img').evaluateAll((images: HTMLImageElement[]) =>
-      images.length >= 10 && images.every(image => image.complete && image.naturalWidth > 0))).toBe(true)
+    expect(await scene.locator('#community-map').evaluate((map: HTMLElement) => {
+      const layers = map.querySelectorAll<HTMLCanvasElement>('.venue-layer > canvas')
+      const park = map.querySelector<HTMLCanvasElement>('.park-ground')!
+      return layers.length === 9 && [...layers].every(layer => layer.width > 1 && layer.height > 1) &&
+        !park.hidden && park.width > 1 && park.getContext('2d')!.getImageData(park.width >> 1, park.height >> 1, 1, 1).data.subarray(0, 3).some(Boolean)
+    })).toBe(true)
     await capture('town-ready')
+    // The map should dismiss a stale restored panel, but let the user open
+    // a game deliberately without leaving the town or changing its session.
+    expect(await page.evaluate(() => {
+      let hidden = 0
+      const hide = () => { hidden++ }
+      const publish = () => window.dispatchEvent(new Event('sherlock:global-right-panel-state'))
+      document.addEventListener('sherlock:app-factory-hide-chat', hide)
+      document.body.dataset.odysseyGlobalRightOpen = 'true'
+      publish()
+      const restored = hidden
+      document.dispatchEvent(new Event('sherlock:panel-game-opening'))
+      publish()
+      document.removeEventListener('sherlock:app-factory-hide-chat', hide)
+      delete document.body.dataset.odysseyGlobalRightOpen
+      return [restored,hidden]
+    })).toEqual([1,1])
+
     const rail = page.locator('[data-dsh-sidebar-root]')
     const expanded = () => rail.getAttribute('data-dsh-sidebar-wide')
     await expect.poll(expanded).toBe('false')

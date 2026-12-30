@@ -20,10 +20,6 @@ export function installImageHistoryNavigation({ doc, win, sessions, storage, his
   const savedMode = id => {
     try { return desktop?.historyWorkspaceMode?.(id) } catch { return undefined }
   }
-  const remember = (id, mode) => {
-    if (!available(id) || isBoardOnly(id) || recorded.get(id) === mode) return
-    try { if (desktop?.rememberHistoryWorkspaceMode?.(id,mode)) recorded.set(id,mode) } catch {}
-  }
   const knownMode = id => {
     if (!available(id)) return chat
     if (isBoardOnly(id)) return {mode:'research'}
@@ -60,9 +56,12 @@ export function installImageHistoryNavigation({ doc, win, sessions, storage, his
       if (!nativeViews.includes(mode) || recorded.get(id) === mode ||
           root.querySelector('[data-chat-flow] > .Md3f7G_openError, [data-history-loading="messages"]')) return
     }
+    // DOM changes can schedule this every frame. Only a new write needs
+    // synchronous desktop checks. Opening history still rechecks ownership.
+    if (surface && (!mode || recorded.get(id) === mode || !available(id))) return
     // The underlying native pane can briefly mount while an external view is being restored.
-    if (!available(id) || doc.querySelector('[data-session-opening-id="'+id+'"]')) return
-    remember(id,mode)
+    if (doc.querySelector('[data-session-opening-id="'+id+'"]') || isBoardOnly(id)) return
+    try { if (desktop?.rememberHistoryWorkspaceMode?.(id,mode)) recorded.set(id,mode) } catch {}
   }
   let frame
   const scheduleCapture = () => {

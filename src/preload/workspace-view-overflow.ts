@@ -1,4 +1,5 @@
 import { prepareBrowserOverlay } from './browser/overlay-preflight'
+import { clientViewport } from './client-viewport'
 
 const selector = '.eb-workspace-tabs'
 const overflowLabel = (document: Document) => document.documentElement.dataset.odysseyLocale === 'en'
@@ -25,12 +26,13 @@ export function installWorkspaceViewOverflow(document: Document) {
   }
   const place = () => {
     if (!anchor) return
-    const bounds = anchor.getBoundingClientRect()
-    const header = anchor.closest('.workspace-app-topbar,[data-srb-session-header]')?.getBoundingClientRect()
+    const view = clientViewport(document)
+    const bounds = view.rect(anchor)
+    const header = anchor.closest('.workspace-app-topbar,[data-srb-session-header]')
     const width = menu.offsetWidth
-    const start = bounds.left + width <= (header?.right ?? win.innerWidth) - 8 ? bounds.left : bounds.right - width
-    menu.style.left = Math.round(Math.max(8, Math.min(start, win.innerWidth - width - 8))) + 'px'
-    menu.style.top = Math.round(bounds.bottom + 5) + 'px'
+    const start = bounds.left + width <= (header ? view.rect(header).right : win.innerWidth) - 8 ? bounds.left : bounds.right - width
+    menu.style.left = view.left(Math.round(Math.max(8, Math.min(start, win.innerWidth - width - 8))))
+    menu.style.top = view.top(Math.round(bounds.bottom + 5))
   }
   const open = (nav: HTMLElement, trigger: HTMLButtonElement, last = false) => {
     layout(nav, true)
@@ -97,8 +99,9 @@ export function installWorkspaceViewOverflow(document: Document) {
     const buttons = items(nav)
     const gap = parseFloat(win.getComputedStyle(nav).columnGap) || 0
     const listGap = parseFloat(win.getComputedStyle(list).columnGap) || 0
-    const widths = buttons.map(button => button.getBoundingClientRect().width)
-    const gearWidth = gear.getBoundingClientRect().width
+    const view = clientViewport(document)
+    const widths = buttons.map(button => view.rect(button).width)
+    const gearWidth = view.rect(gear).width
     const total = widths.reduce((sum, width) => sum + width, 0) + Math.max(0, buttons.length - 1) * listGap + gearWidth + gap
     const cssWidth = `${Math.ceil(total)}px`
     if (nav.style.getPropertyValue('--workspace-view-width') !== cssWidth) {
@@ -115,7 +118,7 @@ export function installWorkspaceViewOverflow(document: Document) {
     // A wide header passes through narrow widths while opening. Repartitioning
     // during those frames briefly shows More and removes keyboard focus from tabs.
     if (!immediate && nav.getAnimations?.().some(animation => 'transitionProperty' in animation && animation.transitionProperty === 'width' && animation.playState !== 'finished')) return
-    const available = nav.getBoundingClientRect().width
+    const available = view.rect(nav).width
     let visible = 0
     if (available + 0.5 >= total) visible = buttons.length
     else {

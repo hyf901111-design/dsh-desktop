@@ -1,8 +1,14 @@
+import type { Stop } from './computer'
+import type { ComputerFlight } from './computer-flight'
 import type { GroupStatus } from '../../../src/shared/digital-office'
 
 // Only the trusted installed application bootstraps this capability. The
 // 3D page can request a fixed office action, never an arbitrary URL or token.
 export type DesktopOffice = {
+  screenScale?: number
+  returning?: 'office' | 'home'
+  returnStop?: Promise<Stop | undefined>
+  computer?(event: MouseEvent, stop: object, ratio: number): ((shot?: ComputerFlight) => void) | undefined
   openPeer?(press: MouseEvent | KeyboardEvent, scenePeer?: string): void
   library?(index: number): void
   projection?: import('./projection-link').ProjectionLink
@@ -18,6 +24,13 @@ declare global {
   }
 }
 export const desktop = window.digitalOffice
+
+// Shrink only the drawing buffers. Camera framing, input and layout still
+// use the full logical viewport, even several monitors deep.
+export function scenePixelRatio() {
+  const dpr = window.devicePixelRatio || 1
+  return Math.min(dpr, Math.max(1, dpr * (desktop?.screenScale ?? 1)))
+}
 
 // In a sandbox, the IPC for a user action can arrive just before the host's
 // frame focus event. Do not ask an inactive document to take focus itself.

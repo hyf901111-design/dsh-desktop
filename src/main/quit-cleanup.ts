@@ -1,3 +1,31 @@
+// A throwing service must not leave a cancelled Quit waiting forever.
+export function releaseQuitService(dispose: () => unknown, warn: (message: string) => void): void {
+  const failed = () => warn('A service failed to close during shutdown.')
+  try {
+    void Promise.resolve(dispose()).catch(failed)
+  } catch {
+    failed()
+  }
+}
+
+// Keep service teardown in registration order behind a single listener.
+// A startup step that resolves after shutdown must release its resource too.
+export function createQuitDisposers(
+  app: { once(event: 'before-quit', listener: () => void): unknown },
+  warn: (message: string) => void
+): (dispose: () => unknown) => void {
+  const services: Array<() => unknown> = []
+  let stopped = false
+  app.once('before-quit', () => {
+    stopped = true
+    services.splice(0).forEach(dispose => releaseQuitService(dispose, warn))
+  })
+  return dispose => {
+    if (stopped) releaseQuitService(dispose, warn)
+    else services.push(dispose)
+  }
+}
+
 export async function finishQuitCleanup(
   tasks: Array<() => unknown | Promise<unknown>>,
   quit: () => void,

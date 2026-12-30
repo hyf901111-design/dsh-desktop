@@ -311,3 +311,17 @@ it('labels post-filter delivery counts and dates instead of repeating a stale co
  expect(result.note).toContain('2026-10-22')
  expect(result.note).toContain('筛选前说明')
 })
+
+it('distinguishes company topics from source, authenticity and date instructions',()=>{
+ const generic='创建公司真实新闻工作台，窗口2026-10-01至2026-10-10，保留日期和原文链接。'
+ const specific='近一个月青禾科技公司的真实新闻，保留日期和原文链接。'
+ const items=[article('公司发布新产品','business'),article('青禾科技发布季度报告','target'),article('真实体验与窗口设计','noise'),bank]
+ const choose=prompt=>filterScopedNewsArtifact({type:'news',items},[],prompt).items
+ expect(choose(generic)).toEqual([items[0]])
+ expect(choose('创建真实公司新闻工作台，允许网页原文。')).toEqual([items[0]])
+ expect(choose('创建公司真实新闻工作台，不用DataYes。')).toEqual([items[0]])
+ expect(choose(specific)).toEqual([items[1]])
+ expect(choose('青禾科技公司真实新闻，窗口2026-10-01至2026-10-10。')).toEqual([items[1]])
+ expect(newsTopicTerms('真实生物公司新闻')).toContain('真实生物')
+ expect(newsTopicTerms('通联DataYes公司新闻')).toContain('DataYes')
+})

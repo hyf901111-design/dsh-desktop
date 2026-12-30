@@ -70,7 +70,7 @@ async function plan(owner:MacBoundary,task:DownloadExecutorTask,token:Cancellati
 /** Replace only the archive task on the existing production MacUpdater instance.
  * Its executeDownload cache/rename/done and Squirrel signature/install path stay native.
  */
-export function installMacUpdateTransfer(updater:unknown,options:{nativeUpdater:unknown;retryDelaysMs?:readonly number[]}):boolean{
+export function installMacUpdateTransfer(updater:unknown,options:{nativeUpdater:unknown;retryDelaysMs?:readonly number[];onChecksum?:()=>void}):boolean{
  if(!updater||typeof updater!=='object')return false
  const owner=updater as MacBoundary
  if(owner.nativeUpdater!==options.nativeUpdater||!owner.nativeUpdater||typeof owner.executeDownload!=='function'||!owner.httpExecutor?.createRequest||!owner.httpExecutor.downloadToBuffer||!owner.app?.version)return false
@@ -98,6 +98,7 @@ export function installMacUpdateTransfer(updater:unknown,options:{nativeUpdater:
     if(planned.newMap){await writeFile(pendingMap,gzipSync(JSON.stringify(planned.newMap)),{flag:'wx',mode:0o600});hasNewMap=true}
    },
    done:async(event:UpdateDownloadedEvent)=>{
+    if(!token.cancelled)options.onChecksum?.()
     try{await validateArchive(owner,task,event.downloadedFile)}catch(error){if(!token.cancelled)await owner.downloadedUpdateHelper!.clear();throw error}
     const result=await task.done?.(event)
     if(transfer&&!hasNewMap)await rm(join(owner.downloadedUpdateHelper!.cacheDir,'current.blockmap'),{force:true})

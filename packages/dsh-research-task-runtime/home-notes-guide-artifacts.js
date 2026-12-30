@@ -1,4 +1,4 @@
-import {renderCartesianChart} from './cartesian-chart-artifact.js'
+import {compactNoteChartProgram,renderCartesianChart} from './cartesian-chart-artifact.js'
 import {financialWidgetSpec} from './financial-widget-contract.js'
 import {HOME_NOTES_CHART_SPEC,HOME_NOTES_CHART_PROMPT,HOME_NOTES_GUIDE_STOCK} from './home-notes-guide-contract.js'
 
@@ -9,7 +9,7 @@ export function homeNotesGuideChart(runId){
  // Keep the complete preset and its data below the Notes component-reference limit.
  // The embedded chart functions use full-line comments and indentation for source readability.
  const compact=rendered?.html.replace(/<script>([\s\S]*?)<\/script>/g, (_all, script)=>
-  '<script>'+script.replace(/^[ \t]*\/\/[^\n]*\n/gm,'').replace(/^[ \t]+/gm,'')+'</script>')
+  '<script>'+compactNoteChartProgram(script)+'</script>')
  const containerSpec=rendered&&{...rendered,html:compact.replace('</style>',`\n/* Recorded research layout; keep the shared program and theme tokens. */\n.plot-line{stroke-width:1.4;stroke-linejoin:round;stroke-linecap:round}circle[data-point]{opacity:0;pointer-events:none}circle.chart-selected-point{opacity:1;r:2.6px}.grid{opacity:.55}.chart-readout{min-height:0;height:18px;line-height:18px;padding:0;margin:2px 0 3px;background:transparent;color:var(--sherlock-muted);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.chart-context{font-size:10px;margin-bottom:3px}.legend{gap:4px 18px;margin-bottom:4px}.legend button{font-size:11px;padding:2px 0}figcaption{font-size:10px;line-height:16px}details{font-size:10px;margin-top:5px}summary{font-size:10px}details{position:relative;border:0}summary{width:max-content;cursor:pointer}details[open] .data-scroll{position:absolute;left:0;right:0;bottom:22px;z-index:3;max-height:210px;background:var(--sherlock-surface);border:1px solid var(--sherlock-border);box-shadow:0 4px 16px #0002}\n</style>`).replace(/(<svg\b[^>]*>)[\s\S]*?(<\/svg>)/,'$1$2').replace(/(<tbody>)[\s\S]*?(<\/tbody>)/,'$1$2').replace('<body data-research-kind=', '<body data-note-chart-compact="1" data-research-kind=').replace('</body>',fallback+'</body>')}
  if(!containerSpec)throw Error('演示图表模板不可用。')
  return{kind:'component',node:{id:'home-note-chart-'+runId,kind:'generated-container',title:HOME_NOTES_CHART_SPEC.title,containerSpec,noteLibrary:true,generationStatus:'completed',width:720,height:340,sourceText:HOME_NOTES_CHART_PROMPT+'\n腾讯财经 · 完整243日历史价格快照\nhttps://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sz300308,day,2025-10-23,2026-10-23,500,qfq\nhttps://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=sh000300,day,2025-10-23,2026-10-23,500,qfq'}}

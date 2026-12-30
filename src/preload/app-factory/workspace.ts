@@ -1,5 +1,6 @@
 import { preferredVenue } from '../../../packages/digital-efund/src/venue-switch'
 import { mountDigitalOffice, OfficeSessions, type OfficeControls } from './digital-office'
+import { mountTownComputers } from './town-computer'
 import { enterOfficeSidebar } from './office-sidebar'
 import { clientTheaterCollection } from './theater-client'
 import { ipcRenderer } from 'electron'
@@ -66,9 +67,10 @@ const previousDocumentCompareTemplates = new Set([
   '49e7d646259bbcefa8ffd22734f5375522962dcb51f8ced33610794433a6c86c'
 ])
 
-export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string, officeSettings?: OfficeControls) {
+export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string, officeSettings?: OfficeControls, openTown?: (signal: AbortSignal) => Promise<void>) {
   mountWorkspaceWelcomeStyles(doc)
   const win = doc.defaultView!
+  const computers = openTown && mountTownComputers(doc, getFactoryProfile, openTown)
   const nextInspiration = createFactoryInspirationPicker()
   const el = (tag: string, className = '', text = '') => {
     const node = doc.createElement(tag)
@@ -438,7 +440,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
             publish: async (id, category) => {
               await ipcRenderer.invoke('knowledge:request', 'share', { id, category })
             },
-          }))
+          }), computers)
         return
       }
       const initial=await projects.readData(p.owner,p.id,scope)
@@ -1007,7 +1009,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   async function loadPublished(owner:string,id:string,listing?:ReturnType<typeof getFactoryApp>) {
     if (id === digitalEfundAppId) {
       const app = getFactoryApp(digitalEfundAppId)!
-      const pages = await projects.readOffice()
+      const pages = computers?.installedPages ?? await projects.readOffice()
       const office = { ...app, owner, html: pages.html, hideBackButton: true, board: emptyFactoryBoard(), revision: 0, updatedAt: 0 }
       installedOffices.set(office, pages)
       return office
@@ -1358,6 +1360,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const identity=()=>{
     if(profile===getFactoryProfile()) { projectsChanged(); return }
     cancelIconRequests()
+    computers?.reset()
     officeSessions.clear()
     host.close('app-factory')
     profile=getFactoryProfile()
@@ -1420,6 +1423,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
     cancel:agent.cancel,
     dispose(){
       cancelIconRequests()
+      computers?.dispose()
       listRequest++
       officeSessions.clear()
       stopDocumentCompareDemo()

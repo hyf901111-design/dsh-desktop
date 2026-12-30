@@ -12,7 +12,7 @@ function runtime(html, { standalone = false, systemDark = false, configure } = {
   // default layer for its token/geometry checks; the raw-output regression below
   // verifies actual layer placement, and browser acceptance covers the cascade.
   const firstStyle = window.document.head.querySelector('style')
-  const defaultLayer = firstStyle?.textContent.match(/^@layer sherlock-component-defaults\{([\s\S]*)\}$/)
+  const defaultLayer = firstStyle?.textContent.match(/^(?:@layer sherlock-terminal;)?@layer sherlock-component-defaults\{([\s\S]*)\}$/)
   if (defaultLayer) firstStyle.textContent = defaultLayer[1]
   const messages = []
   const frame = window.document.getElementById('preview')
@@ -28,7 +28,8 @@ function runtime(html, { standalone = false, systemDark = false, configure } = {
   const context = vm.createContext({
     window, document: window.document, parent, Blob: window.Blob, crypto: window.crypto, setInterval: vi.fn(), clearInterval: vi.fn(), setTimeout: vi.fn(), clearTimeout: vi.fn(),
     trustedTypes: { isHTML: () => true }, matchMedia: () => media,
-    MutationObserver: window.MutationObserver, MouseEvent: window.MouseEvent, Event: window.Event, location: window.location, navigator: window.navigator, CustomEvent: window.CustomEvent, getComputedStyle: window.getComputedStyle.bind(window),
+    requestAnimationFrame: window.requestAnimationFrame.bind(window), cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
+    ResizeObserver: window.ResizeObserver, MutationObserver: window.MutationObserver, MouseEvent: window.MouseEvent, Event: window.Event, location: window.location, navigator: window.navigator, CustomEvent: window.CustomEvent, getComputedStyle: window.getComputedStyle.bind(window),
     addEventListener: window.addEventListener.bind(window),
     removeEventListener: window.removeEventListener.bind(window)
   })
@@ -73,8 +74,20 @@ describe('offline HTML component theme runtime', () => {
     const html = '<p>黄金多因子 123ABC</p>'
     const preview = buildResearchHtmlPreview(html, '字体', 'light', { notoFont: 'runtime' })
     expect(Buffer.byteLength(preview)).toBeLessThan(201_000)
-    expect(preview).not.toContain('data:font/woff2;base64,')
-    expect(buildResearchHtmlPreview(html)).toContain('data:font/woff2;base64,')
+    // Three DIN faces plus the small sign/separator subset. The full CJK
+    // font is supplied by the host and should only be decoded once.
+    expect(preview.match(/data:font\/woff2;base64,/g)).toHaveLength(4)
+    const sandbox = runtime(preview).childHtml()
+    expect(sandbox).toContain("new Font('Noto Sans SC', bytes,")
+    expect(sandbox).not.toContain("new Font('EWork Profile Punctuation', bytes,")
+    const data = sandbox.match(/new Font\('EWork Profile Punctuation', 'url\(data:font\/woff2;base64,([\w+/=]+)\)'/)
+    expect(data).not.toBeNull()
+    const subset = Buffer.from(data[1], 'base64')
+    expect(subset.toString('ascii', 0, 4)).toBe('wOF2')
+    expect(subset.length).toBeLessThan(1600)
+    const noto = /@font-face\{font-family:"Noto Sans SC";[^}]*data:font\/woff2;base64,/
+    expect(sandbox).not.toMatch(noto)
+    expect(runtime(buildResearchHtmlPreview(html)).childHtml()).toMatch(noto)
     expect(researchComponentTypographyCss('html', { notoFont: 'local' })).toContain('url("/fonts/NotoSansSC.woff2")')
     const outer = runtime(preview)
     for (const document of [preview, outer.childHtml()]) {
@@ -230,7 +243,7 @@ describe('offline HTML component theme runtime', () => {
     const userHtml = '<style>@layer custom{:root{--sherlock-surface:pink;--sherlock-chart-1:purple}.research-card{border-radius:18px;box-shadow:0 3px 8px red;color:purple}}</style><div class="research-card">用户样式</div>'
     const innerHtml = runtime(buildResearchHtmlPreview(userHtml, '分层自定义', 'dark')).childHtml()
     const defaultStyle = innerHtml.match(/<style>([\s\S]*?)<\/style>/)?.[1]
-    expect(defaultStyle).toMatch(/^@layer sherlock-component-defaults\{/)
+    expect(defaultStyle).toMatch(/^@layer sherlock-terminal;@layer sherlock-component-defaults\{/)
     expect(defaultStyle).toMatch(/\}\s*\}$/)
     expect(defaultStyle).toContain('--sherlock-surface:')
     expect(defaultStyle).toContain(':where(button')
@@ -520,6 +533,25 @@ it.each(['intrinsicMetrics','intrinsicTable'])('内容实测标记 %s 跨沙盒�
  for(const invalid of [{...size,[key]:false},{...size,extra:true},{...size,type:'sherlock-content-size'}])outer.send(invalid,outer.frame.contentWindow)
  outer.send({...size,height:301},{})
  expect(outer.parentMessages).toHaveLength(before)
+})
+
+it('只允许所属窗口在页签恢复时请求重新测量一次，同一回报继续去重',()=>{
+ const outer=runtime(buildResearchHtmlPreview('<p>内容</p>','内容','light',{workbench:true}))
+ const child=outer.frame.contentWindow,report={type:'sherlock-workbench-content-size',width:450,height:340,intrinsicMetrics:true}
+ const request={type:'sherlock-workbench-remeasure'}
+ outer.send(report,child)
+ const count=outer.messages.length
+ outer.send(request,{})
+ outer.send(request,child)
+ outer.send({...request,height:200})
+ outer.send(report,child)
+ expect(outer.parentMessages).toHaveLength(1)
+ expect(outer.messages).toHaveLength(count)
+ outer.send(request)
+ expect(outer.messages.at(-1)).toEqual({data:request,origin:'*'})
+ outer.send(report,child)
+ outer.send(report,child)
+ expect(outer.parentMessages.map(m=>m.data)).toEqual([report,report])
 })
 
 it('只有已测量表格可请求为工具栏留白，展开详情时保留原高度',()=>{

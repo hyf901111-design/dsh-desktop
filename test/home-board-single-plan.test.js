@@ -5,13 +5,13 @@ const names=['indices','watchlist','quote','news','announcements','calendar','sm
 const nodes=()=>names.map((name,index)=>({id:name,kind:'generated-container',workbenchId:'home-guide:owned-example',workbenchIndex:index,workbenchLayoutVersion:1,preserveGenerationSize:true,sizeMode:'manual',preferred:{width:100,height:index===1?238:200},containerSpec:index<5?{type:'financial-widget',widget:name}:index===5?{type:'calendar-tool'}:{type:'table',rows:[[1]]}}))
 const adding=()=>names.map((id,index)=>({id,x:0,y:index*30,w:id==='watchlist'?10:40,h:10}))
 describe('原生整理与延迟测量共用演示行规划',()=>{
- it.each([446,624,817,906,1400])('is idempotent at actual canvas width %s without shrinking reading frames',width=>{
+ it.each([446,560,568,569,624,817,906,1400])('is idempotent at actual canvas width %s without shrinking reading frames',width=>{
   const grid=createResearchGrid(),source=nodes(),before=adding(),m=grid.metrics(width),first=grid.arrange(source,before,width,0,'standard',{authoredBoard:true})
   expect(grid.arrange(source.map(node=>({...node,preferred:{height:99}})),first,width,0,'standard',{authoredBoard:true})).toEqual(first)
   expect(before).toEqual(adding())
   expect(first.every((a,i)=>first.every((b,j)=>i===j||!grid.overlap(a,b)))).toBe(true)
   for(const id of ['watchlist','quote'])expect(first.find(c=>c.id===id).h*m.rowStep-m.gap).toBeGreaterThanOrEqual(600)
-  expect(first.find(c=>c.id==='indices').h*m.rowStep-m.gap).toBeGreaterThanOrEqual(width-48<=520?420:340)
+  expect(first.find(c=>c.id==='indices').h*m.rowStep-m.gap).toBeGreaterThanOrEqual(width-48<=520?560:340)
   const watch=first.find(c=>c.id==='watchlist'),quote=first.find(c=>c.id==='quote')
   if(m.minColumns<=20){expect(watch.y).toBe(quote.y);expect(watch.w+quote.w).toBe(40);if(m.minColumns<=16)expect(watch.w).toBeLessThan(quote.w)}else expect(watch.y).toBeLessThan(quote.y)
  })

@@ -91,6 +91,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
   const projected = new T.Vector3()
   function pick(camera: OfficeCamera, x: number, y: number, canvas: HTMLCanvasElement) {
     let near = Infinity,
+      foreground = Infinity,
       match: Identity | undefined
     const pixels = canvas.clientHeight
     const perspective = camera instanceof T.PerspectiveCamera
@@ -108,6 +109,10 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
         : 1
       const threshold = Math.max(11, (r * scale) / depth + 3)
       const score = (dx * dx + dy * dy) / (threshold * threshold)
+      // Only the solid part of the face or torso occludes a computer.
+      // The larger touch target should not swallow the screen beside it.
+      if (dx * dx + dy * dy < ((r * .64 * scale) / depth) ** 2)
+        foreground = Math.min(foreground, projected.z)
       const priority = score + projected.z * 3.75
       if (score <= 1 && priority < near) {
         near = priority
@@ -121,7 +126,7 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
       hit(body.position.clone().lerp(face.position, 0.51), fig, 0.328)
       hit(body.position, fig, 0.266)
     }
-    return match
+    return { person: match, foreground }
   }
   function assign(people: Identity[], key: string, tasks: Set<string>, job?: Task) {
     last = [people, key, tasks, job]

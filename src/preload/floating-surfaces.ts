@@ -1,3 +1,5 @@
+import { clientViewport } from './client-viewport'
+
 /** Keep transient surfaces outside pane clipping without reparenting React-owned DOM. */
 export function placeFloatingSurface(anchor: DOMRect, width: number, height: number, vw: number, vh: number, align: 'end' | 'center' = 'end', preferBelow = false) {
   const margin = 12, gap = 8
@@ -41,10 +43,11 @@ ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after'
 
   function position(el: HTMLElement, anchor: HTMLElement, center = false) {
     const homeApp = anchor.matches(homeAppTrigger)
-    const r = (homeApp ? anchor.querySelector('.home-app-shortcut-icon') ?? anchor : anchor).getBoundingClientRect()
+    const view = clientViewport(doc)
+    const r = view.rect(homeApp ? anchor.querySelector('.home-app-shortcut-icon') ?? anchor : anchor)
     if (!anchor.isConnected || r.width === 0 || r.height === 0) { el.hidePopover(); return }
     const p = placeFloatingSurface(r, el.offsetWidth, el.offsetHeight, win.innerWidth, win.innerHeight, center ? 'center' : 'end', homeApp)
-    const values = { left: `${p.left}px`, top: `${p.top}px`, maxWidth: `${p.maxWidth}px`, maxHeight: `${p.maxHeight}px` }
+    const values = { left: view.left(p.left), top: view.top(p.top), maxWidth: `${p.maxWidth}px`, maxHeight: `${p.maxHeight}px` }
     for (const [key, value] of Object.entries(values)) if (el.style[key as 'left'] !== value) el.style[key as 'left'] = value
   }
   function refresh() {
@@ -90,6 +93,7 @@ ${customTriggers.split(',').map(s => s + '[data-odyssey-floating-anchor]::after'
     const homeApp = el.matches(homeAppTrigger)
     if (homeApp && (el.closest('[inert]') || doc.body.hasAttribute('data-navigation-editing'))) return
     bubble.toggleAttribute('data-home-app-tooltip', homeApp)
+    bubble.toggleAttribute('data-game-folder-tooltip', homeApp && el.hasAttribute('data-game-folder'))
     const command = el.matches(commandTrigger)
     bubble.toggleAttribute('data-command-tooltip', command)
     bubble.toggleAttribute('data-ui-preserve', truncated || command || el.matches(contactAssistantTrigger))

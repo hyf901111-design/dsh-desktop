@@ -1,5 +1,5 @@
 import type { UpdateStatus } from '../shared/contracts'
-import { updateAction, updateErrorCopy, updateErrorStage, updateInstallCopy, updateMessage, updateReleaseNoteBlocks, updateTransferMessage, type UpdateLocale } from './update-view'
+import { PREPARE_HINT_MS, displayUpdateStatus, preparationElapsed, updateAction, updateErrorCopy, updateErrorStage, updateInstallCopy, updateMessage, updateReleaseNoteBlocks, updateTransferMessage, type UpdateLocale } from './update-view'
 import { installSidebarNoticeStyles, noticeIcon, positionSidebarNotice } from './sidebar-notice'
 
 const BUTTON_ID = 'sherlock-sidebar-update-button'
@@ -8,9 +8,10 @@ const FOOTER_SELECTOR = '[data-dsh-sidebar-footer]'
 const SETTINGS_SLOT_SELECTOR = '[data-dsh-sidebar-root] [data-slot="sidebar.settings"]'
 const DISMISS_DURATION = 180
 
-const phaseKey = (status: UpdateStatus) => `${status.availableVersion ?? status.currentVersion}:${status.phase}:${status.phase === 'error' ? updateErrorStage(status) : ''}`
+const phaseKey = (status: UpdateStatus) => `${status.availableVersion ?? status.currentVersion}:${status.phase}:${status.phase === 'error' ? status.failureReason ?? updateErrorStage(status) : ''}`
+const signatureFailure = (status: UpdateStatus) => status.phase === 'error' && status.failureReason === 'signature'
 const hasUpdateAction = (status: UpdateStatus) => status.phase === 'downloaded' ||
-  (status.phase === 'available' && status.manualPackage === 'deb')
+  (status.phase === 'available' && status.manualPackage === 'deb') || signatureFailure(status)
 const isCheckNotice = (status: UpdateStatus) => ['checking', 'available', 'up-to-date'].includes(status.phase) || status.phase === 'error' && updateErrorStage(status) === 'check'
 
 function progressRing(doc: Document, percent: number, label: string): SVGSVGElement {
@@ -57,6 +58,7 @@ export class SidebarUpdateControl {
   private settingsVisible = false
   private detailsPreference?: boolean
   private dismissTimer?: number
+  private preparationTimer?: number
 
   constructor(private readonly document: Document, private readonly fallbackLocale: UpdateLocale, private readonly callbacks: SidebarUpdateCallbacks) {}
 
@@ -96,6 +98,7 @@ export class SidebarUpdateControl {
     const footer = this.document.querySelector<HTMLElement>(FOOTER_SELECTOR)
       ?? this.document.querySelector<HTMLElement>(SETTINGS_SLOT_SELECTOR)?.parentElement
     if (!footer || this.document.querySelector('.VOzbGW_overlay,.sherlock-about')) {
+      this.stopPreparationClock()
       this.settingsVisible = true
       if (this.panel) this.panel.hidden = true
       if (this.button) { this.button.hidden = true; this.button.setAttribute('aria-expanded','false') }
@@ -126,7 +129,7 @@ export class SidebarUpdateControl {
       this.detailsPreference = true
       this.cancelDismissal()
       if (this.status?.phase === 'available') void this.startDownload()
-      else if (this.status?.phase === 'error' && this.status.manual) void this.retryUpdate()
+      else if (this.status?.phase === 'error' && this.status.manual && !this.status.failureReason) void this.retryUpdate()
       else if (this.status) this.render(this.status)
     })
     button.setAttribute('aria-controls', PANEL_ID)
@@ -179,8 +182,14 @@ export class SidebarUpdateControl {
   position:absolute; inset-inline-start:12px; top:50%; transform:translateY(-50%);
 }
 #${PANEL_ID}[data-collapsed=true] { z-index:1502; }
-body:has(.srb-bubble.ework-sidebar-notice) #${PANEL_ID}:not([data-phase=downloading]):not([data-phase=preparing]):not([data-phase=downloaded]):not([data-phase=installing]) { visibility:hidden; }
-body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=preparing],[data-phase=downloaded],[data-phase=installing])) .srb-bubble.ework-sidebar-notice { visibility:hidden; }
+body:has(.srb-bubble.ework-sidebar-notice) { --odyssey-sidebar-notice:on; }
+@container style(--odyssey-sidebar-notice:on) {
+  :root body #${PANEL_ID}:not([data-phase=downloading]):not([data-phase=preparing]):not([data-phase=downloaded]):not([data-phase=installing]) { visibility:hidden; }
+}
+body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=preparing],[data-phase=downloaded],[data-phase=installing])) { --odyssey-update-active:on; }
+@container style(--odyssey-update-active:on) {
+  :root body .srb-bubble.ework-sidebar-notice { visibility:hidden; }
+}
 #${PANEL_ID} .ework-update-summary { display:contents; }
 #${PANEL_ID} [hidden] { display:none!important; }
 #${PANEL_ID} .ework-update-notes { min-width:0; }
@@ -253,6 +262,7 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
   }
 
   render(status: UpdateStatus): void {
+    status = displayUpdateStatus(status)
     const previous = this.status
     if (this.downloadRequested && ['available', 'checking'].includes(status.phase)) {
       const target = status.phase === 'checking' ? previous : status
@@ -267,12 +277,20 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
     }
     // Closing a progress popover is independent of the later restart prompt.
     // A check or a transient failure may temporarily remove the target version.
-    if (!status.manual && hasUpdateAction(status) && (!previous || !hasUpdateAction(previous))) {
-      this.detailsPreference = this.dismissedReminder === status.availableVersion ? false : undefined
+    if (!status.manual && hasUpdateAction(status) && (!previous || phaseKey(status) !== phaseKey(previous))) {
+      this.detailsPreference = this.dismissedReminder === phaseKey(status) ? false : undefined
       this.cancelDismissal()
     }
+    this.stopPreparationClock()
     this.status = status
     if (!this.mount() || !this.button || !this.panel || !this.summary || !this.actions) return
+    if (status.phase === 'preparing' && Number.isFinite(status.prepareStartedAt) && this.preparationTimer === undefined) {
+      // Never poll the updater. The first tick is due only if preparation is slow.
+      const elapsed = preparationElapsed(status)
+      this.preparationTimer = this.document.defaultView!.setTimeout(() => {
+        if (this.status === status) this.render(status)
+      }, elapsed < PREPARE_HINT_MS ? PREPARE_HINT_MS - elapsed : 5000)
+    }
     const doc = this.document, panel = this.panel, button = this.button
     const action = updateAction(status), zh = this.locale === 'zh'
     const key = phaseKey(status)
@@ -288,7 +306,7 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
     button.dataset.action = action.kind
     button.replaceChildren(status.phase === 'downloading'
       ? progressRing(doc, status.percent ?? 0, zh ? '下载进度' : 'Download progress')
-      : noticeIcon(doc, action.kind === 'install' ? 'restart' : active ? 'loading' : 'download'))
+      : noticeIcon(doc, action.kind === 'install' ? 'restart' : active ? 'loading' : status.phase === 'error' ? 'warning' : 'download'))
     button.setAttribute('aria-label', action.kind === 'install' ? restartLabel : updateMessage(status, this.locale) || (zh ? '查看更新' : 'View update'))
     button.title = button.getAttribute('aria-label')!
     const collapsed = !!doc.querySelector('[data-sidebar-collapsed=true]') && !doc.querySelector('.VOzbGW_panel')
@@ -298,8 +316,8 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
     panel.dataset.installStage = status.installStage ?? ''
     panel.dataset.collapsed = String(collapsed)
     // Background transfers stay quiet. Keep the viewer's choice across progress and preparation.
-    const defaultOpen = !quiet && !['downloading', 'preparing'].includes(status.phase) &&
-      (status.phase !== 'error' || status.manual)
+    const defaultOpen = signatureFailure(status) || preparationElapsed(status) >= PREPARE_HINT_MS ||
+      (!quiet && !['downloading', 'preparing'].includes(status.phase) && (status.phase !== 'error' || status.manual))
     const open = (this.detailsPreference ?? defaultOpen) && action.kind !== 'hidden' && this.dismissed !== key && this.aboutChecks === 0
     if (open) this.cancelDismissal()
     panel.hidden = !open && (panel.dataset.closing !== 'true' || action.kind === 'hidden' || this.aboutChecks > 0)
@@ -430,13 +448,18 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
     this.panel?.removeAttribute('data-closing')
   }
 
+  private stopPreparationClock(): void {
+    if (this.preparationTimer !== undefined) this.document.defaultView!.clearTimeout(this.preparationTimer)
+    this.preparationTimer = undefined
+  }
+
   private dismissDetails(restoreFocus = false): void {
     const panel = this.panel
     if (!panel || panel.hidden || panel.dataset.closing === 'true' || !this.status) return
     const focusInside = panel.contains(this.document.activeElement)
     this.detailsPreference = false
     this.dismissed = phaseKey(this.status)
-    if (hasUpdateAction(this.status)) this.dismissedReminder = this.status.availableVersion
+    if (hasUpdateAction(this.status)) this.dismissedReminder = phaseKey(this.status)
     panel.dataset.closing = 'true'
     panel.inert = true
     panel.setAttribute('aria-hidden', 'true')
@@ -463,6 +486,9 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
   }
 
   private broadcast(status: UpdateStatus): void {
+    // The notification center persists releases between launches. Synthetic
+    // feed versions must not become real announcements on the next launch.
+    if (status.localUpdateMode) return
     const serialized = JSON.stringify(status)
     if (this.document.documentElement.dataset.eworkUpdateStatus === serialized) return
     this.document.documentElement.dataset.eworkUpdateStatus = serialized
@@ -491,7 +517,8 @@ body:has(#${PANEL_ID}:not([hidden]):is([data-phase=downloading],[data-phase=prep
 
   private async retryUpdate(): Promise<void> {
     // Capture the failed operation before the check publishes a new status.
-    const resumeTransfer = this.status?.manual && updateErrorStage(this.status) !== 'check'
+    const resumeTransfer = this.status?.manual && !signatureFailure(this.status) &&
+      (updateErrorStage(this.status) === 'download' || updateErrorStage(this.status) === 'install' && this.status.failureReason !== 'timeout')
     let errorStage: NonNullable<UpdateStatus['errorStage']> = 'check'
     await this.invoke(async () => {
       await this.callbacks.retry()

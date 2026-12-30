@@ -584,7 +584,19 @@ function eworkProjectWelcomeMode(sessionId) {
   if(draft)from.commitSend([...(draft.imageIds??[])],draft.draft);
   return;
  }`)
- {const start=source.indexOf('function ResearchConversationPanel('),end=source.indexOf('\n\t\t//#endregion',start),before=source.slice(start,end);replace(before,exact(before,'const workspace = (0, react.useMemo)(() => researchWorkspaces.for(sessionId), [researchWorkspaces, sessionId]);','const workspace = (0, react.useMemo)(() => sessionId===undefined?{...ABSENT_RESEARCH_WORKSPACE,getSnapshot:()=>ABSENT_PENDING_RESEARCH_SNAPSHOT,setAssistantActionsActive:()=>{},clearPendingMessageJump:()=>{}}:researchWorkspaces.for(sessionId), [researchWorkspaces, sessionId]);'))}
+ {
+  const start=source.indexOf('function ResearchConversationPanel(')
+  const end=source.indexOf('\n\t\t//#endregion',start)
+  const before=source.slice(start,end)
+  const panel=exact(before,
+   'const workspace = (0, react.useMemo)(() => researchWorkspaces.for(sessionId), [researchWorkspaces, sessionId]);',
+   'const workspace = (0, react.useMemo)(() => sessionId===undefined?{...ABSENT_RESEARCH_WORKSPACE,getSnapshot:()=>ABSENT_PENDING_RESEARCH_SNAPSHOT,setAssistantActionsActive:()=>{},clearPendingMessageJump:()=>{}}:researchWorkspaces.for(sessionId), [researchWorkspaces, sessionId]);')
+  // Inert removes the inactive subtree from focus navigation and the accessibility
+  // tree. Setting aria-hidden in the same commit races Chromium's focus release
+  // when a guide activates Files without a pointerdown on the tab.
+  const inert='inert: active ? void 0 : "",'
+  replace(before,exact(panel,inert+'\n\t\t\t\t"aria-hidden": !active || void 0,',inert))
+ }
  for(const name of ['conversation.input.left']){
   const pattern='"'+name+'": {',start=source.indexOf(pattern),end=source.indexOf('}',start),before=source.slice(start,end);if(start<0||!before.includes('scope: "session"'))throw Error('Pending native slot scope missing '+name);replace(before,before.replace('scope: "session"','scope: "session-maybe"'))
  }

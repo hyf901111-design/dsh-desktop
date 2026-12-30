@@ -50,18 +50,28 @@
 /* Keep the reserved macOS sidebar titlebar draggable in its own stacking
    context. The global strip sits below the sidebar and only covers 24px. */
 .dsh-sidebar-drag-region { display:none; }
-body:has(#dsh-desktop-drag-region) .hHd-Xa_root { position:relative; }
-body:has(> #dsh-desktop-window-controls) .hHd-Xa_root.hHd-Xa_collapsed { padding:36px 22px 6px; }
+/* A descendant selector rooted in body:has(...) makes Chromium restyle the
+   entire workspace when an unrelated editor inserts measurement nodes.
+   Evaluate the condition on body itself. Descendants read the inherited
+   value via style queries, without delaying portal updates by a frame. */
+body:has(#dsh-desktop-drag-region) { --odyssey-desktop-drag:on; }
+@container style(--odyssey-desktop-drag:on) {
+  :root body .hHd-Xa_root { position:relative; }
+  :root body .hHd-Xa_root:not(.hHd-Xa_collapsed) > .dsh-sidebar-drag-region {
+    display:block; position:absolute; top:10px; left:80px; right:0; height:34px;
+    z-index:19; background:transparent; pointer-events:auto;
+    -webkit-app-region:drag; user-select:none;
+  }
+}
+body:has(> #dsh-desktop-window-controls) { --odyssey-desktop-buttons:on; }
+@container style(--odyssey-desktop-buttons:on) {
+  :root body .hHd-Xa_root.hHd-Xa_collapsed { padding:36px 22px 6px; }
+}
 [data-ework-desktop-control-stop]:not([hidden]) {
   position:fixed; top:12px; right:72px; z-index:2147483500;
   padding:4px 10px; border:1px solid #db6968; border-radius:7px;
   background:var(--odyssey-workspace,#f5f5f5); color:var(--odyssey-text,#222);
   font:500 12px/18px var(--odyssey-font-ui,system-ui); cursor:pointer; -webkit-app-region:no-drag;
-}
-body:has(#dsh-desktop-drag-region) .hHd-Xa_root:not(.hHd-Xa_collapsed) > .dsh-sidebar-drag-region {
-  display:block; position:absolute; top:10px; left:80px; right:0; height:34px;
-  z-index:19; background:transparent; pointer-events:auto;
-  -webkit-app-region:drag; user-select:none;
 }
 .hHd-Xa_brand, .hHd-Xa_brand * { cursor:default!important; }
 .hHd-Xa_root:not(.hHd-Xa_collapsed) .hHd-Xa_newSession { background:rgb(255 255 255 / .6); border:0; box-shadow:none; }
@@ -147,20 +157,24 @@ body[data-ds-dark-theme] .rScV5Q_root [data-canvas-action-receipt] button:is(:ho
 /* The plugin portal is attached to the viewport. Research keeps the canvas beneath the panel. */
 #root:has([data-odyssey-page="research"]) { width:100%; margin-right:0; }
 .pI_x6G_centerCol { min-height:0; height:calc(100% - 20px); overflow:hidden; }
-body:has([data-odyssey-page="research"]) .t8lSSG_panel { top:22px; bottom:22px; right:24px; box-sizing:border-box; }
+body:has([data-odyssey-page="research"]) { --odyssey-research-page:on; }
+@container style(--odyssey-research-page:on) {
+  :root body .t8lSSG_panel { top:22px; bottom:22px; right:24px; box-sizing:border-box; }
+  :root body .t8lSSG_toggleCluster { top:30px !important; right:32px; }
+}
 .t8lSSG_panelBody { border-radius:0 0 12px 12px; overflow:hidden; }
 .t8lSSG_panel:after { z-index:0; }
 .t8lSSG_panel>.t8lSSG_tabBar,.t8lSSG_panel>.t8lSSG_panelBody { position:relative; z-index:1; }
-body:has([data-odyssey-page="research"]) .t8lSSG_toggleCluster { top:30px; right:32px; }
 
 .t8lSSG_panel .t8lSSG_pane { background:transparent; }
 .t8lSSG_panel .t8lSSG_tabBar { border-radius:12px 12px 0 0; }
-body:has([data-odyssey-page="research"]) .t8lSSG_toggleCluster { top:30px !important; right:32px; }
 
 .t8lSSG_panel { border:0; outline:1px solid var(--odyssey-glass-border); outline-offset:-1px; }
-body:has([data-odyssey-page]) .wSkVaW_header { padding-right:20px; }
 /* An empty conversation in the right panel does not make the research canvas empty. */
-body:has([data-research-empty-state]):not(:has([data-research-node-id])) .wSkVaW_header .srb-actions:not([data-srb-board-bound="true"]) { display:none; }
+body:has([data-research-empty-state]):not(:has([data-research-node-id])) { --odyssey-empty-research:on; }
+@container style(--odyssey-empty-research:on) {
+  :root body .wSkVaW_header .srb-actions:not([data-srb-board-bound="true"]) { display:none; }
+}
 /* Keep the two utilities adjacent above Explore, even with an update available. */
 [data-sidebar-collapsed=true] .srb-account-controls > :is(.odyssey-quick-command,[data-research-board-bell-host]) { order:-1; }
 /* Lower both collapsed footer actions together, retaining a safe edge inset. */
@@ -175,7 +189,10 @@ body:has([data-research-empty-state]):not(:has([data-research-node-id])) .wSkVaW
    a body portal. Hide that portal while the real settings dialog is mounted,
    preserving its tabs/draft and preventing guardAnchor reattachment from
    covering settings. Other settings popovers remain available. */
-body:has(.VOzbGW_overlay:not([hidden]) .VOzbGW_panel:not([hidden]), [data-sherlock-settings-panel]:not([hidden])) [data-dsh-panel-host] { display:none !important; }
+body:has(.VOzbGW_overlay:not([hidden]) .VOzbGW_panel:not([hidden]), [data-sherlock-settings-panel]:not([hidden])) { --odyssey-settings-panel:on; }
+@container style(--odyssey-settings-panel:on) {
+  :root body [data-dsh-panel-host] { display:none !important; }
+}
 
 /* Figma 374:588–603 and 361:5991–6008: intrinsic controls within a fixed 24 px context row. */
 .sRp_composer .wSkVaW_heroWorkspaceRow .pXSMma_workspace { box-sizing:border-box; height:24px; min-height:24px; padding:0 6px 0 4px; gap:6px; border-radius:7px; font:400 12px/14px var(--odyssey-font-ui); }

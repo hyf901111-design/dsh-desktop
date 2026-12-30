@@ -125,7 +125,7 @@ it('keeps only permitted component actions and copies the serialized component w
   await page.locator('[data-workbench-more="'+id+'"]').click()
   const menu=page.getByRole('menu',{name:'组件更多操作',exact:true})
   const labels=await menu.getByRole('menuitem').allTextContents()
-  expect(labels.map(x=>x.trim().replace(/›$/,''))).toEqual(['放大阅读','复制组件','添加至组件库','导出','刷新行情与资讯','数据源与自动更新'])
+  expect(labels.map(x=>x.trim().replace(/›$/,''))).toEqual(['放大阅读','复制组件','添加至组件库','导出','数据源与自动更新','刷新行情与资讯'])
   await menu.getByRole('menuitem',{name:'复制组件',exact:true}).click()
   await expect.poll(()=>page.evaluate(()=>window.__copies.length)).toBe(1)
   const copied=await page.evaluate(()=>window.__copies[0])
@@ -657,7 +657,7 @@ it('hides only preview canvas selection and connection decoration while preservi
  try{
   const ids=await page.evaluate(()=>{
    const w=window.fixture.workspace(),tabs=w.createBoardTabs().containerSpec.tabs,watch=w.createFinancialWidget('watchlist');w.selectBoardTab(tabs[1].id);const quote=w.createFinancialWidget('quote')
-   w.setArtifacts(w.getSnapshot().artifacts.map(n=>n.id===watch.id?{...n,containerSpec:{...n.containerSpec,symbols:[{code:'AAPL',market:'US',name:'苹果'},{code:'MSFT',market:'US',name:'微软'}],selectedSymbol:'US:AAPL'}}:n.id===quote.id?{...n,containerSpec:{...n.containerSpec,linkedWatchlistId:watch.id}}:n));w.selectBoardTab(tabs[0].id);w.updateSelection([watch.id],'replace');return{watch:watch.id,quote:quote.id}
+   w.setArtifacts(w.getSnapshot().artifacts.map(n=>n.id===watch.id?{...n,containerSpec:{...n.containerSpec,symbols:[{code:'AAPL',market:'US',name:'苹果'},{code:'MSFT',market:'US',name:'微软'}],selectedSymbol:'US:AAPL'}}:n.id===quote.id?{...n,containerSpec:{...n.containerSpec,linkedWatchlistId:watch.id}}:n));w.selectBoardTab(tabs[0].id);w.updateSelection([watch.id],'replace');return{watch:watch.id,quote:quote.id,linkedTab:tabs[1].id}
   })
   const canvas=page.locator('[data-research-canvas]'),card=page.locator('[data-research-node-id="'+ids.watch+'"]'),svg=canvas.locator(':scope > svg.ew-financial-connections'),stem=canvas.locator('[data-board-tabs-nav] > [data-financial-connection-stem]'),target=canvas.locator('[data-financial-connection-target]'),row=card.locator('[data-stock-code="AAPL"]')
   await expect.poll(()=>svg.locator('[data-financial-link="'+ids.quote+'"]').count()).toBe(1);await stem.waitFor();expect(await target.count()).toBe(1)
@@ -668,11 +668,14 @@ it('hides only preview canvas selection and connection decoration while preservi
    expect(rowBefore.selected).toBe('true');expect(await svg.isVisible()).toBe(true)
    await page.evaluate(()=>window.fixture.workspace().setPreviewMode(true))
    await expect.poll(()=>card.evaluate(el=>getComputedStyle(el).outlineStyle)).toBe('none');expect(await svg.isVisible()).toBe(false);expect(await stem.isVisible()).toBe(false);expect(await card.locator(':scope > .ew-grid-chrome-host > .ew-grid-selection-ring').isVisible()).toBe(false)
-   await expect.poll(()=>target.evaluate(el=>getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)')
+   // Hiding ports may remove the link marker altogether. Check the tab
+   // itself, which must still exist and must not highlight a remote link.
+   const linkedTab=canvas.locator('[data-board-tab="'+ids.linkedTab+'"]')
+   await expect.poll(()=>linkedTab.evaluate(el=>getComputedStyle(el).borderTopColor)).toBe('rgba(0, 0, 0, 0)')
    if(mode==='openterminal'){await expect.poll(()=>card.evaluate(el=>getComputedStyle(el).borderTopColor)).toBe('rgb(48, 48, 48)');expect(await card.evaluate(el=>getComputedStyle(el).borderTopWidth)).toBe('1px')}
    expect(await row.evaluate(el=>({selected:el.getAttribute('aria-selected'),background:getComputedStyle(el).backgroundColor,shadow:getComputedStyle(el).boxShadow}))).toEqual(rowBefore)
    expect(await page.evaluate(()=>window.fixture.workspace().getSnapshot().selection)).toEqual(selected);expect(await page.evaluate(id=>window.fixture.workspace().getSnapshot().artifacts.find(n=>n.id===id).containerSpec.linkedWatchlistId,ids.quote)).toBe(ids.watch)
-   await page.evaluate(()=>window.fixture.workspace().setPreviewMode(false));expect(await svg.isVisible()).toBe(true);expect(await stem.isVisible()).toBe(true)
+   await page.evaluate(()=>window.fixture.workspace().setPreviewMode(false));await expect.poll(()=>target.count()).toBe(1);expect(await svg.isVisible()).toBe(true);expect(await stem.isVisible()).toBe(true)
   }
   await page.evaluate(()=>window.fixture.workspace().setPreviewMode(true));await card.locator('[data-stock-code="MSFT"]').click();await expect.poll(()=>page.evaluate(id=>window.fixture.workspace().getSnapshot().artifacts.find(n=>n.id===id).containerSpec.symbols[0]?.code,ids.quote)).toBe('MSFT');expect(errors).toEqual([])
  }finally{await close()}
@@ -682,7 +685,10 @@ const footerGeometry=(page,id,kind)=>page.locator('[data-research-node-id="'+id+
  const footer=card.querySelector(kind==='financial'?'.ew-financial-footer':kind==='study'?'.hws-footer':kind==='smart'?'.ew-smart-create-footer':'.odyssey-data-stamp')
  const source=footer.querySelector(kind==='financial'?'.ew-financial-provenance':kind==='study'?'.hws-footer-source':kind==='smart'?'.ew-smart-create-status':'.odyssey-data-frequency')
  const state=kind==='smart'?null:footer.querySelector(kind==='financial'?':scope > span':kind==='study'?'.hws-footer-state':'time')
- const f=footer.getBoundingClientRect(),s=source.getBoundingClientRect(),r=state?.getBoundingClientRect(),style=getComputedStyle(footer)
+ // The source-information button can follow the timestamp. Measure the
+ // actual end of the footer controls, keeping the time assertion independent.
+ const trailing=kind==='financial'?footer.querySelector('.ew-financial-source-details'):kind==='html'?footer.querySelector('.ew-source-actions'):null
+ const f=footer.getBoundingClientRect(),s=source.getBoundingClientRect(),r=(trailing||state)?.getBoundingClientRect(),style=getComputedStyle(footer)
  return{source:source.textContent,state:state?.textContent,left:s.left-f.left,right:r?f.right-r.right:null,paddingLeft:parseFloat(style.paddingLeft),paddingRight:parseFloat(style.paddingRight),ports:[...card.querySelectorAll('[data-financial-port]')].map(el=>({side:el.dataset.financialPort,display:getComputedStyle(el).display,width:el.getBoundingClientRect().width,height:el.getBoundingClientRect().height})),sourceTextInset:s.left-card.getBoundingClientRect().left+parseFloat(getComputedStyle(source).paddingLeft)}
 },kind)
 

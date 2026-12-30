@@ -6,6 +6,7 @@ import { pavilion } from './theater-plan'
 import type { Surfaces } from './surfaces'
 import type { Venue } from './venue-switch'
 import type { OfficeCamera } from './visit'
+import type { ParkPhoto } from './computer-flight'
 
 // Carry the room lens across the map's site transform. Preserve off-centre
 // framing during the map dissolve and the custom projection of a moving eye.
@@ -84,6 +85,15 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
   let last: Venue | 'fountain' | undefined
   let lastProgress = 1
   let shadows = true
+  // This render target contains only the scenery outside the windows. Its
+  // pixels are invariant while the camera, viewport and lighting match.
+  let saved: { photo: ParkPhoto; texture: T.Texture; bitmap: ImageBitmap } | undefined
+  function clearSaved() {
+    if (!saved) return
+    saved.bitmap.close()
+    saved.texture.dispose()
+    saved = undefined
+  }
   function district(night: boolean) {
     if (!park || park.night !== night) {
       park?.dispose()
@@ -93,9 +103,36 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
     return park
   }
   return {
+    async photograph(): Promise<ParkPhoto | undefined> {
+      if (saved) return saved.photo
+      if (!park || last !== 'office' || lastProgress !== 1) return
+      const { width, height } = target
+      const night = park.night
+      const pixels = new Uint8Array(width * height * 4)
+      await gl.readRenderTargetPixelsAsync(target, 0, 0, width, height, pixels)
+      const canvas = new OffscreenCanvas(width, height)
+      const context = canvas.getContext('2d')
+      if (!context) return
+      context.putImageData(new ImageData(new Uint8ClampedArray(pixels.buffer), width, height), 0, 0)
+      return { image: await canvas.convertToBlob({ type: 'image/png' }), night }
+    },
+    async restore(photo: ParkPhoto, signal: AbortSignal) {
+      const bitmap = await createImageBitmap(photo.image, { colorSpaceConversion: 'none' }).catch(() => undefined)
+      if (!bitmap) return
+      if (signal.aborted) return bitmap.close()
+      clearSaved()
+      // WebGL readback starts at the bottom row. Upload in that same order.
+      const texture = new T.Texture(bitmap)
+      texture.flipY = texture.generateMipmaps = false
+      texture.minFilter = T.LinearFilter
+      texture.needsUpdate = true
+      saved = { photo, texture, bitmap }
+      last = undefined
+    },
     // Render the actual street while the map camera lowers to eye level.
     // The accessible DOM fixture occupies the same plane as the park prop.
     street(eye: T.PerspectiveCamera, night: boolean, waterTime?: number) {
+      clearSaved()
       const town = district(night)
       const previous = gl.getRenderTarget()
       const autoClear = gl.autoClear
@@ -155,10 +192,11 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
       }
     },
     invalidate() {
+      clearSaved()
       last = undefined
       shadows = true
     },
-    draw(camera: OfficeCamera, venue: Venue, night: boolean, width: number, height: number, progress = 1) {
+    draw(camera: OfficeCamera, venue: Venue, night: boolean, width: number, height: number, progress = 1, approaching = false) {
       // The theatre already wraps the audience in the baked curved panorama.
       // Flat glazing in the other buildings looks out on the live park.
       const inside = camera instanceof T.PerspectiveCamera && camera.near <= 38
@@ -167,6 +205,22 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
         Math.min(0.55, Math.sqrt(330000 / (width * height)))
       const w = Math.max(1, Math.round(width * ratio)),
         h = Math.max(1, Math.round(height * ratio))
+      if (saved) {
+        if (last === undefined) {
+          pose.copy(camera.matrixWorld)
+          lens.copy(camera.projectionMatrix)
+          last = 'office'
+        }
+        const { photo, texture, bitmap } = saved
+        // On an immediate second approach the monitor fills the frame.
+        // Keep the distant scenery behind the live desk during that zoom.
+        // A free camera move, resize or theme change restores the live park.
+        if (venue === 'office' && progress === 1 && night === photo.night &&
+            (approaching || (bitmap.width === w && bitmap.height === h &&
+              pose.equals(camera.matrixWorld) && lens.equals(camera.projectionMatrix))))
+          return { texture, opacity: night ? 0.37 : 0.32 }
+        clearSaved()
+      }
       const park = district(night)
       if (
         shadows ||
@@ -197,6 +251,7 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
       return { texture: target.texture, opacity: night ? 0.37 : 0.32 }
     },
     dispose() {
+      clearSaved()
       park?.dispose()
       target.dispose()
       closeup.dispose()

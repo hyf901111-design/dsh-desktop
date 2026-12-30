@@ -60,9 +60,14 @@ export default defineConfig({
       }) }],
     ssr: { noExternal: true, resolve: { conditions: ['browser'] } },
     define: { 'process.env.NODE_ENV': '"production"' },
+    // The sandbox keeps the entire preload source alive alongside the map.
+    // Remove formatting at build time without renaming bridge functions
+    // or rewriting their bodies (several run in a separate document).
+    esbuild: { minifyWhitespace: true, minifyIdentifiers: false, minifySyntax: false, legalComments: 'eof' },
     // Browser editor dependencies must be included: sandboxed Electron preloads
     // cannot require React/BlockNote from node_modules at runtime.
     build: {
+      minify: 'esbuild',
       externalizeDeps: false,
       rollupOptions: {
         external: ['electron'],

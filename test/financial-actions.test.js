@@ -4,7 +4,7 @@ import {financialActionDataIssue,renderFinancialActions,FINANCIAL_ACTION_FIELDS}
 import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
 import {readTemplateModel,templateFor} from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import {marketVariant,workbenchDesignTemplate} from '../packages/dsh-research-task-runtime/workbench-design-contract.js'
-import {WORKBENCH_EARLY_PLAN} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
+import {simulatedWorkbenchPlan} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
 import {createWorkbenchRefreshSurface} from '../packages/dsh-research-task-runtime/workbench-refresh.js'
 import {validateWorkbench} from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import {actionFixtures,dividends,splits} from './fixtures/financial-actions.js'
@@ -13,7 +13,7 @@ const dom=s=>{const out=renderFinancialActions(s),d=new JSDOM(out.body,{runScrip
 const choose=(d,q,v,event='change')=>{const el=d.window.document.querySelector(q);el.value=v;el.dispatchEvent(new d.window.Event(event))}
 describe('source corporate action templates',()=>{
  it.each(actionFixtures)('retains $variant source records in its native template',s=>{
-  expect(financialActionDataIssue(s)).toBeNull();const spec=JSON.parse(acceptArtifactOutput(JSON.stringify(s)));expect(readTemplateModel(spec).data).toEqual(s);expect(templateFor(s).figma).toBe(s.variant==='dividends'?'1917:348283':'1917:348906');expect(workbenchDesignTemplate({type:'market',artifact:s}).minWidth).toBe(s.variant==='dividends'?480:320);expect(WORKBENCH_EARLY_PLAN).toContain(FINANCIAL_ACTION_FIELDS[s.variant])
+  expect(financialActionDataIssue(s)).toBeNull();const spec=JSON.parse(acceptArtifactOutput(JSON.stringify(s)));expect(readTemplateModel(spec).data).toEqual(s);expect(templateFor(s).figma).toBe(s.variant==='dividends'?'1917:348283':'1917:348906');expect(workbenchDesignTemplate({type:'market',artifact:s}).minWidth).toBe(s.variant==='dividends'?480:320);expect(simulatedWorkbenchPlan('market.'+s.variant)).toContain(FINANCIAL_ACTION_FIELDS[s.variant])
  })
  it('rejects duplicate ids, invalid dates, lost dates/units and unverified URLs',()=>{
   const e=dividends.events[0]

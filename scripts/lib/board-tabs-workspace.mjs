@@ -25,7 +25,8 @@ export async function restoredWorkbenchTable(node,receipt,subtle){
  const encoded=JSON.stringify({...found.model,reading:saved.reading}).replace(/</gu,'\\u003c').replace(/\u2028/gu,'\\u2028').replace(/\u2029/gu,'\\u2029')
  const html=containerSpec.html.replace(found.encoded,()=>encoded)
  const bytes=await subtle.digest('SHA-256',new TextEncoder().encode(html))
- if(Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')===saved.sha256)return {...containerSpec,html}
+ const digest=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+ if(digest===saved.sha256||digest===saved.legacySha256)return {...containerSpec,html}
 }
 
 export function createBoardTabsWorkspace(adapter) {

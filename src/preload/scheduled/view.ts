@@ -1,5 +1,6 @@
 import { bindNames, inspectNames, exactStatus } from '../command-row-inspection'
 import { observeTaskCounts } from './list-totals'
+import { clientViewport } from '../client-viewport'
 import { isFactoryAppId, type FactoryAppDestination, type NavigationShortcut, type SidebarItem } from '../../shared/navigation-shortcuts'
 import { navigationAppIconSource } from '../home-apps'
 import { factoryCatalogChanged, factoryManagementIcon, factoryPlusIcon, listWorkspaceApps } from '../app-factory/catalog'
@@ -1250,20 +1251,12 @@ export class ScheduledTaskView {
     if (anchor === this.more) this.syncMoreSelection(menu)
     this.document.body.append(menu)
     this.menu = menu
-    const r = anchor.getBoundingClientRect()
-    menu.style.left =
-      Math.max(
-        8,
-        Math.min(
-          r.right - 240,
-          (this.document.defaultView?.innerWidth || 1380) - 248,
-        ),
-      ) + 'px'
-    menu.style.top =
-      Math.max(8, Math.min(
-        r.bottom + 6,
-        (this.document.defaultView?.innerHeight || 900) - menu.offsetHeight - 8,
-      )) + 'px'
+    const view = clientViewport(this.document)
+    const r = view.rect(anchor)
+    const width = menu.offsetWidth || 240
+    const win = this.document.defaultView!
+    menu.style.left = view.left(Math.max(8, Math.min(r.right - width, win.innerWidth - width - 8)))
+    menu.style.top = view.top(Math.max(8, Math.min(r.bottom + 6, win.innerHeight - menu.offsetHeight - 8)))
     if (anchor === this.more) this.more.setAttribute('aria-expanded', 'true')
     const present = () => {
       if (this.menu !== menu || !menu.isConnected) return

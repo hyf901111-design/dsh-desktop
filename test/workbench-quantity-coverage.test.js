@@ -242,3 +242,22 @@ it('counts calendar dates independently of series, securities, reports or KPI ro
  const kpi={type:'kpi',version:1,title:'当前收益率',items:[{label:'实际收益率',value:'4.58%'}]}
  expect(workbenchScopeDeficits(plan(kpi))[0]).toMatchObject({expected:3,actual:null})
 })
+
+it('keeps reported subtotals in a recap separate from explicit record requests',()=>{
+ const artifact={version:1,type:'note',title:'工单摘要',content:'本期共有四条，已完成两条。'}
+ const deficits=prompt=>workbenchScopeDeficits({dataMode:'simulated',panels:[{title:'工单摘要',type:'note',prompt,artifact}]})
+ for(const prompt of ['本周4条工单中2条已完成。','本周 4 条工单中有 2 条已完成。','本周四条工单，其中两条已完成。']){
+  expect(deficits(prompt),prompt).toEqual([])
+ }
+ expect(deficits('列出4条工单，其中2条已完成。')).toContainEqual(expect.objectContaining({expected:4,actual:null}))
+ expect(deficits('本周4条工单中2条已完成，另列出3项风险。')).toEqual([expect.objectContaining({expected:3,actual:null})])
+})
+
+it('does not apply the company count for a separate comparison table to a single live chart',()=>{
+ const quote={type:'financial-widget',title:'苹果日线',prompt:'苹果公司（AAPL）日 K 线。',artifact:{type:'financial-widget',widget:'quote',symbols:[{code:'AAPL',market:'US'}]}}
+ const other={title:'基本面对比',prompt:'两家公司关键指标对比。',type:'table',artifact:{type:'table',columns:['公司名称','收入'],rows:[['苹果',3],['微软',4]]}}
+ const check=(originalRequest,panel=quote)=>workbenchScopeDeficits({dataMode:'source',originalRequest,panels:[panel,other]})
+ expect(check('行情页显示苹果日线，研究页放两家公司的基本面关键指标对比表。')).toEqual([])
+ expect(check('行情页显示两家公司的行情。')).toContainEqual(expect.objectContaining({panel:quote.title,expected:2,actual:1}))
+ expect(check('两家公司基本面对比。',{...quote,prompt:'苹果公司与微软公司的行情对比，展示2家公司的行情。'})).toContainEqual(expect.objectContaining({panel:quote.title,expected:2,actual:1}))
+})

@@ -12,6 +12,8 @@ const key = (value?: Programme) => (value ? value.id + '/' + value.media.revisio
 // return from a room. Private files only live for their playlist's lifetime.
 let idleFilm: Blob | undefined
 function mascot() {
+  // The installed client has already decoded the offline clip.
+  if (typeof film !== 'string') return film as Blob
   if (!idleFilm) {
     const data = atob(film.slice(film.indexOf(',') + 1))
     const bytes = new Uint8Array(data.length)

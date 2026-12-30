@@ -1,4 +1,5 @@
 import { Window } from 'happy-dom'
+import { WorkspaceSurfaceHost } from '../src/preload/workspace-surface-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, realpath, rm, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -46,7 +47,7 @@ const browserRuntimes = Promise.all([
   loadBrowserRuntime('dsh-client-runtime', { '@deepseek-ai/cordis': cordis, '@deepseek-ai/dsh-client-ui-slots': slots })
 ])
 
-async function fixture(legacyKind?: string, options: {legacyTitle?:string;currentTitle?:string;projectedTitle?:string;deferTitleList?:boolean;childOrigin?:boolean;failRename?:boolean;failStorage?:number;renameGate?:Promise<void>;registration?:'missing'|'other-owner'|'wrong-cwd';savedWork?:boolean} = {}) {
+async function fixture(legacyKind?: string, options: {emptySessionTitle?:string;legacyTitle?:string;currentTitle?:string;projectedTitle?:string;deferTitleList?:boolean;childOrigin?:boolean;failRename?:boolean;failStorage?:number;renameGate?:Promise<void>;registration?:'missing'|'other-owner'|'wrong-cwd';savedWork?:boolean} = {}) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'home-guide-workspace-'))), ctx = new Context()
   new Storage(ctx)
   const backend = new JsonStorageBackend(join(root, 'storage'))
@@ -79,7 +80,7 @@ async function fixture(legacyKind?: string, options: {legacyTitle?:string;curren
   const wire = new HostClient(),nativeSessions=new Map<string,any>(),nativeFor=(id:string)=>{let native=nativeSessions.get(id);if(!native){native=new NativeSession(id,wire,{});nativeSessions.set(id,native)}return native}
   const sessions = {
     list, open(id: string) { opened.push(id); list.set({ ...list.getSnapshot(), current: id }) },
-    async create(input: any) { calls.push(['session.create', input]); const id = unwrap(await wire.sessions.create(input)).sessionId; list.set({ ...list.getSnapshot(), byId: { ...list.getSnapshot().byId, [id]: { id, cwd: ctx.agents.get(id)!.session.header.cwd, blank: true, title: '新对话' } } }); return id },
+    async create(input: any) { calls.push(['session.create', input]); const id = unwrap(await wire.sessions.create(input)).sessionId; list.set({ ...list.getSnapshot(), byId: { ...list.getSnapshot().byId, [id]: { id, cwd: ctx.agents.get(id)!.session.header.cwd, blank: true, title: options.emptySessionTitle ?? '新对话' } } }); return id },
     binding(id: string) { return { session: { getSnapshot: () => list.getSnapshot().byId[id], subscribe: () => () => {}, projections:nativeFor(id).projections, async rename(title: string) { calls.push(['session.rename',{sessionId:id,title}]);if(failRename)return{ok:false,error:{code:'rename-failed',message:'标题保存失败'}};const result=await nativeFor(id).rename(title);await options.renameGate;if(result.ok&&!options.deferTitleList){const current = list.getSnapshot(); list.set({ ...current, byId: { ...current.byId, [id]: { ...current.byId[id], title, displayTitle: title } } })}return result } } } },
   }
   const workspaces = new WorkspaceRuntime(ctx, wire, sessions)
@@ -200,10 +201,12 @@ it.each(['missing','other-owner','wrong-cwd'] as const)('does not rename a defau
  expect(f.sessions.list.getSnapshot().byId[id].title).toBe(title);expect(f.calls.filter(row=>row[0]==='session.rename')).toEqual([]);expect([...f.disk]).toEqual(before)
 })
 it.each(['board', 'note', 'ppt', 'report'])('registers a durable Workspace through the production browser transport and binds the same %s session before success', async kind => {
-  const f = await fixture(), ids = [f.send(kind), f.send(kind)], [first, concurrent] = await Promise.all(ids.map(f.reply))
+  const f = await fixture(undefined, { emptySessionTitle: '' }), ids = [f.send(kind), f.send(kind)], [first, concurrent] = await Promise.all(ids.map(f.reply))
   expect(first).toMatchObject({ ok: true, fresh: true }); expect(concurrent.sessionId).toBe(first.sessionId)
   const expected=oldGuideTitles[kind as keyof typeof oldGuideTitles]+'（演示案例）'
-  expect(first.title).toBe(expected);expect(f.sessions.list.getSnapshot().byId[first.sessionId].title).toBe(expected)
+  expect(first.title).toBe(expected)
+  const placeholder = kind === 'board' ? '新研究' : kind === 'note' ? '新笔记' : '新工作'
+  expect(f.sessions.list.getSnapshot().byId[first.sessionId].title).toBe(placeholder)
   expect(f.calls.find(row=>row[0]==='local.directory'&&row[1].mode==='reserve')?.[1].title).toBe(expected)
   const workspace = await f.registry.resolveByPath(first.cwd)
   expect(workspace, 'reserved directories alone do not satisfy the runtime guard').toBeDefined()
@@ -218,6 +221,10 @@ it.each(['board', 'note', 'ppt', 'report'])('registers a durable Workspace throu
   const repeated = await f.reply(f.send(kind)); expect(repeated).toMatchObject({ ok: true, fresh: false, sessionId: first.sessionId })
   expect(f.ctx.agents.get(first.sessionId)).toBe(agent)
   expect(f.calls.filter(row => row[0] === 'workspace.attach')).toHaveLength(1)
+  // A prepared example keeps its empty label until playback really starts.
+  f.sessions.open(first.sessionId)
+  expect(await f.reply(f.send(kind, { command: 'activate-title', sessionId: first.sessionId }))).toMatchObject({ ok: true })
+  expect(f.sessions.list.getSnapshot().byId[first.sessionId].title).toBe(expected)
 })
 
 it.each(['board', 'note', 'ppt', 'report'])('repairs legacy %s examples with the existing path/entity/session and preserves previous work', async kind => {
@@ -335,7 +342,7 @@ it.each(['account', 'dispose'])('does not continue a direct-revisit binding afte
   expect(f.opened).toEqual([old.sessionId]); expect([...f.disk]).toEqual(saved)
 })
 
-it('shares a pending current-example binding with an explicit prepare without invalidating the prepare when selection changes', async () => {
+it('cancels both owners of a pending guide binding on navigation and allows an explicit retry', async () => {
   const f = await fixture('ppt'), old = f.legacy!; let release!: () => void
   f.gateWorkspace(new Promise<void>(resolve => { release = resolve }))
   f.sessions.open(old.sessionId)
@@ -343,8 +350,11 @@ it('shares a pending current-example binding with an explicit prepare without in
   const prepared = f.send('ppt')
   await Promise.resolve(); await Promise.resolve(); await Promise.resolve()
   f.sessions.open('original'); release()
-  expect(await f.reply(prepared)).toMatchObject({ ok: true, fresh: false, sessionId: old.sessionId })
+  expect(await f.reply(prepared)).toMatchObject({ ok: false })
+  await expect.poll(async () => !!await f.registry.resolveByPath(old.cwd)).toBe(true)
   expect(f.calls.filter(row => row[0] === 'workspace.create')).toHaveLength(1)
+  expect(f.calls.filter(row => row[0] === 'workspace.attach')).toEqual([])
+  expect(await f.reply(f.send('ppt'))).toMatchObject({ ok: true, fresh: false, sessionId: old.sessionId })
   expect(f.calls.filter(row => row[0] === 'workspace.attach')).toHaveLength(1)
   expect(f.sessions.list.getSnapshot().current).toBe('original')
   expect(f.opened).toEqual([old.sessionId, 'original'])
@@ -473,4 +483,27 @@ it.each(['missing','other-owner','wrong-cwd'] as const)('keeps an existing dedic
   const sidebar=await sidebarProjection(f.win),list=f.sessions.list.getSnapshot()
   const groups=sidebar.groupByWorkspace(sidebar.useBoardWorkspaceList({...list,ids:Object.keys(list.byId)}),f.workspaces.list.getSnapshot().items,new Set())
   expect(groups.flatMap((group:any)=>group.sessions.map((session:any)=>session.id))).not.toContain(id)
+})
+
+it('dismisses the research welcome overlay when the board sidebar creates or opens a board', async () => {
+  const f = await fixture()
+  const doc = f.win.document as unknown as Document
+  const host = new WorkspaceSurfaceHost(doc)
+  host.register('app-welcome', doc.createElement('section'))
+  try {
+    host.open('app-welcome', 'research')
+    expect(host.current()?.surface).toBe('app-welcome')
+    const id = await f.page.createPrivateBoard()
+    expect(host.current()).toBeUndefined()
+    expect(f.opened.at(-1)).toBe(id)
+    host.open('app-welcome', 'research')
+    await f.page.openPersonal(id)
+    expect(host.current()).toBeUndefined()
+    host.open('app-welcome', 'research')
+    f.sessions.list.set({ ...f.sessions.list.getSnapshot(), phase: 'ready' })
+    const before = [...f.opened]
+    await expect(f.page.openPersonal('no-such-board')).rejects.toThrow('该看板的会话已不可用')
+    expect(f.opened).toEqual(before)
+    expect(host.current()?.surface).toBe('app-welcome')
+  } finally { host.dispose() }
 })

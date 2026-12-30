@@ -38,6 +38,39 @@ function paintAckFixture(painted = false, removed = () => false, source = patchR
   return { ...api, source, scans: () => scans, frames, timers, frame: () => runNext(frames), timeout: () => runNext(timers) }
 }
 
+it('consumes workbench admission and acknowledgement responses, including error bodies', async () => {
+  const source = patchResearchCreationProgress(currentClient())
+  const helpers = source.slice(source.indexOf('const odysseyBoardDeliveries ='), source.indexOf('function odysseyCreationEmit('))
+  const ack = source.split('\n').find(line => line.includes('if ((acknowledged.length || mounted.length) && active)'))
+  const requests = []
+  const send = async (url, options) => {
+    const response = new Response('{"plans":[]}', { status: requests.length === 1 ? 409 : 200 })
+    requests.push({ url, signal: options.signal, payload: JSON.parse(options.body), response })
+    return response
+  }
+  const client = new Function('fetch', 'sherlockShared', 'localStorage', `
+    ${helpers}
+    return {
+      admit: odysseyAdmitBoardDelivery,
+      acknowledge: async (sessionId, acknowledged, mounted, controller, active = true) => { ${ack} }
+    }
+  `)(send, () => false, { setItem() {} })
+  const controller = new AbortController()
+  client.admit('board', '请创建研究工作台，展示指标、趋势和明细。', 123)
+  await client.acknowledge('board', [], ['plan'], controller)
+  await client.acknowledge('board', ['plan'], [], controller)
+  await client.acknowledge('board', [], [], controller)
+  await client.acknowledge('board', ['stale'], [], controller, false)
+  expect(requests.map(r => r.payload)).toEqual([
+    { parentSessionId: 'board', delivery: expect.objectContaining({ startedAt: 123 }) },
+    { parentSessionId: 'board', acknowledged: [], mounted: ['plan'] },
+    { parentSessionId: 'board', acknowledged: ['plan'], mounted: [] }
+  ])
+  expect(requests.every(r => r.url === '/sherlock/research-workbenches/list')).toBe(true)
+  expect(requests.slice(1).every(r => r.signal === controller.signal)).toBe(true)
+  expect(requests.map(r => r.response.bodyUsed)).toEqual([true, true, true])
+})
+
 it('acknowledges a mounted plan even if the user removed one card before paint',async()=>{
  const installed=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
  const f=paintAckFixture(true,(planId,nodeId)=>planId==='plan'&&nodeId==='removed',installed)
@@ -219,13 +252,14 @@ it('keeps the submit, canvas and workbench handoff patch stable on reinstall', (
   expect(patched).toContain('关闭生成提示')
   expect(patched).toContain('ODYSSEY_WORKBENCH_MOUNT_ACK')
   expect(patched).toContain('odysseyCreationDeal(sessionId, plan, dealOrigin)')
-  expect(patched).toContain('card.animate(workbenchDealMotion(origin, rect, card.offsetWidth || rect.width)')
+  expect(patched).toContain('card.animate(workbenchDealMotion(origin, rect, width)')
   expect(patched).toContain('data-research-creation-planning=dealing')
   expect(patched).toContain('正在整理内容与布局，组件会陆续出现在画布上')
   expect(patched).not.toContain('计划包含：')
   expect(patched).toContain('ODYSSEY_WORKBENCH_PAINT_ACK')
   expect(patched).toContain('if (plan.ready) acknowledged.push(plan.id); else if (await odysseyPlannedCardsPainted(plan)) mounted.push(plan.id);')
-  expect(patched).toContain('workbenchRevealAt: Date.now() + plan.panels.indexOf(p) * 120')
+  expect(patched).toContain('workbenchRevealAt: 0')
+  expect(patched).not.toContain('workbenchRevealAt: Date.now() + plan.panels.indexOf(p)')
   expect(patched).toContain('[sessionId, researchWorkspace, session?.running]')
   expect(patched).toContain('ODYSSEY_WORKBENCH_PLAN_HYDRATION')
   expect(patched).toContain('ODYSSEY_QUEUED_ELAPSED_CLOCK')
@@ -235,4 +269,28 @@ it('keeps the submit, canvas and workbench handoff patch stable on reinstall', (
   expect(patched).toContain('[sessionId, session?.running]')
   expect(patched).not.toContain('[sessionId, session.running]')
   expect(patchResearchCreationProgress(patched)).toBe(patched)
+})
+
+it('measures a single batch before animating it without waiting for cards on hidden tabs',()=>{
+  const source=patchResearchCreationProgress(currentClient())
+  const start=source.indexOf('function odysseyCreationDeal(')
+  const intent=new Map([['s',{id:'request',kind:'workbench',state:'planning'}]])
+  const events=[],delays=[],timers=new Map(),ids=Array.from({length:10},(_,i)=>String(i))
+  const cards=ids.map((id,index)=>({
+    getAttribute:()=>id,
+    closest:selector=>index===8&&selector==='[data-board-tab-hidden]',
+    getBoundingClientRect(){events.push('box '+id);return {left:index*10,top:50,width:300,height:200}},
+    get offsetWidth(){events.push('width '+id);return 300},
+    animate(_frames,options){events.push('play '+id);delays.push(options.delay)}
+  }))
+  class Observer {observe(){}disconnect(){}}
+  const deal=new Function('window','document','odysseyCreationIntents','odysseyCreationEmit','MutationObserver',
+    'workbenchDealMotion','setTimeout','clearTimeout','return '+source.slice(start,source.indexOf('\n}',start)+2))(
+      {},{querySelectorAll:()=>cards},intent,()=>{},Observer,workbenchDealMotion,
+      (fn,ms)=>{timers.set(ms,fn);return ms},id=>timers.delete(id))
+  deal('s',{panels:ids.map(nodeId=>({nodeId}))},{left:0,top:0,width:100,height:100})
+  expect(events).not.toContain('box 8')
+  expect(events.indexOf('width 9')).toBeLessThan(events.indexOf('play 0'))
+  expect(delays).toEqual([0,35,70,105,140,175,175,175,175])
+  expect([...timers.keys()]).toEqual([420])
 })

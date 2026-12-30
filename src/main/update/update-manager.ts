@@ -1,7 +1,7 @@
 import { app, autoUpdater as nativeUpdater, BrowserWindow, ipcMain, powerMonitor, shell } from 'electron'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { disposeNativeMacPreparation, prepareNativeMacInstall, resetNativeMacPreparation } from './native-install'
+import { disposeNativeMacPreparation, isNativeMacPreparationPending, prepareNativeMacInstall, resetNativeMacPreparation } from './native-install'
 import { cancelUpdateRestartReceipt, consumeUpdateRestartReceipt, writeUpdateRestartReceipt } from './restart-receipt'
 import { armMacRenameRecovery, repairRenamedMacDock } from './mac-update-recovery'
 import electronUpdater from 'electron-updater'
@@ -13,6 +13,8 @@ import { readPreviewUpdateConfig } from '../../../scripts/lib/windows-preview-up
 import { WindowsPreviewProvider } from './windows-preview-provider'
 import { WindowsPreviewUpdater } from './windows-preview-updater'
 import { installMacUpdateTransfer, cancelMacUpdateTransfer, type MacTransferProgress } from './mac-download'
+import { recordUpdateDiagnostic, updateLogCategory } from './update-diagnostics'
+import { isSignatureRejection, readRejectedPackages, rememberRejectedPackage, updatePackageId } from './update-failure'
 import type { UpdateStatus } from '../../shared/contracts'
 import {
   getDebianDownloadUrl,
@@ -33,9 +35,11 @@ import {
 } from '../ipc-trust'
 
 let autoUpdater: typeof electronUpdater.autoUpdater | LocalCheckUpdater | LocalDownloadUpdater = electronUpdater.autoUpdater
-let updateAccess: 'production' | 'blocked' | 'check-only' | 'download-only' =
+let updateAccess: 'production' | 'blocked' | 'check-only' | 'download-only' | 'local-test' =
   app.commandLine?.hasSwitch('sherlock-local-acceptance-origin') || app.commandLine?.hasSwitch('sherlock-local-update-feed') || app.commandLine?.hasSwitch('sherlock-local-update-download') ? 'blocked' : 'production'
 const TRANSIENT_STATUS_MS = 8_000
+const METADATA_TIMEOUT_MS = 30_000
+const NATIVE_TIMEOUT_MS = 120_000
 
 let status = initialUpdateStatus(app.getVersion())
 let availableObserver: ((version: string) => void) | undefined
@@ -45,9 +49,11 @@ let checkPromise: Promise<unknown> | undefined
 let lastCheckedAt: number | undefined
 let consecutiveFailures = 0
 let failedMetadataCheck = false
-let downloadedVersion: string | undefined
-let preparedVersion: string | undefined
-type UpdateTarget = { version: string; releaseNotes?: string; debianDownloadUrl?: string }
+type UpdateTarget = { version: string; packageId: string; releaseNotes?: string; debianDownloadUrl?: string }
+let downloadedTarget: UpdateTarget | undefined
+let preparedTarget: UpdateTarget | undefined
+let rejectedPackages: string[] = []
+let diagnosticDirectory: string | undefined
 let latestTarget: UpdateTarget | undefined
 let preparationPromise: Promise<UpdateStatus> | undefined
 let preparationController: AbortController | undefined
@@ -80,18 +86,28 @@ export async function initializeWindowsPreviewUpdates(): Promise<boolean> {
     autoUpdater = previewUpdater
     windowsPreviewConfigured = true
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[updater] Invalid Windows preview update configuration', error)
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[updater] Invalid Windows preview update configuration', updateLogCategory(error))
   }
   return windowsPreviewConfigured
 }
 
 /** Called before IPC/menu registration. An attempted local setup can never fall back to production. */
-export async function initializeLocalUpdateChecks(input: LocalUpdateEnvironment, temporaryDirectory: string): Promise<void> {
-  if (!input.acceptanceOrigin && !input.feedRequested && !input.downloadRequested && updateAccess === 'production') return
+export async function initializeLocalUpdateChecks(input: LocalUpdateEnvironment, temporaryDirectory: string, localTestBuild = false): Promise<void> {
+  if (!input.acceptanceOrigin && !input.feedRequested && !input.downloadRequested && updateAccess === 'production') {
+    if (localTestBuild) {
+      updateAccess = 'local-test'
+      status = reduceUpdateStatus(status, { type: 'unsupported', message: 'local-test' })
+    }
+    return
+  }
   updateAccess = 'blocked'
   if (started || checkPromise) throw Error('Local update setup must precede update actions.')
   if (input.downloadRequested && !input.feedRequested) throw Error('Local download requires the explicit validated feed.')
-  if (!input.feedRequested && input.acceptanceOrigin) return
+  if (!input.feedRequested && input.acceptanceOrigin) {
+    // Keep the isolated IPC guard closed and mirror the local menu in About.
+    if (localTestBuild) status = reduceUpdateStatus(status, { type: 'unsupported', message: 'local-test' })
+    return
+  }
   const paths = await validateLocalUpdateEnvironment(input, temporaryDirectory)
   const application = {
     version: app.getVersion(), name: app.getName(), isPackaged: app.isPackaged,
@@ -107,7 +123,7 @@ export async function initializeLocalUpdateChecks(input: LocalUpdateEnvironment,
   }
   configureUpdater(true)
   updateAccess = input.downloadRequested ? 'download-only' : 'check-only'
-  console.info('[updater] isolated local update mode', updateAccess, paths.feed)
+  console.info('[updater] isolated local update mode', updateAccess)
 }
 
 function assertUpdateAccess(installation = false): void {
@@ -125,6 +141,9 @@ export function onDesktopUpdateAvailable(observer: (version: string) => void): v
 }
 
 export function getUpdateStatus(): UpdateStatus {
+  if (updateAccess === 'check-only' || updateAccess === 'download-only') {
+    return { ...status, localUpdateMode: updateAccess }
+  }
   return { ...status }
 }
 
@@ -167,8 +186,10 @@ export function startUpdateManager(): void {
     return
   }
 
-  void repairRenamedMacDock().catch(error => console.warn('[updater] Dock migration deferred', error))
+  void repairRenamedMacDock().catch(error => console.warn('[updater] Dock migration deferred', updateLogCategory(error)))
   configureUpdater()
+  rejectedPackages = readRejectedPackages(app.getPath('userData'))
+  try { diagnosticDirectory = app.getPath('logs') } catch { /* Diagnostics are optional. */ }
   const completed = consumeUpdateRestartReceipt(app.getPath('userData'), app.getVersion())
   if (completed) { status = completed; broadcast() }
   scheduleAutomaticCheck(UPDATE_STARTUP_DELAY_MS + Math.random() * UPDATE_STARTUP_JITTER_MS)
@@ -177,6 +198,7 @@ export function startUpdateManager(): void {
 }
 
 export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
+  if (updateAccess === 'local-test') return getUpdateStatus()
   assertUpdateAccess()
   if (!supportsUpdates()) {
     transition(
@@ -199,13 +221,21 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
     await checkPromise
     return getUpdateStatus()
   }
+  // Check again when Squirrel has actually settled. A manual action can
+  // explicitly resume waiting, but a timer should not restart the spinner.
+  if (!manual && status.failureReason === 'timeout' && process.platform === 'darwin' &&
+      isNativeMacPreparationPending(nativeUpdater)) {
+    scheduleAutomaticCheck(nextUpdateCheckDelay(1))
+    return getUpdateStatus()
+  }
   // A periodic check must not briefly remove a prepared Restart action.
-  if (status.phase !== 'downloaded') transition({ type: 'check', manual })
+  if (status.phase !== 'downloaded' && (manual || status.failureReason !== 'signature')) transition({ type: 'check', manual })
   else status = { ...status, manual }
   if (automaticTimer) clearTimeout(automaticTimer)
   automaticTimer = undefined
   checkPromise = queryLatestUpdate().catch((error) => {
-    transition({ type: 'error', errorStage: 'check', message: errorMessage(error) })
+    if (stopped) return
+    reportFailure(error, 'check')
     if (manual) scheduleReset()
   }).finally(() => {
     checkPromise = undefined
@@ -220,9 +250,10 @@ export async function checkForUpdates(manual = false): Promise<UpdateStatus> {
 }
 
 export async function installDownloadedUpdate(): Promise<void> {
+  if (updateAccess === 'local-test') return
   assertUpdateAccess(true)
-  if (supportsDebianDownloads() || status.phase !== 'downloaded' || !preparedVersion || preparedVersion !== status.availableVersion || installing || installRequested) return
-  const target = preparedVersion
+  if (supportsDebianDownloads() || status.phase !== 'downloaded' || !preparedTarget || preparedTarget.version !== status.availableVersion || installing || installRequested) return
+  const target = preparedTarget.version
   const epoch = updateErrorEpoch
   const assertCurrent = () => {
     if (stopped) throw Error('应用正在退出，已取消更新重启。')
@@ -257,7 +288,7 @@ export async function installDownloadedUpdate(): Promise<void> {
     // cleanup handle. The attempt still owns that late-created guard.
     cleanupInstall()
     installing = false
-    if (!stopped) transition({ type: 'error', errorStage: 'install', message: errorMessage(error) }, true)
+    if (!stopped && epoch === updateErrorEpoch) reportFailure(error, 'install')
   } finally { installRequested = false }
 }
 
@@ -268,6 +299,7 @@ function cancelPendingInstall(): void {
 }
 
 export async function downloadAvailableUpdate(): Promise<UpdateStatus> {
+  if (updateAccess === 'local-test') return getUpdateStatus()
   assertUpdateAccess()
   if (updateAccess === 'check-only') throw Error('隔离更新验收仅允许检查，禁止下载或安装。')
   if (updateAccess === 'download-only') {
@@ -284,14 +316,14 @@ export async function downloadAvailableUpdate(): Promise<UpdateStatus> {
     return getUpdateStatus()
   }
   if (preparationPromise) return preparationPromise
-  if (status.phase !== 'available') return getUpdateStatus()
+  if (status.phase !== 'available' || !latestTarget || rejectedPackages.includes(latestTarget.packageId)) return getUpdateStatus()
   if (supportsDebianDownloads()) {
     if (latestTarget?.version === status.availableVersion && latestTarget?.debianDownloadUrl) {
       await shell.openExternal(latestTarget.debianDownloadUrl)
     }
     return getUpdateStatus()
   }
-  preparationPromise = prepareAvailableUpdate()
+  preparationPromise = prepareAvailableUpdate(latestTarget)
   try { return await preparationPromise } finally {
     preparationPromise = undefined
     scheduleAfterAttempt()
@@ -303,19 +335,61 @@ function updateTarget(info: UpdateInfo): UpdateTarget {
     ? info.releaseNotes.find(note => note?.version === info.version)?.note
     : info.releaseNotes
   const releaseNotes = typeof notes === 'string' ? notes.slice(0, 16_000).trim() : ''
-  return { version: info.version, ...(releaseNotes ? { releaseNotes } : {}) }
+  return { version: info.version, packageId: updatePackageId(info, app.getVersion()), ...(releaseNotes ? { releaseNotes } : {}) }
 }
 
+// Bound both freshness checks as well as the initial poll. The SDK coalesces
+// concurrent calls, and can still emit its result after the caller timed out.
 async function queryLatestUpdate(): Promise<UpdateTarget | undefined> {
   refreshing = true
   latestTarget = undefined
+  let timer: NodeJS.Timeout | undefined
   try {
-    await autoUpdater.checkForUpdates()
+    await Promise.race([
+      autoUpdater.checkForUpdates(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error('检查更新超时，请稍后重试。')), METADATA_TIMEOUT_MS)
+      })
+    ])
     return latestTarget
-  } finally { refreshing = false }
+  } finally {
+    clearTimeout(timer)
+    refreshing = false
+  }
 }
 
-async function prepareAvailableUpdate(): Promise<UpdateStatus> {
+function showPreparation(target: UpdateTarget, stage: NonNullable<UpdateStatus['prepareStage']>): void {
+  const sameAttempt = status.phase === 'preparing' && status.availableVersion === target.version
+  if (sameAttempt && status.prepareStage === stage) return
+  const startedAt = sameAttempt ? status.prepareStartedAt : Date.now()
+  transition({ type: 'prepare', ...target, stage, startedAt })
+}
+
+function showSignatureFailure(target: UpdateTarget): void {
+  preparedTarget = undefined
+  if (!rejectedPackages.includes(target.packageId)) {
+    rejectedPackages = rememberRejectedPackage(app.getPath('userData'), target.packageId, rejectedPackages)
+  }
+  transition({
+    type: 'error', errorStage: 'install', failureReason: 'signature', version: target.version,
+    message: '更新包签名与当前应用不匹配，已停止本次更新。'
+  })
+}
+
+function reportFailure(error: unknown, errorStage: NonNullable<UpdateStatus['errorStage']>): void {
+  // Squirrel errors can arrive after a wait timed out, while the next version
+  // is being checked. Attribute them to the archive actually handed to it.
+  const target = errorStage === 'download' ? latestTarget : downloadedTarget
+  if (updateAccess === 'production' && target && isSignatureRejection(error)) {
+    showSignatureFailure(target)
+    return
+  }
+  const message = errorMessage(error)
+  const timeout = /timed?\s*out|ETIMEDOUT|超时/i.test(message)
+  transition({ type: 'error', errorStage, message, ...(timeout ? { failureReason: 'timeout' } : {}) })
+}
+
+async function prepareAvailableUpdate(target: UpdateTarget): Promise<UpdateStatus> {
   preparing = true
   const controller = new AbortController()
   const epoch = updateErrorEpoch
@@ -324,48 +398,59 @@ async function prepareAvailableUpdate(): Promise<UpdateStatus> {
     if (epoch !== updateErrorEpoch) throw Error(status.message || '更新准备失败，请重试。')
   }
   preparationController = controller
-  let target = status.availableVersion!
   let errorStage: NonNullable<UpdateStatus['errorStage']> = 'download'
   try {
     for (let attempt = 0; attempt < 3; attempt++) {
       assertCurrent()
-      if (downloadedVersion !== target) {
-        preparedVersion = undefined
+      if (rejectedPackages.includes(target.packageId)) {
+        showSignatureFailure(target)
+        return getUpdateStatus()
+      }
+      if (downloadedTarget?.packageId !== target.packageId) {
+        preparedTarget = undefined
         // A timed-out wait may still own a running Squirrel command. Do not
         // replace its feed or let its late completion prepare a different ZIP.
         errorStage = 'install'
-        if (process.platform === 'darwin') await resetNativeMacPreparation(nativeUpdater, 120_000, controller.signal)
+        if (process.platform === 'darwin') {
+          if (downloadedTarget && isNativeMacPreparationPending(nativeUpdater)) showPreparation(downloadedTarget, 'verifying')
+          await resetNativeMacPreparation(nativeUpdater, NATIVE_TIMEOUT_MS, controller.signal)
+        }
         assertCurrent()
         errorStage = 'download'
         downloading = true
+        if (status.phase !== 'available' || status.availableVersion !== target.version) transition({ type: 'available', ...target })
         transition({ type: 'progress', percent: 0 })
         try { await autoUpdater.downloadUpdate() } finally { downloading = false }
       }
       assertCurrent()
-      if (downloadedVersion !== target) throw Error('更新文件版本不匹配，请重新下载。')
-      transition({ type: 'prepare', version: target })
+      if (downloadedTarget?.packageId !== target.packageId) throw Error('更新文件版本不匹配，请重新下载。')
+      showPreparation(target, 'checking')
       errorStage = 'check'
       const before = await queryLatestUpdate()
       assertCurrent()
       if (!before) { transition({ type: 'not-available' }); return getUpdateStatus() }
-      if (before.version !== target) { target = before.version; transition({ type: 'available', ...before }); continue }
+      if (before.packageId !== target.packageId) { target = before; continue }
       errorStage = 'install'
-      if (preparedVersion !== target) {
-        if (process.platform === 'darwin') await prepareNativeMacInstall(nativeUpdater, 120_000, controller.signal)
+      if (preparedTarget?.packageId !== target.packageId) {
+        if (process.platform === 'darwin') {
+          showPreparation(target, 'verifying')
+          await prepareNativeMacInstall(nativeUpdater, NATIVE_TIMEOUT_MS, controller.signal)
+        }
         assertCurrent()
-        preparedVersion = target
+        preparedTarget = target
       }
       errorStage = 'check'
+      showPreparation(target, 'confirming')
       const after = await queryLatestUpdate()
       assertCurrent()
-      if (!after) { preparedVersion = undefined; transition({ type: 'not-available' }); return getUpdateStatus() }
-      if (after.version !== target) { target = after.version; transition({ type: 'available', ...after }); continue }
+      if (!after) { preparedTarget = undefined; transition({ type: 'not-available' }); return getUpdateStatus() }
+      if (after.packageId !== target.packageId) { target = after; continue }
       transition({ type: 'downloaded', ...after })
       return getUpdateStatus()
     }
     throw Error('更新版本连续变化，请稍后重试。')
   } catch (error) {
-    if (!controller.signal.aborted && !stopped) transition({ type: 'error', errorStage, message: errorMessage(error) })
+    if (!controller.signal.aborted && !stopped && epoch === updateErrorEpoch) reportFailure(error, errorStage)
     return getUpdateStatus()
   } finally {
     preparing = false
@@ -386,26 +471,38 @@ export function stopUpdateManager(): Promise<void> {
     powerMonitor.removeListener('resume', checkAfterActivity)
     powerMonitor.removeListener('unlock-screen', checkAfterActivity)
   }
-  return localDownloadUpdater?.dispose().catch(error => console.warn('[updater] isolated cache cleanup refused', error)) ?? Promise.resolve()
+  return localDownloadUpdater?.dispose().catch(error => console.warn('[updater] isolated cache cleanup refused', updateLogCategory(error))) ?? Promise.resolve()
 }
 
 function configureUpdater(localCheckOnly = false): void {
-  if (!localCheckOnly && updateAccess === 'production' && process.platform === 'darwin') installMacUpdateTransfer(autoUpdater, { nativeUpdater })
+  if (!localCheckOnly && updateAccess === 'production' && process.platform === 'darwin') {
+    installMacUpdateTransfer(autoUpdater, {
+      nativeUpdater,
+      onChecksum: () => {
+        if (!stopped && downloading && latestTarget) showPreparation(latestTarget, 'checksum')
+      }
+    })
+  }
   if (!localCheckOnly) autoUpdater.autoDownload = false
   // Do not hand an archive to Squirrel before the final freshness check.
   if (!localCheckOnly) autoUpdater.autoInstallOnAppQuit = false
   autoUpdater.allowPrerelease = false
+  // State transitions are already logged by broadcast(). Do not duplicate
+  // third-party verbose messages, especially those containing signed URLs.
   autoUpdater.logger = {
-    info: (...args: unknown[]) => console.info('[updater]', ...args),
-    warn: (...args: unknown[]) => console.warn('[updater]', ...args),
-    error: (...args: unknown[]) => console.error('[updater]', ...args),
-    debug: (...args: unknown[]) => console.debug('[updater]', ...args)
+    info: () => {},
+    warn: (message: unknown) => console.warn('[updater]', updateLogCategory(message)),
+    error: (message: unknown) => console.error('[updater]', updateLogCategory(message)),
+    debug: () => {}
   }
 
   autoUpdater.on('checking-for-update', () => {
-    if (!preparing && !installing && status.phase !== 'downloaded') transition({ type: 'check', manual: status.manual })
+    if (refreshing && !preparing && !installing && status.phase !== 'downloaded' && status.failureReason !== 'signature') {
+      transition({ type: 'check', manual: status.manual })
+    }
   })
   autoUpdater.on('update-available', (info) => {
+    if (!refreshing || stopped) return
     const target = updateTarget(info)
     if (supportsDebianDownloads()) {
       const debianDownloadUrl = getDebianDownloadUrl(info.version, info.files, process.arch)
@@ -420,7 +517,12 @@ function configureUpdater(localCheckOnly = false): void {
       return
     }
     latestTarget = target
-    if (!preparing && !installing) transition({ type: preparedVersion === info.version ? 'downloaded' : 'available', ...target })
+    if (preparing || installing) return
+    if (rejectedPackages.includes(target.packageId)) {
+      if (status.failureReason !== 'signature' || status.availableVersion !== target.version) showSignatureFailure(target)
+      return
+    }
+    transition({ type: preparedTarget?.packageId === target.packageId ? 'downloaded' : 'available', ...target })
   })
   autoUpdater.on('download-progress', (progress) => {
     if (stopped) return
@@ -429,25 +531,30 @@ function configureUpdater(localCheckOnly = false): void {
       downloadKind: transfer.downloadKind, archiveBytes: transfer.archiveBytes, reusedBytes: transfer.reusedBytes, resumedBytes: transfer.resumedBytes, fallbackReason: transfer.fallbackReason })
   })
   autoUpdater.on('update-not-available', () => {
+    if (!refreshing || stopped) return
     latestTarget = undefined
     if (preparing || installing) return
     transition({ type: 'not-available' })
     scheduleReset()
   })
   autoUpdater.on('update-downloaded', (info) => {
-    downloadedVersion = info.version
-    transition({ type: updateAccess === 'production' ? 'prepare' : 'downloaded', ...updateTarget(info) })
+    if (stopped || !downloading) return
+    const target = updateTarget(info)
+    downloadedTarget = target
+    if (updateAccess === 'production') showPreparation(target, 'checking')
+    else transition({ type: 'downloaded', ...target })
   })
-  autoUpdater.on('error', (error) => {
+  autoUpdater.on('error', (error, detail) => {
     if (stopped) return
+    if (!refreshing && detail?.startsWith('Cannot check for updates:')) return
     updateErrorEpoch++
     if (!refreshing && !downloading) {
-      preparedVersion = undefined
+      preparedTarget = undefined
       if (process.platform === 'darwin') disposeNativeMacPreparation(nativeUpdater, error)
     }
     if (installing) cancelPendingInstall()
     installing = false
-    transition({ type: 'error', errorStage: refreshing ? 'check' : downloading ? 'download' : 'install', message: errorMessage(error) })
+    reportFailure(error, refreshing ? 'check' : downloading ? 'download' : 'install')
     if (status.manual && refreshing && !preparing) scheduleReset()
   })
 }
@@ -465,6 +572,7 @@ function transition(event: UpdateStateEvent, manualOverride?: boolean): void {
 }
 
 function broadcast(): void {
+  if (diagnosticDirectory && started && app.isReady()) recordUpdateDiagnostic(diagnosticDirectory, status)
   console.info('[updater] status', status.phase, status.installStage ?? status.percent ?? '')
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send('updates:status-changed', getUpdateStatus())
@@ -493,7 +601,7 @@ function scheduleAfterAttempt(): void {
   // Only a metadata failure gets a short foreground cooldown. Frequent app
   // switches must not start another large transfer every few seconds.
   failedMetadataCheck = status.phase === 'error' && status.errorStage === 'check'
-  consecutiveFailures = status.phase === 'error' ? consecutiveFailures + 1 : 0
+  consecutiveFailures = status.phase === 'error' && status.failureReason !== 'signature' ? consecutiveFailures + 1 : 0
   scheduleAutomaticCheck(nextUpdateCheckDelay(consecutiveFailures))
 }
 

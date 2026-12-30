@@ -19,7 +19,7 @@ export function updateNoteComponentPresentation(editor:any,ids:string[],style:No
  return ids
 }
 const applyingPreviewOnly=(input:any)=>input.action==='notes.components.apply'&&input.previewOnly===true
-export function createNoteCapabilityActions(options:{editor:any;snapshot():NoteContent;current(input:any):boolean;generationId():string;initialFingerprint?():string;anchoredCreate?(generationId:string):boolean;componentPreview?(generationId:string):{blocks:any[];stage(plan:NativeNotePreviewPlan):void}|undefined;refreshGuard?:NoteDataRefreshGuard;documentId:string;selectedBlockIds():string[];selectedParagraphIds?():string[];componentWidth?(blockId:string):number;nativeOperations?:{execute(input:any,current:()=>boolean,advance:()=>void):Promise<any>};dataCapability?:{cancel(id:string):void;execute(input:any,current:()=>boolean,advance:()=>void):Promise<any>};challenge?():{configure(settings:ClientCapabilityArguments['notes.challenge.configure']):void;getConfiguration():CapabilityChallengeConfiguration}|undefined;createComponent?(args:any,current:()=>boolean,requestId:string,report:(effect:CapabilityCreateEffect)=>Promise<void>):Promise<any>;cancelComponent?(requestId:string):void;reportEffect?(requestId:string,effect:CapabilityStyleEffect|CapabilityCreateEffect|CapabilityChallengeEffect|CapabilityDataEffect|CapabilityNativeBlocksEffect):Promise<unknown>;persist():Promise<void>;exportNote(args:any,current:()=>boolean):Promise<any>;settle():Promise<void>}){
+export function createNoteCapabilityActions(options:{editor:any;snapshot():NoteContent;current(input:any):boolean;generationId():string;initialFingerprint?():string;anchoredCreate?(generationId:string):boolean;componentPreview?(generationId:string):{pending?:boolean;blocks:any[];stage(plan:NativeNotePreviewPlan):void}|undefined;refreshGuard?:NoteDataRefreshGuard;documentId:string;selectedBlockIds():string[];selectedParagraphIds?():string[];componentWidth?(blockId:string):number;nativeOperations?:{execute(input:any,current:()=>boolean,advance:()=>void):Promise<any>};dataCapability?:{cancel(id:string):void;execute(input:any,current:()=>boolean,advance:()=>void):Promise<any>};challenge?():{configure(settings:ClientCapabilityArguments['notes.challenge.configure']):void;getConfiguration():CapabilityChallengeConfiguration}|undefined;createComponent?(args:any,current:()=>boolean,requestId:string,report:(effect:CapabilityCreateEffect)=>Promise<void>):Promise<any>;cancelComponent?(requestId:string):void;reportEffect?(requestId:string,effect:CapabilityStyleEffect|CapabilityCreateEffect|CapabilityChallengeEffect|CapabilityDataEffect|CapabilityNativeBlocksEffect):Promise<unknown>;persist():Promise<void>;exportNote(args:any,current:()=>boolean):Promise<any>;settle():Promise<void>}){
  let generation='',fingerprint=''
  const cancelled=new Set<string>(),activeData=new Set<string>()
  const advanceFingerprint=(next:string)=>{options.refreshGuard?.advanceOwn(generation,fingerprint,next);fingerprint=next}
@@ -38,6 +38,11 @@ export function createNoteCapabilityActions(options:{editor:any;snapshot():NoteC
   const anchored=(input.action==='context'||input.action==='notes.components.create')&&options.anchoredCreate?.(input.generationId)===true
   if(!anchored&&(input.action==='notes.components.data'?!dataCurrent():noteCapabilityFingerprint(options.snapshot())!==fingerprint))throw Error(t('笔记内容已变化，请重新发送请求，较新修改已保留。'))
   if(input.action==='context')return {status:'succeeded'}
+  // These operations use the persisted editor, not the staged preview. Never
+  // export the previous document or restyle unrelated cards in the same turn.
+  if(['notes.export','notes.components.style','notes.components.layout','notes.blocks.align'].includes(input.action)&&options.componentPreview?.(input.generationId)?.pending){
+   return{status:'pending',message:t('笔记建议尚未写入正文。请先点击“应用修改”，再继续排版或导出。')}
+  }
   if(['notes.blocks.read','notes.blocks.apply','notes.blocks.undo'].includes(input.action)){
    if(!options.nativeOperations)throw Error('原生笔记操作暂不可用。')
    const{sourceInstruction,...args}=input.args??{}

@@ -86,13 +86,25 @@ export function WorkbenchIcon({name}) {
 export function installWorkbenchTitle(el){
   const text=el.firstElementChild;let animation=null;
   const stop=()=>{animation?.cancel();animation=null};
-  const measure=()=>{el.dataset.overflow=String(text.scrollWidth>el.clientWidth+1);stop()};
+  // A new board can mount dozens of titles together. Consume the two box
+  // sizes after layout instead of forcing it once for every mounted title.
+  let titleWidth,copyWidth;
+  const measure=entries=>{
+    for(const {target,contentRect} of entries){
+      if(target===el)titleWidth=contentRect.width;
+      if(target===text)copyWidth=contentRect.width;
+    }
+    if(titleWidth===undefined||copyWidth===undefined)return;
+    const overflow=String(copyWidth>titleWidth+1);
+    if(el.dataset.overflow!==overflow)el.dataset.overflow=overflow;
+    stop();
+  };
   const start=()=>{stop();const distance=text.scrollWidth-el.clientWidth;if(distance<=1||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return;
     const travel=Math.max(1000,distance/30*1000),pause=900,total=travel*2+pause*2;
     animation=text.animate([{transform:'translateX(0)',offset:0},{transform:'translateX(0)',offset:pause/total},{transform:'translateX(-'+distance+'px)',offset:(pause+travel)/total},{transform:'translateX(-'+distance+'px)',offset:(pause*2+travel)/total},{transform:'translateX(0)',offset:1}],{duration:total,iterations:Infinity,easing:'linear'});
   };
-  const observer=new ResizeObserver(measure);observer.observe(el);observer.observe(text);measure();
-  el.addEventListener('mouseenter',start);el.addEventListener('mouseleave',stop);el.addEventListener('focus',start);el.addEventListener('blur',stop);document.fonts?.addEventListener('loadingdone',measure);
+  const observer=new ResizeObserver(measure);observer.observe(el);observer.observe(text);
+  el.addEventListener('mouseenter',start);el.addEventListener('mouseleave',stop);el.addEventListener('focus',start);el.addEventListener('blur',stop);
   return ()=>{stop();observer.disconnect();el.removeEventListener('mouseenter',start);el.removeEventListener('mouseleave',stop);el.removeEventListener('focus',start);el.removeEventListener('blur',stop);document.fonts?.removeEventListener('loadingdone',measure)};
 }
 export function WorkbenchTitle({title,systemTitle=false}){
@@ -365,6 +377,15 @@ export function WorkbenchMenu({target,workspace,readOnly,onClose,onDerived,onLeg
     }
     measure();const observer=window.ResizeObserver?new window.ResizeObserver(measure):null;observer?.observe(menu);return()=>observer?.disconnect()
   },[target.left,target.top])
+  // Directly authored summaries and maps keep their source in the
+  // frozen snapshot. Only focus a live card from the current workspace.
+  const derivedSource=['summary','mind-map'].includes(target.node.containerSpec?.type)&&target.node.containerSpec.source?.nodeId
+  const sourceIds=target.node.creationMode==='selection'?target.node.sourceNodeIds||[]:
+    typeof derivedSource==='string'&&derivedSource&&derivedSource!==target.node.id?[derivedSource]:[]
+  const liveSources=()=>{
+    const current=workspace.getSnapshot(),live=new Set([...current.files,...current.artifacts].map(n=>n.id))
+    return sourceIds.filter(id=>live.has(id))
+  }
   const style={...(menuPlacement||{left:8,top:8}),maxHeight:'calc(100vh - 16px)',overflowY:'auto'}
   return react_dom.createPortal(jsxs(react.Fragment,{children:[jsxs('div',{ref,className:'ew-grid-menu',role:'menu','aria-label':'组件更多操作','data-workspace-background-portal':'',style,onMouseLeave:leave,children:[
     card()?.querySelector('[data-research-container-expand]')&&row('expand',card()?.open?'关闭放大阅读':'放大阅读',()=>card()?.querySelector('[data-research-container-expand]')?.click(),false),
@@ -379,10 +400,10 @@ export function WorkbenchMenu({target,workspace,readOnly,onClose,onDerived,onLeg
     canSaveCustomComponent(target.node)&&jsxs('button',{type:'button',role:'menuitem','data-workbench-save-library':target.node.id,disabled:readOnly||saving||target.node.generationStatus!=='completed',onMouseEnter:leave,onClick:saveLibrary,children:[jsx(WorkbenchIcon,{name:'library-add'}),jsx('span',{children:saving?workbenchText('保存中…'):workbenchText('添加至组件库')})]}),
     saveError&&jsx('span',{role:'alert','data-library-save-error':'',children:saveError}),
     target.node.creationMode==='selection'&&row('rename','编辑需求',()=>onEditSelected?.(target.node),readOnly||RESEARCH_ACTIVE_GENERATION_STATUSES.has(target.node.generationStatus),{'data-workbench-edit-selected-create':target.node.id}),
-    target.node.creationMode==='selection'&&row('branch','查看基准',()=>{
-      const root=card()?.closest('[data-research-canvas]'),current=workspace.getSnapshot(),live=new Set([...current.files,...current.artifacts].map(n=>n.id)),ids=(target.node.sourceNodeIds||[]).filter(id=>live.has(id))
+    (target.node.creationMode==='selection'||sourceIds.length>0)&&row('branch','查看基准',()=>{
+      const root=card()?.closest('[data-research-canvas]'),ids=liveSources()
       if(!ids.length)return;workspace.updateSelection(ids,'replace');root?.querySelector('[data-research-node-id="'+CSS.escape(ids[0])+'"]')?.scrollIntoView({block:'nearest',inline:'nearest',behavior:window.matchMedia?.('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});root?.focus({preventScroll:true})
-    },!(target.node.sourceNodeIds||[]).some(id=>[...workspace.getSnapshot().files,...workspace.getSnapshot().artifacts].some(n=>n.id===id)),{'data-workbench-view-source':target.node.id}),
+    },liveSources().length===0,{'data-workbench-view-source':target.node.id}),
     flyout('export','download','导出',exportRef),
     separator('component'),
     flyout('mind','branch','思维导图',mindRef,readOnly),
@@ -804,12 +825,15 @@ export function measureWorkbenchContents(root,nodes,availableHeight=0) {
       continue
     }
     // The native plot fills its frame. Base the responsive height on the
-    // visible canvas and leave additional space for any open data viewport.
+    // visible canvas. Native disclosures already add the open data rows to
+    // the projected height. Saving those rows in the base frame a second
+    // time leaves an empty band after the user closes the data panel.
     if(node.containerSpec?.type==='chart'&&(availableHeight>0||body&&!card.hasAttribute('open')&&!body.querySelector('iframe,[data-research-native-web]'))){
       const details=body?.querySelector('.odyssey-native-chart-data[open]>div')
       const detailHeight=details?Math.min(180,Math.max(0,details.getBoundingClientRect().height/workbenchCanvasZoom(root))):0
       const plotHeight=availableHeight>0?Math.min(preferred.height,Math.max(280,Math.round(availableHeight*.72))):preferred.height
-      let height=plotHeight+detailHeight
+      const projectedDetail=root.__eworkNativeDisclosure?detailHeight:0
+      let height=plotHeight+detailHeight-projectedDetail
       const chart=body?.querySelector('.odyssey-native-chart')
       if(chart?.clientHeight>0){
         const style=element=>root.ownerDocument.defaultView.getComputedStyle(element)
@@ -824,7 +848,7 @@ export function measureWorkbenchContents(root,nodes,availableHeight=0) {
         },0)
         const chrome=card.offsetHeight-chart.clientHeight+px(chartStyle.paddingTop)+px(chartStyle.paddingBottom)
         const minimumPlot=availableHeight>0?Math.max(120,Math.min(160,Math.round(availableHeight*.4))):160
-        height=Math.max(height,Math.ceil(chrome+fixed+Math.max(0,children.length-1)*px(chartStyle.rowGap)+minimumPlot))
+        height=Math.max(height,Math.ceil(chrome+fixed-projectedDetail+Math.max(0,children.length-1)*px(chartStyle.rowGap)+minimumPlot))
       }
       measured.set(node.id,{width:preferred.width,height});continue
     }
@@ -1156,13 +1180,22 @@ export function useWorkbenchGrid({rootRef,workspace,sessionId,snapshot,toolRef,s
       const card=frame.closest('[data-research-node-id]'),id=card?.getAttribute('data-research-node-id'),snapshot=workspace.getSnapshot()
       const node=snapshot.artifacts.find(n=>n.id===id)??snapshot.files.find(n=>n.id===id)
       const pageKey=frame.hasAttribute('data-research-workbench-webpage')&&workbenchWebpageKey(node)
+      // The page may have changed since the sandbox measured its body. A
+      // hidden frame has no reliable chrome or plot size. Its report is
+      // deduplicated at the source, so request a fresh one on the next reveal.
+      if(card?.hasAttribute('data-board-tab-hidden')&&frame.hasAttribute('data-research-html-artifact')){
+        frame.setAttribute('data-workbench-fit-pending','')
+        return
+      }
       if(pageKey){
         if(event.origin!=='null'||Object.keys(data).length!==3||Math.abs(frame.clientWidth-data.width)>2||card.hasAttribute('open'))return
       }else if(node?.containerSpec?.type!=='html'||data.width>2400)return
       {
         const prior=contentMeasurements.get(id),identity=pageKey?{pageKey}:{html:node.containerSpec.html}
-        const chromeHeight=frame.clientHeight>0?Math.max(0,Math.min(200,card.offsetHeight-frame.offsetHeight)):58
-        const value={...identity,width:data.width,height:data.height,chromeHeight:pageKey?chromeHeight:Math.max(58,chromeHeight),...(data.intrinsicMetrics===true?{intrinsicMetrics:true}:data.intrinsicTable===true?{intrinsicTable:true}:{})}
+        // Hidden tabs and the first paint have no reliable frame geometry.
+        // Leave the template-specific fallback to workbenchMeasuredDimensions.
+        const chromeHeight=frame.clientHeight>0&&card.offsetHeight>frame.offsetHeight?Math.min(200,card.offsetHeight-frame.offsetHeight):undefined
+        const value={...identity,width:data.width,height:data.height,chromeHeight:pageKey||chromeHeight===undefined?chromeHeight:Math.max(58,chromeHeight),...(data.intrinsicMetrics===true?{intrinsicMetrics:true}:data.intrinsicTable===true?{intrinsicTable:true}:{})}
         contentMeasurements.set(id,value)
         root.__eworkScrollbars?.()
         const source=pageKey?(node.containerSpec?{native:true,contentKey:JSON.stringify(node.containerSpec)}:{fileAuthorizationId:node.authorizationId}):identity

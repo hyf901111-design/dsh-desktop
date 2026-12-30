@@ -148,12 +148,18 @@ async function loadClientBundle(
     ? undefined
     : {
         querySelector: () => null,
+        getElementById: () => null,
+        addEventListener() {},
+        removeEventListener() {},
+        documentElement: { appendChild() {} },
         createElement: () => ({
           dataset: {} as Record<string, string>,
           setAttribute() {},
           textContent: ''
         }),
         head: {
+          append() {},
+          prepend() {},
           appendChild(tag: {
             dataset: { pluginCss?: string }
             textContent: string
@@ -1377,6 +1383,8 @@ describe('Sherlock workspace and composer controls', () => {
     if (encodedFont === undefined) return
 
     const font = Buffer.from(encodedFont, 'base64')
+    // Node decodes truncated Base64 that the browser rejects as a font URL.
+    expect(font.toString('base64')).toBe(encodedFont)
     const tableCount = font.readUInt16BE(4)
     let horizontalMetricsOffset = -1
     for (let index = 0; index < tableCount; index += 1) {

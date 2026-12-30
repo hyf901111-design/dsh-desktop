@@ -5,6 +5,83 @@ import { createSourceFile, ScriptTarget, ScriptKind, forEachChild, isMethodDecla
 import { parseResearchContainerSpec } from '../packages/dsh-research-task-runtime/artifact-validator.js'
 import { generationProgressOnly } from '../scripts/lib/generation-progress-persistence.mjs'
 afterEach(() => vi.useRealTimers())
+
+function watchPlan(artifacts = []) {
+  vi.useFakeTimers()
+  let notify
+  const workspace = {
+    getSnapshot: () => ({ artifacts }),
+    subscribe(fn) { notify = fn; return () => {} },
+    attachGenerationTask: vi.fn(),
+    applyGenerationInspection: vi.fn()
+  }
+  const inspect = vi.fn(async request => ({ canvasNodeId: request.canvasNodeId, pending: true }))
+  const events = new EventTarget()
+  const dispose = installResearchGenerationWatch({ workspace, sessionId: 'board', inspect, eventTarget: events })
+  return { inspect, dispose, events, workspace, update(next) { artifacts = next; notify() } }
+}
+
+it('lets the plan hydrate freshly mounted cards without a request per placeholder', async () => {
+  const f = watchPlan()
+  const group = Array.from({ length: 10 }, (_, i) => ({ id: 'card' + i, workbenchId: 'plan', generationStatus: 'queued' }))
+  f.update(group)
+  await vi.advanceTimersByTimeAsync(400)
+  f.update(group.map(node => ({ ...node, generationTaskId: 'job-' + node.id, generationStatus: 'completed' })))
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(f.inspect).not.toHaveBeenCalled()
+  f.dispose()
+})
+
+it('falls back to node recovery when the plan stalls despite layout updates', async () => {
+  const f = watchPlan()
+  const panel = { id: 'card', workbenchId: 'plan', generationStatus: 'queued', generationStartedAt: 1780 }
+  f.inspect.mockResolvedValue({ canvasNodeId: 'card', taskId: 'current', state: 'running' })
+  for (let i = 0; i < 6; i++) {
+    f.update([{ ...panel, x: i }])
+    await vi.advanceTimersByTimeAsync(100)
+  }
+  expect(f.inspect).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(f.inspect).toHaveBeenCalledTimes(1)
+  expect(f.inspect.mock.calls[0][0]).toMatchObject({ canvasNodeId: 'card', createdAfter: 1780 })
+  expect(f.workspace.attachGenerationTask).toHaveBeenCalledWith('card', expect.objectContaining({ taskId: 'current' }))
+  f.dispose()
+})
+
+it('does not defer existing queues, retries, standalone nodes or a task ID supplied during mounting', async () => {
+  const panel = { id: 'new', generationStatus: 'queued', workbenchId: 'p' }
+  const f = watchPlan([{ ...panel, id: 'restored' }])
+  expect(f.inspect.mock.calls[0][0].canvasNodeId).toBe('restored')
+  await vi.advanceTimersByTimeAsync(0)
+  f.update([])
+  f.update([panel, { id: 'standalone', generationStatus: 'queued' }])
+  await vi.advanceTimersByTimeAsync(360)
+  expect(f.inspect.mock.calls.map(([r]) => r.canvasNodeId)).toEqual(['restored', 'standalone'])
+  f.update([{ ...panel, generationTaskId: 'assigned' }])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(f.inspect.mock.calls.at(-1)[0].taskId).toBe('assigned')
+  f.dispose()
+  const retry = watchPlan([{ ...panel, generationStatus: 'failed' }])
+  retry.update([panel])
+  await vi.advanceTimersByTimeAsync(0)
+  expect(retry.inspect.mock.calls[0][0].canvasNodeId).toBe('new')
+  retry.dispose()
+})
+
+it('rechecks on board re-entry and cancels delayed checks when leaving', async () => {
+  const f = watchPlan()
+  f.update([{ id: 'card', workbenchId: 'p', generationStatus: 'queued' }])
+  await vi.advanceTimersByTimeAsync(50)
+  expect(f.inspect).not.toHaveBeenCalled()
+  f.events.dispatchEvent(new CustomEvent('sherlock:conversation-initial-research', { detail: { sessionId: 'board' } }))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(f.inspect).toHaveBeenCalledTimes(1)
+  f.update([{ id: 'other', workbenchId: 'next', generationStatus: 'queued' }])
+  f.dispose()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(f.inspect).toHaveBeenCalledTimes(1)
+})
+
 it('keeps planned cards alive during slow acquisition and attaches the eventual task',async()=>{
  vi.useFakeTimers();vi.setSystemTime(100000);
  const node={id:'card',generationStatus:'queued',generationStartedAt:90000};
@@ -117,6 +194,12 @@ describe('任务检查切板恢复', () => {
       expect(createSourceFile('client.js',upgraded,ScriptTarget.Latest,false,ScriptKind.JS).parseDiagnostics).toHaveLength(0)
     }
     const hookStart=patched.indexOf('/* SHERLOCK_GENERATION_WATCH_RECOVERY_V13 */'),hookEnd=patched.indexOf('}, [sessionId, workspace, selectionGeneration?.inspect]);',hookStart)
+    // This hook used to keep an out-of-date publisher when reinstalling
+    // over the same marker. A stale timestamp leaves all static cards pending.
+    const hook=patched.slice(hookStart,hookEnd)
+    expect(hook).toContain('const completedAt=node.generationCompletedAt')
+    const sameVersion=patched.slice(0,hookStart)+hook.replace('const completedAt=node.generationCompletedAt','const completedAt=undefined')+patched.slice(hookEnd)
+    expect(patchResearchGenerationWatch(sameVersion)).toBe(patched)
     const staleHook=patched.slice(hookStart,hookEnd).replace('RECOVERY_V13','RECOVERY_V4').replace("cacheKey='__sherlockWorkbenchGenerationV1'","cacheKey='STALE_V4_INLINE_PUBLISHER'")
     const currentV4=patched.slice(0,hookStart)+staleHook+patched.slice(hookEnd)
     expect(currentV4).toContain('STALE_V4_INLINE_PUBLISHER')
@@ -131,7 +214,7 @@ describe('任务检查切板恢复', () => {
     expect(patched).toContain('postResearchTask(RESEARCH_TASK_INSPECT_PATH, request, options?.signal)')
     expect(patched).toContain("status='partial'")
     expect(() => patchResearchGenerationWatch('unknown native lifecycle')).toThrow('无法定位')
-  },15000) // Three passes over the full 13 MB production bundle exceed 5 s on a cold run.
+  },30000) // Parse the full client once for every installed watch format.
   it('publishes actual canvas completion for a settled parent and marks the snapshot inactive on leaving',async()=>{
     vi.useFakeTimers();const pending=deferred(),f=setup(()=>pending.promise)
     f.snapshot.artifacts[0].workbenchId='plan'

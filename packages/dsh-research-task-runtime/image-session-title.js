@@ -1,3 +1,5 @@
+import { existingOfficeSession } from './office-session-access.js'
+
 const imageSession = /^image-task-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu
 const placeholder = new Set(['新图像', 'New Image', 'New image'])
 async function ownedTitle(sessionId, env = process.env) {
@@ -25,10 +27,24 @@ export function registerImageSessionTitle(ctx, {isTrustedRequest,readJsonBody,re
       if (typeof sessionId!=='string' || !imageSession.test(sessionId) || typeof title!=='string' ||
           !title.trim() || title.length>255 || /[\p{Cc}]/u.test(title) || !['blank','template'].includes(kind) ||
           kind==='blank' && !placeholder.has(title)) return send(400,{error:'图像会话的标题参数无效。'})
-      const session=ctx.sessions.get(sessionId)
-      if (!session || session.header?.origin==='subagent' || session.header?.parentSession) return send(404,{error:'图像会话不可用。'})
-      const evidence=await readTitleEvidence(sessionId)
-      if (!evidence?.owned || kind==='template' && ![evidence.canvasTitle,evidence.tabTitle].includes(title)) return send(409,{error:'此账号的图像页签与标题尚未就绪。'})
+      const unavailable = () => send(404,{error:'图像会话不可用。'})
+      const deleted = () => ctx.workspaceRegistry?.deletedSessionIds?.includes(sessionId)
+      const matches = async () => {
+        const evidence = await readTitleEvidence(sessionId)
+        return evidence?.owned && (kind === 'blank' || [evidence.canvasTitle,evidence.tabTitle].includes(title))
+      }
+      let session = ctx.sessions.get(sessionId)
+      if (deleted()) return unavailable()
+      if (!session) {
+        // A restored canvas can mount before the conversation pane resumes its
+        // agent. Only resume an owned task, then check the active account again.
+        if (!await matches()) return unavailable()
+        try { session = await existingOfficeSession(ctx,sessionId,'图像') }
+        catch { return unavailable() }
+      }
+      if (session.header?.origin === 'subagent' || session.header?.parentSession) return unavailable()
+      if (!await matches()) return send(409,{error:'此账号的图像页签与标题尚未就绪。'})
+      if (deleted()) return unavailable()
       if (ctx.sessions.get(sessionId)!==session) return send(409,{error:'图像会话已切换。'})
       const current=session.events.findLast(event=>event.type==='session/title')?.data
       const hasOtherUse=session.events.some(event=>event.type==='user/message' && event.data?.source?.kind==='user' ||

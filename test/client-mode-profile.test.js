@@ -1,5 +1,5 @@
 import {it, expect, vi} from 'vitest'
-import {clientModeTurn, disallowedModeTool, modeProfilePrompt, routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
+import {clientModeTurn, permitsMessagingDraftReplace, disallowedModeTool, modeProfilePrompt, routeModeTools} from '../packages/dsh-research-task-runtime/client-mode-profile.js'
 import {registerConversationComponentsPolicy} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
 import {imageFactoryPrompt} from '../packages/dsh-research-task-runtime/image-factory-context.js'
 
@@ -154,6 +154,34 @@ it('omits the canvas, its previous preview and its replies even when an opt-out 
    expect(names(wire)).not.toContain('image_generate')
    expect(disallowedModeTool(turn,'image_edit_layer',{})).toBeTruthy()
  }
+})
+
+it('allows explicit draft appends and keeps chat questions, quotes and read-only requests non-writing',()=>{
+  for (const text of [
+    '聊天草稿核验。请读取本会话最近的消息和左侧草稿，在原草稿末尾追加“待处理 3 单。”，再读回草稿，不要发送。',
+    '在当前草稿末尾补充一句明天见。','请追加“明天见”到草稿。','Append another line to the current draft.','请把明天见加到现有草稿。',
+  ]) expect(route('messaging',text).turn.messagingDraft,text).toBe(true)
+  for(const text of [
+    '只总结草稿，不要追加任何内容','怎么在草稿末尾追加文字？','只读草稿，不要回复。',
+    '不要修改草稿，看看该怎么回复','草稿中写的“追加到草稿”是什么意思？',
+    '只需要追加一条记录，打开草稿看看。', 'Read the current draft.','How do I append a line to the draft?', 'Do not edit or append to the draft.',
+  ]) expect(route('messaging',text).turn.messagingDraft,text).toBe(false)
+  expect(permitsMessagingDraftReplace('请编辑当前草稿，在草稿末尾追加“重写草稿”。')).toBe(false)
+  expect(permitsMessagingDraftReplace('润色现有草稿。')).toBe(true)
+})
+
+it('keeps selected layer metadata read-only and never claims a full preview',()=>{
+ const text='〔图层 1：标题〕 读出标题的字号，不要修改。'
+ const data={...factory,operation:'inspect',internalReference:false,targetLayers:[{key:1,kind:'text',label:'标题',description:'{"fontSize":62}'}]}
+ const {wire,turn}=route('image',imageFactoryPrompt(text,data))
+ expect(turn.factory?.operation).toBe('inspect')
+ expect(turn.readOnly).toBe(true)
+ expect(names(wire)).toEqual([])
+ expect(modeProfilePrompt(turn)).toContain('所选图层')
+ expect(modeProfilePrompt(turn)).not.toContain('当前画布的只读预览')
+ for(const name of ['image_edit_layer','image_generate','Bash'])expect(disallowedModeTool(turn,name,{})).toBeTruthy()
+ for(const extra of [{targetLayers:[]},{wholeCanvas:true},{canvasPreview:true},{internalReference:true}])
+   expect(route('image',imageFactoryPrompt(text,{...data,...extra})).turn.factory?.operation).not.toBe('inspect')
 })
 
 it('binds inspection to the current poster without authorizing edits or reading older documents',()=>{
@@ -532,4 +560,25 @@ it('leaves permanent deletion and menu removal to the native confirmation dialog
     expect(disallowedModeTool(turn,'Bash',{command:'date'})).toBeTruthy()
   }
   expect(names(route('conversation','把应用改成深色，发布新版本并放进右边栏').wire)).toContain('Bash')
+})
+
+it.each([
+ '读取 Sheet1 的 A1:E3，在 A4 写合计、B4 用公式求 A2 到 A3 的和，不改动其它内容。写完复读。',
+ '请在B4写入=SUM(A2:A3)。','把 $B$5 填成 0','在 Sheet2!C10 写入文字。','Write the total to B4.',
+ '撤销刚才的修改。','Undo the last change.'
+])('routes explicit workbook edits and undo without requiring the word spreadsheet: %s',text=>{
+ const {turn,wire}=route('spreadsheet',text),method=/撤销|undo/iu.test(text)?'spreadsheet.undo':'spreadsheet.apply'
+ expect(names(wire)).toContain('client_action')
+ expect(wire.tools.find(t=>t.name==='client_action').parameters.properties.capability.enum).toContain(method)
+ expect(disallowedModeTool(turn,'client_action',{capability:method})).toBeUndefined()
+})
+it.each(['A2的值是多少？','B4填的是什么？','你刚才写入 B4 的是什么？','看下 C4 的值。','请只读 A1:B3，不要修改。','帮我看看 Sheet1','Read B4 without editing.','查询 Sheet1!A1:E3。'])('keeps a coordinate question read-only: %s',text=>{
+ const {turn,wire}=route('spreadsheet',text)
+ expect(wire.tools.find(t=>t.name==='client_action')?.parameters.properties.capability.enum).toEqual(['spreadsheet.inspect'])
+ expect(disallowedModeTool(turn,'client_action',{capability:'spreadsheet.apply'})).toBeTruthy()
+})
+it.each(['A4纸的尺寸是多少？','帮我看看春天的照片','如何把 A4 改成 0？','不要写入 A4。','Do not write to B4.','不要撤销刚才的修改。','请在 A4 写合计，先别动手。','如果写入 A4，目前表格会怎样？','如果在 A4 写入 3 会发生什么？'])('does not infer a sheet edit from a discussion, paper size, or refusal: %s',text=>{
+ const {turn,wire}=route('spreadsheet',text)
+ expect(wire.tools.find(t=>t.name==='client_action')?.parameters.properties.capability.enum??[]).not.toContain('spreadsheet.apply')
+ expect(disallowedModeTool(turn,'client_action',{capability:'spreadsheet.apply'})).toBeTruthy()
 })

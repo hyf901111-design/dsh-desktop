@@ -126,16 +126,23 @@ body[data-ds-dark-theme] .VOzbGW_overlay .sherlock-about{--about-text:#e9e9e9;--
 /* The overlay is nested in the mounted sidebar. Conceal every background
    descendant, including vendor headers which explicitly restore visibility.
    Exclude settings and its descendants so their own hidden states still work. */
-body:has(.VOzbGW_overlay:not([hidden])) .pI_x6G_frame,
-body:has(.VOzbGW_overlay:not([hidden])) .pI_x6G_frame :not(.VOzbGW_overlay,.VOzbGW_overlay *){visibility:hidden!important}
 .VOzbGW_overlay{visibility:visible}
 [data-settings-background-portal]{visibility:hidden!important;pointer-events:none!important}
-/* Native sidebar handles and resize feedback are body portals outside the
-   concealed frame. They must not receive gestures above the Settings surface. */
-body:has(.VOzbGW_overlay:not([hidden])) :is(.pI_x6G_handle,.t8lSSG_panelResize,[data-odyssey-resize-feedback]){display:none!important;pointer-events:none!important}
-/* Research toolbars and their menus are portaled outside the background frame. */
-body:has(.VOzbGW_overlay:not([hidden])) [data-ework-toolbar-owner],
-body:has(.VOzbGW_overlay:not([hidden])) [data-ework-toolbar-owner] *{visibility:hidden!important;pointer-events:none!important}
+/* The sidebar host and its resize handle can both be display:none while
+   settings is open. Query the persistent body so Chromium refreshes the
+   handle on close, even when its nearest ancestor was not laid out. */
+body { container-name:odyssey-settings; }
+body:has(.VOzbGW_overlay:not([hidden])) { --odyssey-settings-open:on; }
+@container odyssey-settings style(--odyssey-settings-open:on) {
+  :root body .pI_x6G_frame,
+  :root body .pI_x6G_frame :not(.VOzbGW_overlay,.VOzbGW_overlay *){visibility:hidden!important}
+  /* Native sidebar handles and resize feedback are body portals outside the
+     concealed frame. They must not receive gestures above the Settings surface. */
+  :root body :is(.pI_x6G_handle,.t8lSSG_panelResize,[data-odyssey-resize-feedback]){display:none!important;pointer-events:none!important}
+  /* Research toolbars and their menus are portaled outside the background frame. */
+  :root body [data-ework-toolbar-owner],
+  :root body [data-ework-toolbar-owner] *{visibility:hidden!important;pointer-events:none!important}
+}
 
 /* Later account state 178:1957 has a subtle dark return-button fill. */
 body[data-ds-dark-theme] .VOzbGW_overlay .sherlock-settings-back{background:rgba(255,255,255,.04)}

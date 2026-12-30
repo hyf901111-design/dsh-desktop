@@ -10,10 +10,12 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync
 } from 'node:fs'
 import { cp, rm, symlink } from 'node:fs/promises'
 import path from 'node:path'
+import { tryCopyMacProfile } from './macos-profile-copy'
 import { copyWindowsProfile, createPrivateWindowsProfileRoot } from './windows-profile-copy'
 
 const RECEIPT_FILENAME = 'bundled-plugin-profile.json'
@@ -111,14 +113,57 @@ function profileFingerprint(profilePath: string, appVersion: string): string {
 }
 
 // A matching receipt describes the shipped tree, not necessarily what remains
-// on disk after a repair or a partial removal. Only inspect direct dependencies.
+// on disk after a repair or a partial removal. Only inspect direct dependencies
+// and their top-level launchers, never walk the whole package at startup.
 function hasInstalledModules(source: string, target: string, dependencies: string[]): boolean {
+  if (process.platform !== 'win32' && hasRelocatedLaunchers(source, target)) return false
   return dependencies.every(name => {
     const bundled = path.join(source, 'modules', name)
     const installed = path.join(target, 'node_modules', name)
-    return existsSync(installed) && ['package.json', 'index.js', 'client.js', 'lib/index.js', 'lib/client.js'].every(file =>
-      !existsSync(path.join(bundled, file)) || existsSync(path.join(installed, file))
-    )
+    if (!statSync(installed, { throwIfNoEntry: false })?.isDirectory()) return false
+    return ['package.json', 'index.js', 'client.js', 'lib/index.js', 'lib/client.js'].every(file => {
+      const expected = statSync(path.join(bundled, file), { throwIfNoEntry: false })
+      if (!expected?.isFile()) return true
+      const actual = statSync(path.join(installed, file), { throwIfNoEntry: false })
+      return actual?.isFile() && (expected.size === 0 || actual.size > 0)
+    })
+  })
+}
+
+// Earlier Node copies rewrote relative .bin launchers into absolute paths
+// inside the app. If the app moves, those point to an obsolete installation.
+// Only recognize that exact layout, never a custom launcher or local override.
+function hasRelocatedLaunchers(source: string, target: string): boolean {
+  const bundled = path.join(source, 'modules', '.bin')
+  const installed = path.join(target, 'node_modules', '.bin')
+  if (!lstatSync(bundled, { throwIfNoEntry: false })?.isDirectory() ||
+      !lstatSync(installed, { throwIfNoEntry: false })?.isDirectory()) return false
+  return readdirSync(bundled, { withFileTypes: true }).some(entry => {
+    if (!entry.isSymbolicLink()) return false
+    const launcher = path.join(installed, entry.name)
+    if (!lstatSync(launcher, { throwIfNoEntry: false })?.isSymbolicLink()) return false
+    const destination = readlinkSync(launcher)
+    if (!path.isAbsolute(destination)) return false
+    const expected = path.resolve(bundled, readlinkSync(path.join(bundled, entry.name)))
+    const suffix = path.join(path.sep, path.basename(source), path.relative(source, expected))
+    if (destination === expected || !destination.endsWith(suffix)) return false
+    // A symlink in the path to the app can give the same file two names.
+    // Only follow a legacy link after recognizing a shipped launcher.
+    const previous = statSync(launcher, { throwIfNoEntry: false })
+    if (!previous) return true
+    const current = statSync(expected, { throwIfNoEntry: false })
+    return !current || previous.dev !== current.dev || previous.ino !== current.ino
+  })
+}
+
+// Recovery and local installs may deliberately remove a bundled dependency.
+// Never replace their edited configuration just to repair a matching release.
+function hasLocalProfileChanges(source: string, target: string): boolean {
+  return ['package.json', 'pnpm-lock.yaml', 'cordis.patch.yml'].some(name => {
+    const file = path.join(target, name)
+    const bundled = path.join(source, name)
+    if (!existsSync(file)) return false
+    return !existsSync(bundled) || !readFileSync(file).equals(readFileSync(bundled))
   })
 }
 
@@ -223,7 +268,8 @@ export async function installBundledPluginProfile(
   if (!existsSync(bundledManifestPath)) return { installed: false, plugins: [] }
 
   const manifest = readJson<ProfileManifest>(bundledManifestPath)
-  const plugins = manifest.dsh?.sherlock?.plugins ?? Object.keys(manifest.dependencies ?? {})
+  const dependencies = Object.keys(manifest.dependencies ?? {})
+  const plugins = manifest.dsh?.sherlock?.plugins ?? dependencies
   const retiredPlugins = manifest.dsh?.sherlock?.retiredPlugins ?? []
   const bundles = manifest.dsh?.profile?.bundles
   if (!Array.isArray(bundles) || !bundles.includes('dsh-file-drop')) {
@@ -240,20 +286,19 @@ export async function installBundledPluginProfile(
   const receiptPath = path.join(harnessPath, RECEIPT_FILENAME)
   const fingerprint = profileFingerprint(options.bundledProfilePath, options.appVersion)
   const receipt = currentReceipt(receiptPath)
+  // Older receipts salt the content fingerprint with their app version.
+  // Only probe installed files if the shipped profile is actually unchanged.
   if (
     receipt &&
+    typeof receipt.appVersion === 'string' &&
     existsSync(path.join(targetProfilePath, 'package.json')) &&
-    (!windowsPreparation || existsSync(path.join(targetProfilePath, 'node_modules', 'dsh-file-drop')))
+    receipt.fingerprint === (receipt.appVersion === options.appVersion
+      ? fingerprint
+      : profileFingerprint(options.bundledProfilePath, receipt.appVersion)) &&
+    (hasInstalledModules(options.bundledProfilePath, targetProfilePath, dependencies) ||
+      hasLocalProfileChanges(options.bundledProfilePath, targetProfilePath))
   ) {
-    if (receipt.appVersion === options.appVersion && receipt.fingerprint === fingerprint) {
-      return { installed: false, plugins }
-    }
-    if (typeof receipt.appVersion === 'string' &&
-        receipt.appVersion !== options.appVersion &&
-        profileFingerprint(options.bundledProfilePath, receipt.appVersion) === receipt.fingerprint &&
-        hasInstalledModules(options.bundledProfilePath, targetProfilePath, Object.keys(manifest.dependencies ?? {}))) {
-      // Older receipts salt the bundled content hash with their application
-      // version. Recompute that hash to recognize plugin-identical upgrades.
+    if (receipt.appVersion !== options.appVersion) {
       windowsPreparation?.signal.throwIfAborted()
       options.signal?.throwIfAborted()
       const directory = mkdtempSync(path.join(harnessPath, '.bundled-plugin-profile-receipt-'))
@@ -264,8 +309,8 @@ export async function installBundledPluginProfile(
       } finally {
         await rm(directory, { recursive: true, force: true, maxRetries: 3 })
       }
-      return { installed: false, plugins }
     }
+    return { installed: false, plugins }
   }
 
   mkdirSync(harnessPath, { recursive: true })
@@ -286,16 +331,20 @@ export async function installBundledPluginProfile(
       // live profile and its receipt are committed together on the main thread.
       signal.throwIfAborted()
     } else {
-      // Keep Electron responsive while installing a new tree on a cold disk.
-      await cp(options.bundledProfilePath, stagedProfilePath, {
-        recursive: true,
-        preserveTimestamps: true,
-        mode: constants.COPYFILE_FICLONE,
-        filter: () => {
-          options.signal?.throwIfAborted()
-          return true
-        }
-      })
+      const copied = process.platform === 'darwin' &&
+        await tryCopyMacProfile(options.bundledProfilePath, stagedProfilePath, options.signal)
+      if (!copied) {
+        await cp(options.bundledProfilePath, stagedProfilePath, {
+          recursive: true,
+          preserveTimestamps: true,
+          verbatimSymlinks: true,
+          mode: constants.COPYFILE_FICLONE,
+          filter: () => {
+            options.signal?.throwIfAborted()
+            return true
+          }
+        })
+      }
       options.signal?.throwIfAborted()
     }
     const packagedModulesPath = path.join(stagedProfilePath, 'modules')

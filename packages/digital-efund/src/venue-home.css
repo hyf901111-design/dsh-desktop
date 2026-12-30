@@ -46,21 +46,29 @@
   z-index: 0;
   left: 50%;
   top: 50%;
+  /* Keep the composited map during the short camera dissolve. Re-rasterizing
+     it for every intermediate scale leaves hundreds of MB of idle tiles.
+     Manual zoom still resizes the layout and paints at the new resolution. */
+  will-change: transform;
   transform-origin: center;
   translate: -50% -50%;
 }
-#community-map > img:last-child {
+#community-map > .venue-layer:last-child {
   /* Street details above every facade, including the south bridge restaurant. */
   z-index: 8003;
 }
-#community-map img {
+#community-map > .park-ground {
+  position: absolute;
+  pointer-events: none;
+}
+#community-map :is(img, .venue-layer, .venue-layer > canvas) {
   display: block;
   pointer-events: none;
   width: 100%;
   height: 100%;
   -webkit-user-drag: none;
 }
-#community-map > img,
+#community-map > :is(img, .venue-layer),
 #community-map button,
 .community-walker {
   position: absolute;
@@ -82,7 +90,7 @@
   transition: filter 240ms ease-out;
   filter: drop-shadow(-3px 5px 3px #20271c33);
 }
-#community-map button > img {
+#community-map button > .venue-layer {
   position: absolute;
   inset: 0;
 }

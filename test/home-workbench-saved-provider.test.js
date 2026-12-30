@@ -23,9 +23,13 @@ async function mountSavedCanvas(kind){
  })
  const spec={...financialWidgetDefaults('quote'),symbols:[symbol],refreshMinutes:0,refreshEnabled:false}
  await f.act(()=>{
-  expect(f.workspace.applyWorkbench({id:'saved-provider',panels:[{nodeId:'saved-quote',title:spec.title,prompt:spec.title,pending:true,width:800,height:600,x:0,y:0}]})).toBe(true)
-  expect(f.workspace.applyWorkbench({id:'saved-provider',panels:[{nodeId:'saved-quote',taskId:'saved-quote',preparedOutput:JSON.stringify(spec)}]})).toBe(true)
+  // Match the two timestamped plans delivered by the tutorial. Older
+  // or undated results cannot take over a newer queued generation.
+  const plan={id:'saved-provider',createdAt:Date.now()}
+  expect(f.workspace.applyWorkbench({...plan,panels:[{nodeId:'saved-quote',title:spec.title,prompt:spec.title,pending:true,width:800,height:600,x:0,y:0}]})).toBe(true)
+  expect(f.workspace.applyWorkbench({...plan,panels:[{nodeId:'saved-quote',taskId:'saved-quote',preparedOutput:JSON.stringify(spec)}]})).toBe(true)
  })
+ expect(f.workspace.getSnapshot().artifacts.find(n=>n.id==='saved-quote')).toMatchObject({generationStatus:'completed',containerSpec:spec})
  // No tutorial portal or inherited runId is mounted: this is the normal saved
  // workspace surface used after completion or a later visit.
  await f.render()
@@ -53,7 +57,7 @@ it('reopened workbench header search stays inside the recorded stock universe',a
 it('ordinary saved workspace header search continues using the live bridge',async()=>{
  const {f,calls,query}=await mountSavedCanvas('ordinary')
  await query('AAPL')
- expect(calls.filter(input=>input.action==='search')).toEqual([{action:'search',query:'AAPL'}])
+ expect(calls.filter(input=>input.action==='search')).toEqual([{action:'search',query:'AAPL',includeCrypto:true}])
  const options=[...f.document.querySelectorAll('[aria-label="匹配标的"] [role="option"]')]
  expect(options).toHaveLength(1)
  expect(options[0].textContent).toContain('苹果')

@@ -208,9 +208,11 @@ export function installImageFactoryContext({
       if (!reply.ok) throw Error('暂时无法核对图片页签标题。')
       return (await reply.json()).syncTitle === true
     },
+    // The tab needs no result, but Chromium must finish reading each response
+    // when switching canvases, including unsuccessful title updates.
     requestTitle: (sessionId, kind, title) => win.fetch?.('/sherlock/image-factory/session-title', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId, kind, title })
-    }).catch(() => {}),
+    }).then(response => response.text()).catch(() => {}),
     signal(name, detail) {
       if (name === 'task-state') publishState()
       signal(name, detail)
@@ -321,6 +323,13 @@ export function installImageFactoryContext({
     })
     if (inserted) pendingLayer = undefined
   }
+  // Typing into an already focused composer (including IME and paste) has
+  // no pointer event. Confirm before the draft serializes the visible chip.
+  const confirmTypedLayer = event => {
+    if (!pendingLayer || event.defaultPrevented || !event.inputType?.startsWith('insert') ||
+        event.inputType === 'insertLineBreak' || event.inputType === 'insertParagraph' || event.target !== composer()) return
+    confirmLayerPreview(pendingLayer.shell)
+  }
   const cancelPreview = event => { if (event.key === 'Escape') clearLayerPreview() }
   function request(id, sessionId, scope, prompt, uploaded, operation, layers, editSceneId, independent) {
     return new Promise((resolve, reject) => {
@@ -387,8 +396,8 @@ export function installImageFactoryContext({
     }
     let editSceneId, inspect = false
     if (!independent && !action && !imageFactoryNeedsCanvas(text, targeted)) {
-      if (!imageFactoryNeedsCanvas(text, false, true)) {
-        if (targeted || imageCount || !canvasReadIntent(text, automatic)) return { content }
+      if (targeted || !imageFactoryNeedsCanvas(text, false, true)) {
+        if (imageCount || !canvasReadIntent(text, automatic)) return { content }
         inspect = true
       }
       if (!canvasState.current || !canvasState.sceneId) {
@@ -414,11 +423,11 @@ export function installImageFactoryContext({
       const { operation, size, width, height, title, reference, canvasPreview, editBounds, targetLayers, wholeCanvas } = response
       if (editSceneId && canvasLayoutIntent(text) === 'edit' && operation === 'layer' &&
           (!wholeCanvas || !canvasPreview)) throw Error('当前画布预览未就绪，输入已保留，请重试。')
-      if (inspect && (!wholeCanvas || !canvasPreview || reference))
+      if (inspect && (reference || (targeted ? wholeCanvas || canvasPreview : !wholeCanvas || !canvasPreview)))
         throw Error('当前画布预览未就绪，输入已保留，请重试。')
       if (wholeCanvas && (targeted || operation !== (inspect ? 'inspect' : 'layer') || !targetLayers?.length))
         throw Error('当前海报图层尚未就绪，请重试。')
-      if (targeted && (operation !== 'layer' || targetLayers?.length !== layers.length ||
+      if (targeted && (operation !== (inspect ? 'inspect' : 'layer') || targetLayers?.length !== layers.length ||
           targetLayers.some((target, index) => target.key !== layers[index].key))) throw Error('引用的图层已变化，请重新选择。')
       if (reference && imageCount > 3) throw Error('编辑当前画布时，最多可再附加三张参考图。')
       const next = [...content]
@@ -701,6 +710,7 @@ export function installImageFactoryContext({
   }
   doc.addEventListener('sherlock:workspace-surface-change', surfaceChange)
   doc.addEventListener('keydown', cancelPreview, true)
+  doc.addEventListener('beforeinput', confirmTypedLayer, true)
   win.addEventListener('sherlock:pending-conversation-created', pendingCreated)
   signal('request-state', {})
   if (archiveTask && taskStorage?.hasCanvas) tasks.load()
@@ -715,6 +725,7 @@ export function installImageFactoryContext({
       offSession?.()
       doc.removeEventListener('sherlock:workspace-surface-change', surfaceChange)
       doc.removeEventListener('keydown', cancelPreview, true)
+      doc.removeEventListener('beforeinput', confirmTypedLayer, true)
       win.removeEventListener('sherlock:pending-conversation-created', pendingCreated)
       reset()
       for (const [name, handler] of Object.entries(events)) doc.removeEventListener('sherlock:image-factory-' + name, handler)

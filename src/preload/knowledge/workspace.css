@@ -734,6 +734,7 @@
 @container knowledge-files (max-width: 548px) {
   .knowledge-tools { flex-flow: column nowrap; align-items: stretch; gap: 6px; }
   .knowledge-tools h2 { flex: none; max-width: 100%; }
+  .knowledge-session-directory .knowledge-search { flex: none; min-width: 0; }
   .knowledge-toolbar { width: 100%; flex-wrap: wrap; }
   .knowledge-search-wrap { flex: 1 1 128px; min-width: min(128px, 100%); }
 }

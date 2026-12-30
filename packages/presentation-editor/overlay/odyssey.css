@@ -261,19 +261,22 @@ footer button:hover,
   width: 12px;
   height: 12px;
 }
+/* Selecting an object must not move the slide between pointer presses. */
 .doc-line {
+  --title-width: clamp(88px, 18%, 210px);
   background: var(--sub);
-  min-height: 28px;
+  height: 28px;
   gap: 8px;
   padding: 0 12px;
   color: var(--muted);
   font-size: 12px;
 }
-.doc-line input {
+.doc-line > input {
+  box-sizing: border-box;
   color: var(--ink);
   border: 0;
   background: transparent;
-  width: clamp(120px, 18%, 210px);
+  flex: 0 0 var(--title-width);
   min-width: 0;
   text-overflow: ellipsis;
 }
@@ -281,6 +284,14 @@ footer button:hover,
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+@media (max-width: 450px) {
+  .doc-line:has(.selection-format) {
+    --title-width: clamp(60px, 20%, 88px);
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .doc-line:has(.selection-format) > :is(.glyph, span) { display: none; }
 }
 .work {
   display: flex;
@@ -387,6 +398,12 @@ body[data-ds-dark-theme] .pages::-webkit-scrollbar-thumb:active {
 }
 .slide-area > .canvas {
   background: var(--stage);
+}
+/* Keep text-node spaces identical when entering edit mode and showing a slide.
+   Office paragraphs with explicit white-space: pre still take precedence. */
+.deck-app .ProseMirror,
+.deck-app .ProseMirror-static p {
+  white-space: pre-wrap;
 }
 .notes {
   box-sizing: border-box;

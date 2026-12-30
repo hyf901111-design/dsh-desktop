@@ -32,6 +32,13 @@ export function FinancialConnections({rootRef,workspace,sessionId,snapshot,readO
   const observed=new Set();let observer
   const watch=element=>{if(element&&!observed.has(element)){observed.add(element);observer.observe(element)}}
   const measure=()=>{
+   // Ordinary tables, charts and text have no connection anchors. Keep
+   // watching for ports added later, but never lay out an entire unlinked
+   // board on every animation frame, scroll and content measurement.
+   if(!root.querySelector('[data-financial-port]')){
+    setGeometry(old=>old.width||old.height?{width:0,height:0,ports:{},tabs:{}}:old)
+    return
+   }
    const {zoom,x,y}=canvasSpace(root),ports={},tabAnchors={},cards=[]
    const box=r=>({left:x(r.left),right:x(r.right),top:y(r.top),bottom:y(r.bottom)})
    // Independent cards have no ports, but their edges still bound routing gutters.

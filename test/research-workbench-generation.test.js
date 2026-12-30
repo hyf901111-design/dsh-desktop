@@ -103,3 +103,23 @@ it('prepares more than ten workbench cards in one durable batch', async () => {
     expect(start).not.toHaveBeenCalled();
   } finally { await runtime.dispose(); }
 });
+
+it('uses visible width for metric explanations in new and saved cards without losing punctuation or links', () => {
+  const render = detail => renderInteractiveArtifact({ version: 1, type: 'dashboard', title: '周报', asOf: '周一',
+    items: [{label:'完成', value:'13 单', detail, url:'https://example.com/report'}] }).html
+  const limit = '本'.repeat(19) + 'AB'
+  expect(render(limit)).toContain('<p class="research-metric-detail">' + limit + '</p>')
+  expect(render('e\u0301'.repeat(40))).toContain('<p class="research-metric-detail">')
+  for (const detail of [limit + 'C', 'A'.repeat(41), '注'.repeat(21)]) {
+    const html = render(detail)
+    expect(html).toContain('<details><summary>查看口径</summary><p>' + detail + '</p>')
+    expect(html).toContain('href="https://example.com/report"')
+    expect(compactHostDashboardHtml(html)).toBe(html)
+  }
+  const escaped = 'A&amp;B &lt;5% '.repeat(3)
+  const detail = '<p class="research-metric-detail">' + escaped + '</p>'
+  const old = '<main class="list research-metrics">' + detail + '<details><summary>详情</summary><p>' + escaped +
+    "</p></details></main><script>const all=Array.from(document.querySelectorAll('article'))</script>"
+  expect(compactHostDashboardHtml(old)).toContain(detail)
+  expect(compactHostDashboardHtml(old)).not.toContain('<details>')
+})

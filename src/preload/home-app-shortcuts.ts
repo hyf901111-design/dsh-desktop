@@ -1,7 +1,9 @@
 import styles from './home-app-shortcuts.css?raw'
+import { clientViewport } from './client-viewport'
 import forwardIcon from './browser/assets/forward.svg?inline'
 import type { HomeApp } from '../shared/navigation-shortcuts'
 import { factoryCatalogChanged, getFactoryProfile } from './app-factory/catalog'
+import { createGameFolder, groupGameApps } from './game-folder'
 import { homeAppLabel, iconMask, listHomeApps, navigationAppIcon } from './home-apps'
 
 export { navigationAppIcon } from './home-apps'
@@ -42,6 +44,8 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
   viewport.className = 'home-app-viewport'
   viewport.id = 'sherlock-home-app-pages'
   const manage = makeButton('manage-apps'), plus = makeButton('app-factory')
+  const folder = createGameFolder(doc, app => launch(folder.button, app), 'home')
+  let games: HomeApp[] = []
   function pagingButton(direction: 'previous' | 'next') {
     const button = shortcutButton(iconMask(forwardIcon))
     button.dataset.homeAppPage = direction
@@ -100,7 +104,8 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     if (!host || !card || !nav.isConnected || initialLayoutFrame) { if (force) pagesDirty = true; return }
     force ||= pagesDirty
     pagesDirty = false
-    const composer = host.getBoundingClientRect(), input = card.getBoundingClientRect()
+    const view = clientViewport(doc)
+    const composer = view.rect(host), input = view.rect(card)
     const nextWidth = input.width || composer.width
     const left = input.width ? input.left - composer.left : 0
     if (nav.style.left !== left + 'px') nav.style.left = left + 'px'
@@ -120,7 +125,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     const middle = fit(space - inset * 2)
     const focused = doc.activeElement as HTMLButtonElement
     const focusedApp = buttons.includes(focused) ? focused : undefined
-    const first = preferred ?? focusedApp ?? firstApp()
+    const first = preferred ?? (folder.active ? folder.button : focusedApp) ?? firstApp()
     if (edge !== edgeCapacity || middle !== middleCapacity || force) {
       const groups: HTMLDivElement[] = []
       edgeCapacity = edge
@@ -164,7 +169,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     const input = next?.querySelector<HTMLElement>('.uV2eYG_card') ?? null
     const moved = next !== host || input !== card
     if (moved) {
-      reset(); resize.disconnect(); nav.remove()
+      folder.close(); reset(); resize.disconnect(); nav.remove()
       win.cancelAnimationFrame(initialLayoutFrame)
       initialLayoutFrame = 0
       host = next; card = input; width = -1
@@ -181,8 +186,10 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
       }
     }
     const english = doc.documentElement.dataset.odysseyLocale === 'en'
+    folder.update(games, english)
     nav.setAttribute('aria-label', english ? 'Apps' : '应用快捷入口')
     for (const button of [...buttons, manage, plus, previous, nextPage]) {
+      if (button === folder.button) continue
       const label = button === previous ? (english ? 'Previous apps' : '上一页应用') :
         button === nextPage ? (english ? 'Next apps' : '下一页应用') :
         homeAppLabel(button.dataset.homeApp as HomeApp, english)
@@ -198,34 +205,40 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     const first = focused ?? firstApp()
     const previousProfile = profile
     profile = getFactoryProfile()
-    if (previousProfile !== profile) page = 0
+    if (previousProfile !== profile) { folder.close(); page = 0 }
     reset()
-    const apps = listHomeApps()
-    buttons = apps.map(app => {
+    const grouped = groupGameApps(listHomeApps())
+    games = grouped.games
+    buttons = grouped.items.map(app => {
+      if (app === 'games') return folder.button
       const button = old.get(app) ?? makeButton(app)
       button.style.setProperty('--home-app-icon', navigationAppIcon(app))
       return button
     })
     sync()
-    layout(previousProfile === profile ? first : buttons[0], true)
+    layout(previousProfile === profile ? (folder.active ? folder.button : first) : buttons[0], true)
     if (focused && pages[page]?.contains(focused)) focused.focus({preventScroll: true})
     else if (focused) plus.focus({preventScroll: true})
   }
-  nav.addEventListener('click', event => {
-    const target = (event.target as Element).closest<HTMLButtonElement>('button[data-home-app]')
-    if (!target || target.closest('[inert]') || pending?.button === target || !host?.isConnected || stopped) return
-    event.preventDefault()
+  function launch(target: HTMLButtonElement, app: HomeApp) {
+    if (target.closest('[inert]') || pending?.button === target || !host?.isConnected || stopped) return
     reset()
-    const controller = new win.AbortController()
+    const controller = new win!.AbortController()
     pending = { controller, button: target }
     target.setAttribute('aria-busy', 'true')
     void Promise.resolve().then(() => {
-      if (!controller.signal.aborted) return open(target.dataset.homeApp as HomeApp, controller.signal)
+      if (!controller.signal.aborted) return open(app, controller.signal)
     }).catch(error => {
       if (!controller.signal.aborted) status.textContent = error instanceof Error ? error.message : String(error)
     }).finally(() => {
       if (pending?.controller === controller) { pending = undefined; target.removeAttribute('aria-busy') }
     })
+  }
+  nav.addEventListener('click', event => {
+    const target = (event.target as Element).closest<HTMLButtonElement>('button[data-home-app]')
+    if (!target || target === folder.button) return
+    event.preventDefault()
+    launch(target, target.dataset.homeApp as HomeApp)
   })
   const observer = new win.MutationObserver(sync)
   observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-odyssey-page', 'data-workspace-surface'] })
@@ -239,6 +252,7 @@ export function mountHomeAppShortcuts(doc: Document, open: (app: HomeApp, signal
     resize.disconnect()
     observer.disconnect()
     reset()
+    folder.dispose()
     nav.remove()
     style.remove()
     mounted.delete(doc)

@@ -5,9 +5,25 @@ import { expect, it, vi } from 'vitest'
 import { ImageFactoryGallery, galleryArtwork } from '../src/preload/image-factory/gallery'
 import { galleryExamples } from '../src/preload/image-factory/gallery-examples'
 import type { ImageScene } from '../src/preload/image-factory/layers'
-import { displacedTemplatePositions, galleryPhotoPlacement, galleryTemplateLayers } from '../src/preload/image-factory/gallery-layout'
+import { displacedTemplatePositions, galleryPhotoPlacement, galleryTemplateLayers, originalGalleryReference } from '../src/preload/image-factory/gallery-layout'
 import { marketingExamples } from '../src/preload/image-factory/marketing-templates'
 import { marketingPrompts } from '../src/preload/image-factory/marketing-prompts'
+
+it('can reuse the exact poster JPEG only when it still matches the bundled image', () => {
+  const source = galleryArtwork('efund-active-prism')!
+  const encoded = source.split(',')[1]!
+  const data = Uint8Array.from(atob(encoded), c => c.charCodeAt(0))
+  const photo = {mediaType:'image/jpeg', data} as const
+  const reference = originalGalleryReference(photo, source)
+  expect(reference?.mediaType).toBe('image/jpeg')
+  expect(reference?.data === encoded).toBe(true)
+  expect(originalGalleryReference(photo, galleryArtwork('blueprint-city'))).toBeUndefined()
+  expect(originalGalleryReference(photo, undefined)).toBeUndefined()
+  expect(originalGalleryReference({...photo, mediaType:'image/png'}, source)).toBeUndefined()
+  expect(originalGalleryReference({...photo, data:data.subarray(1)}, source)).toBeUndefined()
+  data[data.length - 1] = data[data.length - 1]! ^ 1
+  expect(originalGalleryReference(photo, source)).toBeUndefined()
+})
 
 it('only recovers displaced positions for intact full-bleed layered designs', () => {
   const example = galleryExamples.find(item => item.id === 'efund-active-prism')!

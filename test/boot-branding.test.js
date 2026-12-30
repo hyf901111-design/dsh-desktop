@@ -10,6 +10,7 @@ const sourcePath = new URL('../node_modules/@deepseek-ai/dsh-client-web/lib/inde
 async function originalSource() {
   // Allow the focused test to run after the production installer has branded dependencies.
   return (await readFile(sourcePath, 'utf8'))
+    .replace('id:"ework-plugin-boot-failure",', '')
     .replace('children: "EWork Odyssey"', 'children: "HARNESS"')
     .replace('(navigator.language.toLowerCase().startsWith("zh") ? "正在加载插件…" : "Loading plugins…")', '"Loading plugins…"')
 }
@@ -45,7 +46,10 @@ describe('boot brand and locale at the pre-plugin boundary', () => {
     const branded = patchBootBranding(source)
     expect(copyText(render(branded, 'en-US'))).toContain('EWork Odyssey|')
     expect(copyText(render(branded, 'en-US'))).toContain('Loading plugins…')
-    const failure = copyText(render(branded, 'zh-CN', { failed: true }))
+    const failedTree = render(branded, 'zh-CN', { failed: true })
+    expect(failedTree.children.children[1].id).toBe('ework-plugin-boot-failure')
+    expect(JSON.stringify(render(branded, 'en-US'))).not.toContain('ework-plugin-boot-failure')
+    const failure = copyText(failedTree)
     expect(failure).toContain('Failed to load plugins')
     expect(failure).toContain('@deepseek-ai/compat-id')
     expect(failure).toContain('diagnostic HARNESS_KEY')
@@ -56,6 +60,8 @@ describe('boot brand and locale at the pre-plugin boundary', () => {
     const source = await originalSource()
     const branded = patchBootBranding(source)
     expect(patchBootBranding(branded)).toBe(branded)
+    expect(branded.match(/ework-plugin-boot-failure/g)).toHaveLength(1)
+    expect(() => patchBootBranding(source.replace('Failed to load plugins', 'Changed upstream'))).toThrow(/failure panel/)
     expect(branded.match(/@deepseek-ai\/[\w-]+/g)).toEqual(source.match(/@deepseek-ai\/[\w-]+/g))
     expect(() => patchBootBranding(source.replace('children: "HARNESS"', 'children: "Changed upstream"'))).toThrow(/wordmark/)
     expect(() => patchBootBranding(source + '\nconst extra = { className: x.wordmark, children: "HARNESS" };')).toThrow(/wordmark/)

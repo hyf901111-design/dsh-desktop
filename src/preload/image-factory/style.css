@@ -130,7 +130,10 @@ body[data-workspace-surface="image-factory"] [data-image-submission-status] {dis
 
 /* The closed native toggle occupies the right edge of the full-width canvas. */
 body[data-workspace-surface="image-factory"] [data-dsh-panel-host][data-odyssey-panel-right="closed"] {z-index:46}
-body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odyssey-panel-right="closed"]) .if-top {padding-inline-end:40px}
+body[data-workspace-surface="image-factory"]:has([data-dsh-panel-host][data-odyssey-panel-right="closed"]) { --odyssey-image-panel-closed:on; }
+@container style(--odyssey-image-panel-closed:on) {
+  :root body[data-workspace-surface="image-factory"] .if-top {padding-inline-end:40px}
+}
 
 
 .if-gallery {

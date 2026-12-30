@@ -148,17 +148,29 @@ it('replays an authorized read-only connector through both a prepared chart and 
  expect(f.model(view.nodeId).dataset.records).toHaveLength(3)
  expect((await f.create(plan)).planId).toBe(receipt.planId);expect(f.bindings).toHaveLength(2)
 })
-it.each(['创建截至2026-11-17的外汇历史工作台。','只保留静态快照，创建外汇工作台。'])('keeps an explicit snapshot fixed: %s',async text=>{
+it.each(['创建截至2026-11-17的外汇历史工作台。','只保留静态快照，创建外汇工作台。',
+ '创建外汇工作台，暂停自动刷新，禁止手动更新。','创建外汇工作台，暂停自动刷新，只保留静态快照。',
+ '创建外汇工作台，禁止联网，暂停自动刷新。'])('keeps explicit restrictions: %s',async text=>{
  const f=await fixture(text,ecbEvents(),vi.fn())
  await f.create({requestId:'fixed',title:'外汇资料',panels:[ecbPanel]})
  expect(f.bindings).toEqual([]);expect(f.documents.size).toBe(1)
 })
 it('saves manual-only FX with usable requests and no automatic execution',async()=>{
- const query=vi.fn(async(_binding,_request,args)=>ecbResponse(JSON.parse(args.parameters_json).currency))
+ const roll=[...observedRates,{date:'2026-11-18',eurusd:1.1,eurcny:7.48}]
+ const query=vi.fn(async(_binding,_request,args)=>ecbResponse(JSON.parse(args.parameters_json).currency,roll))
  const f=await fixture('创建外汇研究工作台，暂停自动刷新。',ecbEvents(),query)
  await f.create({requestId:'manual',title:'汇率资料',panels:[ecbPanel]})
- expect(f.bindings[0]).toMatchObject({intervalMinutes:0,enabled:false})
- await f.due(2880);expect(query).not.toHaveBeenCalled();await f.engine.refresh(f.bindings[0].id);expect(query).toHaveBeenCalledTimes(2)
+ expect(f.bindings).toHaveLength(1)
+ const [binding]=f.bindings
+ expect(binding).toMatchObject({intervalMinutes:0,enabled:false})
+ expect(binding.requests.map(r=>r.args)).toEqual([ecbArgs('USD'),ecbArgs('CNY')])
+ await f.due(2880);expect(query).not.toHaveBeenCalled()
+ expect(f.model(binding.nodeId).labels.at(-1)).toBe('2026-11-17')
+ await f.engine.refresh(binding.id)
+ expect(query).toHaveBeenCalledTimes(2)
+ expect(f.model(binding.nodeId).detailRows.at(-1)).toEqual(['2026-11-18',1.1,7.48,6.8,'2026-11-18'])
+ expect(f.bindings[0]).toMatchObject({intervalMinutes:0,enabled:false,status:'success'})
+ await f.due(2880);expect(query).toHaveBeenCalledTimes(2)
 })
 it('omits nested credentials and signed URLs before any parent receipt is persisted or offered for replay',()=>{
  const cases=[{parameters_json:'{"api_key":"sensitive"}'},{headers:{Authorization:'Bearer sensitive'}},{url:'https://example.org/path?X-Amz-Signature=sensitive'}]

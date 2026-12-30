@@ -399,6 +399,104 @@ describe('EWork Odyssey About settings', () => {
     expect(unsubscribe).toHaveBeenCalledOnce()
   })
 
+  it('applies local feed limits to initial state, manual checks, direct download results and events', async () => {
+    const { createSherlockAboutBridge } = await import('../src/preload/about-info')
+    const available: UpdateStatus = {
+      currentVersion: '2.1.2', availableVersion: '2.1.3', manual: true, phase: 'available', localUpdateMode: 'check-only'
+    }
+    const downloaded: UpdateStatus = { ...available, phase: 'downloaded', localUpdateMode: 'download-only' }
+    let receive!: (status: UpdateStatus) => void
+    const dispose = vi.fn()
+    const bridge = createSherlockAboutBridge(async () => available, async () => available, 'en', {
+      downloadUpdate: async () => downloaded, installUpdate: vi.fn(),
+      onUpdateStatusChanged: listener => { receive = listener; return dispose }
+    })
+    const first = await bridge.getUpdateStatus()
+    expect(first.phase).toBe('unsupported')
+    expect(bridge.getUpdateFeedback(first)?.message).toContain('does not download or install')
+    expect(await bridge.checkForUpdates()).toEqual(first)
+    const result = await bridge.downloadUpdate()
+    expect(result.phase).toBe('unsupported')
+    expect(bridge.getUpdateFeedback(result)?.message).toContain('No installation or restart')
+    const listener = vi.fn()
+    const close = bridge.onUpdateStatusChanged(listener)
+    receive(downloaded)
+    expect(listener).toHaveBeenCalledWith(result)
+    const real = { ...downloaded, localUpdateMode: undefined }
+    receive(real)
+    expect(listener).toHaveBeenLastCalledWith(real)
+    expect(available.phase).toBe('available')
+    expect(downloaded.phase).toBe('downloaded')
+    close()
+    expect(dispose).toHaveBeenCalledOnce()
+  })
+
+  it('shows the same preparation, signature and local-build feedback in the patched settings bundle', async () => {
+    const { createSherlockAboutBridge } = await import('../src/preload/about-info')
+    const browserWindow = new Window({ url: 'https://sherlock.local/settings/about' })
+    const restoreGlobals = installBrowserGlobals(browserWindow)
+    let listener!: (status: UpdateStatus) => void
+    const initial: UpdateStatus = { currentVersion: '2.1.2', phase: 'unsupported', message: 'local-test', manual: false }
+    const check = vi.fn(async () => initial)
+    const actions = {
+      installUpdate: vi.fn(), downloadUpdate: vi.fn(),
+      onUpdateStatusChanged: (callback: typeof listener) => { listener = callback; return () => {} }
+    }
+    const bridge = createSherlockAboutBridge(async () => initial, check, 'zh', actions)
+    const bundle = await loadSettingsBundle({ browserWindow, aboutBridge: bridge })
+    const host = browserWindow.document.createElement('div')
+    browserWindow.document.body.append(host)
+    const root = createRoot(host)
+    const clear = vi.spyOn(browserWindow, 'clearInterval')
+    try {
+      await act(async () => root.render(createElement(bundle.SherlockAboutSection, { t: (key: string) => key === 'about.nav' ? '关于' : key })))
+      const button = () => host.querySelector<HappyButton>('.sherlock-about-check')!
+      const feedback = () => host.querySelector('.sherlock-about-check-state')!
+      expect(feedback().textContent).toBe('本地测试版已关闭在线更新。')
+      expect(feedback().getAttribute('role')).toBe('status')
+      expect(button().disabled).toBe(true)
+      for (const [localUpdateMode, phase, hint] of [
+        ['check-only', 'available', '仅检查版本'],
+        ['download-only', 'downloaded', '不会安装或重启']
+      ] as const) {
+        await act(async () => listener({ currentVersion: '2.1.2', availableVersion: '2.1.3', phase, manual: true, localUpdateMode }))
+        expect(button().disabled).toBe(true)
+        expect(feedback().textContent).toContain(hint)
+        expect(button().textContent).not.toContain('重启')
+        expect(host.querySelector('[data-about-install-update]')).toBeNull()
+        expect(host.querySelector('[data-about-download-update]')).toBeNull()
+      }
+      for (const [errorStage, message, hint] of [
+        ['check', 'Local update metadata HTTP 503', '更新服务暂时不可用'],
+        ['download', 'aborted', '下载中断'],
+        ['download', 'sha512 checksum mismatch, expected AAAA, got BBBB', '校验失败']
+      ] as const) {
+        await act(async () => listener({ ...initial, phase: 'error', errorStage, message }))
+        expect(feedback().textContent).toContain(hint)
+        expect(feedback().textContent).not.toContain(message)
+        expect(button().disabled).toBe(false)
+      }
+      await act(async () => listener({ ...initial, phase: 'preparing', prepareStage: 'verifying', prepareStartedAt: Date.now() - 40_000 }))
+      expect(feedback().textContent).toContain('解压并验证应用签名')
+      expect(feedback().textContent).toContain('已等待')
+      expect(button().disabled).toBe(true)
+      await act(async () => listener({ ...initial, phase: 'error', failureReason: 'signature', message: 'file:///Users/private/path' }))
+      expect(clear).toHaveBeenCalled()
+      expect(feedback().textContent).toContain('签名与当前应用不匹配')
+      expect(feedback().textContent).not.toContain('/Users/')
+      expect(button().textContent).toBe('检查新版本')
+      await act(async () => button().click())
+      expect(check).toHaveBeenCalledOnce()
+      expect(actions.downloadUpdate).not.toHaveBeenCalled()
+      expect(actions.installUpdate).not.toHaveBeenCalled()
+    } finally {
+      await act(async () => root.unmount())
+      clear.mockRestore()
+      restoreGlobals()
+      await browserWindow.happyDOM.close()
+    }
+  })
+
   it('registers About immediately after Models in the settings navigation', async () => {
     const bundle = await loadSettingsBundle()
     const registrations: Array<{ options: Record<string, unknown>; component: unknown }> = []

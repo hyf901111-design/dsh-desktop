@@ -1,6 +1,7 @@
 import {addDecimal,decimalNumber,decimalParts} from './workbench-decimal.js';
 import { chartDataIssue,chartFieldUnit,normalizeChartMetadata,orderDatedChartRows,requestedChartVariant } from './chart-template-contract.js';
 import { kpiDataIssue } from './kpi-template-contract.js';
+import { marketVariant, requestedMarketVariant } from './workbench-design-contract.js';
 import { nativeProvenance } from './component-provenance.js';
 import { compileComponentContent } from './component-content.js';
 
@@ -463,7 +464,7 @@ export function normalizeSpecializedMarketData(artifact) {
     }) };
 }
 
-export function preserveRequestedNativePresentation(panel, originalRequest) {
+export function preserveRequestedNativePresentation(panel, originalRequest, isSimulated = false) {
     const requested = requestedPresentation(panel, originalRequest);
     if (!requested || panel.library || panel.publicData || panel.profile || panel.requests) return panel;
     const [type, variant] = requested.split('.');
@@ -480,11 +481,16 @@ export function preserveRequestedNativePresentation(panel, originalRequest) {
         const literal = literalFinanceChart(source,variant,chartRequest);
         if (literal) return { ...panel,type,artifact:literal };
     }
-    if (panel.type === 'market' && (
-        type === 'kpi' && ['metrics', 'fund-kpi'].includes(panel.artifact?.variant) ||
-        variant === 'line' && panel.artifact?.variant === 'trend' ||
-        ['candlestick','scatter'].includes(variant) && panel.artifact?.variant === variant
-    )) return panel;
+    if (panel.type === 'market') {
+        // An explicit simulator template can already fulfill the requested
+        // presentation before its data is prepared. Never infer a substitute
+        // for an incomplete chart or reinterpret supplied records.
+        const planned = isSimulated && !source && requestedMarketVariant(panel.prompt);
+        const market = source?.variant ?? (planned && planned === marketVariant(panel) ? planned : undefined);
+        if (type === 'kpi' && ['metrics', 'fund-kpi'].includes(market) ||
+            variant === 'line' && market === 'trend' ||
+            ['candlestick', 'scatter'].includes(variant) && market === variant) return panel;
+    }
     if (panel.type === type && (!variant || panel.artifact?.variant === variant)) return panel;
     if (!source && panel.type !== 'view') {
         const prefix = type === 'market' ? 'variant: ' + variant : requested;

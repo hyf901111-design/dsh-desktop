@@ -110,7 +110,10 @@ it('keeps authored chart forms, fixed windows, unsupported pairs and provider pr
     '行情用 1 小时 K 线。','只看 ETH/USDT。','禁止联网。']){
     expect(cryptoPlan([quote],cryptoRequest+scope).panels[0].publicData).toEqual(quote.publicData);
   }
-  for(const original of [krakenPanel('XBTUSD',5),krakenPanel('DOGEUSD')]){
+  expect(cryptoPlan([krakenPanel('DOGEUSD')]).panels[0].artifact).toMatchObject({
+    widget:'quote',dataSource:'kraken',symbols:[{code:'DOGE/USD'}]
+  })
+  for(const original of [krakenPanel('XBTUSD',5),krakenPanel('BCHUSD')]){
     expect(cryptoPlan([original]).panels[0].publicData).toEqual(original.publicData);
   }
   const onlySina=cryptoPlan([topicNews('加密货币')],cryptoRequest+'新闻使用新浪财经。');

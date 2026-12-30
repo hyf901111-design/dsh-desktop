@@ -91,9 +91,17 @@ export function workbenchQuantityDeclarations(text='',{retained,inherited}={}) {
             /(?:根据|基于|针对|对于|对|覆盖(?:产品|样本|记录|对象)?)(?:全部|所有|已有|这批|同批)*\s*$/u.test(prefix)||
             /^(?:后|之后)/u.test(match[3]+suffix)&&/(?:剔除|排除|扣除)[\p{L}\s]{0,8}$/u.test(prefix);
         const displayCount=!sourceOnly&&/(?:显示|展示|列出|呈现|输出|交付)(?:全部|所有|完整|全量|这|的|\s)*$/u.test(prefix);
-        const reportedCount=/(?:新上市|清盘|异动|装载|核验通过|渠道小结|总数|总量|合计)\s*$/u.test(prefix)||/^出备注/u.test(match[3])||
+        // Both numbers in a sentence such as “4条工单中有 2 条已完成”
+        // describe a subtotal. Whitespace can make them separate matches.
+        // Keep explicit lists and minimum requirements as delivery checks.
+        const tail=match[3]+suffix;
+        const subtotal=!displayCount&&match[0].startsWith(match[1])&&(
+            /^[\p{L}]{0,10}(?:中|[，,]\s*其中)\s*(?:有|共)?\s*(?:\d+|[一二两三四五六七八九十百千]+)\s*[条项个家只款位]\s*(?:已|未|正在|在|处于|为|占)/u.test(tail)||
+            /(?:[条项个家只款位]\s*[\p{L}]{1,10}中|其中)\s*(?:有|共)?\s*$/u.test(prefix)&&/^(?:已|未|正在|在|处于|为|占)/u.test(tail));
+        const reportedCount=subtotal||/(?:新上市|清盘|异动|装载|核验通过|渠道小结|总数|总量|合计)\s*$/u.test(prefix)||/^出备注/u.test(match[3])||
             /(?:构成|组成)(?:[（(]|$)/u.test(match[3]);
-        return [{expected,entity,unit:match[2],sourceOnly,displayCount,...(reportedCount?{reportedCount:true}:{}),...(periodCalculationInput?{periodCalculationInput:true}:{}),...(identifierRange?{identifierRange}:{})}];
+        const comparisonTable=match[2]==='家'&&/^(?:公司|企业)(?:的)?[^，,。；;、\n]{0,18}(?:对比表|比较表|对照表)/u.test(tail);
+        return [{expected,entity,unit:match[2],sourceOnly,displayCount,...(comparisonTable?{comparisonTable:true}:{}),...(reportedCount?{reportedCount:true}:{}),...(periodCalculationInput?{periodCalculationInput:true}:{}),...(identifierRange?{identifierRange}:{})}];
     });
 }
 function panelScopeData(panel,visible=true,datesOnly=false) {
@@ -229,6 +237,11 @@ export function workbenchScopeDeficits(plan) {
             !/逐条|逐项|逐只|每条|每只|任务明细|原始明细|记录列表/u.test(panel.prompt);
         const inherited=aggregate?[]:original.filter(scope=>{
             if(scope.identifierRange)return mentionsQuantityIdentifierRange(target,scope.identifierRange);
+            // “苹果公司” can appear in a chart title on the same board as a
+            // two-company comparison table. A chart's own count still applies.
+            if(scope.comparisonTable&&data?.type==='financial-widget'&&data.widget==='quote'&&
+                !/对比|比较|对照|同批|全部|各家/u.test(target)&&plan.panels.some(other=>
+                    other!==entry&&/对比|比较|对照/u.test(other.title)))return false;
             if(coveredFunds&&scope.unit==='只'&&/基金/u.test(scope.entity))return false;
             return !scope.entity||/^(?:记录|条目|对象|数据)$/u.test(scope.entity)||target.includes(scope.entity)||
                 labels.some(label=>label.length>=2&&!/编号|名称|日期|时间|来源/u.test(label)&&scope.entity.includes(label));
@@ -692,7 +705,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
     if (value?.generationMode === 'deferred' && value.preset !== undefined) throw Error('延后模拟生成不能混用固定预设。');
     value = expandSimulatedWorkbenchPreset(expandLiveWorkbenchPreset(value));
     if (value && value.panels === undefined)
-        throw Error('缺少工作台内容参数：不能只传 title。标准模拟工作台请完整提交 {"title":"工作台标题","dataMode":"simulated","preset":"medical-21h"}（另有 market-overview-21h、research-operations-21m）；其他需求必须提供 1–30 个 panels，每项包含 title、prompt、type，size 可省略由宿主按内容排版。preset 是工具参数，不是文件路径。请按用户需求补齐参数后重试，不要重复原调用。');
+        throw Error('缺少工作台内容参数。不能只传 title。仅当用户允许模拟数据时，标准模拟工作台可提交 {"title":"工作台标题","dataMode":"simulated","preset":"medical-21h","panels":[]}，也可按需求选用 market-overview-21h 或 research-operations-21m。预设必须带空数组 panels。自定义工作台必须提供 1–30 个 panels，每项包含 title、prompt、type，size 可省略由宿主按内容排版。preset 是工具参数。请按用户需求补齐参数后重试，不要重复原调用。');
     if (!value || !str(value.requestId, 100) || !str(value.title, 100) || !Array.isArray(value.panels) || value.panels.length < 1 || value.panels.length > MAX_WORKBENCH_PANELS)
         throw Error('工作台需要 1–30 个独立面板。');
     if (value.dataMode !== undefined && !['simulated', 'source'].includes(value.dataMode)) throw Error('工作台数据模式无效。');
@@ -895,7 +908,7 @@ export function validateWorkbench(value, {recoverPreparedArtifacts = false, omit
             const { artifact, ...metadata } = p;
             p = metadata;
         }
-        p = preserveRequestedNativePresentation(p, value.originalRequest);
+        p = preserveRequestedNativePresentation(p, value.originalRequest, isSimulated);
         if(!isSimulated&&p.type==='news'&&p.artifact===undefined&&p.publicData===undefined&&p.profile===undefined&&p.requests===undefined&&retrospectiveNewsRecords(p,value.originalRequest))
             p={...p,type:'market',prompt:`market.table；variant: table；${p.prompt}`};
         if(p.type==='kpi'&&p.artifact!==undefined)p={...p,artifact:normalizeKpiItemUnits(p.artifact)};

@@ -21,6 +21,7 @@ it('retraces the launch pages of scheduled tasks, plugins and published apps in 
     integrations.mount();tasks.mount()
     const owner='navigation-test'
     setFactoryProfile(owner)
+    window.leaveSurface=()=>host.back()
     mountAppFactory(document,host,()=>'')
     for(const name of ['展馆','资料册']){
       const releaseId=crypto.randomUUID(),id='factory-app-'+crypto.randomUUID()
@@ -39,11 +40,19 @@ it('retraces the launch pages of scheduled tasks, plugins and published apps in 
     document.querySelector('[aria-label=创建应用]').onclick=()=>window.dispatchEvent(new CustomEvent('odyssey:open-app-factory',{detail:{create:true}}))
   `},bundle:true,write:false,format:'iife',loader:{'.css':'text','.svg':'dataurl'},plugins:[{name:'project-store',setup(context){
     context.onResolve({filter:/^electron$/},()=>({path:'electron',namespace:'mock'}))
-    context.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:'export const ipcRenderer={invoke:(_channel,method,_owner,id)=>Promise.resolve(window.projectRequest(method,id))}'}))
+    context.onLoad({filter:/.*/,namespace:'mock'},()=>({contents:`
+      export const ipcRenderer={invoke:async(channel,method,_owner,id)=>{
+        // Mounting the application catalog also loads office sidebar rows.
+        if(channel==='app-factory:digital-office-request')return {body:{rows:[]}}
+        return window.projectRequest(method,id)
+      }}
+    `}))
   }}]})
   const browser=await pw.chromium.launch({executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH})
   try{
     const page=await browser.newPage({viewport:{width:1000,height:680}})
+    const errors:string[]=[]
+    page.on('pageerror',(error:Error)=>errors.push(error.message))
     page.setDefaultTimeout(3000)
     await page.route('https://navigation.test/',(r:any)=>r.fulfill({contentType:'text/html; charset=utf-8',body:`
       <html lang="zh" data-navigation-sidebar-only><meta charset="utf-8"><style>aside{position:fixed;left:0;top:0;bottom:0;width:110px;display:flex;flex-direction:column;z-index:40}main.pI_x6G_centerCol{position:fixed;inset:8px 8px 8px 120px}</style>
@@ -53,9 +62,16 @@ it('retraces the launch pages of scheduled tasks, plugins and published apps in 
     await page.addScriptTag({content:source.outputFiles[0]!.text})
     const button=(name:string)=>page.getByRole('button',{name,exact:true})
     const back=button('返回上一页')
+    // List pages leave through the host. Only detail pages and published
+    // apps offer a local back button in the current sidebar layout.
+    const leaveList=async()=>{
+      expect(await back.count()).toBe(0)
+      await page.evaluate(()=>(window as any).leaveSurface())
+    }
+    expect(errors).toEqual([])
     await button('打开插件').click()
     await page.locator('.ig-chrome').waitFor()
-    await expect.poll(()=>back.isVisible()).toBe(true)
+    expect(await back.count()).toBe(0)
     const pluginFilter=page.getByRole('textbox',{name:'搜索插件'})
     await pluginFilter.fill('电脑')
     await page.locator('[data-detail="builtin:computer"]').click()
@@ -76,11 +92,11 @@ it('retraces the launch pages of scheduled tasks, plugins and published apps in 
     await page.frameLocator('.od-app-factory iframe').getByText('展馆',{exact:true}).waitFor()
     await back.click()
     expect(await page.locator('.st-search input:visible').inputValue()).toBe('每周回顾')
-    await back.click()
+    await leaveList()
     await computerDetail.waitFor()
     await back.click()
     expect(await pluginFilter.inputValue()).toBe('电脑')
-    await back.click()
+    await leaveList()
     expect(await page.locator('main textarea:visible').inputValue()).toBe('原会话草稿')
     await button('创建应用').click()
     await button('最近项目').click()
@@ -89,5 +105,6 @@ it('retraces the launch pages of scheduled tasks, plugins and published apps in 
     await back.click()
     await page.locator('.af-directory-back').click()
     await button('绘制参考原型').waitFor()
+    expect(errors).toEqual([])
   }finally{await browser.close()}
 },18000)

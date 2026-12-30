@@ -9,7 +9,7 @@ import {beforeAll,afterEach,it,expect,vi} from 'vitest'
 import {patchResearchGridWorkbench,restoreResearchGridWorkbench} from '../scripts/lib/research-grid-workbench.mjs'
 import {patchCanvasCreationTools} from '../scripts/lib/canvas-creation-tools.mjs'
 import {patchAttachmentClient} from '../scripts/lib/attachment-client.mjs'
-import {workbenchRefreshTooltip,measureWorkbenchContents} from '../scripts/lib/research-grid-ui.mjs'
+import {workbenchRefreshTooltip,measureWorkbenchContents,workbenchReadingDimensions} from '../scripts/lib/research-grid-ui.mjs'
 import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
 import {researchOptimalDimensions,researchCandleTemplate} from '../packages/dsh-research-task-runtime/bento-layout.js'
 import {financialClientFixture} from './helpers/financial-widget-client-fixture.js'
@@ -147,7 +147,7 @@ it('音频整理保留展开的完整转写高度，不把默认播放器高度�
  const f=await fixture(true),spec={version:1,type:'audio',title:'长转写',url:'http://127.0.0.1:58183/tone.wav',transcript:'本人完整转写\n'.repeat(60)},node={...text('audio-fit'),kind:'generated-container',containerPrompt:'音频',generationStatus:'completed',generationLastSeq:1,refreshMinutes:0,containerSpec:spec}
  await act(async()=>f.workspace.setArtifacts([node]));const preset=f.host.querySelector('[data-research-audio-preset]');preset.querySelector('details').open=true
  Object.defineProperties(preset,{offsetHeight:{configurable:true,value:720},scrollHeight:{configurable:true,value:720}});f.host.querySelector('[data-research-preview-body]').style.setProperty('padding','12px','important');preset.closest('.rScV5Q_containerContent').style.setProperty('padding','8px','important')
- expect(runInNewContext('('+measureWorkbenchContents.toString().replace(/__vite_ssr_import_\d+__\.researchCandleTemplate/g,'researchCandleTemplate')+')(root,nodes)',{root:f.host,nodes:[node],CSS:f.win.CSS,researchOptimalDimensions,researchCandleTemplate}).get(node.id).height).toBe(822)
+ expect(runInNewContext('('+measureWorkbenchContents.toString().replace(/__vite_ssr_import_\d+__\.researchCandleTemplate/g,'researchCandleTemplate')+')(root,nodes)',{root:f.host,nodes:[node],CSS:f.win.CSS,researchOptimalDimensions,researchCandleTemplate,workbenchReadingDimensions}).get(node.id).height).toBe(822)
  await f.event('click',f.document.querySelector('[data-research-global-arrange]'))
  await vi.waitFor(async()=>{await act(async()=>{});expect(f.workspace.getSnapshot().artifacts[0].height).toBeGreaterThanOrEqual(822)},{timeout:1500,interval:50})
  expect(preset.querySelector('.ew-audio-transcript').textContent).toBe(spec.transcript);expect(f.workspace.getSnapshot().artifacts[0].containerSpec).toEqual(spec)
@@ -185,7 +185,7 @@ async function fixture(mount=false,desktop={},creation=false){
  win.dshDesktop=desktop;win.__ModuleLoader__={load:d=>descriptor=d};win.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}})
  let source=gridSource
  if(creation)source=require('../scripts/lib/canvas-creation-tools.mjs').patchCanvasCreationTools(source)
- runInNewContext(source,{window:win,document,localStorage:win.localStorage,navigator:win.navigator,CSS:win.CSS,DOMParser:win.DOMParser,HTMLElement:win.HTMLElement,HTMLTextAreaElement:win.HTMLTextAreaElement,Text:win.Text,CustomEvent:win.CustomEvent,Event:win.Event,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),structuredClone,AbortController,TextDecoder,TextEncoder,setTimeout,clearTimeout,setInterval,clearInterval,console})
+ runInNewContext(source,{window:win,document,getComputedStyle:win.getComputedStyle.bind(win),localStorage:win.localStorage,navigator:win.navigator,CSS:win.CSS,DOMParser:win.DOMParser,HTMLElement:win.HTMLElement,HTMLTextAreaElement:win.HTMLTextAreaElement,Text:win.Text,CustomEvent:win.CustomEvent,Event:win.Event,ResizeObserver:win.ResizeObserver,MutationObserver:win.MutationObserver,requestAnimationFrame:win.requestAnimationFrame.bind(win),cancelAnimationFrame:win.cancelAnimationFrame.bind(win),structuredClone,AbortController,TextDecoder,TextEncoder,setTimeout,clearTimeout,setInterval,clearInterval,console})
  // Desktop preload supplies this stylesheet from the current checkout; the
  // dependency bundle can still embed a previous build's shared color tokens.
  const refinementStyle=document.createElement('style');refinementStyle.textContent=await readFile('src/preload/figma-refinements.css','utf8');document.documentElement.append(refinementStyle)
@@ -255,7 +255,10 @@ it('对话视图先收到工作台规划时保留模板尺寸，首次打开研�
  await f.render()
  const nodes=w.getSnapshot().artifacts
  expect(Math.abs(nodes[0].height-428)).toBeLessThan(25)
- expect(Math.abs(nodes[1].height-328)).toBeLessThan(25)
+ // The first row uses the taller template's frame for both columns.
+ expect(nodes[1].height).toBe(nodes[0].height)
+ expect(nodes[1].y).toBe(nodes[0].y)
+ expect(nodes[1].x-nodes[1].width/2).toBeGreaterThan(nodes[0].x+nodes[0].width/2)
  expect(nodes.every(n=>n.width>=400&&n.containerSpec)).toBe(true)
  await vi.waitFor(async()=>{await act(async()=>{});expect(f.host.querySelectorAll('iframe[data-research-html-artifact]')).toHaveLength(2)},{timeout:2000,interval:50})
 })
@@ -434,15 +437,20 @@ it('底部选择工具右侧的一键整理调用右键相同布局并补齐空�
  expect(f.document.querySelector('[data-research-arrange-feedback]')?.textContent).toContain('已整理 3 个组件')
  expect(f.canvas.getAttribute('data-canvas-tool')).toBe('select')
 })
-it('链接和语音草稿在末尾追加，保留不等大的已有组件',async()=>{
+it('链接和语音草稿优先利用空位，保留不等大的已有组件',async()=>{
  const f=await fixture();f.workspace.setCanvasSize({width:1000,height:700});f.workspace.setArtifacts([text('a'),{...text('b',740),height:500}]);f.workspace.setWorkbenchWidth(1000)
- const bottom=Math.max(...f.workspace.getWorkbenchCells().map(n=>n.y+n.h))
+ const before=structuredClone(f.workspace.getWorkbenchCells())
  const link=f.workspace.createContainerDraft(null,'link'),voice=f.workspace.createContainerDraft(null,'voice'),cells=f.workspace.getWorkbenchCells()
- expect(cells.find(n=>n.id===link.id).y).toBe(bottom)
- expect(cells.find(n=>n.id===voice.id).y).toBeGreaterThan(cells.find(n=>n.id===link.id).y)
+ expect(cells.slice(0,2)).toEqual(before)
+ const linkBox=cells.find(n=>n.id===link.id),voiceBox=cells.find(n=>n.id===voice.id)
+ const bottom=Math.max(...before.map(c=>c.y+c.h))
+ expect(linkBox.y).toBe(0);expect(voiceBox.y).toBeGreaterThan(linkBox.y)
+ expect(Math.max(linkBox.y+linkBox.h,voiceBox.y+voiceBox.h)).toBeLessThanOrEqual(bottom)
+ for(const box of [linkBox,voiceBox])for(const other of cells.filter(c=>c.id!==box.id))
+  expect(box.x+box.w<=other.x||other.x+other.w<=box.x||box.y+box.h<=other.y||other.y+other.h<=box.y).toBe(true)
  expect(f.workspace.getSnapshot().artifacts.find(n=>n.id===voice.id).title).toBe('语音组件')
  f.workspace.updateSelection([link.id],'replace')
- expect(f.workspace.getWorkbenchCells().find(n=>n.id===link.id).y).toBe(bottom)
+ expect(f.workspace.getWorkbenchCells()).toEqual(cells)
 })
 it('整理展开菜单选择排数、标记当前选项，主按钮重复当前布局并可撤销',async()=>{
  const f=await fixture(true)
@@ -504,10 +512,14 @@ it.each(['standard','three','two','one'])('%s整理一次接纳视野外首次�
  await f.event('keydown',f.canvas,{metaKey:true,key:'z',code:'KeyZ'})
  expect(w.getWorkbenchCells()).toEqual(before)
 })
-it('整理菜单支持键盘选择、Esc和点击外部关闭，空画布禁止展开',async()=>{
+it('整理菜单支持键盘选择、Esc和点击外部关闭，空画布可预选模式而只读禁用',async()=>{
  let shared=false
  const f=await fixture(true,{researchBoards:{isSharedSession:()=>shared}}),toggle=f.document.querySelector('[data-workbench-arrange-toggle]')
- expect(toggle).not.toBeNull();expect(toggle.disabled).toBe(true)
+ expect(toggle).not.toBeNull();expect(toggle.disabled).toBe(false)
+ await f.event('click',toggle)
+ await f.event('click',f.document.querySelector('[role=menuitemradio][data-arrange-mode=one]'))
+ expect(toggle.closest('[data-arrange-mode]').dataset.arrangeMode).toBe('one')
+ expect(f.workspace.getWorkbenchCells()).toEqual([])
  await act(async()=>f.workspace.setArtifacts([text('a'),text('b',750)]))
  await f.event('keydown',toggle,{key:'ArrowUp'})
  let menu=f.document.querySelector('[data-workbench-arrange-menu]')
@@ -602,7 +614,7 @@ it('点击添加链接后定位到末尾的新输入卡片，卡片完整显示�
 })
 it('顶栏问答进入右侧会话，更多菜单包含三项原工具',async()=>{
  const f=await fixture(true);await act(async()=>f.workspace.setArtifacts([text('a')]))
- expect(f.host.querySelector('[data-workbench-refresh="a"]')).not.toBeNull()
+ expect(f.host.querySelector('[data-workbench-refresh="a"]')).toBeNull()
  await f.event('click',f.host.querySelector('[data-workbench-ask="a"]'))
  expect(f.actions.setResearchRightTab).toHaveBeenCalledWith('conversation');expect(f.workspace.getSnapshot().selection.selectedNodeIds).toEqual(['a'])
  await f.event('click',f.host.querySelector('[data-workbench-more="a"]'))
@@ -617,6 +629,7 @@ it('链接组件使用隔离网页容器，顶栏刷新复用当前网页',async
  expect(bridge.resolveEngine).toHaveBeenCalledWith({sessionId:'grid-test',nodeId:node.id,url:'https://www.baidu.com/',preferNative:true})
  const element=f.host.querySelector('[data-research-native-web]'),reload=vi.fn(element.__eworkReloadWeb)
  element.__eworkReloadWeb=reload
+ expect(f.host.querySelector('[data-workbench-refresh] [data-workbench-icon="refresh-manual"]')).not.toBeNull()
  await f.event('click',f.host.querySelector('[data-workbench-refresh="'+node.id+'"]'))
  expect(reload).toHaveBeenCalledTimes(1);expect(bridge.releaseNative).not.toHaveBeenCalled()
 })
@@ -631,7 +644,7 @@ it('链接组件更多菜单按 10% 缩放并重置当前网页，刷新沿用�
  const open=async()=>f.event('click',f.host.querySelector('[data-workbench-more="'+node.id+'"]'))
  await open()
  const groups=[[]];for(const child of f.document.querySelector('[role="menu"][aria-label="组件更多操作"]').children){if(child.getAttribute('role')==='separator')groups.push([]);else groups.at(-1).push(child.textContent.replace('›',''))}
- expect(groups).toEqual([['放大阅读','缩小10%','放大10%','重置页面大小','刷新'],['复制组件','重命名','导出'],['思维导图','总结提炼','基于所选创建'],['数据源与自动更新','组件设置'],['移除组件']])
+ expect(groups).toEqual([['放大阅读','缩小10%','放大10%','重置页面大小','刷新'],['复制组件','重命名','导出'],['思维导图','总结提炼','基于所选创建'],['设定定时任务','组件设置'],['移除组件']])
  await f.event('keydown',f.document.body,{key:'Escape'})
  const choose=async name=>{await open();const item=f.document.querySelector('[data-workbench-web-zoom="'+name+'"]');expect(item).not.toBeNull();await f.event('click',item)}
  await choose('in');expect(f.host.querySelector('[data-research-native-web]').getAttribute('data-web-page-zoom')).toBe('1.1')
@@ -780,7 +793,7 @@ it('刷新提示基于真实成功时间，未刷新时不显示假日期',()=>{
 it('工作台和菜单图标统一16px视口与1.5px线宽，Figma路径离线打包',async()=>{
  const f=await fixture(true);await act(async()=>f.workspace.setArtifacts([text('a')]))
  const header=f.host.querySelector('.ew-grid-header')
- for(const name of ['refresh','ask','more','close']){
+ for(const name of ['ask','more','close']){
   const icon=header.querySelector('[data-workbench-icon="'+name+'"]')
   expect(icon).not.toBeNull();expect(icon.tagName).toBe('SPAN')
   const css=f.document.getElementById('ework-grid-workbench-style').textContent
@@ -792,7 +805,7 @@ it('工作台和菜单图标统一16px视口与1.5px线宽，Figma路径离线�
   expect([...svg.querySelectorAll('path')].every(path=>!path.hasAttribute('stroke-width'))).toBe(true)
  }
  await f.event('click',header.querySelector('[data-workbench-more]'))
- for(const name of ['duplicate','expand','rename','download','branch','summary','plus','data','remove']){
+ for(const name of ['duplicate','expand','rename','download','branch','summary','plus','schedule','remove']){
   const icon=f.document.querySelector('.ew-grid-menu .ew-grid-icon-'+name)
   expect(icon,name).not.toBeNull()
  }
@@ -847,13 +860,14 @@ it('工作台底部来源与时间只展示信息，点击空白或文字不打�
  const f=await fixture(true),node={...text('footer'),kind:'generated-container',containerPrompt:'资讯',refreshMinutes:0,generationLastSeq:1,generationStatus:'completed',containerSpec:{version:1,type:'html',title:'资讯',html:'<p>内容</p>'}}
  await act(async()=>f.workspace.setArtifacts([node]))
  const footer=f.host.querySelector('.odyssey-data-stamp')
- expect(footer.tagName).toBe('DIV');expect(footer.getAttribute('aria-label')).not.toContain('设置刷新频率')
+ expect(footer.tagName).toBe('DIV');expect(footer.querySelector('[aria-label="设置数据源与刷新频率"]')).toBeNull()
+ expect(footer.querySelector('[aria-label="查看来源信息"]')).not.toBeNull()
  await f.event('pointerdown',footer,{button:0,pointerId:69})
  await f.event('click',footer)
- await f.event('click',footer.querySelector('.odyssey-data-frequency'))
+ await f.event('click',footer.querySelector('.ew-stamp-mode'))
  expect(f.document.querySelector('.odyssey-data-dialog')).toBeNull()
  expect(f.document.querySelector('[role=dialog]')).toBeNull()
- expect(footer.textContent).toContain('尚未刷新')
+ expect(footer.querySelector('.ew-stamp-origin').textContent).toContain('来源未标注')
 })
 
 it('只给选中的组件显示外置调宽调高手柄，单轴拖动不触发底栏或更改另一尺寸',async()=>{
@@ -942,7 +956,10 @@ it('语音先显示工具栏上方的原录音胶囊，识别完成才追加一�
  expect(f.generation.generate).toHaveBeenCalledTimes(1)
  expect(f.generation.generate).toHaveBeenCalledWith(expect.objectContaining({kind:'container',targetNodeId:voice.id,prompt:'分析这些金融指标'}))
  const cells=f.workspace.getWorkbenchCells(),existing=cells.find(n=>n.id==='a')
- expect(cells.find(n=>n.id===voice.id).y).toBeGreaterThanOrEqual(existing.y+existing.h)
+ const inserted=cells.find(n=>n.id===voice.id)
+ expect(inserted.y).toBe(existing.y)
+ expect(inserted.x).toBeGreaterThanOrEqual(existing.x+existing.w)
+ expect(inserted.x+inserted.w).toBeLessThanOrEqual(40)
 })
 it('拉框松手只创建一次并保持目标格位，缩放更新真实渲染尺寸',async()=>{
  const f=await fixture(true);await act(async()=>f.workspace.setArtifacts([text('a')]))
@@ -1099,7 +1116,7 @@ it.each(['toggle','hold-start'])('语音 Fn %s 不提前创建，自动结束后
  expect(f.generation.generate).toHaveBeenCalledWith(expect.objectContaining({prompt:'创建营收趋势图'}))
 })
 it('失败完成时间不作为成功刷新时间',async()=>{
- const f=await fixture(true);await act(async()=>f.workspace.setArtifacts([{...text('a'),generationStatus:'failed',generationCompletedAt:Date.now()}]))
+ const f=await fixture(true);await act(async()=>f.workspace.setArtifacts([{...text('a'),kind:'web-link',url:'https://example.org/',generationStatus:'failed',generationCompletedAt:Date.now()}]))
  await f.event('mouseover',f.host.querySelector('.ew-grid-refresh'))
  expect(f.document.querySelector('[role=tooltip]')?.textContent).toBe('尚未刷新暂无成功刷新记录')
 })
@@ -1306,7 +1323,7 @@ it('未选中时组件滚轮交给工作台，选中后仅在内部可滚时消�
  expect(wheel.defaultPrevented).toBe(true);expect(f.canvas.scrollTop).toBe(48);expect(preview.scrollTop).toBe(100)
  await act(async()=>f.workspace.updateSelection(['a'],'replace'))
  const inner=await f.event('wheel',preview,{deltaX:0,deltaY:80,deltaMode:0})
- expect(inner.defaultPrevented).toBe(false);expect(f.canvas.scrollTop).toBe(48)
+ expect(inner.defaultPrevented).toBe(true);expect(preview.scrollTop).toBe(180);expect(f.canvas.scrollTop).toBe(48)
  preview.scrollTop=500
  const boundary=await f.event('wheel',preview,{deltaX:0,deltaY:80,deltaMode:0})
  expect(boundary.defaultPrevented).toBe(true);expect(f.canvas.scrollTop).toBe(128)
@@ -1347,6 +1364,9 @@ it.each(['price-performance','valuation-multiples','price-target','company-profi
  const panel={nodeId:'series',title:'序列',prompt:variant,pending:true,width:656,height:456,x:0,y:0,size:'large'}
  const plan={id:'series-workbench',createdAt:Date.now(),panels:[panel]}
  await act(async()=>w.applyWorkbench(plan))
+ // Isolate the size report from the separate once-per-plan arrangement.
+ // The multi-card test below exercises that arrangement with real cells.
+ expect(w.consumeWorkbenchArrange([plan.id])).toBe(true)
  const before=w.getWorkbenchCells().map(({freePosition,...c})=>c)
  await act(async()=>w.applyWorkbench({...plan,panels:[{...panel,taskId:'prepared-series',preparedOutput:acceptArtifactOutput(JSON.stringify([...seriesFixtures,...fundamentalFixtures,...revenueFixtures,...actionFixtures,...ownershipFixtures,...recordsFixtures,technical].find(s=>s.variant===variant)))}]}))
  await vi.waitFor(async()=>{await act(async()=>{});expect(f.host.querySelector('iframe[data-research-html-artifact]')).not.toBeNull()},{timeout:2000,interval:50})
@@ -1361,6 +1381,7 @@ it('首次批量完成的金融序列保持半栏并按实际宽度补高',async
  const plan={id:'first-prepared-series',createdAt:Date.now(),panels:seriesFixtures.map((s,i)=>({nodeId:'ready-'+i,title:s.variant,prompt:s.variant,taskId:'prepared-'+i,preparedOutput:acceptArtifactOutput(JSON.stringify(s)),width:656,height:456,x:i%2*672,y:Math.floor(i/2)*472,size:'large'}))}
  await act(async()=>{w.setCanvasSize({width:880,height:700,availableWidth:880});w.setWorkbenchWidth(880);w.applyWorkbench({...plan,panels:plan.panels.map(({taskId,preparedOutput,...p})=>({...p,pending:true}))})})
  await act(async()=>w.applyWorkbench(plan))
+ await vi.waitFor(async()=>{await act(async()=>{});expect(w.getWorkbenchCells()[0]).toMatchObject({arrangeRow:true})})
  const canonical=w.getWorkbenchCells(),before=structuredClone(canonical),node=w.getSnapshot().artifacts[0]
  expect(canonical[0].w).toBe(20)
  expect(node.width).toBeGreaterThan(400);expect(node.width).toBeLessThan(480)
@@ -1515,12 +1536,17 @@ it('整理原生柱状图不把当前拉伸的 SVG 高度当成自然内容高�
   expect(w.getSnapshot().artifacts[0].height).toBeGreaterThanOrEqual(320)
   expect(w.getSnapshot().artifacts[0].height).toBeLessThan(350)
  }
+ const baseline=w.getSnapshot().artifacts[0].height,saved=w.getWorkbenchCells()
  const details=card.querySelector('.odyssey-native-chart-data');details.open=true
  details.querySelector('div').getBoundingClientRect=()=>({left:400,top:2120,width:320,height:180,right:720,bottom:2300})
  await f.event('click',f.document.querySelector('[data-research-global-arrange]'))
  await act(async()=>new Promise(r=>setTimeout(r,700)))
- expect(w.getSnapshot().artifacts[0].height).toBeGreaterThanOrEqual(500)
- expect(w.getSnapshot().artifacts[0].height).toBeLessThan(530)
+ const step=(1000-14)/40
+ expect(w.getSnapshot().artifacts[0].height).toBeCloseTo(baseline+Math.ceil(180/step)*step)
+ expect(w.getWorkbenchCells()).toEqual(saved)
+ details.open=false
+ await f.event('toggle',details)
+ expect(w.getSnapshot().artifacts[0].height).toBe(baseline)
 })
 
 it('一次整理等待改宽后的HTML自然高度，整次操作只撤销一步',async()=>{
@@ -1615,7 +1641,7 @@ it('思维导图在右侧独立展开二级菜单，菜单图标不再用列表�
  expect(child).not.toBeNull();expect(menu.contains(child)).toBe(false)
  expect(parseFloat(child.style.left)).toBeGreaterThanOrEqual(416)
  expect([...child.querySelectorAll('button')].map(n=>n.textContent)).toEqual(['简要','常规','详细'])
- const paths=['重命名','导出','数据源与自动更新'].map(label=>{const button=[...menu.querySelectorAll('button')].find(n=>n.textContent===label||n.getAttribute('aria-label')===label);return button.querySelector('[data-workbench-icon]')?.getAttribute('data-workbench-icon')||button.querySelector('path')?.getAttribute('d')})
+ const paths=['重命名','导出','设定定时任务'].map(label=>{const button=[...menu.querySelectorAll('button')].find(n=>n.textContent===label||n.getAttribute('aria-label')===label);return button.querySelector('[data-workbench-icon]')?.getAttribute('data-workbench-icon')||button.querySelector('path')?.getAttribute('d')})
  expect(new Set(paths).size).toBe(3)
  expect(paths).not.toContain(menu.querySelector('[aria-label="思维导图"] [data-workbench-icon]').getAttribute('data-workbench-icon'))
 })
@@ -1718,7 +1744,7 @@ it('组件设置向右展开，复用原编辑和定时任务操作而不弹出�
  expect(f.host.querySelector('[role="dialog"][aria-label="编辑需求"]')).not.toBeNull()
  await f.event('keydown',f.host.querySelector('[role="dialog"][aria-label="编辑需求"]'),{key:'Escape'})
  child=await open();const schedule=vi.fn();f.win.addEventListener('sherlock:component-schedule-open',schedule)
- const main=f.document.querySelector('[aria-label="组件更多操作"][role=menu]'),items=[...main.querySelectorAll('button')].map(n=>n.textContent);expect(items.indexOf('设定定时任务')).toBe(items.indexOf('数据源与自动更新')-1)
+ const main=f.document.querySelector('[aria-label="组件更多操作"][role=menu]'),items=[...main.querySelectorAll('button')].map(n=>n.getAttribute('aria-label')||n.textContent);expect(items).toContain('组件设置');expect(items.indexOf('设定定时任务')).toBe(items.indexOf('组件设置')-1)
  await f.event('click',[...main.querySelectorAll('button')].find(n=>n.textContent==='设定定时任务'))
  expect(schedule).toHaveBeenCalledOnce();expect(schedule.mock.calls[0][0].detail).toMatchObject({sessionId:'grid-test',nodeId:'settings'})
 })
@@ -1729,7 +1755,7 @@ it('内置组件主菜单提供定时任务与数据设置',async()=>{
   let node;await f.act(async()=>{f.workspace.setArtifacts([]);node=f.workspace.createFinancialWidget(widget)})
   await f.event('click',f.host.querySelector('[data-workbench-more="'+node.id+'"]'))
   const main=f.document.querySelector('[role=menu][aria-label="组件更多操作"]'),buttons=[...main.querySelectorAll('button')],labels=buttons.map(b=>b.textContent)
-  expect(labels.indexOf('设定定时任务')).toBe(labels.indexOf('数据源与自动更新')-1)
+  expect(labels.slice(labels.indexOf('数据源与自动更新'),labels.indexOf('设定定时任务')+1)).toEqual(['数据源与自动更新','刷新行情与资讯','设定定时任务'])
   await f.event('click',buttons.find(b=>b.textContent==='设定定时任务'));expect(schedule.mock.calls.at(-1)[0].detail).toMatchObject({nodeId:node.id,sessionId:'financial-test'})
   await f.event('click',f.host.querySelector('[data-workbench-more="'+node.id+'"]'))
   await f.event('click',[...f.document.querySelector('[role=menu][aria-label="组件更多操作"]').querySelectorAll('button')].find(b=>b.textContent==='数据源与自动更新'))
@@ -1922,7 +1948,9 @@ it('创建背景网格与内容层共用吸附格距，滚动后绘制框仍对�
  const layer=f.canvas.querySelector('[data-research-content-layer]'),step=(1000-14)/40
  await f.event('click',f.document.querySelector('[data-research-global-container]'))
  expect(parseFloat(layer.style.getPropertyValue('--grid-step'))).toBe(step)
- expect(f.win.getComputedStyle(layer).backgroundSize).toBe(step+'px '+step+'px')
+ const pattern=decodeURIComponent(layer.style.getPropertyValue('--grid-pattern'))
+ expect(pattern).toContain('width="'+step+'" height="'+step+'"')
+ expect(f.canvas.style.getPropertyValue('--grid-pattern')).toBe(layer.style.getPropertyValue('--grid-pattern'))
  f.canvas.scrollTop=step*18;await f.event('scroll',f.canvas)
  const start={x:12+step*4,y:12+step*20},end={x:12+step*21-10,y:12+step*32-10}
  await f.event('pointerdown',f.canvas,{button:0,pointerId:52,clientX:start.x,clientY:start.y-f.canvas.scrollTop})
@@ -1952,7 +1980,7 @@ it('旧35px行布局一次换算到正方形格位，重新打开不重复迁移
  expect(reopened.getWorkbenchCells()).toEqual(cells)
 })
 
-it('窄窗口保留组件最小可操作高度并让位，恢复宽度与只读规范文档不漂移',async()=>{
+it('窄窗口保留最小操作高度和原布局，共享只读端保留内容及本地排版',async()=>{
  const f=await fixture(true),w=f.workspace
  await act(async()=>{w.setCanvasSize({width:1000,height:700});w.setArtifacts([text('a'),text('b')]);w.setWorkbenchWidth(1000);w.applyWorkbenchCells([{id:'a',x:0,y:0,w:20,h:5},{id:'b',x:0,y:5,w:20,h:5}],true)})
  const cells=w.getWorkbenchCells(),canonical=w.getWorkbenchDocument()
@@ -1977,7 +2005,13 @@ it('窄窗口保留组件最小可操作高度并让位，恢复宽度与只读�
  const peer=f.bundle.createResearchWorkspaceSession(f.win.localStorage,'readonly-square')
  peer.applyRemoteCanvas(canonical,{revision:1});peer.setCanvasSize({width:240,height:700,availableWidth:240});peer.setWorkbenchWidth(240)
  expect(peer.getSnapshot().artifacts.every(n=>n.height>=95)).toBe(true)
- expect(peer.getWorkbenchDocument()).toEqual(canonical)
+ // Shared boards synchronize content, while each viewer retains a local grid.
+ const content=doc=>doc.artifacts.map(({x,y,width,height,...node})=>node)
+ expect(content(peer.getWorkbenchDocument())).toEqual(content(canonical))
+ const local=peer.getWorkbenchCells()
+ peer.setWorkbenchWidth(1000);peer.setWorkbenchWidth(240)
+ expect(peer.getWorkbenchCells()).toEqual(local)
+ expect(w.getWorkbenchDocument()).toEqual(canonical)
 })
 
 it('下载格式子菜单独立置于页面前景，跨越间隙与点击时主菜单保持打开',async()=>{
@@ -2130,7 +2164,7 @@ it('宿主原生滚动条一直不占位，选中仅改变覆盖层颜色并保�
  // HappyDOM omits cascade layers; Chromium acceptance checks the computed
  // gutter and scrollbar against the real legacy stylesheet.
  const css=f.document.querySelector('#ework-grid-workbench-style').textContent
- expect(css).toContain('@layer ework-workbench{\nbody [data-research-canvas][data-ework-grid] [data-research-node-id] :is(')
+ expect(css).toMatch(/@layer ework-workbench\{[^@]*body \[data-research-canvas\]\[data-ework-grid\] \[data-research-node-id\] :is\(/)
  expect(css).toContain('scrollbar-gutter:auto!important;scrollbar-width:none!important')
  expect(f.win.getComputedStyle(scroller).overflow).toBe('auto')
  const card=scroller.closest('[data-research-node-id]'),thumb=()=>f.win.getComputedStyle(card).getPropertyValue('--grid-scroll-thumb')
@@ -2152,27 +2186,30 @@ it('选中超宽表格后在表格下方显示水平滚动条，拖动和键盘�
  const card=f.host.querySelector('[data-research-node-id="wide-table"]'),body=card.querySelector('[data-research-preview-body]'),port=card.querySelector('.odyssey-native-table-grid')
  const rect=(left,top,width,height)=>({left,top,right:left+width,bottom:top+height,width,height})
  card.getBoundingClientRect=()=>rect(12,100,500,550);body.getBoundingClientRect=()=>rect(12,134,500,480);port.getBoundingClientRect=()=>rect(22,184,480,180)
+ Object.defineProperties(card,{offsetWidth:{value:500},offsetHeight:{value:550}})
  Object.defineProperties(port,{clientWidth:{value:480},scrollWidth:{value:900},clientHeight:{value:180},scrollHeight:{value:180}})
  port.style.overflowX='auto';f.canvas.__eworkScrollbars();await act(async()=>new Promise(r=>setTimeout(r,40)))
  expect(card.querySelector('[data-workbench-scroll-overlay]').hidden).toBe(true)
  await act(async()=>f.workspace.updateSelection(['wide-table'],'replace'));f.canvas.__eworkScrollbars();await act(async()=>new Promise(r=>setTimeout(r,60)))
  const bar=card.querySelector('[data-workbench-scrollbar="x"]');expect(bar).not.toBeNull();expect(bar.hidden).toBe(false);expect(bar.closest('[data-workbench-scroll-overlay]').hidden).toBe(false)
- expect(bar.style.top).toBe('254px');expect(bar.style.width).toBe('468px')
+ expect(bar.style.top).toBe('266px');expect(bar.style.width).toBe('468px')
  await f.event('keydown',bar,{key:'ArrowRight'});expect(port.scrollLeft).toBe(40)
- bar.getBoundingClientRect=()=>rect(28,354,468,10)
- await f.event('pointerdown',bar,{button:0,pointerId:301,clientX:70,clientY:358});await f.event('pointermove',bar,{pointerId:301,clientX:160,clientY:358});await f.event('pointerup',bar,{pointerId:301,clientX:160,clientY:358})
+ bar.getBoundingClientRect=()=>rect(28,366,468,10)
+ await f.event('pointerdown',bar,{button:0,pointerId:301,clientX:70,clientY:370});await f.event('pointermove',bar,{pointerId:301,clientX:160,clientY:370});await f.event('pointerup',bar,{pointerId:301,clientX:160,clientY:370})
  expect(port.scrollLeft).toBeGreaterThan(100);expect(f.workspace.getSnapshot().artifacts[0].containerSpec).toEqual(spec)
  await act(async()=>f.workspace.updateSelection([],'replace'));await act(async()=>new Promise(r=>setTimeout(r,50)));expect(bar.closest('[data-workbench-scroll-overlay]').hidden).toBe(true)
 })
-it('三种看板样式仅保存本看板展示偏好，不改变内容、布局、选择或撤销记录',async()=>{
+it('四种看板样式仅保存本看板展示偏好，不改变内容、布局、选择或撤销记录',async()=>{
  const f=await fixture(true);await act(async()=>f.workspace.setArtifacts([text('style-a')]))
  await act(async()=>f.workspace.updateSelection(['style-a'],'replace'))
  const before=structuredClone(f.workspace.getSnapshot()),cells=f.workspace.getWorkbenchCells(),theme=f.document.body.getAttribute('data-ds-dark-theme')
- for(const mode of ['light','enterprise','dark']){
+ for(const mode of ['light','enterprise','openterminal','dark']){
+  await f.event('click',f.document.querySelector('[data-workbench-theme-toggle]'))
   await f.event('click',f.document.querySelector('[data-workbench-style-option="'+mode+'"]'))
   expect(f.canvas.dataset.workbenchStyle).toBe(mode);expect(f.document.body.getAttribute('data-ds-dark-theme')).toBe(theme)
   expect(f.workspace.getSnapshot().artifacts).toEqual(before.artifacts);expect(f.workspace.getSnapshot().selection).toEqual(before.selection);expect(f.workspace.getWorkbenchCells()).toEqual(cells)
-  expect(f.document.querySelector('[data-workbench-style-option="'+mode+'"]').getAttribute('aria-checked')).toBe('true')
+  expect(f.document.querySelector('[data-workbench-theme-toggle]').dataset.currentWorkbenchStyle).toBe(mode)
+  expect(f.document.querySelector('[data-workbench-theme-menu]')).toBeNull()
  }
  const restored=f.bundle.createResearchWorkspaceSession(f.win.localStorage,'grid-test');expect(restored.getWorkbenchStyle()).toBe('dark')
  const other=f.bundle.createResearchWorkspaceSession(f.win.localStorage,'other-board');expect(other.getWorkbenchStyle()).toBeNull()
@@ -2199,16 +2236,21 @@ it('模式组支持方向键且与组件工具选中相互独立，英文新增�
  const f=await fixture(true);await act(async()=>f.workspace.setArtifacts([text('style-a')]))
  await f.event('click',f.document.querySelector('[data-research-global-container]'))
  const tool=f.canvas.dataset.canvasTool
+ await f.event('keydown',f.document.querySelector('[data-workbench-theme-toggle]'),{key:'ArrowDown'})
  await f.event('keydown',f.document.querySelector('[data-workbench-style-option=light]'),{key:'ArrowRight'})
+ expect(f.document.activeElement.dataset.workbenchStyleOption).toBe('dark')
+ await f.event('click',f.document.activeElement)
  expect(f.canvas.dataset.workbenchStyle).toBe('dark');expect(f.canvas.dataset.canvasTool).toBe(tool)
  await act(async()=>{f.document.documentElement.dataset.odysseyLocale='en';await new Promise(r=>setTimeout(r,20))})
+ await f.event('click',f.document.querySelector('[data-workbench-theme-toggle]'))
  expect(f.document.querySelector('[data-workbench-style-option=enterprise]').getAttribute('aria-label')).toBe('EFund mode')
+ await f.event('keydown',f.document.activeElement,{key:'Escape'})
  await f.event('click',f.document.querySelector('[data-workbench-more="style-a"]'),{clientX:600,clientY:100})
  const menu=f.document.querySelector('.ew-grid-menu');expect(menu.textContent).toContain('Duplicate component');expect(menu.textContent).toContain('Create from selection');expect(menu.textContent).not.toMatch(/[\u4e00-\u9fff]/)
 })
 
 it('笔记完整长草稿随所属卡片保留，仅当前版本正文链接进入宿主来源面板',async()=>{
- const {researchInteractionVersion}=await import('../packages/dsh-research-task-runtime/html-artifact.js'),f=await fixture(true);
+ const {researchInteractionVersion}=await import('../packages/dsh-research-task-runtime/html-artifact.js'),openSource=vi.fn(async()=>({status:'opened'})),f=await fixture(true,{conversationBrowser:{openSource}});
  const spec=JSON.parse(acceptArtifactOutput(JSON.stringify({version:1,type:'note',title:'研究笔记',asOf:'本地虚构材料',content:'原始材料'})));
  const state={content:'中'.repeat(10000)+'\n[新来源](https://example.com/new)',view:'preview',align:'left'};
  await act(async()=>f.workspace.setArtifacts([{...text('owned-note'),kind:'generated-container',generationStatus:'completed',generationLastSeq:1,refreshMinutes:0,containerPrompt:'可编辑Markdown笔记',containerSpec:spec,config:{sharedComponentState:{version:researchInteractionVersion(spec.html),state,revision:1}}}]));
@@ -2217,18 +2259,21 @@ it('笔记完整长草稿随所属卡片保留，仅当前版本正文链接进�
  const request=async(url,source=ownWindow)=>act(async()=>f.win.dispatchEvent(new f.win.MessageEvent('message',{source,data:{type:'sherlock-source-request',url}})));
  await request('https://attacker.invalid');expect(f.host.textContent).not.toContain('打开来源：');
  await request('https://example.com/new',f.win);expect(f.host.textContent).not.toContain('打开来源：');
- await request('https://example.com/new');expect(f.host.textContent).toContain('打开来源：新来源');
+ expect(openSource).not.toHaveBeenCalled()
+ await request('https://example.com/new')
+ expect(openSource).toHaveBeenCalledExactlyOnceWith({sessionId:'grid-test',url:'https://example.com/new'})
  const restored=f.bundle.createResearchWorkspaceSession(f.win.localStorage,'grid-test');expect(restored.getSnapshot().artifacts[0].config.sharedComponentState.state.content).toBe(state.content);
 })
-it('YouTube与嵌入网页最小表单优先使用内部滚动，不被画布截获',async()=>{
+it('选中 YouTube 与嵌入网页后最小表单优先内部滚动，不带动画布',async()=>{
  for(const type of ['youtube','iframe']){
   const f=await fixture(true),id=type+'-scroll',spec={version:1,type,title:'最小表单',url:null}
   await act(async()=>{f.workspace.setArtifacts([{...text(id),kind:'generated-container',containerPrompt:'网址',generationStatus:'completed',generationLastSeq:1,refreshMinutes:0,containerSpec:spec}]);f.workspace.updateSelection([id],'replace')})
   if(type==='iframe')await f.event('click',f.host.querySelector('[data-iframe-add]'))
   const preset=f.host.querySelector('[data-research-'+type+'-preset]')
   Object.defineProperties(preset,{scrollHeight:{value:220},clientHeight:{value:142}});preset.style.overflowY='auto'
+  await act(async()=>f.workspace.updateSelection([id],'replace'))
   const e=await f.event('wheel',preset.querySelector('form'),{deltaX:0,deltaY:24})
-  expect(e.defaultPrevented,type+'内部滚动').toBe(false)
+  expect(e.defaultPrevented,type+'内部滚动').toBe(true);expect(preset.scrollTop).toBe(24);expect(f.canvas.scrollTop).toBe(0)
  }
 })
 it('YouTube客户端等待现有网页授权桥后才挂载官方播放器，失败可重试',async()=>{
@@ -2474,12 +2519,21 @@ it('派生预置完整呈现超过48个导图节点，编辑保留来源和同�
  expect(f.workspace.getSnapshot().artifacts[0].containerSpec).toEqual({...spec,content:editor.value})
  const restored=new f.bundle.ResearchWorkspaceRegistry(f.win.localStorage).for('grid-test');expect(restored.getSnapshot().artifacts[0].containerSpec.source).toEqual(spec.source)
 })
+async function inspectFrozenSource(f,id){
+ const opened=vi.fn()
+ f.win.addEventListener('sherlock:component-source-open',opened,{once:true})
+ await f.event('click',f.host.querySelector('[data-research-node-id="'+id+'"] [aria-label="查看来源信息"]'))
+ expect(opened).toHaveBeenCalledOnce()
+ const detail=opened.mock.calls[0][0].detail
+ expect(detail).toMatchObject({sessionId:'grid-test',nodeId:id,mode:'details'})
+ return detail.info.records
+}
 it('派生预置摘要保留标题、最后证据、来源导航以及取消后的原结果',async()=>{
  const f=await fixture(true),content='# 原结论标题\n\n'+('完整来源、日期与事实。\n'.repeat(60))+'\n最后证据END'
  const spec={version:1,type:'summary',title:'总结复验',content,source:{title:'冻结材料',text:'本人提供的冻结正文',nodeId:'source-own'}}
  await act(async()=>f.workspace.setArtifacts([{...text('source-own')},{...text('summary-own'),kind:'generated-container',generationStatus:'completed',containerPrompt:'总结所选组件',refreshMinutes:0,containerSpec:spec}]))
  const preset=f.host.querySelector('[data-research-derived-preset]');expect(preset.textContent).toContain('原结论标题');expect(preset.textContent).toContain('最后证据END')
- expect(preset.querySelector('[data-research-reference-node-id]').getAttribute('data-research-reference-node-id')).toBe('source-own')
+ expect(await inspectFrozenSource(f,'summary-own')).toContainEqual(expect.objectContaining({label:spec.source.title,text:spec.source.text}))
  await act(async()=>preset.__eworkEditDerived());const editor=f.host.querySelector('textarea');editor.value='取消修改';await f.event('keydown',editor,{key:'Escape'})
  expect(f.workspace.getSnapshot().artifacts.find(n=>n.id==='summary-own').containerSpec).toEqual(spec)
 })
@@ -2499,7 +2553,7 @@ it('派生预置只读画布拒绝双击与旧编辑入口，但保留来源原�
  await act(async()=>f.workspace.setArtifacts([{...text('derived-readonly'),kind:'generated-container',containerPrompt:'摘要',generationStatus:'completed',refreshMinutes:0,containerSpec:spec}]))
  shared=true;await act(async()=>f.workspace.setCollaborationAccess(false))
  const host=f.host.querySelector('[data-research-derived-preset]');await f.event('dblclick',host);await act(async()=>host.__eworkEditDerived())
- expect(host.querySelector('textarea')).toBeNull();expect(host.querySelector('pre').textContent).toBe(spec.source.text)
+ expect(host.querySelector('textarea')).toBeNull();expect(await inspectFrozenSource(f,'derived-readonly')).toContainEqual(expect.objectContaining({text:spec.source.text}))
  expect(f.workspace.getSnapshot().artifacts[0].containerSpec).toEqual(spec)
 })
 it('派生预置原生摘要可再次一键总结，冻结当前完整正文而不读取图表字段',async()=>{
@@ -2517,13 +2571,17 @@ it.each([false,true])('派生预置来源按钮在只读%s时直接聚焦来源�
  await act(async()=>f.workspace.setArtifacts([text('source-own'),{...text('derived-own'),kind:'generated-container',generationStatus:'completed',containerPrompt:'摘要',refreshMinutes:0,containerSpec:spec}]))
  shared=readOnly;if(readOnly)await act(async()=>f.workspace.setCollaborationAccess(false))
  await act(async()=>f.workspace.updateSelection(['derived-own'],'replace'))
- await f.event('click',f.host.querySelector('[data-research-reference-node-id="source-own"]'))
+ await f.event('click',f.host.querySelector('[data-workbench-more="derived-own"]'))
+ const jump=f.document.querySelector('[data-workbench-view-source="derived-own"]')
+ expect(jump.disabled).toBe(false)
+ await f.event('click',jump)
  expect(f.workspace.getSnapshot().selection.selectedNodeIds).toEqual(['source-own'])
  expect(f.workspace.getSnapshot().artifacts.find(n=>n.id==='derived-own').containerSpec).toEqual(spec)
  if(!readOnly){
   await act(async()=>f.workspace.removeNodes(['source-own']))
-  await f.event('click',f.host.querySelector('[data-research-reference-node-id="source-own"]'))
-  expect(f.host.querySelector('[role="alert"]').textContent).toContain('来源组件已删除或不可用')
-  expect(f.host.querySelector('.ew-derived-original pre').textContent).toBe(spec.source.text)
+  await f.event('click',f.host.querySelector('[data-workbench-more="derived-own"]'))
+  expect(f.document.querySelector('[data-workbench-view-source="derived-own"]').disabled).toBe(true)
+  await f.event('pointerdown',f.document.body)
+  expect(await inspectFrozenSource(f,'derived-own')).toContainEqual(expect.objectContaining({text:spec.source.text}))
  }
 })

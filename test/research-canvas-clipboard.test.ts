@@ -5,6 +5,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 import { homeWorkbenchStudySpec } from '../packages/dsh-research-task-runtime/home-workbench-study-contract.js'
+import { MAX_RESEARCH_HTML_BYTES } from '../packages/dsh-research-task-runtime/html-artifact.js'
 import { FileResearchPreviewAuthorizationStorage, ResearchFilePreviewRegistry } from '../src/main/state/research-file-preview'
 import { ResearchCanvasClipboard, RESEARCH_CLIPBOARD_FORMAT, registerResearchClipboardHandlers } from '../src/main/state/research-canvas-clipboard'
 
@@ -112,7 +113,14 @@ describe('durable research clipboard', () => {
     expect(await f.service.copy({ sessionId: 's', nodes: [node] })).toEqual({ ok: true })
     expect(await f.service.read()).toMatchObject({ kind: 'components', nodes: [{ containerSpec: spec }] })
     expect(f.clipboard.html).not.toContain('<script>')
-    for (const bad of [{ ...spec, html: '文'.repeat(66_667) }, { ...spec, preload: '/private/preload.js' }]) expect((await f.service.copy({ sessionId: 's', nodes: [{ ...node, containerSpec: bad }] })).ok).toBe(false)
+    const unit = Buffer.byteLength('文', 'utf8')
+    const exact = '文'.repeat(Math.floor(MAX_RESEARCH_HTML_BYTES / unit)) + 'a'.repeat(MAX_RESEARCH_HTML_BYTES % unit)
+    expect(Buffer.byteLength(exact, 'utf8')).toBe(MAX_RESEARCH_HTML_BYTES)
+    expect(await f.service.copy({ sessionId: 's', nodes: [{ ...node, containerSpec: { ...spec, html: exact } }] })).toEqual({ ok: true })
+    expect(await f.service.read()).toMatchObject({ kind: 'components', nodes: [{ containerSpec: { ...spec, html: exact } }] })
+    for (const bad of [{ ...spec, html: exact + 'a' }, { ...spec, preload: '/private/preload.js' }]) {
+      expect((await f.service.copy({ sessionId: 's', nodes: [{ ...node, containerSpec: bad }] })).ok).toBe(false)
+    }
   })
   it('preserves an explicitly renamed webpage title mode across clipboard serialization', async () => {
     const f = await fixture()

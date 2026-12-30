@@ -9,8 +9,6 @@ import { createElement, Fragment } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createSourceFile, ScriptTarget, ScriptKind, forEachChild, isFunctionDeclaration } from 'typescript'
-import { patchFigmaFinalConversation } from '../scripts/lib/patch-figma-final-shell.mjs'
-import { patchNotesClient } from '../scripts/lib/notes-client.mjs'
 import { notesUiLocaleSource } from '../scripts/lib/notes-ui-locale.mjs'
 
 let browser, page, script, Header, baseCss, installedCss, gridCss, panelCss
@@ -26,7 +24,9 @@ function clientFunctions(source) {
   return functions
 }
 beforeAll(async () => {
-  const source = patchNotesClient(patchFigmaFinalConversation(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')))
+  // Use the final installed header. Replaying just two early patches against
+  // the rest of the installed layers targets obsolete upstream anchors.
+  const source = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
   const block = source.slice(source.indexOf('/* ODYSSEY_FIGMA_FINAL_SHELL_START */'), source.indexOf('/* ODYSSEY_FIGMA_FINAL_SHELL_END */'))
   installedCss = JSON.parse(block.match(/style.textContent=("[^\n]+");}/)[1])
   const functions = clientFunctions(source)
@@ -42,7 +42,8 @@ beforeAll(async () => {
     ConversationRoot_module_css_default: new Proxy({}, { get: (_target, key) => 'wSkVaW_' + String(key) }),
     clsx: (...values) => values.filter(Boolean).join(' '),
     isInitialResearchSession: () => false, isPersistedResearchSession: () => false,
-    useSherlockBoardOnly: () => false,
+    useSherlockBoardOnly: () => false, sherlockBoardsAdapter: null,
+    useInitialChatSessionView: (_id, view) => view,
     EditableSessionTitle: ({ rename: _rename, ...props }) => createElement('button', props),
     explicitResearchViewSessions: new Set(), explicitHomeViewSessions: new Set(['current']),
     resolveActiveView: (tabs, selected) => tabs.find(tab => tab.id === selected)
@@ -114,7 +115,8 @@ async function open({ view = 'research', dark = false, width = 740, closed = fal
       <section data-odyssey-subagent-panel><div class="wSkVaW_root" data-odyssey-page="conversation"><div data-slot="conversation.session.header" style="display:contents">${markup}</div></div></section>
     </body>`)
 
-  if (notesFixture) await page.addStyleTag({content: panelCss + '[data-workspace-surface-hidden=true]{visibility:hidden!important}' + await readFile('src/preload/notes/style.css','utf8')})
+  if (notesFixture) await page.addStyleTag({content: panelCss + '[data-workspace-surface-hidden=true]{visibility:hidden!important}' +
+    await readFile('src/preload/notes/style.css','utf8') + await readFile('src/preload/figma-settings.css','utf8')})
   await page.addScriptTag({ content: script })
   await page.evaluate(() => window.startHeader())
   await expect.poll(() => page.locator('main header').getAttribute('data-odyssey-header-layout')).not.toBeNull()
@@ -146,7 +148,7 @@ async function measure() {
   })
 }
 for (const dark of [false, true]) for (const view of ['home', 'chat', 'research', 'trajectory']) {
-  it(`${dark ? 'dark' : 'light'} ${view}: regular typography and only title-to-tabs gap change with the right panel open/closed`, async () => {
+  it(`${dark ? 'dark' : 'light'} ${view}: aligns the title, tabs and actions with the right panel open/closed`, async () => {
     await open({ dark, view })
     for (const closed of [false, true]) {
       await page.evaluate(closed => { document.querySelector('[data-dsh-panel-host]').dataset.odysseyPanelRight = closed ? 'closed' : 'open'; document.querySelector('main').style.width = closed ? '1090px' : '740px' }, closed)
@@ -159,13 +161,15 @@ for (const dark of [false, true]) for (const view of ['home', 'chat', 'research'
       expect(m.home).toBe(view === 'home' ? 'true' : 'false')
       expect(m.tabs.filter(tab => tab.active).map(tab => tab.viewId)).toEqual([view === 'home' ? 'chat' : view])
       expect(m.title).toMatchObject({ fontSize: '14px', lineHeight: '20px', color: dark ? 'rgb(229, 229, 229)' : 'rgb(37, 37, 37)' })
-      expect(m.gap).toBe(24)
+      // Home hides the breadcrumb. Its first tab starts after the title inset.
+      if (view === 'home') expect(m.title.width).toBe(0)
+      expect(m.gap).toBe(view === 'home' ? 14 + 12 : 24)
       expect(m.headerGap).toBe('12px')
       expect(m.tabsGap).toBe('4px')
       expect(m.modeGap).toBe('6px')
       expect(m.modeDisplay).toBe('none')
       if (view !== 'home') expect(m.actionsGap).toBe(12)
-      expect(m.paddingRight).toBe(closed ? '56px' : '20px')
+      expect(m.paddingRight).toBe(closed ? '40px' : '7px')
       expect(m.tabs).toHaveLength(3)
       for (const tab of m.tabs) {
         expect(tab).toMatchObject({ width: 56, height: 28, color: tab.active ? dark ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)' : dark ? 'rgb(210, 210, 210)' : 'rgb(89, 89, 89)' })
@@ -189,24 +193,25 @@ for (const closed of [false, true]) it(`right ${closed ? 'closed' : 'open'} thre
     expect(m.height).toBe(44)
     for (const center of m.centers) expect(center).toBeCloseTo(m.toggleCenter, 1)
     expect(m.gap).toBe(layout === 'regular' ? 24 : 12)
-    expect(m.title.lineHeight).toBe(layout === 'regular' ? '20px' : '21px')
+    expect(m.title.lineHeight).toBe('20px')
     expect(m.title.width).toBeLessThanOrEqual(layout === 'narrow' ? 80 : layout === 'compact' ? 96 : 200)
     expect(m.tabs.every(tab => tab.width === (layout === 'narrow' ? 48 : 56))).toBe(true)
     expect(m.membersDisplay).toBe(layout === 'regular' ? 'none' : 'flex')
     expect(m.membersGap).toBe('6px')
     expect(m.modeGap).toBe(layout === 'regular' ? '6px' : '4px')
     expect(m.modesWidth).toBe(0)
-    expect(m.utilitiesRight).toBeLessThanOrEqual(m.headerRight - (closed ? 56 : 20) + .1)
+    expect(m.headerRight - m.utilitiesRight).toBeCloseTo(closed ? 40 : 7, 1)
     expect(m.overflow).toBe(false)
   }
 })
 it('leaves another header outside the main region unchanged', async () => {
   await open()
   const result = await page.locator('section header').evaluate(el => ({ lineHeight: getComputedStyle(el.querySelector('.wSkVaW_crumb')).lineHeight, margin: getComputedStyle(el.querySelector('[data-srb-tabs]')).marginLeft }))
-  expect(result).toEqual({ lineHeight: '21px', margin: '0px' })
+  expect(result).toEqual({ lineHeight: '20px', margin: '0px' })
   await page.evaluate(() => document.querySelector('main').append(document.querySelector('section')))
   await expect.poll(() => page.locator('section header').getAttribute('data-odyssey-header-layout')).toBe('regular')
-  expect(await page.locator('section header').evaluate(el => getComputedStyle(el.querySelector('.wSkVaW_crumb')).lineHeight)).toBe('21px')
+  expect(await page.locator('section header').evaluate(el => getComputedStyle(el.querySelector('.wSkVaW_crumb')).lineHeight)).toBe(result.lineHeight)
+  expect(await page.locator('section header [data-srb-tabs]').evaluate(el => getComputedStyle(el).marginLeft)).toBe(result.margin)
 })
 
 it('installs the same refinement CSS through the native client patch and preload', async () => {
@@ -220,11 +225,19 @@ for (const dark of [false,true]) it(`notes share the native header without movin
  const paintedHeaderBackground=()=>page.locator('main header').evaluate(header=>{for(let el=header;el;el=el.parentElement){const css=getComputedStyle(el);if(css.visibility==='visible' && css.backgroundColor!=='transparent' && css.backgroundColor!=='rgba(0, 0, 0, 0)')return css.backgroundColor;}return 'transparent';});
  await open({view:'trajectory',dark,width:1090,closed:true,notesFixture:true});const trajectoryBackground=await paintedHeaderBackground();await page.context().close();
  const read=()=>page.evaluate(()=>({tabs:[...document.querySelectorAll('main header [data-srb-tabs] button')].map(b=>{const r=b.getBoundingClientRect();return{id:b.dataset.conversationViewId,x:r.x,y:r.y,width:r.width,height:r.height,selected:b.getAttribute('aria-selected')}}),toggle:(()=>{const r=document.querySelector('[data-odyssey-panel-entry="right"]').getBoundingClientRect();return{x:r.x,y:r.y,width:r.width,height:r.height}})()}));
- await open({view:'home',dark,width:1090,closed:true,notesFixture:true});const before=await read();await page.context().close();
+ // A titled conversation and a note share the same session title. Empty
+ // home intentionally hides the title, so only its toggle stays in place.
+ await open({view:'home',dark,width:1090,closed:true,notesFixture:true});const home=await read();await page.context().close();
+ await open({view:'chat',dark,width:1090,closed:true,notesFixture:true});const before=await read();await page.context().close();
  await open({view:'notes',dark,width:1090,closed:true,notesFixture:true});await page.evaluate(()=>window.startNotes());const after=await read();
  expect(after.tabs.filter(t=>t.selected==='true').map(t=>t.id)).toEqual(['notes']);
- expect(await page.locator('main .en-header-export').evaluate(button=>({font:getComputedStyle(button).fontSize,line:getComputedStyle(button).lineHeight,icon:button.querySelector('svg').getBoundingClientRect().width}))).toEqual({font:'12px',line:'20px',icon:14});
+ expect(await page.locator('main .en-header-export').evaluate(button=>{
+   const {width,height}=button.getBoundingClientRect()
+   return {width,height,icon:button.querySelector('svg').getBoundingClientRect().width}
+ })).toEqual({width:30,height:30,icon:16});
  expect(after.tabs.map(({selected,...r})=>r)).toEqual(before.tabs.map(({selected,...r})=>r));expect(after.toggle).toEqual(before.toggle);
+ expect(after.toggle).toEqual(home.toggle)
+ expect(after.tabs.map(({id,y,width,height})=>({id,y,width,height}))).toEqual(home.tabs.map(({id,y,width,height})=>({id,y,width,height})))
  const bounds=await page.evaluate(()=>({top:document.querySelector('.en-root').getBoundingClientRect().top,header:document.querySelector('main header').getBoundingClientRect().bottom,toggleHit:(()=>{const b=document.querySelector('[data-odyssey-panel-entry="right"]'),r=b.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===b})()}));
  expect(bounds.top).toBe(bounds.header);expect(bounds.toggleHit).toBe(true);
  expect(await paintedHeaderBackground()).toBe(trajectoryBackground);

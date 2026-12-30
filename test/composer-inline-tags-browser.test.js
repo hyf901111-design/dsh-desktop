@@ -10,6 +10,7 @@ const installedConversation=readFileSync('node_modules/@deepseek-ai/dsh-client-u
 const conversation=(installedConversation.includes('/* sherlock-figma-inline-reference-v1 */')?installedConversation:patchFigmaInlineReferences(installedConversation)).split('\n//# sourceMappingURL=')[0].replace('exports.SessionInputShell = SessionInputShell;','exports.InputBarForTest = InputBar;\nexports.SessionInputShell = SessionInputShell;')
 const commands=patchSkillCommandPopup(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-commands/lib/client.js','utf8')).replace('exports.PopupSelectController = PopupSelectController;','exports.PopupSelectViewForTest = PopupSelectView;\nexports.PopupSelectController = PopupSelectController;')
 const native=[...conversation.matchAll(/const css(?:\$\d+)? = ("(?:[^"\\]|\\.)*");/g)].map(match=>JSON.parse(match[1])).filter(css=>css.includes('.uV2eYG_chip')).join('\n')
+const researchTagCss=JSON.parse(conversation.match(/const sherlockInputChipCss = ("(?:[^"\\]|\\.)*");/u)[1])
 beforeAll(async()=>{
  bootstrap=(await build({stdin:{resolveDir:process.cwd(),loader:'js',contents:`
  import * as React from 'react';import * as JSX from 'react/jsx-runtime';import * as ReactDOM from 'react-dom';import {createRoot} from 'react-dom/client';
@@ -63,6 +64,28 @@ async function fixture(kind='composer'){
  expect(errors).toEqual([])
  return {page,errors}
 }
+it('loads the native research tag font and reserves exactly one 136px cell before projection',async()=>{
+ const page=await browser.newPage()
+ try{
+  await page.setContent('<style>'+native+researchTagCss+'</style>')
+  const result=await page.evaluate(async()=>{
+   const font='16px DshChipCellLarge'
+   const loaded=await document.fonts.load(font,'\ufffc')
+   // Canvas strips the U+FFFC object marker. Use the DOM layout that
+   // positions the native draft and the chip on its backdrop.
+   const marker=document.createElement('span'),chip=document.createElement('span')
+   marker.style.font=font
+   marker.textContent='\ufffc'
+   chip.className='uV2eYG_chip'
+   chip.textContent='研究报告'
+   document.body.append(marker,chip)
+   return {status:loaded.map(face=>face.status),width:marker.getBoundingClientRect().width,chip:chip.getBoundingClientRect().width}
+  })
+  expect(result.status).toContain('loaded')
+  expect(result.chip).toBe(136)
+  expect(result.width).toBeCloseTo(result.chip,1)
+ }finally{await page.close()}
+})
 it.each([0,1,2,3,4])('selects native chip %i by mouse with exact projected offsets and deletes only that occurrence',async index=>{
  const {page,errors}=await fixture();try{
   const before=await page.evaluate(()=>window.fixture.shell.snapshot)

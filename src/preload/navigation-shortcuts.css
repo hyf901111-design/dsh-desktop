@@ -437,7 +437,10 @@ body[data-ds-dark-theme] .ework-session-switcher {
 }
 .ework-session-switcher button:focus-visible { text-decoration: underline }
 .ework-session-switcher .ework-switcher-more { color: inherit; opacity: .8 }
-body:has(.ework-session-switcher:popover-open) [data-navigation-tooltip] { display: none }
+body:has(.ework-session-switcher:popover-open) { --odyssey-switcher-open:on; }
+@container style(--odyssey-switcher-open:on) {
+  :root body [data-navigation-tooltip] { display: none }
+}
 
 body [data-dsh-sidebar-root] [data-navigation-rail] > button[data-messaging-entry] {
   position: relative;

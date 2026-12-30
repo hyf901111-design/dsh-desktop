@@ -4,7 +4,7 @@ import {readFile,mkdir,writeFile} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
-import {afterAll,beforeAll,expect,it} from 'vitest'
+import {afterAll,beforeAll,expect,it,onTestFinished} from 'vitest'
 import {presentationHostFixture} from './fixtures/home-presentation-host.js'
 import {patchHomeGuidePresentationNative} from '../scripts/lib/home-guide-presentation-native.mjs'
 
@@ -34,6 +34,16 @@ async function fixture({kind='ppt',mount=true,rejected=false}={}){
  const held=new Promise(resolve=>releaseStep=resolve),rejectGate=new Promise(resolve=>releaseReject=resolve)
  const off=host.ctx.on('agent/pre-step',async(event,next)=>{if(event.messages.some(message=>message.source?.rpcId==='user-first-1')){entered=true;await held}return next()})
  page.on('pageerror',error=>errors.push(error.stack??error.message))
+ // Fixture startup can fail before the caller acquires its finally block.
+ let closing
+ const close=()=>closing??=(async()=>{
+  releaseStep();releaseReject();off()
+  try{
+   await page.evaluate(()=>window.probe?.unmount()).catch(()=>{})
+   await page.close()
+  }finally{await host.dispose()}
+ })()
+ onTestFinished(close)
  await page.exposeFunction('userMessageBackend',async input=>{
   if(input.action==='history')return{events:await host.request(host.api.sessions.history,{sessionId:host.agent.id,maxMessages:100}).then(value=>value.events),running:host.agent.status==='running'}
   if(input.action==='send'){
@@ -60,12 +70,16 @@ async function fixture({kind='ppt',mount=true,rejected=false}={}){
  const css=(await Promise.all(['figma-final-shell','figma-home','figma-panels','figma-inline-references','figma-reading','figma-refinements','home-guides'].map(name=>readFile('src/preload/'+name+'.css','utf8')))).join('\n')
  await page.addStyleTag({content:css+'\nhtml,body{margin:0;height:100%;font-family:system-ui}.pI_x6G_centerCol{position:relative;height:900px;width:1000px}#native-root{height:100%}[data-home-guide]{position:absolute;inset:0;pointer-events:none}.wSkVaW_root{height:100%}'})
  await page.addScriptTag({content:bundle})
- await page.waitForSelector('textarea')
+ if(errors.length)throw Error(errors[0])
+ let failMount
+ const failed=new Promise((_,reject)=>{failMount=reject;page.once('pageerror',failMount)})
+ try{await Promise.race([page.waitForSelector('textarea'),failed])}
+ finally{page.off('pageerror',failMount)}
  if(mount)await page.evaluate(()=>window.probe.mount())
  if(prepared)await page.evaluate(value=>{window.brief=value.brief;if(value.sourcePath)window.sourcePath=value.sourcePath},prepared)
  await page.evaluate(()=>window.probe.seed())
  const accepted=async()=>{const response=await fetch(origin+guidePath,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({action:'checkpoint',sessionId:'demo',runId:'user-message-run',stage:'accepted'})});const value=await response.json();if(!response.ok||!value.ok)throw Error(value.message);return value}
- return{host,page,requests,errors,get sourcePath(){return prepared?.sourcePath??sourcePath},get brief(){return prepared?.brief??brief},get entered(){return entered},release:()=>releaseStep(),accepted,reject:()=>releaseReject(),close:async()=>{releaseStep();releaseReject();off();await page.evaluate(()=>window.probe.unmount()).catch(()=>{});await page.close();await host.dispose()}}
+ return{host,page,requests,errors,get sourcePath(){return prepared?.sourcePath??sourcePath},get brief(){return prepared?.brief??brief},get entered(){return entered},release:()=>releaseStep(),accepted,reject:()=>releaseReject(),close}
 }
 
 it.each(['ppt','report'])('paints the actual complete %s user message before pre-step thinking and deduplicates the durable handoff',async kind=>{

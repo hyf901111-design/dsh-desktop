@@ -67,6 +67,9 @@ export function createCanvasActionController(adapter) {
       if(kind==='undo') {
         if (Object.keys(args).some(k=>!['requestId','revision','actionId'].includes(k)) || !lastAction || lastAction.actionId!==args.actionId || lastAction.revision!==revision) fail('该操作已无法直接撤销，请查看最新画板。')
         if (!await adapter.undo()) fail('当前操作无法撤销。')
+        // The undo request names an action, not its nodes. Report the same
+        // targets as the operation, including cards restored after removal.
+        changedIds=lastAction.changedIds
         lastAction=null
       } else {
         if(Object.keys(args).some(k=>!['requestId','revision','changes','expectedSelection'].includes(k)) || !Array.isArray(args.changes) || !args.changes.length || args.changes.length>1000) fail('变更列表无效。')
@@ -133,7 +136,7 @@ export function createCanvasActionController(adapter) {
       }
       read()
       const result={status:'pending',actionId:args.requestId,revision,changedIds:[...new Set(changedIds)],canUndo,...(updatedPresentation?{presentation:clone(updatedPresentation)}:{})}
-      if(canUndo)lastAction={actionId:args.requestId,revision}
+      if(canUndo)lastAction={actionId:args.requestId,revision,changedIds:result.changedIds}
       receipts.set(args.requestId,{fingerprint,result})
       if(receipts.size>100)receipts.delete(receipts.keys().next().value)
       try {if(!updatedPresentation)await adapter.flush?.();result.status='applied'} catch {result.status='pending';result.message='变更已在本地应用，同步尚未确认。请勿重复提交；可重新查看状态。'}

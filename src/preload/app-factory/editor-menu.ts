@@ -1,4 +1,5 @@
 import { browserIcons } from '../browser/icons'
+import { clientViewport } from '../client-viewport'
 import bookmarkIcon from '../image-factory/assets/bookmark.svg?inline'
 
 const icons = {
@@ -108,7 +109,8 @@ export function showFactoryEditorMenu(root: HTMLElement, anchor: HTMLButtonEleme
   anchor.setAttribute('aria-expanded', 'true')
 
   function position() {
-    const bounds = root.getBoundingClientRect(), trigger = anchor.getBoundingClientRect()
+    const view = clientViewport(doc)
+    const bounds = view.rect(root), trigger = view.rect(anchor)
     const edge = 6
     const preferredLeft = (options.align === 'end' ? trigger.right - menu.offsetWidth : trigger.left) - bounds.left - root.clientLeft
     const left = Math.max(edge, Math.min(preferredLeft, root.clientWidth - menu.offsetWidth - edge))

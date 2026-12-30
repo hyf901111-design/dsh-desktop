@@ -17,6 +17,10 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
   const removals = new Map<HTMLCanvasElement, number>()
   let current: Subject | undefined
   let timer = 0
+  function discard(layer: HTMLCanvasElement) {
+    layer.remove()
+    layer.width = layer.height = 1
+  }
   function leave() {
     clearTimeout(timer)
     if (!current) return
@@ -34,7 +38,7 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
       window.setTimeout(() => {
         removals.delete(layer)
         if (!layer.hasAttribute('data-open') && layers.get(p) === layer) {
-          layer.remove()
+          discard(layer)
           layers.delete(p)
         }
       }, 300),
@@ -42,7 +46,7 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
   }
   function reset() {
     leave()
-    for (const layer of layers.values()) layer.remove()
+    for (const layer of layers.values()) discard(layer)
     layers.clear()
     for (const timeout of removals.values()) clearTimeout(timeout)
     removals.clear()
@@ -58,8 +62,8 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
       name.textContent = p === 'market' ? '市场' : p.home.owner + ' · ' + address(p.home.lot) + ' 号'
       name.hidden = false
       const pad = name.offsetWidth / 2 + 8
-      const x = rect.left + (pos.x * rect.width) / stage.canvas.width
-      const y = rect.top + (pos.y * rect.height) / stage.canvas.height
+      const x = rect.left + (pos.x * rect.width) / stage.width
+      const y = rect.top + (pos.y * rect.height) / stage.height
       name.style.left = Math.max(pad, Math.min(town.clientWidth - pad, x)) + 'px'
       name.style.top = Math.max(name.offsetHeight + 6, y - 7) + 'px'
     }
@@ -95,8 +99,8 @@ export function porch(button: HTMLButtonElement, modal: HTMLDialogElement) {
   function pick(stage: HillsStage, e: PointerEvent) {
     const r = button.getBoundingClientRect()
     const p = stage.pick(
-      ((e.clientX - r.left) * stage.canvas.width) / r.width,
-      ((e.clientY - r.top) * stage.canvas.height) / r.height,
+      ((e.clientX - r.left) * stage.width) / r.width,
+      ((e.clientY - r.top) * stage.height) / r.height,
     )
     return typeof p === 'object' ? p : undefined
   }

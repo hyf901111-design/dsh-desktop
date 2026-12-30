@@ -85,7 +85,7 @@ import {
   syncDeveloperConversationTabsVisibility,
   setDeveloperSettingsVisibility
 } from './developer-mode'
-import { isPluginLoadError } from './plugin-error-view'
+import { installPluginBootRecovery } from './plugin-error-view'
 import { mountDesktopShellStyles } from './shell-style'
 import { mountDesktopMenuMaterial } from './desktop-menu-material'
 import { mountDesktopWindowControls } from './desktop-window-controls'
@@ -196,67 +196,10 @@ const sidebarUpdateControl = new SidebarUpdateControl(document, locale, {
 })
 
 let receivedStatusEvent = false
-let bootFailureTriggered = false
-let bootFailureTimer: number | undefined
 let developerModeNoticeTimer: number | undefined
-const pendingBootFailureMessages: string[] = []
-
-const BOOT_FAILURE_SETTLE_MS = 400
-
-function currentBootFailureText(): string | undefined {
-  const root = document.body || document.documentElement
-  if (!root) return undefined
-
-  // The package list and loader detail are rendered in separate sibling
-  // containers on Harness's boot-failure page. Reading only the title's
-  // parent drops exactly the evidence Desktop needs to identify the second
-  // conflicting plugin, so capture the full failure page instead.
-  // Most mutations are streamed chat text. Do not force a whole-document layout
-  // just to establish that this is not the loader failure page.
-  if (!root.textContent?.includes('Failed to load plugins')) return undefined
-  const text = document.body?.innerText || root.textContent
-  return text
-    ?.split(/\r?\n/)
-    .map((value) => value.trim())
-    .filter(Boolean)
-    .join('\n')
-}
-
-function addBootFailureMessage(message: string | undefined): void {
-  const normalized = message?.trim()
-  if (!normalized || pendingBootFailureMessages.includes(normalized)) return
-  pendingBootFailureMessages.push(normalized)
-}
-
-function queueBootFailure(message?: string): void {
-  if (bootFailureTriggered) return
-
-  addBootFailureMessage(message)
-  addBootFailureMessage(currentBootFailureText())
-  if (pendingBootFailureMessages.length === 0) return
-
-  if (bootFailureTimer !== undefined) window.clearTimeout(bootFailureTimer)
-  bootFailureTimer = window.setTimeout(() => {
-    bootFailureTimer = undefined
-    if (bootFailureTriggered) return
-
-    // The web boot page renders the plugin name and detailed loader error after
-    // window.error/unhandledrejection fires. Read it one last time before leaving
-    // the page so recovery receives the richest available diagnostic evidence.
-    addBootFailureMessage(currentBootFailureText())
-    const errorText = pendingBootFailureMessages.join('\n')
-    if (!errorText) return
-
-    bootFailureTriggered = true
-    void ipcRenderer.invoke('harness:open-recovery', errorText)
-  }, BOOT_FAILURE_SETTLE_MS)
-}
-
-function checkBootFailureInDom(): void {
-  const errorText = currentBootFailureText()
-  if (!errorText) return
-  queueBootFailure(errorText)
-}
+const checkBootFailureInDom = installPluginBootRecovery(message => {
+  void ipcRenderer.invoke('harness:open-recovery', message)
+})
 
 const desktopMaintenanceSurfaces = [
   '[data-settings-section-id]', '[data-conversation-view-id]', '[data-srb-tabs]',
@@ -265,12 +208,10 @@ const desktopMaintenanceSurfaces = [
 ].join(',')
 let domMaintenanceFrame = 0
 const domObserver = new MutationObserver(records => {
+  checkBootFailureInDom()
   let surfaceChanged = false
   for (const record of records) {
-    for (const node of record.addedNodes) {
-      if (!bootFailureTriggered && node.textContent?.includes('Failed to load plugins')) checkBootFailureInDom()
-    }
-    if (surfaceChanged) continue
+    if (surfaceChanged) break
     surfaceChanged = [...record.addedNodes, ...record.removedNodes].some(node =>
       node instanceof Element && (node.matches(desktopMaintenanceSurfaces) || node.querySelector(desktopMaintenanceSurfaces)))
   }
@@ -414,7 +355,8 @@ function initializeUi(): void {
   }, { once: true })
   configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))
   appFactory = mountAppFactory(document, workspaceSurfaceHost,
-    file => safePathForFile(file, webUtils.getPathForFile), officeTwin(messaging.assistant, messaging.openCommunityChat))
+    file => safePathForFile(file, webUtils.getPathForFile), officeTwin(messaging.assistant, messaging.openCommunityChat),
+    signal => openNavigationApp(digitalEfundAppId, signal, 'home'))
   const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))
   window.addEventListener('unload',()=>{unbindFactoryGoal();appFactory?.dispose()},{once:true})
   mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation(), undefined, messaging.announcements)
@@ -1419,22 +1361,6 @@ function initializeUi(): void {
     subtree: true
   })
 }
-
-window.addEventListener('error', (event) => {
-  const err = event.error ?? event.message
-  if (isPluginLoadError(err)) {
-    const errorText = typeof err === 'string' ? err : err instanceof Error ? err.message : String(err)
-    queueBootFailure(errorText)
-  }
-})
-
-window.addEventListener('unhandledrejection', (event) => {
-  const reason = event.reason
-  if (isPluginLoadError(reason)) {
-    const errorText = typeof reason === 'string' ? reason : reason instanceof Error ? reason.message : String(reason)
-    queueBootFailure(errorText)
-  }
-})
 
 contextBridge.exposeInMainWorld(
   'sherlockDesktopInfo',

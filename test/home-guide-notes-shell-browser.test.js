@@ -90,6 +90,12 @@ async function complete(page,evaluate=fn=>page.evaluate(fn)){
  }
  throw Error('笔记教程未完成：'+await page.locator('.odyssey-home-guide-status').innerText())
 }
+// The client now requests a chat from the native sidebar through this event.
+// Keep SidebarRoot, workspace creation, and the resulting selection real.
+async function newChat(page){
+ await page.locator('[data-dsh-sidebar-root] .hHd-Xa_newSessionGroup').dispatchEvent('sherlock:sidebar-new-chat',{bubbles:true})
+ await expect.poll(()=>page.evaluate(()=>window.nativeSessionProbe.snapshot().created.length)).toBe(1)
+}
 it('creates a new native session after an isolated Notes walkthrough without losing the saved note or applied task history',async()=>{
  const f=await fixture(600,{isolated:true}),{page,evaluate,store}=f;try{
   expect(await page.evaluate(()=>typeof window.guides)).toBe('undefined')
@@ -102,8 +108,7 @@ it('creates a new native session after an isolated Notes walkthrough without los
   await page.getByRole('tab',{name:'对话'}).click()
   const before=await page.evaluate(()=>window.nativeSessionProbe.snapshot())
   expect(before.current).toBe('example-note-1')
-  await page.getByRole('button',{name:'新建工作',exact:true}).click()
-  await expect.poll(()=>page.evaluate(()=>window.nativeSessionProbe.snapshot().created.length)).toBe(1)
+  await newChat(page)
   const after=await page.evaluate(()=>window.nativeSessionProbe.snapshot())
   expect(after.current).not.toBe('example-note-1');expect(after.current).toBe(after.created[0].sessionId)
   expect(after.byId['example-note-1'].blank).toBe(false)
@@ -122,18 +127,31 @@ it('creates a new native session after an isolated Notes walkthrough without los
   expect(f.errors).toEqual([]);expect(f.logs).toEqual([])
  }finally{await f.dispose()}
 },130000)
+// Wait for the actual interval in the streamed introduction before interrupting it.
+const historyRange='2025年10月23日至2026年10月23日'
+async function switchAwayAndClose(page,evaluate=callback=>page.evaluate(callback)) {
+  await page.getByRole('tab',{name:'对话'}).click()
+  const parked=page.locator('[data-home-guide][data-home-guide-suspended=true]')
+  await expect.poll(()=>parked.count()).toBe(1)
+  expect(await parked.isVisible()).toBe(false)
+  expect(await parked.getAttribute('data-phase')).toBe('paused')
+  expect(await parked.evaluate(node=>node.inert)).toBe(true)
+  await evaluate(()=>window.guides.reset(false))
+  await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0)
+}
 it('keeps replayed and interrupted Notes copies while native New Chat leaves them without a late guide selection',async()=>{
  const f=await fixture(600,{isolated:true}),{page,evaluate,store}=f;try{
-  const write=async()=>{await expect.poll(()=>page.locator('[data-home-guide] .bn-editor').innerText(),{timeout:6000}).toContain('固定历史区间')}
+  const write=async()=>{await expect.poll(()=>page.locator('[data-home-guide] .bn-editor').innerText(),{timeout:6000}).toContain(historyRange)}
   await evaluate(()=>window.guides.start('note'));await write()
+  // Reopening a live run resumes it. End the first run before asking for a copy.
+  await evaluate(()=>window.guides.reset(false))
   await evaluate(()=>window.guides.start('note',{replay:true}));await write()
-  await page.getByRole('tab',{name:'对话'}).click();await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0)
+  await switchAwayAndClose(page,evaluate)
   const copies=['example-note-1','example-note-2'].map(id=>store.load('owner',id))
-  for(const note of copies)expect(JSON.stringify(note.saved.blocks)).toContain('固定历史区间')
+  for(const note of copies)expect(JSON.stringify(note.saved.blocks)).toContain(historyRange)
   const before=await page.evaluate(()=>window.nativeSessionProbe.snapshot())
   expect(before.retained).toEqual(['example-note-1','example-note-2'])
-  await page.getByRole('button',{name:'新建工作',exact:true}).click()
-  await expect.poll(()=>page.evaluate(()=>window.nativeSessionProbe.snapshot().created.length)).toBe(1)
+  await newChat(page)
   const after=await page.evaluate(()=>window.nativeSessionProbe.snapshot())
   expect(after.current).toBe(after.created[0].sessionId)
   expect(['example-note-1','example-note-2'].map(id=>store.load('owner',id))).toEqual(copies)
@@ -146,8 +164,9 @@ it('does not reselect or emit a late edit after cancelling an isolated guide wit
  const f=await fixture(600,{isolated:true,deferEngage:true}),{page,evaluate,store}=f;try{
   await evaluate(()=>window.guides.start('note'))
   await expect.poll(()=>f.requests.some(item=>item.method==='engage'),{timeout:6000}).toBe(true)
-  await page.getByRole('button',{name:'新建工作',exact:true}).click()
-  await expect.poll(()=>page.evaluate(()=>window.nativeSessionProbe.snapshot().created.length)).toBe(1)
+  await newChat(page)
+  await expect.poll(()=>page.locator('[data-home-guide]').getAttribute('data-home-guide-suspended')).toBe('true')
+  await evaluate(()=>window.guides.reset(false))
   await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0)
   const before=await page.evaluate(()=>window.nativeSessionProbe.snapshot()),saved=store.load('owner','example-note-1')
   expect(before.retained).toEqual(['example-note-1']);expect(saved.saved.title).toContain('中际旭创｜增长兑现与估值复盘')
@@ -158,7 +177,7 @@ it('does not reselect or emit a late edit after cancelling an isolated guide wit
   expect(f.errors).toEqual([]);expect(f.logs).toEqual([])
  }finally{await f.dispose()}
 },15000)
-async function startWriting(page){await page.evaluate(()=>window.guides.start('note'));await expect.poll(()=>page.locator('[data-home-guide] .bn-editor').innerText(),{timeout:6000}).toContain('固定历史区间')}
+async function startWriting(page){await page.evaluate(()=>window.guides.start('note'));await expect.poll(()=>page.locator('[data-home-guide] .bn-editor').innerText(),{timeout:6000}).toContain(historyRange)}
 for(const width of [600,700])it(`saves and reopens the native note without clipping a ${width}px pane walkthrough`,async()=>{
  const f=await fixture(width),{page,errors,logs,store,requests}=f;try{
   await page.evaluate(()=>window.guides.start('note'))
@@ -204,6 +223,18 @@ it.each(['cancel','A-B-A'])('does not reopen a failed Notes handoff after %s',as
   await expect.poll(()=>page.evaluate(()=>typeof window.releaseGuideHandoff==='function'),{timeout:45000}).toBe(true)
   expect(await page.locator('[data-home-guide] .bn-editor').count()).toBe(1)
   await page.evaluate(async action=>{if(action==='cancel')await window.guides.reset(false);else{const header=document.querySelector('[data-ework-notes-session]');header.dataset.eworkNotesSession='original-session';window.dispatchEvent(new CustomEvent('sherlock:home-action-context-changed'));header.dataset.eworkNotesSession='example-note-1'}document.querySelector('[data-conversation-view-id="chat"]').click();window.releaseGuideHandoff()},action)
+  // A session change parks the editor. A late handoff must neither show
+  // it again nor seize the new chat, including when the original ID returns.
+  if(action==='A-B-A'){
+   const parked=page.locator('[data-home-guide][data-home-guide-suspended=true]')
+   await expect.poll(()=>parked.count()).toBe(1)
+   await page.waitForTimeout(250)
+   expect(await parked.isVisible()).toBe(false)
+   expect(await parked.evaluate(node=>node.inert)).toBe(true)
+   expect(await page.evaluate(()=>window.guideHandoffReleases)).toEqual([])
+   expect(await page.getByRole('tab',{name:'对话'}).getAttribute('aria-selected')).toBe('true')
+   await page.evaluate(()=>window.guides.reset(false))
+  }
   await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0);await page.waitForTimeout(250)
   expect(await page.evaluate(()=>window.guideHandoffReleases)).toEqual([]);expect(await page.getByRole('tab',{name:'对话'}).getAttribute('aria-selected')).toBe('true')
   expect(store.load('owner','example-note-1').saved.blocks.filter(block=>block.type==='research')).toHaveLength(1);expect(errors).toEqual([])
@@ -212,23 +243,34 @@ it.each(['cancel','A-B-A'])('does not reopen a failed Notes handoff after %s',as
 it('pauses readable writing and replays into a new session while preserving the first partial result',async()=>{
  const f=await fixture(),{page,store,errors}=f;try{
   await startWriting(page);await page.evaluate(()=>window.__testHomeGuideTimeline.pause());await page.waitForTimeout(180);const paused=await page.locator('[data-home-guide] .bn-editor').innerText();await page.waitForTimeout(350);expect(await page.locator('[data-home-guide] .bn-editor').innerText()).toBe(paused)
+  const run=await page.locator('[data-home-guide]').getAttribute('data-home-guide')
+  await page.evaluate(()=>window.guides.start('note',{replay:true}))
+  await expect.poll(()=>page.locator('[data-home-guide]').getAttribute('data-phase')).toBe('playing')
+  expect(await page.locator('[data-home-guide]').getAttribute('data-home-guide')).toBe(run)
+  await page.evaluate(()=>window.guides.reset(false))
   await page.evaluate(()=>window.guides.start('note',{replay:true}));await expect.poll(()=>page.locator('[data-ework-notes-session]').getAttribute('data-ework-notes-session')).toBe('example-note-2')
-  expect(store.load('owner','example-note-1').saved.title).toContain('中际旭创｜增长兑现与估值复盘');expect(JSON.stringify(store.load('owner','example-note-1').saved.blocks)).toContain('固定历史区间')
-  await page.keyboard.press('Escape');await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0);expect(errors).toEqual([])
+  expect(store.load('owner','example-note-1').saved.title).toContain('中际旭创｜增长兑现与估值复盘');expect(JSON.stringify(store.load('owner','example-note-1').saved.blocks)).toContain(historyRange)
+  await page.keyboard.press('Escape')
+  await expect.poll(()=>page.locator('[data-home-guide]').getAttribute('data-phase')).toBe('paused')
+  await page.evaluate(()=>window.guides.reset(false))
+  await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0);expect(errors).toEqual([])
  }finally{await f.dispose()}
 },15000)
 it('preserves partial content and respects a user switching native tabs',async()=>{
  const f=await fixture(),{page,store,errors}=f;try{
-  await startWriting(page);await page.getByRole('tab',{name:'对话'}).click();await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0)
+  await startWriting(page);await switchAwayAndClose(page)
   expect(await page.getByRole('tab',{name:'对话'}).getAttribute('aria-selected')).toBe('true');expect(store.load('owner','example-note-1').saved.title).toContain('中际旭创｜增长兑现与估值复盘')
-  await page.getByRole('tab',{name:'笔记'}).click();await expect.poll(()=>page.locator('[data-note-editor-session="example-note-1"] .bn-editor').innerText()).toContain('固定历史区间');expect(errors).toEqual([])
+  await page.getByRole('tab',{name:'笔记'}).click();await expect.poll(()=>page.locator('[data-note-editor-session="example-note-1"] .bn-editor').innerText()).toContain(historyRange);expect(errors).toEqual([])
  }finally{await f.dispose()}
 },15000)
 it('awaits a delayed final save before exposing the native Notes surface',async()=>{
  const f=await fixture(),{page,errors}=f;try{
-  await startWriting(page);await page.evaluate(()=>window.deferNoteSave=true);await page.keyboard.press('Escape')
+  await startWriting(page);await page.keyboard.press('Escape')
+  await expect.poll(()=>page.locator('[data-home-guide]').getAttribute('data-phase')).toBe('paused')
+  await page.evaluate(()=>{window.deferNoteSave=true;window.closingGuide=window.guides.reset(false)})
   expect(await page.locator('[data-home-guide]').count()).toBe(1);expect(await page.locator('[data-note-editor-session]').count()).toBe(0)
-  await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0);await expect.poll(()=>page.locator('[data-note-editor-session="example-note-1"] .bn-editor').innerText()).toContain('固定历史区间');expect(errors).toEqual([])
+  await page.evaluate(()=>window.closingGuide)
+  await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0);await expect.poll(()=>page.locator('[data-note-editor-session="example-note-1"] .bn-editor').innerText()).toContain(historyRange);expect(errors).toEqual([])
  }finally{await f.dispose()}
 },15000)
 it('flushes a native editor before handing over its session and reloads rather than reusing its old snapshot',async()=>{

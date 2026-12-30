@@ -1,0 +1,86 @@
+/* Keep the normal viewport for React, media queries and ResizeObserver.
+   Scale the live desktop once, including text, icons and pointer targets. */
+html[data-town-depth] #root {
+  position: fixed;
+  inset: 0;
+  width: 100vw !important;
+  height: 100vh !important;
+  margin: 0 !important;
+  transform-origin: center;
+  transform: scale(var(--town-scale));
+  transition: none !important;
+}
+html[data-town-depth] #root [data-dsh-frame] {
+  height: 100%;
+  contain: layout;
+}
+
+/* WorkspaceSurfaceHost mounts siblings of #root. Anchor to the actual
+   conversation pane even while the latter is hidden under a workspace.
+   Anchor sizes are already visual pixels, so undo the scale for layout. */
+html[data-town-depth] #root [data-dsh-frame] > [data-pane=conversation] {
+  anchor-name: --ework-switcher-workspace, --town-center;
+}
+html[data-town-depth] body > [data-workspace-surface] {
+  position-anchor: --town-center;
+  position-visibility: always;
+  left: anchor(left) !important;
+  top: anchor(top) !important;
+  width: calc(anchor-size(width) / var(--town-scale)) !important;
+  height: max(0px, calc(anchor-size(height) / var(--town-scale) - var(--dsh-sidebar-height, 0px))) !important;
+  transform-origin: 0 0;
+  scale: var(--town-scale);
+}
+html[data-town-depth] #root [data-ework-notes-session] { anchor-name: --town-notes-header; }
+html[data-town-depth] body > [data-workspace-surface=notes] {
+  top: anchor(--town-notes-header bottom) !important;
+  height: max(0px, calc((anchor-size(height) - anchor-size(--town-notes-header height)) / var(--town-scale) - var(--dsh-sidebar-height, 0px))) !important;
+}
+
+/* The sidebar handle is a portal. Keep its hit box on the moving edge. */
+html[data-town-depth] .pI_x6G_sidebarCol { anchor-name: --town-side; }
+html[data-town-depth] body > .pI_x6G_handle[data-side=sidebar] {
+  position-anchor: --town-side;
+  position-visibility: always;
+  left: anchor(right) !important;
+  top: anchor(top) !important;
+  height: anchor-size(height) !important;
+  transition: none !important;
+}
+
+/* Better Sidebar checks for a viewport-sized host. Scale its children
+   about their original window edges without overriding slide animations. */
+html[data-town-depth] [data-dsh-panel-host] {
+  clip-path: inset(var(--town-screen-y) var(--town-screen-x));
+}
+html[data-town-depth] [data-dsh-panel-host] > :is(.t8lSSG_toggleCluster, .t8lSSG_panel) {
+  scale: var(--town-scale);
+  translate: calc(0px - var(--town-screen-x)) var(--town-screen-y);
+  transform-origin: calc(100% + 10px) -10px;
+}
+html[data-town-depth] [data-dsh-panel-host] > .t8lSSG_toggleCluster {
+  transform-origin: calc(100% + 18px) -18px;
+}
+html[data-town-depth] [data-dsh-panel-host] > .t8lSSG_bottomPanel {
+  position: fixed !important;
+  position-anchor: --town-center;
+  position-visibility: always;
+  scale: var(--town-scale);
+  translate: 0 calc(0px - var(--town-screen-y));
+  transform-origin: -12px calc(100% + 22px);
+  right: auto !important;
+  left: anchor(left) !important;
+  width: calc(anchor-size(width) / var(--town-scale) - 24px);
+}
+
+/* Top-layer popovers and body portals escape the root transform. */
+html[data-town-depth] :is([data-odyssey-floating-surface]:popover-open,
+    body > .st-menu, body > [data-navigation-menu], body > [data-navigation-tooltip],
+    body > .workspace-view-overflow-menu, .ework-session-switcher:popover-open) {
+  scale: var(--town-scale);
+  transform-origin: 0 0;
+}
+html[data-town-depth] .ework-session-switcher:popover-open {
+  bottom: auto;
+  height: calc(anchor-size(--ework-switcher-workspace height) / var(--town-scale));
+}

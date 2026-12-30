@@ -34,6 +34,10 @@ body .ew-conversation-component .odyssey-native-chart>svg{display:block;flex:non
    The canvas retains its size container and explicit card dimensions. */
 body .ew-conversation-component .ew-financial-widget{height:auto;container-type:inline-size}
 body .ew-conversation-component .ew-price-chart{flex:none;height:auto;aspect-ratio:1.9;min-height:220px;max-height:360px}
+/* Period and indicator controls wrap onto two rows in narrow conversations. */
+@container financial-widget (max-width:340px){
+ body .ew-conversation-component .ew-financial-quote>.ew-financial-empty{padding-block:10px}
+}
 body .ew-conversation-component .rScV5Q_chartLegend{flex:none;padding:8px 0;justify-content:flex-start;gap:6px 14px}
 body .ew-conversation-component .rScV5Q_chartLegend button{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:transparent;color:var(--sherlock-muted);font:inherit;cursor:pointer}
 body .ew-conversation-component .rScV5Q_chartLegend button[aria-pressed=false]{opacity:.45}

@@ -8,6 +8,8 @@ import type { Identity } from '../../../packages/digital-efund/src/identity'
 import type { mountOfficeComposer } from '../messaging/office-composer'
 import type { CommunityChat } from '../messaging/community-chat'
 import { mountTownPoints } from './town-points'
+import type { TownComputerStop, mountTownComputers } from './town-computer'
+import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import { mountGuard } from './town-guard'
 import { OfficeVoice } from './digital-office-voice'
 import { theaterNarration } from './theater-narration'
@@ -33,7 +35,7 @@ export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOff
 
 // Serialized with the built-in document. A port is handed in by the trusted
 // parent on first load, never via a shared top-level RPC listener.
-function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean) {
+function installOfficePort(nonce: string, conversation: boolean, initialTheme: Theme, initialLocale: 'zh' | 'en', initialVenue: Venue, canProject: boolean, liveStage: boolean, canChat: boolean, pinnedPoints: boolean, canUseComputer: boolean, returning: 'office' | 'home' | undefined, screenScale: number) {
   // Run in the head, before styles or the WebGL renderer pick a palette.
   const applyTheme = (theme: Theme) => {
     const root = document.documentElement
@@ -42,6 +44,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     root.style.colorScheme = theme
     window.dispatchEvent(new Event('odyssey:themechange'))
   }
+  document.documentElement.dataset.odysseyLocale = initialLocale
   applyTheme(initialTheme)
   document.documentElement.dataset.odysseyVenue = initialVenue
   if (pinnedPoints) document.documentElement.setAttribute('data-town-points', '')
@@ -56,7 +59,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     else queued.push(data)
   }
   if (!conversation) window.addEventListener('odyssey:town-market-closed', () => send({ marketClosed: true, revision }))
-  if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true }), { once: true })
+  if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true, revision }), { once: true })
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
     if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library') send({ venueReady: venue })
@@ -134,12 +137,36 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     else if (event.target.matches('#meeting-actions #opinion') && !document.querySelector('#mentions:not([hidden])'))
       authorize('feedback')
   }, true)
+  let restore: ((stop?: TownComputerStop) => void) | undefined
+  const returnStop = returning && new Promise<TownComputerStop | undefined>(resolve => { restore = resolve })
+  let supply: ((media: Record<string, string | Blob>) => void) | undefined
+  const media = !conversation && new Promise<Record<string, string | Blob>>(resolve => { supply = resolve })
   function receive(event: MessageEvent) {
     if (!event.isTrusted || event.source !== parent || event.data !== nonce || event.ports.length !== 1) return
     window.removeEventListener('message', receive)
     host = event.ports[0]!
     host.onmessage = ({ data }) => {
+      if (supply && data?.townMedia) {
+        // A sandbox has an opaque origin. Create its URLs here so images
+        // remain safe to read back in canvas and WebGL.
+        const files: Record<string, string | Blob> = {}
+        for (const [key, blob] of Object.entries(data.townMedia)) {
+          if (!(blob instanceof Blob)) continue
+          // These layers are only visible on the map. Give the scene the
+          // compressed bytes so it can release decoded pixels on departure.
+          const layer = /^assets\/venues\/(?:park-(?:base|near)|(?:office|theater|mcdonalds|library)(?:-roof)?)-(?:light|dark)\.webp$/.test(key)
+          files[key] = layer || blob.type === 'video/webm' ? blob : URL.createObjectURL(blob)
+        }
+        window.addEventListener('pagehide', event => {
+          if (!event.persisted) for (const url of Object.values(files))
+            if (typeof url === 'string') URL.revokeObjectURL(url)
+        })
+        supply(files)
+        supply = undefined
+        return
+      }
       if (data?.theme === 'light' || data?.theme === 'dark') {
+        if (data.locale === 'zh' || data.locale === 'en') document.documentElement.dataset.odysseyLocale = data.locale
         applyTheme(data.theme)
         return
       }
@@ -150,6 +177,15 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       if (data === 'scene-pointer-left') {
         trackingPointer = false
         window.dispatchEvent(new Event('odyssey:scene-pointer-left'))
+        return
+      }
+      if (restore && data?.computerReturn) {
+        restore(data.revision === revision ? data.computerReturn : undefined)
+        restore = undefined
+        return
+      }
+      if (canUseComputer && data?.revision === revision && data.computerCancel === true) {
+        window.dispatchEvent(new Event('odyssey:computer-cancel'))
         return
       }
       if (data?.townMarket === true && data.revision === revision) {
@@ -319,6 +355,28 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   // A map drag captures the pointer on the dialog. Use the original press
   // to identify the visitor, never the element under the release position.
   const handled = new WeakSet<Event>()
+  // Bind a single real tap to its original screen before the camera moves.
+  // The renderer spends this one-shot gesture only if the flight finishes.
+  const computer = canUseComputer ? (event: MouseEvent, stop: object, ratio: number) => {
+    if (!(event instanceof MouseEvent) || !event.isTrusted || handled.has(event) || event.button !== 0 ||
+        !(event.target instanceof Element) || !event.target.isConnected || !Number.isFinite(ratio) || ratio <= 0) return
+    const button = event.type === 'click' && event.target.closest<HTMLButtonElement>('button:enabled:not([hidden])')
+    if ('desk' in stop) {
+      if (document.documentElement.dataset.odysseyVenue !== 'office' || document.querySelector('#venue-home[open]')) return
+      const tap = event instanceof PointerEvent && event.type === 'pointerup' && event.isPrimary &&
+        event.target.matches('canvas#view')
+      if (!tap && !(button && button.matches('#office-computers button[data-desk]') && button.dataset.desk === stop.desk)) return
+    } else if (!button || !button.matches('#hills-view[open][data-level="house"]:not([data-checking]) button[data-computer]') ||
+        !('index' in stop) || button.dataset.computer !== String(stop.index)) return
+    handled.add(event)
+    const captured = structuredClone({ computerEnter: stop, ratio, revision })
+    let used = false
+    return (shot?: ComputerFlight) => {
+      if (used || captured.revision !== revision) return
+      used = true
+      send({ ...captured, shot })
+    }
+  } : undefined
   const openPeer = canChat ? (event: MouseEvent | KeyboardEvent, scenePeer?: string) => {
     if (!event.isTrusted || handled.has(event) || !(event.target instanceof Element)) return
     if (scenePeer) {
@@ -340,7 +398,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     send({ chatWith: peer.dataset.peer, revision })
   } : undefined
   if (!conversation) Object.defineProperty(window, 'digitalOffice', {
-    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, showPane: () => send('show') }),
+    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, returning, returnStop, screenScale, media, showPane: () => send('show') }),
   })
 }
 
@@ -350,10 +408,41 @@ const restricted =
 const closed = { status: 401, body: { error: '当前办公室已切换。' } }
 const unavailable = { status: 503, body: { error: '暂时无法连接主智能体。' } }
 
-function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false) {
+// Never put the map atlases and mascot video in every iframe's srcdoc.
+// Only the installed pages are accepted here. A trip owns one set of Blobs
+// and each fresh sandbox gets references through its private MessagePort.
+const documents = new WeakMap<OfficePages, { html: string; files: Record<string, Blob> }>()
+function mediaBytes(base64: string) {
+  const typed = Uint8Array as Uint8ArrayConstructor & { fromBase64?: (input: string) => Uint8Array<ArrayBuffer> }
+  if (typed.fromBase64) return typed.fromBase64(base64)
+  const bytes = atob(base64)
+  const binary = new Uint8Array(bytes.length)
+  for (let i = 0; i < bytes.length; ++i) binary[i] = bytes.charCodeAt(i)
+  return binary
+}
+function sceneDocument(pages: OfficePages) {
+  const cached = documents.get(pages)
+  if (cached) return cached
+  const marker = '<script type="application/json" id="town-media">'
+  const start = pages.html.indexOf(marker)
+  if (start < 0) return { html: pages.html, files: undefined }
+  const end = pages.html.indexOf('</script>', start)
+  const files: Record<string, Blob> = {}
+  const manifest: Record<string, string> = JSON.parse(pages.html.slice(start + marker.length, end))
+  for (const [key, url] of Object.entries(manifest)) {
+    const type = url.slice(5, url.indexOf(';'))
+    const binary = mediaBytes(url.slice(url.indexOf(',') + 1))
+    files[key] = new Blob([binary], { type })
+  }
+  const doc = { html: pages.html.slice(0, start) + pages.html.slice(end + '</script>'.length), files }
+  documents.set(pages, doc)
+  return doc
+}
+
+function sandbox(doc: Document, source: string, conversation: boolean, loaded: () => void, projection = false, live = false, canChat = false, pinnedPoints = false, canUseComputer = false, returning?: 'office' | 'home', screenScale = 1, previous?: HTMLIFrameElement) {
   const win = doc.defaultView!
   const nonce = win.crypto.randomUUID()
-  const frame = doc.createElement('iframe')
+  const frame = previous ?? doc.createElement('iframe')
   const { port1, port2 } = new win.MessageChannel()
   frame.sandbox.add('allow-scripts')
   frame.referrerPolicy = 'no-referrer'
@@ -362,18 +451,20 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
   frame.style.cssText =
     'display:block;border:0;width:100%;height:100%;min-width:0;min-height:0;flex:1;background:transparent'
   let theme = workspaceColorScheme(doc)
+  const language = () => doc.documentElement.dataset.odysseyLocale === 'en' ? 'en' : 'zh'
+  let locale = language()
   frame.style.colorScheme = theme
-  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints})`
+  const boot = `(${installOfficePort.toString()})(${JSON.stringify(nonce)},${conversation},"${theme}","${locale}","${returning ? 'office' : preferredVenue(win)}",${projection},${live},${canChat},${pinnedPoints},${canUseComputer},${JSON.stringify(returning)},${screenScale})`
   // Local files selected by the viewer are blob URLs owned by the scene.
   // Keep both sandbox documents offline and the chat frame media-free.
   const policy = conversation ? restricted : restricted + '; media-src blob:'
-  frame.srcdoc = source.replace(
+  let page = source.replace(
     '<head>',
     () =>
       '<head><meta http-equiv="Content-Security-Policy" content="' + policy + '"><script>' + boot + '</script>',
   )
   let ready = false
-  frame.addEventListener('load', () => {
+  function onLoad() {
     if (!frame.isConnected || !frame.contentWindow) return
     if (ready) {
       port1.close()
@@ -382,23 +473,38 @@ function sandbox(doc: Document, source: string, conversation: boolean, loaded: (
     frame.contentWindow.postMessage(nonce, '*', [port2])
     ready = true
     loaded()
-  })
+  }
+  function load() {
+    frame.addEventListener('load', onLoad)
+    frame.srcdoc = page
+    page = ''
+  }
+  if (!previous) load()
   return {
     frame,
+    load,
     port: port1,
-    setTheme(next: Theme) {
-      if (theme === next) return
+    setAppearance(next: Theme) {
+      const nextLocale = language()
+      if (theme === next && locale === nextLocale) return
+      locale = nextLocale
       theme = next
       frame.style.colorScheme = theme
-      port1.postMessage({ theme })
+      port1.postMessage({ theme, locale })
     },
     get ready() {
       return ready
     },
-    dispose() {
+    dispose(handoff?: (frame: HTMLIFrameElement) => boolean) {
+      frame.removeEventListener('load', onLoad)
+      port1.onmessage = null
       port1.close()
       if (!ready) port2.close()
+      if (ready && handoff?.(frame)) return
       frame.remove()
+      // Drop the large document even if a pending reply still holds the
+      // frame. Removing srcdoc while connected would start a navigation.
+      frame.removeAttribute('srcdoc')
     },
   }
 }
@@ -593,6 +699,7 @@ export function mountDigitalOffice(
   settings?: OfficeControls & { topbar: HTMLElement },
   theater?: TheaterService,
   library?: LibraryMount,
+  computers?: ReturnType<typeof mountTownComputers>,
 ) {
   const doc = container.ownerDocument,
     win = doc.defaultView!
@@ -629,7 +736,10 @@ export function mountDigitalOffice(
   style.textContent = `
     [data-theater-drop] { background:#65cee342; -webkit-app-region:no-drag; }
     [data-theater-drop][data-over] { background:#64d6e674; }
-    body:has([data-theater-drop][data-over]) > .knowledge-pointer-drag-preview { opacity:0; }
+    body:has([data-theater-drop][data-over]) { --odyssey-theater-drop:on; }
+    @container style(--odyssey-theater-drop:on) {
+      :root body > .knowledge-pointer-drag-preview { opacity:0; }
+    }
     [data-theater-drop] span {
       pointer-events:none; white-space:nowrap; position:absolute; transform:translate(-50%,-50%);
       padding:8px 14px; color:#fff; font-size:13px; font-weight:550; border-radius:9px;
@@ -696,10 +806,26 @@ export function mountDigitalOffice(
     scene.port.postMessage({ groupEdit: { text, version, submit }, revision })
     renderComposer()
   }
-  const scene = sandbox(doc, pages.html, false, () => {
+  // Start directly at the verified destination. Do not wait for a painted
+  // town map before providing the bookmark to the scene.
+  let returnTo = computers?.takeReturn()
+  // Read the current roster while the returning house parses its scene.
+  // Only the first matching request of this mount may consume that read.
+  let returningHomes: { org?: string; revision: number; reply: Promise<OfficeReply> } | undefined
+  const source = sceneDocument(pages)
+  const vacant = returnTo?.previous ? undefined : computers?.takeVacant()
+  const previous = returnTo?.previous ?? vacant?.frame
+  const scene = sandbox(doc, source.html, false, () => {
+    // On a busy machine the sandbox process itself can take longer than
+    // the fallback. Never remove the wordmark over an empty document.
+    // Once loaded, reveal a failed WebGL startup's own error if needed.
+    if (opening) revealTimeout = win.setTimeout(revealTown, 15000)
+    if (returnTo) scene.port.postMessage({ computerReturn: returnTo.stop, revision })
     reconcileLobbyPanel()
     mountTab()
-  }, !!theater, !!theater?.connect, !!settings?.direct, !!settings)
+  }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers,
+  returnTo && ('desk' in returnTo.stop ? 'office' : 'home'), computers?.sceneScale, previous)
+  if (source.files) scene.port.postMessage({ townMedia: source.files })
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
   let entered: Venue | undefined
@@ -886,15 +1012,15 @@ export function mountDigitalOffice(
   // replace either document on theme changes, even while its tab is hidden.
   const themes = new win.MutationObserver(() => {
     const next = workspaceColorScheme(doc)
-    scene.setTheme(next)
-    right?.setTheme(next)
+    scene.setAppearance(next)
+    right?.setAppearance(next)
     syncDirect()
     renderComposer()
     twin?.theme(next === 'dark')
   })
   themes.observe(doc.documentElement, {
     attributes: true,
-    attributeFilter: ['data-odyssey-theme', 'data-theme', 'class'],
+    attributeFilter: ['data-odyssey-theme', 'data-odyssey-locale', 'data-theme', 'class'],
   })
   themes.observe(doc.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
   const hidePane = () => {
@@ -915,12 +1041,18 @@ export function mountDigitalOffice(
     if (!entered && !lobbyPanelRequested && doc.body.dataset.odysseyGlobalRightOpen === 'true' &&
         doc.body.dataset.appFactoryChatSession === sessionId) hidePane()
   }
+  // The Explore menu and navigation shortcuts open game tabs directly,
+  // without clicking the global panel toggle.
+  function panelGameOpening() {
+    if (active() && !entered) lobbyPanelRequested = true
+  }
   function panelToggle(event: MouseEvent) {
     if (active() && !entered && event.target instanceof win.Element &&
         event.target.closest('[data-odyssey-panel-entry="right"][aria-expanded="false"]')) lobbyPanelRequested = true
   }
   win.addEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
   doc.addEventListener('click', panelToggle, true)
+  doc.addEventListener('sherlock:panel-game-opening', panelGameOpening)
   const show = () => {
     if (!active() || !sessionId) return
     lobbyPanelRequested = true
@@ -939,6 +1071,26 @@ export function mountDigitalOffice(
     stopTrackingPointer()
     scene.port.postMessage('scene-pointer-left')
   }
+  async function enterComputer(stop: TownComputerStop, ratio: number, shot?: ComputerFlight) {
+    if (!computers || !active() || !sessionId || !scene.ready || !stop || typeof stop !== 'object' ||
+        !Number.isSafeInteger(stop.index) || stop.index < 0 || !stop.id || typeof stop.id !== 'string' ||
+        !Number.isFinite(ratio) || ratio <= 0) return false
+    // Resolve the label from the latest verified roster. An avatar may have
+    // moved, lost its assignment or left the organization during the flight.
+    let person: Identity | undefined
+    if ('desk' in stop) {
+      if ('lot' in stop || typeof stop.desk !== 'string' || !stop.desk || entered !== 'office' ||
+          lastSnapshot?.venue !== entered || !Array.isArray(lastSnapshot.agents)) return false
+      person = lastSnapshot.agents.find(p => !p.visiting && p.id === stop.id && p.deskId === stop.desk)
+    } else {
+      if (entered || study || guard || !neighborhood || neighborhood.organization?.id !== stop.org) return false
+      person = neighborhood.homes.find(p => p.id === stop.id && p.lot === stop.lot)
+    }
+    if (!person) return false
+    const box = scene.frame.getBoundingClientRect()
+    if (!box.width || !box.height) return false
+    return computers.enter(stop, person.owner || person.name, box, pages, shot)
+  }
   scene.port.onmessage = async ({ data }) => {
     if (data?.scenePointer === true) {
       if (disposed) return
@@ -949,6 +1101,12 @@ export function mountDigitalOffice(
     }
     if (data?.townPresented === true) {
       if (active()) revealTown()
+      return
+    }
+    if (data?.computerEnter) {
+      const turn = data.revision
+      if (turn === revision && !await enterComputer(data.computerEnter, data.ratio, data.shot).catch(() => false) &&
+          !disposed && turn === revision) scene.port.postMessage({ computerCancel: true, revision })
       return
     }
     if (data === 'show') {
@@ -1238,8 +1396,12 @@ export function mountDigitalOffice(
         : action === 'notice-media' ? { action, id:data.data.id, revision:data.data.revision, index:data.data.index }
         : action === 'notice-screen' ? { action }
         : action === 'notices' ? { action, before: data.data.before } : { action, officeSession: scope, fromVenue }
+      const initialHomes = action === 'homes' ? returningHomes : undefined
+      if (action === 'homes') returningHomes = undefined
+      const prefetched = returnTo && initialHomes && !cached && initialHomes.revision === attempt &&
+        initialHomes.org === data.data.org ? initialHomes.reply : undefined
       let result: OfficeReply = available()
-        ? await request(query).catch(() => unavailable)
+        ? await (prefetched ?? request(query).catch(() => unavailable))
         : closed
       if (action === 'homes' && available() && order === homesRead) {
         if (result.status === 304 && cached?.stamp && cached === neighborhood)
@@ -1384,19 +1546,25 @@ export function mountDigitalOffice(
       doc.querySelector<HTMLElement>(conversationRoot + '[data-research-active="true"]') ??
       doc.querySelector<HTMLElement>(conversationRoot)
     if (!tab) return detach()
-    if (tab !== panel || !right?.frame.isConnected) {
+    if (tab !== panel || (right && !right.frame.isConnected)) {
       detach()
       panel = tab
       tabSize.observe(tab)
-      right = sandbox(doc, pages.conversation, true, publishHistory)
       panel.setAttribute('data-office-conversation', '')
       panel.removeAttribute('data-office-guard')
       panel.removeAttribute('data-office-direct')
       // A tab replacement may clone stale DOM without its React bindings.
       panel.querySelectorAll(':scope > .im-office-composer, :scope > iframe[data-digital-office], :scope > .im-community-chat, :scope > #hills-guard').forEach(el => el.remove())
-      panel.append(right.frame)
+      // The draft belongs to the workspace even while the transcript is hidden.
       composer = settings?.composer?.(panel, editGroup)
       publishHistory()
+    }
+    // The welcome portraits have their own WebGL context. Wait for the
+    // first visible tab, then keep its document and draft across toggles.
+    if (!right && tab.dataset.researchActive !== 'false' && doc.body.dataset.odysseyGlobalRightOpen !== 'false' &&
+        !tab.closest('[hidden], [aria-hidden=true], [inert]')) {
+      right = sandbox(doc, pages.conversation, true, publishHistory)
+      tab.prepend(right.frame)
     }
     syncDirect()
   }
@@ -1408,19 +1576,23 @@ export function mountDigitalOffice(
     childList: true,
     subtree: true,
     attributes: true,
-    attributeFilter: ['data-research-active', 'hidden', 'aria-hidden', 'inert'],
+    attributeFilter: ['data-research-active', 'data-odyssey-global-right-open', 'hidden', 'aria-hidden', 'inert'],
   })
   doc.head.append(style)
   let opening = container.querySelector<HTMLElement>(':scope > [data-town-opening]')
   let revealTimeout = 0
   function revealTown() {
     const layer = opening
+    const trip = returnTo
+    returnTo = undefined
+    returningHomes = undefined
+    trip?.presented(scene.frame)
     if (!layer) return
     opening = null
     win.clearTimeout(revealTimeout)
     layer.style.pointerEvents = 'none'
     scene.frame.style.removeProperty('opacity')
-    if (win.matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove()
+    if (trip || win.matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove()
     scene.frame.animate([{opacity: 0}, {opacity: 1}], { duration: 320, easing: 'ease-out' })
     const exit = layer.animate([{opacity: 1}, {opacity: 0}], {
       duration: 320, easing: 'cubic-bezier(.3,0,.25,1)', fill: 'forwards',
@@ -1435,14 +1607,26 @@ export function mountDigitalOffice(
     if (mounted || !sessionId || !active() || !container.clientWidth || !container.clientHeight) return
     mounted = true
     initial.disconnect()
+    if (returnTo && 'lot' in returnTo.stop) {
+      const { org } = returnTo.stop
+      returningHomes = { org, revision, reply: request({ action: 'homes', org }).catch(() => unavailable) }
+    }
     hidePane()
+    const moved = vacant ? vacant.attach(container) : returnTo?.reattach(container, scene.frame)
+    if (previous) {
+      if (!moved || doc.hidden) scene.load()
+      else win.requestAnimationFrame(() => {
+        if (!disposed && scene.frame.isConnected) scene.load()
+      })
+    }
     if (opening) {
-      // Leave the native workspace visible behind the logo while layers decode.
-      scene.frame.style.opacity = '0'
-      container.prepend(scene.frame)
-      // A failed document must not hide its own error behind the wordmark.
-      revealTimeout = win.setTimeout(revealTown, 15000)
-    } else container.replaceChildren(scene.frame)
+      // The map signals readiness after its first WebGL animation frame.
+      // Keep even a reused cross-process frame eligible to paint while the
+      // wordmark is up. A return flight already covers the whole frame.
+      if (!returnTo) scene.frame.style.opacity = '0.01'
+      if (!moved) container.prepend(scene.frame)
+    } else if (!moved) container.replaceChildren(scene.frame)
+    returnTo?.mount(scene.frame)
   }
   initial.observe(container)
   mountScene()
@@ -1453,10 +1637,12 @@ export function mountDigitalOffice(
     dispose() {
       if (disposed) return
       disposed = true
+      returnTo?.cancel()
       win.clearTimeout(revealTimeout)
       opening?.remove()
       win.removeEventListener('sherlock:global-right-panel-state', reconcileLobbyPanel)
       doc.removeEventListener('click', panelToggle, true)
+      doc.removeEventListener('sherlock:panel-game-opening', panelGameOpening)
       stopTrackingPointer()
       initial.disconnect()
       observer.disconnect()
@@ -1474,7 +1660,8 @@ export function mountDigitalOffice(
       voice.dispose()
       disconnectStage()
       projection?.dispose()
-      scene.dispose()
+      scene.dispose(computers?.handoff)
+      vacant?.release()
       style.remove()
     },
   }

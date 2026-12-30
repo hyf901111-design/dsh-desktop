@@ -165,6 +165,7 @@ it('opens the existing peer thread on the right, synchronizes both ways and keep
     await left.waitFor()
     const sidebar = page.locator('#odyssey-right-workspace-panel')
     expect(await sidebar.isVisible()).toBe(false)
+    expect(await page.locator('iframe[data-digital-office=conversation]').count()).toBe(0)
     // On a cold launch the shell can restore a previously open panel
     // after the map has mounted. A later manual expansion must still win.
     const restorePanel = () => page.evaluate(() => {

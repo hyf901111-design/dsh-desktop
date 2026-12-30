@@ -1,14 +1,13 @@
 import {beforeAll,afterAll,expect,it} from 'vitest'
 import {readFile,mkdir} from 'node:fs/promises'
 import {createServer} from 'node:http'
-import {createRequire} from 'node:module'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
-const require=createRequire(import.meta.url)
 let browser,server,origin,source,bootstrap
 beforeAll(async()=>{
- const grid=require('../scripts/lib/research-grid-workbench.mjs'),financial=require('../scripts/lib/financial-widget-client.mjs'),data=require('../scripts/lib/component-data-refresh.mjs'),creation=require('../scripts/lib/canvas-creation-tools.mjs')
- source=creation.patchCanvasCreationTools(grid.patchResearchGridWorkbench(financial.patchFinancialWidgetClient(data.patchComponentDataRefresh(grid.restoreResearchGridWorkbench(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))))))
+ // Use the complete installed bundle. Reapplying just the grid layer to
+ // a resident conversation discards the board tabs and replay wrappers.
+ source=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
  const output=await build({stdin:{resolveDir:process.cwd(),contents:`import * as React from 'react';import * as jsx from 'react/jsx-runtime';import * as ReactDOM from 'react-dom';import {createRoot} from 'react-dom/client';
  window.__testReact={React,jsx,ReactDOM,createRoot};`},bundle:true,platform:'browser',format:'iife',write:false})
  bootstrap=output.outputFiles[0].text
@@ -16,10 +15,11 @@ beforeAll(async()=>{
  const pw=await import(/* @vite-ignore */pathToFileURL(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
  browser=await pw.chromium.launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
-afterAll(async()=>{await browser?.close();await new Promise(resolve=>server?.close(resolve))})
+afterAll(async()=>{await browser?.close();if(server)await new Promise(resolve=>server.close(resolve))})
 it('keeps real canvas connection endpoints on visible circles across themes, scrolling and source binding',async()=>{
  const page=await browser.newPage({viewport:{width:1200,height:820}}),errors=[];page.on('pageerror',e=>errors.push(e.message))
  try{
+  page.setDefaultTimeout(4300)
   await page.goto(origin);await page.addStyleTag({content:'html,body{margin:0;height:100%}#fixture{position:relative;width:1000px;height:760px;margin:20px 0 0 36px}[data-research-canvas]{position:relative!important;width:1000px!important;--odyssey-workspace-header-height:0px!important;border:2px solid transparent!important}[data-research-content-layer]{min-height:1200px!important}'})
   await page.addScriptTag({content:bootstrap})
   await page.evaluate(()=>{window.__ModuleLoader__={load:d=>window.__descriptor=d};window.dshDesktop={financialWidget:{request:async q=>q.action==='history'?{bars:[{date:'2026-10-19',open:10,high:12,low:9,close:11,volume:100}]}:{quotes:(q.symbols||[]).map(s=>({...s,price:11,changePercent:1})),receivedAt:'2026-10-21T00:00:00Z',source:'测试源'}}}})
@@ -35,6 +35,8 @@ it('keeps real canvas connection endpoints on visible circles across themes, scr
    createRoot(document.querySelector('#fixture')).render(React.createElement(bundle.ResearchCanvas,{sessionId:'port-browser',t:x=>x,researchWorkspaces:registry,selectionGeneration:{disabled:false,generate:async request=>{window.__generated.push(request);return {ok:true,taskId:'fixture'}}},actions:{setResearchRightTab(){}}}))
   })
   const ids=await page.evaluate(()=>window.__ids),root=page.locator('[data-research-canvas]'),card=page.locator('[data-research-node-id="'+ids.draft+'"]'),output=page.locator('[data-financial-port-node="'+ids.quote+'"][data-financial-port=output]'),input=card.locator('[data-financial-port=input]')
+  await expect.poll(()=>page.locator('[data-research-node-id]').count()).toBe(2)
+  expect(errors).toEqual([])
   await input.waitFor();await output.waitFor()
   const footer=card.locator('[data-workbench-smart-footer]')
   await expect.poll(()=>footer.count()).toBe(1)
@@ -65,7 +67,7 @@ it('keeps real canvas connection endpoints on visible circles across themes, scr
   expect(await footer.textContent()).toContain('已连接 1 个组件')
   await mkdir('/tmp/smart-container-ports-20261021',{recursive:true})
   for(const [mode,label] of [['light','浅色模式'],['dark','深色模式'],['enterprise','易方达模式'],['openterminal','彭博模式']]){
-   await page.getByRole('radio',{name:label,exact:true}).click();await expect.poll(()=>root.getAttribute('data-workbench-style')).toBe(mode);await assertCenters()
+   await page.locator('[data-workbench-theme-toggle]').click();await page.getByRole('menuitemradio',{name:label,exact:true}).click();await expect.poll(()=>root.getAttribute('data-workbench-style')).toBe(mode);await assertCenters()
    for(const port of [input,output])await expect.poll(()=>port.evaluate(el=>getComputedStyle(el.querySelector('span')).backgroundColor===getComputedStyle(el).color)).toBe(true)
    await root.evaluate(el=>el.scrollTop=50);await assertCenters();await root.evaluate(el=>el.scrollTop=0)
    await page.screenshot({path:'/tmp/smart-container-ports-20261021/'+mode+'.png'})
@@ -81,7 +83,7 @@ it('keeps real canvas connection endpoints on visible circles across themes, scr
   await basedFooter.waitFor();await basedCard.scrollIntoViewIfNeeded()
   expect(await page.locator('[data-financial-port-node="'+based.source+'"][data-financial-port=input]').count()).toBe(1)
   for(const [mode,label] of [['light','浅色模式'],['dark','深色模式'],['enterprise','易方达模式'],['openterminal','彭博模式']]){
-   await page.getByRole('radio',{name:label,exact:true}).click();await expect.poll(()=>root.getAttribute('data-workbench-style')).toBe(mode)
+   await page.locator('[data-workbench-theme-toggle]').click();await page.getByRole('menuitemradio',{name:label,exact:true}).click();await expect.poll(()=>root.getAttribute('data-workbench-style')).toBe(mode)
    expect(await basedCard.locator('[data-financial-port=input]').count()).toBe(0);expect(await basedFooter.textContent()).toBe('基于 1 个组件')
    const inset=await basedFooter.evaluate(el=>{const r=el.getBoundingClientRect(),text=el.querySelector('.ew-smart-create-status').getBoundingClientRect();return text.left-r.left})
    expect(inset).toBe(10);expect(await basedCard.locator('textarea').inputValue()).toBe('保留我的基准和需求')

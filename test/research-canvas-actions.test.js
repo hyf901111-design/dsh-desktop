@@ -6,6 +6,22 @@ function fixture() {
  return {controller,read:()=>state,commits:()=>commits,edit:()=>{state={...state,artifacts:state.artifacts.map(n=>({...n,title:'manual'}))}},deny:()=>{writable=false}}
 }
 describe('画布统一操作协议',()=>{
+ it('撤销回执列出原操作的更新和移除对象，重试不再操作画板',async()=>{
+  const {controller,read}=fixture()
+  const original=read()
+  const {revision}=await controller.inspect({})
+  const applied=await controller.apply({requestId:'modify',revision,changes:[
+   {op:'update',id:'a',fields:{title:'新版'}},
+   {op:'remove',ids:['b']}
+  ]})
+  expect(applied.changedIds).toEqual(['a','b'])
+  const request={requestId:'restore',revision:applied.revision,actionId:applied.actionId}
+  applied.changedIds.length=0
+  const undone=await controller.undo(request)
+  expect(undone).toMatchObject({status:'applied',changedIds:['a','b'],canUndo:false})
+  expect(await controller.undo(request)).toEqual(undone)
+  expect(read()).toEqual(original)
+ })
  it('validates an entire batch before any mutation',async()=>{const f=fixture(),s=await f.controller.inspect({});await expect(f.controller.apply({requestId:'1',revision:s.revision,changes:[{op:'remove',ids:['a']},{op:'update',id:'b',fields:{authorizationId:'bad'}}]})).rejects.toThrow();expect(f.commits()).toBe(0);expect(f.read().artifacts).toHaveLength(2)})
  it('rejects coordinates combined with arrange before changing any card',async()=>{const f=fixture(),s=await f.controller.inspect({});await expect(f.controller.apply({requestId:'mixed',revision:s.revision,changes:[{op:'update',id:'a',fields:{x:448}},{op:'arrange'}]})).rejects.toThrow(/不能与坐标/);expect(f.commits()).toBe(0);expect(f.read().artifacts[0].x).toBe(0)})
  it('combines changes, retries idempotently and undoes a single transaction',async()=>{const f=fixture(),s=await f.controller.inspect({});const args={requestId:'1',revision:s.revision,changes:[{op:'update',id:'a',fields:{excerpt:'new'}},{op:'remove',ids:['b']}]};const r=await f.controller.apply(args);expect(f.read().artifacts[0].excerpt).toBe('new');expect(await f.controller.apply(args)).toEqual(r);expect(f.commits()).toBe(1);await f.controller.undo({requestId:'2',revision:r.revision,actionId:r.actionId});expect(f.read().artifacts).toHaveLength(2);expect(f.read().artifacts[0].excerpt).toBe('old')})

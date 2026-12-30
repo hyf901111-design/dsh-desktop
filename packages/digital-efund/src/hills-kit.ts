@@ -1,5 +1,36 @@
 import * as T from 'three'
 
+// Keep the original camera, MSAA and pixel grid, but allocate one strip
+// of the atlas at a time. A four-pixel gutter keeps the 2x downsampling
+// filter away from the cut. Both town atlases use a 432px-high buffer.
+export function paintAtlas(renderer: T.WebGLRenderer, target: HTMLCanvasElement, sample: 1 | 2, draw: () => void) {
+  const canvas = renderer.domElement
+  const rows = Math.ceil(target.height / 4)
+  const gutter = sample === 2 ? 4 : 0
+  const width = target.width * sample
+  const height = (rows + gutter * 2) * sample
+  if (renderer.getPixelRatio() !== 1 || canvas.width < width || canvas.height !== height) {
+    // Three writes width first. Avoid briefly allocating the full atlas
+    // width at the old street's (possibly portrait) drawing-buffer height.
+    if (canvas.height > height && canvas.width < width) canvas.height = 1
+    renderer.setDrawingBufferSize(width, height, 1)
+  }
+  const ctx = target.getContext('2d')!
+  ctx.imageSmoothingQuality = 'high'
+  for (let y = 0; y < target.height; y += rows) {
+    const top = Math.max(0, Math.min(y - gutter, target.height - height / sample))
+    // GL measures from the bottom. Canvas and the map measure from the top.
+    renderer.setViewport(0, (top - target.height) * sample + height, width, target.height * sample)
+    draw()
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(0, y, target.width, rows)
+    ctx.clip()
+    ctx.drawImage(canvas, 0, 0, width, height, 0, top, target.width, height / sample)
+    ctx.restore()
+  }
+}
+
 type Finish = 'stone' | 'light' | 'glow' | 'shade'
 type Form =
   | 'block'
@@ -18,7 +49,7 @@ type Form =
   | 'vault'
   | 'mansard'
   | 'shed'
-type Pieces = { form: Form; finish: Finish; matrices: T.Matrix4[]; tints: T.Color[]; lots: number[] }
+type Pieces = { form: Form; finish: Finish; matrices: number[]; tints: number[]; lots: number[] }
 const pi = Math.PI
 
 // A few indexed silhouettes keep the outline crisp even when the camera
@@ -151,16 +182,18 @@ function shape(form: Form): T.BufferGeometry {
 }
 
 export function disposeScene(root: T.Object3D) {
+  const geometry = new Set<T.BufferGeometry>()
   root.traverse((node) => {
     if (node instanceof T.InstancedMesh) node.dispose()
-    if (node instanceof T.Mesh) node.geometry.dispose()
+    if (node instanceof T.Mesh) geometry.add(node.geometry)
   })
+  for (const item of geometry) item.dispose()
   root.removeFromParent()
 }
 
 export class Avenue {
   private pieces = new Map<string, Pieces>()
-  private placements: { mesh: T.InstancedMesh; placements: Map<number, number[]>; matrices: T.Matrix4[] }[] = []
+  private placements: { mesh: T.InstancedMesh; placements: Map<number, number[]>; saved?: Float32Array }[] = []
   readonly root = new T.Group()
   private hidden = 0
   constructor(
@@ -180,24 +213,27 @@ export class Avenue {
       group = { form, finish, matrices: [], tints: [], lots: [] }
       this.pieces.set(key, group)
     }
-    group.matrices.push(m)
-    group.tints.push(new T.Color(color))
+    m.toArray(group.matrices, group.matrices.length)
+    group.tints.push(color)
     group.lots.push(lot)
   }
   finish() {
+    const shapes = new Map<Form, T.BufferGeometry>()
+    const color = new T.Color()
     for (const { form, finish, matrices, tints, lots } of this.pieces.values()) {
-      const mesh = new T.InstancedMesh(shape(form), this.finishes[finish], matrices.length)
+      let geometry = shapes.get(form)
+      if (!geometry) shapes.set(form, (geometry = shape(form)))
+      const mesh = new T.InstancedMesh(geometry, this.finishes[finish], lots.length)
+      mesh.instanceMatrix.array.set(matrices)
       const placements = new Map<number, number[]>()
-      matrices.forEach((m, i) => {
-        mesh.setMatrixAt(i, m)
-        mesh.setColorAt(i, tints[i]!)
-        const lot = lots[i]!
+      lots.forEach((lot, i) => {
+        mesh.setColorAt(i, color.setHex(tints[i]!))
         if (!lot) return
         let indices = placements.get(lot)
         if (!indices) placements.set(lot, (indices = []))
         indices.push(i)
       })
-      if (placements.size) this.placements.push({ mesh, placements, matrices })
+      if (placements.size) this.placements.push({ mesh, placements })
       mesh.castShadow = mesh.receiveShadow = finish === 'stone'
       mesh.computeBoundingSphere()
       if (finish === 'glow') mesh.renderOrder = 2
@@ -211,9 +247,26 @@ export class Avenue {
   cutaway(lot: number) {
     if (this.hidden === lot) return
     const blank = new T.Matrix4().makeTranslation(0, -2000, 0)
-    for (const { mesh, placements, matrices } of this.placements) {
-      for (const i of placements.get(this.hidden) ?? []) mesh.setMatrixAt(i, matrices[i]!)
-      for (const i of placements.get(lot) ?? []) mesh.setMatrixAt(i, blank)
+    // Keep a copy only of the instances hidden at this moment. The other
+    // blocks need neither a duplicate matrix array nor a GPU upload.
+    for (const group of this.placements) {
+      const { mesh, placements, saved } = group
+      const previous = placements.get(this.hidden)
+      const next = placements.get(lot)
+      if (!previous && !next) continue
+      const data = mesh.instanceMatrix.array
+      if (previous && saved) {
+        previous.forEach((i, j) => data.set(saved.subarray(j * 16, j * 16 + 16), i * 16))
+        group.saved = undefined
+      }
+      if (next) {
+        const backup = new Float32Array(next.length * 16)
+        next.forEach((i, j) => {
+          backup.set(data.subarray(i * 16, i * 16 + 16), j * 16)
+          mesh.setMatrixAt(i, blank)
+        })
+        group.saved = backup
+      }
       mesh.instanceMatrix.needsUpdate = true
     }
     this.hidden = lot
@@ -253,7 +306,7 @@ export class Builder {
     finish: Finish = 'stone',
   ) {
     const frame = new T.Matrix4().makeScale(w, h, d).setPosition(x, y, z)
-    this.avenue.add(form, finish, this.basis.clone().multiply(frame), tint, this.lot)
+    this.avenue.add(form, finish, frame.premultiply(this.basis), tint, this.lot)
   }
   box(x: number, y: number, z: number, w: number, h: number, d: number, color: number, finish: Finish = 'stone') {
     this.shape('block', x, y, z, w, h, d, color, finish)

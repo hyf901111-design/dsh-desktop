@@ -9,6 +9,8 @@ const require = createRequire(import.meta.url), React = require('react'), jsx = 
 it('keeps snapshots stable for unchanged nodes and compiles the complete production patch twice', async () => {
   const source=patchCanvasCreationTools(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8'))
   expect(patchCanvasCreationTools(source)).toBe(source)
+  expect(source).toContain('setError(workbenchText("当前客户端暂不支持语音输入。"))')
+  expect(source).not.toContain('Voice input requires the local macOS client.')
   expect(()=>new Script(source)).not.toThrow()
   const start=source.indexOf('function researchWorkspaceSnapshot('),end=source.indexOf('function canonicalResearchGenerationEvent',start)
   const freeze=runInNewContext(source.slice(start,end)+';researchWorkspaceSnapshot')

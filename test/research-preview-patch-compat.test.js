@@ -11,6 +11,17 @@ function resident(){
  for(const[file,strip]of [['home-guide-presentation-native','stripHomeGuidePresentationNative'],['home-guide-native','stripHomeGuideNative']])source=require('../scripts/lib/'+file+'.mjs')[strip](source)
  return require('../scripts/lib/research-grid-workbench.mjs').restoreResearchGridWorkbench(source)
 }
+it('restores the former empty viewport replacement only inside its resize callback',()=>{
+ const {restoreResearchGridWorkbench}=require('../scripts/lib/research-grid-workbench.mjs')
+ const width='const availableWidth=researchCanvasUnobscuredWidth(bounds,panelBounds);'
+ const start='window.__ModuleLoader__.load({resize(){\nconst panelBounds=panel?.getBoundingClientRect();\n    '
+ const end='\n    if(panel!==observedPanel){}\n}})'
+ const old='/* EWORK_GRID_WORKBENCH_BEGIN *//* EWORK_GRID_WORKBENCH_END */\n'+start+end+
+  '\n/* EWORK_GRID_RESTORE '+JSON.stringify([[width,'']])+' */'
+ expect(restoreResearchGridWorkbench(old)).toBe(start+width+end)
+ expect(()=>restoreResearchGridWorkbench(old.replace('observedPanel','changedPanel'))).toThrow('viewport restore slot')
+ expect(()=>restoreResearchGridWorkbench(old+start+end)).toThrow('viewport restore slot')
+})
 it('normalizes repeated manual content sinks to one real registration and preserves bytes on reinstall',()=>{
  const {patchAudioClient}=require('../scripts/lib/audio-client.mjs'),{patchAttachmentClient}=require('../scripts/lib/attachment-client.mjs')
  const {patchCalendarToolClient}=require('../scripts/lib/calendar-tool-client.mjs')
@@ -37,6 +48,8 @@ it.each([
  const grid=require('../scripts/lib/research-grid-workbench.mjs')
  const legacy='(FinancialConnections,{rootRef,workspace,sessionId,snapshot,readOnly:sharedReadOnly})'
  const base=resident()
+ expect(base.startsWith('window.__ModuleLoader__.load(')).toBe(true)
+ expect(/panelBounds=panel\?\.getBoundingClientRect\(\);\s+const availableWidth=researchCanvasUnobscuredWidth\(bounds,panelBounds\);\s+if\(panel!==observedPanel\)/.test(base)).toBe(true)
  const original=residentConnection(base)
  const current=base.replace(original,call)
  expect(current.split(call)).toHaveLength(2)

@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest'
 import {JSDOM} from 'jsdom'
 import {financialFundamentalDataIssue,renderFinancialFundamental,FINANCIAL_FUNDAMENTAL_FIELDS} from '../packages/dsh-research-task-runtime/financial-fundamentals.js'
-import {WORKBENCH_EARLY_PLAN} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
+import {simulatedWorkbenchPlan} from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
 import {acceptArtifactOutput} from '../packages/dsh-research-task-runtime/artifact-output.js'
 import {readTemplateModel,templateFor} from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import {marketVariant,workbenchDesignTemplate} from '../packages/dsh-research-task-runtime/workbench-design-contract.js'
@@ -17,7 +17,7 @@ describe('company and financial disclosure templates',()=>{
  it.each(fundamentalFixtures)('retains the independent $variant contract and Figma source without guessing a sample',data=>{
   expect(financialFundamentalDataIssue(data)).toBeNull();const spec=JSON.parse(acceptArtifactOutput(JSON.stringify(data)));expect(readTemplateModel(spec).data).toEqual(data)
   expect(templateFor(data).figma).toMatch(/^1917:/);expect(templateFor(data).interactions.length).toBeGreaterThan(2);const design=workbenchDesignTemplate({type:'market',artifact:data});expect(researchMarketDimensions({containerSpec:spec})).toEqual({width:design.width,height:design.height})
-  expect(WORKBENCH_EARLY_PLAN).toContain(FINANCIAL_FUNDAMENTAL_FIELDS[data.variant]);expect(spec.html).toContain(data.asOf)
+  expect(simulatedWorkbenchPlan('market.'+data.variant)).toContain(FINANCIAL_FUNDAMENTAL_FIELDS[data.variant]);expect(spec.html).toContain(data.asOf)
  })
  it('rejects absent identity fields, unstated nulls, invented dates, unsafe URLs and duplicate companies',()=>{
   for(const patch of [{employeeCount:-1},{employeeCount:undefined},{ipoDate:'2026-02-30'},{website:'javascript:alert(1)'},{website:'https://user:password@example.com'},{phone:null,missing:{}},{registrations:[],registrationsMissing:''},{description:[],descriptionMissing:''}])expect(financialFundamentalDataIssue({...company,companies:[{...company.companies[0],...patch}]})).toBeTruthy()
@@ -35,7 +35,15 @@ describe('company and financial disclosure templates',()=>{
  })
  it('preserves negative amounts, percentages, per-share units and disclosure dates rather than summing or converting rows',()=>{
   const d=dom(statements);try{const doc=d.window.document;expect(doc.querySelector('thead').textContent).toContain('披露 2026-03-01');expect(doc.querySelector('[data-statement-row="netIncome"]').textContent).toContain('-40');expect(doc.querySelector('[data-statement-row="margin"]').textContent).toContain('%-46.6667');expect(doc.querySelector('[data-statement-row="eps"]').textContent).toContain('CNY / 股未提供2024年每股收益未返回0.08')
-   expect(doc.querySelectorAll('tbody tr')).toHaveLength(5);doc.querySelector('button').click();expect(doc.querySelector('[data-statement-row="software"]').hidden).toBe(true)
+   expect(doc.querySelectorAll('tbody tr')).toHaveLength(5);
+   const toggle=()=>doc.querySelector('tbody button[aria-expanded]')
+   const child=()=>doc.querySelector('[data-statement-row="software"]')
+   expect(child().hidden).toBe(false)
+   toggle().click()
+   expect(child().hidden).toBe(true)
+   expect(toggle().getAttribute('aria-expanded')).toBe('false')
+   toggle().click()
+   expect(child().hidden).toBe(false)
   }finally{d.window.close()}
  })
  it('offers only retrieved statement combinations and restores row selection after datasets are reordered',()=>{

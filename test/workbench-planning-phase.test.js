@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { registerWorkbenchExecutionPolicy, workbenchCreationRequest } from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
 import {componentCreationRequest} from '../packages/dsh-research-task-runtime/conversation-components-policy.js'
+import { FINANCIAL_PROFILE_FIELDS } from '../packages/dsh-research-task-runtime/financial-profile.js'
 import { registerWorkbench } from '../packages/dsh-research-task-runtime/workbench.js'
 import { validateWorkbench, workbenchPanelPrompt } from '../packages/dsh-research-task-runtime/workbench-plan.js'
 import { AIRLINE_REAL_WORKBENCH_REQUEST, AFFIRMATIVE_WORKBENCH_REQUESTS, NON_CREATION_WORKBENCH_REQUESTS } from './fixtures/workbench-creation-requests.js'
@@ -41,6 +42,11 @@ const planningTools = Object.freeze([
 ])
 const wireRequest = () => Object.freeze({ ...config, system: '原系统要求', messages: [], tools: planningTools })
 const invocation = (agent, name, args = {}, callId = name) => ({ agent, name, arguments: args, callId })
+function expectedPlanningSchema(parameters) {
+  const schema=structuredClone(parameters)
+  delete schema.properties.panels.items.properties.variant
+  return schema
+}
 async function registeredCreationSchema() {
   let tool
   const dispose = await registerWorkbench({ tools: { register: value => { tool = value; return () => {} } }, webServer: { register: () => () => {} } }, {},
@@ -146,12 +152,26 @@ describe('工作台数据获取与用户预算', () => {
     } finally { h.dispose() }
   })
 
+  it('gives only the requested financial field contracts to a simulated plan on its first turn', () => {
+    const h = harness()
+    try {
+      const draft = h.text({ session: session('创建模拟数据工作台，显示公司资料、年度财务报表和估值倍数。') })
+      for (const key of ['company-profile', 'financial-statements', 'valuation-multiples']) {
+        expect(draft).toContain(FINANCIAL_PROFILE_FIELDS[key])
+        expect(draft.split(FINANCIAL_PROFILE_FIELDS[key])).toHaveLength(2)
+      }
+      expect(draft).not.toContain(FINANCIAL_PROFILE_FIELDS.dividends)
+      expect(h.text({session:session('创建巡展工作台，使用自洽模拟数据')})).not.toContain('artifact.variant=')
+      expect(h.text({session:session('创建财务报表工作台，只使用已核验的真实披露数据。')})).not.toContain(FINANCIAL_PROFILE_FIELDS['financial-statements'])
+    } finally { h.dispose() }
+  })
+
   it('preserves comparison and concise progress guidance in the final model request', async () => {
     const tool=await registeredCreationSchema()
     const h=harness(undefined,[tool,...planningTools.slice(1)])
     const agent={session:session('做个A股宽基指数对比工作台，看看沪深300、中证500和创业板近三个月的表现')}
     const wire=await h.context(agent,{...wireRequest(),tools:[tool,...planningTools.slice(1)]})
-    expect(wire.tools[0].parameters).toBe(tool.parameters)
+    expect(wire.tools[0].parameters).toEqual(expectedPlanningSchema(tool.parameters))
     expect(wire.system).toContain('先理解用户问题和约束')
     expect(wire.system).toContain('不公开接口目录、来源选择原则')
     h.dispose()
@@ -248,11 +268,16 @@ describe('工作台数据获取与用户预算', () => {
     }
   })
 
-  it('does not expand a single popular ETF quote component into the eight-panel workbench preset', () => {
-    const h = harness(undefined, [{ name: 'public_data_query' }])
-    const text = h.text({ session: researchSession('创建一个国内热门基金报价组件') })
-    expect(text).toContain('publicData')
-    expect(text).not.toContain('"preset":"cn-hot-etf-live"')
+  it('does not expand a single popular ETF quote component into the eight-panel workbench preset', async () => {
+    const h = harness(undefined, planningTools)
+    try {
+      const agent = {session: researchSession('创建一个国内热门基金报价组件')}
+      const wire = await h.context(agent, wireRequest())
+      expect(wire.tools.map(tool=>tool.name)).toEqual(expect.arrayContaining(['research_workbench_create', 'public_data_query']))
+      expect(h.text(agent)).toContain('单卡只交一个面板')
+      expect(h.text(agent)).not.toContain('"preset":"cn-hot-etf-live"')
+      expect(wire.system).not.toContain('"preset":"cn-hot-etf-live"')
+    } finally { h.dispose() }
   })
 
   it('keeps the explicit Max and output cap through creation acceptance', async () => {
@@ -539,7 +564,7 @@ describe('工作台数据获取与用户预算', () => {
     const originalTool = await registeredCreationSchema(), request = { ...wireRequest(), tools: [originalTool] }, h = harness()
     for (const text of ['创建巡展工作台', '创建巡展工作台，使用自洽模拟数据', '创建工作台，真实营收使用已有数据，未来排期允许模拟数据', '创建工作台，不使用真实数据，只使用模拟数据', '创建工作台，真实行情，其他部分允许虚构记录']) {
       const planned = await h.context({ session: session(text) }, request)
-      expect(planned.tools[0].parameters).toBe(originalTool.parameters)
+      expect(planned.tools[0].parameters).toEqual(expectedPlanningSchema(originalTool.parameters))
       expect(planned.tools[0].parameters.properties.dataMode.enum).toEqual(['simulated', 'source'])
       expect(planned.tools[0].parameters.properties.generationMode.enum).toContain('deferred')
       expect(planned.tools[0].parameters.properties.panels.items.properties.type.enum).toContain('html')

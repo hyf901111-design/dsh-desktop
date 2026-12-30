@@ -3,13 +3,17 @@ import { createRequire } from 'node:module'
 import { promisify } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from 'node:fs/promises'
+import {
+  chmod, mkdir, mkdtemp, readdir, readFile, readlink, rename, stat, symlink, unlink, utimes, writeFile
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { installBundledPluginProfile } from '../src/main/bundled-plugin-profile'
+import * as macProfile from '../src/main/macos-profile-copy'
 import * as windowsProfile from '../src/main/windows-profile-copy'
+import { resetPluginProfile } from '../src/main/state/plugin-recovery'
 import { patchBetterSidebarClient } from '../scripts/lib/patch-sherlock-better-sidebar.mjs'
 import { patchSherlockOfficePreviewClient } from '../scripts/lib/patch-sherlock-office-preview.mjs'
 import { stripPptxResizePatch } from '../scripts/lib/pptx-resize-settle.mjs'
@@ -542,6 +546,55 @@ describe('bundled Sherlock plugin profile', () => {
     ).toBe('keep me\n')
   })
 
+  it.each(['missing', 'empty', 'directory'])('repairs a direct client entry on a same-version restart (%s)', async damage => {
+    const root = await temporaryDirectory('sherlock-profile-restart-repair')
+    const bundledProfilePath = await makeBundledProfile(root)
+    const options = { bundledProfilePath, userDataPath: path.join(root, 'data'), appVersion: '2.1.2' }
+    const client = 'dsh-better-sidebar/lib/client.js'
+    const manifestPath = path.join(bundledProfilePath, 'package.json')
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+    manifest.dependencies['dsh-better-sidebar'] = 'file:vendor/dsh-better-sidebar'
+    await writeFile(manifestPath, JSON.stringify(manifest))
+    await mkdir(path.join(bundledProfilePath, 'modules', path.dirname(client)), { recursive: true })
+    await writeFile(path.join(bundledProfilePath, 'modules', client), 'export default "sidebar"')
+    await installBundledPluginProfile(options)
+
+    const harness = path.join(options.userDataPath, 'harness')
+    const profile = path.join(harness, 'profiles/web')
+    const entry = path.join(profile, 'node_modules', client)
+    await writeFile(path.join(profile, 'marker'), 'original')
+    await writeFile(path.join(harness, 'settings.json'), '{}')
+    rmSync(entry)
+    if (damage === 'empty') await writeFile(entry, '')
+    if (damage === 'directory') await mkdir(entry)
+
+    const repair = await installBundledPluginProfile(options)
+    expect(repair.installed).toBe(true)
+    expect(await readFile(entry, 'utf8')).toBe('export default "sidebar"')
+    expect(await readFile(path.join(repair.backupDirectory!, 'marker'), 'utf8')).toBe('original')
+    expect(await readFile(path.join(harness, 'settings.json'), 'utf8')).toBe('{}')
+    expect((await installBundledPluginProfile(options)).installed).toBe(false)
+    expect(await readdir(path.join(harness, 'profile-sync-backups'))).toHaveLength(1)
+  })
+
+  it('preserves a deliberate recovery removal on restart and an application-only update', async () => {
+    const root = await temporaryDirectory('sherlock-profile-recovery-restart')
+    const options = { bundledProfilePath: await makeBundledProfile(root), userDataPath: path.join(root, 'data'), appVersion: '2.1.2' }
+    await installBundledPluginProfile(options)
+    const harness = path.join(options.userDataPath, 'harness')
+    const web = path.join(harness, 'profiles/web')
+    expect(await resetPluginProfile(harness, 'dsh-file-drop')).toBe(true)
+    const recovered = await readFile(path.join(web, 'package.json'), 'utf8')
+    const preparation = { signal: new AbortController().signal, showStartupWindow: vi.fn(async () => {}) }
+    for (const appVersion of ['2.1.2', '2.1.3']) {
+      expect((await installBundledPluginProfile({ ...options, appVersion }, preparation)).installed).toBe(false)
+      expect(await readFile(path.join(web, 'package.json'), 'utf8')).toBe(recovered)
+      expect(existsSync(path.join(web, 'node_modules/dsh-file-drop'))).toBe(false)
+    }
+    expect(preparation.showStartupWindow).not.toHaveBeenCalled()
+    expect(existsSync(path.join(harness, 'profile-sync-backups'))).toBe(false)
+  })
+
   it('removes a retired custom memory plugin even when the bundled profile is current', async () => {
     const root = await temporaryDirectory('sherlock-bundled-profile-retired-idempotent')
     const bundledProfilePath = await makeBundledProfile(root)
@@ -573,6 +626,110 @@ describe('bundled Sherlock plugin profile', () => {
     expect((await installBundledPluginProfile(options, preparation)).installed).toBe(true)
     expect((await installBundledPluginProfile(options, preparation)).installed).toBe(false)
     expect(preparation.showStartupWindow).toHaveBeenCalledTimes(1)
+  })
+
+  it.runIf(process.platform !== 'win32')('keeps packaged relative launchers and executable modes usable after the app moves', async () => {
+    const root = await temporaryDirectory('sherlock 便携插件')
+    const bundledProfilePath = await makeBundledProfile(root)
+    const userDataPath = path.join(root, 'user data')
+    const modules = path.join(bundledProfilePath, 'modules')
+    const executable = path.join(modules, 'dsh-file-drop/index.js')
+    const target = '../dsh-file-drop/index.js'
+    const modified = new Date('2023-02-03T04:05:06Z')
+    await mkdir(path.join(modules, '.bin'))
+    await chmod(executable, 0o751)
+    await utimes(executable, modified, modified)
+    await symlink(target, path.join(modules, '.bin/attach'))
+    const options = { userDataPath, bundledProfilePath, appVersion: '2.1.2' }
+
+    expect((await installBundledPluginProfile(options)).installed).toBe(true)
+    const installed = path.join(userDataPath, 'harness/profiles/web/node_modules')
+    const launcher = path.join(installed, '.bin/attach')
+    const info = await stat(launcher)
+    expect(info.ino).not.toBe((await stat(executable)).ino)
+    expect(info.mode & 0o777).toBe(0o751)
+    expect(info.mtimeMs).toBe(modified.getTime())
+    expect(await readlink(launcher)).toBe(target)
+    const moved = path.join(root, '第二个目录')
+    await rename(bundledProfilePath, moved)
+    expect(await readFile(launcher, 'utf8')).toBe('export default true\n')
+    expect((await installBundledPluginProfile({ ...options, bundledProfilePath: moved })).installed).toBe(false)
+  })
+  it.runIf(process.platform !== 'win32')('repairs a relocated legacy launcher once and preserves edited profiles', async () => {
+    const root = await temporaryDirectory('sherlock-legacy-plugin')
+    const original = await makeBundledProfile(path.join(root, 'original app'))
+    const oldEntry = path.join(original, 'modules/dsh-file-drop/index.js')
+    const link = '.bin/attach'
+    const relative = '../dsh-file-drop/index.js'
+    await mkdir(path.join(original, 'modules/.bin'))
+    await symlink(relative, path.join(original, 'modules', link))
+    const userDataPath = path.join(root, 'data')
+    const options = { userDataPath, bundledProfilePath: original, appVersion: '2.1.2' }
+    await installBundledPluginProfile(options)
+    const web = path.join(userDataPath, 'harness/profiles/web')
+    const launcher = path.join(web, 'node_modules', link)
+    await unlink(launcher)
+    await symlink(oldEntry, launcher)
+    expect((await installBundledPluginProfile(options)).installed).toBe(false)
+
+    // macOS can expose the same installation via /var and /private/var.
+    const alias = path.join(root, 'alias')
+    await symlink(path.dirname(original), alias, 'dir')
+    const sameApp = path.join(alias, path.basename(original))
+    expect((await installBundledPluginProfile({ ...options, bundledProfilePath: sameApp })).installed).toBe(false)
+    expect(existsSync(path.join(userDataPath, 'harness/profile-sync-backups'))).toBe(false)
+
+    const moved = path.join(root, 'new install', path.basename(original))
+    await mkdir(path.dirname(moved))
+    await rename(original, moved)
+    const update = { ...options, bundledProfilePath: moved }
+    expect(existsSync(launcher)).toBe(false)
+    const config = path.join(web, 'cordis.patch.yml')
+    const previous = await readFile(config)
+    await writeFile(config, 'local edit')
+    expect((await installBundledPluginProfile(update)).installed).toBe(false)
+    expect(await readFile(config, 'utf8')).toBe('local edit')
+    await writeFile(config, previous)
+    const repair = await installBundledPluginProfile(update)
+    expect(repair.installed).toBe(true)
+    expect(await readlink(path.join(repair.backupDirectory!, 'node_modules', link))).toBe(oldEntry)
+    expect(await readlink(launcher)).toBe(relative)
+    expect(await readFile(launcher, 'utf8')).toBe('export default true\n')
+    expect((await installBundledPluginProfile(update)).installed).toBe(false)
+  })
+
+  it.runIf(process.platform === 'darwin')('keeps relative links with the Node fallback and rolls back a failed Mac copy', async () => {
+    const root = await temporaryDirectory('sherlock-mac-profile-stage')
+    const bundledProfilePath = await makeBundledProfile(root)
+    const userDataPath = path.join(root, 'data')
+    const options = { userDataPath, bundledProfilePath, appVersion: '2.1.2' }
+    const harness = path.join(userDataPath, 'harness')
+    const receipt = path.join(harness, 'bundled-plugin-profile.json')
+    const web = path.join(harness, 'profiles/web')
+    const link = 'node_modules/.bin/attach'
+    await mkdir(path.join(bundledProfilePath, 'modules/.bin'))
+    await symlink('../dsh-file-drop/index.js', path.join(bundledProfilePath, 'modules/.bin/attach'))
+    const copy = vi.spyOn(macProfile, 'tryCopyMacProfile')
+    try {
+      copy.mockResolvedValueOnce(false)
+      expect((await installBundledPluginProfile(options)).installed).toBe(true)
+      expect(copy).toHaveBeenCalledOnce()
+      expect(await readlink(path.join(web, link))).toBe('../dsh-file-drop/index.js')
+      const original = await readFile(receipt)
+      await writeFile(path.join(bundledProfilePath, 'pnpm-lock.yaml'), 'updated')
+      copy.mockImplementationOnce(async (_source, target) => {
+        await mkdir(target)
+        await writeFile(path.join(target, 'incomplete'), 'partial')
+        throw Error('copy interrupted')
+      })
+      await expect(installBundledPluginProfile(options)).rejects.toThrow('copy interrupted')
+      expect(await readFile(receipt)).toEqual(original)
+      expect(await readFile(path.join(web, link), 'utf8')).toBe('export default true\n')
+      expect(existsSync(path.join(harness, 'profile-sync-backups'))).toBe(false)
+      expect((await readdir(harness)).filter(name => name.startsWith('.bundled-plugin-profile'))).toEqual([])
+    } finally {
+      copy.mockRestore()
+    }
   })
 
   it('reuses an unchanged profile on Mac upgrades and repairs a missing plugin entry', async () => {

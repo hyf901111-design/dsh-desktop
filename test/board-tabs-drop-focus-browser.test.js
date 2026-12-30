@@ -5,6 +5,7 @@ import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {canvasCss} from '../scripts/lib/figma-canvas-client.mjs'
+import {renderMarketArtifact} from '../packages/dsh-research-task-runtime/market-artifact.js'
 import {stripConversationGridOverlays} from './fixtures/strip-conversation-transient-ui.mjs'
 
 let browser,script
@@ -39,6 +40,39 @@ beforeAll(async()=>{
  browser=await (pw.chromium||pw.default.chromium).launch({headless:true,executablePath:process.env.SHERLOCK_TEST_CHROMIUM||'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell'})
 },30000)
 afterAll(async()=>browser?.close())
+it('uses observed widths for a batch of cards without a forced read on each mount',async()=>{
+ const {observeResearchComponentWidth,researchComponentWidthClass}=createRequire(import.meta.url)('../scripts/lib/figma-canvas-client.mjs')
+ const page=await browser.newPage({viewport:{width:1100,height:800}})
+ try{
+  await page.addScriptTag({content:researchComponentWidthClass.toString()+'\n'+observeResearchComponentWidth.toString()})
+  const resize=width=>page.evaluate(async width=>{
+   for(const el of document.querySelectorAll('.card'))el.style.width=width+'px'
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())))
+   return [window.reads,window.widths.length,[...new Set(window.widths.slice(-10))]]
+  },width)
+  await page.evaluate(()=>{
+   window.widths=[];window.reads=0;window.cleanups=[]
+   for(let i=0;i<10;i++){
+    const el=document.createElement('div')
+    el.className='card'
+    el.style.cssText='width:0;height:8px'
+    document.body.append(el)
+    Object.defineProperty(el,'clientWidth',{get(){window.reads++;return 0}})
+    window.cleanups.push(observeResearchComponentWidth(el,value=>window.widths.push(value)))
+   }
+  })
+  expect(await resize(479.25)).toEqual([0,10,['narrow']])
+  expect(await resize(479.5)).toEqual([0,20,['medium']])
+  expect(await resize(759)).toEqual([0,20,['medium']])
+  expect(await resize(0)).toEqual([0,20,['medium']])
+  expect(await resize(760)).toEqual([0,30,['wide']])
+  await page.evaluate(()=>{for(const stop of window.cleanups)stop()})
+  expect(await resize(300)).toEqual([0,30,['wide']])
+  const fallback=[]
+  observeResearchComponentWidth({clientWidth:380,ownerDocument:{defaultView:{}}},value=>fallback.push(value))
+  expect(fallback).toEqual(['narrow'])
+ }finally{await page.close()}
+})
 async function fixture(){
  const page=await browser.newPage({viewport:{width:1100,height:800},reducedMotion:'reduce'}),errors=[]
  page.on('pageerror',error=>{errors.push(error.message);console.error(error.stack)})
@@ -218,6 +252,75 @@ it('the vertical list scrolls only after its tabs exceed the viewport, including
  }finally{await page.close()}
 },15000)
 
+it('remeasures a card whose only size report arrived while another board tab was visible',async()=>{
+ const {page,first,second,source,target,errors}=await fixture()
+ try{
+  // Hold the real two-frame sandbox report until the user has left this page.
+  // A hidden iframe can still report its previous width, but a zero body height.
+  await page.evaluate(({first,second,target})=>{
+   const w=fixture.workspace
+   w.moveToBoardTab([second],target)
+   const card=()=>document.querySelector('[data-research-node-id="'+first+'"]')
+   const html='<html><body data-sherlock-template="kpi" style="height:341px!important"><div class="indicator-grid"><div class="indicator-tile">季度统计</div></div></body></html>'
+   window.held=[]
+   window.reports=[]
+   window.hold=event=>{
+    if(!['sherlock-content-size','sherlock-workbench-content-size'].includes(event.data?.type)||event.source!==card()?.querySelector('iframe')?.contentWindow)return
+    event.stopImmediatePropagation()
+    if(event.data.type==='sherlock-workbench-content-size')window.held.push(event.data)
+   }
+   window.addEventListener('message',window.hold,true)
+   w.setArtifacts(w.getSnapshot().artifacts.map(n=>n.id===first?{...n,kind:'generated-container',title:'季度统计',generationStatus:'completed',containerSpec:{version:1,type:'html',title:'季度统计',html}}:n))
+  },{first,second,target})
+  await page.waitForFunction(()=>window.held.some(v=>v.intrinsicMetrics&&v.height===341),null,{timeout:5500})
+  const select=id=>page.locator('[data-board-tab="'+id+'"]').click({timeout:3000})
+  const card=page.locator('[data-research-node-id="'+first+'"]')
+  // A provisional measurement from the previous paint is still on the grid.
+  // The next report should replace it even if it arrives after the tab click.
+  await page.evaluate(first=>{
+   const w=fixture.workspace,n=w.getSnapshot().artifacts.find(n=>n.id===first)
+   w.setWorkbenchContentHeight(first,{html:n.containerSpec.html,width:n.width,height:240,layoutFit:true})
+  },first)
+  await expect.poll(async()=>(await card.boundingBox()).height).toBeLessThan(300)
+  await select(target)
+  await page.waitForFunction(id=>document.querySelector('[data-research-node-id="'+id+'"]').hasAttribute('data-board-tab-hidden'),first)
+  const current=page.locator('[data-research-node-id="'+second+'"]')
+  const before=await current.boundingBox()
+  await page.evaluate(first=>{
+   const frame=document.querySelector('[data-research-node-id="'+first+'"] iframe')
+   window.removeEventListener('message',window.hold,true)
+   window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,data:window.held.at(-1)}))
+   window.addEventListener('message',event=>{
+    if(event.data?.type==='sherlock-workbench-content-size'&&event.source===frame.contentWindow)window.reports.push(event.data)
+   })
+  },first)
+  expect(await current.boundingBox()).toEqual(before)
+  await select(source)
+  await expect.poll(async()=>page.evaluate(()=>window.reports.some(r=>r.intrinsicMetrics&&r.height===341)),{timeout:4000}).toBe(true)
+  await expect.poll(async()=>(await card.boundingBox()).height).toBeGreaterThanOrEqual(399)
+  const fitted=(await card.boundingBox()).height
+  expect(fitted).toBeLessThan(440)
+  await select(target);await select(source)
+  expect((await card.boundingBox()).height).toBe(fitted)
+  await page.evaluate(first=>{
+   const w=fixture.workspace
+   w.applyWorkbenchCells(w.getWorkbenchVisibleCells().map(c=>c.id===first?{...c,h:c.h+6}:c),true)
+  },first)
+  const manual=(await card.boundingBox()).height
+  expect(manual).toBeGreaterThan(fitted)
+  await select(target)
+  await page.evaluate(first=>{
+   const frame=document.querySelector('[data-research-node-id="'+first+'"] iframe')
+   window.dispatchEvent(new MessageEvent('message',{source:frame.contentWindow,data:window.held.at(-1)}))
+   window.reports=[]
+  },first)
+  await select(source)
+  await page.waitForFunction(()=>window.reports.some(r=>r.intrinsicMetrics&&r.height===341),null,{timeout:4000})
+  expect((await card.boundingBox()).height).toBe(manual)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+},22000)
+
 it('selected HTML cards scroll the canvas outside a scrollable region and grow around expanded details',async()=>{
  const {page,first,second,errors}=await fixture()
  try{
@@ -390,6 +493,12 @@ it('wide native diagrams fit the card to their reflowed content and pull the nex
   await expect.poll(()=>map.getAttribute('data-research-mind-map-layout')).toBe('wide')
   await expect.poll(()=>card.evaluate(el=>el.getBoundingClientRect().height)).toBeLessThan(800)
   expect(await map.locator('[data-research-mind-map-node]').count()).toBe(19)
+  const positions=()=>map.locator('[data-research-mind-map-depth="1"]').evaluateAll(nodes=>{
+   const boxes=nodes.map(el=>el.getBoundingClientRect())
+   return {columns:new Set(boxes.map(b=>Math.round(b.x))).size,rows:new Set(boxes.map(b=>Math.round(b.y))).size}
+  })
+  const full=await positions()
+  expect(full.columns).toBeGreaterThan(2)
   const note=card.locator('summary').filter({hasText:/^说明$/}),height=()=>card.evaluate(el=>el.getBoundingClientRect().height)
   const closed=await height()
   const gap=await page.locator(`[data-research-node-id="${second}"]`).evaluate((el,id)=>el.getBoundingClientRect().top-document.querySelector('[data-research-node-id="'+id+'"]').getBoundingClientRect().bottom,first)
@@ -398,10 +507,23 @@ it('wide native diagrams fit the card to their reflowed content and pull the nex
   expect(await height()).toBeLessThan(closed+180)
   await note.click();await expect.poll(height).toBe(closed)
   await page.locator('#host').evaluate(el=>{el.style.width='800px'})
-  await expect.poll(()=>map.getAttribute('data-research-mind-map-layout')).toBe('compact')
+  // Medium widths now wrap whole branches into multiple readable columns.
+  // Verify the reflow and edges, not just the layout name.
+  await expect.poll(async()=>(await positions()).columns).toBeLessThan(full.columns)
+  expect((await positions()).columns).toBeGreaterThan(1)
+  expect((await positions()).rows).toBeGreaterThan(full.rows)
+  expect(await map.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+  await expect.poll(async()=>((await map.locator('[data-research-mind-map-edges] path').getAttribute('d'))?.match(/M/g)??[]).length).toBe(18)
+  if(evidence){await mkdir(evidence,{recursive:true});await page.screenshot({path:join(evidence,'diagram-wrapped.png')})}
+  await page.locator('#host').evaluate(el=>{el.style.width='460px'})
+  await expect.poll(()=>map.getAttribute('data-research-mind-map-layout')).toBe('stacked')
+  expect((await positions()).columns).toBe(1)
   expect(await map.locator('[data-research-mind-map-node]').count()).toBe(19)
+  expect(await map.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true)
+  if(evidence)await page.screenshot({path:join(evidence,'diagram-stacked.png')})
   await page.locator('#host').evaluate(el=>{el.style.width='1660px'})
   await expect.poll(()=>map.getAttribute('data-research-mind-map-layout')).toBe('wide')
+  await expect.poll(positions).toEqual(full)
   await expect.poll(height).toBe(closed)
   await page.evaluate(first=>{const w=fixture.workspace;w.applyWorkbenchCells(w.getWorkbenchVisibleCells().map(c=>c.id===first?{...c,h:c.h+8}:c),true)},first)
   await expect.poll(height).toBeGreaterThan(closed+200)
@@ -430,6 +552,60 @@ it('shrinks the fixed vertical rail to the current right content bottom after la
   expect(errors).toEqual([])
  }finally{await page.close()}
 },15000)
+
+it('lets a viewer search a native table without granting canvas editing or paste',async()=>{
+ const page=await browser.newPage({viewport:{width:1100,height:800}}),errors=[]
+ page.on('pageerror',error=>errors.push(error.message))
+ try{
+  const sample=JSON.parse(await readFile(new URL('./fixtures/workbench-three-quote-table-20261023.json',import.meta.url),'utf8'))
+  const table={id:'view-table',messageId:'view-table',kind:'generated-container',title:sample.title,excerpt:'明细',containerPrompt:'行情表格',generationStatus:'completed',refreshMinutes:0,x:50,y:60,width:800,height:290,sizeMode:'manual',containerSpec:renderMarketArtifact(sample)}
+  await page.route('https://tab-drop-focus.test/?shared',route=>route.fulfill({contentType:'text/html',body:`<style>${canvasCss}\nhtml,body{margin:0}#host{height:740px;width:1000px}[data-research-canvas]{height:700px!important}</style><div id="host"></div>`}))
+  await page.goto('https://tab-drop-focus.test/?shared')
+  await page.addScriptTag({content:script})
+  await page.waitForSelector('[data-ework-grid][data-shared-readonly]')
+  await page.evaluate(node=>{
+   const w=fixture.workspace
+   w.setCollaborationAccess(false)
+   w.applyRemoteCanvas({files:[],artifacts:[node]},{revision:'1'})
+  },table)
+  const target=page.locator('[data-research-node-id="view-table"]'),field=target.locator('input[type=search]'),rows=target.locator('tbody tr')
+  await field.waitFor({timeout:5000})
+  const saved=()=>page.evaluate(()=>fixture.workspace.getWorkbenchDocument())
+  const original=await saved()
+  expect(await rows.count()).toBe(3)
+  await field.click({timeout:3000})
+  expect(await field.evaluate(e=>e===document.activeElement)).toBe(true)
+  await page.keyboard.type(sample.rows[0][0])
+  expect(await rows.count()).toBe(1)
+  expect(await rows.first().innerText()).toContain(sample.rows[0][1])
+  await page.keyboard.press('Backspace')
+  expect(await field.inputValue()).toBe(sample.rows[0][0].slice(0,-1))
+  await field.selectText()
+  await page.keyboard.press('Delete')
+  expect(await rows.count()).toBe(3)
+  const guards=await field.evaluate(input=>{
+   const card=input.closest('[data-research-node-id]'),other=document.createElement('input')
+   other.type='search'
+   card.appendChild(other)
+   const check=el=>['pointerdown','paste','keydown','drop'].map(type=>{
+    const EventType={pointerdown:PointerEvent,paste:ClipboardEvent,keydown:KeyboardEvent,drop:DragEvent}[type]
+    const event=new EventType(type,{bubbles:true,cancelable:true,key:'v',ctrlKey:true})
+    el.dispatchEvent(event)
+    return event.defaultPrevented
+   })
+   const result=[check(input),check(other)]
+   other.remove()
+   return result
+  })
+  expect(guards).toEqual([[false,false,false,true],[true,true,true,true]])
+  expect(await page.evaluate(()=>fixture.workspace.canEditStructure())).toBe(false)
+  await target.focus()
+  await page.keyboard.press('Delete')
+  expect(await saved()).toEqual(original)
+  expect(await target.count()).toBe(1)
+  expect(errors).toEqual([])
+ }finally{await page.close()}
+})
 
 it('renders shared content in independent local layouts across window sizes, refresh and reopen',async()=>{
  const pages=await Promise.all([browser.newPage({viewport:{width:1150,height:800}}),browser.newPage({viewport:{width:800,height:800}})])

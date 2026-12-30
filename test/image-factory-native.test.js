@@ -185,6 +185,37 @@ it('keeps a committed template, restored canvas or admitted chat in its owner wo
   } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
 })
 
+it('finishes both successful and rejected image title responses when opening a canvas', async () => {
+  const storage = { read: async () => ({ epoch: 4, tabs: [] }), write: vi.fn(async () => {}) }
+  const f = fixture(storage)
+  const responses = []
+  let tasks
+  try {
+    f.win.fetch = vi.fn(async (url, options) => {
+      if (url !== '/sherlock/image-factory/session-title') throw Error('unexpected request')
+      const { kind } = JSON.parse(options.body)
+      const response = kind === 'blank'
+        ? new Response('{"ok":true,"automatic":true}')
+        : new Response('{"error":"会话已切换"}', { status: 409 })
+      responses.push(response)
+      return response
+    })
+    f.doc.body.dataset.workspaceSurface = 'image-factory'
+    f.doc.addEventListener('sherlock:image-factory-task-state', event => { tasks = event.detail })
+    f.events('request-session')
+    await vi.waitFor(() => expect(tasks).toMatchObject({ active: 'native-session', busy: false }))
+    f.events('task-action', { kind: 'new' })
+    await vi.waitFor(() => expect(responses).toHaveLength(1))
+    const scope = tasks.active
+    f.events('task-title', { scope, title: '新画布' })
+    await vi.waitFor(() => expect(responses).toHaveLength(2))
+    expect(responses.map(res => res.status)).toEqual([200,409])
+    expect(responses.map(res => res.bodyUsed)).toEqual([true,true])
+    expect(tasks.active).toBe(scope)
+    expect(f.session.prompt).not.toHaveBeenCalled()
+  } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
+})
+
 it('creates a fresh gallery scope per task, switches the native conversation and persists the open tabs', async () => {
   const storage = { read: vi.fn(async () => ({ epoch: 4, tabs: [] })), write: vi.fn(async () => {}) }
   const f = fixture(storage)
@@ -984,7 +1015,7 @@ it('returns a fresh session to the gallery template without sending a prompt', a
   } finally { f.binding.dispose(); await f.win.close() }
 })
 
-it('uses the native inline draft for unconfirmed layer references and confirms in place', async () => {
+it.each(['click','insertText','insertFromPaste','insertCompositionText'])('confirms the inline layer reference in place on %s', async action => {
   const f = fixture(undefined, (shell, occurrenceId, trailingSpace) => {
     const { snapshot } = shell
     const occurrence = snapshot.occurrences.find(entry => entry.occurrenceId === occurrenceId)
@@ -1029,7 +1060,12 @@ it('uses the native inline draft for unconfirmed layer references and confirms i
     expect(JSON.parse(first.ref)).toMatchObject({ ...target, provisional: true })
     expect(await codec.serialize(first.ref)).toBe('')
     expect(codec.clipboardText(first.ref)).toBe('')
-    f.binding.confirmLayerPreview(f.shell)
+    const inputEvent = inputType => new f.win.InputEvent('beforeinput',{bubbles:true,inputType,data:'新'})
+    f.doc.body.appendChild(f.doc.createElement('textarea')).dispatchEvent(inputEvent('insertText'))
+    input.dispatchEvent(inputEvent('deleteContentBackward'))
+    expect(f.shell.updateReferenceOccurrence).not.toHaveBeenCalled()
+    if(action==='click')f.binding.confirmLayerPreview(f.shell)
+    else input.dispatchEvent(inputEvent(action))
     expect(f.shell.updateReferenceOccurrence).toHaveBeenCalledExactlyOnceWith(first.occurrenceId, expect.objectContaining({
       ref: JSON.stringify(target), clipboardText: target.label,
     }))
@@ -1556,6 +1592,19 @@ it.each([
   }
 })
 
+it('limits explicit title edits to selected layers without turning questions or withdrawn instructions into edits',()=>{
+  for(const command of [
+    '请只把当前选中的标题文字改成「双城观察」，保持位置、字号、颜色和其他所有图层不变。',
+    '仅将这个标题改为“双城观察”', '请修改选中文字为双城观察', '只改字号为36',
+  ]) expect(imageFactoryNeedsCanvas('〔图层 1：标题〕 '+command,true),command).toBe(true)
+  for(const command of [
+    '只讨论这张海报','请只给建议，标题要不要改','请只把标题改成“新标题”合适吗？',
+    '不要改标题','请只读出标题，其他图层不变','请把标题换成“新标题”，但先只讨论',
+    '把标题改成“双城观察”怎么样？','只看标题，不要修改任何内容',
+  ]) expect(imageFactoryNeedsCanvas('〔图层 1：标题〕 '+command,true),command).toBe(false)
+  expect(imageFactoryNeedsCanvas('只改字号为36')).toBe(false)
+})
+
 it('distinguishes edits of existing poster copy from advice or free-standing writing',()=>{
   for(const text of ['把海报文案改成介绍创业板','请修改文案里的旧名称','把文字改为红色，不要改底图','更改成金科黑客松大赛的主题','换为春节配色','请把文字替换为开幕式','背景换成深蓝','先只讨论配色，然后现在请生成一张海报','把标题换成“只给建议”','Change the theme to a fintech hackathon']){
     expect(imageFactoryNeedsCanvas(text,false,true),text).toBe(true)
@@ -1603,6 +1652,32 @@ it.each(['主标题再小一点','把副标题往上挪一点','整理下这个�
     if(['换成金科黑客松大赛的主题','主标题再小一点','把副标题往上挪一点'].includes(prompt)) expect(deliver).not.toHaveBeenCalled()
     else expect(deliver.mock.calls[0][0].detail).toMatchObject({live:true,edits:[{key:1,patch:{cover:true}}]})
   } finally { f.binding.dispose();await f.win.happyDOM.abort() }
+})
+
+it('reads only the selected layer metadata without creating an edit or attaching the entire poster', async () => {
+  const f=fixture(),{session,doc,binding}=f,scope=session.sessionId,sceneId=f.win.crypto.randomUUID()
+  const {imageLayerReferenceCodec}=await import('../scripts/lib/image-factory-layer-references.mjs')
+  const ref={scope,sceneId,layerId:f.win.crypto.randomUUID(),label:'主标题'}
+  const tag=await imageLayerReferenceCodec().codec.serialize(JSON.stringify(ref))
+  const targetLayers=[{key:1,kind:'text',label:'主标题',description:JSON.stringify({text:'城际视野',fontSize:62,color:'#ffffff'})}]
+  try {
+    doc.body.dataset.workspaceSurface='image-factory'
+    f.events('state',{scope,sceneId,current:true,busy:false,selected:true})
+    const prepare=vi.fn(({detail})=>{
+      expect(detail).toMatchObject({scope,editSceneId:sceneId,inspect:true,layers:[{...ref,key:1}]})
+      f.events('prepared',{id:detail.id,sessionId:scope,operation:'inspect',size:'1536x1024',width:1280,height:720,title:'海报',targetLayers})
+    })
+    doc.addEventListener('sherlock:image-factory-prepare',prepare)
+    await binding.prompt(session,[{type:'text',text:tag+'读出这个标题的文字、字号和颜色，只回答，不要修改。'}],'queue')
+    expect(prepare).toHaveBeenCalledOnce()
+    const sent=session.prompt.mock.calls[0][0]
+    expect(sent).toHaveLength(1)
+    const context=readImageFactoryContext(sent[0].text)
+    expect(context).toMatchObject({operation:'inspect',internalReference:false,targetLayers})
+    expect(context).not.toHaveProperty('wholeCanvas')
+    expect(context).not.toHaveProperty('canvasPreview')
+    expect(f.listeners.size).toBe(0)
+  } finally {f.binding.dispose();await f.win.happyDOM.abort()}
 })
 
 it.each(['说下主标题和两栏分别写了什么','读一下','这个怎么样？','哪里需要调整？','怎么改成黑客松主题？','先讨论配色，不要改图。','换成黑客松主题怎么样？','换成黑客松的主题，这里只讨论，不实际修改。','How do I change the theme?','看看左侧画板上有什么','这张海报的标题是什么？','帮我分析下这张图的布局，先不要改','读取当前画布的内容','整理一下这张海报里的文字，列给我'])('attaches a current preview without arming a write for %s',async text=>{

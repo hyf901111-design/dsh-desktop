@@ -1,6 +1,7 @@
 import notificationCenterStyles from '../notification-center.css?inline'
 import {fullTableDialogSelector,rendererAttachmentSurfaceSelector} from './overlay-preflight'
 import {sidebarSessionSwitcherMotionCss} from '../sidebar-session-switcher'
+import {clientViewport} from '../client-viewport'
 
 type MenuBridge={request(method:string,input?:Record<string,unknown>):Promise<any>;subscribeAction(listener:(value:any)=>void):()=>void}
 type Projected={element:HTMLElement;aria:string|null;inert:boolean}
@@ -196,10 +197,15 @@ export class NativeBrowserMenuProjection{
   const bottom=Math.min(win.innerHeight,edge+inset,bellTop!==undefined&&bellTop>=edge?Math.floor(bellTop):win.innerHeight)
   const dark=browser.dataset.dark==='true'
   const sharedStyles=table||switcher?new Map<string,string>():undefined
+  const {scale}=clientViewport(this.document)
   const copies=roots.map((root,index)=>{
    const copy=this.clone(root,root,sharedStyles) as HTMLElement
    const bounds=boxes[index]!
    Object.assign(copy.style,{left:bounds.left-(table?0:left)+'px',top:bounds.top-(table?0:top)+'px',width:bounds.width+'px',height:bounds.height+'px'})
+   // The native overlay receives visual bounds. Restore the menu's layout
+   // first so its rows keep the same width as on the live desktop.
+   if(scale!==1 && Math.abs(root.offsetWidth*scale-bounds.width)<1)
+    Object.assign(copy.style,{width:bounds.width/scale+'px',height:bounds.height/scale+'px',scale:String(scale),transformOrigin:'0 0'})
    // A native sibling cannot blur the live webpage underneath. Paint the
    // entire composer flyout, including its search field and scrollport.
    if(root.matches(composerMenuSelector))copy.style.backgroundColor=dark?'#262626':'#f6f6f6'

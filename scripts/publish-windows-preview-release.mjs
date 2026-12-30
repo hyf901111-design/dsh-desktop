@@ -21,7 +21,7 @@ const immutableCache = 'public, max-age=31536000, immutable'
 const request = { cache: 'no-store', redirect: 'error' }
 
 const { values } = parseArgs({ options: {
-  assets: { type: 'string' }, manifest: { type: 'string' }, acceptance: { type: 'string' }, publish: { type: 'boolean' }
+  assets: { type: 'string' }, manifest: { type: 'string' }, acceptance: { type: 'string' }, publish: { type: 'boolean' }, stage: { type: 'boolean' }
 } })
 if (!values.assets || !values.manifest || !values.acceptance) {
   throw Error('Provide --assets, --manifest and --acceptance. Add --publish to write to the Windows preview channel.')
@@ -85,7 +85,8 @@ if (differential) {
   }
 }
 
-if (!values.publish) {
+if (values.stage && values.publish) throw Error('Select either --stage or --publish.')
+if (!values.publish && !values.stage) {
   console.log(JSON.stringify({ version, commit, assets: plan.map(({ key, size }) => ({ key, size })), activation: manifestKey }, null, 2))
 } else {
   execFileSync(process.execPath, ['scripts/verify-formal-git-state.mjs'], { cwd: root, stdio: 'inherit' })
@@ -113,19 +114,21 @@ if (!values.publish) {
   }
   await verifyPublishedArtifacts(plan)
   if (await readPublishedManifest() !== previous) throw Error('The Windows preview channel changed during the upload.')
-  if (previous !== manifest) await putObject(manifestKey, manifestFile, 'application/json', noCache)
-  try {
-    for (const query of ['', `?noCache=${Date.now()}`]) {
-      const published = await readPublishedManifest(query)
-      if (published !== manifest || verifyPreviewUpdateManifest(published, previewUpdatePublicKey).version !== version) {
-        throw Error('The public Windows preview manifest does not match the signed release.')
+  if (!values.stage) {
+    if (previous !== manifest) await putObject(manifestKey, manifestFile, 'application/json', noCache)
+    try {
+      for (const query of ['', `?noCache=${Date.now()}`]) {
+        const published = await readPublishedManifest(query)
+        if (published !== manifest || verifyPreviewUpdateManifest(published, previewUpdatePublicKey).version !== version) {
+          throw Error('The public Windows preview manifest does not match the signed release.')
+        }
       }
+    } catch (error) {
+      if (previous !== manifest) await restoreManifest(previous)
+      throw error
     }
-  } catch (error) {
-    if (previous !== manifest) await restoreManifest(previous)
-    throw error
+    console.log(`${origin}/${installer.key}`)
   }
-  console.log(`${origin}/${installer.key}`)
 }
 
 async function readPublishedManifest(query = '') {

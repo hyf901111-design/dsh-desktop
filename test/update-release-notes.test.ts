@@ -73,6 +73,21 @@ it.each([
   }
 })
 
+it('lists the same releases in both languages without repeating the three 0.9.5 fixes', async () => {
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  const zh = buildSherlockAboutInfo(version, 'zh').releaseNotes
+  const en = buildSherlockAboutInfo(version, 'en').releaseNotes
+  expect(en.map(({ version, date }) => [version, date])).toEqual(
+    zh.map(({ version, date }) => [version, date])
+  )
+  for (const releases of [zh, en]) {
+    const fixes = releases.filter(note => note.version === '0.9.5')
+    expect(fixes).toHaveLength(1)
+    expect(fixes[0]?.items).toHaveLength(3)
+    expect(fixes[0]?.title?.trim()).toBeTruthy()
+  }
+})
+
 it.each(['zh', 'en'] as const)('ships the current package version in %s About history', async locale => {
   const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   const current = buildSherlockAboutInfo(version, locale).releaseNotes[0]
@@ -110,4 +125,14 @@ it.each(['zh', 'en'] as const)('matches all 2.1.2 %s update items to About and p
   expect(new Set(items).size).toBe(9)
   expect(latest).toMatchObject({ version: '2.1.2', date: '2026-12-29', items })
   expect(history).toEqual(buildSherlockAboutInfo('2.1.1', locale).releaseNotes)
+})
+
+it.each(['zh', 'en'] as const)('matches all 2.1.3 %s update items to About and preserves prior releases', async locale => {
+  const published = await readFile(new URL('../docs/releases/sherlock-2.1.3.md', import.meta.url), 'utf8')
+  const notes = published.split('\n## 发布验证\n')[0]!
+  const items = updateReleaseNoteBlocks(notes, locale).flatMap(block => block.kind === 'list' ? block.items : [])
+  const [latest, ...history] = buildSherlockAboutInfo('2.1.3', locale).releaseNotes
+  expect(new Set(items).size).toBe(10)
+  expect(latest).toMatchObject({ version: '2.1.3', date: '2026-12-30', items })
+  expect(history).toEqual(buildSherlockAboutInfo('2.1.2', locale).releaseNotes)
 })

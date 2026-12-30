@@ -162,6 +162,17 @@ it('accepts actual persisted host shape with inert retained metadata through ser
 });
 
 
+it.each([
+  { rows: [['A', 0.00089427], ['B', 0.00089428]] },
+  { exploration: { clock: 0, zone: 'UTC' } },
+  { columns: ['年份', '金额（元）', '合计（元）'], rows: [['2025', 1, 2], ['2026', 2, 4]], sources: [{label: '数据来源'}] }
+])('preserves interactive table reading controls when a retained model needs them', extra => {
+  const data = { ...model, ...extra };
+  const html = retainTemplateModel(renderMarketArtifact(data), data).html;
+  expect(html).toContain('sherlock-template-data');
+  expect(project(html)).toBeNull();
+});
+
 const withRetained = () => retainTemplateModel(renderMarketArtifact(model),model).html;
 const replaceMetadata = (html, text) => html.replace(/(<script id="sherlock-template-data" type="application\/json">)[\s\S]*?(<\/script>)/, (_,open,close) => open+text+close);
 it.each([

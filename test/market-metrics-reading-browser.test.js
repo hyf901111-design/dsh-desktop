@@ -1,11 +1,13 @@
+import {createRequire} from 'node:module'
 import {afterAll,beforeAll,expect,it} from 'vitest'
 import vm from 'node:vm'
-import {readFileSync} from 'node:fs'
 import {renderMarketArtifact} from '../packages/dsh-research-task-runtime/market-artifact.js'
 import {buildResearchHtmlPreview} from '../packages/dsh-research-task-runtime/html-artifact.js'
 import {researchMarketContentDimensions,researchMarketDimensions,researchOptimalDimensions} from '../packages/dsh-research-task-runtime/bento-layout.js'
 import {createWorkbenchGridState} from '../scripts/lib/research-grid-state.mjs'
 
+// Use the same untransformed functions as the production serializer.
+const {workbenchMeasuredDimensions}=createRequire(import.meta.url)('../scripts/lib/research-grid-ui.mjs')
 let browser
 beforeAll(async()=>{
  const pw=await import(process.env.SHERLOCK_TEST_PLAYWRIGHT||'/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js')
@@ -18,8 +20,7 @@ const data={version:1,type:'market',variant:'metrics',title:'两标的完整报�
  note:'行情仅代表合成来源；24h成交量为基础资产数量。日内涨跌幅由最近成交价相对UTC 00:00开盘价计算，不等于滚动24h涨跌幅。',
  sources:[{label:'合成来源文档',url:'https://example.org/synthetic-ticker'}],
  items:['BTC','ETH'].flatMap(symbol=>['最近成交','买一','卖一','24h最高','24h最低','24h成交量'].map((label,index)=>({label:symbol+' '+label,value:index===5?'12345.6789 '+symbol:'12345.67 USD',...index===0?{detail:'日内涨跌幅 -2.76%（UTC 00:00 起）'}:{}})))}
-const ui=readFileSync(new URL('../scripts/lib/research-grid-ui.mjs',import.meta.url),'utf8')
-const dimensions=vm.runInNewContext('('+ui.slice(ui.indexOf('export function workbenchMeasuredDimensions('),ui.indexOf('export function measureWorkbenchContents(')).replace(/^export /u,'')+')',{researchOptimalDimensions,researchMarketDimensions,researchCandleTemplate:()=>false})
+const dimensions=vm.runInNewContext('('+workbenchMeasuredDimensions.toString()+')',{researchOptimalDimensions,researchMarketDimensions,researchCandleTemplate:()=>false})
 async function preview(spec,width,height,mode){
  const page=await browser.newPage({viewport:{width,height},reducedMotion:'reduce'})
  await page.route('**/*',route=>route.abort())

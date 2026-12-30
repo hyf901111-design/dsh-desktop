@@ -18,7 +18,7 @@ import {
 
 import { deskFrames, desks, director, rearOffset, wallRow } from './layout'
 
-function monitor(k: Kit, screen: number, arm: boolean) {
+function monitor(k: Kit, desk: string, screen: number, arm: boolean) {
   const s = k.surfaces
   if (!arm) {
     k.slab(0, 0.024, 0, 0.349, 0.047, 0.211, 0.032, iron, s.metal)
@@ -26,9 +26,9 @@ function monitor(k: Kit, screen: number, arm: boolean) {
   } else {
     k.box(0, 0.334, -0.097, 0.083, 0.071, 0.193, iron, s.metal)
   }
-  k.round(0, 0.378, 0, 0.778, 0.458, 0.052, 0.024, ink, s.metal)
+  const bezel = k.bezel(0.378, 0.778, 0.458, 0.052, 0.024, ink, s.metal)
   k.round(0, 0.373, -0.036, 0.52, 0.248, 0.063, 0.025, iron)
-  k.face(0, 0.384, 0.027, 0.731, 0.407, s.screens[screen], 0xffffff, screen === 2 ? 0.86 : 1.36)
+  k.monitor(desk, bezel, 0.384, 0.027, 0.731, 0.407, s.screens[screen], screen === 2 ? 0.86 : 1.36)
   k.box(0.34, 0.164, 0.027, 0.021, 0.007, 0.004, 0x85fbe5, s.light, 2)
   k.box(0, 0.169, 0.027, 0.067, 0.009, 0.003, 0x7d8893, s.metal)
 }
@@ -66,20 +66,21 @@ function place(k: Kit, i: number, width: number) {
   // typing position and the height of the worktop the same for both sizes.
   const scale = width / 1.756
   const f = k.at(0, 0.81, 0.168 * (1 - scale), 0, scale)
+  const desk = desks[i].id
   const two = [0, 1, 2, 4, 6, 7, 9, 11, 13, 16, 17, 18, 21, 22, 24, 27, 29, 31, 33, 36, 38].includes(i)
   if (i === 4) {
     // Window-end engineer station, two small displays below the wide top one.
     f.box(-0.111, 0.411, -0.271, 0.052, 0.813, 0.056, iron, s.metal)
     f.box(-0.111, 0.213, -0.226, 1.024, 0.06, 0.062, iron, s.metal)
     for (const sign of sides)
-      monitor(f.at(-0.111 + sign * 0.256, -0.045, -0.173, -sign * 0.106, 0.652), sign > 0 ? 1 : 3, true)
-    monitor(f.at(-0.125, 0.211, -0.189, 0, 1.081), 4, true)
+      monitor(f.at(-0.111 + sign * 0.256, -0.045, -0.173, -sign * 0.106, 0.652), desk, sign > 0 ? 1 : 3, true)
+    monitor(f.at(-0.125, 0.211, -0.189, 0, 1.081), desk, 4, true)
   } else if (two) {
     f.box(0, 0.216, -0.247, 0.048, 0.43, 0.056, iron, s.metal)
     f.box(0, 0.337, -0.284, 0.826, 0.049, 0.044, iron, s.metal)
     for (const sign of sides)
-      monitor(f.at(0.39 * sign, 0, -0.155, -0.176 * sign, 0.93), sign === 1 ? (i + 1) % 5 : i % 2 === 0 ? 4 : 0, true)
-  } else monitor(f.at(-0.06, 0, -0.173, 0.034 * ((i % 3) - 1), 1.12), i % 5, false)
+      monitor(f.at(0.39 * sign, 0, -0.155, -0.176 * sign, 0.93), desk, sign === 1 ? (i + 1) % 5 : i % 2 === 0 ? 4 : 0, true)
+  } else monitor(f.at(-0.06, 0, -0.173, 0.034 * ((i % 3) - 1), 1.12), desk, i % 5, false)
   keyboard(f.at(-0.029, 0, 0.168, 0.023 * ((i % 4) - 2)), i === 25 ? red : i % 3 ? porcelain : iron)
   if (i % 2 === 0) cup(f.at(-0.594, 0, 0.184, i), [0xffedce, 0xd6532c, 0x3e8794][i % 3], true, i === 2 || i === 6)
   if (!two) {
@@ -96,7 +97,7 @@ function place(k: Kit, i: number, width: number) {
     }
     if (i === 5 || i === 12) taskLight(f.at(0.718, 0, -0.18))
   }
-  if (i === 10 || i === 4 || i === 13) laptop(f.at(0.519, 0.01, 0.079, -0.358, 0.831))
+  if (i === 10 || i === 4 || i === 13) laptop(f.at(0.519, 0.01, 0.079, -0.358, 0.831), desk)
   else if (i === 25) {
     f.box(-0.653, 0.046, -0.108, 0.289, 0.091, 0.184, 0x3f8ea5)
     f.box(-0.653, 0.098, -0.108, 0.26, 0.008, 0.151, porcelain)

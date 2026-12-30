@@ -1587,7 +1587,12 @@ it('fetches a chest notification before socket delivery and shows its banner onl
   listed.push(notice)
   await t.service.refreshNotifications()
   expect(received).toHaveBeenCalledWith('u', expect.objectContaining({ notificationId: notice.notificationId }))
-  expect(notificationBannerText(received.mock.calls[0]![1], false)).toEqual({ title: notice.boardTitle, body: notice.message })
+  // Older server notices omit the shared cooldown. The local banner fills
+  // it in while keeping the actual award and the original five-hour rule.
+  expect(notificationBannerText(received.mock.calls[0]![1], false)).toEqual({
+    title: notice.boardTitle,
+    body: notice.message.replace('可随时继续游玩。', '《独眼巨人之窟》和《塞壬之歌》共用宝箱冷却时间。可随时继续游玩。')
+  })
   const watch = t.watches.find(w => w.scope.scope === 'notifications' && !w.closed)!
   watch.listener({ type: 'notification', notification: notice })
   await t.service.refreshNotifications()

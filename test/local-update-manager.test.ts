@@ -45,11 +45,48 @@ beforeEach(async()=>{
 afterEach(async()=>{manager?.stopUpdateManager();await new Promise<void>(resolve=>server.close(()=>resolve()));await rm(root,{recursive:true,force:true})})
 
 describe('isolated local update checks',()=>{
+  it('keeps a local test build off production on launch, activity and manual update actions',async()=>{
+    fake.switches.clear()
+    vi.resetModules()
+    manager=await import('../src/main/update/update-manager')
+    await manager.initializeLocalUpdateChecks({feed:'',feedRequested:false,userData,appData},tmpdir(),true)
+    manager.startUpdateManager()
+    const wc={mainFrame:{processId:1,routingId:1}}
+    manager.registerUpdateHandlers(()=>({isDestroyed:()=>false,webContents:wc}))
+    const event={sender:wc,senderFrame:wc.mainFrame}
+    const unsupported={phase:'unsupported',message:'local-test'}
+    expect(manager.getUpdateStatus()).toMatchObject(unsupported)
+    for(const channel of ['updates:activity','updates:check','updates:download','updates:install']){
+      await fake.handlers.get(channel)!(event)
+      expect(manager.getUpdateStatus()).toMatchObject(unsupported)
+    }
+    expect(await manager.checkForUpdates()).toMatchObject(unsupported)
+    for(const spy of [fake.check,fake.download,fake.quit,fake.receipt,fake.recovery,fake.power]) expect(spy).not.toHaveBeenCalled()
+    expect(requests).toEqual([])
+  })
+  it('permits explicitly isolated loopback checks in a local test build',async()=>{
+    await manager.initializeLocalUpdateChecks({
+      acceptanceOrigin:'http://127.0.0.1:8773',feed:origin,feedRequested:true,userData,appData
+    },tmpdir(),true)
+    await manager.checkForUpdates(true)
+    expect(manager.getUpdateStatus().phase).toBe('available')
+    expect(manager.getUpdateStatus().localUpdateMode).toBe('check-only')
+    expect(requests).toHaveLength(1)
+    await expect(manager.installDownloadedUpdate()).rejects.toThrow(/检查|check/i)
+    expect(fake.check).not.toHaveBeenCalled()
+  })
   it('blocks raw acceptance actions before initialization without touching production updater',async()=>{
     await expect(manager.checkForUpdates(true)).rejects.toThrow(/local|隔离/i)
     await expect(manager.downloadAvailableUpdate()).rejects.toThrow(/local|隔离/i)
     await expect(manager.installDownloadedUpdate()).rejects.toThrow(/local|隔离/i)
     expect(fake.check).not.toHaveBeenCalled();expect(requests).toEqual([])
+  })
+  it('keeps About disabled in a local build with isolated accounts but no update feed',async()=>{
+    await manager.initializeLocalUpdateChecks({acceptanceOrigin:'http://127.0.0.1:8773',feed:'',feedRequested:false,userData,appData},tmpdir(),true)
+    expect(manager.getUpdateStatus()).toMatchObject({phase:'unsupported',message:'local-test'})
+    await expect(manager.checkForUpdates(true)).rejects.toThrow(/local/i)
+    expect(fake.check).not.toHaveBeenCalled()
+    expect(requests).toEqual([])
   })
   it('runs real delayed metadata through checking, available and existing trusted IPC, never installs',async()=>{
     response.delay=50;await initialize();const wc={mainFrame:{processId:1,routingId:1}};manager.registerUpdateHandlers(()=>({isDestroyed:()=>false,webContents:wc}))

@@ -24,6 +24,7 @@ import {noteAssistantDestinationFunction} from './notes-reply-actions.mjs'
 import {createWorkbenchAutoArrangeState,installWorkbenchAutoArrange} from './workbench-auto-arrange.mjs'
 import {patchComponentPptxMode,stripComponentPptxMode} from './component-pptx-mode.mjs'
 const begin='/* EWORK_GRID_WORKBENCH_BEGIN */',end='/* EWORK_GRID_WORKBENCH_END */',meta='/* EWORK_GRID_RESTORE '
+const viewportWidth='const availableWidth=researchCanvasUnobscuredWidth(bounds,panelBounds);'
 const nativePresentation=WORKBENCH_PRESENTATION_CSS.replaceAll(':root[data-sherlock-theme="dark"]','__GRID_DARK__').replaceAll(':root','__GRID_ROOT__').replace(/\bhtml\b|\bbody\b/g,'body [data-ework-grid] .rScV5Q_containerContent').replaceAll('__GRID_DARK__','body[data-ds-dark-theme] [data-ework-grid] .rScV5Q_containerContent').replaceAll('__GRID_ROOT__','body [data-ework-grid] .rScV5Q_containerContent')
 const toolbarIcons=['link','voice'].map(name=>`body [data-ework-toolbar] .odyssey-global-${name}{background:currentColor!important;mask:center/20px 20px no-repeat url("data:image/svg+xml;base64,${readFileSync(new URL('../../build/figma-canvas-icons/tool-'+name+'.svg',import.meta.url)).toString('base64')}")}`).join('\n')
 // Preserve Figma path geometry while giving all workbench glyphs one frame and
@@ -53,6 +54,14 @@ export function restoreResearchGridWorkbench(source){
   const changes=parseWorkbenchRestore(source.slice(a+meta.length,b))
   source=source.slice(0,a-1)+source.slice(b+3)
   for(const [original,replacement,count=1] of changes.reverse()){
+    // Older installs removed the declaration without a restore anchor.
+    // String.replace('', ...) would execute it before the module is loaded.
+    if(original===viewportWidth && replacement===''){
+      const slot=/(panelBounds=panel\?\.getBoundingClientRect\(\);\n[ \t]*)(\n[ \t]*if\(panel!==observedPanel\)\{)/g
+      if(source.match(slot)?.length!==1)throw Error('Missing or ambiguous canvas viewport restore slot')
+      source=source.replace(slot,(_,before,after)=>before+original+after)
+      continue
+    }
     if(count>1){if(!Number.isSafeInteger(count)||source.split(replacement).length!==count+1)throw Error("Workbench repeated restore count changed");source=source.replaceAll(replacement,original);continue}
     if(!source.includes(replacement)){
       // Earlier progress-copy upgrades changed this sentence after the grid
@@ -128,7 +137,7 @@ try{const saved=storage?.getItem(responsiveArrangeKey);if(saved==='auto'||saved=
   change("if(document.documentElement.hasAttribute('data-odyssey-window-resizing')){","if(!root.hasAttribute('data-ework-grid')&&document.documentElement.hasAttribute('data-odyssey-window-resizing')){")
   // The native input region is in screen pixels. Delegate grid geometry to
   // its logical-pixel measurement so the two paths cannot overwrite it.
-  change('const availableWidth=researchCanvasUnobscuredWidth(bounds,panelBounds);','')
+  change(viewportWidth,'/* Width is measured by the active viewport below. */')
   change('const current=workspace.getSnapshot(),previous=current.canvasSize;','if(root.__eworkMeasureViewport)root.__eworkMeasureViewport(bounds,panelBounds);\nelse {\nconst availableWidth=researchCanvasUnobscuredWidth(bounds,panelBounds);\nconst current=workspace.getSnapshot(),previous=current.canvasSize;')
   change('publishRegion(bounds,document.visibilityState!=="hidden");','}\npublishRegion(bounds,document.visibilityState!=="hidden");')
   change('window.addEventListener("resize", scheduleSync);','root.addEventListener("ework:board-display-zoom",scheduleSync);\nwindow.addEventListener("resize", scheduleSync);')

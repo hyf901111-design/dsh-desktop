@@ -120,7 +120,8 @@ it('shows retry instead of login when collaboration bootstrap is unavailable', a
   )
   await new Promise((r) => setTimeout(r, 5))
   ;(host.querySelector('button') as any).click()
-  expect(w.document.body.textContent).toContain('协作服务暂不可用')
+  expect(w.document.body.textContent).toContain('消息加载失败')
+  expect(w.document.querySelector('.srb-notification-empty button')?.textContent).toContain('重试')
   expect(w.document.body.textContent).not.toContain('登录')
   dispose()
   w.happyDOM.abort()
@@ -186,12 +187,19 @@ it('labels invitation results for inviter and recipient without reversing the ac
   dispose()
   w.happyDOM.abort()
 })
-it('aggregates startup history once and limits new bubbles to3 with hover-paused10second expiry', async () => {
+it('aggregates startup history once and limits new bubbles to 3 with hover-paused 10 second expiry', async () => {
   vi.useFakeTimers()
   const w = new Window({ url: 'http://localhost/' }),
     host = w.document.createElement('div')
   host.dataset.researchBoardBellHost = ''
-  w.document.body.append(host)
+  const sidebar = w.document.createElement('aside'), footer = w.document.createElement('footer')
+  sidebar.dataset.dshSidebarRoot = ''
+  footer.dataset.dshSidebarFooter = ''
+  sidebar.append(footer)
+  footer.append(host)
+  w.document.body.append(sidebar)
+  vi.spyOn(sidebar, 'getBoundingClientRect').mockReturnValue(new w.DOMRect(0, 0, 280, 900))
+  vi.spyOn(footer, 'getBoundingClientRect').mockReturnValue(new w.DOMRect(0, 844, 280, 44))
   let emit: (event: any) => void = () => {}
   const note = (i: number) => ({
     notificationId: 'n' + i,
@@ -434,11 +442,12 @@ it.each([false, true])(
       w.document.querySelector<HTMLButtonElement>('.srb-notifications [aria-label="全部已读"]')!.click()
       await new Promise((r) => setTimeout(r, 10))
       expect(batches.every((ids) => ids.length <= 100)).toBe(true)
-      if (fail)
-        expect(
-          w.document.querySelector('.srb-notifications')!.textContent
-        ).toContain('标记失败')
-      else {
+      if (fail) {
+        const alert = w.document.querySelector('.srb-notifications-feedback')!
+        expect(alert.textContent).toContain('标记已读失败')
+        expect(alert.querySelector('button')!.textContent).toContain('重试')
+        expect(state.notifications.unreadCount).toBe(101)
+      } else {
         expect(batches.map((ids) => ids.length)).toEqual([100, 1])
         expect(state.notifications.unreadCount).toBe(0)
       }

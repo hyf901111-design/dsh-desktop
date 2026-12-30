@@ -1,5 +1,5 @@
 import {EventEmitter} from 'node:events'
-import {mkdtemp,rm} from 'node:fs/promises'
+import {mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
@@ -246,4 +246,275 @@ it('checks on foreground or reconnect after the cooldown, coalesces wake events 
   await vi.advanceTimersByTimeAsync(60 * 60_000)
   activity()
   expect(check).toHaveBeenCalledTimes(4)
+})
+
+const rejectedSignature = () => Error(
+  'Code signature at URL file:///Users/private/ShipIt/update.XXX/Odyssey.app/ did not pass validation: 代码未能满足指定的代码要求'
+)
+
+it('stops retrying an incompatible package on timer, wake and manual checks but accepts a new release', async () => {
+  vi.useFakeTimers()
+  const activity = userActivity()
+  await manager.checkForUpdates()
+  await vi.advanceTimersByTimeAsync(0)
+  host.native.emit('error', rejectedSignature())
+  await vi.advanceTimersByTimeAsync(0)
+  const failure = { phase: 'error', failureReason: 'signature', errorStage: 'install', availableVersion: '1.3.3' }
+  expect(manager.getUpdateStatus()).toMatchObject(failure)
+  expect(JSON.stringify(host.states)).not.toContain('/Users/private')
+  const checks = host.updater.checkForUpdates.mock.calls.length
+  const count = host.states.length
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(host.updater.checkForUpdates).toHaveBeenCalledTimes(checks)
+  await vi.advanceTimersByTimeAsync(14 * 60_000)
+  expect(host.updater.checkForUpdates).toHaveBeenCalledTimes(checks + 1)
+  await vi.advanceTimersByTimeAsync(5 * 60_000)
+  activity()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(host.states.slice(count)).toEqual([])
+  await manager.checkForUpdates(true)
+  await manager.downloadAvailableUpdate()
+  await manager.installDownloadedUpdate()
+  expect(manager.getUpdateStatus()).toMatchObject({ ...failure, manual: true })
+  expect(host.updater.downloadUpdate).toHaveBeenCalledOnce()
+  expect(host.native.checkForUpdates).toHaveBeenCalledOnce()
+  expect(host.native.quitAndInstall).not.toHaveBeenCalled()
+
+  host.latest = '1.3.4'
+  await manager.checkForUpdates()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(host.native.checkForUpdates).toHaveBeenCalledTimes(2)
+  host.native.emit('update-downloaded')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'downloaded', availableVersion: '1.3.4' })
+  expect(host.native.quitAndInstall).not.toHaveBeenCalled()
+})
+
+it('remembers a rejected archive across relaunches and retries a corrected build of the same version', async () => {
+  const info = { version: host.latest, files: [{ url: 'mac.zip', sha512: Buffer.alloc(64, 1).toString('base64') }] }
+  const installFeed = () => {
+    host.updater.checkForUpdates.mockImplementation(async () => host.updater.emit('update-available', info))
+    host.updater.downloadUpdate.mockImplementation(async () => host.updater.emit('update-downloaded', info))
+  }
+  installFeed()
+  await preparing()
+  host.native.emit('error', rejectedSignature())
+  await manager.downloadAvailableUpdate()
+  await manager.stopUpdateManager()
+  host.updater.removeAllListeners()
+  vi.resetModules()
+  manager = await import('../src/main/update/update-manager')
+  manager.startUpdateManager()
+  await manager.checkForUpdates()
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', failureReason: 'signature' })
+  expect(host.updater.downloadUpdate).toHaveBeenCalledOnce()
+
+  info.files[0]!.sha512 = Buffer.alloc(64, 2).toString('base64')
+  await manager.checkForUpdates(true)
+  await vi.waitFor(() => expect(host.native.checkForUpdates).toHaveBeenCalledTimes(2))
+  expect(host.updater.downloadUpdate).toHaveBeenCalledTimes(2)
+  host.native.emit('update-downloaded')
+  await vi.waitFor(() => expect(manager.getUpdateStatus().phase).toBe('downloaded'))
+})
+
+it('skips both rejected archives when the same version alternates between feeds after relaunch', async () => {
+  const info = { version: host.latest, files: [{ url: 'mac.zip', sha512: '' }] }
+  const select = (build: number) => { info.files[0]!.sha512 = Buffer.alloc(64, build).toString('base64') }
+  host.updater.checkForUpdates.mockImplementation(async () => host.updater.emit('update-available', info))
+  host.updater.downloadUpdate.mockImplementation(async () => host.updater.emit('update-downloaded', info))
+  for (const build of [1, 2]) {
+    select(build)
+    await manager.checkForUpdates()
+    await vi.waitFor(() => expect(host.native.checkForUpdates).toHaveBeenCalledTimes(build))
+    host.native.emit('error', rejectedSignature())
+    await manager.downloadAvailableUpdate()
+    expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', failureReason: 'signature' })
+  }
+
+  await manager.stopUpdateManager()
+  host.updater.removeAllListeners()
+  vi.resetModules()
+  manager = await import('../src/main/update/update-manager')
+  manager.startUpdateManager()
+  for (const build of [1, 2, 1, 2]) {
+    select(build)
+    await manager.checkForUpdates(build === 2)
+    await vi.waitFor(() => expect(['preparing', 'error']).toContain(manager.getUpdateStatus().phase))
+    expect(host.updater.downloadUpdate).toHaveBeenCalledTimes(2)
+    expect(host.native.checkForUpdates).toHaveBeenCalledTimes(2)
+    expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', failureReason: 'signature' })
+  }
+  select(3)
+  await manager.checkForUpdates(true)
+  await vi.waitFor(() => expect(host.native.checkForUpdates).toHaveBeenCalledTimes(3))
+  expect(host.updater.downloadUpdate).toHaveBeenCalledTimes(3)
+  host.native.emit('update-downloaded')
+  await vi.waitFor(() => expect(manager.getUpdateStatus().phase).toBe('downloaded'))
+  expect(host.native.quitAndInstall).not.toHaveBeenCalled()
+})
+
+it('accepts the legacy rejection marker and keeps only eight distinct package IDs', async () => {
+  const { readRejectedPackages, rememberRejectedPackage } = await import('../src/main/update/update-failure')
+  const marker = join(host.userData, 'update-rejected-package')
+  const ids = Array.from({ length: 10 }, (_, i) => i.toString(16).repeat(64))
+  await writeFile(marker, ids[0]!)
+  let recent = readRejectedPackages(host.userData)
+  expect(recent).toEqual([ids[0]])
+  for (const id of ids) recent = rememberRejectedPackage(host.userData, id, recent)
+  expect(recent).toEqual(ids.slice(2).reverse())
+  expect(await readFile(marker, 'utf8')).toEqual(recent.join('\n'))
+  expect(readRejectedPackages(host.userData)).toEqual(recent)
+  await writeFile(marker, [ids[1], 'invalid', ids[1], ids[2]].join('\n'))
+  expect(readRejectedPackages(host.userData)).toEqual([ids[1], ids[2]])
+  await writeFile(marker, ids.join('\n'))
+  expect(readRejectedPackages(host.userData)).toEqual([])
+})
+
+it('suppresses retries in memory and removes the draft if saving the rejection fails', async () => {
+  const marker = join(host.userData, 'update-rejected-package')
+  await mkdir(marker)
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    await preparing()
+    host.native.emit('error', rejectedSignature())
+    await manager.downloadAvailableUpdate()
+    await manager.checkForUpdates(true)
+    expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', failureReason: 'signature' })
+    expect(host.updater.downloadUpdate).toHaveBeenCalledOnce()
+    expect(host.native.checkForUpdates).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith('[updater] could not persist signature rejection')
+    expect((await readdir(host.userData)).filter(name => name.startsWith('update-rejected-package'))).toEqual(['update-rejected-package'])
+  } finally {
+    warn.mockRestore()
+  }
+})
+
+it('does not unpack a rejected Mac ZIP again when only the companion DMG changes', async () => {
+  const digest = (byte: number) => Buffer.alloc(64, byte).toString('base64')
+  const zip = { url: '../../releases/v1.3.3/mac-arm64.zip', sha512: digest(1) }
+  const dmg = { url: '../../releases/v1.3.3/mac-arm64.dmg', sha512: digest(2) }
+  const feed = { version: host.latest, files: [zip, dmg] }
+  host.updater.checkForUpdates.mockImplementation(async () => host.updater.emit('update-available', feed))
+  host.updater.downloadUpdate.mockImplementation(async () => host.updater.emit('update-downloaded', feed))
+  await preparing()
+  host.native.emit('error', rejectedSignature())
+  await manager.downloadAvailableUpdate()
+
+  dmg.sha512 = digest(3)
+  zip.url = 'https://updates.invalid/latest/mac-arm64.zip?download=2'
+  feed.files.reverse()
+  await manager.checkForUpdates(true)
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', failureReason: 'signature' })
+  expect(host.updater.downloadUpdate).toHaveBeenCalledOnce()
+  expect(host.native.checkForUpdates).toHaveBeenCalledOnce()
+
+  zip.sha512 = digest(4)
+  await manager.checkForUpdates()
+  await vi.waitFor(() => expect(host.native.checkForUpdates).toHaveBeenCalledTimes(2))
+  expect(host.updater.downloadUpdate).toHaveBeenCalledTimes(2)
+  host.native.emit('update-downloaded')
+  await vi.waitFor(() => expect(manager.getUpdateStatus().phase).toBe('downloaded'))
+  expect(host.native.quitAndInstall).not.toHaveBeenCalled()
+})
+
+it('keeps both ZIP digests in the identity of an ambiguous multi-architecture feed', async () => {
+  const { updatePackageId } = await import('../src/main/update/update-failure')
+  const id = (intel: number, arm: number) => updatePackageId({
+    version: host.latest, releaseDate: '2026-12-29', path: 'app.zip', sha512: '',
+    files: [
+      { url: 'mac-arm64.zip', sha512: Buffer.alloc(64, arm).toString('base64') },
+      { url: 'mac-x64.zip', sha512: Buffer.alloc(64, intel).toString('base64') }
+    ]
+  }, '1.3.2')
+  expect(id(1, 2)).not.toBe(id(3, 2))
+  expect(id(1, 2)).not.toBe(id(1, 3))
+})
+
+it('recovers from a late signature rejection without blaming the newer pending release', async () => {
+  vi.useFakeTimers()
+  await manager.checkForUpdates()
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', failureReason: 'timeout' })
+  host.latest = '1.3.4'
+  await manager.checkForUpdates(true)
+  await vi.advanceTimersByTimeAsync(0)
+  host.native.emit('error', rejectedSignature())
+  await vi.advanceTimersByTimeAsync(0)
+  expect(manager.getUpdateStatus()).toMatchObject({ failureReason: 'signature', availableVersion: '1.3.3' })
+  await manager.checkForUpdates(true)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(host.updater.downloadUpdate).toHaveBeenCalledTimes(2)
+  host.native.emit('update-downloaded')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'downloaded', availableVersion: '1.3.4' })
+})
+
+it('reports one continuous preparation clock and only offers restart after the last check', async () => {
+  vi.useFakeTimers()
+  await manager.checkForUpdates()
+  await vi.advanceTimersByTimeAsync(40_000)
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'preparing', prepareStage: 'verifying' })
+  host.native.emit('update-downloaded')
+  await vi.advanceTimersByTimeAsync(0)
+  const stages = host.states.filter(status => status.phase === 'preparing')
+  expect(stages.map(status => status.prepareStage)).toEqual(['checking', 'verifying', 'confirming'])
+  expect(new Set(stages.map(status => status.prepareStartedAt))).toEqual(new Set([Date.now() - 40_000]))
+  expect(manager.getUpdateStatus().phase).toBe('downloaded')
+  expect(manager.getUpdateStatus().prepareStartedAt).toBeUndefined()
+})
+
+it.each(['checking', 'confirming'])('bounds the %s metadata wait and ignores a late reply', async stage => {
+  vi.useFakeTimers()
+  let reply!: () => void
+  const hang = () => new Promise<void>(resolve => {
+    reply = () => { host.updater.emit('update-available', { version: '2.0.0' }); resolve() }
+  })
+  if (stage === 'checking') host.updater.checkForUpdates
+    .mockImplementationOnce(async () => host.updater.emit('update-available', { version: host.latest }))
+    .mockImplementationOnce(hang)
+  await manager.checkForUpdates()
+  await vi.advanceTimersByTimeAsync(0)
+  if (stage === 'confirming') {
+    host.updater.checkForUpdates.mockImplementationOnce(hang)
+    host.native.emit('update-downloaded')
+    await vi.advanceTimersByTimeAsync(0)
+  }
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'preparing', prepareStage: stage })
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', errorStage: 'check', failureReason: 'timeout' })
+  reply()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', availableVersion: '1.3.3' })
+  await manager.installDownloadedUpdate()
+  expect(host.native.quitAndInstall).not.toHaveBeenCalled()
+})
+
+it('keeps a timed-out native command quiet until it finishes, then reuses the verified result', async () => {
+  vi.useFakeTimers()
+  await manager.checkForUpdates()
+  await vi.advanceTimersByTimeAsync(120_000)
+  const count = host.states.length
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(host.states).toHaveLength(count)
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', failureReason: 'timeout' })
+  host.native.emit('update-downloaded')
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(manager.getUpdateStatus().phase).toBe('downloaded')
+  expect(host.native.checkForUpdates).toHaveBeenCalledOnce()
+  expect(host.native.quitAndInstall).not.toHaveBeenCalled()
+})
+
+it('distinguishes a signing rejection during download from a retryable transport checksum mismatch', async () => {
+  host.updater.downloadUpdate.mockRejectedValueOnce(Error('Update SHA512 checksum mismatch.'))
+    .mockRejectedValueOnce(Object.assign(Error('unverified signer'), { code: 'ERR_UPDATER_INVALID_SIGNATURE' }))
+  await manager.checkForUpdates()
+  await manager.downloadAvailableUpdate()
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', errorStage: 'download' })
+  expect(manager.getUpdateStatus().failureReason).toBeUndefined()
+  await manager.checkForUpdates(true)
+  await manager.downloadAvailableUpdate()
+  expect(manager.getUpdateStatus()).toMatchObject({ phase: 'error', failureReason: 'signature' })
+  await manager.checkForUpdates(true)
+  expect(host.updater.downloadUpdate).toHaveBeenCalledTimes(2)
+  expect(host.native.checkForUpdates).not.toHaveBeenCalled()
 })

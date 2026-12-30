@@ -141,6 +141,7 @@ export function showHall(
     console.warn('市场暂时使用柜台列表', e)
   }
   return {
+    park: () => studio?.park(),
     viewer(person?: TownAvatar) {
       const key = person ? JSON.stringify([person.id, person.character, person.appearance]) : ''
       if (!studio || !model || !garden || closing || appearance === key) return
@@ -176,6 +177,7 @@ export function showHall(
       modal.style.removeProperty('--hall-tools')
       modal.removeAttribute('data-travelling')
       park.remove()
+      canvas.width = canvas.height = park.width = park.height = 1
       modal.style.removeProperty('--garden')
       parent.inert = false
       parent.removeAttribute('data-basic')
@@ -254,6 +256,7 @@ export function showroom(parent: HTMLElement, s: Surfaces) {
     invalidate()
   }
   return {
+    park: () => studio?.park(),
     show(home: Resident | undefined, item: HomeItem) {
       const next = JSON.stringify([home, item.sku])
       if (next === key) return
@@ -285,6 +288,7 @@ export function showroom(parent: HTMLElement, s: Surfaces) {
       model = undefined
       studio?.dispose()
       canvas.remove()
+      canvas.width = canvas.height = 1
       parent.removeAttribute('data-basic')
     },
   }

@@ -43,7 +43,9 @@ export function displayModels(canvas: HTMLCanvasElement, designs: HomeDesign[]) 
   function resize() {
     const width = Math.max(canvas.clientWidth, 1)
     const resolution = Math.min(2316, Math.ceil(width * Math.max(2, window.devicePixelRatio || 1)))
-    renderer.setSize(resolution, Math.round((resolution * 16.76) / 54), false)
+    const height = Math.round((resolution * 16.76) / 54)
+    if (canvas.width === resolution && canvas.height === height) return
+    renderer.setSize(resolution, height, false)
     turn(angle)
   }
   const obs = new ResizeObserver(resize)

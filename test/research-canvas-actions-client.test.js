@@ -34,7 +34,8 @@ it('uses real workspace persistence and one undo for content + geometry changes'
  const r=await w.canvasAction('apply',{requestId:'change',revision:s.revision,changes:[{op:'update',id,fields:{excerpt:'修改内容',x:200,title:'新标题'}}]})
  expect(w.getSnapshot().artifacts[0]).toMatchObject({excerpt:'修改内容',x:200,title:'新标题'})
  expect(f.bundle.createResearchWorkspaceSession(f.storage,'canvas').getSnapshot().artifacts[0].excerpt).toBe('修改内容')
- await w.canvasAction('undo',{requestId:'undo',revision:r.revision,actionId:r.actionId})
+ const undone=await w.canvasAction('undo',{requestId:'undo',revision:r.revision,actionId:r.actionId})
+ expect(undone).toMatchObject({status:'applied',changedIds:[id],canUndo:false})
  expect(w.getSnapshot().artifacts[0].excerpt).toBe('原始内容')
 })
 it('quiet data refresh commits without an undo receipt while explicit canvas edits still publish one',async()=>{

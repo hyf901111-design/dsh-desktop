@@ -52,7 +52,7 @@ import {replayableParentRecords,workbenchReplayTools} from './workbench-observed
 import {TRUSTED_TYPES_COMPONENT_INSTRUCTION} from './html-trusted-types-validation.js'
 import {PROTOTYPE_GROUP_VIEW_PROMPT} from './prototype-record-view.js'
 import { MARKET_ARTIFACT_PROMPT, marketPanelSchema } from './market-artifact.js'
-import { requestedMarketVariant } from './workbench-design-contract.js'
+import { marketVariant, requestedMarketVariant } from './workbench-design-contract.js'
 import { preferredComponentSourceTools, componentSourceInstruction, registerComponentSourceGuidance, chinaMarketWindow, componentPluginSourceRequired, componentPluginSourceProhibited } from './component-source-tools.js'
 import { registerWorkbenchExecutionPolicy, workbenchOfflineRequest } from './workbench-execution-policy.js'
 import { WORKBENCH_PRESENTATION_GUIDANCE } from './workbench-planning-context.js'
@@ -122,7 +122,7 @@ import { registerWorkbench, captureSharedWorkbenchPlan } from './workbench.js'
 import { acceptArtifactOutput, restoreHostTemplateArtifact, retainedTableData, rebuildsReading, artifactReadableFallback, extractArtifactObjects, restoreArtifactStringQuotes, restoreDeclaredArtifactType, restoreDeclaredChartVariant, workbenchMarketVariantIssue, workbenchMarketRecencyIssue } from './artifact-output.js'
 import { parseResearchContainerSpec } from './artifact-validator.js'
 import { INTERACTIVE_ARTIFACT_PROMPT } from './interactive-artifact.js'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, extname, isAbsolute, join } from 'node:path'
@@ -557,12 +557,21 @@ function workbenchPanelFormat(prompt = '') {
   return type
 }
 
+function panelMarketVariant(contract) {
+  const explicit = requestedMarketVariant(contract)
+  if (explicit) return explicit
+  // Older panel tasks may name the candle in their title without an ID.
+  // The board name and references to other cards must not select the schema.
+  const title = contract?.match(/^工作台：[^\n]+\n本面板：([^\n]+)\n/u)?.[1]
+  return title && marketVariant({ title }) === 'candlestick' ? 'candlestick' : undefined
+}
+
 function containerSchedulingCost(task) {
   if (!['container', 'create'].includes(task?.kind)) return 0
   const type = task.kind === 'container' ? workbenchPanelFormat(task.prompt ?? '') : null
   // Use the same parsed delivery contract as prompt assembly. Manual pages,
   // custom HTML and unknown formats keep the original heavy-task capacity.
-  return type && type !== 'html' && (type !== 'market' || requestedMarketVariant(deferredWorkbenchPanel(task.prompt)?.contract ?? workbenchPanelScope(task.prompt)?.contract ?? task.prompt)) ? 1 : 2
+  return type && type !== 'html' && (type !== 'market' || panelMarketVariant(deferredWorkbenchPanel(task.prompt)?.contract ?? workbenchPanelScope(task.prompt)?.contract ?? task.prompt)) ? 1 : 2
 }
 
 // Samples keep repair context small. Report collection sizes from the complete
@@ -592,7 +601,7 @@ function workbenchPanelPrompt(prompt, boundData = false, onChartContract, { cano
   const scope = workbenchPanelScope(prompt)
   const templatePrompt = deferredWorkbenchPanel(prompt)?.contract ?? scope?.contract ?? prompt
   const adaptive = templatePrompt.includes(DATA_FIRST_PRESENTATION)
-  const selectedMarketVariant = type === 'market' ? requestedMarketVariant(templatePrompt) : undefined
+  const selectedMarketVariant = type === 'market' ? panelMarketVariant(templatePrompt) : undefined
   const schemas = {
     rss: operationsTemplateSchema('rss'),
     note: operationsTemplateSchema('note'),
@@ -615,7 +624,9 @@ function workbenchPanelPrompt(prompt, boundData = false, onChartContract, { cano
     markdown: '{"version":1,"type":"markdown","title":"标题","content":"有出处的完整 Markdown 内容"}',
     'mind-map': '{"version":1,"type":"mind-map","title":"标题","content":"# 中心主题\\n- 一级分支\\n  - 有出处的二级节点","source":{"title":"来源原标题","text":"本图使用的原文和定位"},"note":"可选说明"}',
     html: HTML_ARTIFACT_SCHEMA,
-    market: selectedMarketVariant ? marketPanelSchema(selectedMarketVariant) : MARKET_ARTIFACT_PROMPT
+    market: selectedMarketVariant === 'candlestick'
+      ? 'market.candlestick 使用开高低收和成交量，不能改成折线。' + marketPanelSchema(selectedMarketVariant)
+      : selectedMarketVariant ? marketPanelSchema(selectedMarketVariant) : MARKET_ARTIFACT_PROMPT
   }
   if(type==='chart'){
     const contracts=extractArtifactObjects(schemas.chart)
@@ -1056,6 +1067,7 @@ function panelDeliveryScope(artifact, prompt, hostContext, documentEvidence, vie
 function taskDocument(task) {
   return {
     ...taskDelivery(task),
+    ...(task.legacyReadingReceipt ? { legacyReadingReceipt: task.legacyReadingReceipt } : {}),
     ...(task.newsCoverage?{newsCoverage:task.newsCoverage}:{}),
     ...(task.kind === 'create' && task.resolvedSources ? { resolvedSources: task.resolvedSources } : {}),
     ...(task.hostContext ? {hostContext:task.hostContext} : {}),
@@ -1173,13 +1185,17 @@ function timestamp(value, fallback) {
 // The client appends this presentation-only line to both automatic and manual
 // frames. Remove only that complete known wrapper when matching an unchanged
 // source recipe; changed business instructions must still use the normal path.
-function sourceRetryPrompt(prompt) {
+function sourceRetryPrompt(prompt, allowLegacyAutoFrame = false) {
   const suffix = '按给定边界重排完整可视化内容，必要时允许内部滚动；不得缩小字形或隐藏有效内容。遵循已有设计合同：业务标题13px/20px、指标23px/26px、内容内边距12px，数字英文DINPro、中文Noto Sans SC。组件交互控件使用黑白灰，保留图表与业务状态色。'
-  if (!prompt.endsWith(suffix)) return prompt
-  const newline = prompt.lastIndexOf('\n'), bounds = prompt.slice(newline + 1, -suffix.length)
+  const fullFrame = prompt.endsWith(suffix)
+  // Short automatic frames only existed on legacy cards. They must never
+  // restore a saved data source, deferred plan, or trusted host context.
+  if (!fullFrame && !allowLegacyAutoFrame) return prompt
+  const newline = prompt.lastIndexOf('\n'), bounds = prompt.slice(newline + 1, fullFrame ? -suffix.length : undefined)
   if (newline < 0) return prompt
   const auto = bounds.match(/^组件初始尺寸 ([\d.]+)×([\d.]+)px；自动布局按内容密度选择规格。$/u)
   if (auto && auto.slice(1).every(value => Number.isFinite(Number(value)) && Number(value) > 0)) return prompt.slice(0, newline)
+  if (!fullFrame) return prompt
   const manual = bounds.match(/^用户手动框 frameBounds (\{[^\n]+\})px 是唯一尺寸依据；生成、重试、停止与完成均不得修改边界。$/u)
   if (manual) {
     try {
@@ -1188,6 +1204,30 @@ function sourceRetryPrompt(prompt) {
     } catch {}
   }
   return prompt
+}
+
+// An upgrade can change the renderer while the private canvas still holds the
+// old HTML. Keep only a digest of that exact view with the validated reading
+// attached. The runtime continues to serve the newly rendered output.
+function legacyReadingReceipt(task, stored) {
+  const current = JSON.parse(task.finalOutput)
+  const model = readTemplateModel(current)
+  if (!model?.reading) return
+  const digest = text => createHash('sha256').update(text).digest('hex')
+  const source = digest(JSON.stringify([
+    task.parentSessionId, task.canvasNodeId, task.taskId, current.title, current.version, model
+  ]))
+  const saved = stored.legacyReadingReceipt
+  if (saved?.source === source && typeof saved.sha256 === 'string' && /^[a-f0-9]{64}$/.test(saved.sha256)) {
+    return { source, sha256: saved.sha256 }
+  }
+  let previous
+  try { previous = JSON.parse(stored.finalOutput) } catch { return }
+  if (previous?.type !== 'html' || previous.title !== current.title || previous.version !== current.version) return
+  const original = readTemplateModel(previous)
+  if (!original || original.reading !== undefined || !isDeepStrictEqual({ ...original, reading: model.reading }, model)) return
+  const html = JSON.parse(composeOutput(stored.finalOutput, model.reading)).html
+  if (html !== previous.html && html !== current.html) return { source, sha256: digest(html) }
 }
 
 function restoredTask(raw, now) {
@@ -1256,6 +1296,10 @@ function restoredTask(raw, now) {
         const composed = composeOutput(task.finalOutput, reading)
         restoredReading = composed !== task.finalOutput && composed !== stored.finalOutput
         task.finalOutput = composed
+        if (restoredReading || stored.legacyReadingReceipt) {
+          const receipt = legacyReadingReceipt(task, stored)
+          if (receipt) task.legacyReadingReceipt = receipt
+        }
       }
     } catch (error) {
       if (!(error instanceof ResearchTaskError)) throw error
@@ -1472,16 +1516,19 @@ export class ResearchTaskRuntime {
     // Older workbench cards saved the panel content prompt, while their first
     // task carried the full format and visual contract. Restore only a complete
     // unchanged saved requirement; matching its first line would discard edits.
-    if (request.kind === 'container' && !changedWorkbenchRequirement && !deferredHistory && !workbenchPanelFormat(sourceRetryPrompt(request.prompt))) {
-      const requirement = sourceRetryPrompt(request.prompt)
-      const firstLine = requirement.split('\n')[0].trim()
-      if (firstLine.length >= 16) {
-        const original = [...this.tasks.values()].find(task => task.kind === 'container' &&
+    if (request.kind === 'container' && !hostContext && !changedWorkbenchRequirement && !deferredHistory &&
+        !/^工作台：[^\n]+\n本面板：/u.test(request.prompt)) {
+      const requirement = sourceRetryPrompt(request.prompt, true)
+      if (requirement.split('\n')[0].trim().length >= 16) {
+        const original = [...this.tasks.values()].reverse().find(task =>
+          task.kind === 'container' && terminalState(task.state) && !task.hostContext && !task.publicData &&
           task.parentSessionId === request.parentSessionId && task.canvasNodeId === request.canvasNodeId &&
-          workbenchPanelFormat(task.prompt) && task.prompt.includes(requirement.trim()))
+          /^工作台：[^\n]+\n本面板：[^\n]+\n/u.test(task.prompt) && workbenchPanelFormat(task.prompt) &&
+          workbenchPanelIntent(task.prompt).replace(/^本面板：[^\n]+\n/u, '') === requirement)
         if (original) {
           const geometry = request.prompt.slice(requirement.length), scoped = workbenchPanelScope(original.prompt)
-          request = Object.freeze({ ...request, prompt: scoped ? scoped.contract + geometry + scoped.scope : original.prompt + geometry })
+          const contract = sourceRetryPrompt(scoped?.contract ?? original.prompt, true)
+          request = Object.freeze({ ...request, prompt: contract + geometry + (scoped?.scope ?? '') })
         }
       }
     }

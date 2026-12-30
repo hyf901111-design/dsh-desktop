@@ -15,6 +15,22 @@ const available:UpdateStatus = {phase:'available',currentVersion:'0.9.5',availab
 const panel = (d:Document) => d.querySelector<HTMLElement>('#sherlock-sidebar-update-panel')!
 
 describe('Figma sidebar update states', () => {
+  it('never offers unavailable local actions or publishes synthetic versions to notification history', () => {
+    const { document, control } = fixture()
+    const button = () => document.getElementById('sherlock-sidebar-update-button')!
+    for (const [localUpdateMode, phase] of [['check-only', 'available'], ['download-only', 'downloaded']] as const) {
+      control.render({ ...available, phase, localUpdateMode })
+      expect(button().dataset.action).toBe('hidden')
+      expect(panel(document).hidden).toBe(true)
+      expect(document.documentElement.dataset.eworkUpdateStatus).toBeUndefined()
+    }
+    control.render({ ...available, localUpdateMode: 'download-only' })
+    expect(button().dataset.action).toBe('download')
+    expect(document.documentElement.dataset.eworkUpdateStatus).toBeUndefined()
+    control.render({ ...available, phase: 'downloaded' })
+    expect(button().dataset.action).toBe('install')
+    expect(document.documentElement.dataset.eworkUpdateStatus).toContain('downloaded')
+  })
   it.each([['preparing','正在准备更新'],['saving','正在保存研究状态'],['restarting','正在重启应用']] as const)('shows the real %s stage without another action or fake percent', (installStage, title) => {
     const {document,control}=fixture(); control.render({...available,phase:'installing',installStage})
     expect(panel(document).textContent).toContain(title)

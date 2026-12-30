@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+import {createRequire} from 'node:module'
+import {stripComposerWorkspaceBar} from '../scripts/lib/patch-figma-final-shell.mjs'
+import {stripKnowledgeSharedResearch} from '../scripts/lib/knowledge-shared-research.mjs'
 import { it } from 'vitest'
 import {deleteInlineReferenceOccurrence,inlineReferenceArrowSelection,patchFigmaInlineReferences,selectedInlineReferenceOccurrenceId,useReferenceProjection} from '../scripts/lib/figma-inline-references-client.mjs'
 import {patchResearchCreationProgress} from '../scripts/lib/research-creation-progress.mjs'
@@ -9,10 +12,30 @@ import {stripBrowserAppNative} from '../scripts/lib/browser-app-native.mjs'
 import {stripConversationPermissionDefault} from '../scripts/lib/conversation-permission-default.mjs'
 import {stripKnowledgeConversation} from '../scripts/lib/knowledge-client.mjs'
 // Reproduce the install order by removing the later resident patches first.
-const installed = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+// These three layers store exact function sources from the native Node loader.
+const requireNative=createRequire(import.meta.url)
+const {stripSessionFeedbackConversation}=requireNative('../scripts/lib/session-feedback-export.mjs')
+const {stripResidentConversationClient}=requireNative('../scripts/lib/resident-conversation-client.mjs')
+const {stripTurnModeConversation}=requireNative('../scripts/lib/turn-client-mode.mjs')
+const resident = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+const unwrapped=stripTurnModeConversation(stripResidentConversationClient(stripSessionFeedbackConversation(resident)))
+const installed=stripKnowledgeSharedResearch(stripComposerWorkspaceBar(unwrapped))
 const source = stripKnowledgeConversation(stripBrowserAppNative(stripResearchBoardHeaderClient(
   stripConversationPermissionDefault(stripSpreadsheetClient(installed))
 )))
+it('repairs the rc.7 research tag font in resident bundles and matches the fresh install',async()=>{
+ const current=patchFigmaInlineReferences(source)
+ const patch=await readFile('patches/@deepseek-ai+dsh-client-ui-conversation+0.1.0-rc.7.patch','utf8')
+ const font=/font-family:DshChipCellLarge;src:url\(data:font\/ttf;base64,([^)]+)\)/
+ const original=patch.match(font)?.[1]
+ assert.ok(original&&original.length===828)
+ assert.equal(current.match(font)?.[1],original)
+ const truncated=original.replace('AgAHAAsAAwABBAk','AgAHAAsAwABBAk')
+ assert.equal(truncated.length,827)
+ const legacy=current.replace(original,truncated)
+ assert.ok(patchFigmaInlineReferences(legacy)===current)
+ assert.ok(patchFigmaInlineReferences(current)===current)
+})
 it('recovers the real resident orphan and keeps selection helpers inside InputBar through repeated creation passes',()=>{
  const marker='/* sherlock-inline-reference-interactions:v1 */'
  const runtime=marker+'\n'+[selectedInlineReferenceOccurrenceId,inlineReferenceArrowSelection,deleteInlineReferenceOccurrence].map(fn=>fn.toString()).join('\n')+'\n'

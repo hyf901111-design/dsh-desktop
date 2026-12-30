@@ -5,8 +5,12 @@ import { createSourceFile, ScriptTarget, ScriptKind, forEachChild, isFunctionDec
 import { Context, Service } from '@deepseek-ai/cordis'
 import { patchComposerWorkspaceBar, patchFigmaFinalConversation, patchFigmaFinalLayout, stripComposerWorkspaceBar } from '../scripts/lib/patch-figma-final-shell.mjs'
 import {patchNotesActivity} from '../scripts/lib/notes-activity.mjs'
+import {stripConversationGridOverlays} from './fixtures/strip-conversation-transient-ui.mjs'
 
 const source = await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8')
+// The installer refreshes the shell before it reapplies the resident workspace,
+// turn and spreadsheet wrappers. Keep the final bundle for the UI assertions.
+const shellSource = stripConversationGridOverlays(source)
 
 const functionsByBundle = new Map<string, Map<string, string>>()
 function clientFunction(bundle: string, name: string) {
@@ -22,17 +26,23 @@ function clientFunction(bundle: string, name: string) {
 
 describe('Figma shell patch installation', () => {
   it('initializes the controller before slot render and replaces it on reload with proper disposal', async () => {
-    const installed = patchFigmaFinalConversation(source)
+    const installed = patchFigmaFinalConversation(shellSource)
     const apply = clientFunction(installed, 'apply')
     const begin = apply.indexOf('const inputHub = new InputHub(')
     const end = apply.indexOf('blocks: composerBlocks });', begin) + 'blocks: composerBlocks });'.length
+    expect(begin).toBeGreaterThanOrEqual(0)
+    expect(end).toBeGreaterThan(begin)
     expect(end).toBeLessThan(apply.indexOf('sessions.provide('))
     expect(apply).not.toContain('concreteConversation(ctx)')
     expect(apply.match(/const conversation = conversationController;/g)).toHaveLength(3)
     const constructorStart = installed.indexOf('constructor(ctx, config)', installed.indexOf('var ConversationController = class'))
     const constructorEnd = installed.indexOf('\n\t\t\t}', constructorStart) + '\n\t\t\t}'.length
     const Controller = runInNewContext('class Controller extends Service { createdImageUrls = new Set(); draftAttachments = new Map(); imageUrls = new Map(); imageGenerations = new Map(); ' + installed.slice(constructorStart, constructorEnd) + ' }; Controller', { Service, revokePreview() {} })
-    const initialize = runInNewContext('(ctx) => { const t = () => {}; const researchWorkspaces = {}; ' + apply.slice(begin, end) + ' return conversationController; }', {
+    // Execute the three real declarations in order. The intervening effects
+    // subscribe to canvas services which this controller-only fixture lacks.
+    const setup = apply.slice(begin, end).match(/const (?:inputHub|composerBlocks|conversationController) = new [^;]+;/g)
+    expect(setup).toHaveLength(3)
+    const initialize = runInNewContext('(ctx) => { const t = () => {}; const researchWorkspaces = {}; ' + setup!.join('\n') + ' return conversationController; }', {
       window: {}, ConversationController: Controller, InputHub: class {}, ComposerBlockRegistry: class {}
     })
     const root = new Context()
@@ -112,10 +122,11 @@ describe('Figma shell patch installation', () => {
     expect(locked.props.children[1].props.children).toBe(project.label)
   })
 
-  it('commits the pointer-up position when a quick sidebar drag has no delivered move event', async () => {
+  it.each([1, .5])('commits the pointer-up position for a quick sidebar drag at %sx', async scale => {
     const layout = patchFigmaFinalLayout(await readFile('node_modules/@deepseek-ai/dsh-client-ui-layout/lib/client.js', 'utf8'))
     const moves: number[] = [], lifecycle: string[] = []
     const DragHandle = runInNewContext(clientFunction(layout, 'DragHandle') + '\nDragHandle', {
+      document: { documentElement: { style: { getPropertyValue: (key: string) => key === '--town-scale' && scale !== 1 ? String(scale) : '' } } },
       react: { useState: () => [false, () => {}], useRef: (current: unknown) => ({ current }), useCallback: (fn: unknown) => fn, useEffect: () => {} },
       react_jsx_runtime: { jsx: (_tag: string, props: unknown) => props }, AppFrame_module_css_default: { handle: 'handle' },
       requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}
@@ -124,7 +135,7 @@ describe('Figma shell patch installation', () => {
     const target = { setPointerCapture: () => { captured = true }, hasPointerCapture: () => captured, releasePointerCapture: () => { captured = false } }
     const handle = DragHandle({ side: 'sidebar', left: 280, onStart: () => lifecycle.push('start'), onDrag: (dx: number) => moves.push(dx), onEnd: () => lifecycle.push('end') })
     handle.onPointerDown({ button: 0, pointerId: 1, clientX: 280, currentTarget: target, preventDefault() {} })
-    handle.onPointerUp({ pointerId: 1, clientX: 240, currentTarget: target })
+    handle.onPointerUp({ pointerId: 1, clientX: 280 - 40 * scale, currentTarget: target })
     expect(moves).toEqual([-40])
     expect(lifecycle).toEqual(['start', 'end'])
     expect(captured).toBe(false)
@@ -213,12 +224,12 @@ describe('Figma shell patch installation', () => {
   })
 
   it('can refresh a previously installed block without duplicating runtime styles', () => {
-    const installed = patchFigmaFinalConversation(source)
+    const installed = patchFigmaFinalConversation(shellSource)
     expect(patchFigmaFinalConversation(installed)).toBe(installed)
   })
 
   it('refuses partial or duplicated markers before damaging the client bundle', () => {
-    const installed = patchFigmaFinalConversation(source)
+    const installed = patchFigmaFinalConversation(shellSource)
     expect(() => patchFigmaFinalConversation(installed.replace('/* ODYSSEY_FIGMA_FINAL_SHELL_END */', ''))).toThrow('marker')
     expect(() => patchFigmaFinalConversation(installed + '\n/* ODYSSEY_FIGMA_FINAL_SHELL_START */')).toThrow('marker')
   })
@@ -256,7 +267,7 @@ describe('Figma shell patch installation', () => {
       ['research', false, 'active', undefined, '已有研究', '已有研究'],
       ['research', true, 'sending', undefined, '正在研究', '正在研究'],
       ['chat', false, 'active', undefined, '原对话标题', '原对话标题'],
-      ['chat', true, 'blank', undefined, '测试集', '新会话'],
+      ['chat', true, 'blank', undefined, '测试集', '新工作'],
       ['trajectory', true, 'blank', undefined, '测试集', '新轨迹'],
       ['spreadsheet', true, 'blank', undefined, '测试集', '新表格']
     ] as const) {
@@ -283,7 +294,7 @@ describe('Figma shell patch installation', () => {
   })
 
   it('limits the Figma input hint to unblocked empty Research while preserving other placeholders', async () => {
-    const installed = patchFigmaFinalConversation(await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js', 'utf8'))
+    const installed = patchFigmaFinalConversation(shellSource)
     const start = installed.indexOf('const inputBar = renderSlot("conversation.composer.bar", {')
     const end = installed.indexOf('\n\t\t\tconst phase =', start)
     const expression = installed.slice(start, end) + '\ninputBar'
@@ -302,12 +313,13 @@ describe('Figma shell patch installation', () => {
   })
 
   it.each([false,true])('renders short Research messages without exposing automatic context with note bubbles %s', notes => {
-    const installed = patchFigmaFinalConversation(notes?patchNotesActivity(source):source)
+    const installed = patchFigmaFinalConversation(notes?patchNotesActivity(shellSource):shellSource)
     const element = (type: unknown, props: Record<string, unknown>) => ({ type, props })
     const context = { totalSources: 1, initialSourceIds: [] }
     const research = { text: '好', files: [] as unknown[], artifacts: [] as unknown[], canvasContext: context }
     const projected: unknown[] = []
-    const bubble = runInNewContext(`${clientFunction(installed, 'UserStyleBubble')}\nUserStyleBubble`, {
+    const bubble = runInNewContext(`${clientFunction(installed, 'compactSentReferencePrefix')}\n${clientFunction(installed, 'UserStyleBubble')}\nUserStyleBubble`, {
+      skillPresentationStore: () => ({ skills: new Map() }),
       contentParts: () => ({ text: 'opaque research prompt', images: [], rest: [] }),
       parseResearchPrompt: () => research,
       projectResearchUserText: (value: typeof research) => { projected.push(value); return value.text },
@@ -330,7 +342,7 @@ describe('Figma shell patch installation', () => {
     const contextOnly = bubble({ content: [], t: (key: string) => key })
     expect(contextOnly.props.children[0].props.children[1]).toBe(false)
     for (const name of ['serializeResearchPrompt', 'parseResearchPrompt', 'projectResearchUserText']) {
-      expect(clientFunction(installed, name)).toBe(clientFunction(source, name))
+      expect(clientFunction(installed, name)).toBe(clientFunction(shellSource, name))
     }
     const input = clientFunction(installed, 'InputBar')
     expect(input).toContain('jsx)(ResearchCanvasContextBadge,')

@@ -75,6 +75,7 @@ beforeAll(async()=>{
   window.probe.autoAck=false;window.probe.entryFrames=[];
   const receive=event=>{const value=event.detail;window.dispatchEvent(new CustomEvent('sherlock:home-guide-session-reply',{detail:{requestId:value.requestId,ok:true,sessionId:sessionId,cwd:window.cwd,title:'公司风格演示示例',fresh:true}}))};window.addEventListener('sherlock:home-guide-session-request',receive);disposers.push(()=>window.removeEventListener('sherlock:home-guide-session-request',receive));
   guideController=mountHomeGuides(document,{mountNotes:async()=>{throw Error('PPT fixture cannot mount Notes')},mountPresentation});
+  window.probe.closeGuide=()=>guideController.reset(false);
   disposeOperations=mountHomeOperations(document,{onExample:async(kind,context)=>{let frame;const capture=()=>{const hero=document.querySelector('.wSkVaW_composerHero');window.probe.entryFrames.push({inert:hero?.inert,state:document.querySelector('.pI_x6G_centerCol').dataset.odysseyHomeOperationsState,y:hero?.getBoundingClientRect().y});frame=requestAnimationFrame(capture)};capture();try{await playHomeGuideFromOperations(guideController,kind,context)}finally{cancelAnimationFrame(frame)}}});
  }
  window.probe.performCue=async value=>{const find=token=>[...document.querySelectorAll('[data-home-guide-cue-target]')].find(node=>node.getAttribute('data-home-guide-cue-target')===token),pointer=createHomeGuidePointer(document,{runId:'run-1',signal:window.probe.controller.signal,wait:ms=>new Promise(r=>setTimeout(r,ms)),waitUntilPlaying:async()=>{while(!window.probe.playing||document.hidden){if(window.probe.controller.signal.aborted)throw new DOMException('已取消','AbortError');await new Promise(r=>setTimeout(r,25))}}});try{await pointer.perform({action:value.action,target:find(value.targetToken),fromTarget:value.fromTargetToken?find(value.fromTargetToken):undefined});window.probe.lastPointer={...pointer.snapshot()};if(window.probe.captureCaret)await new Promise(resolve=>{window.probe.releaseCaretScreenshot=resolve});window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:'run-1',requestId:value.requestId,ok:true}}))}finally{pointer.dispose()}};
@@ -554,7 +555,13 @@ it('cancels the real entry at the knowledge file drag cue without attaching, sen
   await playPresentationCard(page)
   await expect.poll(()=>page.evaluate(()=>window.probe.cues.some(cue=>cue.action==='drag')),{timeout:15000}).toBe(true)
   expect(await page.evaluate(()=>window.probe.shell.snapshot.occurrences.map(ref=>ref.source))).toEqual(['ework-managed-skill'])
-  await page.keyboard.press('Escape');await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0)
+  // Escape pauses an active timeline, even when the pointer is already held.
+  // Explicitly cancel the guide before checking for a late drop or draft write.
+  await page.keyboard.press('Escape')
+  await expect.poll(()=>page.locator('[data-home-guide]').getAttribute('data-phase')).toBe('paused')
+  expect(await page.evaluate(()=>window.probe.shell.snapshot.occurrences.map(ref=>ref.source))).toEqual(['ework-managed-skill'])
+  await page.evaluate(()=>window.probe.closeGuide())
+  await expect.poll(()=>page.locator('[data-home-guide]').count()).toBe(0)
   await page.locator('textarea').focus();await page.keyboard.type('keep my later draft')
   const draft=await page.evaluate(()=>window.probe.shell.snapshot.draft)
   await page.waitForTimeout(300)

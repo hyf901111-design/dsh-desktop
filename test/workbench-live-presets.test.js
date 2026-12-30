@@ -8,7 +8,7 @@ import { registerWorkbench } from '../packages/dsh-research-task-runtime/workben
 import { ResearchTaskRuntime } from '../packages/dsh-research-task-runtime/index.js'
 import { readTemplateModel } from '../packages/dsh-research-task-runtime/component-template-registry.js'
 import { preserveWorkbenchRefreshPreference } from '../packages/dsh-research-task-runtime/component-refresh-policy.js'
-import { registerWorkbenchExecutionPolicy } from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
+import { registerWorkbenchExecutionPolicy, WORKBENCH_PLANNING_TOOL_GUIDANCE } from '../packages/dsh-research-task-runtime/workbench-execution-policy.js'
 
 const preset = { requestId: 'domestic-etf', title: '国内热门基金ETF行情研究工作台', dataMode: 'source', preset: 'cn-hot-etf-live', panels: [] }
 const panel = { title: 'ETF明细', prompt: '真实ETF报价，每分钟刷新', type: 'market', size: 'large' }
@@ -80,7 +80,10 @@ describe('实时国内ETF预设与声明参数', () => {
     const text = request => prompt.text({ agent: { session: session(request) } })
     const initial = text('生成一个国内热门基金数据行情研究工作台')
     expect(initial).toContain('research_workbench_create')
-    expect(initial).toContain('需求匹配时也可使用 library/publicData/preset')
+    // The tool offers matching presets. The shared planning text stays neutral.
+    expect(WORKBENCH_PLANNING_TOOL_GUIDANCE).toContain('需求匹配时也可使用 library/publicData/preset')
+    expect(initial).toContain('按原范围和数量')
+    expect(initial).not.toContain('cn-hot-etf-live')
     for (const narrower of ['生成一个国内热门基金数据行情研究工作台，只要4张卡', '创建沪深300ETF行情工作台', '生成一个模拟国内热门基金数据行情工作台', '禁止联网生成国内热门基金行情工作台', '生成国内热门基金行情工作台，每5分钟刷新', '根据上传记录生成国内热门基金行情工作台'])
       expect(text(narrower)).not.toContain('preset":"cn-hot-etf-live')
   })

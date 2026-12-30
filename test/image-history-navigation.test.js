@@ -99,6 +99,43 @@ it('shares only permission to sync the requested current title of a personal ima
  expectedTitle='过期的已显示标题';expect(await read()).toEqual({syncTitle:false})
 })
 
+it.each(['image', 'app-factory', 'notes'])('skips repeated synchronous %s history checks only after a successful save', async mode => {
+  const win = new Window(), doc = win.document
+  const sessions = {list:{getSnapshot:()=>({current:id, byId:{[id]:{}}})}, officeSessionHidden:vi.fn(()=>false)}
+  const isBoardOnly = vi.fn(()=>false)
+  const rememberHistoryWorkspaceMode = vi.fn(()=>true).mockReturnValueOnce(false)
+  win.dshDesktop = {rememberHistoryWorkspaceMode}
+  doc.body.dataset.workspaceSurface = mode === 'image' ? 'image-factory' : mode
+  doc.body.dataset.appFactoryChatSession = id
+  doc.body.innerHTML = `<div class="image-factory"><div data-image-canvas-session="${id}"></div></div>
+    <div class="od-app-factory"></div>
+    <div data-note-editor-active="true" data-note-editor-session="${id}"><div class="en-shell"></div></div>`
+  const off = installImageHistoryNavigation({doc,win,sessions,isBoardOnly})
+  const emit = (type,detail) => doc.dispatchEvent(new win.CustomEvent('sherlock:'+type,{detail}))
+  const capture = () => emit('workspace-surface-will-close')
+  try {
+    capture()
+    capture()
+    expect(rememberHistoryWorkspaceMode).toHaveBeenCalledTimes(2)
+    expect(rememberHistoryWorkspaceMode).toHaveBeenLastCalledWith(id,mode)
+    isBoardOnly.mockClear()
+    sessions.officeSessionHidden.mockClear()
+    for(let n=0;n<10;n++)capture()
+    expect(isBoardOnly).not.toHaveBeenCalled()
+    expect(sessions.officeSessionHidden).not.toHaveBeenCalled()
+    isBoardOnly.mockReturnValue(true)
+    const resolve = vi.fn()
+    emit('resolve-history-opening-mode',{sessionId:id,resolve})
+    expect(resolve).toHaveBeenCalledWith('research')
+    emit('knowledge-account-changed')
+    capture()
+    expect(rememberHistoryWorkspaceMode).toHaveBeenCalledTimes(2)
+    isBoardOnly.mockReturnValue(false)
+    capture()
+    expect(rememberHistoryWorkspaceMode).toHaveBeenCalledTimes(3)
+  } finally {off();await win.happyDOM.abort()}
+})
+
 function preflightFixture({target=id, mode='image', native='chat', shared=false, blank=false, count=1}={}) {
   const win=new Window(),doc=win.document
   const list={current:'before',byId:Object.fromEntries(Array.from({length:count},(_,i)=>['other-'+i,{}]))}

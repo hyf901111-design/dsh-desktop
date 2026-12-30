@@ -92,7 +92,7 @@ import { copyResearchFile } from './state/research-owned-files'
 import { admitKnowledgeResearchFile } from './state/research-knowledge-files'
 import {createHash, randomUUID} from 'node:crypto'
 import { ResearchBoardIntegration } from './research-board-integration'
-import { finishQuitCleanup } from './quit-cleanup'
+import { createQuitDisposers, finishQuitCleanup, releaseQuitService } from './quit-cleanup'
 import { AccountService } from './account-service'
 import { AccountAvatars, isAccountAvatarAction } from './account-avatars'
 import { registerMessaging } from './messaging/ipc'
@@ -202,7 +202,7 @@ import { appVersionArgument } from '../shared/app-info'
 import { POST_UPDATE_INTRO_CLAIM_CHANNEL, TOWN_PREVIEW_CHANNEL } from '../shared/post-update-intro'
 import { claimPostUpdateIntro, preparePostUpdateIntro } from './post-update-intro'
 import { buildPluginRecoveryViewModel } from './plugin-recovery-view'
-import { configureDesktopName, resolveDesktopIdentity, type DesktopChannel } from './app-identity'
+import { configureDesktopName, resolveDesktopBuild, resolveDesktopIdentity } from './app-identity'
 import { migrateLegacyUserData } from './app-data-migration'
 import { bundledPluginProfileVersion, installBundledPluginProfile, type WindowsProfilePreparation } from './bundled-plugin-profile'
 import { synchronizeBundledESkillOverrides } from './bundled-skill-sync'
@@ -386,29 +386,7 @@ function appendRendererPluginRecoveryLog(logs: readonly string[]): void {
   }
 }
 
-function resolveDesktopChannel(): DesktopChannel {
-  if (!app.isPackaged) return 'development'
-
-  try {
-    const metadata = JSON.parse(
-      readFileSync(join(app.getAppPath(), 'package.json'), 'utf8')
-    ) as { dshDesktopChannel?: unknown }
-    if (
-      metadata.dshDesktopChannel === 'development' ||
-      metadata.dshDesktopChannel === 'notarized' ||
-      metadata.dshDesktopChannel === 'linux' ||
-      metadata.dshDesktopChannel === 'legacy-bridge' ||
-      metadata.dshDesktopChannel === 'legacy'
-    ) {
-      return metadata.dshDesktopChannel
-    }
-    return 'legacy'
-  } catch {
-    return 'legacy'
-  }
-}
-
-const desktopChannel = resolveDesktopChannel()
+const { channel: desktopChannel, localTestBuild } = resolveDesktopBuild(app.isPackaged ? app.getAppPath() : undefined)
 const developmentBuild = desktopChannel === 'development'
 const desktopAppId = desktopChannel === 'notarized' || desktopChannel === 'linux'
   ? 'com.evanarts.sherlock'
@@ -1468,6 +1446,7 @@ async function showRuntimeFailure(snapshot: RuntimeSnapshot): Promise<void> {
 
 function installMenu(): void {
   const isChinese = app.getLocale().toLowerCase().startsWith('zh')
+  const canCheckForUpdates = !localTestBuild || app.commandLine.hasSwitch('sherlock-local-update-feed')
   const checkForUpdatesLabel = isChinese
     ? '检查更新…'
     : 'Check for Updates…'
@@ -1480,6 +1459,7 @@ function installMenu(): void {
               { role: 'about' as const },
               {
                 label: checkForUpdatesLabel,
+                enabled: canCheckForUpdates,
                 accelerator: 'CmdOrCtrl+U',
                 click: () => void checkForUpdates(true).catch(showUnexpectedError)
               },
@@ -1515,6 +1495,7 @@ function installMenu(): void {
               { type: 'separator' as const },
               {
                 label: checkForUpdatesLabel,
+                enabled: canCheckForUpdates,
                 accelerator: 'CmdOrCtrl+U',
                 click: () => void checkForUpdates(true).catch(showUnexpectedError)
               }
@@ -1558,6 +1539,7 @@ function installMenu(): void {
 }
 
 async function bootstrap(): Promise<void> {
+  const onServiceQuit = createQuitDisposers(app, message => console.warn('[shutdown]', message))
   if (process.platform === 'darwin') app.dock?.setIcon(desktopIconPath())
   if (process.platform === 'darwin') {
     const powerStore = new PowerPreferenceStore(app.getPath('userData'))
@@ -1571,7 +1553,7 @@ async function bootstrap(): Promise<void> {
     thermalChanged({state: powerMonitor.getCurrentThermalState()})
     const powerPoll = setInterval(() => {void powerSettings.refresh().catch(error => console.warn('[power-settings]', error))}, 5000)
     powerPoll.unref()
-    app.once('before-quit', () => {clearInterval(powerPoll); powerMonitor.removeListener('thermal-state-change', thermalChanged); powerSettings.dispose()})
+    onServiceQuit(() => {clearInterval(powerPoll); powerMonitor.removeListener('thermal-state-change', thermalChanged); powerSettings.dispose()})
   } else if (process.platform === 'linux') {
     const store = new PowerPreferenceStore(app.getPath('userData'))
     const python = app.isPackaged ? desktopResourcePath('task-python/bin/python3') : '/usr/bin/python3'
@@ -1586,7 +1568,7 @@ async function bootstrap(): Promise<void> {
       void check.catch(error => console.warn('[power-settings]', error))
     }, 5000)
     powerPoll.unref()
-    app.once('before-quit', () => { clearInterval(powerPoll); powerSettings.dispose() })
+    onServiceQuit(() => { clearInterval(powerPoll); powerSettings.dispose() })
   }
   launchDirectory = await ensureLaunchRoot(app.getPath('userData'))
   const acceptanceOrigin = localAcceptanceOrigin({
@@ -1601,7 +1583,7 @@ async function bootstrap(): Promise<void> {
     downloadRequested: app.commandLine.hasSwitch('sherlock-local-update-download'),
     userData: app.getPath('userData'),
     appData: app.getPath('appData')
-  }, tmpdir())
+  }, tmpdir(), localTestBuild)
   const previewUpdates = developmentBuild && process.platform === 'win32' && await initializeWindowsPreviewUpdates()
   registerUpdateHandlers(() => mainWindow)
   registerTrustedMainWindowHandler(ipcMain, POST_UPDATE_INTRO_CLAIM_CHANNEL, () => mainWindow,
@@ -1624,7 +1606,7 @@ async function bootstrap(): Promise<void> {
     companyPresentationPath: app.isPackaged ? join(process.resourcesPath, 'sherlock-skills/efund-ppt-maker/assets/efund-ework-onepage.pptx') : join(app.getAppPath(), 'skills/efund-ppt-maker/assets/efund-ework-onepage.pptx')
   })
   registerHomeGuideAssetHandlers({ ipcMain, getMainWindow: () => mainWindow, service: homeGuideAssets })
-  app.once('before-quit', () => homeGuideAssets.dispose())
+  onServiceQuit(() => homeGuideAssets.dispose())
   let knowledgeFilePreview: KnowledgeFilePreview | undefined
   let messagingPreview: ReturnType<typeof registerMessaging>['preview'] | undefined
   registerPptxEditorHandlers({ ipcMain, getMainWindow: () => mainWindow, service: new PptxEditorService({
@@ -1650,14 +1632,15 @@ async function bootstrap(): Promise<void> {
     canRead: sessionId => { try { if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true }catch{return false} }
   })
   const disposeCanvasActions = registerCanvasActionHandlers({ipcMain,getMainWindow:()=>mainWindow,bridge:canvasActions})
-  app.once('before-quit',disposeCanvasActions)
+  onServiceQuit(disposeCanvasActions.stop)
+  app.once('will-quit', disposeCanvasActions)
   const noteComponentActions = new CanvasActionBridge({
     send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('笔记窗口不可用。');mainWindow.webContents.send('notes:component-data-action',{...(value as object),owner:integrationOwner()||'local'})},
     canRead:sessionId=>canReadNoteSession(sessionId)
   })
-  app.once('before-quit',()=>noteComponentActions.dispose())
+  onServiceQuit(()=>noteComponentActions.dispose())
   const rssService=createResearchRssService({canvas:canvasActions,isShared:id=>researchBoardsService?.isSharedSession(id)===true})
-  app.once('before-quit',registerResearchRssHandlers({ipcMain,getMainWindow:()=>mainWindow,service:rssService}))
+  onServiceQuit(registerResearchRssHandlers({ipcMain,getMainWindow:()=>mainWindow,service:rssService}))
   let isScheduledSession = (_id: string) => false
   let workspaceTasks: TaskRequest = async () => { throw Error('定时任务服务未就绪。') }
   let scheduledTaskRequest = (_value: unknown): Promise<unknown> => Promise.reject(Error('定时任务服务未就绪。'))
@@ -1799,7 +1782,7 @@ async function bootstrap(): Promise<void> {
       })
     }, sessionId ? 1200 : 0)
   }
-  app.once('before-quit', () => {
+  onServiceQuit(() => {
     clearTimeout(knowledgeHistoryTimer)
     clearTimeout(historyScanChangeTimer)
   })
@@ -1819,7 +1802,7 @@ async function bootstrap(): Promise<void> {
     cloud: (owner, texts, signal) => accountService!.embedKnowledge(owner, texts, signal)
   })
   knowledgeSearch.schedule(5000)
-  app.once('before-quit', () => { knowledgeSearch?.close(); knowledgeEmbedding.close() })
+  onServiceQuit(() => { knowledgeSearch?.close(); knowledgeEmbedding.close() })
   const knowledgeView = new KnowledgeViewBridge(value => {
     if (!mainWindow || mainWindow.isDestroyed()) throw Error('知识库工作区不可用。')
     mainWindow.webContents.send('knowledge:view-action', value)
@@ -1849,7 +1832,7 @@ async function bootstrap(): Promise<void> {
     if(/^[a-f0-9]{32}$/u.test(id)){const {document,data}=await knowledgeShared.read(id,signal);return {document,source:data}}
     const {document,path}=await knowledge.file(id);return {document,source:path}
   },workspaceRoot:id=>new HarnessWorkspaceFileResolver(dshHome).resolveRoot(id),runtimeUrl:()=>runtime?.snapshot().url,visible:()=>clientCapabilities.currentVisibleContext('document'),canWrite:canWriteSpreadsheet})
-  app.once('before-quit',()=>presentationStore.close())
+  onServiceQuit(()=>presentationStore.close())
   const spreadsheet:ReturnType<typeof installSpreadsheet>=installSpreadsheet({ipcMain,assertAccess:id=>officeSessions.assert(id,'spreadsheet'),getWindow:()=>mainWindow,visible:()=>clientCapabilities.currentVisibleContext('document'),canWrite:canWriteSpreadsheet,dataPath:app.getPath('userData'),locale:harnessLocale,library:()=>noteComponentLibrary,runtimeUrl:()=>runtime?.snapshot().url,owner:()=>integrationOwner()||'local',
     knowledgeFile:id=>id.length===32?knowledgeShared.read(id,AbortSignal.timeout(20_000)):knowledge.file(id),
     canPlayCashFlowGuide:({owner,sessionId})=>{
@@ -1938,10 +1921,12 @@ async function bootstrap(): Promise<void> {
   },sharedKnowledge:(current,id)=>!accountService?.authenticated||researchBoardsService?.isSharedSession(id)?{}:sharedKnowledgeCapabilityHandlers(knowledgeShared,knowledgeContent,current),knowledge:(current,id)=>researchBoardsService?.isSharedSession(id)?{}:knowledgeCapabilityHandlers(knowledge,knowledgeShared,knowledgeContent,knowledgeView,current,knowledgeSearch),get conversationComponents(){return conversationComponentsReady?conversationComponentsService:undefined},notes:()=>notesDocumentAdapter,owner:()=>integrationOwner()||'local',windowIdentity:()=>mainWindow,canWrite:canWriteSpreadsheet,canRead:sessionId=>{try{if(researchBoardsService?.isSharedSession(sessionId))researchBoardsService.readSharedCanvas(sessionId);return true}catch{return false}},scheduled:id=>isScheduledSession(id),send:value=>{if(!mainWindow||mainWindow.isDestroyed())throw Error('客户端窗口不可用。');mainWindow.webContents.send('client-capabilities:navigate',value)},canvasAvailable:id=>canvasActions.isAvailable(id),
     visibleCanvas:(chat,id,method,args,signal)=>canvasActions.executeVisible(chat,id,method,args,signal),
     canvas:(sessionId,method,args,signal)=>canvasActions.execute({sessionId,method,args},signal),window:clientWindowAction})
-  app.once('before-quit',installClientCapabilityBinding({ipcMain,getWindow:()=>mainWindow,service:clientCapabilities}))
+  const closeCapabilityBinding = installClientCapabilityBinding({ipcMain,getWindow:()=>mainWindow,service:clientCapabilities})
+  onServiceQuit(closeCapabilityBinding.stop)
+  app.once('will-quit', closeCapabilityBinding)
 
   const researchPdfRenderer = new ResearchPdfRenderer()
-  app.once('before-quit', () => researchPdfRenderer.dispose())
+  onServiceQuit(() => researchPdfRenderer.dispose())
   let athena: AthenaService | undefined
   let athenaView: AthenaView | undefined
   let athenaWindow: BrowserWindow | undefined
@@ -2422,7 +2407,7 @@ async function bootstrap(): Promise<void> {
     refreshMenuBarBadge()
     prepareMessagingNotifications()
   })
-  app.once('before-quit', () => {
+  onServiceQuit(() => {
     unsubscribeMessagingNotifications()
     messagingNotifications.clear()
     centerNotifications.clear()
@@ -2833,14 +2818,16 @@ async function bootstrap(): Promise<void> {
     },
     writeFile:researchCanvasExportFileOperations().writeFile
   }
-  app.once('before-quit', installNotesService({ ipcMain, assertAccess:id=>officeSessions.assert(id,'note'), getWindow: () => mainWindow, onDocumentAdapter:adapter=>{notesDocumentAdapter=adapter},
+  const closeNotes = installNotesService({ ipcMain, assertAccess:id=>officeSessions.assert(id,'note'), getWindow: () => mainWindow, onDocumentAdapter:adapter=>{notesDocumentAdapter=adapter},
     root: join(app.getPath('userData'), 'workspace-notes'), owner: () => integrationOwner() || 'local',
     runtimeUrl: () => runtime?.snapshot().url, clipboard: () => researchClipboardService,
     canRead:canReadNoteSession,canWrite:sessionId=>!researchBoardsService?.isSharedSession(sessionId),canvasAvailable:sessionId=>canvasActions.isAvailable(sessionId),inspectCanvas:(sessionId,signal,args)=>canvasActions.execute({sessionId,method:'inspect',args:args??{}},signal),resetZoom:()=>executeDesktopMenuCommand('zoom-reset'),windowAction:clientWindowAction,nativeMenu:noteNativeMenu,library:()=>noteComponentLibrary,
     componentData:{request:(sessionId,args,control)=>{if(!noteComponentDataService)throw Error('组件数据刷新服务暂不可用。');return noteComponentDataService.request(sessionId,args,control)},visible:(sessionId,active)=>noteComponentDataService?.engine.setVisible(sessionId,active),reply:value=>noteComponentActions.respond(value)},
     captureSources:(sessionId,sources)=>{if(!researchContextBridge)throw Error('笔记资料服务暂不可用。');return researchContextBridge.captureSources(sessionId,sources)},
     files:noteFiles,exportFiles:componentExportFiles,documentContent:knowledgeContent
-  }))
+  })
+  onServiceQuit(closeNotes.stop)
+  app.once('will-quit', closeNotes)
   try {
     integrationService = await IntegrationService.open({
       root: join(app.getPath('userData'), 'integrations'), encryption: safeStorage,
@@ -2943,7 +2930,7 @@ async function bootstrap(): Promise<void> {
   },(owner,id)=>{
     void factoryBundles?.releaseDraft(owner,id,session.defaultSession,mainWindow?.webContents)?.catch(()=>console.warn('无法清理临时应用预览。'))
   })
-  app.once('before-quit',()=>chatReviews.cancel())
+  onServiceQuit(()=>chatReviews.cancel())
   registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews, disposeMessaging.service, knowledge)
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))
   isScheduledSession = id => scheduledStore.list().some(task => task.sessionId === id || task.runs.some(run => run.sessionId === id))
@@ -3047,7 +3034,7 @@ async function bootstrap(): Promise<void> {
     nativeQuery:query=>financialWidgetData.query(query),
     clipboard:()=>researchClipboardService,library:()=>noteComponentLibrary,exportFiles:componentExportFiles
   })
-  app.once('before-quit',installConversationComponentHandlers({ipcMain,getWindow:()=>mainWindow,service:conversationComponentsService}))
+  onServiceQuit(installConversationComponentHandlers({ipcMain,getWindow:()=>mainWindow,service:conversationComponentsService}))
   registerTrustedMainWindowHandler(ipcMain,'app-factory:chat-cancel',()=>mainWindow,(_event,id:string)=>{
     if (isFactoryAppId(id)) chatReviews.cancel(id)
   })
@@ -3289,6 +3276,20 @@ async function bootstrap(): Promise<void> {
 const initializeAppData = configureAppIdentity()
 configureApplicationLocale()
 
+// On Apple silicon the Graphite tile cache, transfer buffers and WebGL
+// attachments can coexist across several map / desktop transitions.
+// Raster ordinary page tiles straight into shared surfaces. Keep Metal
+// compositing and WebGL enabled, including the town's MSAA and HDR passes.
+// These process-wide switches must be set before Chromium starts the GPU.
+if (process.platform === 'darwin' && process.arch === 'arm64' &&
+    !app.commandLine.hasSwitch('enable-gpu-rasterization') &&
+    !app.commandLine.hasSwitch('disable-zero-copy') &&
+    !app.commandLine.hasSwitch('enable-skia-graphite')) {
+  app.commandLine.appendSwitch('disable-gpu-rasterization')
+  app.commandLine.appendSwitch('enable-zero-copy')
+  app.commandLine.appendSwitch('disable-skia-graphite')
+}
+
 const upgradeSwitch = beginLinuxUpgradeSwitch(app, dialog, harnessLocale)
 if (upgradeSwitch) {
   void upgradeSwitch.finally(() => app.quit())
@@ -3330,7 +3331,6 @@ if (upgradeSwitch) {
     showUnexpectedError(error)
     await localSearchRuntime?.stop()
     disposeResearchContextHandlers?.()
-    disposeResearchBoardsHandlers?.()
     researchBoardsService?.stop()
     researchBoardIntegration?.stop()
     await researchContextBridge?.stop()
@@ -3347,6 +3347,10 @@ if (upgradeSwitch) {
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
   })
+  // Renderers still query shared-session status during the final save.
+  // Stop accepting edits in before-quit but keep IPC until windows close.
+  app.once('will-quit', () => disposeResearchBoardsHandlers?.())
+  let quitCleanupComplete = false
   app.on('before-quit', (event) => {
     // Hold the single-instance lock until the cancelled copy has unwound and
     // its own staging directory has been removed, even on a repeated Quit.
@@ -3358,20 +3362,27 @@ if (upgradeSwitch) {
       }
       return
     }
-    disposeResearchBoardsHandlers?.()
-    researchBoardsService?.stop()
-    stopIntegrationIdentity()
-    accountService?.stop()
-    scheduledRunner?.stop()
-    researchVoiceController.dispose()
-    if (quitting) return
+    if (quitting) {
+      if (!quitCleanupComplete) event.preventDefault()
+      return
+    }
     event.preventDefault()
     quitting = true
-    stopHarnessThemePreferenceSync()
-    disposeResearchContextHandlers?.()
+    for (const stop of [
+      () => researchBoardsService?.stop(),
+      stopIntegrationIdentity,
+      () => accountService?.stop(),
+      () => scheduledRunner?.stop(),
+      () => researchVoiceController.dispose(),
+      stopHarnessThemePreferenceSync,
+      () => disposeResearchContextHandlers?.()
+    ]) releaseQuitService(stop, message => console.warn('[shutdown]', message))
     void finishQuitCleanup(
       [() => flushImageFactoryCanvases?.(), () => flushResearchNativeWeb?.(), () => componentDataService?.dispose(), () => noteComponentDataService?.dispose(), () => integrationService?.dispose(), () => integrationEndpoint?.dispose(), () => memoryEndpoint?.dispose(), () => memoryService?.close(), () => desktopComputer?.dispose(), () => stopUpdateManager(), () => runtime?.stop(), () => localSearchRuntime?.stop(), () => researchContextBridge?.stop()],
-      () => app.quit(),
+      () => {
+        quitCleanupComplete = true
+        app.quit()
+      },
       message => console.warn('[shutdown]', message)
     )
   })

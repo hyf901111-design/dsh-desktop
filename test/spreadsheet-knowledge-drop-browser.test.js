@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import {installSpreadsheet} from '../src/main/spreadsheet/ipc'
-import {createCashFlowGuideWorkbook,cashFlowGuideAnalysisOperations} from '../src/shared/spreadsheet/cash-flow-guide'
+import {createCashFlowGuideWorkbook} from '../src/shared/spreadsheet/cash-flow-guide'
 
 vi.mock('electron', () => ({clipboard: {}, dialog: {}}))
 const local = {id: 'a0000000-1111-4222-8333-abababababab', name: '国债曲线.xlsx'}
@@ -34,6 +34,9 @@ beforeAll(async () => {
       window.openWorkbookHistory = () => {
         installBoardUiStyles(document)
         historyOpeningPreview(document,()=> 'sheet').begin('sheet','spreadsheet')
+      }
+      window.applyGuideStep = async step => {
+        await spreadsheet.cashFlowGuideView('sheet').applyCashFlowGuide(step,()=>{})
       }
       window.selectGuideRange = async target => {
         const pointer = createHomeGuidePointer(document,{runId:'range-guide',signal:new AbortController().signal,waitUntilPlaying:async()=>{},wait:async()=>{}})
@@ -78,6 +81,7 @@ function fixture(name, library) {
   const service = installSpreadsheet({
     ipcMain: {handle: (channel, fn) => handlers.set(channel,fn)}, dataPath: join(root,name),
     canWrite: () => state.writable, visible: () => context, getWindow: () => ({isDestroyed: () => false, webContents: contents}),library,
+    canPlayCashFlowGuide: () => name === 'guide-selection',
     knowledgeFile: async id => {
       state.beforeRead()
       if (id === local.id) return {document:local, path:sample}
@@ -107,12 +111,26 @@ it('uses the shared component categories in the spreadsheet Insert menu and inse
   await insert.locator('[data-value=component-library]').hover()
   await categories.waitFor()
   expect(await categories.locator('[role=menuitem]').allTextContents()).toEqual(['市场行情','资讯与研报','公司财务','画布工具','自定义'])
-  await categories.locator('[data-field=component-search]').fill('行情面板')
   await categories.locator('[data-value=component-library-market]').hover()
   const market=page.locator('.ew-sheet-menu[data-menu=component-library-market]')
-  const quote=market.locator('[data-action=component-add][data-value=builtin-quote]')
+  await market.locator('[data-action=component-add][data-value=builtin-quote]').waitFor()
+  expect(await market.locator('[data-action=component-add]').count()).toBeGreaterThan(1)
+  const search=categories.locator('[data-field=component-search]')
+  await search.fill('行情面板')
+  await market.waitFor({state:'hidden'})
+  const quote=categories.locator('[data-action=component-add][data-value=builtin-quote]')
   await quote.waitFor()
-  expect(await market.locator('[data-action=component-add]').count()).toBe(1)
+  expect(await categories.locator('[data-action=component-add]').count()).toBe(1)
+  expect(await search.evaluate(el=>document.activeElement===el)).toBe(true)
+  await search.press('ArrowLeft')
+  expect(await search.evaluate(el=>el.selectionStart)).toBe(3)
+  await search.fill('不存在的组件')
+  await categories.getByText('没有匹配的组件').waitFor()
+  await search.fill('团队原始')
+  await categories.locator('[data-action=component-add][data-value=real-saved]').waitFor()
+  await search.fill('')
+  await categories.locator('[data-value=component-library-market]').waitFor()
+  await search.fill('builtin-quote')
   await quote.click()
   await expect.poll(()=>store.load(key).workbook?.components?.length).toBe(1)
   expect(store.load(key).workbook.components[0]).toMatchObject({range:'B3',sheetId:'sheet-1',node:{containerSpec:{widget:'quote'}}})
@@ -123,19 +141,35 @@ it('uses the shared component categories in the spreadsheet Insert menu and inse
 it('updates the right composer coordinate chip for both cash flow guide selections', async () => {
   const {request,store}=fixture('guide-selection')
   const workbook=createCashFlowGuideWorkbook('cash-flow-guide-selection')
-  const initial=store.create(key,0,workbook)
-  store.apply(key,'guide-analysis',{revision:initial.revision,operations:cashFlowGuideAnalysisOperations(workbook)})
+  store.create(key,0,workbook)
   const page=await browser.newPage({viewport:{width:1250,height:750},reducedMotion:'reduce'})
   try {
     await page.exposeFunction('requestSheet',request)
     await page.route('http://localhost/**',route=>route.fulfill({contentType:'text/html',body:`<style>
       body{margin:0;display:flex;height:100vh}main{width:74%;display:flex;flex-direction:column}aside{flex:1}
       </style><main data-odyssey-page="spreadsheet"><header><div data-ework-spreadsheet-actions="sheet"></div></header>
-      <div data-ework-spreadsheet-view="sheet"></div></main><aside data-research-composer-host>
+      <div data-conversation-scroll><div data-ework-spreadsheet-view="sheet"></div></div></main><aside data-research-composer-host>
       <textarea data-odyssey-file-reference-session="sheet"></textarea><div data-input-backdrop></div></aside>`}))
     await page.goto('http://localhost/')
     await page.addScriptTag({content:script})
     await page.locator('.ew-sheet-grid canvas:visible').first().waitFor({timeout:6000})
+    for (const step of ['analysis','trend']) {
+      const tabs = await page.evaluate(async step => {
+        const changes = []
+        const observer = new MutationObserver(list => {
+          for (const record of list) for (const node of record.addedNodes) {
+            if (node.classList?.contains('ew-sheet-tabs')) changes.push(node.querySelector('[aria-selected=true]')?.textContent)
+          }
+        })
+        observer.observe(document.querySelector('.ew-sheet-foot'), {childList:true})
+        try { await window.applyGuideStep(step) }
+        finally { observer.disconnect() }
+        return changes
+      },step)
+      expect(tabs).toEqual(['季度分析'])
+      expect(await page.locator('[data-field=address]').inputValue()).toBe(step==='analysis'?'G16':'A1')
+    }
+    await page.getByRole('tab',{name:'原始数据'}).click({timeout:6000})
     await page.getByRole('tab',{name:'季度分析'}).click({timeout:6000})
     const chip=page.locator('[data-input-backdrop] [data-reference-source="spreadsheet-range"]')
     for (const [range, label] of [['trend','季度分析!A1:C5'],['component','季度分析!A35:E41']]) {
@@ -158,7 +192,8 @@ it('opens a local Excel file and a received CSV by mouse drag, then restores the
     await page.exposeFunction('received',()=>[documentRow(received)])
     await page.route('http://localhost/**',route=>route.fulfill({contentType:'text/html',body:`<style>body{display:flex;height:95vh}
       main{width:75%;display:flex;flex-direction:column;min-height:0}main>header{position:relative;z-index:5;flex:0 0 40px;display:flex;align-items:center;justify-content:flex-end}aside{width:24%}</style><main data-odyssey-page="spreadsheet">
-      <header><div data-ework-spreadsheet-actions="sheet"></div></header><div data-ework-spreadsheet-view="sheet"></div></main>
+      <header><div data-ework-spreadsheet-actions="sheet"></div></header>
+      <div data-conversation-scroll><div data-ework-spreadsheet-view="sheet"></div></div></main>
       <aside id="odyssey-right-workspace-panel"><div data-knowledge-panel-host data-knowledge-panel-session="sheet"></div></aside>`}))
     await page.goto('http://localhost/')
     await page.addScriptTag({content:script})
@@ -171,9 +206,44 @@ it('opens a local Excel file and a received CSV by mouse drag, then restores the
     expect(await page.evaluate(()=>window.otherDrops)).toBe(0)
     expect(store.load(key).workbook).toBeNull()
     await page.locator('.ew-workspace-drop-toast').waitFor({state:'hidden'})
+    const toolbarMounts = await page.locator('.ew-sheet-chrome').evaluateHandle(root => {
+      const ribbons = []
+      let loadingFrame = false
+      const observer = new MutationObserver(records => {
+        for (const record of records) for (const node of record.addedNodes) {
+          if (!node.classList?.contains('ew-sheet-ribbon')) continue
+          ribbons.push(node)
+          requestAnimationFrame(() => {
+            const grid = root.parentElement?.querySelector('.ew-sheet-grid[aria-busy=true]')
+            if (grid?.querySelector('.ew-sheet-opening-grid')?.getClientRects().length && !grid.querySelector('canvas')) loadingFrame = true
+          })
+        }
+      })
+      observer.observe(root,{childList:true})
+      return () => {
+        observer.disconnect()
+        return {loadingFrame, count:ribbons.length, retained:ribbons[0] === root.querySelector('.ew-sheet-ribbon')}
+      }
+    })
     await drag(local.id,'.ew-sheet-empty')
     await page.locator('.ew-sheet-tab [data-value=sheet-2]').waitFor()
     await page.locator('.ew-sheet-grid canvas:visible').first().waitFor()
+    expect(await toolbarMounts.evaluate(finish => finish())).toEqual({loadingFrame:true,count:1,retained:true})
+    await toolbarMounts.dispose()
+    expect(await page.locator('.ew-sheet-tab [aria-selected=true]').getAttribute('data-value')).toBe('sheet-1')
+    expect(await page.locator('[data-field=address]').inputValue()).toBe('A1')
+    const visibleTools = page.locator('.ew-sheet-ribbon-tools button:visible')
+    const initialTools = await visibleTools.count()
+    await page.setViewportSize({width:720,height:750})
+    await expect.poll(() => visibleTools.count()).toBeLessThan(initialTools)
+    const toolbar = await page.locator('.ew-sheet-ribbon').boundingBox()
+    const side = await page.locator('#odyssey-right-workspace-panel').boundingBox()
+    expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(side.x)
+    await page.locator('.ew-sheet-ribbon [data-value=overflow]').click()
+    await page.locator('.ew-sheet-menu [data-value=functions]').waitFor()
+    await page.keyboard.press('Escape')
+    await page.setViewportSize({width:1250,height:750})
+    await expect.poll(() => visibleTools.count()).toBe(initialTools)
     const original = store.load(key).workbook
     const imported=await activity();expect(imported.sheet).toEqual(expect.any(Number))
     expect(original.sheets['sheet-1'].cellData[21][3].v).toBe(4.58)

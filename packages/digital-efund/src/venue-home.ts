@@ -1,5 +1,6 @@
 import type { WebGLRenderer, PerspectiveCamera } from 'three'
 import { streetCamera, type StreetFrame } from './town-camera'
+import type { Computer } from './computer'
 import { createHills } from './hills'
 import { createTownFountain } from './town-fountain'
 import type { Surfaces } from './surfaces'
@@ -7,6 +8,9 @@ import type { Identity } from './identity'
 import { streetLife } from './community-walkers'
 import { createTownBoard } from './town-board'
 import { arrivalTiming, bounded, building, plan, place, viewLimits, townFraming } from './community'
+import { createVenueGround } from './venue-ground'
+import { flightBounds, flightZoom } from './venue-flight'
+import { createVenueLayer } from './venue-layer'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
 import nearDay from '../assets/venues/park-near-light.webp'
@@ -38,22 +42,23 @@ const buildings = {
   mcdonalds: [dinerDay, dinerNight],
   theater: [hallDay, hallNight],
   library: [libraryDay, libraryNight],
-}
+} as const
 const roofs = {
   office: [officeRoofDay, officeRoofNight],
   mcdonalds: [dinerRoofDay, dinerRoofNight],
   theater: [hallRoofDay, hallRoofNight],
   library: [libraryRoofDay, libraryRoofNight],
-}
+} as const
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v))
 
 // Keep the transparent corners available for dragging, including the
 // space around the theater's curved facade and the office roof terrace.
-function silhouette(img: HTMLImageElement, button: HTMLButtonElement) {
+function silhouette(img: HTMLCanvasElement | HTMLImageElement, button: HTMLButtonElement) {
   const mask = document.createElement('canvas')
   mask.width = 120
   mask.height = 100
-  const brush = mask.getContext('2d')!
+  const brush = mask.getContext('2d', { willReadFrequently: true })
+  if (!brush) return
   brush.drawImage(img, 0, 0, 120, 100)
   const data = brush.getImageData(0, 0, 120, 100).data
   const left = [],
@@ -62,7 +67,7 @@ function silhouette(img: HTMLImageElement, button: HTMLButtonElement) {
     let a = 120,
       b = 0
     for (let x = 0; x < 120; x++)
-      if (data[4 * (120 * y + x) + 3] > 48) {
+      if (data[4 * (120 * y + x) + 3]! > 48) {
         a = Math.min(a, x)
         b = x + 1
       }
@@ -76,7 +81,7 @@ function silhouette(img: HTMLImageElement, button: HTMLButtonElement) {
 
 // The map can open a visitor's chat in the client. It never sees that
 // conversation's messages and never posts anything to a room.
-export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
+export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, computer: Computer) {
   const style = document.createElement('style')
   style.textContent = css
   document.head.append(style)
@@ -87,15 +92,15 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   dialog.setAttribute('aria-label', '选择场景')
   dialog.innerHTML = `
     <div id="community-map">
-      <img alt="" draggable="false">
-      <img alt="" draggable="false">
+      <canvas class="park-ground" hidden></canvas>
     </div>
     <div id="venue-pin" aria-hidden="true" hidden></div>
     <p id="venue-error" role="alert" hidden></p>`
   document.body.append(dialog)
   const map = dialog.querySelector<HTMLElement>('#community-map')!
-  const ground = map.firstElementChild as HTMLImageElement
-  const near = map.lastElementChild as HTMLImageElement
+  const foreground = createVenueLayer()
+  const near = foreground.node
+  map.append(near)
   near.style.width = (plan.foreground.width / plan.width) * 100 + '%'
   near.style.height = (plan.foreground.height / plan.height) * 100 + '%'
   const error = dialog.querySelector<HTMLElement>('#venue-error')!
@@ -110,19 +115,14 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       button.style.zIndex = String(box.order)
       place(button, box.x, box.y)
       button.style.width = (box.width * 100) / plan.width + '%'
-      const image = new Image()
-      image.alt = ''
-      image.draggable = false
-      image.dataset.preview = key
-      const roof = new Image()
-      roof.alt = ''
-      roof.draggable = false
-      roof.className = 'venue-roof'
       // The permanent facade defines the hit area, including when the roof is transparent.
-      image.onload = () => {
-        if (!button.style.getPropertyValue('--building')) silhouette(image, button)
-      }
-      button.append(image, roof)
+      const image = createVenueLayer(source => {
+        if (!button.style.getPropertyValue('--building')) silhouette(source, button)
+      })
+      image.node.dataset.preview = key
+      const roof = createVenueLayer()
+      roof.node.classList.add('venue-roof')
+      button.append(image.node, roof.node)
       map.insertBefore(button, near)
       button.onclick = (e) => {
         if (!e.detail) void accept(key)
@@ -141,10 +141,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       return [key, { button, image, roof, box }] as const
     }),
   )
+  let decoded: Promise<void> | undefined
   let active: Venue = 'office',
     selected: Venue = 'office'
   let back = false,
     busy = false
+  let deferred = false
   let commit: ((venue: Venue, resume: boolean) => Promise<boolean | undefined>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
   let journey: { key: Venue; duration: number; returning: boolean; began?: number } | undefined
@@ -163,6 +165,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   let life: ReturnType<typeof streetLife> | undefined
   let street: ((eye: PerspectiveCamera, night: boolean, waterTime?: number) => void) | undefined
   const mapView = () => ({ dx, dy, w, h, unit })
+  const ground = createVenueGround(map, mapView)
   function showStreet(frame?: StreetFrame, waterTime?: number) {
     if (!frame) {
       map.style.transform = `translate3d(${dx}px,${dy}px,0)`
@@ -178,7 +181,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   }
   const board = createTownBoard(map, near, reduced, signal, mapView, showStreet)
   const fountain = createTownFountain(map, near, reduced, signal, mapView, showStreet)
-  const hills = createHills(map, near, reduced, signal, mapView, paused => life?.pause(paused))
+  const hills = createHills(map, near, reduced, signal, mapView, paused => life?.pause(paused), computer)
   const fixtures = [board, fountain, hills]
   const fixtureAt = (node?: HTMLElement) => fixtures.find(prop => prop.button === node)
   const visiting = () => board.active || fountain.active || hills.active
@@ -212,28 +215,71 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     window.dispatchEvent(new Event('odyssey:town-market-closed'))
   }, { signal })
 
-  function updateTheme() {
-    if (!dialog.open) {
-      if (hills.active) hills.theme(townDark())
-      return
+  function decodeMap() {
+    return decoded ?? Promise.resolve()
+  }
+  function releaseMap() {
+    if (lastTheme === undefined) return
+    // The lens still needs the building rect until landing, but the map
+    // no longer contributes pixels. Retire its tiles and roof canvases now.
+    lastTheme = undefined
+    decoded = undefined
+    map.style.visibility = 'hidden'
+    ground.release()
+    foreground.release()
+    for (const { image, roof } of cards.values()) {
+      image.release()
+      roof.release()
     }
+    hills.hide()
+    board.hide()
+    life?.hide()
+  }
+  function updateTheme() {
     const dark = townDark()
     if (lastTheme === dark) {
       hills.theme(dark)
       return
     }
     lastTheme = dark
+    map.style.removeProperty('visibility')
+    decoded = undefined
     hills.theme(dark)
     life?.theme(dark)
     refreshStreet()
-    ground.src = dark ? fieldNight : fieldDay
-    near.src = dark ? nearNight : nearDay
+    const pending = [ground.load(dark ? fieldNight : fieldDay), foreground.load(dark ? nearNight : nearDay)]
     for (const [key, { image, roof }] of cards) {
-      image.src = buildings[key][dark ? 1 : 0]
-      roof.src = roofs[key][dark ? 1 : 0]
+      pending.push(image.load(buildings[key][dark ? 1 : 0]), roof.load(roofs[key][dark ? 1 : 0]))
+    }
+    // First-view callers can already be waiting when the theme changes.
+    // Follow the replacement load instead of revealing an incomplete map.
+    const ready: Promise<void> = Promise.allSettled(pending).then(() => {
+      if (decoded !== ready) return decoded
+    })
+    decoded = ready
+    // Decode behind the room, including for reduced motion. A new theme or
+    // another departure invalidates the pending reveal.
+    if (dialog.style.visibility === 'hidden') {
+      void ready.then(() => {
+        if (ready !== decoded) return
+        dialog.style.removeProperty('visibility')
+        focusControl(dialog)
+      })
     }
   }
-  const theme = new MutationObserver(updateTheme)
+  function showMap() {
+    if (!dialog.open || signal.aborted || lastTheme !== undefined) return
+    deferred = false
+    dialog.inert = false
+    updateTheme()
+    life?.show(active)
+    board.show()
+    hills.show()
+  }
+  const theme = new MutationObserver(() => {
+    if (lastTheme !== undefined) updateTheme()
+    else if (hills.active) hills.theme(townDark())
+  })
   theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-night', 'data-odyssey-theme'] })
 
   function select(key: Venue) {
@@ -283,6 +329,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   }
   function measure() {
     if (!dialog.open || !dialog.clientWidth || !dialog.clientHeight) return
+    // If the pane changes shape during the brief dissolve, keep the
+    // registered camera and cover the new viewport with the same pixels.
+    if (journey && !journey.returning && w && h) {
+      map.style.scale = String(Math.max(dialog.clientWidth / w, dialog.clientHeight / h))
+      return
+    }
     w = dialog.clientWidth
     h = dialog.clientHeight
     limits = viewLimits(w, h)
@@ -291,6 +343,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     if (manualView) draw(manualView.x * scale, manualView.y * scale, scale)
     else draw(start.x, start.y, scale)
     refreshStreet()
+    ground.resize()
   }
   const bounds = new ResizeObserver(measure)
   bounds.observe(dialog)
@@ -298,6 +351,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     cards.get(selected)?.button.removeAttribute('data-opening')
     highlight()
     drag = pending = journey = undefined
+    map.style.removeProperty('scale')
     busy = false
     dialog.removeAttribute('data-dragging')
     dialog.removeAttribute('aria-busy')
@@ -306,10 +360,13 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     dialog.removeAttribute('data-returning')
   }
   function close() {
-    board.hide()
+    if (!dialog.open && lastTheme === undefined && !journey) return
+    deferred = false
+    releaseMap()
+    // A direct house return can open the hillside without a map.
+    if (hills.active) hills.hide()
     fountain.hide()
-    hills.hide()
-    life?.hide()
+    dialog.style.removeProperty('visibility')
     finishJourney()
     dialog.close()
     scene.inert = false
@@ -319,6 +376,33 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   function finishEntry() {
     close()
     focusControl(document.getElementById('view'))
+  }
+  // A hover can finish lifting the roof before the room is ready. Check
+  // once on departure, then only at the end of its opacity transition.
+  function retireRoof() {
+    if (!journey || journey.returning || lastTheme === undefined) return
+    const { roof } = cards.get(journey.key)!
+    if (roof.node.firstChild && getComputedStyle(roof.node).opacity === '0') roof.release()
+  }
+  map.addEventListener('transitionend', event => {
+    if (event.propertyName === 'opacity' && event.target instanceof Element &&
+      event.target.classList.contains('venue-roof')) retireRoof()
+  }, { signal })
+  function retireOutside(travel: number, aimX: number, aimY: number) {
+    if (!unit || !w || !h || lastTheme === undefined) return
+    const area = flightBounds(mapView(), travel, aimX, aimY)
+    ground.depart(area)
+    const margin = 48 / unit // keep the full envelope of animated drop shadows
+    function outside(x: number, y: number, width: number, height: number) {
+      return x + width / 2 + margin < area.left || x - width / 2 - margin > area.right ||
+        y + height / 2 + margin < area.top || y - height / 2 - margin > area.bottom
+    }
+    if (near.firstChild && outside(0, 0, plan.foreground.width, plan.foreground.height)) foreground.release()
+    for (const { box, image, roof } of cards.values()) {
+      if (!outside(box.x, box.y, box.width, box.width / 1.2)) continue
+      if (image.node.firstChild) image.release()
+      if (roof.node.firstChild) roof.release()
+    }
   }
   // Match the rendered room to its exact on-map silhouette. Wait for its
   // first real frame before fading the surrounding landscape.
@@ -338,25 +422,28 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     const t = returning ? 1 - elapsed : elapsed
     const card = cards.get(key)!
     const { travel, opacity, progress } = arrivalTiming(key, t)
-    const scale = 1 + travel * 0.61
+    const scale = 1 + travel * (flightZoom - 1)
     // Keep the opening aligned with the live room as the map moves.
     const crop = framing[key].entry
     const ratio = card.box.width / crop.width
-    const x = dx - travel * (dx + unit * (card.box.x - ratio * crop.x) * scale)
-    const y = dy - travel * (dy + unit * (card.box.y + ratio * crop.y) * scale)
+    const aimX = card.box.x - ratio * crop.x, aimY = card.box.y + ratio * crop.y
+    const x = dx - travel * (dx + unit * aimX * scale)
+    const y = dy - travel * (dy + unit * aimY * scale)
     map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
     dialog.style.opacity = String(opacity)
+    if (!returning && opacity === 0) releaseMap()
+    else if (!returning) retireOutside(travel, aimX, aimY)
     if (!returning && t > 0.76) document.documentElement.toggleAttribute('data-arriving', true)
     if (returning && opacity === 1) card.button.removeAttribute('data-opening')
     return {
       crop,
-      rect: card.image.getBoundingClientRect(),
+      rect: card.button.getBoundingClientRect(),
       progress,
       returning,
     }
   }
-  async function accept(key: Venue, resuming = false) {
-    if (busy || drag || visiting() || !dialog.open || signal.aborted) return
+  async function accept(key: Venue, resuming = false, computerReturn = false) {
+    if ((deferred && !computerReturn) || busy || drag || visiting() || !dialog.open || signal.aborted) return
     busy = true
     error.hidden = true
     select(key)
@@ -377,9 +464,15 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       }
       if (entered) {
         if (signal.aborted || !dialog.open) return
+        if (computerReturn) {
+          finishEntry()
+          return true
+        }
         if (reduced.matches || document.hidden) return finishEntry()
+        hills.depart()
         journey = { key, duration: resuming ? 1050 : 1290, returning: false }
         dialog.setAttribute('data-entering', '')
+        retireRoof()
         return
       }
     } catch (err) {
@@ -398,9 +491,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (!dialog.open || visiting() || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
+      if (deferred || !dialog.open || visiting() || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return
       e.stopImmediatePropagation()
-      if (busy || drag) return
+      if (busy || drag || dialog.style.visibility === 'hidden') return
       const direction: Record<string, Venue> = {
         ArrowLeft: 'library',
         ArrowRight: 'theater',
@@ -411,7 +504,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
       }
       if (Object.hasOwn(direction, e.key)) {
         e.preventDefault()
-        const key = direction[e.key]
+        const key = direction[e.key]!
         select(key)
         focusControl(cards.get(key)!.button)
       } else if (e.key === 'Enter' || e.key === ' ') {
@@ -529,34 +622,44 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
     get visible() {
       return dialog.open
     },
-    refreshStreet,
-    async decodeMap() {
-      const layers = [ground, near, ...Array.from(cards.values()).flatMap(({ image, roof }) => [image, roof])]
-      await Promise.allSettled(layers.map(image => image.decode()))
+    get deferred() {
+      return deferred
     },
+    showMap,
+    refreshStreet,
+    decodeMap,
+    attachHills: hills.materials,
+    resumeHouse: hills.resumeHouse,
+    resumeOffice: () => accept('office', true, true),
     attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderStreet: NonNullable<typeof street>) {
-      hills.materials(surfaces)
       street = renderStreet
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
       life.theme(!!lastTheme)
-      if (dialog.open) life.show(active)
+      if (lastTheme !== undefined) life.show(active)
       if (hills.active) life.pause(true)
     },
     members(people?: Identity[]) {
       life?.members(people)
     },
-    show(current: Venue, returning = false) {
-      if (dialog.open) return
+    show(current: Venue, returning = false, deferMap = false) {
+      if (dialog.open || signal.aborted) return
       active = current
       back = returning
+      deferred = deferMap
       error.hidden = true
       document.documentElement.setAttribute('data-venue-home', '')
       scene.inert = true
+      dialog.inert = deferMap
       dialog.open = true
-      focusControl(dialog)
-      updateTheme()
+      if (returning && !deferMap) dialog.style.visibility = 'hidden'
+      else focusControl(dialog)
       select(current)
       measure()
+      if (deferred) {
+        hills.theme(townDark())
+        return
+      }
+      showMap()
       if (returning && !reduced.matches && !document.hidden && document.querySelector('#view[data-ready]')) {
         busy = true
         dialog.style.opacity = '0'
@@ -565,9 +668,6 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal) {
         cards.get(current)!.button.setAttribute('data-opening', '')
         journey = { key: current, duration: 1190, returning: true }
       }
-      life?.show(current)
-      board.show()
-      hills.show()
     },
     connect(onEnter: NonNullable<typeof commit>) {
       commit = onEnter

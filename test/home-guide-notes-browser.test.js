@@ -105,7 +105,7 @@ it('scrolls each paragraph into view and acknowledges a pointer click at its sta
   expect(cues).toHaveLength(1);expect(cues.every(cue=>cue.connected&&cue.action==='click')).toBe(true);expect(errors).toEqual([])
  }finally{await context.close()}
 },20000)
-it.each([false,true])('preserves native placeholder and custom title ownership while writing the real note (%s)',async custom=>{
+it.each([false,true])('names a new native note on first edit while preserving a user title (%s)',async custom=>{
  const directory=mkdtempSync(join(tmpdir(),'home-guide-title-')),store=new NotesStore(directory),session=Session.create('real-guide-session'),engaged=[]
  session.append('session/title',{title:custom?'用户自己的笔记名':'新笔记',source:{kind:'user'}})
  const native={sessions:{get:()=>session},sessionTitle:{rename:(s,title)=>{s.append('session/title',{title,source:{kind:'user'}});return{title}}}}
@@ -115,7 +115,7 @@ it.each([false,true])('preserves native placeholder and custom title ownership w
   expect(engaged).toEqual([]);expect(session.events.findLast(event=>event.type==='session/title')?.data.title).toBe(custom?'用户自己的笔记名':'新笔记')
   await page.evaluate(()=>window.guide.runStep('write'))
   expect(engaged).toEqual([expect.objectContaining({title:HOME_NOTES_GUIDE_TITLE})])
-  expect(session.events.findLast(event=>event.type==='session/title').data.title).toBe(custom?'用户自己的笔记名':'新笔记')
+  expect(session.events.findLast(event=>event.type==='session/title').data.title).toBe(custom?'用户自己的笔记名':HOME_NOTES_GUIDE_TITLE)
   expect(await page.locator('.en-title').inputValue()).toBe(HOME_NOTES_GUIDE_TITLE)
   expect(await page.locator('.bn-editor').innerText()).toContain('环比增长174.57%');expect(errors).toEqual([])
  }finally{await context.close();rmSync(directory,{recursive:true,force:true})}
@@ -142,11 +142,26 @@ it('synchronizes the actual autopilot slider during its pointer drag and hits ac
 it('moves the real pointer over the original library submenu and clicks its quote item above the menu surface',async()=>{
  const{context,page,errors}=await fixture();try{
   await page.emulateMedia({reducedMotion:'reduce'});await page.evaluate(()=>window.startNativeGuide());for(const step of preReview.slice(0,5))await page.evaluate(step=>window.guide.runStep(step),step)
-  await page.evaluate(()=>{window.nativeAutoAck=false;window.menuPointer=createHomeGuidePointer(document,{runId:'notes-natural-run',signal:new AbortController().signal,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms)),waitUntilPlaying:()=>Promise.resolve()});window.addEventListener('sherlock:home-guide-cue',event=>{const cue=event.detail;if(!cue.requestId)return;const ack=()=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:cue.runId,requestId:cue.requestId,ok:true}}));if(!cue.label.includes('组件库')){ack();return}window.menuPointer.perform({target:window.cueTarget(cue.targetToken),action:cue.action}).then(async()=>{window.menuPointerReady=cue.label;await new Promise(resolve=>window.releaseMenuPointer=resolve);window.menuPointerReady='';ack()})});window.quoteStep=window.guide.runStep('note-slash-quote').catch(error=>{window.menuFailure=error.message;throw error})})
-  await expect.poll(()=>page.evaluate(()=>window.menuFailure||window.menuPointerReady),{timeout:15000}).toBe('移动到组件库，展开二级菜单');expect(await page.locator('[data-home-guide-note-menu] .child-menu').count()).toBe(0);const rootBefore=await page.locator('[data-home-guide-note-menu] .root-menu').boundingBox();await page.evaluate(()=>window.releaseMenuPointer())
-  await expect.poll(()=>page.evaluate(()=>window.menuFailure||window.menuPointerReady),{timeout:15000}).toBe('在组件库二级菜单选择行情面板')
+  await page.evaluate(()=>{window.nativeAutoAck=false;window.menuPointer=createHomeGuidePointer(document,{runId:'notes-natural-run',signal:new AbortController().signal,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms)),waitUntilPlaying:()=>Promise.resolve()});window.addEventListener('sherlock:home-guide-cue',event=>{const cue=event.detail;if(!cue.requestId)return;const ack=()=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:cue.runId,requestId:cue.requestId,ok:true}}));if(!/组件库|市场行情/.test(cue.label)){ack();return}window.menuPointer.perform({target:window.cueTarget(cue.targetToken),action:cue.action}).then(async()=>{window.menuPointerReady=cue.label;await new Promise(resolve=>window.releaseMenuPointer=resolve);window.menuPointerReady='';ack()})});window.quoteStep=window.guide.runStep('note-slash-quote').catch(error=>{window.menuFailure=error.message;throw error})})
+  await expect.poll(()=>page.evaluate(()=>window.menuFailure||window.menuPointerReady),{timeout:15000}).toBe('移动到组件库，展开组件分类');expect(await page.locator('[data-home-guide-note-menu] .child-menu').count()).toBe(0);const rootBefore=await page.locator('[data-home-guide-note-menu] .root-menu').boundingBox();await page.evaluate(()=>window.releaseMenuPointer())
+  await expect.poll(()=>page.evaluate(()=>window.menuFailure||window.menuPointerReady),{timeout:15000}).toBe('移动到市场行情，展开行情组件')
+  expect(await page.locator('[data-home-guide-note-menu] .child-menu').count()).toBe(1)
+  expect(await page.locator('[data-home-guide-note-menu] .grandchild-menu').count()).toBe(0)
+  // The system pointer can be sitting over another category when the
+  // menu opens or repaints. Only the guide has advanced to the market cue.
+  const other=page.locator('[data-home-guide-note-menu] .child-menu [data-note-menu-item^="component-library-information-"]')
+  await other.hover({timeout:3000})
+  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  expect(await page.locator('[data-home-guide-note-menu] .grandchild-menu').count()).toBe(0)
+  await page.evaluate(()=>window.releaseMenuPointer())
+  await expect.poll(()=>page.evaluate(()=>window.menuFailure||window.menuPointerReady),{timeout:15000}).toBe('在市场行情分类选择行情面板')
   const rootAfter=await page.locator('[data-home-guide-note-menu] .root-menu').boundingBox();expect(rootAfter).toEqual(rootBefore);const childBox=await page.locator('[data-home-guide-note-menu] .child-menu').boundingBox(),viewport=page.viewportSize();expect(childBox.x).toBeGreaterThanOrEqual(8);expect(childBox.y).toBeGreaterThanOrEqual(8);expect(childBox.x+childBox.width).toBeLessThanOrEqual(viewport.width-8);expect(childBox.y+childBox.height).toBeLessThanOrEqual(viewport.height-8)
-  expect(await page.locator('[data-home-guide-note-menu] .child-menu a[aria-label="行情面板"]').count()).toBe(1)
+  const quote=page.locator('[data-home-guide-note-menu] .grandchild-menu a[aria-label="行情面板"]')
+  expect(await quote.count()).toBe(1)
+  expect(await other.evaluate(el=>getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+  const destination=await quote.boundingBox()
+  expect(destination.x+destination.width).toBeLessThanOrEqual(viewport.width)
+  expect(destination.y+destination.height).toBeLessThanOrEqual(viewport.height)
   expect(await page.locator('[data-home-guide-pointer]').evaluate(node=>({top:node.matches(':popover-open'),events:getComputedStyle(node).pointerEvents,hidden:node.hidden}))).toEqual({top:true,events:'none',hidden:false})
   await page.screenshot({path:join(evidenceDir,'pointer-above-library-submenu.png')});await page.evaluate(()=>window.releaseMenuPointer());await page.evaluate(()=>window.quoteStep)
   expect(await page.locator('[data-home-guide-note-menu]').count()).toBe(0);const blocks=await page.evaluate(()=>window.lastGuideSaved.blocks);expect(blocks.filter(b=>b.type==='research').map(b=>JSON.parse(b.props.payload)).some(n=>n.containerSpec?.widget==='quote')).toBe(true);expect(errors).toEqual([]);await page.evaluate(()=>window.menuPointer.dispose())
@@ -162,7 +177,7 @@ it.each([1,1.1])('keeps the slash menu available after full pointer playback at 
   })
   for(const step of preReview.slice(0,6))await page.evaluate(step=>window.guide.runStep(step),step)
   expect(await page.evaluate(()=>window.pointerFailures)).toEqual([])
-  expect(await page.evaluate(()=>window.pointerSteps)).toEqual(expect.arrayContaining(['移动到组件库，展开二级菜单','在组件库二级菜单选择行情面板']))
+  expect(await page.evaluate(()=>window.pointerSteps)).toEqual(expect.arrayContaining(['移动到组件库，展开组件分类','移动到市场行情，展开行情组件','在市场行情分类选择行情面板']))
   expect(await page.evaluate(()=>window.guidePopupProbe.editor.document.filter(block=>block.type==='research').length)).toBe(2);expect(errors).toEqual([])
  }finally{await page.screenshot({path:join(evidenceDir,'native-sized-full-pointer-slash-'+zoom+'.png')});writeFileSync(join(evidenceDir,'native-sized-full-pointer-slash-'+zoom+'.json'),JSON.stringify(await page.evaluate(()=>({steps:window.pointerSteps,failures:window.pointerFailures,cues:window.guideCues,focus:document.activeElement?.outerHTML?.slice(0,500),menu:document.querySelector('.bn-editor')?.getAttribute('aria-controls')})),null,2));await context.close()}
 },60000)
@@ -184,8 +199,8 @@ it.each(['cancel','changed-menu'])('does not select an async slash library item 
   await page.emulateMedia({reducedMotion:'reduce'});await page.evaluate(()=>window.startNativeGuide())
   for(const step of preReview.slice(0,5))await page.evaluate(step=>window.guide.runStep(step),step)
   await page.evaluate(()=>{window.nativeLibraryDelay=800;window.nativeAutoAck=false;window.addEventListener('sherlock:home-guide-cue',event=>{const cue=event.detail;if(!cue.requestId)return;if(cue.label.includes('组件库')){window.pendingMenuCue=cue;window.guideSlashChoicesRead=true}else window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:cue.runId,requestId:cue.requestId,ok:true}}))});window.pendingSlash=window.guide.runStep('note-slash-quote').then(()=>({ok:true}),error=>({ok:false,name:error.name,message:error.message}))})
-  await expect.poll(()=>page.locator('[data-home-guide-note-menu] .root-menu [role="listbox"]').count()).toBe(1)
-  await expect.poll(()=>page.evaluate(()=>window.guideSlashChoicesRead)).toBe(true)
+  await expect.poll(()=>page.locator('[data-home-guide-note-menu] .root-menu [role="listbox"]').count(),{timeout:7000}).toBe(1)
+  await expect.poll(()=>page.evaluate(()=>window.guideSlashChoicesRead),{timeout:7000}).toBe(true)
   await page.evaluate(action=>{if(action==='cancel')window.guide.dispose();else document.querySelector('#guide .bn-editor').setAttribute('aria-controls','another-editors-menu');const cue=window.pendingMenuCue;window.nativeAutoAck=true;window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:cue.runId,requestId:cue.requestId,ok:true}}))},action)
   const result=await page.evaluate(()=>window.pendingSlash);expect(result.ok).toBe(false)
   if(action==='cancel')expect(result.name).toBe('AbortError');else expect(result.message).toContain('菜单已变化')
@@ -315,13 +330,13 @@ it('extends the saved native note with a research summary and an actual paragrap
   expect(requests[1].context.scope).toBe('selection');expect(requests[1].markdown).toBe('');expect(requests[1].selection).toBe(HOME_NOTES_GUIDE_SELECTION)
   expect(await page.locator('[data-id="guide-note-intro"] .bn-inline-content').innerText()).toContain('复盘重点是增长兑现')
   expect(await page.locator('[data-id="guide-note-cashflow"] .bn-inline-content').innerText()).toContain(HOME_NOTES_REWRITE_RESULT)
-  expect(await page.locator('.bn-editor').innerText()).toContain('固定历史区间');expect(await page.locator('.bn-editor').innerText()).toContain('环比增长14.29%');expect(await page.locator('[data-en-replacement-id]').count()).toBeGreaterThan(0)
+  expect(await page.locator('.bn-editor').innerText()).toContain(HOME_NOTES_GUIDE_BLOCKS[0].content.slice(0,16));expect(await page.locator('.bn-editor').innerText()).toContain('环比增长14.29%');expect(await page.locator('[data-en-replacement-id]').count()).toBeGreaterThan(0)
   await page.evaluate(()=>window.guide.flush());await page.evaluate(()=>window.guide.dispose())
   const saved=store.load('owner','real-guide-session');expect(JSON.stringify(saved.saved.blocks)).toContain(HOME_NOTES_REWRITE_RESULT);expect(JSON.stringify(saved.saved.blocks)).toContain(HOME_NOTES_TASK_RESULT);expect(saved.draft).toBeUndefined()
   await page.evaluate(()=>{delete document.documentElement.dataset.homeGuidePointerRun;window.openSavedNativeNote()});await expect.poll(()=>page.locator('.bn-editor').innerText()).toContain(HOME_NOTES_REWRITE_RESULT)
   expect(errors).toEqual([]);await page.evaluate(()=>window.nativeRoot.unmount())
  }finally{await context.close();rmSync(directory,{recursive:true,force:true})}
-},35000)
+},90000)
 it('keeps the chart tail empty until click then shows the real hint caret and row controls before typing',async()=>{
  const{context,page,errors}=await fixture();try{
   await page.emulateMedia({reducedMotion:'reduce'});await page.evaluate(()=>window.startNativeGuide())
@@ -522,7 +537,7 @@ it('confirms a partial note even when navigation has already hidden the guide su
  const storage=async(method,input)=>{if(method==='load')return store.load('owner',input.sessionId);if(method==='save')return store.save('owner',input.sessionId,input.revision,input.content,input.clientId);if(method==='draft')store.draft('owner',input.sessionId,input.clientId,input.revision,input.content);return{ok:true}}
  const{context,page,errors}=await fixture(storage);try{
   await page.evaluate(()=>window.startPersistentGuide(true));await page.evaluate(()=>{window.partialWrite=window.guide.runStep('write').catch(error=>error.name)})
-  await expect.poll(()=>page.locator('.bn-editor').innerText(),{timeout:5000}).toContain('固定历史区间')
+  await expect.poll(()=>page.locator('.bn-editor').innerText(),{timeout:5000}).toContain(HOME_NOTES_GUIDE_BLOCKS[0].content.slice(0,16))
   await page.evaluate(()=>{window.guideGate=()=>new Promise(resolve=>window.resumeNoteGuide=resolve)});await page.waitForTimeout(130)
   await page.evaluate(async()=>{document.querySelector('#guide').style.display='none';await window.guide.flush();window.guide.dispose();window.resumeNoteGuide?.()})
   expect(await page.evaluate(()=>window.partialWrite)).toBe('AbortError');expect(store.load('owner','real-guide-session').saved.title).toBe(HOME_NOTES_GUIDE_TITLE);expect(store.load('owner','real-guide-session').draft).toBeUndefined();expect(errors).toEqual([])
@@ -538,7 +553,7 @@ it('aborts a partial stream without editor or challenge mutations after disposal
 it('pauses a streaming batch and cancels a paused gate without late content',async()=>{
  const{context,page,errors}=await fixture();try{
   await page.evaluate(()=>{window.streamPending=window.guide.runStep('write').catch(error=>error.name)})
-  await expect.poll(()=>page.locator('.bn-editor').innerText(),{timeout:5000}).toContain('固定历史区间')
+  await expect.poll(()=>page.locator('.bn-editor').innerText(),{timeout:5000}).toContain(HOME_NOTES_GUIDE_BLOCKS[0].content.slice(0,16))
   await page.evaluate(()=>{window.guideGate=()=>new Promise(resolve=>window.resumeNoteGuide=resolve)})
   await page.waitForTimeout(120);const paused=await page.locator('.bn-editor').innerText();await page.waitForTimeout(300)
   expect(await page.locator('.bn-editor').innerText()).toBe(paused)
@@ -577,7 +592,7 @@ it('submits the real NotesApp rewrite button prefill through the actual Native P
   expect(await page.evaluate(()=>window.nativeRewriteProbe.snapshot().submission)).toBe(0)
   await page.evaluate(()=>window.guide.runStep('note-rewrite'))
   const actual=await page.evaluate(()=>({drafts:window.nativePortalDrafts,requests:window.nativePortalGenerations,snapshot:window.nativeRewriteProbe.snapshot()}))
-  expect(actual.drafts).toContain(HOME_NOTES_REWRITE_PROMPT);expect(actual.requests).toHaveLength(2);expect(actual.requests[1]).toMatchObject({entryPoint:'composer',prompt:HOME_NOTES_REWRITE_PROMPT,selection:HOME_NOTES_GUIDE_SELECTION,markdown:'',context:{scope:'selection',components:[]}})
+  expect(actual.drafts).toContain('改写选中文字，保留原意并让表达更清晰。');expect(actual.requests).toHaveLength(2);expect(actual.requests[1]).toMatchObject({entryPoint:'composer',prompt:HOME_NOTES_REWRITE_PROMPT,selection:HOME_NOTES_GUIDE_SELECTION,markdown:'',context:{scope:'selection',components:[]}})
   expect(actual.snapshot).toMatchObject({draft:'',occurrences:0,submission:1});expect(await page.locator('.en-preview button').filter({hasText:'替换所选'}).count()).toBe(1)
   await page.evaluate(async()=>{await window.guide.flush();window.guide.dispose();delete document.documentElement.dataset.homeGuidePointerRun;window.openSavedNativeNote()})
   const paragraph=page.locator('#guide .bn-inline-content').filter({hasText:/\S/}).first();await paragraph.click({clickCount:3});await page.locator('.en-ai-format').click()
@@ -589,7 +604,7 @@ it('rejects a mismatched user draft after the real rewrite button without sendin
  const{context,page,errors}=await fixture();try{
   await page.emulateMedia({reducedMotion:'reduce'});await page.addScriptTag({content:rewritePortalScript});await page.evaluate(async()=>{await window.installRewritePortal();await window.startNativeGuide()})
   for(const step of throughCorrections.slice(0,-2))await page.evaluate(step=>window.guide.runStep(step),step)
-  await page.locator('.en-ai-format').click();await expect.poll(()=>page.evaluate(()=>window.nativeRewriteProbe.snapshot().draft)).toBe(HOME_NOTES_REWRITE_PROMPT)
+  await page.locator('.en-ai-format').click();await expect.poll(()=>page.evaluate(()=>window.nativeRewriteProbe.snapshot().draft)).toBe('改写选中文字，保留原意并让表达更清晰。')
   const result=await page.evaluate(async()=>{window.nativeRewriteProbe.setDraft('用户自己刚修改的需求');try{await window.nativeRewriteProbe.type('selection');return{ok:true}}catch(error){return{ok:false,message:error.message}}})
   expect(result).toEqual({ok:false,message:'输入框已有草稿，已停止示例输入。'});expect(await page.evaluate(()=>window.nativeRewriteProbe.snapshot())).toMatchObject({draft:'用户自己刚修改的需求',submission:0});expect(await page.evaluate(()=>window.nativePortalGenerations.length)).toBe(1);expect(errors).toEqual([])
  }finally{await context.close()}

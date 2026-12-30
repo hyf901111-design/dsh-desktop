@@ -372,6 +372,19 @@ export class Tour {
     this.landing = owner
     this.move(this.framing(), 0)
   }
+  requestFrame() { this.draw() }
+  bookmark() {
+    const walk = this.visit.kind === 'walk' ? this.visit.target : undefined
+    return { view: { ...this.view }, area: this.area, walk: walk && { ...walk } }
+  }
+  restoreBookmark(bookmark: ReturnType<Tour['bookmark']>) {
+    this.tracking = this.landing = undefined
+    this.area = bookmark.area
+    this.manual = true
+    this.travel.reset()
+    this.visit.restoreWalk(bookmark.walk)
+    this.move({ ...bookmark.view }, 0)
+  }
   private framing() {
     return this.landing && !this.manual
       ? arrivalShot(this.landing, this.visit.plan, this.aspect)

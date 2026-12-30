@@ -1,11 +1,15 @@
-import {afterEach,it,expect,vi} from 'vitest'
-import {financialClientFixture,setFinancialLinkRects} from './helpers/financial-widget-client-fixture.js'
+import {beforeAll,afterEach,it,expect,vi} from 'vitest'
+import {financialClientFixture,setFinancialLinkRects,prepareFinancialClientSource} from './helpers/financial-widget-client-fixture.js'
 
+// Charge serialization of the installed client to the shared setup. Each
+// interaction still runs against a new workspace under its own timeout.
+const fixtureOptions={refreshState:true,creation:true}
+beforeAll(async()=>{await prepareFinancialClientSource(fixtureOptions)},60000)
 let current
 afterEach(async()=>{await current?.dispose();current=null})
 const first={market:'SH',code:'600519',name:'贵州茅台'},second={market:'SZ',code:'000858',name:'五粮液'}
 async function setup(desktop={}){
- const f=await financialClientFixture({financialWidget:{request:async q=>q.action==='history'?{bars:[{date:'2026-10-09',open:10,high:12,low:9,close:11,volume:100}]}:{quotes:q.symbols.map(s=>({...s,price:s.code==='600519'?1263:70.56,changePercent:.57})),receivedAt:'2026-10-10T12:00:00Z',source:'测试源'}},...desktop},{refreshState:true,creation:true});current=f
+ const f=await financialClientFixture({financialWidget:{request:async q=>q.action==='history'?{bars:[{date:'2026-10-09',open:10,high:12,low:9,close:11,volume:100}]}:{quotes:q.symbols.map(s=>({...s,price:s.code==='600519'?1263:70.56,changePercent:.57})),receivedAt:'2026-10-10T12:00:00Z',source:'测试源'}},...desktop},fixtureOptions);current=f
  let watch,quote
  await f.act(async()=>{
   watch=f.workspace.createFinancialWidget('watchlist');quote=f.workspace.createFinancialWidget('quote')

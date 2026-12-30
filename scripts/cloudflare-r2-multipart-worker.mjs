@@ -1,3 +1,4 @@
+import { DELTA_PART_SIZE, rebuildReleasePart } from './release-delta-parts.mjs'
 import { windowsPreviewInstallerKey } from './desktop-release-channels.mjs'
 
 const json = (value, status = 200) =>
@@ -77,11 +78,26 @@ export default {
         const uploadId = url.searchParams.get('uploadId')
         const partNumber = Number(url.searchParams.get('partNumber'))
         assertReleaseTarget(key, version, env)
-        if (!uploadId || !Number.isSafeInteger(partNumber) || partNumber < 1 || !request.body) {
+        const delta = request.headers.get('x-sherlock-delta')
+        if (!uploadId || !Number.isSafeInteger(partNumber) || partNumber < 1 || (!request.body && !delta)) {
           throw new HttpError(400, 'Multipart part parameters are invalid.')
         }
         const upload = env.SHERLOCK_RELEASES.resumeMultipartUpload(key, uploadId)
-        const part = await upload.uploadPart(partNumber, request.body)
+        let payload = request.body
+        if (delta) {
+          const bytes = Number(request.headers.get('content-length') ?? (request.body ? -1 : 0))
+          if (delta.length > 4096 || !Number.isSafeInteger(bytes) || bytes < 0 || bytes > DELTA_PART_SIZE) {
+            throw new HttpError(400, 'Invalid delta size.')
+          }
+          try {
+            const literals = new Uint8Array(await request.arrayBuffer())
+            if (literals.length !== bytes) throw Error('Delta size mismatch')
+            payload = await rebuildReleasePart(env.SHERLOCK_RELEASES, key, version, JSON.parse(delta), literals)
+          } catch {
+            return json({ retryFullPart: true }, 409)
+          }
+        }
+        const part = await upload.uploadPart(partNumber, payload)
         return json({ partNumber: part.partNumber, etag: part.etag })
       }
 

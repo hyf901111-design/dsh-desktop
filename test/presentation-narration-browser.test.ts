@@ -34,6 +34,12 @@ it('plays bundled notes, resumes mid-sentence, advances on audio end and waits o
     })
     // Accelerate real media time and retain the element to check pause/resume.
     await page.addInitScript(() => {
+      // Keep the real user activation checks in the editor, but count requests
+      // without switching the machine into fullscreen during the test.
+      ;(window as any).fullscreenRequests = 0
+      Element.prototype.requestFullscreen = async function () {
+        ;(window as any).fullscreenRequests++
+      }
       const play = HTMLMediaElement.prototype.play
       HTMLMediaElement.prototype.play = function () {
         ;(window as any).testAudio = this
@@ -58,11 +64,13 @@ it('plays bundled notes, resumes mid-sentence, advances on audio end and waits o
       document.body.append(frame)
     }, deck)
     const editor = page.frameLocator('iframe')
+    const requests = () => editor.locator('body').evaluate(() => (window as any).fullscreenRequests)
     await editor.locator('footer').getByRole('button', { name: '播放演示文稿' }).waitFor()
     await page.evaluate((id: string) => document.querySelector('iframe')!.contentWindow!.postMessage({
       channel: 'odyssey-presentation', type: 'edit-guide', command: 'click', target: 'play', documentId: id
     }, location.origin), deck.id)
     await editor.locator('.theater .narration-button').waitFor()
+    expect(await requests()).toBe(0)
     await page.evaluate((id: string) => document.querySelector('iframe')!.contentWindow!.postMessage({
       channel: 'odyssey-presentation', type: 'edit-guide', command: 'click', target: 'narrate', documentId: id
     }, location.origin), deck.id)
@@ -114,6 +122,7 @@ it('plays bundled notes, resumes mid-sentence, advances on audio end and waits o
     expect(await nav.innerText()).toContain('5 / 5')
     expect(await page.locator('body').getAttribute('data-cloud')).toBe('0')
     await editor.getByRole('button', { name: /退出放映/ }).click()
+    await expect.poll(() => editor.locator('[data-editor-control="play"]:focus').count()).toBe(1)
     await page.setViewportSize({ width: 800, height: 650 })
     const secondSlide = editor.locator('.page-row').nth(1)
     await secondSlide.click()
@@ -125,8 +134,15 @@ it('plays bundled notes, resumes mid-sentence, advances on audio end and waits o
     expect(await footerInk('播放演示文稿')).toEqual(await footerInk('全屏'))
     await footer.getByRole('button', { name: '播放演示文稿' }).click()
     expect(await nav.innerText()).toContain('2 / 5')
+    expect(await requests()).toBe(1)
     await page.keyboard.press('Escape')
     await expect.poll(() => nav.count()).toBe(0)
     expect(await secondSlide.getAttribute('aria-current')).toBe('page')
+    expect(await footer.locator('[data-editor-control="play"]:focus').count()).toBe(1)
+    await page.keyboard.press('F5')
+    expect(await nav.innerText({ timeout: 3000 })).toContain('1 / 5')
+    expect(await requests()).toBe(2)
+    await page.keyboard.press('Escape')
+    await expect.poll(() => nav.count()).toBe(0)
   } finally { await browser.close() }
 }, 45000)

@@ -18,7 +18,8 @@ export function prologue(art,source){
   frame.style.objectFit='contain'
   frame.style.background='#000'
   art.append(frame)
-  const pen=frame.getContext('2d')
+  // Each chapter reads back the plate for rigging, then updates its pixels.
+  const pen=frame.getContext('2d',{willReadFrequently:true})
   const atlas=new Image()
   let page=0,last=-1,animate
   atlas.onload=()=>{if(page)draw(page,0,true)}

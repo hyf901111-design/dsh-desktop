@@ -1,0 +1,377 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261229-01",
+  "branch": "codex/integration/20261229-01",
+  "baseMainCommit": "37bad67ad0c8566f503d70211eb97db8e1322364",
+  "expectedMainCommit": "37bad67ad0c8566f503d70211eb97db8e1322364",
+  "createdAt": "2026-12-29T15:51:41.957Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "合入 GitHub 升级修复，避免签名不匹配反复解压，隔离本地测试版并显示准备进度",
+        "branch": "codex/feat/fix-update-preparation-20261229",
+        "baseCommit": "88eca4ae6fdb24f9abdcc6a9fbeab21c47360c47",
+        "tipCommit": "f937a2d30a1aba021ae1971517901d8045939278",
+        "commits": [
+          {
+            "commit": "f937a2d30a1aba021ae1971517901d8045939278",
+            "parents": [
+              "88eca4ae6fdb24f9abdcc6a9fbeab21c47360c47"
+            ],
+            "subject": "修复签名不匹配时反复解压更新包的问题，隔离本地测试版并补充进度提示和诊断日志"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "docs/sherlock-local-test-runbook.md"
+          },
+          {
+            "status": "M",
+            "path": "package.json"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/prepared-update-ui.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/main/app-identity.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/mac-download.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/native-install.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/update/update-diagnostics.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/update/update-failure.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/update-manager.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/update/update-state.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/about-info.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/research-board-notifications-ui.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/sidebar-update-control.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/update-notification-store.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/update-view.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/contracts.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/build-and-run.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/local-update-manager.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/mac-update-download.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/settings-about.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/update-background-flow.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/update-background-ui.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/update-diagnostics.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/update-ui.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=2",
+              "--testTimeout=30000",
+              "test/build-and-run.test.ts",
+              "test/local-update-manager.test.ts",
+              "test/mac-update-download.test.ts",
+              "test/settings-about.test.ts",
+              "test/update-background-flow.test.ts",
+              "test/update-background-ui.test.ts",
+              "test/update-diagnostics.test.ts",
+              "test/update-ui.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "分支改动的 8 个测试文件共 107 项通过，包含签名拒绝记忆、改包重试、超时与诊断日志。",
+            "verifiedCommit": "f937a2d30a1aba021ae1971517901d8045939278",
+            "completedAt": "2026-12-29T15:50:13.133Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=2",
+              "--testTimeout=30000",
+              "test/app-identity.test.ts",
+              "test/debian-update-manager.test.ts",
+              "test/local-update-download.test.ts",
+              "test/local-update-esm.test.ts",
+              "test/local-update-fixture.test.ts",
+              "test/local-update-quit.test.ts",
+              "test/mac-update-recovery.test.ts",
+              "test/mac-update-resume.test.ts",
+              "test/sidebar-update-control.test.ts",
+              "test/update-about-flow.test.js",
+              "test/update-check-error-routing.test.ts",
+              "test/update-error-stage.test.ts",
+              "test/update-freshness.test.ts",
+              "test/update-install-lifecycle.test.ts",
+              "test/update-manager.test.ts",
+              "test/update-notification-store.test.ts",
+              "test/update-page-preparation.test.ts",
+              "test/update-restart-preparation.test.ts",
+              "test/update-restart-receipt.test.ts",
+              "test/update-state.test.ts",
+              "test/update-transfer-presentation.test.ts",
+              "test/update.test.ts",
+              "test/windows-preview-update.test.ts",
+              "test/windows-staged-update.test.js",
+              "test/linux-upgrade-restart.test.ts",
+              "test/update-differential.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "升级相关的版本检查、传输、原生准备、状态反馈、保存重启和跨平台处理共 207 项通过。",
+            "verifiedCommit": "f937a2d30a1aba021ae1971517901d8045939278",
+            "completedAt": "2026-12-29T15:50:41.711Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "通过 TypeScript 类型检查。",
+            "verifiedCommit": "f937a2d30a1aba021ae1971517901d8045939278",
+            "completedAt": "2026-12-29T15:50:32.549Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在浏览器检查中英文关于页下载、准备和重启按钮，并在设置组件核对本地版禁用、等待时间和签名提示。共享客户端在本地集成后另行核验。"
+        },
+        "acceptanceCriteria": [
+          "同一签名错误的安装包重试及重开后不重复解压，校正后的包仍可重新准备。",
+          "本地目录包默认不访问公开更新源，隔离更新源仍可按配置检查和下载，禁止自动安装退出。",
+          "准备阶段、超时和签名提示区分显示，保留重启前工作区保存保护。"
+        ],
+        "risks": [
+          "本机使用隔离更新源和受控错误事件，未替换正式安装或更改公开更新源。"
+        ],
+        "generatedAt": "2026-12-29T15:51:32.568Z"
+      },
+      "merged": {
+        "mergeCommit": "66139cfa55b3cacb158d1e1bb582f907f7ad98d1",
+        "verificationCommit": "66139cfa55b3cacb158d1e1bb582f907f7ad98d1",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=2",
+              "--testTimeout=30000",
+              "test/build-and-run.test.ts",
+              "test/local-update-manager.test.ts",
+              "test/mac-update-download.test.ts",
+              "test/settings-about.test.ts",
+              "test/update-background-flow.test.ts",
+              "test/update-background-ui.test.ts",
+              "test/update-diagnostics.test.ts",
+              "test/update-ui.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=2 --testTimeout=30000 test/build-and-run.test.ts test/local-update-manager.test.ts test/mac-update-download.test.ts test/settings-about.test.ts test/update-background-flow.test.ts test/update-background-ui.test.ts test/update-diagnostics.test.ts test/update-ui.test.ts",
+            "verifiedCommit": "66139cfa55b3cacb158d1e1bb582f907f7ad98d1",
+            "completedAt": "2026-12-29T15:51:52.418Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=2",
+              "--testTimeout=30000",
+              "test/app-identity.test.ts",
+              "test/debian-update-manager.test.ts",
+              "test/local-update-download.test.ts",
+              "test/local-update-esm.test.ts",
+              "test/local-update-fixture.test.ts",
+              "test/local-update-quit.test.ts",
+              "test/mac-update-recovery.test.ts",
+              "test/mac-update-resume.test.ts",
+              "test/sidebar-update-control.test.ts",
+              "test/update-about-flow.test.js",
+              "test/update-check-error-routing.test.ts",
+              "test/update-error-stage.test.ts",
+              "test/update-freshness.test.ts",
+              "test/update-install-lifecycle.test.ts",
+              "test/update-manager.test.ts",
+              "test/update-notification-store.test.ts",
+              "test/update-page-preparation.test.ts",
+              "test/update-restart-preparation.test.ts",
+              "test/update-restart-receipt.test.ts",
+              "test/update-state.test.ts",
+              "test/update-transfer-presentation.test.ts",
+              "test/update.test.ts",
+              "test/windows-preview-update.test.ts",
+              "test/windows-staged-update.test.js",
+              "test/linux-upgrade-restart.test.ts",
+              "test/update-differential.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=2 --testTimeout=30000 test/app-identity.test.ts test/debian-update-manager.test.ts test/local-update-download.test.ts test/local-update-esm.test.ts test/local-update-fixture.test.ts test/local-update-quit.test.ts test/mac-update-recovery.test.ts test/mac-update-resume.test.ts test/sidebar-update-control.test.ts test/update-about-flow.test.js test/update-check-error-routing.test.ts test/update-error-stage.test.ts test/update-freshness.test.ts test/update-install-lifecycle.test.ts test/update-manager.test.ts test/update-notification-store.test.ts test/update-page-preparation.test.ts test/update-restart-preparation.test.ts test/update-restart-receipt.test.ts test/update-state.test.ts test/update-transfer-presentation.test.ts test/update.test.ts test/windows-preview-update.test.ts test/windows-staged-update.test.js test/linux-upgrade-restart.test.ts test/update-differential.test.ts",
+            "verifiedCommit": "66139cfa55b3cacb158d1e1bb582f907f7ad98d1",
+            "completedAt": "2026-12-29T15:51:52.418Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "66139cfa55b3cacb158d1e1bb582f907f7ad98d1",
+            "completedAt": "2026-12-29T15:51:52.418Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-29T15:51:52.418Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=2",
+        "--testTimeout=30000",
+        "test/build-and-run.test.ts",
+        "test/local-update-manager.test.ts",
+        "test/mac-update-download.test.ts",
+        "test/settings-about.test.ts",
+        "test/update-background-flow.test.ts",
+        "test/update-background-ui.test.ts",
+        "test/update-diagnostics.test.ts",
+        "test/update-ui.test.ts"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=2",
+        "--testTimeout=30000",
+        "test/app-identity.test.ts",
+        "test/debian-update-manager.test.ts",
+        "test/local-update-download.test.ts",
+        "test/local-update-esm.test.ts",
+        "test/local-update-fixture.test.ts",
+        "test/local-update-quit.test.ts",
+        "test/mac-update-recovery.test.ts",
+        "test/mac-update-resume.test.ts",
+        "test/sidebar-update-control.test.ts",
+        "test/update-about-flow.test.js",
+        "test/update-check-error-routing.test.ts",
+        "test/update-error-stage.test.ts",
+        "test/update-freshness.test.ts",
+        "test/update-install-lifecycle.test.ts",
+        "test/update-manager.test.ts",
+        "test/update-notification-store.test.ts",
+        "test/update-page-preparation.test.ts",
+        "test/update-restart-preparation.test.ts",
+        "test/update-restart-receipt.test.ts",
+        "test/update-state.test.ts",
+        "test/update-transfer-presentation.test.ts",
+        "test/update.test.ts",
+        "test/windows-preview-update.test.ts",
+        "test/windows-staged-update.test.js",
+        "test/linux-upgrade-restart.test.ts",
+        "test/update-differential.test.ts"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

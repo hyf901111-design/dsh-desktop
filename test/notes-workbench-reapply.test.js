@@ -3,6 +3,9 @@ import {readFile} from 'node:fs/promises'
 import {patchResearchGridWorkbench,restoreResearchGridWorkbench} from '../scripts/lib/research-grid-workbench.mjs'
 import {patchNoteAssistantDestination} from '../scripts/lib/notes-reply-actions.mjs'
 import {patchNotesActivity} from '../scripts/lib/notes-activity.mjs'
+import {stripConversationGridOverlays} from './fixtures/strip-conversation-transient-ui.mjs'
+import {stripHomeGuidePresentationNative} from '../scripts/lib/home-guide-presentation-native.mjs'
+import {stripHomeGuideNative} from '../scripts/lib/home-guide-native.mjs'
 
 function legacy(){
  const before=`function ResearchAssistantCanvasAction({ messageId, text, workspace }) {
@@ -29,6 +32,8 @@ it('still rejects an unknown action mutation instead of weakening the restoratio
 it('supports the complete installed grid → Notes → restore → grid → Notes build chain twice',async()=>{
  const installed=await readFile('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
  const prepare=source=>patchNotesActivity(patchResearchGridWorkbench(restoreResearchGridWorkbench(source)))
- const once=prepare(installed),twice=prepare(once)
+ // Unwind the later workspace and guide records in production order.
+ const grid=stripHomeGuideNative(stripHomeGuidePresentationNative(stripConversationGridOverlays(installed)))
+ const once=prepare(grid),twice=prepare(once)
  expect(twice===once).toBe(true);expect(once.slice(0,once.indexOf('/* EWORK_GRID_RESTORE ')).match(/ework:note-assistant-destination:v1/g)).toHaveLength(1);expect(once).toContain('sherlock:notes-add-reply')
 },30000)

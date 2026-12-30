@@ -12,6 +12,14 @@ const manualDirective = '宿主刷新设置：仅手动刷新（intervalMinutes=
 const snapshotDirective = '宿主刷新设置：保留本次真实取数的固定快照（intervalMinutes=0），无需自动刷新。';
 const disabledDirective = '宿主刷新设置：不启用自动刷新（intervalMinutes=0），保留首次真实取数结果。';
 
+// A pause keeps the existing source available on demand. Neither a
+// question about the button nor a request to leave it running is a pause.
+function pausesRefresh(request) {
+  return request.split(/[。；;，,\n]/u).some(clause =>
+    !/[?？]|(?:别|不|不要|不用|不需要|无需|禁止|请勿|不必)\s*(?:再|先|去)?暂停|\b(?:never|do not|don['’]t|without)\s+pause/iu.test(clause) &&
+    /暂停\s*(?:自动|定时)?(?:刷新|更新)|\bpause(?:d)? (?:automatic )?(?:refresh|updates?)\b/iu.test(clause));
+}
+
 // Automatic polling, re-fetch on demand and keeping a dated result are
 // independent requirements. A disabled timer alone does not require a
 // second, replayable connector on a card calculated from observed data.
@@ -20,11 +28,11 @@ function refreshSetting(text) {
   if (interval === undefined) return undefined;
   if (interval > 0) return {interval,directive:`宿主刷新设置：每${interval}分钟自动刷新（intervalMinutes=${interval}）。`};
   const request = instructions(text);
-  const manual = request.split(/[。；;，,\n]/u).some(clause =>
-    !/(?:不要|不用|无需|不必|禁止|不需要|禁用|关闭)\s*(?:再)?手动/iu.test(clause) &&
-    /手动(?:刷新|更新|重新取数|取数|拉取)|(?:仅|只)\s*(?:允许|支持|使用|需要|能)?\s*手动|\bmanual[- ](?:only|refresh|update)\b/iu.test(clause));
   const fixed = /(?:固定|静态)快照|(?:数据|历史|时间)?区间(?:已(?:经)?)?固定|固定(?:的)?(?:历史|时间|数据)区间|只(?:查|看|取)(?:这|本)?一次/u.test(request);
-  return {interval,directive:manual ? manualDirective : fixed ? snapshotDirective : disabledDirective};
+  const forbidManual = /(?:不要|不用|无需|不必|禁止|不需要|不允许|不许|不得|禁用|关闭)\s*(?:再)?手动|\b(?:no|never|without|disable|do not|don['’]t)\s+manual\b/iu.test(request);
+  const manual = !forbidManual && (pausesRefresh(request) ||
+    /手动(?:刷新|更新|重新取数|取数|拉取)|(?:仅|只)\s*(?:允许|支持|使用|需要|能)?\s*手动|\bmanual[- ](?:only|refresh|update)\b/iu.test(request));
+  return {interval,directive:fixed ? snapshotDirective : manual ? manualDirective : disabledDirective};
 }
 
 // A standalone choice applies to one card. Mentions in a question,
@@ -50,7 +58,7 @@ export function requestedComponentRefreshInterval(text) {
   const hostInterval = /宿主刷新设置：每\d+分钟自动刷新（intervalMinutes=(\d+)）/u.exec(request)?.[1];
   if (hostInterval !== undefined) return Number(hostInterval);
   if (/(?:不要|不用|不需要)\s*(?:仅|只)\s*手动/u.test(request)) return undefined;
-  const manual = /(?:仅|只)\s*(?:允许|支持|使用|需要|能)?\s*手动(?:刷新|更新)?|(?:不要|不用|不需要|关闭|禁用)\s*自动(?:刷新|更新)|(?:暂停|停用)\s*(?:自动|定时)?(?:刷新|更新)|\b(?:manual[- ]only|manual refresh only|no automatic refresh|pause(?:d)? (?:automatic )?(?:refresh|updates?))\b/iu.test(request);
+  const manual = pausesRefresh(request) || /(?:仅|只)\s*(?:允许|支持|使用|需要|能)?\s*手动(?:刷新|更新)?|(?:不要|不用|不需要|关闭|禁用)\s*自动(?:刷新|更新)|停用\s*(?:自动|定时)?(?:刷新|更新)|\b(?:manual[- ]only|manual refresh only|no automatic refresh)\b/iu.test(request);
   const matches = [...request.matchAll(/(?<![\d.])(?:(?:每|间隔)\s*)?(\d{1,6})\s*(秒|分钟|分|小时|天)\s*(?:自动)?(?:刷新|更新)|每\s*(分钟|小时|天)\s*(?:自动)?(?:刷新|更新)/gu)]
     .filter(match => !/(?:不要|不用|不需要|不必|无需|禁止|避免|取消)\s*$/u.test(request.slice(Math.max(0,match.index-12),match.index)));
   const snapshot = snapshotChoice(request);

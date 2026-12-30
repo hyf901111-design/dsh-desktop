@@ -119,6 +119,25 @@ describe('desktop update manager', () => {
     expect(getUpdateStatus()).toMatchObject({phase:'installing',installStage:'restarting',availableVersion:'0.6.0'})
     expect(quit).toHaveBeenCalledOnce()
   })
+  it('does not forward raw updater URLs, paths, file digests or error objects to the console', () => {
+    startUpdateManager()
+    const logger = fakes.autoUpdater.logger as Pick<Console, 'info' | 'warn' | 'error' | 'debug'>
+    const calls: unknown[][] = []
+    const spies = (['info','warn','error','debug'] as const).map(level =>
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { calls.push(args) }))
+    try {
+      logger.info('Downloading https://updates.invalid/app?session=private')
+      logger.debug('Found version', { releaseNotes: 'private' })
+      logger.warn(Error('EACCES /Users/private/app.zip'))
+      logger.error('sha512 checksum mismatch, expected AAAA, got BBBB', { file: '/private' })
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    const output = JSON.stringify(calls)
+    expect(output).toContain('EACCES')
+    expect(output).toContain('checksum')
+    expect(output).not.toMatch(/invalid|private|session|Users|AAAA|BBBB|releaseNotes/)
+  })
   it('forwards actual downloaded and total bytes from updater events', () => {
     fakes.autoUpdater.emit('download-progress', {percent:44.4,transferred:44400000,total:100000000,downloadKind:'differential',archiveBytes:545000000,reusedBytes:445000000,resumedBytes:10000000})
     expect(getUpdateStatus()).toMatchObject({phase:'downloading',transferredBytes:44400000,totalBytes:100000000,downloadKind:'differential',archiveBytes:545000000,reusedBytes:445000000,resumedBytes:10000000})

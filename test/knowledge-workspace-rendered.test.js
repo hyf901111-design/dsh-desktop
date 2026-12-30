@@ -651,6 +651,47 @@ it('opens the animated PPT sidebar and keeps its knowledge reference visible aft
   }
 })
 
+it('keeps the session search field one line tall when the directory toolbar stacks', async () => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  try {
+    await page.route('https://knowledge.test/', route => route.fulfill({ contentType: 'text/html', body: '<!doctype html>' }))
+    await page.goto('https://knowledge.test/')
+    await page.setContent('<body data-test-session-directory><div class="pI_x6G_centerCol" style="position:fixed;inset:10px"></div></body>')
+    await page.addScriptTag({ content: bundle })
+    const library = page.getByRole('region', { name: '知识库', exact: true })
+    await library.getByRole('group', { name: '所有文件子分类' }).getByRole('button', { name: '我的笔记' }).click()
+    const directory = library.getByRole('main', { name: '我的笔记' })
+    const search = directory.getByRole('searchbox', { name: '搜索会话' })
+    await search.fill('季度会议')
+    const note = directory.locator('.knowledge-session-open').filter({ hasText: '季度会议笔记' })
+    await note.waitFor()
+    for (const width of [1280, 710, 420, 1280]) {
+      await page.setViewportSize({ width, height: 720 })
+      await expect.poll(() => directory.evaluate(el => {
+        const toolbar = el.querySelector('.knowledge-tools')
+        const tools = toolbar.getBoundingClientRect()
+        const field = toolbar.querySelector('.knowledge-search').getBoundingClientRect()
+        const row = el.querySelector('.knowledge-session-open').getBoundingClientRect()
+        return {
+          direction: getComputedStyle(toolbar).flexDirection,
+          height: field.height,
+          width: field.width === tools.width ? 'full' : field.width,
+          onScreen: tools.right <= innerWidth,
+          nearResults: row.y - tools.y < 100
+        }
+      })).toEqual({
+        direction: width === 1280 ? 'row' : 'column', height: 32,
+        width: width === 1280 ? 244 : 'full', onScreen: true, nearResults: true
+      })
+      expect(await search.inputValue()).toBe('季度会议')
+    }
+    await note.click()
+    expect(await page.evaluate(() => window.openedSession)).toEqual({ id: 'note', view: 'notes' })
+  } finally {
+    await page.close()
+  }
+})
+
 it('lists real session modes under all files and opens each one in its native view', async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 820 } })
   try {
@@ -1420,7 +1461,8 @@ it.each([true, false])('keeps the full top-bar editor clear of the knowledge tab
     const slots = header.locator('[data-workspace-editor-slot]')
     const palette = dialog.getByRole('group')
     expect(await slots.allTextContents()).toEqual(['表格', '图像', '研究', '知识库'])
-    const availableApps = ['笔记', '演示', '浏览器', '聊天']
+    const optionalApps = ['保卫特洛伊', '易方达小镇']
+    const availableApps = ['笔记', '演示', '浏览器', '聊天', ...optionalApps]
     expect(await palette.getByRole('button').allTextContents()).toEqual(availableApps)
     const headerBottom = (await header.boundingBox()).y + (await header.boundingBox()).height
     expect((await dialog.boundingBox()).y).toBeGreaterThanOrEqual(headerBottom + 4)
@@ -1441,7 +1483,7 @@ it.each([true, false])('keeps the full top-bar editor clear of the knowledge tab
     expect(await palette.getByRole('button').allTextContents()).toEqual(availableApps)
     await palette.getByRole('button', { name: '浏览器' }).dragTo(slots.nth(1))
     expect(await slots.allTextContents()).toEqual(['表格', '浏览器', '图像', '研究'])
-    expect(await palette.getByRole('button').allTextContents()).toEqual(['笔记', '演示', '知识库', '聊天'])
+    expect(await palette.getByRole('button').allTextContents()).toEqual(['笔记', '演示', '知识库', '聊天', ...optionalApps])
     const currentFiles = await files.boundingBox()
     await page.mouse.click(currentFiles.x + currentFiles.width / 2, currentFiles.y + currentFiles.height / 2)
     await dialog.waitFor({ state: 'detached' })

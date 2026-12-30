@@ -355,6 +355,9 @@ export function createResearchGrid() {
   // Only the explicitly authored native Board example owns these row groups.
   // Normal Standard Arrange continues to preserve the user's existing rows.
   // Both the first Arrange commit and its deferred content fit use this plan.
+  // The guide shows ten quotes. Below 520px the widget switches from a
+  // tile layout to 46px rows. Allow for the card title and quote controls.
+  const guideIndexHeight = width => width - 48 <= 520 ? 560 : 340
   function authoredBoardPlan(nodes,items,width) {
     const names=['indices','watchlist','quote','news','announcements','calendar','smart']
     const group=nodes[0]?.workbenchId
@@ -368,7 +371,7 @@ export function createResearchGrid() {
     if(items.length!==nodes.length||items.some(c=>!nodes.some(n=>n.id===c.id)))return
     const m=metrics(width),pair=m.minColumns<=20,calendarPair=pair&&m.width>=800&&byName.has('smart')
     const rows=[['indices'],...(pair?[['watchlist','quote'],['news','announcements']]:[['watchlist'],['quote'],['news'],['announcements']]),...(calendarPair?[['calendar','smart']]:[['calendar'],['smart']])]
-    const heights={indices:m.width-48<=520?420:340,watchlist:600,quote:600,news:340,announcements:340,calendar:420,smart:420}
+    const heights={indices:guideIndexHeight(m.width),watchlist:600,quote:600,news:340,announcements:340,calendar:420,smart:420}
     const planned=new Map();let top=0,band=0
     for(const row of rows){
       const members=row.filter(name=>byName.has(name));if(!members.length)continue
@@ -482,5 +485,5 @@ export function createResearchGrid() {
     const m=metrics(width), byId=new Map(items.map(n=>[n.id,n]))
     return nodes.map(n=>{const c=byId.get(n.id);if(!c)return n;const width=c.w*m.step-m.gap,height=c.h*m.rowStep-m.gap;return {...n,x:inset+c.x*m.step+width/2,y:inset+c.y*m.rowStep+height/2,width,height,sizeMode:'manual'}})
   }
-  return {columns,gap,inset,metrics,minimum,bounded,overlap,compact,fillVacancies,closeSmallGaps,alignResponsiveSpans,projectArranged,place,resize,resizeSelection,moveSlot,move,authoredBoardPlan,arrange,append,draw,migrate,project}
+  return {columns,gap,inset,metrics,minimum,bounded,overlap,compact,fillVacancies,closeSmallGaps,alignResponsiveSpans,projectArranged,place,resize,resizeSelection,moveSlot,move,guideIndexHeight,authoredBoardPlan,arrange,append,draw,migrate,project}
 }
