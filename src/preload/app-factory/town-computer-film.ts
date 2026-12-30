@@ -74,6 +74,39 @@ export function fromScene(win: Window, box: ScreenBox, shot?: ComputerFlight, de
     box.width / photoWidth + ',' + box.height / photoHeight + ')'
 }
 
+// A blob URL in an <img> can leave a new full-resolution decode in the
+// browser cache on every visit, even after the URL has been revoked.
+// Transfer the photo directly and explicitly release copies that arrive late.
+export async function showDeskPhoto(canvas: HTMLCanvasElement, photo: Blob, current: () => boolean) {
+  const win = canvas.ownerDocument.defaultView!
+  try {
+    const bitmap = await win.createImageBitmap(photo)
+    try {
+      if (!current()) return false
+      const paint = canvas.getContext('bitmaprenderer')
+      canvas.width = bitmap.width
+      canvas.height = bitmap.height
+      if (paint) paint.transferFromImageBitmap(bitmap)
+      else {
+        const ctx = canvas.getContext('2d')
+        if (!ctx) return false
+        ctx.drawImage(bitmap, 0, 0)
+      }
+      return true
+    } finally {
+      bitmap.close()
+    }
+  } catch {
+    // A corrupt photo or a torn-down document must not block navigation.
+    return false
+  }
+}
+
+export function releaseDeskPhoto(canvas: HTMLCanvasElement) {
+  canvas.getContext('bitmaprenderer')?.transferFromImageBitmap(null)
+  canvas.width = canvas.height = 1
+}
+
 // Decode a small sliding window of the real approach in reverse. The town
 // starts rebuilding at the same time, under the moving picture. No second
 // WebGL context, timer or decoder runs while the computer is in use.
@@ -89,21 +122,6 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   const parent = framing(win, undefined, depth - 1)
   layer.style.clipPath = 'inset(' + parent.y + 'px ' + parent.x + 'px)'
   const frames = reduced.matches || !paint ? [] : shot?.frames ?? []
-  const still = new win.Image()
-  if (shot) {
-    // The recorder keeps the exact endpoint only once, in the desk photo.
-    // The last preview can be several frames earlier on a busy GPU.
-    still.src = win.URL.createObjectURL(shot.photo)
-    layer.append(still)
-  }
-  function releaseStill() {
-    if (!still.hasAttribute('src')) return
-    still.remove()
-    win.URL.revokeObjectURL(still.src)
-    still.removeAttribute('src')
-    still.getAnimations().forEach(animation => animation.cancel())
-  }
-  still.style.cssText = canvas.style.cssText
   layer.append(canvas)
   doc.body.append(layer)
   doc.documentElement.toggleAttribute('data-town-pulling', true)
@@ -111,11 +129,13 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   let ended = false, ready = false, frame = 0, fallback = 0
   let target: HTMLIFrameElement | undefined
   let landing: Animation | undefined
-  let cover: Animation | undefined
   let fading: Animation | undefined
   const duration = reduced.matches ? 0 : 630
   const queue = new Map<number, ImageBitmap | null>()
   let shown = frames.length, decoding = 0
+  // Share the motion canvas with its endpoint. Never replace a running
+  // pullback with a late full-size photo, including after cancellation.
+  if (shot) void showDeskPhoto(canvas, shot.photo, () => !ended && shown === frames.length)
   let aligned = false
   let destination: string | undefined
   function land(box: ScreenBox) {
@@ -130,11 +150,9 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
     // may be late. The fast initial ease still uncovers the desk promptly.
     const remaining = landing ? Math.max(80, duration - (win.performance.now() - start)) : duration
     landing?.cancel()
-    cover?.cancel()
     const frames = [{ transform: startAt }, { transform: end }]
     const options = { duration: reduced.matches ? 0 : remaining, easing: 'cubic-bezier(.15,.72,.18,1)', fill: 'forwards' as const }
     landing = canvas.animate(frames, options)
-    if (still.isConnected) cover = still.animate(frames, options)
   }
   if (previous && shot && !reduced.matches) land({
     left: previous.left * win.innerWidth, top: previous.top * win.innerHeight,
@@ -161,12 +179,11 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
       fading.onfinish = fading.oncancel = null
       fading.cancel()
     }
-    releaseStill()
     target = undefined
     layer.remove()
     // The displayed bitmap is no longer in the queue. Release its backing
     // store even if a pending decoder or navigation still holds this closure.
-    paint?.transferFromImageBitmap(null)
+    releaseDeskPhoto(canvas)
     doc.documentElement.removeAttribute('data-town-pulling')
     reduced.removeEventListener('change', skip)
     done()
@@ -193,7 +210,6 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
         paint.transferFromImageBitmap(image)
         queue.delete(i)
         shown = i
-        releaseStill()
         break
       }
     }

@@ -1,11 +1,35 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { checkFlight, framing, trimFlights } from '../src/preload/app-factory/town-computer-film'
+import { checkFlight, framing, releaseDeskPhoto, showDeskPhoto, trimFlights } from '../src/preload/app-factory/town-computer-film'
 import { recordFlight, type ComputerFlight } from '../packages/digital-efund/src/computer-flight'
 
 const jpeg = (size: number) => new Blob([new Uint8Array(size)], { type: 'image/jpeg' })
 const photo = jpeg(256 * 1024)
 const shot = (): ComputerFlight => ({
   photo, aspect: 1.45, ratio: 16 / 9, frames: Array.from({ length: 24 }, () => jpeg(64 * 1024)),
+})
+
+it('transfers the full-size desk once and releases both the surface and any late decode', async () => {
+  const transferFromImageBitmap = vi.fn()
+  const first = { width: 2048, height: 1336, close: vi.fn() }
+  const late = { ...first, close: vi.fn() }
+  const createImageBitmap = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(late)
+  const surface = {
+    ownerDocument: { defaultView: { createImageBitmap } },
+    getContext: () => ({ transferFromImageBitmap }),
+  } as unknown as HTMLCanvasElement
+  expect(await showDeskPhoto(surface, photo, () => true)).toBe(true)
+  expect([surface.width, surface.height]).toEqual([2048, 1336])
+  expect(transferFromImageBitmap).toHaveBeenCalledWith(first)
+  expect(first.close).toHaveBeenCalledOnce()
+  let playing = true
+  const inFlight = showDeskPhoto(surface, photo, () => playing)
+  playing = false
+  releaseDeskPhoto(surface)
+  expect(await inFlight).toBe(false)
+  expect(late.close).toHaveBeenCalledOnce()
+  expect(transferFromImageBitmap).toHaveBeenCalledTimes(2)
+  expect(transferFromImageBitmap).toHaveBeenLastCalledWith(null)
+  expect([surface.width, surface.height]).toEqual([1, 1])
 })
 
 function canvasCapture(reduced = false) {

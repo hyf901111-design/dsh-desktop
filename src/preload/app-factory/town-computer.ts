@@ -92,7 +92,7 @@ export function mountTownComputers(
   let returning: { level: Level; claimed: boolean; flight: ReturnType<typeof chrome.pullBack>; transfer?: Transfer } | undefined
   let timer = 0
 
-  function refresh(image?: HTMLImageElement) {
+  function refresh(image?: HTMLCanvasElement) {
     const top = levels.at(-1)
     if (top) chrome.show(top.label, levels.length, top.shot, image)
     else chrome.hide()

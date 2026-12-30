@@ -1,5 +1,5 @@
 import { computerRings } from './town-computer-rings'
-import { framing, fromScene, pullBack, type rememberFrame } from './town-computer-film'
+import { framing, fromScene, pullBack, releaseDeskPhoto, showDeskPhoto, type rememberFrame } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import viewport from './town-computer-viewport.css?raw'
 import styles from './town-computer-chrome.css?raw'
@@ -44,7 +44,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
 
   const locale = new win.MutationObserver(localize)
 
-  function show(label: string, level: number, view?: ComputerFlight, image?: HTMLImageElement) {
+  function show(label: string, level: number, view?: ComputerFlight, image?: HTMLCanvasElement) {
     if (disposed) return
     owner = label.trim()
     depth = level
@@ -67,10 +67,10 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     locale.disconnect()
   }
 
-  async function enter(screen: DOMRect, view: ComputerFlight | undefined, navigate: (image: HTMLImageElement) => Promise<boolean>): Promise<boolean> {
+  async function enter(screen: DOMRect, view: ComputerFlight | undefined, navigate: (image?: HTMLCanvasElement) => Promise<boolean>): Promise<boolean> {
     if (disposed || entering) return false
     entering = true
-    const image = new win.Image()
+    const image = doc.createElement('canvas')
     const layer = doc.createElement('div')
     let timer = 0
     const skip = () => {
@@ -78,13 +78,11 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       layer.remove()
     }
     try {
-      if (view) {
-        image.src = win.URL.createObjectURL(view.photo)
-        await image.decode().catch(() => {})
-      }
+      const drawn = view && await showDeskPhoto(image, view.photo, () => !disposed)
       if (disposed) return false
+      if (!view || !drawn) return await navigate()
       const { left, top, width, height } = screen
-      if (doc.hidden || reduced.matches || !view || !image.naturalWidth ||
+      if (doc.hidden || reduced.matches ||
           ![left, top, width, height].every(Number.isFinite) || width <= 0 || height <= 0 ||
           !win.innerWidth || !win.innerHeight)
         return await navigate(image)
@@ -122,10 +120,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       html.removeAttribute('data-town-zoom')
       cancelApproach = undefined
       skip()
-      if (image.src) {
-        win.URL.revokeObjectURL(image.src)
-        image.removeAttribute('src')
-      }
+      releaseDeskPhoto(image)
       entering = false
     }
   }

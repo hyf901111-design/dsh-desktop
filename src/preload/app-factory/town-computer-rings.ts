@@ -26,7 +26,7 @@ export function computerRings(doc: Document) {
     style.setProperty('--town-rim', inset)
   }
 
-  function show(level: number, shot?: ComputerFlight, image?: HTMLImageElement) {
+  function show(level: number, shot?: ComputerFlight, image?: HTMLCanvasElement) {
     if (!edges.length) {
       const scale = Math.min(1.5, Math.max(1, win.devicePixelRatio))
       canvas.width = Math.round(reference.innerWidth * scale)
@@ -38,7 +38,7 @@ export function computerRings(doc: Document) {
     if (level > edges.length) {
       const parent = framing(reference, undefined, level - 1)
       ctx?.save()
-      if (ctx && image?.naturalWidth) {
+      if (ctx && image?.width) {
         ctx.beginPath()
         ctx.rect(parent.x, parent.y, parent.width, parent.height)
         ctx.clip()

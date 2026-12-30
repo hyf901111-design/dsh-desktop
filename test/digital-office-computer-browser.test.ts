@@ -33,17 +33,24 @@ const home = document.createElement('div')
 window.flights = 0
 window.approaches = 0
 new MutationObserver(() => {
-  const photo = document.querySelector('#town-computer-approach img')
+  const photo = document.querySelector('#town-computer-approach canvas')
   if (photo && !photo.dataset.moving && photo.getAnimations().length) {
     photo.dataset.moving = 'true'
     window.approaches++
   }
-  const film = document.querySelector('#town-computer-film canvas:only-child')
-  if (film && !film.dataset.playing) {
+}).observe(document.body, {subtree:true, childList:true})
+// Count an actual preview replacing the larger desk photo, not the presence
+// of the shared canvas, which also provides the reduced-motion still.
+const transfer = ImageBitmapRenderingContext.prototype.transferFromImageBitmap
+ImageBitmapRenderingContext.prototype.transferFromImageBitmap = function (frame) {
+  const film = this.canvas
+  if (frame && frame.width <= 1024 && film.parentElement?.id === 'town-computer-film' &&
+      film.getAnimations().length && !film.dataset.playing) {
     film.dataset.playing = 'true'
     window.flights++
   }
-}).observe(document.body, {subtree:true, childList:true})
+  return transfer.call(this, frame)
+}
 home.className = 'wSkVaW_root'
 home.dataset.odysseyPage = 'home'
 home.innerHTML = '<button id="launch-town"><svg width="20" height="20"><circle cx="10" cy="10" r="8"/></svg><span>易方达小镇</span></button><textarea></textarea>'
