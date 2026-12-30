@@ -185,6 +185,37 @@ it('keeps a committed template, restored canvas or admitted chat in its owner wo
   } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
 })
 
+it('finishes both successful and rejected image title responses when opening a canvas', async () => {
+  const storage = { read: async () => ({ epoch: 4, tabs: [] }), write: vi.fn(async () => {}) }
+  const f = fixture(storage)
+  const responses = []
+  let tasks
+  try {
+    f.win.fetch = vi.fn(async (url, options) => {
+      if (url !== '/sherlock/image-factory/session-title') throw Error('unexpected request')
+      const { kind } = JSON.parse(options.body)
+      const response = kind === 'blank'
+        ? new Response('{"ok":true,"automatic":true}')
+        : new Response('{"error":"会话已切换"}', { status: 409 })
+      responses.push(response)
+      return response
+    })
+    f.doc.body.dataset.workspaceSurface = 'image-factory'
+    f.doc.addEventListener('sherlock:image-factory-task-state', event => { tasks = event.detail })
+    f.events('request-session')
+    await vi.waitFor(() => expect(tasks).toMatchObject({ active: 'native-session', busy: false }))
+    f.events('task-action', { kind: 'new' })
+    await vi.waitFor(() => expect(responses).toHaveLength(1))
+    const scope = tasks.active
+    f.events('task-title', { scope, title: '新画布' })
+    await vi.waitFor(() => expect(responses).toHaveLength(2))
+    expect(responses.map(res => res.status)).toEqual([200,409])
+    expect(responses.map(res => res.bodyUsed)).toEqual([true,true])
+    expect(tasks.active).toBe(scope)
+    expect(f.session.prompt).not.toHaveBeenCalled()
+  } finally { f.binding.dispose(); await f.win.happyDOM.abort() }
+})
+
 it('creates a fresh gallery scope per task, switches the native conversation and persists the open tabs', async () => {
   const storage = { read: vi.fn(async () => ({ epoch: 4, tabs: [] })), write: vi.fn(async () => {}) }
   const f = fixture(storage)

@@ -208,9 +208,11 @@ export function installImageFactoryContext({
       if (!reply.ok) throw Error('暂时无法核对图片页签标题。')
       return (await reply.json()).syncTitle === true
     },
+    // The tab needs no result, but Chromium must finish reading each response
+    // when switching canvases, including unsuccessful title updates.
     requestTitle: (sessionId, kind, title) => win.fetch?.('/sherlock/image-factory/session-title', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId, kind, title })
-    }).catch(() => {}),
+    }).then(response => response.text()).catch(() => {}),
     signal(name, detail) {
       if (name === 'task-state') publishState()
       signal(name, detail)
