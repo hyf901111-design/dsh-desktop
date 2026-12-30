@@ -28,20 +28,33 @@ export function installResearchGenerationWatch({ workspace, sessionId, inspect, 
   // Initial unbound queues may have survived a process exit between durable
   // queue creation and receipt attachment. New queues must never adopt an old
   // attempt just because the node id is the same.
-  const unboundSince = new Map(workspace.getSnapshot().artifacts.filter(n=>n.generationStatus==='queued'&&!n.generationTaskId).map(n=>[n.id,Date.now()]));
+  let previousArtifacts = workspace.getSnapshot().artifacts;
+  const unboundSince = new Map(previousArtifacts.filter(n=>n.generationStatus==='queued'&&!n.generationTaskId).map(n=>[n.id,Date.now()]));
+  // The runtime waits for the canvas to paint before starting panel tasks.
+  // Give the plan poll two ticks to attach them together. Never defer restored
+  // nodes or retries, and keep the existing fallback if delivery stalls.
+  const mountingUntil = new Map();
   const tag = value => { let hash = 2166136261; for (const letter of String(value)) hash = Math.imul(hash ^ letter.charCodeAt(0), 16777619); return hash >>> 0; };
   const report = (type, values = {}) => { try { trace?.({ version: 1, at: Date.now(), watch, session: tag(sessionId), type, ...values }); } catch {} };
   const nodes = () => workspace.getSnapshot().artifacts.filter(node => ['queued','running','retrying'].includes(node.generationStatus));
   const current = node => active && workspace.getSnapshot().artifacts.some(value => value.id === node.id && value.generationTaskId === node.generationTaskId && (node.generationTaskId || value.generationStartedAt===node.generationStartedAt) && value.containerPrompt === node.containerPrompt && ['queued','running','retrying'].includes(value.generationStatus));
   const schedule = delay => { if (active && !polling && timer === undefined && nodes().length) { const due = Date.now() + delay; timer = setTimeout(() => { timer = undefined; const lateMs = Math.max(0, Date.now() - due); if (lateMs >= 1000) report('timer', { lateMs }); void poll(); }, delay); } };
   const poll = async () => {
-    if (!active || polling || !nodes().length) return;
+    if (!active || polling) return;
+    const now = Date.now();
+    const batch = nodes().filter(node => {
+      if (!mountingUntil.has(node.id)) return true;
+      if (!node.generationTaskId && node.generationStatus === 'queued' && now < mountingUntil.get(node.id)) return false;
+      mountingUntil.delete(node.id);
+      return true;
+    });
+    if (!batch.length) { schedule(delayMs); return; }
     polling = true; const run = ++epoch, controller = new AbortController(), full = fullNext, started = Date.now(); fullNext = false; flight = controller;
     const valid = node => run === epoch && !controller.signal.aborted && current(node);
     let onAbort;
     const interrupted = new Promise((_, reject) => { onAbort = () => reject(controller.signal.reason); controller.signal.addEventListener('abort', onAbort, { once: true }); });
     const deadline = setTimeout(() => { report('timeout', { durationMs: Math.max(0, Date.now() - started), lateMs: Math.max(0, Date.now() - started - timeoutMs), pending: nodes().length }); controller.abort(Error('任务状态检查超时')); }, timeoutMs);
-    const pending = Promise.all(nodes().map(async original => {
+    const pending = Promise.all(batch.map(async original => {
       const node = { ...original };
       const requested = Date.now();
       try {
@@ -70,7 +83,7 @@ export function installResearchGenerationWatch({ workspace, sessionId, inspect, 
       if (active && run === epoch) { if (controller.signal.aborted) fullNext = true; polling = false; flight = undefined; schedule(delayMs); }
     }
   };
-  const wake = () => { if (!active) return; report('wake', { pending: nodes().length }); ++epoch; flight?.abort(); flight = undefined; polling = false; fullNext = true; if (timer !== undefined) clearTimeout(timer); timer = undefined; schedule(0); };
+  const wake = () => { if (!active) return; mountingUntil.clear(); report('wake', { pending: nodes().length }); ++epoch; flight?.abort(); flight = undefined; polling = false; fullNext = true; if (timer !== undefined) clearTimeout(timer); timer = undefined; schedule(0); };
   const reopen = event => { if (event.detail?.sessionId === sessionId) wake(); };
   const visible = () => { if (documentTarget?.visibilityState !== 'hidden') wake(); };
   eventTarget?.addEventListener('sherlock:conversation-initial-research', reopen);
@@ -78,9 +91,30 @@ export function installResearchGenerationWatch({ workspace, sessionId, inspect, 
   documentTarget?.addEventListener('visibilitychange', visible);
   const publish=()=>publishProgress(eventTarget,sessionId,workspace.getSnapshot().artifacts,true,canRetry());
   const off = workspace.subscribe(() => {
-    const pending=new Set(nodes().filter(node=>!node.generationTaskId).map(node=>node.id));
-    for(const id of unboundSince.keys())if(!pending.has(id))unboundSince.delete(id);
-    for(const id of pending)if(!unboundSince.has(id))unboundSince.set(id,Date.now());
+    const pending = new Set();
+    let previousIds;
+    for (const node of nodes()) {
+      if (node.generationTaskId) {
+        if (mountingUntil.has(node.id) && timer !== undefined) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        continue;
+      }
+      pending.add(node.id);
+      if (unboundSince.has(node.id)) continue;
+      const since = Date.now();
+      unboundSince.set(node.id, since);
+      if (node.workbenchId && node.generationStatus === 'queued') {
+        previousIds ??= new Set(previousArtifacts.map(item => item.id));
+        if (!previousIds.has(node.id)) mountingUntil.set(node.id, since + 2 * delayMs);
+      }
+    }
+    previousArtifacts = workspace.getSnapshot().artifacts;
+    for (const id of unboundSince.keys()) if (!pending.has(id)) {
+      unboundSince.delete(id);
+      mountingUntil.delete(id);
+    }
     publish();schedule(0);
   });
   publish();
