@@ -13,6 +13,7 @@ import { place, plan } from './community'
 import { desktop } from './desktop'
 import { figureButton } from './hills-people'
 import { studioControls } from './studio-controls'
+import { placeEntrance } from './home-entrances'
 import { studioCapacity } from './hills-studio'
 import type { StudioAgent } from '../../../src/shared/digital-office'
 import { HillsStage } from './hills-stage'
@@ -604,7 +605,8 @@ export function createHills(
       return
     }
     locateComputers()
-    locateStudio(!returning && !reading && !refreshing ? stage : undefined)
+    const entrances = stage?.entrances()
+    locateStudio(!returning && !reading && !refreshing ? stage : undefined, entrances?.studio)
     const people = !reading && !returning && !refreshing ? stage?.people() : undefined
     self.place(people?.self, people?.focused)
     host.place(desktop?.openPeer && homes?.organization ? people?.peer : undefined, false, stage?.currentParcel?.home.owner)
@@ -612,8 +614,9 @@ export function createHills(
     const frame = view()
     const { w, h } = frame
     sites.locate(stage, w, h)
-    const study = stage.study()
-    if (study) {
+    if (stage.currentParcel) {
+      if (!entrances) return
+      const { study } = entrances
       const showcase = stage.showcase()
       if (showcase) {
         const w = Math.min(125, Math.max(80, showcase.size))
@@ -625,12 +628,7 @@ export function createHills(
           width: w + 'px',
         })
       }
-      Object.assign(controls.study.style, {
-        left: study.x + 'px',
-        top: study.y + 'px',
-        width: study.w + 'px',
-        height: study.h + 'px',
-      })
+      placeEntrance(controls.study, study)
       return
     }
     const placed: { x: number; y: number }[] = []

@@ -1,4 +1,5 @@
 import type { HillsStage } from './hills-stage'
+import { type Entrance, placeEntrance } from './home-entrances'
 import { assistantImages } from '../../../src/preload/messaging/assistant-images'
 import { forward } from './town-glyphs'
 import css from './studio.css?raw'
@@ -34,16 +35,13 @@ export function studioControls(
   next.onclick = () => page(1)
   modal.append(style, door, labels, floor)
   const tags: HTMLButtonElement[] = []
-  return (stage?: HillsStage) => {
+  return (stage?: HillsStage, box?: Entrance) => {
     const studio = stage?.studio
-    const box = stage?.studioDoor()
-    door.hidden = !box
+    door.hidden = !studio || !box
     if (box && studio) {
       count.textContent = studio.agents ? String(studio.agents.length) : ''
       door.setAttribute('aria-label', '进入工作室' + (studio.agents ? ' · ' + studio.agents.length + ' 位子智能体' : ''))
-      Object.assign(door.style, {
-        left: box.x + 'px', top: box.y + 'px', width: box.width + 'px', height: box.height + 'px',
-      })
+      placeEntrance(door, box)
     }
     const ready = studio?.open && !stage?.moving
     const pins = ready ? stage!.studioNames() : []

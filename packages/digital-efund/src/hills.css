@@ -177,6 +177,9 @@
   gap: 8px;
   pointer-events: none;
 }
+#hills-view[data-level='house'] .hill-nav {
+  z-index: 2;
+}
 #hills-view .hill-nav > * {
   pointer-events: auto;
 }
@@ -295,19 +298,52 @@
   opacity: 0.77;
   margin: 16px 0;
 }
-#hills-view :is(#hills-study, #hills-awards) {
+#hills-view :is(#hills-study, #hills-studio, #hills-awards) {
   position: absolute;
   transform: translate(-50%, -50%);
   transition: filter 0.18s;
 }
-#hills-view :is(#hills-study, #hills-awards) span {
+#hills-view :is(#hills-study, #hills-studio) {
+  padding: 0;
+  overflow: visible;
+}
+#hills-view .hill-target {
+  position: absolute;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+}
+#hills-view .hill-target path {
+  pointer-events: visibleFill;
+  fill: transparent;
+  stroke: transparent;
+  stroke-linejoin: round;
+  transition: fill 0.14s, stroke 0.14s;
+}
+#hills-view button:is(:hover, :focus-visible) .hill-target path {
+  fill: #fff5ce1a;
+  stroke: #fffae8bd;
+  stroke-width: 1.5;
+}
+#hills-view :is(#hills-study, #hills-studio, #hills-awards) span {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 7px 11px;
   white-space: nowrap;
 }
-#hills-view :is(#hills-study, #hills-awards):is(:hover, :focus-visible) span {
+#hills-view :is(#hills-study, #hills-studio)[data-compact] {
+  font-size: 12px;
+  min-height: 26px;
+}
+#hills-view :is(#hills-study, #hills-studio)[data-compact] span {
+  padding: 4px 8px;
+}
+#hills-view :is(#hills-study, #hills-studio)[data-compact] span svg {
+  display: none;
+}
+#hills-view :is(#hills-study, #hills-studio, #hills-awards):is(:hover, :focus-visible) span {
   background: #fff8e8;
   color: #30221a;
 }
