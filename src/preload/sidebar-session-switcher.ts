@@ -1,4 +1,5 @@
 import { readSidebarViewMode, sidebarViewKey } from '../shared/sidebar-session-storage.mjs'
+import { digitalEfundAppId } from '../shared/builtin-workspace-apps'
 import type { SidebarSearchResult } from './sidebar-session-search'
 
 // Hovering another application uses the same view as the visible rail.
@@ -260,6 +261,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     }, 160)
   }
   function leave(event: PointerEvent) {
+    home?.removeEventListener('pointermove', hover)
     if (inside(event.relatedTarget) || panel.dataset.browserProjected) return
     scheduleClose()
   }
@@ -270,6 +272,15 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     else scheduleClose()
   })
   function enter(event: PointerEvent) {
+    // Removing the computer film can uncover a pin under a stationary mouse.
+    // A real hover also delivers pointermove, without any extra delay.
+    if (!panel.isConnected && doc.body.dataset.appFactoryProject === digitalEfundAppId) {
+      home?.addEventListener('pointermove', hover, { once: true })
+      return
+    }
+    hover(event)
+  }
+  function hover(event: PointerEvent) {
     if (event.pointerType === 'touch' || event.buttons) return
     cancelTimers()
     if (panel.inert) show(false)
@@ -316,6 +327,7 @@ export function mountSidebarSessionSwitcher<Row extends SwitcherRow>(sidebar: HT
     if (!home) return
     home.removeEventListener('pointerdown', close)
     home.removeEventListener('pointerenter', enter)
+    home.removeEventListener('pointermove', hover)
     home.removeEventListener('pointerleave', leave)
     home.removeEventListener('click', close)
     for (const name of ['aria-controls', 'aria-expanded', 'aria-keyshortcuts', 'aria-description']) home.removeAttribute(name)
