@@ -8,7 +8,7 @@ const spec = {
   kind: 'document-compare', label: compareDemoName, provider: compareDemoReplayModel.provider,
   path: '/sherlock/home-guide/document-compare', stages: compareDemoTurns.map(turn => turn.id),
   replayTools: [],
-  summary: '在应用工厂创建文档比对原型，生成并修改应用后发布。',
+  summary: '调整文档比对原型，生成应用，比对两份文档并查看 AI 分析后发布。',
   sessionTitle: () => compareDemoName + '（演示案例）',
   async checkNativeSession(session) {
     await assertPrivateResearchSession(session.id)

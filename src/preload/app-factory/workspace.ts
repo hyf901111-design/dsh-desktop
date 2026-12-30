@@ -17,7 +17,7 @@ import { workspaceBackButton } from '../workspace-topbar'
 import { mountWorkspaceWelcomeStyles, workspaceWelcomeDots } from '../workspace-welcome'
 import { bindAppFactoryAgent, requestFactoryIcon, type AppFactoryArtifact, type AppFactoryContext, type AppFactoryPrototypeTurn } from './agent'
 import {
-  compareDemoDescription, compareDemoName, compareDemoTurns, compareDraftDescription, compareDraftTitle, compareReviewControls,
+  compareDemoDescription, compareDemoName, compareReviewControls,
 } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { documentCompareDemoIcon, documentCompareDemoIconSvg, documentComparePrototype, playDocumentCompareDemo } from './document-compare-demo'
 import { recordSidebarSessionUse } from '../../../scripts/lib/sidebar-session-recency.mjs'
@@ -34,7 +34,7 @@ import { factoryProjectSummary, mountFactoryProjectDirectory, type FactoryDirect
 import { mountProjectDirectoryTopbar } from '../project-directory-topbar'
 import { completeFactoryAppAi } from './ai'
 import type { FactoryAiResult } from '../../shared/app-factory-ai'
-import { buildDocumentCompareDraft, documentCompareDraftSource, documentCompareRevision, reviseDocumentCompareDraft } from './document-compare/demo-draft'
+import { buildDocumentCompareDraft, documentCompareDraftSource } from './document-compare/demo-draft'
 import { ensureDocumentCompareDemoFiles, readCompareKnowledgeFile, readDocumentCompareTemplate } from './document-compare/knowledge'
 import { documentCompareDraftIcon, documentComparePreviewLayout } from './document-compare/preview-layout'
 import { appFactoryOpening, mountAppFactoryPreview, openAppFactoryVerificationPreview } from './runtime'
@@ -1176,59 +1176,38 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
                 if (prototypePart < 1) {
                   await board.editPrototype(changes.slice(0, 4), board.prototypeRevision())
                   prototypePart = 1
-                  await wait(1900)
+                  await wait(1200)
                 }
                 await reportProgress()
                 if (prototypePart < 2) {
                   await board.editPrototype(changes.slice(4, 7), board.prototypeRevision())
                   prototypePart = 2
-                  await wait(2600)
+                  await wait(1450)
                 }
                 await board.editPrototype(changes.slice(7), board.prototypeRevision())
                 return
               }
-              const editing = turn === 'revision'
-              progress = generation.begin(editing, editing, { projectId: draft.id, sessionId }, true)
-              let html = draft.html
-              if (editing) {
-                progress.activate({ phase: 'reading' })
-                await wait(1300)
-                for (const [index, step] of documentCompareRevision.entries()) {
-                  html = reviseDocumentCompareDraft(html, step)
-                  for (let end = 18; end < step.source.length + 18; end += 18) {
-                    progress.update({ phase: 'patching', kind: 'patch', source: step.source.slice(0, end) })
-                    await wait(590)
-                  }
-                  if (index === 0) await reportProgress()
-                }
-              } else {
-                const hasSearch = draft.board.items.some(item => item.kind === 'input' && item.text === compareReviewControls.search)
-                const hasFilter = draft.board.items.some(item => item.kind === 'button' && item.text === compareReviewControls.filter)
-                if (!hasSearch || !hasFilter)
-                  throw Error('请先完成原型画板上的调整。')
-                html = buildDocumentCompareDraft(await readDocumentCompareTemplate())
-                ensure()
-                const lines = documentCompareDraftSource(html)
-                const frames = 51
-                for (let index = 1; index <= frames; index++) {
-                  const written = lines.slice(0, Math.ceil(lines.length * index / frames)).join('\n')
-                  const update = { phase: 'writing', kind: 'html', source: written } as const
-                  if (index === 1) progress.activate(update)
-                  else progress.update(update)
-                  if (index === 10) await reportProgress()
-                  await wait(540)
-                }
+              const hasSearch = draft.board.items.some(item => item.kind === 'input' && item.text === compareReviewControls.search)
+              const hasFilter = draft.board.items.some(item => item.kind === 'button' && item.text === compareReviewControls.filter)
+              if (!hasSearch || !hasFilter) throw Error('请先完成原型画板上的调整。')
+              const html = buildDocumentCompareDraft(await readDocumentCompareTemplate())
+              ensure()
+              const lines = documentCompareDraftSource(html)
+              progress = generation.begin(false, false, { projectId: draft.id, sessionId }, true)
+              for (let index = 0; index < lines.length; index++) {
+                const update = { phase: 'writing', kind: 'html', source: lines.slice(0, index + 1).join('\n') } as const
+                if (index === 0) progress.activate(update)
+                else progress.update(update)
+                if (index === Math.floor(lines.length / 2)) await reportProgress()
+                await wait(560)
               }
               ensure()
-              draft.description = editing ? compareDemoDescription : compareDraftDescription
-              if (!editing) {
-                progress.update({ phase: 'icon' })
-                await wait(900)
-                ensure()
-              }
+              draft.description = compareDemoDescription
+              progress.update({ phase: 'icon' })
+              await wait(650)
+              ensure()
               progress.update({ phase: 'saving' })
-              await Promise.all([saveArtifact(draft, { html, title: compareDemoName,
-                ...(!editing && { iconSvg: documentCompareDemoIconSvg }) }), wait(500)])
+              await saveArtifact(draft, { html, title: compareDemoName, iconSvg: documentCompareDemoIconSvg })
               progress.update({ phase: 'observing' })
               await pendingPreview
               const observation = await preview?.observe()
@@ -1414,11 +1393,8 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         await bindConversation(p.id,sessionId)
         if(current(p) && view==='home')await projects.rememberConversationView(p.owner,p.id,sessionId,'home').catch(()=>{})
       })
-      // The replay edits its own local draft, which embeds the full PDF renderer.
-      const omitSource = !marks && p === documentCompareDemo?.draft && view === 'preview' &&
-        compareDemoTurns.some(turn => turn.id === 'revision' && turn.prompt === prompt)
       return agent.prepare(sessionId,prompt,prototype?{ready,prototype}:
-        {ready,previewMarks:marks,omitSource,generation:workspaceGeneration(p,sessionId,overWorkspace,true)})
+        {ready,previewMarks:marks,generation:workspaceGeneration(p,sessionId,overWorkspace,true)})
     },
     cancel:agent.cancel,
     dispose(){
