@@ -12,6 +12,7 @@ import { shell } from './digital-office-library-fixture'
 const boot = `
 import { mountDigitalOffice } from './src/preload/app-factory/digital-office'
 import { mountTownComputers } from './src/preload/app-factory/town-computer'
+import { mountLibraryCatalog } from './src/preload/app-factory/library-catalog'
 const rail = document.querySelector('header')
 rail.dataset.dshSidebarRoot = ''
 const pane = document.querySelector('main')
@@ -28,7 +29,9 @@ function openTown() {
   home.remove()
   document.body.dataset.workspaceSurface = 'app-factory'
   office = mountDigitalOffice(pane, pages, () => true, window.officeRequest, undefined,
-    {topbar:rail, mount:()=>({theme(){},dispose(){}})}, undefined, undefined, computers)
+    {topbar:rail, mount:()=>({theme(){},dispose(){}})}, undefined,
+    (node, active) => mountLibraryCatalog(node, active, { received: async () => [], receipts: async () => [] }),
+    computers)
 }
 rail.addEventListener('sherlock:sidebar-show-home', event => {
   event.preventDefault()
@@ -78,6 +81,7 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
       if (params.get('org') !== organization.id || params.get('resident') !== 'u0') return new Response(null, { status: 403 })
       return Response.json({ resident: 'u0', agents: peer })
     }
+    if (params.has('resident')) return Response.json({ mine: params.get('resident') === 'reader', shares: [] })
     return Response.json({ organization, organizations: [organization], homes })
   }
   const service = createDigitalOffice(fixture.account, () => 'fixture', undefined, undefined, undefined,
@@ -102,6 +106,61 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
       })
   }
   const changed = () => tab.evaluate(() => document.dispatchEvent(new Event('sherlock:messaging-changed')))
+  async function houseTargets() {
+    await hills.locator('#hills-study:enabled').waitFor()
+    await expect.poll(() => door.locator('small').textContent()).toBe(String(mine.length))
+    const result = await hills.evaluate((house: HTMLElement) => {
+      const study = house.querySelector<HTMLButtonElement>('#hills-study')!
+      const studio = house.querySelector<HTMLButtonElement>('#hills-studio')!
+      const computer = house.querySelector<HTMLButtonElement>('button[data-computer]:not([hidden])')!
+      const issues: string[] = []
+      const owners = (x: number, y: number) => new Set(document.elementsFromPoint(x, y)
+        .map(element => element.closest('button')).filter(button => button === study || button === studio))
+      const check = (x: number, y: number, target: HTMLButtonElement) => {
+        const count = owners(x, y).size
+        if (count !== (target === computer ? 0 : 1) || document.elementFromPoint(x, y)?.closest('button') !== target)
+          issues.push(`${target.id || 'computer'} at ${x},${y}`)
+      }
+      for (const button of [study, studio]) {
+        const box = button.querySelector('span')!.getBoundingClientRect()
+        for (const x of [box.left + 5, box.left + box.width / 2, box.right - 5])
+          check(x, box.top + box.height / 2, button)
+      }
+      const { clientWidth: w, clientHeight: h } = house
+      // Real landmarks in this fixed three-desk cottage, independent of the
+      // clickable overlays: leftmost exposed books and the middle monitor.
+      const scale = Math.min(w, h)
+      const books = { x: w / 2 - scale * 0.24, y: h / 2 - scale * 0.08 }
+      const desks = { x: w / 2, y: h / 2 - scale * 0.19 }
+      check(books.x, books.y, study)
+      check(desks.x, desks.y, studio)
+      const screen = computer.getBoundingClientRect()
+      check(screen.left + screen.width / 2, screen.top + screen.height / 2, computer)
+      // Check every CSS pixel where the projected surfaces or their badges could
+      // coincide. A topmost element alone would hide a second active button.
+      const bounds = (button: HTMLButtonElement) => {
+        const box = button.getBoundingClientRect()
+        const path = button.querySelector('.hill-target path')?.getBoundingClientRect() ?? box
+        return {
+          left: Math.min(box.left, path.left), right: Math.max(box.right, path.right),
+          top: Math.min(box.top, path.top), bottom: Math.max(box.bottom, path.bottom),
+        }
+      }
+      const a = bounds(study), b = bounds(studio)
+      const left = Math.ceil(Math.max(a.left, b.left)), right = Math.min(a.right, b.right)
+      const top = Math.ceil(Math.max(a.top, b.top)), bottom = Math.min(a.bottom, b.bottom)
+      for (let x = left; x < right && !issues.length; x++) {
+        for (let y = top; y < bottom; y++) {
+          if (owners(x, y).size < 2) continue
+          issues.push('both rooms at ' + x + ',' + y)
+          break
+        }
+      }
+      return { books, desks, issues }
+    })
+    expect(result.issues).toEqual([])
+    return result
+  }
   async function checkLabelsClearOfGlass() {
     // Sample inside the actual tilted glass, not the empty corners of its
     // axis-aligned bounds. The screen may receive clicks even under a label.
@@ -156,6 +215,28 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
     await scene.locator('#town-hills').press('Enter')
     await hills.locator('[data-mine]').click()
     await door.waitFor()
+    const shelf = tab.getByRole('dialog', { name: '演练用户的书房' })
+    for (const width of [780, 990, 1440]) {
+      await tab.setViewportSize({ width, height: 852 })
+      await expect.poll(async () => (await hills.boundingBox())?.width).toBe(width - 340)
+      if (width === 780) await capture('compact-house')
+      if (width === 990) await capture('narrow-house')
+      const { books, desks } = await houseTargets()
+      if (width === 990) await hills.click({ position: books })
+      else await hills.locator('#hills-study span').click()
+      await shelf.getByRole('button', { name: '我的共享' }).waitFor()
+      await expect.poll(() => hills.getAttribute('data-level')).toBe('study')
+      expect(await studio.count()).toBe(0)
+      await shelf.getByRole('button', { name: '离开书架' }).click()
+      await door.waitFor()
+      if (width === 990) {
+        await hills.click({ position: desks })
+        await checkRoom(mine)
+        expect(await shelf.count()).toBe(0)
+        await hills.press('Escape')
+        await door.waitFor()
+      }
+    }
     await capture('house')
     await tab.emulateMedia({ reducedMotion: 'no-preference' })
     await door.click()

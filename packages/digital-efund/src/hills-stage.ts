@@ -14,6 +14,7 @@ import { monitors, screenPose } from './kit'
 import { projectMonitor } from './monitor-outline'
 import { loftScale } from './studio-stairs'
 import { interior } from './hills-interior'
+import { homeEntrances } from './home-entrances'
 import { shell, garden } from './hills-villas'
 import { houseScale, houseZ, type HomeDesign } from './home-design'
 import { shelfLayout, wallShelf, shelfDistance } from './library-shelf'
@@ -868,27 +869,9 @@ export class HillsStage {
     const focus = this.house?.inside.showcase
     if (focus) return { ...this.project(focus), size: (this.h / this.span) * houseScale * 1.95 }
   }
-  study() {
-    if (!this.house) return
-    const { x, y } = this.project(this.house.inside.focus)
-    const side = this.house.inside.design.sideStudy
-    return {
-      x,
-      y,
-      w: (this.h / this.span) * houseScale * (side ? 2.45 : 3.86),
-      h: (this.h / this.span) * houseScale * (side ? 3.55 : 2.5),
-    }
-  }
-  studioDoor() {
-    const studio = this.studio
-    if (!studio || studio.open || this.focused || this.moving || this.current.reading) return
-    const { room } = studio
-    const scale = this.h * houseScale * loftScale / this.span
-    return {
-      ...this.project(room.world(0, 0.96, 0)),
-      width: scale * room.plan.width,
-      height: scale * (room.plan.depth * 0.72 + 1.35),
-    }
+  entrances() {
+    if (!this.house || this.studio?.open || this.focused || this.moving || this.current.reading) return
+    return homeEntrances(this.house.inside, p => this.project(p), this.w, this.h)
   }
   studioNames() {
     const studio = this.studio

@@ -71,7 +71,18 @@ const previousDocumentCompareTemplates = new Set([
 export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, filePath: (file: File) => string, officeSettings?: OfficeControls, openTown?: (signal: AbortSignal) => Promise<void>) {
   mountWorkspaceWelcomeStyles(doc)
   const win = doc.defaultView!
-  const computers = openTown && mountTownComputers(doc, getFactoryProfile, openTown)
+  let leaveOfficeSidebar: ReturnType<typeof enterOfficeSidebar> | undefined
+  let parentSidebar: boolean | undefined
+  const computers = openTown && mountTownComputers(doc, getFactoryProfile, openTown, previous => {
+    parentSidebar = previous
+  })
+  function closeOfficeSidebar() {
+    const leave = leaveOfficeSidebar
+    const restore = parentSidebar
+    leaveOfficeSidebar = undefined
+    parentSidebar = undefined
+    leave?.(restore)
+  }
   const nextInspiration = createFactoryInspirationPicker()
   const el = (tag: string, className = '', text = '') => {
     const node = doc.createElement(tag)
@@ -135,7 +146,6 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   }
   loadOfficeRows()
   let officePreview: ReturnType<typeof mountDigitalOffice> | undefined
-  let leaveOfficeSidebar: (() => void) | undefined
   let preview: ReturnType<typeof mountAppFactoryPreview> | undefined
   let previewMarks:ReturnType<typeof mountFactoryPreviewMarks>|undefined
   let dismiss: (() => void) | undefined
@@ -1316,8 +1326,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   const deactivate=(event:Event)=>{
     const location=host.current()
     if (location?.surface !== 'app-factory' || location.route !== digitalEfundAppId) {
-      leaveOfficeSidebar?.()
-      leaveOfficeSidebar = undefined
+      closeOfficeSidebar()
     }
     if(location?.surface==='app-factory'){
       if((event as CustomEvent<{back?:boolean}>).detail?.back){
@@ -1404,7 +1413,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
       listRequest++
       officeSessions.clear()
       stopDocumentCompareDemo()
-      leaveOfficeSidebar?.()
+      closeOfficeSidebar()
       epoch++; clearWorkspace();agent.dispose();win.removeEventListener('odyssey:open-app-factory',activate)
       win.removeEventListener(factoryCatalogChanged,identity);doc.removeEventListener('sherlock:workspace-surface-change',deactivate)
       doc.removeEventListener('sherlock:app-factory-session-change',generationSessionChanged)

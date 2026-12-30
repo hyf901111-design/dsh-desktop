@@ -1,20 +1,7 @@
-#hills-view #hills-studio,
 #hills-view #studio-agents button,
 #hills-view #studio-floor {
   position: absolute;
   transform: translate(-50%, -50%);
-}
-#hills-view #hills-studio {
-  min-width: 94px;
-  align-items: flex-start;
-  padding: 0;
-}
-#hills-view #hills-studio span {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 11px;
-  transform: translateY(-66%);
 }
 #hills-studio small {
   font-size: 12px;
@@ -58,7 +45,6 @@
   opacity: .35;
   cursor: default;
 }
-#hills-view #hills-studio:is(:hover, :focus-visible) span,
 #hills-view #studio-agents button:is(:hover, :focus-visible),
 #hills-view #studio-floor button:enabled:is(:hover, :focus-visible) {
   color: #30221a;
