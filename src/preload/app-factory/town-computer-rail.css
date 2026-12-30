@@ -1,8 +1,3 @@
-/* Only the outside rim is available. Leave the photographed bezel, native
-   window controls and the scaled client's own sidebar fully interactive. */
-#town-computer-bezel:has(> #town-computer-rail) {
-  --town-rail-width: min(80px, calc(var(--town-rim) - 7px));
-}
 #town-computer-rail {
   position: absolute;
   inset: 0 auto 0 0;
@@ -19,11 +14,10 @@
   scrollbar-width: none;
   pointer-events: auto;
   -webkit-app-region: no-drag;
-  background: #f2f2f2;
+  background: var(--town-shell);
   color: #626a70;
 }
 body[data-ds-dark-theme] #town-computer-rail, html[data-odyssey-theme=dark] #town-computer-rail {
-  background: #101010;
   color: #aaa;
 }
 #town-computer-rail > button {
@@ -85,4 +79,3 @@ body[data-ds-dark-theme] #town-computer-rail, html[data-odyssey-theme=dark] #tow
   background: radial-gradient(ellipse at 28% 68%, #969696, #242528 70%, #18191c);
   box-shadow: inset 1px 0 2px #fff3;
 }
-#town-computer-bezel:has(#town-computer-rail) #town-computer-exit { left: 84px; }

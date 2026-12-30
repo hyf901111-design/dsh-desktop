@@ -3,9 +3,10 @@
 // Read the inline scale without a style/layout flush.
 export function clientViewport(doc: Document) {
   const win = doc.defaultView!
-  const scale = Number(doc.documentElement.style.getPropertyValue('--town-scale')) || 1
-  const x = win.innerWidth * (1 - scale) / 2
-  const y = win.innerHeight * (1 - scale) / 2
+  const style = doc.documentElement.style
+  const scale = Number(style.getPropertyValue('--town-scale')) || 1
+  const x = win.innerWidth * (1 - scale) / 2 + (parseFloat(style.getPropertyValue('--town-offset-x')) || 0)
+  const y = win.innerHeight * (1 - scale) / 2 + (parseFloat(style.getPropertyValue('--town-offset-y')) || 0)
   return {
     scale,
     rect(element: Element) {

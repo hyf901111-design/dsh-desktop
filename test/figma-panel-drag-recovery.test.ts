@@ -190,7 +190,8 @@ describe('Figma panel drag recovery', () => {
     try {
       expect(patchBetterSidebarClient(patched)).toBe(patched)
       doc.documentElement.style.setProperty('--town-scale', '.5')
-      doc.querySelector('nav')!.getBoundingClientRect = () => new win.DOMRect(345, 225, 140, 450)
+      doc.documentElement.style.setProperty('--town-offset-x', '35px')
+      doc.querySelector('nav')!.getBoundingClientRect = () => new win.DOMRect(380, 247, 140, 450)
       expect(odysseyClampPanelWidth(1300, 1380, doc)).toBe(760)
       await act(async () => {
         store.reduce((state: any) => ({ ...state, bottomOpen: true, bottomOpenedOnce: true, bottomHeight: 240 }))

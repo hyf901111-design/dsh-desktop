@@ -49,7 +49,7 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
   )
   const host = await build({
     stdin: { contents: boot, resolveDir: process.cwd() },
-    loader: { '.css': 'text' },
+    loader: { '.css': 'text', '.svg': 'dataurl' },
     define: { 'process.env.NODE_ENV': '"production"' },
     bundle: true,
     write: false,
