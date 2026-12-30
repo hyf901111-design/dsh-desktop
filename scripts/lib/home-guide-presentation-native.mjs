@@ -143,9 +143,16 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
   const waitFor=async(ticket,predicate,requiresPlayback=true,message='原生会话暂未就绪，请重试。')=>{for(let i=0;i<200;i++){if(requiresPlayback)await playing(ticket);check(ticket);if(predicate())return;await delay(ticket,25)}throw Error(message)}
   const dispose=()=>{const ticket=owned;if(!ticket)return;owned=null;delete ticket.host.dataset.homePresentationReferenceFile;delete ticket.host.dataset.homePresentationReferenceSession;ticket.controller.abort();if(ticket.detail.fresh)void window.fetch(ticket.kind==='report'?'/sherlock/home-guide/report':'/sherlock/home-guide/presentation',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'dispose',sessionId,runId:ticket.detail.runId}),keepalive:true}).catch(()=>{})}
   const inputFor=ticket=>[...ticket.host.closest('.pI_x6G_centerCol').querySelectorAll('textarea[data-odyssey-file-reference-session]')].find(input=>input.dataset.odysseyFileReferenceSession===sessionId&&!input.closest('[data-odyssey-subagent-panel]'))
+  const validateTarget=(node,visible=false)=>{
+   if(!node?.isConnected||node.ownerDocument!==document||node.disabled||node.readOnly||node.getAttribute('aria-disabled')==='true'||node.closest('[inert]'))throw changed()
+   if(visible){
+    const rect=node.getBoundingClientRect()
+    if(rect.width<=0||rect.height<=0||rect.right<=0||rect.bottom<=0||rect.left>=window.innerWidth||rect.top>=window.innerHeight)throw changed()
+   }
+  }
   const cue=async(ticket,target,label,action='click',fromTarget,scroll=true)=>{
    await playing(ticket)
-   const valid=(visible=false)=>{check(ticket);for(const node of [target,...fromTarget?[fromTarget]:[]]){if(!node?.isConnected||node.ownerDocument!==document||node.disabled||node.readOnly||node.getAttribute('aria-disabled')==='true'||node.closest('[inert]'))throw changed();if(visible){const rect=node.getBoundingClientRect();if(rect.width<=0||rect.height<=0||rect.right<=0||rect.bottom<=0||rect.left>=window.innerWidth||rect.top>=window.innerHeight)throw changed()}}}
+   const valid=(visible=false)=>{check(ticket);validateTarget(target,visible);if(fromTarget)validateTarget(fromTarget,visible)}
    valid()
    const marker=document.documentElement.dataset.homeGuidePointerRun,requestId=window.crypto.randomUUID(),detail={runId:ticket.detail.runId,requestId,label,action}
    if(marker&&marker!==ticket.detail.runId)throw changed()
@@ -196,8 +203,11 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
     if(index===0){
      const input=inputFor(ticket),initialDraft=ticket.shell.snapshot.draft,initialRevision=ticket.shell.snapshot.draftRev
      if(initialDraft.trim()||ticket.shell.snapshot.occurrences?.length||ticket.shell.snapshot.imageIds?.length)throw Error('输入框已有内容，已停止自动填写。')
-     const initialUnchanged=()=>{if(ticket.shell.snapshot.draft!==initialDraft||ticket.shell.snapshot.draftRev!==initialRevision||ticket.shell.snapshot.imageIds?.length)throw Error('输入内容已更改，已停止自动填写。')}
-     await cue(ticket,input,'选择技能位置')
+     const initialUnchanged=()=>{
+      if(inputFor(ticket)!==input)throw changed()
+      validateTarget(input,true)
+      if(ticket.shell.snapshot.draft!==initialDraft||ticket.shell.snapshot.draftRev!==initialRevision||ticket.shell.snapshot.imageIds?.length)throw Error('输入内容已更改，已停止自动填写。')
+     }
      initialUnchanged()
      const rows=await skillRequest(ticket,'list'),skill=Array.isArray(rows)&&rows.find(row=>row.id===ticket.skillId)
      if(!skill)throw Error(ticket.kind==='report'?'请先启用“研报写作”，再打开演示教程。':'请先启用“PPT制作助手”，再打开演示教程。')
@@ -264,7 +274,6 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
      const preparedDraft=ticket.shell.snapshot.draft,preparedRevision=ticket.shell.snapshot.draftRev,preparedOccurrences=JSON.stringify(ticket.shell.snapshot.occurrences??[])
      if(ticket.kind==='ppt'){
      await waitFor(ticket,()=>!!input.closest('.uV2eYG_root')?.querySelector('[data-reference-source="chat-file"]'))
-     await cue(ticket,input.closest('.uV2eYG_root').querySelector('[data-reference-source="chat-file"]'),'原始研报 PDF','move')
      }
      const caretBounds=()=>{
       check(ticket);if(inputFor(ticket)!==input||input.disabled||input.readOnly||input.getAttribute('aria-disabled')==='true')throw changed()
@@ -282,7 +291,7 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
      const verifyPreparedDraft=()=>{
       if(ticket.shell.snapshot.draft!==preparedDraft||ticket.shell.snapshot.draftRev!==preparedRevision||ticket.shell.snapshot.imageIds?.length||JSON.stringify(ticket.shell.snapshot.occurrences??[])!==preparedOccurrences)throw Error('输入内容已更改，已停止自动填写。')
      }
-     const showStableCaret=async()=>{
+     const showStableCaret=async action=>{
       let previous,stableFrames=0
       await waitFor(ticket,()=>{
        verifyPreparedDraft()
@@ -296,7 +305,7 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
       caretTarget.setAttribute('aria-hidden','true')
       caretTarget.style.cssText='position:fixed;pointer-events:none;width:2px;height:2px;left:'+(previous[0]-1)+'px;top:'+(previous[1]-1)+'px'
       document.body.append(caretTarget)
-      try{await cue(ticket,caretTarget,ticket.kind==='report'?'填写研究问题':'填写研报转换要求')}
+      try{await cue(ticket,caretTarget,ticket.kind==='report'?'填写研究问题':'填写研报转换要求',action)}
       finally{caretTarget.remove()}
       verifyPreparedDraft()
       const actual=caretBounds()
@@ -305,7 +314,7 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
      }
      // Text can reflow inside the same composer as its skill chip settles.
      // Repoint once before typing, with the original page, input and draft still owned.
-     if(!await showStableCaret()&&!await showStableCaret())throw changed()
+     if(!await showStableCaret('click')&&!await showStableCaret('move'))throw changed()
      input.focus({preventScroll:true});input.click();input.setSelectionRange(input.value.length,input.value.length);ticket.shell.track(preparedDraft,preparedDraft.length)
      verifyPreparedDraft()
      const unchanged=()=>ticket.shell.snapshot.draft===prior&&ticket.shell.snapshot.draftRev===revision&&!ticket.shell.snapshot.imageIds?.length&&JSON.stringify(ticket.shell.snapshot.occurrences??[])===preparedOccurrences
