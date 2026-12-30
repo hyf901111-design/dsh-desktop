@@ -376,7 +376,7 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
       el.append(button)
     }, agents[0]!.id)
     await editors.first().click()
-    await scene.locator('html').evaluate(() => window.digitalOffice!.request({ action: 'home-studio', org: 'same', resident: 'u0' }))
+    await scene.locator('html').evaluate(() => (window as any).digitalOffice.request({ action: 'home-studio', org: 'same', resident: 'u0' }))
     expect(await editor.count()).toBe(0)
     expect(reads).toEqual([agents[1]!.id, agents[1]!.id, agents[6]!.id])
     await hills.press('Escape')
