@@ -91,9 +91,9 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   const frames = reduced.matches || !paint ? [] : shot?.frames ?? []
   const still = new win.Image()
   if (shot) {
-    // Cover the first decode with the same small frame. The full-resolution
-    // photograph is only needed if there is no motion to play.
-    still.src = win.URL.createObjectURL(frames.at(-1) ?? shot.photo)
+    // The recorder keeps the exact endpoint only once, in the desk photo.
+    // The last preview can be several frames earlier on a busy GPU.
+    still.src = win.URL.createObjectURL(shot.photo)
     layer.append(still)
   }
   function releaseStill() {
@@ -115,8 +115,7 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   let fading: Animation | undefined
   const duration = reduced.matches ? 0 : 630
   const queue = new Map<number, ImageBitmap | null>()
-  // The last frame is already in the cover. Don't decode it again.
-  let shown = frames.length - 1, decoding = 0
+  let shown = frames.length, decoding = 0
   let aligned = false
   let destination: string | undefined
   function land(box: ScreenBox) {
@@ -177,7 +176,7 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
     const elapsed = win.performance.now() - start
     const progress = !duration || reduced.matches ? 1 : Math.min(1, elapsed / duration)
     if (frames.length && !reduced.matches && paint) {
-      const index = Math.round((1 - progress) * (frames.length - 1))
+      const index = Math.round((1 - progress) * frames.length)
       for (const [i, image] of queue) {
         if (i > index + 1) {
           image?.close()
@@ -203,7 +202,7 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
       if (reduced.matches) return finish()
       // The live scene may have missed the end of the flight under load.
       // Fade as soon as it is painted, keeping at least two 60 Hz frames.
-      const fade = Math.max(34, Math.min(80, 945 - elapsed))
+      const fade = Math.max(34, Math.min(72, 900 - elapsed))
       fading = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fade, fill: 'forwards' })
       fading.onfinish = fading.oncancel = finish
     } else if (progress < 1 || !aligned) frame = win.requestAnimationFrame(tick)
@@ -211,8 +210,8 @@ export function pullBack(doc: Document, shot: ComputerFlight | undefined, depth:
   }
   // Start decoding before app navigation begins work on the main thread.
   if (paint && frames.length) {
+    decode(frames.length - 1)
     decode(frames.length - 2)
-    decode(frames.length - 3)
   }
   reduced.addEventListener('change', skip)
   frame = win.requestAnimationFrame(tick)

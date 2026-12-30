@@ -109,11 +109,11 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       const moved = zoom.finished.catch(() => {})
       // At the steep end of the ease the photo covers the previous UI.
       // Start navigation underneath it, preserving the real save path.
-      await new Promise<void>(resolve => win.setTimeout(resolve, 55))
+      await new Promise<void>(resolve => win.setTimeout(resolve, 36))
       if (disposed || !await navigate(image)) return false
       await moved
       if (layer.isConnected && !doc.hidden && !reduced.matches)
-        await image.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 65, fill: 'forwards' }).finished.catch(() => {})
+        await image.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 50, fill: 'forwards' }).finished.catch(() => {})
       return true
     } finally {
       win.clearTimeout(timer)
