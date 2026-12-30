@@ -1,0 +1,71 @@
+#hills-view #hills-studio,
+#hills-view #studio-agents button,
+#hills-view #studio-floor {
+  position: absolute;
+  transform: translate(-50%, -50%);
+}
+#hills-view #hills-studio {
+  min-width: 94px;
+  align-items: flex-start;
+  padding: 0;
+}
+#hills-view #hills-studio span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  transform: translateY(-66%);
+}
+#hills-studio small {
+  font-size: 12px;
+  opacity: .74;
+  font-variant-numeric: tabular-nums;
+}
+#hills-studio small:empty {
+  display: none;
+}
+#hills-view #studio-agents button {
+  font-size: clamp(11px, 1.6vh, 14px);
+  min-height: 26px;
+  padding: 4px 10px 4px 5px;
+  gap: 4px;
+}
+#studio-agents button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#hills-view #studio-floor {
+  left: 50%;
+  top: calc(100% - 36px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 7px;
+  font-size: 13px;
+  max-width: 92%;
+  width: max-content;
+}
+#studio-floor span {
+  padding: 5px 9px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+#studio-prev svg {
+  transform: rotate(180deg);
+}
+#studio-floor button:disabled {
+  opacity: .35;
+  cursor: default;
+}
+#hills-view #hills-studio:is(:hover, :focus-visible) span,
+#hills-view #studio-agents button:is(:hover, :focus-visible),
+#hills-view #studio-floor button:enabled:is(:hover, :focus-visible) {
+  color: #30221a;
+  background: #fff8e8;
+}
+#studio-agents img {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}

@@ -19,7 +19,7 @@ import type { TownHomes } from '../../../packages/digital-efund/src/resident'
 import type { LibraryMount } from './library-catalog'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
 import type { DigitalOfficeRow } from '../../../scripts/lib/digital-office-sidebar.mjs'
-import type { GroupStatus, OfficePages, OfficeReply, OfficeRequest } from '../../shared/digital-office'
+import type { GroupStatus, OfficePages, OfficeReply, OfficeRequest, StudioAgent } from '../../shared/digital-office'
 import { workspaceColorScheme } from '../workspace-surface-host'
 
 type Theme = ReturnType<typeof workspaceColorScheme>
@@ -209,6 +209,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       }
       if (canProject && data?.projectDrop && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:screen-drop', { detail: data.projectDrop }))
+        return
+      }
+      if (!conversation && data?.studioChanged && data.revision === revision) {
+        window.dispatchEvent(new Event('odyssey:studio-changed'))
         return
       }
       if (data?.homesExpired && data.revision === revision) {
@@ -878,6 +882,20 @@ export function mountDigitalOffice(
     }
     guardPanelSeen = restoreGuardPanel = false
   }
+  // Keep a single verified roster outside of the scene for computer labels.
+  // Neither a name supplied by the frame nor the owner's own name is a fallback.
+  let studio: { org?: string; resident: string; lot: number; mine: boolean; agents: StudioAgent[] } | undefined
+  let studioRead = 0
+  let studioTimer = 0
+  function onMessagingChanged() {
+    if (!studio?.mine || !active()) return
+    // The chat service can emit several changes during one profile save.
+    win.clearTimeout(studioTimer)
+    studioTimer = win.setTimeout(() => {
+      if (studio?.mine && active() && !entered) scene.port.postMessage({ studioChanged: true, revision })
+    }, 220)
+  }
+  doc.addEventListener('sherlock:messaging-changed', onMessagingChanged)
   let homesRead = 0
   let study: {org?:string; resident:string} | undefined
   function leaveLibrary() {
@@ -890,6 +908,8 @@ export function mountDigitalOffice(
     marketVenue = undefined
     endGuard()
     homesRead++
+    studioRead++
+    studio = undefined
     neighborhood = undefined
     if (study) leaveLibrary()
   }
@@ -1078,18 +1098,24 @@ export function mountDigitalOffice(
     // Resolve the label from the latest verified roster. An avatar may have
     // moved, lost its assignment or left the organization during the flight.
     let person: Identity | undefined
+    let agentName: string | undefined
     if ('desk' in stop) {
-      if ('lot' in stop || typeof stop.desk !== 'string' || !stop.desk || entered !== 'office' ||
+      if ('studioAgent' in stop || 'lot' in stop || typeof stop.desk !== 'string' || !stop.desk || entered !== 'office' ||
           lastSnapshot?.venue !== entered || !Array.isArray(lastSnapshot.agents)) return false
       person = lastSnapshot.agents.find(p => !p.visiting && p.id === stop.id && p.deskId === stop.desk)
     } else {
       if (entered || study || guard || !neighborhood || neighborhood.organization?.id !== stop.org) return false
       person = neighborhood.homes.find(p => p.id === stop.id && p.lot === stop.lot)
+      if (stop.studioAgent !== undefined) {
+        if (!studio || studio.org !== stop.org || studio.resident !== stop.id || studio.lot !== stop.lot) return false
+        agentName = studio.agents.find(a => a.id === stop.studioAgent)?.name
+        if (!agentName) return false
+      }
     }
     if (!person) return false
     const box = scene.frame.getBoundingClientRect()
     if (!box.width || !box.height) return false
-    return computers.enter(stop, person.owner || person.name, box, pages, shot)
+    return computers.enter(stop, agentName || person.owner || person.name, box, pages, shot)
   }
   scene.port.onmessage = async ({ data }) => {
     if (data?.scenePointer === true) {
@@ -1322,6 +1348,24 @@ export function mountDigitalOffice(
       if (!disposed) scene.port.postMessage({ id:data.id, result:available() ? result : closed })
       return
     }
+    if (action === 'home-studio') {
+      const { org, resident } = data.data
+      const order = ++studioRead
+      const home = () => active() && !entered && attempt === revision && scope === sessionId &&
+        order === studioRead && neighborhood && neighborhood.organization?.id === org
+        ? neighborhood.homes.find(h => h.id === resident && (org || (h.mine && !neighborhood!.organizations.length)))
+        : undefined
+      const before = home()
+      if (!before || !studio || studio.org !== org || studio.resident !== resident || studio.lot !== before.lot) studio = undefined
+      const result: OfficeReply = before ? await request({ action, org, resident }).catch(() => unavailable) : closed
+      const after = home()
+      const valid = before && after && before.lot === after.lot && before.mine === after.mine
+      if (valid && result.status === 200 && Array.isArray(result.body.agents)) {
+        studio = { org, resident, lot: after.lot, mine: after.mine, agents: result.body.agents }
+      } else if (valid && (result.status === 401 || result.status === 403)) studio = undefined
+      if (!disposed) scene.port.postMessage({ id: data.id, result: valid ? result : closed })
+      return
+    }
     if (action === 'build-home') {
       const {org, lot,style} = data.data
       const available = () => active() && !entered && !study && !guard && attempt === revision &&
@@ -1420,6 +1464,8 @@ export function mountDigitalOffice(
               const fresh = neighborhood!.homes[i]
               return !fresh || entry.id !== fresh.id || entry.lot !== fresh.lot || entry.owner !== fresh.owner
             }))) endGuard()
+        if (studio && (!neighborhood || neighborhood.organization?.id !== studio.org ||
+            !neighborhood.homes.some(h => h.id === studio!.resident && h.lot === studio!.lot))) studio = undefined
         if (study && (!neighborhood || neighborhood.organization?.id !== study.org ||
             !neighborhood.homes.some(h => h.id === study!.resident))) leaveLibrary()
       }
@@ -1652,6 +1698,8 @@ export function mountDigitalOffice(
       closeDirect()
       detach()
       bindSettings()
+      win.clearTimeout(studioTimer)
+      doc.removeEventListener('sherlock:messaging-changed', onMessagingChanged)
       win.clearTimeout(pointsTimer)
       doc.removeEventListener('sherlock:knowledge-changed', onKnowledgeChanged)
       points?.dispose()

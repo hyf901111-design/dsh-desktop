@@ -229,18 +229,40 @@ const builtMember = `EXISTS (
   JOIN json_each(h.built_lots) choice ON json_extract(choice.value,'$[0]')=a.membership_id
   WHERE a.user_id=u.id AND h.organization_id=?1)`
 
+const residentProfile = `FROM users u JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND profile.kind='profile'
+      AND profile.assistant_id='${primaryAssistant}'`
+const canVisit = `WHERE u.id=?3 AND u.disabled=0 AND (u.id=?2 OR (${contactAssistantEnabled}))
+    AND ((?1 IS NULL AND u.id=?2 AND EXISTS (SELECT 1 FROM digital_town_private_homes WHERE owner_id=u.id) AND NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=u.id))
+      OR (?1 IS NOT NULL AND ${member} AND ${builtMember}))`
+
+// Check the same membership, plot and visibility as the study in the query
+// itself. An authorized empty room has a single null row. A hidden home has none.
+export async function homeStudio(db, viewer, org, resident) {
+  const { results } = await db
+    .prepare(
+      `SELECT child.assistant_id AS id, json_extract(child.payload,'$.name') AS name,
+        json_extract(child.payload,'$.character') AS character
+      ${residentProfile}
+      LEFT JOIN yigoutong_assistant_sync child ON child.user_id=u.id AND child.kind='profile'
+        AND child.assistant_id<>'${primaryAssistant}' AND child.payload IS NOT NULL
+      ${canVisit}
+      ORDER BY child.assistant_id`,
+    )
+    .bind(org, viewer, resident)
+    .all()
+  if (!results.length) return null
+  return { resident, agents: results.filter(row => row.id !== null) }
+}
+
 // Only return revocable share identifiers to the trusted catalog, never file
 // contents or storage keys. A second org of the host does not grant entry.
 export async function studyShares(db, viewer, org, resident) {
   const { results } = await db
     .prepare(
       `SELECT u.id=?2 AS mine, k.id
-    FROM users u JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id AND profile.kind='profile'
-      AND profile.assistant_id='${primaryAssistant}'
+    ${residentProfile}
     LEFT JOIN knowledge_shares k ON k.owner_id=u.id AND k.revoked_at IS NULL
-    WHERE u.id=?3 AND u.disabled=0 AND (u.id=?2 OR (${contactAssistantEnabled}))
-    AND ((?1 IS NULL AND u.id=?2 AND EXISTS (SELECT 1 FROM digital_town_private_homes WHERE owner_id=u.id) AND NOT EXISTS (SELECT 1 FROM yigoutong_org_assignments WHERE user_id=u.id))
-      OR (?1 IS NOT NULL AND ${member} AND ${builtMember}))`,
+    ${canVisit}`,
     )
     .bind(org, viewer, resident)
     .all()

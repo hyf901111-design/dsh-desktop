@@ -235,7 +235,7 @@ export function hillControls(
       retry.textContent = action
       retry.onclick = again ?? null
     },
-    show(next?: TownHomes, index = 0, resident?: Resident, ready = false, reading = false) {
+    show(next?: TownHomes, index = 0, resident?: Resident, ready = false, reading = false, studio?: { total?: number; close?: string }) {
       clearPicker()
       homes = next
       page = index
@@ -262,14 +262,16 @@ export function hillControls(
       mine.hidden = !self
       mine.onclick = self ? () => actions.visit(self) : null
       owner.hidden = !resident || reading
-      owner.textContent = resident
+      owner.textContent = studio && resident
+        ? (studio.close || resident.owner + '的工作室' + (studio.total === undefined ? '' : ' · ' + studio.total + ' 位子智能体'))
+        : resident
         ? resident.owner + '的家' + (resident.level ? ' · ' + homeLevels[resident.level - 1]!.name : '')
         : ''
       leave.hidden = reading
-      leave.querySelector('span')!.textContent = resident ? '返回数字社区' : '返回小镇'
-      arrange.hidden = reading || !ready || !resident?.mine || !next?.closet
-      awards.hidden = reading || !ready || !resident?.honorWall || !resident.interior?.pieces.some((p) => p.kind === 'cabinet')
-      study.hidden = study.disabled = reading || !ready || !resident
+      leave.querySelector('span')!.textContent = studio ? studio.close ? '返回工作室' : '返回住宅' : resident ? '返回数字社区' : '返回小镇'
+      arrange.hidden = !!studio || reading || !ready || !resident?.mine || !next?.closet
+      awards.hidden = !!studio || reading || !ready || !resident?.honorWall || !resident.interior?.pieces.some((p) => p.kind === 'cabinet')
+      study.hidden = study.disabled = !!studio || reading || !ready || !resident
       if (resident && next && districtOf(resident.lot) === index) {
         if (next.organization) study.dataset.org = next.organization.id
         else delete study.dataset.org

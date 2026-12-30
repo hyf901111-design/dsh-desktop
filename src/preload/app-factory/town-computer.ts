@@ -5,7 +5,7 @@ import { townComputerChrome } from './town-computer-chrome'
 
 export type TownComputerStop = { id: string; index: number } & (
   | { desk: string; view: unknown }
-  | { lot: number; org?: string; focused?: boolean }
+  | { lot: number; org?: string; focused?: boolean; studioAgent?: string }
 )
 
 type Level = {

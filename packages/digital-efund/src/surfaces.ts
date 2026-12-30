@@ -1,6 +1,7 @@
 import * as finish from './finishes'
 import * as T from 'three'
 import { PI, random, TAU } from './kit'
+import studioHome from '../../../docs/images/odyssey/guide/zh/work-home.webp'
 import logoUrl from '../assets/efund-logo.png'
 
 type Pen = CanvasRenderingContext2D
@@ -268,6 +269,27 @@ export class Surfaces {
     p.font = '600 31px system-ui'
     p.fillText('EWork Odyssey', 240, 145)
   }, false) })
+  // Share one public, synthetic client preview between the studio monitors.
+  // No private window capture, live web view or per-agent texture allocation.
+  private loadingStudio?: Promise<void>
+  studioComputer = this.computer
+  prepareStudio() {
+    return this.loadingStudio ??= (async () => {
+      const image = new Image()
+      image.src = studioHome
+      try {
+        await image.decode()
+        const map = paintTexture(960, 540, (p, w, h) => {
+          p.imageSmoothingEnabled = true
+          p.imageSmoothingQuality = 'high'
+          p.drawImage(image, 0, 0, w, h)
+        }, false)
+        this.studioComputer = new T.MeshBasicMaterial({ map })
+      } catch {
+        // The standard home screen remains usable if decoding fails.
+      }
+    })()
+  }
   screens = [lit(board(0)), lit(board(1)), lit(board(2)), lit(paintTexture(192, 108, harbour)), lit(board(3))]
   print = pbr(0.86, 0, paintTexture(192, 128, harbour))
   carpet = carpet()
