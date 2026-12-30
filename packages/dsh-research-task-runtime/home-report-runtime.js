@@ -8,7 +8,7 @@ import {lstat,mkdir,open,readFile,realpath,writeFile,link,unlink} from 'node:fs/
 import {isAbsolute,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {homeGuideSessionTitle,isHomeGuideSessionTitle} from './home-guide-session-titles.js'
-import {streamHomePresentationReplayText} from './home-presentation-runtime.js'
+import {HOME_REPLAY_INITIAL_THINKING_MS,streamHomePresentationReplayText} from './home-presentation-runtime.js'
 import {HOME_REPORT_PATH,HOME_REPORT_EVENT,HOME_REPORT_SKILL_ID,HOME_REPORT_HTML_FILE,HOME_REPORT_PDF_FILE,HOME_REPORT_AUDIT_FILES,HOME_REPORT_ORIGIN_SESSION_ID,createHomeReportBrief} from './home-report-contract.js'
 
 export {HOME_REPORT_PATH,HOME_REPORT_EVENT,HOME_REPORT_HTML_FILE,HOME_REPORT_PDF_FILE,createHomeReportBrief} from './home-report-contract.js'
@@ -109,11 +109,11 @@ export function createHomeReportRuntime(ctx,{env=process.env,assetsDirectory}={}
    if(users.length!==1||users[0].data.content?.filter(block=>block.type==='text').map(block=>block.text).join('')!==prompt(run))throw Error('报告示例只接受本次固定研究需求，请退出示例后继续普通任务。')
    run.milestones.get('accepted').resolve()
    const index=run.sequence++
-   if(index===0){await wait(run,()=>run.playing&&run.allowed>=1,request.signal);yield*text(run,run.replay.intro+'\n\n'+run.replay.structure,request.signal,1800);yield*tool('todo_write',{todos:todo(run,0)},'home-report-plan')}
-   else if(index===1){run.milestones.get('plan').resolve();await wait(run,()=>run.playing&&run.allowed>=2,request.signal);yield*text(run,run.replay.layout,request.signal,1500);yield*tool('todo_write',{todos:todo(run,1)},'home-report-layout')}
+   if(index===0){await wait(run,()=>run.playing&&run.allowed>=1,request.signal);yield*text(run,run.replay.intro+'\n\n'+run.replay.structure,request.signal,HOME_REPLAY_INITIAL_THINKING_MS);yield*tool('todo_write',{todos:todo(run,0)},'home-report-plan')}
+   else if(index===1){run.milestones.get('plan').resolve();await wait(run,()=>run.playing&&run.allowed>=2,request.signal);yield*text(run,run.replay.layout,request.signal);yield*tool('todo_write',{todos:todo(run,1)},'home-report-layout')}
    else if(index===2){run.milestones.get('layout').resolve();await wait(run,()=>run.playing&&run.allowed>=3,request.signal);yield*tool(TOOL,{},'home-report-publish')}
    else if(index===3){if(!run.published)throw Error('预置报告未能保存。');yield*tool('todo_write',{todos:todo(run,3)},'home-report-complete')}
-   else if(index===4){yield*text(run,run.replay.delivery,request.signal,1500);yield{type:'finish',reason:{kind:'stop'}};run.complete=true;run.milestones.get('deliver').resolve()}
+   else if(index===4){yield*text(run,run.replay.delivery,request.signal);yield{type:'finish',reason:{kind:'stop'}};run.complete=true;run.milestones.get('deliver').resolve()}
    else throw Error('报告示例已结束，请在普通对话中继续。')
   }
  }

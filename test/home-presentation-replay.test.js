@@ -50,12 +50,12 @@ it('streams about fifty characters per second and keeps Unicode characters intac
 })
 it('waits before public text and preserves the remaining thinking time across pause and cancellation',async()=>{
  vi.useFakeTimers();const controller=new AbortController();let playing=true,release
- const stream=runtime.streamHomePresentationReplayText('研究计划',{thinkingMs:2200,waitUntilPlaying:()=>playing?Promise.resolve():new Promise(resolve=>{release=resolve}),signal:controller.signal})
+ const stream=runtime.streamHomePresentationReplayText('研究计划',{thinkingMs:runtime.HOME_REPLAY_INITIAL_THINKING_MS,waitUntilPlaying:()=>playing?Promise.resolve():new Promise(resolve=>{release=resolve}),signal:controller.signal})
  await stream.next();let settled=false;const next=stream.next();void next.then(()=>settled=true)
  await vi.advanceTimersByTimeAsync(200);expect(settled).toBe(false)
  playing=false;await vi.advanceTimersByTimeAsync(10000);expect(settled).toBe(false)
- playing=true;release();await vi.advanceTimersByTimeAsync(1900);expect(settled).toBe(false)
- await vi.advanceTimersByTimeAsync(300);expect((await next).value.text).toBe('研究计')
+ playing=true;release();await vi.advanceTimersByTimeAsync(500);expect(settled).toBe(false)
+ await vi.advanceTimersByTimeAsync(100);expect((await next).value.text).toBe('研究计')
  const cancelled=stream.next().catch(error=>error.name);controller.abort();expect(await cancelled).toBe('AbortError')
 })
 it('blocks further text while paused and immediately rejects a cancelled stream',async()=>{
