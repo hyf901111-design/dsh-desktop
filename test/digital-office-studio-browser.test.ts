@@ -13,6 +13,15 @@ const boot = `
 import { mountDigitalOffice } from './src/preload/app-factory/digital-office'
 import { mountTownComputers } from './src/preload/app-factory/town-computer'
 import { mountLibraryCatalog } from './src/preload/app-factory/library-catalog'
+import { officeTwin } from './src/preload/messaging/office-twin'
+import css from './src/preload/messaging/workspace.css?raw'
+document.head.appendChild(document.createElement('style')).textContent = css
+const snapshot = { accountId: 'reader', assistant: { character: 'athena', name: '我的分身' } }
+const personal = officeTwin({
+  getSnapshot: () => snapshot,
+  subscribe: () => () => {},
+  request: window.settingsRequest
+})
 const rail = document.querySelector('header')
 rail.dataset.dshSidebarRoot = ''
 const pane = document.querySelector('main')
@@ -29,7 +38,7 @@ function openTown() {
   home.remove()
   document.body.dataset.workspaceSurface = 'app-factory'
   office = mountDigitalOffice(pane, pages, () => true, window.officeRequest, undefined,
-    {topbar:rail, mount:()=>({theme(){},dispose(){}})}, undefined,
+    { topbar: rail, mount: personal.mount }, undefined,
     (node, active) => mountLibraryCatalog(node, active, { received: async () => [], receipts: async () => [] }),
     computers)
 }
@@ -49,7 +58,7 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
   )
   const host = await build({
     stdin: { contents: boot, resolveDir: process.cwd() },
-    loader: { '.css': 'text', '.svg': 'dataurl' },
+    loader: { '.css': 'text', '.svg': 'dataurl', '.webp': 'dataurl', '.png': 'dataurl' },
     define: { 'process.env.NODE_ENV': '"production"' },
     bundle: true,
     write: false,
@@ -98,6 +107,7 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
   const door = hills.locator('#hills-studio')
   const studio = scene.locator('#hills-view[open][data-studio]')
   const screens = studio.locator('button[data-computer]:visible')
+  const editors = studio.locator('button[data-studio-edit]:visible')
   const labels = studio.locator('#studio-agents button:visible')
   const capture = async (name: string) => {
     if (process.env.STUDIO_SHOTS)
@@ -208,6 +218,19 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
       if (data.action === 'home-studio') requested.add(data.org + '/' + data.resident)
       return service.request('fixture', data)
     })
+    const reads: string[] = [], saves: string[] = []
+    await tab.exposeFunction('settingsRequest', (data: { action: string; accountId: string; assistantId: string; profile?: { name: string } }) => {
+      expect(data.accountId).toBe('reader')
+      if (['athena-knowledge-folders', 'athena-skills', 'athena-models'].includes(data.action)) return []
+      const agent = mine.find(a => a.id === data.assistantId)!
+      if (data.action === 'athena-profile') {
+        reads.push(data.assistantId)
+        return { name: agent.name, character: agent.character, persona: '私有指令' }
+      }
+      if (data.action !== 'save-athena-profile' || !data.profile) throw Error('Unexpected request')
+      saves.push(data.assistantId)
+      agent.name = data.profile.name
+    })
     await tab.goto('http://localhost/')
     await tab.addScriptTag({ content: host.outputFiles[0]!.text })
     await tab.evaluate((value: unknown) => (window as any).attach(value), pages)
@@ -242,12 +265,39 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
     await door.click()
     await checkRoom(mine)
     await capture('studio')
+    await expect.poll(() => editors.count()).toBe(mine.length)
+    const portrait = editors.nth(1)
+    const editor = tab.locator('.im-office-editor .im-assistant-settings')
+    const name = editor.locator('.im-assistant-identity input').first()
+    await portrait.evaluate((button: HTMLButtonElement) => button.click())
+    expect(await editor.count()).toBe(0)
+    await portrait.click()
+    await name.waitFor()
+    expect(await name.inputValue()).toBe('砚秋')
+    await name.fill('砚秋测试')
+    await editor.locator('button[type="submit"]').click()
+    await editor.waitFor({ state: 'detached' })
+    await expect.poll(() => labels.nth(1).innerText()).toBe('砚秋测试')
+    expect(reads).toEqual([mine[1]!.id])
+    expect(saves).toEqual(reads)
+    expect(await studio.innerText()).not.toContain('私有指令')
+    mine[1]!.name = '砚秋'
+    await changed()
+    await checkRoom(mine)
     const monitor = studio.locator('button[data-screen-owner="砚秋"]')
     const width = async () => (await monitor.boundingBox())?.width ?? 0
     const before = await width()
     await labels.filter({ hasText: '砚秋' }).click()
     await expect.poll(width, { timeout: 6000 }).toBeGreaterThan(before * 1.35)
     await capture('desk')
+    await expect.poll(() => editors.count()).toBe(1)
+    await editors.first().press('Enter')
+    await name.waitFor()
+    expect(await name.inputValue()).toBe('砚秋')
+    await editor.getByRole('button', { name: '取消', exact: true }).click()
+    await editor.waitFor({ state: 'detached' })
+    expect(saves).toHaveLength(1)
+    await labels.first().focus()
     await tab.keyboard.press('Escape')
     await checkRoom(mine)
     await expect.poll(width).toBeCloseTo(before, 0)
@@ -266,6 +316,11 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
     await studio.locator('#studio-next').click()
     await checkRoom(mine.slice(6))
     await capture('seventh')
+    await editors.first().click()
+    await name.waitFor()
+    expect(await name.inputValue()).toBe(mine[6]!.name)
+    await editor.getByRole('button', { name: '取消', exact: true }).click()
+    await editor.waitFor({ state: 'detached' })
     await studio.locator('#studio-prev').click()
     await checkRoom(mine.slice(0, 6))
 
@@ -310,6 +365,20 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
     await door.click()
     await checkRoom(peer)
     await capture('guest')
+    expect(await editors.count()).toBe(0)
+    // A forged guest button, even with a genuine click and a known own
+    // assistant ID, must never mount the host editor.
+    await studio.evaluate((el: HTMLElement, id: string) => {
+      const button = document.createElement('button')
+      button.dataset.studioEdit = id
+      button.style.cssText = 'position:absolute;left:90px;top:160px;z-index:40'
+      button.textContent = 'forged'
+      el.append(button)
+    }, agents[0]!.id)
+    await editors.first().click()
+    await scene.locator('html').evaluate(() => window.digitalOffice!.request({ action: 'home-studio', org: 'same', resident: 'u0' }))
+    expect(await editor.count()).toBe(0)
+    expect(reads).toEqual([agents[1]!.id, agents[1]!.id, agents[6]!.id])
     await hills.press('Escape')
     await door.waitFor()
     expect(await hills.locator('#hills-study').getAttribute('data-resident')).toBe('u0')
