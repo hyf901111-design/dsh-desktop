@@ -9,38 +9,43 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "小镇进出电脑全程保留左栏，平滑衔接三维镜头与奥德赛首页",
+        "featureName": "小镇 12 片外圈住宅统一南桥远景、逐户悬停和拉近",
         "branch": "codex/feat/town-studio-20261230",
-        "baseCommit": "cb051d80863c7c9a44dfd21267e336b76ecb3d52",
-        "tipCommit": "0996b62e81af219621f78af091087687b85d03d2",
+        "baseCommit": "0996b62e81af219621f78af091087687b85d03d2",
+        "tipCommit": "db25fc865f59cc30708bf5918555b86f1fde444e",
         "commits": [
           {
-            "commit": "06ad906850d06b7452e21f34594a1638dd501bbd",
+            "commit": "db25fc865f59cc30708bf5918555b86f1fde444e",
             "parents": [
-              "cb051d80863c7c9a44dfd21267e336b76ecb3d52"
+              "0996b62e81af219621f78af091087687b85d03d2"
             ],
-            "subject": "小镇镜头靠近电脑时将返程录帧移到空闲时段，连续推进到屏幕"
-          },
-          {
-            "commit": "0996b62e81af219621f78af091087687b85d03d2",
-            "parents": [
-              "06ad906850d06b7452e21f34594a1638dd501bbd"
-            ],
-            "subject": "进出电脑时固定外层左栏，衔接镜头和首页并逐帧验证入口"
+            "subject": "小镇外圈住宅沿用南桥远景比例与光影，按院落间距适配并支持逐户预览和拉近"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "packages/digital-efund/src/camera-travel.ts"
+            "path": "packages/digital-efund/src/hills-kit.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/hills-outer-scale.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/computer-flight.ts"
+            "path": "packages/digital-efund/src/hills-outer.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/computer.ts"
+            "path": "packages/digital-efund/src/hills-park.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-porch.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/hills-roofs.ts"
           },
           {
             "status": "M",
@@ -48,55 +53,31 @@
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/park-view.ts"
+            "path": "packages/digital-efund/src/hills-trails.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/office-sidebar.ts"
+            "path": "packages/digital-efund/src/hills.css"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/town-computer-chrome.css"
+            "path": "packages/digital-efund/src/hills.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/town-computer-chrome.ts"
+            "path": "packages/digital-efund/src/venue-home.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/town-computer-film.ts"
+            "path": "test/digital-office-construction-browser.test.ts"
           },
           {
             "status": "M",
-            "path": "src/preload/app-factory/town-computer-rail.css"
+            "path": "test/digital-office-hills-atlas.test.js"
           },
           {
-            "status": "M",
-            "path": "src/preload/app-factory/town-computer-rings.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/home-themes.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/preload/navigation-shortcuts.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/home-theme-controller.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/town-computer-backdrop.test.js"
-          },
-          {
-            "status": "M",
-            "path": "test/town-computer-film.test.ts"
-          },
-          {
-            "status": "M",
-            "path": "test/town-computer-rail-browser.test.ts"
+            "status": "A",
+            "path": "test/digital-office-outer-scale.test.ts"
           }
         ],
         "checks": [
@@ -106,20 +87,17 @@
               "test",
               "--",
               "--maxWorkers=1",
-              "test/town-computer-rail-browser.test.ts",
-              "test/town-computer-film.test.ts",
-              "test/town-computer-backdrop.test.js",
-              "test/navigation-shortcuts.test.ts",
-              "test/workspace-sidebars.test.ts",
-              "test/digital-office-studio-browser.test.ts",
-              "test/digital-office-computer-browser.test.ts",
-              "test/home-theme-controller.test.ts",
-              "test/digital-office-camera.test.js"
+              "test/digital-office-outer-scale.test.ts",
+              "test/digital-office-hills.test.ts",
+              "test/digital-office-hills-atlas.test.js",
+              "test/digital-office-camera.test.js",
+              "test/digital-office-construction-browser.test.ts",
+              "test/digital-office-hills-browser.test.ts"
             ],
             "outcome": "passed",
-            "summary": "通过左栏逐帧命中、摄像机运动、按需录制、壁纸恢复与办公区、住宅和工作室进出电脑的聚焦检查",
-            "verifiedCommit": "0996b62e81af219621f78af091087687b85d03d2",
-            "completedAt": "2026-12-30T18:21:04.141Z",
+            "summary": "通过总图房屋比例、288 户间距、建筑渲染与内存、住宅镜头、外圈建房流程、悬停和进出住宅检查",
+            "verifiedCommit": "db25fc865f59cc30708bf5918555b86f1fde444e",
+            "completedAt": "2026-12-30T20:18:18.085Z",
             "timeoutMs": 240000
           },
           {
@@ -130,14 +108,14 @@
             ],
             "outcome": "passed",
             "summary": "桌面端类型检查通过",
-            "verifiedCommit": "0996b62e81af219621f78af091087687b85d03d2",
-            "completedAt": "2026-12-30T18:21:04.141Z",
+            "verifiedCommit": "db25fc865f59cc30708bf5918555b86f1fde444e",
+            "completedAt": "2026-12-30T20:18:18.085Z",
             "timeoutMs": 240000
           }
         ],
         "uiVerification": {
           "outcome": "passed",
-          "summary": "Chrome 逐帧验证常规、慢速、取消和双层电脑的进入与返回，左侧搜索、主页、聊天、小镇按钮均保持可见且位置稳定。"
+          "summary": "实际渲染十二片各建一户、同片多户和 288 户满住的地图，检查白天、夜间、09 号悬停和连续拉近与返回，04-24 建成后门牌与室内预览检查通过。"
         },
         "acceptanceCriteria": [
           "所有户型默认提供工作室，不覆盖书房、家具和住宅电脑",
@@ -149,49 +127,15 @@
           "按人数混搭通排长台和不同样式的独立桌，每位保留一块可点击的奥德赛屏幕",
           "进入电脑外侧仍有应用导航，离开后原侧栏状态不变。住宅工作室与书房独立命中，标签和可见场景均能点击。",
           "点应用栏小镇图标返回不会误弹会话列表，实际悬停以及键盘操作继续可用。",
-          "左栏在镜头推进、首页接管和逐层返回时没有空白，录制返程动画不会同步阻塞每一帧。"
+          "左栏在镜头推进、首页接管和逐层返回时没有空白，录制返程动画不会同步阻塞每一帧。",
+          "其他 12 片住宅建成后采用南桥的建筑远景、受光和室内预览，邻近道路和密集住宅保持净距，点击实际房屋后居中拉近。"
         ],
         "risks": [
           "访客需要消息服务端更新后才能在线读取房主的工作室，当前未部署",
-          "电脑默认显示奥德赛首页预览，进入使用本人已登录的客户端，不提供其他用户的桌面或聊天内容"
+          "电脑默认显示奥德赛首页预览，进入使用本人已登录的客户端，不提供其他用户的桌面或聊天内容",
+          "外圈地图保留原测绘坐标，临路或邻户紧密时按可用空间调整显示大小。"
         ],
-        "generatedAt": "2026-12-30T18:21:04.141Z"
-      },
-      "merged": {
-        "mergeCommit": "6921ae5f7daf757152eec8ba342823c84ae0b18a",
-        "verificationCommit": "6921ae5f7daf757152eec8ba342823c84ae0b18a",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--maxWorkers=1",
-              "test/digital-office-home-studio.test.js",
-              "test/digital-office-studio-figure.test.js",
-              "test/digital-office-homes.test.ts",
-              "test/digital-office-hills.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/digital-office-home-studio.test.js test/digital-office-studio-figure.test.js test/digital-office-homes.test.ts test/digital-office-hills.test.ts",
-            "verifiedCommit": "6921ae5f7daf757152eec8ba342823c84ae0b18a",
-            "completedAt": "2026-12-30T18:21:11.580Z",
-            "timeoutMs": 240000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "6921ae5f7daf757152eec8ba342823c84ae0b18a",
-            "completedAt": "2026-12-30T18:21:11.580Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "recordedAt": "2026-12-30T18:21:11.580Z"
+        "generatedAt": "2026-12-30T20:18:18.085Z"
       }
     }
   ],
