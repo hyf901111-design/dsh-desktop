@@ -129,15 +129,18 @@ test('moves a DOM arrow then acknowledges its click without clicking or focusing
  await vi.advanceTimersByTimeAsync(80);expect(finished).toBe(false);expect(document.querySelector('[data-home-guide-pointer]')?.getAttribute('aria-hidden')).toBe('true');expect(document.activeElement).not.toBe(f.target)
  await vi.runAllTimersAsync();await action;expect(finished).toBe(true);expect(click).not.toHaveBeenCalled();expect(f.pointer.snapshot()).toMatchObject({x:360,y:240,state:'idle'})
 })
-test('paces a shared control approach and click about thirty percent slower without adding actor sleeps',async()=>{
+test('keeps the click readable without replaying travel over a stationary target',async()=>{
  const f=fixture(),started=Date.now(),phases=new Map<string,number>()
  const action=f.pointer.perform({target:f.target,action:'click',onFrame:frame=>{if(!phases.has(frame.phase))phases.set(frame.phase,Date.now()-started)}})
  await vi.runAllTimersAsync();await action
  const moving=phases.get('pressed')!,pressed=phases.get('released')!-moving,released=phases.get('idle')!-phases.get('released')!
- expect(moving).toBeGreaterThanOrEqual(330);expect(moving).toBeLessThanOrEqual(380)
- expect(pressed).toBeGreaterThanOrEqual(100);expect(pressed).toBeLessThanOrEqual(110)
- expect(released).toBeGreaterThanOrEqual(200);expect(released).toBeLessThanOrEqual(215)
- expect(Date.now()-started).toBeGreaterThanOrEqual(650);expect(Date.now()-started).toBeLessThanOrEqual(710)
+ expect(moving).toBeGreaterThanOrEqual(235);expect(moving).toBeLessThanOrEqual(260)
+ expect(pressed).toBeGreaterThanOrEqual(80);expect(pressed).toBeLessThanOrEqual(95)
+ expect(released).toBeGreaterThanOrEqual(120);expect(released).toBeLessThanOrEqual(140)
+ expect(Date.now()-started).toBeGreaterThanOrEqual(440);expect(Date.now()-started).toBeLessThanOrEqual(480)
+ const again=Date.now(),repeat=f.pointer.perform({target:f.target,action:'click'})
+ await vi.runAllTimersAsync();await repeat
+ expect(Date.now()-again).toBeGreaterThanOrEqual(210);expect(Date.now()-again).toBeLessThanOrEqual(230)
 })
 test('slows the whole precision drag on the same playing clock while keeping its exact endpoints',async()=>{
  const f=fixture(),started=Date.now(),action=f.pointer.perform({target:f.target,fromTarget:f.source,action:'drag'})

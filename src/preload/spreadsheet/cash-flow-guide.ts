@@ -260,7 +260,7 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
       setValue.call(input, next)
       input.setSelectionRange(next.length, next.length)
       input.dispatchEvent(new win.InputEvent('input', { bubbles: true, data: chunk, inputType: 'insertText' }))
-      await options.wait(58, requestAbort.signal)
+      if (written !== value) await options.wait(54, requestAbort.signal)
     }
   }
   const sendPrompt = async (input: HTMLTextAreaElement, expected: string, prefix: DraftPrefix = plainDraft) => {
@@ -309,7 +309,7 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
         const input = await waitFor(composer, '右侧表格对话尚未就绪。')
         const prompt = HOME_SPREADSHEET_GUIDE_PROMPTS[locale]
         await write(input, prompt)
-        await options.wait(850, requestAbort.signal)
+        await options.wait(260, requestAbort.signal)
         await sendPrompt(input, prompt)
         return
       }
@@ -322,12 +322,12 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
         const input = await waitFor(composer, '右侧表格对话尚未就绪。')
         const prompt = HOME_SPREADSHEET_GUIDE_TREND_PROMPTS[locale]
         await write(input, prompt, true)
-        await options.wait(750, requestAbort.signal)
+        await options.wait(260, requestAbort.signal)
         await sendPrompt(input, prompt, rangeDraft)
         return
       }
       if (step === 'analysis' || step === 'trend') {
-        await options.wait(1050, requestAbort.signal)
+        await options.wait(750, requestAbort.signal)
         const target = await check().applyCashFlowGuide(step, check)
         await rpc('advance', step)
         await rpc('flush')
@@ -342,10 +342,10 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
       if (step === 'open-component') {
         if (!clickable(check().cashFlowGuideInsertButton())) {
           await clickControl(() => check().cashFlowGuideMenuButton(), '表格菜单尚未就绪。')
-          await options.wait(1050, requestAbort.signal)
+          await options.wait(400, requestAbort.signal)
         }
         await clickControl(() => check().cashFlowGuideInsertButton(), '插入菜单尚未就绪。')
-        await options.wait(1500, requestAbort.signal)
+        await options.wait(450, requestAbort.signal)
         await clickControl(() => check().cashFlowGuideSmartButton(), '智能组件菜单尚未就绪。')
         return
       }
@@ -357,26 +357,26 @@ export function mountCashFlowGuide(document: Document, options: HomeGuideMountOp
           'Build a cash flow bridge from the selection. Show adjustment details on click, and let me test whether collecting more receivables reaches a 75% cash conversion target.'
         )
         await write(input, prompt)
-        await options.wait(1350, requestAbort.signal)
+        await options.wait(300, requestAbort.signal)
         let inserting: ReturnType<SpreadsheetView['insertCashFlowGuideComponent']> | undefined
         await clickAt(submit, () => {
           check()
           if (input.value !== prompt || submit.disabled) throw abort()
           inserting = check().insertCashFlowGuideComponent(async () => {
-            await options.wait(2600, requestAbort.signal)
+            await options.wait(1500, requestAbort.signal)
             check()
           })
           void inserting.catch(() => {})
         })
-        const card = await inserting
-        if (card) await moveWhenVisible(card)
+        if (!inserting) throw abort()
+        await inserting
         return
       }
       if (step === 'component-theme') {
         await clickControl(() => check().cashFlowGuideThemeControl('more'), '组件更多操作尚未就绪。')
-        await options.wait(850, requestAbort.signal)
+        await options.wait(400, requestAbort.signal)
         await clickControl(() => check().cashFlowGuideThemeControl('theme'), '组件主题菜单尚未就绪。')
-        await options.wait(850, requestAbort.signal)
+        await options.wait(400, requestAbort.signal)
         await clickControl(() => check().cashFlowGuideThemeControl('theme-enterprise'), '易方达主题尚未就绪。')
         await waitFor(() => check().cashFlowGuideEnterpriseThemeSaved || undefined, '易方达主题尚未保存。')
         completed = true

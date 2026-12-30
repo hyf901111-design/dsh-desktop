@@ -1122,6 +1122,10 @@ function NotesEditor(props: Props & { initial: NoteLoad['saved']; recovery?: Not
       typeParagraphBreak:(blockId,expectedText,nextBlockId)=>{
         assert();if(!props.guide?.native||!nativeCurrent())throw new DOMException('演示编辑器已关闭。','AbortError')
         const view=editor._tiptapEditor.view,before=editor.document,last=before.at(-1),selection=view.state.selection
+        // A click can move the browser caret before ProseMirror receives selectionchange.
+        // Never split a paragraph using the previous selection in that frame.
+        const native=view.dom.ownerDocument.getSelection()
+        if(native?.anchorNode&&view.dom.contains(native.anchorNode)&&(!native.isCollapsed||view.posAtDOM(native.anchorNode,native.anchorOffset)!==selection.from))throw Error('演示续写位置已变化。')
         if(!editor.isEditable||view.composing||request.current||last?.id!==blockId||last.type!=='paragraph'||noteText(last.content)!==expectedText||!expectedText.trim()||last.children?.length||typeof nextBlockId!=='string'||!nextBlockId||nextBlockId.length>256||editor.getBlock(nextBlockId)||editor.getTextCursorPosition().block.id!==blockId||!selection.empty||selection.$from.parent.type.name!=='paragraph'||selection.$from.parentOffset!==selection.$from.parent.content.size)throw Error('演示续写位置已变化。')
         const event=new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,bubbles:true,cancelable:true})
         if(!view.someProp('handleKeyDown',(handler:any)=>handler(view,event)))throw Error('回车换段未完成，请重新播放。')

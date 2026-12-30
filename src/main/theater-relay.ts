@@ -1,5 +1,6 @@
 import type { MessagePortMain } from 'electron'
 import type WebSocket from 'ws'
+import { isCinemaSeat } from '../../packages/digital-efund/tools/seating.mjs'
 
 export type TheaterScope = { org: string; area: string; generation: number }
 const controls = new Set(['take', 'ask', 'cancel', 'grant', 'decline', 'release', 'clear', 'ack'])
@@ -156,6 +157,9 @@ export function relayTheater(
         return
       if (socket.bufferedAmount > 400_000 && new Uint8Array(data)[0] !== 1) return
       socket.send(data)
+    } else if ((data?.op === 'seat' || data?.op === 'seated') && generation && data.epoch === generation) {
+      if (!publishing && isCinemaSeat(data.seat))
+        socket.send(JSON.stringify({ op: data.op, epoch: generation, seat: data.seat }))
     } else if (controls.has(data?.op) && data.epoch === generation) {
       const { op, epoch, id } = data
       const request = typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id) ? id : undefined

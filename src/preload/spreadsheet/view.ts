@@ -258,7 +258,7 @@ class SpreadsheetView{
  async applyCashFlowGuide(step:'analysis'|'trend',check:()=>void){
   check()
   if(!this.cashFlowGuideReady||this.busy||this.dirty||this.formulaDirty)throw Error('表格正在编辑，演示已停止。')
-  const target=step==='analysis'?CASH_FLOW_GUIDE_ANALYSIS:CASH_FLOW_GUIDE_TREND
+  const target=step==='analysis'?{sheetId:CASH_FLOW_GUIDE_ANALYSIS.sheetId,range:'G16'}:CASH_FLOW_GUIDE_TREND
   const row=await this.request('cash-flow-guide-'+step,{revision:this.record.revision}) as WorkbookRecord
   check()
   await this.install(row,target)
@@ -269,7 +269,6 @@ class SpreadsheetView{
    if(!chart)throw Error('趋势图尚未保存。')
    return this.chartCards.get(chart.chartId)?.element
   }
-  this.jump('G16')
   return this.chrome.querySelector<HTMLElement>('[data-field=formula]')??undefined
  }
  async dragCashFlowGuideRange(target:'trend'|'component',point:((action:HomeGuidePointerAction)=>Promise<void>)|undefined,check:()=>void){
@@ -277,7 +276,8 @@ class SpreadsheetView{
   const sheet=this.current(),engine=this.engine
   if(!engine||!sheet||sheet.getSheetId()!==source.sheetId)throw Error('选区所在工作表已切换。')
   const {r0,c0,r1,c1}=parseRange(source.range)
-  this.jump(address(r0,c0))
+  // Bring the range into view without selecting a cell before the pointer lands.
+  this.scrollToCell(r0,c0)
   let last=''
   const select=(row:number,col:number)=>{
    const range=address(r0,c0)+':'+address(row,col)
@@ -345,7 +345,9 @@ class SpreadsheetView{
  async insertCashFlowGuideComponent(wait:()=>Promise<void>){
   await this.addComponent('component-cash-flow-guide',wait)
   if(!this.record.workbook?.components?.some(item=>item.componentId===CASH_FLOW_GUIDE_COMPONENT_ID))throw Error('现金流拆解台尚未保存。')
-  this.jump(CASH_FLOW_GUIDE_TREND.range)
+  // Show the chart alongside the finished component, preserving its source selection.
+  const {r0,c0}=parseRange(CASH_FLOW_GUIDE_TREND.range)
+  this.scrollToCell(r0,c0)
   const chart=this.record.workbook?.charts?.find(item=>item.chartId==='cash-flow-guide-trend')
   const view=this.engine?.objectViewport()
   if(chart&&!chart.layout&&view){
@@ -355,7 +357,6 @@ class SpreadsheetView{
    this.chartDefaults.set(chart.chartId,{...layout,x:Math.max(0,Math.min(layout.x,available-width)),width})
    this.positionChart(chart.chartId)
   }
-  return this.componentCards.get(CASH_FLOW_GUIDE_COMPONENT_ID)?.element
  }
  closeCashFlowGuideControls(){
   if(this.modal.dataset.docked==='smart')this.closeDialog()
@@ -859,13 +860,17 @@ class SpreadsheetView{
   const r=parseRange(value.trim())
   if(r.r1>=sheet.getMaxRows()||r.c1>=sheet.getMaxColumns())throw Error('区域超出当前工作表。')
   sheet.getRange(value.trim().toUpperCase()).activate()
-  const duration=smooth&&!this.win.matchMedia('(prefers-reduced-motion: reduce)').matches?320:undefined
-  try{sheet.scrollToCell(r.r0,r.c0,duration)}catch(error){
-   if(!errorMessage(error).includes('SheetsScrollRenderController'))throw error
-   this.win.requestAnimationFrame(()=>{try{if(this.current()?.getSheetId()===sheet.getSheetId())sheet.scrollToCell(r.r0,r.c0,duration)}catch{}})
-  }
+  this.scrollToCell(r.r0,r.c0,smooth)
   this.readSelection()
   if(reference)this.referenceSelection()
+ }
+ private scrollToCell(row:number,column:number,smooth=false){
+  const sheet=this.current();if(!sheet)return
+  const duration=smooth&&!this.win.matchMedia('(prefers-reduced-motion: reduce)').matches?320:undefined
+  try{sheet.scrollToCell(row,column,duration)}catch(error){
+   if(!errorMessage(error).includes('SheetsScrollRenderController'))throw error
+   this.win.requestAnimationFrame(()=>{try{if(this.current()?.getSheetId()===sheet.getSheetId())sheet.scrollToCell(row,column,duration)}catch{}})
+  }
  }
  private commitFormula(){
   if(!this.formulaDirty)return

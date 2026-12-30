@@ -321,8 +321,6 @@ it.each(['dispose','disabled','pointer-owner','detached','rejected'])('rejects a
 it('shows and commits each port connection separately and cancels the second without a late apply',async()=>{
  const f=await fixture(),{watch,quote,news}=seedBoard(f);await f.command('mount-board');await f.command('board-arrange');const p=pointerFixture(f)
  let reply;await React.act(async()=>{void f.send('board-link').then(value=>{reply=value})});await pump(()=>p.cues.length>0||reply);expect(reply,JSON.stringify(reply)).toBeUndefined()
- expect(p.cues[0].action).toBe('click');expect(p.target(p.cues[0]).matches('.ew-watch-meta [aria-live]')).toBe(true)
- p.reply(p.cues.shift());await pump(()=>p.cues.length>0)
  expect(p.cues[0]).toMatchObject({action:'drag',requestId:expect.any(String)})
  expect(Object.keys(p.cues[0]).sort()).toEqual(['runId','requestId','label','action','targetToken','fromTargetToken'].sort())
  expect(p.cues[0].fromTargetToken).toBe('run-a:'+p.cues[0].requestId+':from')
@@ -330,9 +328,8 @@ it('shows and commits each port connection separately and cancels the second wit
  const firstTargets=[p.target(p.cues[0],true),p.target(p.cues[0])]
  const spec=id=>f.workspace.getSnapshot().artifacts.find(node=>node.id===id).containerSpec
  expect(spec(quote.id).linkedWatchlistId).toBeUndefined();expect(spec(news.id).linkedSourceId).toBeUndefined()
- p.reply(p.cues[0]);await pump(()=>p.cues.length===2);expect(p.cues[1].action).toBe('click')
- expect(p.target(p.cues[1]).matches('.ew-quote-price-line strong')).toBe(true)
- p.reply(p.cues.pop());await pump(()=>p.cues.length===2)
+ p.reply(p.cues[0]);await pump(()=>p.cues.length===2)
+ expect(p.cues.map(cue=>cue.action)).toEqual(['drag','drag'])
  expect(firstTargets.map(target=>target.getAttribute('data-home-guide-cue-target'))).toEqual([null,null])
  expect(spec(quote.id).linkedWatchlistId).toBe(watch.id);expect(spec(news.id).linkedSourceId).toBeUndefined()
  expect(p.target(p.cues[1],true).dataset.financialPortNode).toBe(quote.id);expect(p.target(p.cues[1]).dataset.financialPortNode).toBe(news.id)
@@ -344,7 +341,7 @@ it('shows and commits each port connection separately and cancels the second wit
 it('types the stock code character by character through actual search and keeps three linked widgets persisted',async()=>{
  const f=await fixture(),{watch,quote,news}=seedBoard(f);await f.command('mount-board');await f.command('board-arrange');const p=pointerFixture(f,{automatic:true}),typed=[]
  f.doc.addEventListener('input',event=>{if(event.target.getAttribute?.('role')==='combobox')typed.push(event.target.value)},true)
- const linked=await f.command('board-link');expect(linked,JSON.stringify(linked)).toMatchObject({ok:true});expect(p.cues.filter(cue=>cue.action==='drag')).toHaveLength(2)
+ const linked=await f.command('board-link');expect(linked,JSON.stringify(linked)).toMatchObject({ok:true});expect(p.cues.map(cue=>cue.action)).toEqual(['drag','drag'])
  const added=await f.command('board-add');expect(added,JSON.stringify({added,typed:typeof typed==='undefined'?undefined:typed,nodes:f.workspace.getSnapshot().artifacts.map(n=>n.containerSpec)})).toMatchObject({ok:true})
  expect(typed).toEqual(['000858','000425'].flatMap(code=>Array.from({length:code.length},(_,index)=>code.slice(0,index+1))))
  const nodes=f.workspace.getSnapshot().artifacts

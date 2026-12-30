@@ -1,3 +1,5 @@
+import { contactAssistantEnabled, primaryAssistant } from '../messaging/contact-assistants.js'
+
 // The application chooses a venue, never a room key. Bind both ends to a
 // current session, a specific organization membership and its active theater.
 export async function admit(db, key, joining = false) {
@@ -6,11 +8,14 @@ export async function admit(db, key, joining = false) {
            p.theater_member AS chosen, coalesce(p.theater_legacy_member,
              (SELECT min(a.membership_id) FROM yigoutong_org_assignments a WHERE a.user_id=p.user_id HAVING count(*)=1)
            ) AS previous,
+           (${contactAssistantEnabled}) AS visible,
            coalesce(nullif(trim(u.display_name),''),u.username) AS name
     FROM sessions a JOIN users u ON u.id=a.user_id AND u.disabled=0
     JOIN yigoutong_org_assignments m ON m.user_id=u.id AND m.organization_id=?1
     JOIN digital_office_presence p ON p.user_id=u.id AND p.venue='theater'
     LEFT JOIN digital_office_settings s ON s.organization_id=m.organization_id
+    LEFT JOIN yigoutong_assistant_sync profile ON profile.user_id=u.id
+      AND profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'
     WHERE a.hash=?2 AND a.expires_at>unixepoch() AND u.id=?3 AND coalesce(s.current_area,'main')=?4
       AND (p.theater_member IS NULL OR p.theater_member=m.membership_id)
   `).bind(key.org, key.session, key.id, key.area).first()
@@ -34,6 +39,7 @@ export async function admit(db, key, joining = false) {
   }
   return {
     id: key.id,
+    visible: !!row.visible,
     name: [...row.name].slice(0, 48).join(''),
     member: row.member,
     presence: row.presence,

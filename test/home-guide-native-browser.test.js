@@ -272,7 +272,7 @@ it('rejects an insufficient single-column viewport without shrinking components 
   expect(after.cells).toEqual(before);expect(after.nodes.every(node=>!node.containerSpec.linkedSourceId&&!node.containerSpec.linkedWatchlistId)).toBe(true);expect(after.nodes.find(node=>node.containerSpec.widget==='quote').height).toBeGreaterThanOrEqual(600);expect(after.selection.selectedNodeIds).toEqual([]);expect(after.viewport.scale).toBe(1);await preserved(page);expect(errors).toEqual([])
  }finally{await page.close()}
 },30000)
-it('uses one visible Arrange and the real pointer selection, connection pulses, sink and persistence without demo receipts',async()=>{
+it('uses one visible Arrange and direct port drags with connection pulses and persistence, without component clicks',async()=>{
  const{page,errors}=await fixture({nativeLayout:true,width:1900,height:1400,guideTop:34,guideBottom:10,reducedMotion:'no-preference'})
  try{
   await page.evaluate(()=>{
@@ -282,18 +282,25 @@ it('uses one visible Arrange and the real pointer selection, connection pulses, 
    const p=window.guideProbe;p.gesture={arranges:0,cues:[],selects:[],eligible:0,drafts:0,targets:0,receipts:0,legacyLines:0}
    document.addEventListener('click',event=>{if(event.target.closest('[data-research-global-arrange]'))p.gesture.arranges++})
    const observer=new MutationObserver(()=>{const g=p.gesture;if(document.querySelector('[data-canvas-action-receipt]'))g.receipts++;if(document.querySelector('[data-home-guide-connection]'))g.legacyLines++});observer.observe(document.body,{subtree:true,childList:true})
-   window.addEventListener('sherlock:home-guide-cue',event=>{const d=event.detail;if(!d.requestId)return;const find=token=>[...document.querySelectorAll('[data-home-guide-cue-target]')].find(node=>node.getAttribute('data-home-guide-cue-target')===token),target=find(d.targetToken),fromTarget=find(d.fromTargetToken);p.gesture.cues.push({label:d.label,action:d.action,selected:[...p.registry.for('guide-browser-session').getSnapshot().selection.selectedNodeIds]});
+   window.addEventListener('sherlock:home-guide-cue',event=>{const d=event.detail;if(!d.requestId)return;const find=token=>[...document.querySelectorAll('[data-home-guide-cue-target]')].find(node=>node.getAttribute('data-home-guide-cue-target')===token),target=find(d.targetToken),fromTarget=find(d.fromTargetToken);p.gesture.cues.push({label:d.label,action:d.action,card:target.closest('[data-research-node-id]')?.dataset.researchNodeId,selected:[...p.registry.for('guide-browser-session').getSnapshot().selection.selectedNodeIds]});
     void pointer.perform({target,fromTarget,action:d.action,onFrame:frame=>{window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-progress',{detail:{runId:d.runId,requestId:d.requestId,...frame}}));const available=document.querySelector('[data-drop-eligible]:not([data-drop-target])');if(available){p.gesture.eligible++;p.gesture.pulse=getComputedStyle(available,'::after').animationName}if(document.querySelector('.ew-financial-connection-draft'))p.gesture.drafts++;if(document.querySelector('[data-drop-target]'))p.gesture.targets++}}).then(()=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:d.runId,requestId:d.requestId,ok:true}})),error=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-cue-reply',{detail:{runId:d.runId,requestId:d.requestId,ok:false,message:error.message}})))
    })
    p.stopPointer=()=>{abort.abort();pointer.dispose();observer.disconnect()}
   })
-  for(const step of ['mount-board','board-indices','board-watchlist','board-quote','board-arrange-foundation','board-news','board-announcements','board-calendar','board-arrange','board-link']){const reply=await command(page,step,{},30000);if(!reply.ok){await writeFile('/tmp/sherlock-research-demo-pointer-feedback-20261102/native-debug.json',JSON.stringify(await page.evaluate(()=>({gesture:window.guideProbe.gesture,html:document.getElementById('guide-host').outerHTML,selected:window.guideProbe.registry.for('guide-browser-session').getSnapshot().selection})),null,2));await page.screenshot({path:'/tmp/sherlock-research-demo-pointer-feedback-20261102/native-debug.png'})}expect(reply,step+': '+reply.message).toMatchObject({ok:true})}
+  for(const step of ['mount-board','board-library','board-indices','board-watchlist','board-quote','board-arrange-foundation','board-news','board-announcements','board-arrange','board-link']){const reply=await command(page,step,{},30000);if(!reply.ok){await writeFile('/tmp/sherlock-research-demo-pointer-feedback-20261102/native-debug.json',JSON.stringify(await page.evaluate(()=>({gesture:window.guideProbe.gesture,html:document.getElementById('guide-host').outerHTML,selected:window.guideProbe.registry.for('guide-browser-session').getSnapshot().selection})),null,2));await page.screenshot({path:'/tmp/sherlock-research-demo-pointer-feedback-20261102/native-debug.png'})}expect(reply,step+': '+reply.message).toMatchObject({ok:true})}
   const result=await page.evaluate(()=>{const p=window.guideProbe,w=p.registry.for('guide-browser-session');return{...p.gesture,nodes:w.getSnapshot().artifacts,selection:w.getSnapshot().selection,saved:[...p.memory.entries()]}})
   expect(result.arranges).toBe(1);expect(result.eligible).toBeGreaterThan(1);expect(result.pulse).toContain('ew-financial-port-available');expect(result.drafts).toBeGreaterThan(1);expect(result.targets).toBeGreaterThan(0);expect(result.legacyLines).toBe(0);expect(result.receipts).toBe(0)
-  const sourceClicks=result.cues.filter(cue=>cue.action==='click'&&/^选择(自选股|行情)组件$/.test(cue.label)),drags=result.cues.filter(cue=>cue.action==='drag');expect(sourceClicks).toHaveLength(2);expect(sourceClicks[0].selected).toEqual([]);expect(drags).toHaveLength(3)
-  const id=kind=>result.nodes.find(node=>node.containerSpec.widget===kind).id;expect(drags.map(cue=>cue.selected)).toEqual([[id('watchlist')],[id('quote')],[id('quote')]])
+  expect(result.cues.filter(cue=>cue.action==='click'&&cue.card)).toEqual([])
+  const drags=result.cues.filter(cue=>cue.action==='drag')
+  expect(drags).toHaveLength(3)
+  expect(drags[0].selected).toEqual([])
+  const id=kind=>result.nodes.find(node=>node.containerSpec.widget===kind).id
   expect(result.nodes.find(node=>node.id===id('quote')).containerSpec.linkedWatchlistId).toBe(id('watchlist'));expect(result.nodes.find(node=>node.id===id('news')).containerSpec.linkedSourceId).toBe(id('quote'));expect(result.nodes.find(node=>node.id===id('announcements')).containerSpec.linkedSourceId).toBe(id('quote'));expect(result.selection.selectedNodeIds).toEqual([]);expect(JSON.stringify(result.saved)).toContain(id('quote'))
   await page.screenshot({path:'/tmp/sherlock-research-demo-pointer-feedback-20261102/native-demo-no-receipt.png'})
+  expect(result.nodes).toHaveLength(5)
+  await succeeds(page,'board-add')
+  const switched=await page.evaluate(()=>window.guideProbe.registry.for('guide-browser-session').getSnapshot().artifacts.map(n=>n.containerSpec))
+  for(const widget of ['quote','news','announcements'])expect(switched.find(spec=>spec.widget===widget).symbols[0].code).toBe('000858')
   // A normal user canvas action still exposes its undo receipt.
   await page.evaluate(async()=>{const w=window.guideProbe.registry.for('guide-browser-session'),node=w.getSnapshot().artifacts.find(node=>node.containerSpec.widget==='watchlist'),state=await w.canvasAction('inspect',{ids:[node.id]});await w.canvasAction('apply',{requestId:'real-user-after-guide',revision:state.revision,changes:[{op:'update',id:node.id,fields:{title:'用户更名'}}]})})
   await expect.poll(()=>page.locator('[data-canvas-action-receipt]').count()).toBe(1)
@@ -313,23 +320,24 @@ it('cancels a real in-flight native connection and clears its pulses, draft and 
   await expect.poll(()=>page.locator('[data-drop-eligible]').count(),{timeout:10000}).toBeGreaterThan(0);expect(await page.locator('.ew-financial-connection-draft').count()).toBe(1)
   expect(await page.locator('[data-financial-link]').count()).toBe(0);await page.screenshot({path:'/tmp/sherlock-research-demo-pointer-feedback-20261102/native-inflight-pulse.png'})
   await succeeds(page,'dispose');expect(await pending).toMatchObject({ok:false})
+  expect(await page.evaluate(()=>window.guideProbe.registry.for('guide-browser-session').getSnapshot().selection.selectedNodeIds)).toEqual([])
   expect(await page.locator('[data-drop-eligible],[data-drop-target],.ew-financial-connection-draft').count()).toBe(0)
   expect(await page.evaluate(()=>window.guideProbe.registry.for('guide-browser-session').getSnapshot().artifacts.some(node=>node.containerSpec.linkedWatchlistId||node.containerSpec.linkedSourceId))).toBe(false)
   await page.evaluate(()=>{const p=window.guideProbe;p.connectionAbort.abort();p.releaseConnection?.();p.connectionPointer.dispose()});expect(await page.locator('[data-home-guide-hover]').count()).toBe(0);await preserved(page);expect(errors).toEqual([])
  }finally{await page.close()}
 },30000)
-it('lets a real user selection interrupt the source-click cue without selecting or linking over it',async()=>{
+it('lets a real user selection interrupt the first port drag without selecting or linking over it',async()=>{
  const{page,errors}=await fixture({nativeLayout:true,width:1900,height:1400,guideTop:34,guideBottom:10})
  try{
-  await page.evaluate(()=>{const p=window.guideProbe,host=document.getElementById('guide-host');host.style.left='0px';host.style.right='384px';document.documentElement.dataset.homeGuidePointerRun='guide-browser-run';window.addEventListener('sherlock:home-guide-cue',event=>{const d=event.detail;if(!d.requestId)return;if(d.action==='click'&&d.label==='选择自选股组件'){p.heldSourceClick=d;return}void p.ackCue(d)})})
+  await page.evaluate(()=>{const p=window.guideProbe,host=document.getElementById('guide-host');host.style.left='0px';host.style.right='384px';document.documentElement.dataset.homeGuidePointerRun='guide-browser-run';window.addEventListener('sherlock:home-guide-cue',event=>{const d=event.detail;if(!d.requestId)return;if(d.action==='drag'){p.heldDrag=d;return}void p.ackCue(d)})})
   for(const step of ['mount-board','board-watchlist','board-quote','board-news','board-arrange'])await succeeds(page,step)
   const pending=command(page,'board-link',{},20000)
-  await expect.poll(()=>page.evaluate(()=>!!window.guideProbe.heldSourceClick)).toBe(true)
+  await expect.poll(()=>page.evaluate(()=>!!window.guideProbe.heldDrag)).toBe(true)
   const quote=page.locator('#guide-host [data-financial-widget="quote"]').locator('xpath=ancestor::*[@data-research-node-id][1]')
   await quote.locator('.ew-grid-header').click({position:{x:50,y:12}})
   const selected=await page.evaluate(()=>window.guideProbe.registry.for('guide-browser-session').getSnapshot().selection)
   expect(selected.selectedNodeIds).toHaveLength(1)
-  await page.evaluate(()=>window.guideProbe.ackCue(window.guideProbe.heldSourceClick));expect(await pending).toMatchObject({ok:false})
+  await page.evaluate(()=>window.guideProbe.ackCue(window.guideProbe.heldDrag));expect(await pending).toMatchObject({ok:false})
   const result=await page.evaluate(()=>{const w=window.guideProbe.registry.for('guide-browser-session');return{selection:w.getSnapshot().selection,linked:w.getSnapshot().artifacts.some(node=>node.containerSpec.linkedWatchlistId||node.containerSpec.linkedSourceId)}})
   expect(result.selection).toEqual(selected);expect(result.linked).toBe(false);expect(await page.locator('.ew-financial-connection-draft,[data-drop-eligible],[data-home-guide-hover]').count()).toBe(0);await succeeds(page,'dispose');expect(await page.evaluate(()=>window.guideProbe.registry.for('guide-browser-session').getSnapshot().selection)).toEqual(selected);await preserved(page);expect(errors).toEqual([])
  }finally{await page.close()}
@@ -337,7 +345,20 @@ it('lets a real user selection interrupt the source-click cue without selecting 
 it('selects only the outgoing component during each real port drag',async()=>{
  const{page,errors}=await fixture({nativeLayout:true,width:1900,height:1400,guideTop:34,guideBottom:10})
  try{
-  await page.evaluate(()=>{const host=document.getElementById('guide-host');host.style.left='0px';host.style.right='384px';document.documentElement.dataset.homeGuidePointerRun='guide-browser-run';window.guideProbe.sourceSelections=[];window.addEventListener('sherlock:home-guide-cue',event=>{const d=event.detail;if(!d.requestId)return;const find=token=>[...document.querySelectorAll('[data-home-guide-cue-target]')].find(node=>node.getAttribute('data-home-guide-cue-target')===token);if(d.action==='drag')window.guideProbe.sourceSelections.push({source:find(d.fromTargetToken).dataset.financialPortNode,target:find(d.targetToken).dataset.financialPortNode,selected:[...window.guideProbe.registry.for('guide-browser-session').getSnapshot().selection.selectedNodeIds]});window.guideProbe.ackCue(d)})})
+  await page.evaluate(()=>{
+   const p=window.guideProbe,host=document.getElementById('guide-host')
+   host.style.left='0px';host.style.right='384px';document.documentElement.dataset.homeGuidePointerRun='guide-browser-run'
+   p.sourceSelections=[]
+   window.addEventListener('sherlock:home-guide-cue',async event=>{
+    const d=event.detail
+    if(!d.requestId)return
+    if(d.action!=='drag')return p.ackCue(d)
+    const id=token=>document.querySelector('[data-home-guide-cue-target="'+token+'"]').dataset.financialPortNode
+    const source=id(d.fromTargetToken),target=id(d.targetToken)
+    await p.ackCue(d)
+    p.sourceSelections.push({source,target,selected:[...p.registry.for('guide-browser-session').getSnapshot().selection.selectedNodeIds]})
+   })
+  })
   for(const step of ['mount-board','board-indices','board-watchlist','board-quote','board-news','board-announcements','board-calendar','board-arrange','board-link'])await succeeds(page,step)
   const drags=await page.evaluate(()=>window.guideProbe.sourceSelections);expect(drags).toHaveLength(3);for(const drag of drags){expect(drag.selected).toEqual([drag.source]);expect(drag.selected).not.toContain(drag.target)}
   await preserved(page);expect(errors).toEqual([])
@@ -413,7 +434,8 @@ it.each([{width:1255,height:818,deviceScaleFactor:1.1,right:348},{width:1380,hei
   await page.screenshot({path:output+'/four-cards-linked.png'});await writeFile(output+'/framing.json',JSON.stringify({before,...result,finalGeometry},null,2))
   expect(finalGeometry.chart.height).toBeGreaterThan(80);expect(finalGeometry.chart.top).toBeGreaterThan(finalGeometry.quote.top);expect(finalGeometry.chart.bottom).toBeLessThan(finalGeometry.quote.bottom);
   expect(result.frames.length).toBeGreaterThan(20);expect(result.frames.some(frame=>frame.phase==='dragging')).toBe(true);expect(new Set(result.frames.filter(frame=>frame.phase==='dragging').map(frame=>frame.draftPath).filter(Boolean)).size).toBeGreaterThan(5)
-  for(const frame of result.frames){expect(frame.cards).toHaveLength(4);expect(frame.selected).toEqual([frame.source]);expect(frame.selected).not.toContain(frame.target);const available=frame.canvas.bottom-frame.canvas.top-24,span=Math.max(...frame.cards.map(card=>card.bottom))-Math.min(...frame.cards.map(card=>card.top));for(const port of frame.ports){expect(port.top).toBeGreaterThanOrEqual(frame.canvas.top-1);expect(port.bottom).toBeLessThanOrEqual(frame.canvas.bottom-12)}for(const card of frame.cards){if(span<=available){expect(card.top,card.widget+' complete header when four normal cards fit').toBeGreaterThanOrEqual(frame.canvas.top-1);expect(card.bottom).toBeLessThanOrEqual(frame.canvas.bottom-12)}expect(card.left).toBeGreaterThanOrEqual(frame.canvas.left-1);expect(card.right).toBeLessThanOrEqual(frame.canvas.right+1);expect(parseFloat(card.font)).toBeGreaterThanOrEqual(11);expect(card.height).toBeGreaterThanOrEqual(['watchlist','quote'].includes(card.widget)?600:340);if(card.widget==='quote'&&card.chartHeight!==null)expect(card.chartHeight).toBeGreaterThan(80)}}
+  expect(result.frames[0]).toMatchObject({phase:'pressed',selected:[]})
+  for(const frame of result.frames){expect(frame.cards).toHaveLength(4);if(frame.draftPath||frame.phase==='released')expect(frame.selected).toEqual([frame.source]);expect(frame.selected).not.toContain(frame.target);const available=frame.canvas.bottom-frame.canvas.top-24,span=Math.max(...frame.cards.map(card=>card.bottom))-Math.min(...frame.cards.map(card=>card.top));for(const port of frame.ports){expect(port.top).toBeGreaterThanOrEqual(frame.canvas.top-1);expect(port.bottom).toBeLessThanOrEqual(frame.canvas.bottom-12)}for(const card of frame.cards){if(span<=available){expect(card.top,card.widget+' complete header when four normal cards fit').toBeGreaterThanOrEqual(frame.canvas.top-1);expect(card.bottom).toBeLessThanOrEqual(frame.canvas.bottom-12)}expect(card.left).toBeGreaterThanOrEqual(frame.canvas.left-1);expect(card.right).toBeLessThanOrEqual(frame.canvas.right+1);expect(parseFloat(card.font)).toBeGreaterThanOrEqual(11);expect(card.height).toBeGreaterThanOrEqual(['watchlist','quote'].includes(card.widget)?600:340);if(card.widget==='quote'&&card.chartHeight!==null)expect(card.chartHeight).toBeGreaterThan(80)}}
   for(const frame of result.frames.filter(frame=>frame.phase==='dragging')){
    const source=frame.cards.find(card=>card.id===frame.source)
    const visible=Math.max(0,Math.min(source.bottom,frame.canvas.bottom-12)-Math.max(source.top,frame.canvas.top+12))
@@ -447,6 +469,12 @@ it.each([{width:1460,height:1000},{width:580,height:1000},{width:1080,height:640
   expect(watch.containerSpec.symbols.map(s=>s.market+':'+s.code)).toEqual(['US:AAPL','SH:600900','SH:601138','SZ:000858','SZ:000425'])
   expect(watch.containerSpec.symbols[0].name).toBe('苹果');expect(indices.containerSpec.symbols.map(s=>s.code)).toEqual(['000300','000001','399001','399006','000688','000016','^GSPC','^IXIC','^NDX','^RUT'])
   expect(watch.containerSpec.selectedSymbol).toBe('SZ:000858');expect(quote.containerSpec.symbols[0].code).toBe('000858')
+  for(const code of ['600900','000858'])for(const action of ['quotes','history']){
+   const requests=state.requests.filter(r=>r.action===action&&r.symbols?.length===1&&r.symbols[0].code===code)
+   expect(requests.length).toBeGreaterThan(0)
+   expect(requests.every(r=>r.source==='backup')).toBe(true)
+  }
+  expect(state.disk.find(n=>n.id===quote.id).containerSpec).toMatchObject({dataSource:'backup',selectedSymbol:'SZ:000858'})
   expect(quote.containerSpec.linkedWatchlistId).toBe(watch.id);expect(news.containerSpec.linkedSourceId).toBe(quote.id);expect(announcements.containerSpec.linkedSourceId).toBe(quote.id)
   if(width>1000&&!stacked)expect(indices.width).toBeGreaterThan(watch.width*1.9);expect(calendar.width).toBe(indices.width)
   if(width>1000&&!stacked){expect(watch.y).toBe(quote.y);expect(news.y).toBe(announcements.y);expect(watch.x).toBeLessThan(quote.x);expect(news.x).toBeLessThan(announcements.x)}else{expect(watch.width).toBe(indices.width);expect(watch.y).toBeLessThan(quote.y);expect(news.y).toBeLessThan(announcements.y);expect(indices.height).toBeGreaterThanOrEqual(410)}
@@ -635,7 +663,7 @@ it.each(['hidden','visible'])('finishes native arrange without chasing an option
   await page.evaluate(()=>{window.guideProbe.arrangePointer=window.guideProbe.createPointer({runId:'guide-browser-run',signal:new AbortController().signal,wait:ms=>new Promise(resolve=>setTimeout(resolve,ms)),waitUntilPlaying:()=>Promise.resolve()})})
   const before=await page.evaluate(()=>window.guideProbe.registry.for('guide-browser-session').getSnapshot().artifacts.map(node=>node.id))
   expect(await command(page,'board-arrange')).toMatchObject({ok:true})
-  expect(await page.evaluate(()=>window.guideProbe.arrangeCues.some(cue=>cue.label==='整理六个组件，保留完整阅读空间'&&cue.action==='click'))).toBe(true)
+  expect(await page.evaluate(()=>window.guideProbe.arrangeCues.some(cue=>cue.label==='整理看板，保留完整阅读空间'&&cue.action==='click'))).toBe(true)
   expect(await page.evaluate(()=>window.guideProbe.arrangeCues.some(cue=>cue.label==='关闭整理结果提示'))).toBe(false)
   expect(await page.evaluate(()=>window.guideProbe.registry.for('guide-browser-session').getSnapshot().artifacts.map(node=>node.id))).toEqual(before)
   expect(await page.locator('[data-home-guide-cue-target]').count()).toBe(0);await preserved(page);expect(errors).toEqual([])
@@ -841,9 +869,10 @@ it('runs the live-bridge board tutorial on the real native canvas and retains th
     await expect.poll(() => widget(page, 'news').locator('.ew-news-list').textContent()).toMatch(/行情桥测试新闻/)
     expect(await widget(page,'news').locator('.ew-financial-footer').innerText()).toContain('行情桥测试服务')
     await expect.poll(() => widget(page, 'watchlist').locator('[data-stock-code]').count()).toBe(3)
-    const firstPrice = await widget(page, 'quote').locator('.ew-quote-price-line').textContent()
-    await widget(page, 'watchlist').locator('[data-stock-code]').nth(1).click()
-    await expect.poll(() => widget(page, 'quote').locator('.ew-quote-price-line').textContent()).not.toBe(firstPrice)
+    const quoteLine = widget(page, 'quote').locator('.ew-quote-price-line')
+    await expect.poll(() => quoteLine.textContent()).toContain('长江电力')
+    await widget(page, 'watchlist').locator('[data-stock-code="601138"]').click()
+    await expect.poll(() => quoteLine.textContent()).toContain('工业富联')
     await succeeds(page, 'board-add')
     await expect.poll(() => widget(page, 'watchlist').locator('[data-stock-code]').count()).toBe(5)
     await expect.poll(() => widget(page, 'quote').locator('.ew-quote-price-line strong').textContent()).toContain('101.00')
@@ -1219,7 +1248,12 @@ it.each([
   expect(result.nodes.filter(n=>n.linked)).toHaveLength(3);expect(result.viewport.scale).toBe(1)
   const dragging=result.trace.drags.filter(frame=>frame.phase==='dragging');expect(dragging.length).toBeGreaterThanOrEqual(options.reducedMotion==='reduce'?3:6);expect(dragging.some(frame=>frame.eligible>0)).toBe(true)
   expect(new Set(dragging.map(frame=>frame.path).filter(Boolean)).size).toBeGreaterThanOrEqual(options.reducedMotion==='reduce'?3:6)
-  for(const frame of result.trace.drags){if(!['pressed','dragging','released'].includes(frame.phase))continue;expect(frame.selected).toEqual([frame.source]);for(const port of frame.ports){expect(port.top).toBeGreaterThanOrEqual(frame.canvas.top-1);expect(port.bottom).toBeLessThanOrEqual(frame.canvas.bottom-12)}}
+  expect(result.trace.drags.find(frame=>frame.phase==='pressed').selected).toEqual([])
+  for(const frame of result.trace.drags){
+   if(!['pressed','dragging','released'].includes(frame.phase))continue
+   if(frame.path||frame.phase==='released')expect(frame.selected).toEqual([frame.source])
+   for(const port of frame.ports){expect(port.top).toBeGreaterThanOrEqual(frame.canvas.top-1);expect(port.bottom).toBeLessThanOrEqual(frame.canvas.bottom-12)}
+  }
   for(const frame of staged.frames)for(const rect of frame.rects)if(rect.font)expect(parseFloat(rect.font)).toBeGreaterThanOrEqual(11)
   await preserved(page);expect(errors).toEqual([])
  }finally{await page.close()}

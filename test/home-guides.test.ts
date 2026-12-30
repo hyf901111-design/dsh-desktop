@@ -329,9 +329,9 @@ test.each(['after resume','while reopening','retry also fails'] as const)('one C
  }
 })
 
-test('builds all six board components after native readiness, with reading time after each completed action',async()=>{
+test('builds the five linked board components after native readiness, with reading time after each completed action',async()=>{
  vi.useFakeTimers();const f=fixture(),commands:string[]=[];let mount:any,library:any,handoff:any
- const scenes:[string,number][]=[['board-library',900],['board-indices',1400],['board-watchlist',1100],['board-quote',1100],['board-arrange-foundation',1800],['board-news',1100],['board-announcements',1200],['board-calendar',1000],['board-arrange',3000],['board-link',2200],['board-add',2200],['board-smart-container',1000],['board-smart-generate',3000]]
+ const scenes:[string,number][]=[['board-library',900],['board-indices',1400],['board-watchlist',1100],['board-quote',1100],['board-arrange-foundation',1800],['board-news',1100],['board-announcements',1200],['board-arrange',1700],['board-link',1900],['board-add',2600]]
  const reply=(detail:any)=>window.dispatchEvent(new CustomEvent('sherlock:home-guide-native-reply',{detail:{requestId:detail.requestId,runId:detail.runId,ok:true}}))
  const receive=(event:Event)=>{const detail=(event as CustomEvent).detail;commands.push(detail.command);if(detail.command==='mount-board')mount=detail;else if(detail.command==='board-library')library=detail;else if(detail.command==='board-handoff')handoff=detail;else if(detail.command!=='dispose')reply(detail)}
  window.addEventListener('sherlock:home-guide-native-request',receive)
@@ -348,7 +348,7 @@ test('builds all six board components after native readiness, with reading time 
    const hold=scenes[index]![1]
    if(index===7){
     await vi.advanceTimersByTimeAsync(300);visibility(true)
-    await vi.advanceTimersByTimeAsync(5000);expect(commands.at(-1)).toBe('board-calendar')
+    await vi.advanceTimersByTimeAsync(5000);expect(commands.at(-1)).toBe('board-arrange')
     visibility(false);await vi.advanceTimersByTimeAsync(hold-301)
    }else await vi.advanceTimersByTimeAsync(hold-1)
    expect(commands.at(-1)).toBe(scenes[index]![0]);await vi.advanceTimersByTimeAsync(1)
@@ -361,15 +361,15 @@ test('builds all six board components after native readiness, with reading time 
  }finally{window.removeEventListener('sherlock:home-guide-native-request',receive)}
 })
 
-test('stops the board on a failed calendar action before linking, selecting stocks or claiming a saved result',async()=>{
+test('stops the board on a failed arrange action before linking, selecting stocks or claiming a saved result',async()=>{
  vi.useFakeTimers();const f=fixture(),commands:string[]=[]
- const receive=(event:Event)=>{const detail=(event as CustomEvent).detail;commands.push(detail.command);if(detail.command==='dispose')return;window.dispatchEvent(new CustomEvent('sherlock:home-guide-native-reply',{detail:{requestId:detail.requestId,runId:detail.runId,ok:detail.command!=='board-calendar',message:detail.command==='board-calendar'?'日历工具未能打开':undefined}}))}
+ const receive=(event:Event)=>{const detail=(event as CustomEvent).detail;commands.push(detail.command);if(detail.command==='dispose')return;window.dispatchEvent(new CustomEvent('sherlock:home-guide-native-reply',{detail:{requestId:detail.requestId,runId:detail.runId,ok:detail.command!=='board-arrange',message:detail.command==='board-arrange'?'看板未能整理':undefined}}))}
  window.addEventListener('sherlock:home-guide-native-request',receive)
  try{
   await f.controller.start('board');await vi.advanceTimersByTimeAsync(50000)
-  expect(commands).toEqual(['mount-board','board-library','board-indices','board-watchlist','board-quote','board-arrange-foundation','board-news','board-announcements','board-calendar'])
+  expect(commands).toEqual(['mount-board','board-library','board-indices','board-watchlist','board-quote','board-arrange-foundation','board-news','board-announcements','board-arrange'])
   expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('error')
-  expect(document.querySelector('.odyssey-home-guide-status')?.textContent).toBe('日历工具未能打开')
+  expect(document.querySelector('.odyssey-home-guide-status')?.textContent).toBe('看板未能整理')
   expect(document.querySelector('.odyssey-home-guide-fault')?.hasAttribute('hidden')).toBe(false)
  }finally{window.removeEventListener('sherlock:home-guide-native-request',receive)}
 })
@@ -379,7 +379,7 @@ test('keeps the stock search budget at ninety active seconds while excluding pau
  const receive=(event:Event)=>{const detail=(event as CustomEvent).detail;if(detail.command==='board-add'){adding=true;return}if(detail.command!=='dispose')window.dispatchEvent(new CustomEvent('sherlock:home-guide-native-reply',{detail:{requestId:detail.requestId,runId:detail.runId,ok:true}}))}
  window.addEventListener('sherlock:home-guide-native-request',receive)
  try{
-  await f.controller.start('board');await vi.advanceTimersByTimeAsync(14800);expect(adding).toBe(true)
+  await f.controller.start('board');await vi.advanceTimersByTimeAsync(12200);expect(adding).toBe(true)
   await vi.advanceTimersByTimeAsync(35000);expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('playing')
   visibility(true);await vi.advanceTimersByTimeAsync(120000)
   expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('paused')
@@ -409,18 +409,18 @@ test('PPT assigns reading holds to the visible work without an introduction or b
  expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['brief'])
  expect(document.querySelector('.odyssey-home-guide-status')?.textContent).not.toContain('离线')
  expect(document.querySelector('.pI_x6G_centerCol')?.getAttribute('style')||'').not.toContain('controls-height')
- await vi.advanceTimersByTimeAsync(1599);expect(f.runStep).toHaveBeenCalledTimes(1)
+ await vi.advanceTimersByTimeAsync(279);expect(f.runStep).toHaveBeenCalledTimes(1)
  await vi.advanceTimersByTimeAsync(1);expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['brief','send'])
  await vi.advanceTimersByTimeAsync(700);expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['brief','send','plan'])
- await vi.advanceTimersByTimeAsync(2599);expect(f.runStep).toHaveBeenCalledTimes(3)
+ await vi.advanceTimersByTimeAsync(2149);expect(f.runStep).toHaveBeenCalledTimes(3)
  await vi.advanceTimersByTimeAsync(1);expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['brief','send','plan','layout'])
- await vi.advanceTimersByTimeAsync(2599);expect(f.runStep).toHaveBeenCalledTimes(4)
+ await vi.advanceTimersByTimeAsync(2099);expect(f.runStep).toHaveBeenCalledTimes(4)
  await vi.advanceTimersByTimeAsync(1);expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['brief','send','plan','layout','deliver'])
 })
 
-test('hands the saved scene back to the real client after completion',async()=>{
+test('corrects one verified figure and returns the saved note without repeating the edit flow',async()=>{
  vi.useFakeTimers();const f=fixture();await f.controller.start('note');await vi.advanceTimersByTimeAsync(50000)
- expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review','consensus-select','consensus-optimize','consensus-replace','select','growth-evidence','optimize','replace','note-select-paragraph','note-rewrite','note-rewrite-apply','note-task-compose','note-task-review','note-task-apply','note-task-saved','note-return-top']);expect(f.flush).toHaveBeenCalledOnce();expect(f.release).toHaveBeenCalledOnce()
+ expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review','select','growth-evidence','optimize','replace','note-return-top']);expect(f.flush).toHaveBeenCalledOnce();expect(f.release).toHaveBeenCalledOnce()
  expect(document.querySelector('[data-home-guide]')).toBeNull();expect(document.querySelector('.odyssey-home-guide-pointer')).toBeNull();expect(f.text.parentElement?.inert).toBe(false)
 })
 test('keeps mount and completion save faults visible without playback controls',async()=>{
@@ -465,7 +465,7 @@ test('pauses a newly opened note before its first actor action when the native e
 test('preserves a note review readiness budget across window blur and resumes the same step on focus',async()=>{
  vi.useFakeTimers();const f=fixture();let reviewed=false
  f.runStep.mockImplementation(async step=>{if(step==='review'){await f.adapters.mountNotes.mock.calls[0]![2].wait(10000);reviewed=true}})
- await f.controller.start('note');await vi.advanceTimersByTimeAsync(11300);expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review'])
+ await f.controller.start('note');await vi.advanceTimersByTimeAsync(9150);expect(f.runStep.mock.calls.map(call=>call[0])).toEqual(['write','note-chart-compose','note-chart-review','note-chart-apply','note-write-middle','note-slash-quote','note-quote-configure','note-write-tail','challenge','review'])
  await vi.advanceTimersByTimeAsync(500);focus(false);await vi.advanceTimersByTimeAsync(35000)
  expect(reviewed).toBe(false);expect(document.querySelector<HTMLElement>('[data-home-guide]')?.dataset.phase).toBe('paused');expect(f.release).not.toHaveBeenCalled()
  focus(true);await vi.advanceTimersByTimeAsync(9499);expect(reviewed).toBe(false);await vi.advanceTimersByTimeAsync(1);expect(reviewed).toBe(true)
@@ -526,7 +526,7 @@ test('records a real window-blur pause, foreground resume and reset cancellation
  }finally{info.mockRestore()}
 })
 
-test('pauses and resumes the independent presentation editor, preserving the cross-page mark and review scenes for native handoff',async()=>{
+test('pauses and resumes the independent presentation editor, preserving the single chart mark and review scenes for native handoff',async()=>{
  vi.useFakeTimers();const f=fixture()
  await f.controller.start('presentation-edit',{replay:true});await vi.advanceTimersByTimeAsync(1)
  const control=(label:string)=>f.header.querySelector<HTMLButtonElement>('button[aria-label="'+label+'"]')
@@ -534,7 +534,7 @@ test('pauses and resumes the independent presentation editor, preserving the cro
  control('暂停演示')!.click();await vi.advanceTimersByTimeAsync(30000)
  expect(f.runStep.mock.calls.flat()).toEqual(['enter'])
  control('继续播放演示')!.click();await vi.advanceTimersByTimeAsync(32000)
- expect(f.runStep.mock.calls.flat()).toEqual(['enter','library','drag-import','ask-notes','notes','review-notes','mark-chart','mark-table','revise-chart','review-chart','select-title','revise-title','select-notes','revise-notes','return-first','play','narrate','finish'])
+ expect(f.runStep.mock.calls.flat()).toEqual(['enter','library','drag-import','ask-notes','notes','review-notes','mark-chart','revise-chart','select-title','revise-title','select-notes','revise-notes','return-first','play','narrate','finish'])
  expect(f.requests.filter(row=>row.command==='activate-title')).toHaveLength(1)
  expect(f.flush).toHaveBeenCalledOnce();expect(f.release).toHaveBeenCalledOnce()
  expect(document.querySelector('[data-home-guide]')).toBeNull()
@@ -615,7 +615,7 @@ test('poster playback uses the visible canvas toolbar even when an older workspa
 })
 
 for (const interrupt of [false,true]) test.each([
- ['board','board-smart-generate'],['workbench','wb-24'],['spreadsheet','component-theme'],
+ ['board','board-add'],['workbench','wb-24'],['spreadsheet','component-theme'],
  ['note','note-return-top'],['ppt','open'],['presentation-edit','finish'],['report','open'],['image-poster','poster-edit'],
 ] as const)('%s reaches its last scene %s once '+(interrupt?'after manual and background pauses':'uninterrupted'),async(kind,last)=>{
  vi.useFakeTimers()

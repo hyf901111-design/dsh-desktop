@@ -33,12 +33,12 @@ export const HOME_OPERATIONS_COPY = {
     cards: ['创建研究看板', '撰写研究笔记', '制作演示文稿', '制作研究报告'],
     cases: {
       board: ['研究看板', '快速创建行情看板', '通过研究模式，快速创建自选行情看板，以了解研究看板基础功能。'],
-      note: ['笔记随航', '体验有AI护航的文档', '打开示例笔记，体验 AI 追问观点、\n核查事实，发现研究中的盲点。'],
+      note: ['笔记随航', '体验有AI护航的文档', '在笔记中画图、插入行情，\n用 AI 随航核对原始报告，修正环比数据。'],
       ppt: ['演示文稿', '了解PPT制作能力', '通过案例回看从需求到成稿的过程，\n了解 EWork 制作 PPT 的效果。'],
       report: ['研究报告', '从问题到研报', '从检索资料到形成观点，\n回看研究过程，查看完整研报。'],
       workbench: ['自由搭建', '生成专属研究工作台', '描述研究需求，观看 AI 自由组合组件，\n生成可交互的研究工作台。'],
       spreadsheet: ['表格分析', '复杂表格简单处理', 'AI 整理财报，生成趋势图。\n拆解现金流，动手试算回款。'],
-      'document-compare': ['创建应用', '从0开始构建文档比对应用', '通过对话快速创建应用原型，简单修改调整构建一个符合自己要求的应用并发布'],
+      'document-compare': ['创建应用', '从0开始构建文档比对应用', '给原型加上筛选按钮，生成应用，再用两份 PDF 体验差异定位和 AI 分析。'],
       'image-poster': ['图像编辑', '把模板改成基金产品海报', '选一张海报模板，用对话改写产品文案并更换主图。'],
       'presentation-edit': ['演示编辑', '把研究简报讲给投资委员会', '从知识库拖入简报，生成逐页演讲稿，\n再圈选图表、点选标题进行修改。']
     }
@@ -49,12 +49,12 @@ export const HOME_OPERATIONS_COPY = {
     cards: ['Create a research board', 'Write research notes', 'Create a presentation', 'Create a research report'],
     cases: {
       board: ['Research board', 'Quickly create a market dashboard', 'Create a watchlist dashboard in Research to explore the basics of research boards.'],
-      note: ['Notes Copilot', 'Explore AI-assisted documents', 'Open an example note to see AI question ideas,\ncheck facts and uncover blind spots.'],
+      note: ['Notes Copilot', 'Explore AI-assisted documents', 'Add a chart and a live quote, then check the reports\nwith AI and correct a quarterly growth figure.'],
       ppt: ['Presentations', 'Explore presentation creation', 'Follow an example from brief to finished slides\nto see what EWork can create.'],
       report: ['Research reports', 'From question to report', 'Follow the research from sources to conclusions,\nthen revisit the process and read the full report.'],
       workbench: ['Build freely', 'Generate your research workbench', 'Describe your research needs and watch AI assemble\nan interactive research workbench.'],
       spreadsheet: ['Spreadsheet analysis', 'Simplify complex spreadsheets', 'Clean and chart financial data with AI.\nBreak down cash flow and test collections.'],
-      'document-compare': ['Create an app', 'Build a document comparison app from scratch', 'Create a prototype in chat, make a few adjustments to suit your needs, and publish your app.'],
+      'document-compare': ['Create an app', 'Build a document comparison app from scratch', 'Add a filter to a prototype, build the app, then compare two PDFs with AI.'],
       'image-poster': ['Image editing', 'Adapt a template into a fund poster', 'Choose a poster template, then use chat to rewrite its copy and replace the main image.'],
       'presentation-edit': ['Slide editing', 'Brief the investment committee', 'Import a deck, prepare speaker notes,\nand revise a chart and a headline.']
     }

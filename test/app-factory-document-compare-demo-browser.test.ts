@@ -8,6 +8,8 @@ import { renderDocumentCompare } from '../scripts/build-document-compare.mjs'
 import { FactoryProjectStore } from '../src/main/app-factory-projects'
 import { compareAnalysisTab, compareDemoTurns, compareDraftTitle, compareReviewControls } from '../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { documentCompareDraftIcon, documentComparePreviewLayout } from '../src/preload/app-factory/document-compare/preview-layout'
+import { buildDocumentCompareDraft } from '../src/preload/app-factory/document-compare/demo-draft'
+import { documentComparePrototype } from '../src/preload/app-factory/document-compare/demo-prototype'
 
 it('moves the export command from the duplicate header in old document-compare previews', () => {
   const old = '<head></head><main class="compare-app"><header class="app-header"><h1>文档比对</h1><div class="header-actions">' +
@@ -21,8 +23,52 @@ it('moves the export command from the duplicate header in old document-compare p
   expect(preview).not.toContain('data-icon="download"')
 })
 
-it('plays the ninth demo in the native creator, sends three prompts, drops two library PDFs, and publishes', async () => {
+async function compareBrowser() {
   const pw = await import(process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright')
+  return pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+}
+
+it('keeps the prototype frames aligned with the actual preview grid across its breakpoints', async () => {
+  const browser = await compareBrowser()
+  try {
+    const page = await browser.newPage({ javaScriptEnabled: false })
+    await page.setContent(buildDocumentCompareDraft(await renderDocumentCompare()))
+    for (const width of [420, 519, 520, 600, 740, 741, 950, 1040, 1041, 1280, 1520]) {
+      const height = width === 420 ? 450 : 810
+      await page.setViewportSize({ width, height })
+      const preview = await page.locator('.file-slot, #inspector').evaluateAll((panes: Element[]) =>
+        panes.map(pane => pane.getBoundingClientRect().toJSON()))
+      const canvasHeight = height - 43 // The board toolbar sits outside the drawing surface.
+      const { layout, controls, content } = documentComparePrototype(width, canvasHeight)
+      const frames = layout.filter(item => item.kind === 'frame')
+      expect(frames).toHaveLength(3)
+      expect(preview).toHaveLength(3)
+      frames.forEach((frame, index) => {
+        const pane = preview[index]
+        expect(Math.abs(frame.x - pane.x)).toBeLessThanOrEqual(10)
+        expect(Math.abs(frame.x + frame.width - pane.right)).toBeLessThanOrEqual(10)
+      })
+      const [left, right, inspector] = frames
+      expect(left!.height).toBe(right!.height)
+      expect(inspector!.y + inspector!.height).toBeGreaterThan(canvasHeight - 12)
+      if (preview[2].x === 0) {
+        expect(left!.y + left!.height).toBeLessThan(inspector!.y)
+        expect(Math.abs(inspector!.y + 43 - preview[2].y)).toBeLessThan(35)
+      } else {
+        expect(left!.height).toBeGreaterThan(canvasHeight * .9)
+        expect(inspector!.y).toBeLessThan(left!.y)
+      }
+      for (const item of [...controls, ...content]) {
+        expect(frames.some(frame => item.x >= frame.x && item.y >= frame.y &&
+          item.x + item.width <= frame.x + frame.width && item.y + item.height <= frame.y + frame.height),
+        width + 'px ' + item.text).toBe(true)
+      }
+    }
+  } finally { await browser.close() }
+}, 30_000)
+
+it('plays the ninth demo in the native creator, sends two prompts, drops two library PDFs, and publishes', async () => {
   const [template, script] = await Promise.all([renderDocumentCompare(), build({
     stdin: { resolveDir: process.cwd(), contents: FIXTURE },
     bundle: true, format: 'iife', write: false, loader: { '.css': 'text' },
@@ -45,8 +91,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
       },
     }],
   })])
-  const browser = await pw.chromium.launch({ executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
-    args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+  const browser = await compareBrowser()
   const dir = await mkdtemp(resolve(tmpdir(), 'ework-compare-demo-'))
   const store = new FactoryProjectStore(dir)
   try {
@@ -114,7 +159,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const card = page.locator('dialog.odyssey-explore .odyssey-operations-case-layer[data-case-kind="document-compare"]')
     await card.getByText('从0开始构建文档比对应用', { exact: true }).waitFor()
     expect(await card.locator('.odyssey-operations-title strong').textContent()).toBe('创建应用')
-    expect(await card.locator('.odyssey-operations-description').textContent()).toBe('通过对话快速创建应用原型，简单修改调整构建一个符合自己要求的应用并发布')
+    expect(await card.locator('.odyssey-operations-description').textContent()).toBe('给原型加上筛选按钮，生成应用，再用两份 PDF 体验差异定位和 AI 分析。')
     const sentAt = Date.now()
     await page.locator('dialog.odyssey-explore .odyssey-operations-example-open').click()
     await page.getByRole('heading', { name: '创建新应用', exact: true }).waitFor()
@@ -157,27 +202,32 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     await board.getByText('选择旧稿', { exact: true }).waitFor()
     await board.getByText('选择新稿', { exact: true }).waitFor()
     await board.getByText('差异列表', { exact: true }).waitFor()
-    await board.getByText('搜索两篇文档', { exact: true }).waitFor()
+    await board.getByText(compareReviewControls.search, { exact: true }).waitFor()
     expect(await board.getByText(compareReviewControls.filter, { exact: true }).count()).toBe(0)
     const labelItem = board.locator('[data-item][data-kind=text]').filter({ hasText: '修改 · 保留期限' })
-    const originalSearch = board.locator('[data-item][data-kind=input]').filter({ hasText: '搜索两篇文档' })
+    const search = board.locator('[data-item][data-kind=input]').filter({ hasText: compareReviewControls.search })
+    await labelItem.waitFor()
     const labelBefore = (await labelItem.boundingBox())!
-    const searchBefore = (await originalSearch.boundingBox())!
-    expect(labelBefore.y - (searchBefore.y + searchBefore.height)).toBeLessThan(14)
+    const searchBefore = (await search.boundingBox())!
+    expect(labelBefore.y - (searchBefore.y + searchBefore.height)).toBeGreaterThan(32)
     await wave.waitFor({ state: 'detached' })
-    await board.getByText(compareReviewControls.search, { exact: true }).waitFor()
     await board.getByText(compareReviewControls.filter, { exact: true }).waitFor()
     const labelAfter = (await labelItem.boundingBox())!
     const filterButton = board.locator('[data-item][data-kind=button]').filter({ hasText: compareReviewControls.filter })
     const button = (await filterButton.boundingBox())!
-    expect(labelAfter.y - labelBefore.y).toBeGreaterThan(40)
+    expect(labelAfter.y).toBeCloseTo(labelBefore.y, 0)
+    expect(button.y).toBeGreaterThan(searchBefore.y + searchBefore.height)
     expect(button.y + button.height).toBeLessThan(labelAfter.y)
+    expect(button.x).toBeCloseTo(searchBefore.x, 0)
+    expect(button.width).toBeCloseTo(searchBefore.width, 0)
+    expect(button.height).toBeCloseTo(searchBefore.height, 0)
+    const frameBounds = await board.locator('[data-item][data-kind=frame]').evaluateAll((items: Element[]) =>
+      items.map(item => item.getBoundingClientRect().toJSON()))
     const edits = await page.evaluate(() => Reflect.get(window, 'demoBoardEdits'))
     expect(edits.map((edit: { kind: string; value: string }) => [edit.kind, edit.value])).toEqual([
-      ['move', '修改 · 保留期限'],
       ...Array.from(compareReviewControls.filter, (_, index) => ['type', compareReviewControls.filter.slice(0, index + 1)]),
     ])
-    expect(edits.at(-1).time - edits[1].time).toBeGreaterThan(650)
+    expect(edits.at(-1).time - edits[0].time).toBeGreaterThan(650)
     await page.getByRole('heading', { name: '正在创建应用', exact: true }).waitFor()
     await page.getByText('正在编写应用源码', { exact: true }).waitFor()
     const generation = stage.locator('.af-generation')
@@ -188,7 +238,9 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     const codeStarted = Date.now()
     await page.locator('.af-generation-terminal code').filter({ hasText: compareDraftTitle }).waitFor()
     await page.getByText('正在检查应用预览', { exact: true }).waitFor({ timeout: 30_000 })
-    expect(Date.now() - codeStarted).toBeGreaterThanOrEqual(20_000)
+    const sourceDuration = Date.now() - codeStarted
+    expect(sourceDuration).toBeGreaterThanOrEqual(4_000)
+    expect(sourceDuration).toBeLessThan(15_000)
     const preview = page.frameLocator('.af-preview-frame iframe')
     await preview.getByRole('main', { name: compareDraftTitle, exact: true }).waitFor()
     expect(await draftGlyph.getAttribute('style')).toContain(brandIcon)
@@ -201,38 +253,35 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
       })
     })
     const initialLayout = await compareLayout()
+    const previewBox = (await page.locator('.af-preview-frame iframe').boundingBox())!
+    expect(frameBounds).toHaveLength(3)
+    frameBounds.forEach((frame: DOMRect, index: number) => {
+      const column = initialLayout[index]!
+      expect(Math.abs(frame.x - previewBox.x - column.x)).toBeLessThanOrEqual(10)
+      expect(Math.abs(frame.width - column.width)).toBeLessThanOrEqual(14)
+      expect(Math.abs(frame.bottom - previewBox.y - previewBox.height)).toBeLessThanOrEqual(10)
+    })
     expect(initialLayout[1]!.x).toBeGreaterThan(initialLayout[0]!.x)
     expect(initialLayout[2]!.x).toBeGreaterThan(initialLayout[1]!.x)
     expect(initialLayout[2]!.y).toBeLessThan(initialLayout[0]!.y)
     const inspector = preview.getByRole('complementary', { name: '差异列表' })
     await inspector.getByRole('group', { name: '差异类型' }).waitFor()
-    expect(await inspector.getByRole('tab').allTextContents()).toEqual(['差异列表'])
-    expect(await preview.locator('#ai-tab, #ai-panel, #analyse').count()).toBe(0)
-    await wave.waitFor({ state: 'detached' })
-    try {
-      await page.getByText('正在编写修改片段', { exact: true }).waitFor()
-    } catch (error) {
-      console.error('factory stages', await page.evaluate(() => Reflect.get(window, 'demoStages')),
-        'workspace notice', await page.locator('.af-status').textContent())
-      throw error
-    }
-    expect(await page.evaluate(() => Reflect.get(window, 'demoStages'))).toContain('正在读取现有源码')
-    expect(await stage.getAttribute('data-factory-activity')).toBe('正在编写修改片段')
-    await glow.waitFor()
-    await page.locator('.af-generation[data-over-workspace] .af-generation-inline-code').waitFor()
+    // The first preview includes both tabs without a second code-generation pass.
+    expect(await page.evaluate(() => Reflect.get(window, 'demoStages'))).not.toContain('正在编写修改片段')
+    expect(await preview.locator('#ai-panel').count()).toBe(1)
+    expect(await preview.locator('#analyse').count()).toBe(0)
     await inspector.getByRole('tab', { name: compareAnalysisTab, exact: true }).waitFor()
     expect(await preview.locator('#export .export-label').innerText()).toBe('导出差异 CSV')
     expect(await preview.locator('#export .export-label').isVisible()).toBe(true)
     expect(await preview.locator('#export use').getAttribute('href')).toBe('#compare-icon-export')
     expect(await preview.locator('.review-toolbar #export').count()).toBe(1)
     expect(await inspector.getByRole('tab').allTextContents()).toEqual(['差异列表', compareAnalysisTab])
-    expect(await compareLayout()).toEqual(initialLayout)
     expect(await preview.getByRole('button', { name: '审阅面板', exact: true }).getAttribute('aria-expanded')).toBe('true')
     await wave.waitFor({ state: 'detached' })
     expect(await stage.getAttribute('data-factory-activity')).toBeNull()
     await stage.getByRole('status').getByText('文档比对文件放置区尚未就绪。', { exact: true }).waitFor()
     expect(await page.locator('[data-document-compare-drop]').count()).toBe(0)
-    expect(await page.evaluate(() => Reflect.get(window, 'demoPrompts').length)).toBe(3)
+    expect(await page.evaluate(() => Reflect.get(window, 'demoPrompts').length)).toBe(2)
     await resume.click()
     try {
       await expect.poll(() => ipcFiles.length, { timeout: 20_000 }).toBe(2)
@@ -264,7 +313,7 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(analysis).toContain('批量导出记录用途和审批编号')
     expect(analysis).toContain('删除了按季度汇总应急演练记录的要求')
     expect(analysisCalls).toHaveLength(0)
-    expect(await page.evaluate(() => Reflect.get(window, 'factoryWire').map((turn: { html: number }) => turn.html))).toEqual([0, 0, 0])
+    expect(await page.evaluate(() => Reflect.get(window, 'factoryWire').map((turn: { html: number }) => turn.html))).toEqual([0, 0])
     const dialog = page.getByRole('dialog', { name: '发布应用', exact: true })
     expect(await dialog.isVisible()).toBe(false)
     await dialog.waitFor()
@@ -279,8 +328,8 @@ it('plays the ninth demo in the native creator, sends three prompts, drops two l
     expect(await draftGlyph.getAttribute('style')).toContain(brandIcon)
     const elapsed = Date.now() - sentAt
     console.info('Ninth demo playback to publish:', elapsed, 'ms')
-    expect(elapsed).toBeGreaterThanOrEqual(82_000)
-    expect(elapsed).toBeLessThan(110_000)
+    expect(elapsed).toBeGreaterThanOrEqual(32_000)
+    expect(elapsed).toBeLessThan(76_000)
     await page.getByRole('button', { name: '打开应用', exact: true }).click()
     const released = page.frameLocator('.af-content iframe')
     await released.getByRole('heading', { name: '添加旧稿', exact: true }).waitFor()

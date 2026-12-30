@@ -33,7 +33,6 @@ export async function mountPresentationEditGuide(
   let closed = false,
     documentId = '',
     chartMarkId = '',
-    tableMarkId = '',
     titleId = ''
   let drag: Awaited<ReturnType<typeof preparePresentationGuideDrop>> | undefined
   let chat: Awaited<ReturnType<typeof mountPresentationEditGuideChat>> | undefined
@@ -110,7 +109,7 @@ export async function mountPresentationEditGuide(
       sessionId,
       documentId,
       stage,
-      referenceId, tableMarkId
+      referenceId
     })
   }
   const cue = async (target: HTMLElement, label: string) => {
@@ -133,17 +132,18 @@ export async function mountPresentationEditGuide(
     await command('click', args)
   }
   async function page(number: number) {
+    if ((await command<EditorState>('state')).page === number) return
     await hit('page', { page: number })
     await until((s) => s.page === number, '所选幻灯片未打开。')
     await wait(200)
   }
   async function returnToCover() {
     const list = await command<Bounds & { scrollTop: number }>('directory-position')
-    await point?.({
-      target: frame()!, action: 'move', hover: 'none',
-      targetPoint: () => screenPoint({ x: list.left + list.width / 2, y: list.top + list.height / 2 })
-    })
     if (list.scrollTop > 0) {
+      await point?.({
+        target: frame()!, action: 'move', hover: 'none',
+        targetPoint: () => screenPoint({ x: list.left + list.width / 2, y: list.top + list.height / 2 })
+      })
       const reduced = win.matchMedia('(prefers-reduced-motion: reduce)').matches
       const duration = Math.min(900, Math.sqrt(list.scrollTop) * 26)
       const steps = reduced ? 1 : Math.max(1, Math.ceil(duration / 24))
@@ -154,13 +154,13 @@ export async function mountPresentationEditGuide(
     }
     await page(1)
   }
-  async function markObject(target: 'chart' | 'table') {
-    const spec = content[target]
+  async function markChart() {
+    const spec = content.chart
     await page(spec.page)
     if (!(await command<EditorState>('state')).marking) await hit('mark')
     const tools = await until(s => s.marking && s.rectReady, '标注工具尚未显示。')
     if (!tools.rectSelected) await hit('rect')
-    const rect = await command<Bounds>('bounds', { target })
+    const rect = await command<Bounds>('bounds', { target: 'chart' })
     const start = { x: rect.left + rect.width * 0.06, y: rect.top + rect.height * 0.12 }
     const end = { x: rect.left + rect.width * 0.95, y: rect.top + rect.height * 0.88 }
     const draw = (event: string, p: Position) => post('draw', { event, ...p })
@@ -203,7 +203,6 @@ export async function mountPresentationEditGuide(
     }
     await command('comment', { target: 'comment', text })
     await until((s) => s.comment === text, '图表批注尚未保存。')
-    if (target === 'chart') await wait(1500)
     return markId
   }
   async function openChat() {
@@ -216,7 +215,7 @@ export async function mountPresentationEditGuide(
     chat ??= await mountPresentationEditGuideChat(doc, options)
     return chat
   }
-  const request = async (prompt: string, { existing = false, draftHoldMs = 1200, referenceText = '' } = {}) => {
+  const request = async (prompt: string, { existing = false, draftHoldMs = 260, referenceText = '' } = {}) => {
     const c = chat ?? (await openChat())
     await c.draft(prompt, { existing, referenceText })
     if (draftHoldMs > 0) await wait(draftHoldMs)
@@ -268,46 +267,35 @@ export async function mountPresentationEditGuide(
           await chat!.reply(content.replies.notes)
           options.workspaceActivity?.(false)
           break
-        case 'review-notes':
-          for (const number of content.reviewPages) {
-            await page(number)
-            await until((s) => s.notes === content.notes[number - 1], '此页备注尚未更新。')
-            const b = await command<Bounds>('bounds', { target: 'notes' })
-            await point?.({
-              target: frame()!,
-              action: 'move',
-              hover: 'none',
-              targetPoint: () => screenPoint({ x: b.left + b.width * 0.3, y: b.top + b.height * 0.32 })
-            })
-            await wait(2300)
-          }
+        case 'review-notes': {
+          const number = content.chart.page
+          await page(number)
+          await until(s => s.page === number && s.notes === content.notes[number - 1], '此页备注尚未更新。')
+          const b = await command<Bounds>('bounds', { target: 'notes' })
+          await point?.({
+            target: frame()!,
+            action: 'move',
+            hover: 'none',
+            targetPoint: () => screenPoint({ x: b.left + b.width * 0.3, y: b.top + b.height * 0.32 })
+          })
           break
+        }
         case 'mark-chart':
-          chartMarkId = await markObject('chart')
-          await hit('close')
-          break
-        case 'mark-table':
-          tableMarkId = await markObject('table')
+          chartMarkId = await markChart()
           break
         case 'revise-chart':
-          await request(content.chart.comment + '\n' + content.table.comment, { existing: true, draftHoldMs: 0 })
+          await request(content.chart.comment, { existing: true, draftHoldMs: 0 })
           await until(s => !s.commentOpen, '已发送的标记评论框尚未收起。')
           await native('chart', chartMarkId)
-          await until((s) => s.page === content.table.page && !s.marking, '表格调整尚未显示。')
+          await until((s) => s.page === content.chart.page && !s.marking, '图表调整尚未显示。')
           await chat!.reply(content.replies.chart)
           options.workspaceActivity?.(false)
-          await wait(2200)
-          break
-        case 'review-chart':
-          await page(content.chart.page)
-          await wait(2200)
           break
         case 'select-title': {
           await page(content.title.page)
           await hit('title', { title: content.title.original })
           const s = await until((s) => s.title?.trim() === content.title.original, '没有选中本页标题。')
           titleId = s.selected!
-          await wait(1400)
           break
         }
         case 'revise-title':
@@ -345,7 +333,6 @@ export async function mountPresentationEditGuide(
           await until(s => s.notes.includes(content.notesSelection.replacement), '所选逐字稿尚未优化。')
           await chat!.reply(content.replies['notes-selection'])
           options.workspaceActivity?.(false)
-          await wait(2400)
           break
         case 'return-first':
           await returnToCover()
@@ -357,7 +344,7 @@ export async function mountPresentationEditGuide(
         case 'narrate':
           await hit('narrate')
           await until(s => s.narrating === true, '用例录音尚未开始播放。')
-          await wait(2500)
+          await wait(1700)
           break
         case 'finish':
           await until(

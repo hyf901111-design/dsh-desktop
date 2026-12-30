@@ -1,5 +1,5 @@
 import { distance, inRoom, officePlan, windowSeats, type Place, type Point } from './layout'
-import { landing, presenter, theaterPlan } from './theater-plan'
+import { landing, presenter, theaterPlan, type AudienceSeat } from './theater-plan'
 import { findPath, type Track } from './routes'
 import { Meeting, type Directive } from './meeting'
 import { Steps, shortAngle } from './stride'
@@ -230,9 +230,7 @@ export class OfficeLife {
     if (!owner || owner.journey || this.plan !== theaterPlan) return false
     return owner.place === presenter || this.tryTo(owner, presenter)
   }
-  // The stage is shared, but seat choice is local to each watcher. An arriving
-  // spectator sees the current speaker at the lectern without replaying a walk
-  // from their original seat. Never move an unrelated member in their place.
+  // Late arrivals see the current speaker without replaying a walk.
   observeStage(index: number, walk = false) {
     if (this.plan !== theaterPlan) return
     const actor = this.workers[index]
@@ -253,6 +251,40 @@ export class OfficeLife {
     if (this.plan !== theaterPlan || !owner || owner.destination !== presenter) return
     const free = seat && !this.workers.some(w => w !== owner && w.destination === seat)
     this.settleAt(owner, free ? seat : landing)
+  }
+  // Resolve the whole auditorium before moving anyone. The directory can
+  // reshuffle when a colleague arrives. A live choice wins over a newly
+  // assigned default, and both viewers resolve displaced defaults by ID.
+  observeSeats(ids: string[], seating: AudienceSeat[], host: string | undefined, walk: boolean) {
+    if (this.plan !== theaterPlan || ids.length !== this.workers.length) return
+    const choices = new Map(seating.map(p => [p.id, p]))
+    // The lectern has its own handoff and camera choreography.
+    const audience = this.workers.filter(w => ids[w.index] !== host)
+      .sort((a, b) => ids[a.index]! < ids[b.index]! ? -1 : 1)
+    const targets = new Map<Worker, Place>(), taken = new Set<Place>()
+    const reserve = (w: Worker, place?: Place) => {
+      if (!place || targets.has(w) || taken.has(place)) return
+      taken.add(place)
+      targets.set(w, place)
+    }
+    for (const w of audience) {
+      const choice = choices.get(ids[w.index]!)
+      if (choice) reserve(w, this.plan.byId.get(choice.seat))
+    }
+    for (const w of audience) if (w.desk.kind !== 'visit') reserve(w, w.desk)
+    const vacant = (p: Place) => !taken.has(p)
+    for (const w of audience) {
+      if (targets.has(w)) continue
+      const spot = w.desk.kind === 'visit' ? this.plan.visitorPlaces.find(vacant) : undefined
+      reserve(w, spot ?? this.plan.homeDesks.find(vacant) ?? this.plan.places.find(vacant)
+        ?? this.plan.visitorPlaces.find(vacant))
+    }
+    for (const [w, place] of targets) {
+      const moving = choices.get(ids[w.index]!)?.moving
+      if (w.destination === place && (!w.journey || moving)) continue
+      if (walk && moving && w !== this.viewer && !w.journey && this.tryTo(w, place)) continue
+      this.settleAt(w, place)
+    }
   }
   private settleAt(actor: Worker, place: Place) {
     actor.journey = undefined

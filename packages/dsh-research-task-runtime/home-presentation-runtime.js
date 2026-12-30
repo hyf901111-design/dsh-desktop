@@ -38,6 +38,10 @@ export function createHomePresentationReplay(metadata){
  }
 }
 
+// The foreground guide already holds each completed section for reading.
+// Add a short pause only before the first reply, after the send confirmation.
+export const HOME_REPLAY_INITIAL_THINKING_MS=800
+
 /** About 50 Unicode characters per active second, with cooperative stop gates. */
 export async function* streamHomePresentationReplayText(text,{waitUntilPlaying,signal,thinkingMs=0}){
  const playback=async()=>{
@@ -106,11 +110,11 @@ export function createHomePresentationRuntime(ctx,{env=process.env}={}){
    if(user.length!==1||user[0].data.content?.filter(block=>block.type==='text').map(block=>block.text).join('')!==message(run))throw Error('离线预置只接受本次研报附件和制作需求，请退出演示后继续。')
    run.milestones.get('accepted').resolve()
    const n=run.sequence++
-   if(n===0){await wait(run,()=>run.playing&&run.allowed>=1,request.signal);yield*emitText(run,run.replay.intro+'\n\n'+run.replay.structure,request.signal,2200);yield*emitTool('todo_write',{todos:todo(run,0)},'home-plan')}
-   else if(n===1){run.milestones.get('plan').resolve();await wait(run,()=>run.playing&&run.allowed>=2,request.signal);yield*emitText(run,run.replay.layout,request.signal,1500);yield*emitTool('todo_write',{todos:todo(run,1)},'home-layout')}
+   if(n===0){await wait(run,()=>run.playing&&run.allowed>=1,request.signal);yield*emitText(run,run.replay.intro+'\n\n'+run.replay.structure,request.signal,HOME_REPLAY_INITIAL_THINKING_MS);yield*emitTool('todo_write',{todos:todo(run,0)},'home-plan')}
+   else if(n===1){run.milestones.get('plan').resolve();await wait(run,()=>run.playing&&run.allowed>=2,request.signal);yield*emitText(run,run.replay.layout,request.signal);yield*emitTool('todo_write',{todos:todo(run,1)},'home-layout')}
    else if(n===2){run.milestones.get('layout').resolve();await wait(run,()=>run.playing&&run.allowed>=3,request.signal);yield*emitTool(TOOL,{},'home-publish')}
    else if(n===3){if(!run.published)throw Error('预置文件未能保存。');yield*emitTool('todo_write',{todos:todo(run,3)},'home-complete')}
-   else if(n===4){yield*emitText(run,run.replay.delivery,request.signal,1500);yield{type:'finish',reason:{kind:'stop'}};run.complete=true;run.milestones.get('deliver').resolve()}
+   else if(n===4){yield*emitText(run,run.replay.delivery,request.signal);yield{type:'finish',reason:{kind:'stop'}};run.complete=true;run.milestones.get('deliver').resolve()}
    else throw Error('预置示例已结束，请新建工作继续。')
   }
  }

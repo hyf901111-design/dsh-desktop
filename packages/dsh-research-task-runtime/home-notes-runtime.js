@@ -56,7 +56,7 @@ export function createHomeNotesRuntime(ctx,{env=process.env}={}){
      setNoteConversationRunning(run.agent.session,value.requestId,true)
      const metadata=recordNoteConversation(run.agent.session,{requestId:value.requestId,phase:'preparing',prompt:value.prompt,references:noteMessageReferences(value.context,value.selection),homeGuide:{runId:run.runId,localPresetOnly:true,provider:'home-notes-script'}});started=true
      const report=(stage,outputChars)=>progress({stage,reasoning:'',outputChars,...metadata})
-     report('thinking',0);await wait(run,1800,signal)
+     report('thinking',0);await wait(run,stage===0?1050:1800,signal)
      const result=stage===0?homeNotesGuideChart(run.runId):{kind:'text',markdown:stage===1?HOME_NOTES_REWRITE_RESULT:HOME_NOTES_TASK_RESULT},characters=Array.from(result.kind!=='component'?result.markdown:result.node.title+' · 一年股价与沪深300价格基准已核对')
      for(let count=3;count<characters.length+3;count+=3){await active(run,signal);report('writing',Math.min(count,characters.length));await wait(run,45,signal)}
      signal.throwIfAborted();current(run)

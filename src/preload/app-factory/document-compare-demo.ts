@@ -1,4 +1,4 @@
-import { compareAnalysisTab, compareDemoTurns, compareDraftTitle, compareReviewControls } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
+import { compareAnalysisTab, compareDemoTurns, compareReviewControls } from '../../../packages/dsh-research-task-runtime/document-compare-guide-copy.js'
 import { KNOWLEDGE_FILE_DRAG_TYPE } from '../../shared/knowledge-drag'
 import { createHomeGuidePointer, homeGuideTargetPoint } from '../home-guide-pointer'
 import { observeHomeGuideUserActions } from '../home-guide-user-actions'
@@ -6,11 +6,10 @@ import { closeExploreWithGuidePointer } from '../home-guide-explore-entry'
 import { createHomeGuideTimeline, type GuideTimeline } from '../home-guide-timeline'
 import type { HomeOperationActionContext } from '../home-operations'
 import type { AppFactoryObservation } from './runtime'
-import type { FactoryBoardData, FactoryBoardItem } from './board'
+import { reviewControlGap, reviewControlHeight } from './document-compare/demo-prototype'
 import type { FactoryAiResult } from '../../shared/app-factory-ai'
 import { documentCompareIcon, documentCompareIconSvg } from './document-compare/branding'
 
-const exampleChange = '修改 · 保留期限'
 const analysisRecommendation = '执行建议：更新文档和日志的清理周期，核对临时权限到期设置，并将导出审批编号纳入审计记录。'
 const sampleAnalysis = [
   '留存与权限：文档归档由 30 天延长至 90 天，操作日志由 180 天延长至 365 天，临时访问权限由 14 天缩短至 7 天。',
@@ -28,29 +27,6 @@ function delay(win: Window, milliseconds: number, signal: AbortSignal) {
     const cancel = () => { win.clearTimeout(timer); cleanup(); reject(signal.reason) }
     signal.addEventListener('abort', cancel, { once: true })
   })
-}
-
-export function documentComparePrototype(width: number): FactoryBoardData {
-  const frame = (id: string, text: string, x: number, y: number, width: number, height: number): FactoryBoardItem =>
-    ({ id, kind: 'frame', text, x, y, width, height })
-  const text = (id: string, value: string, x: number, y: number, width: number): FactoryBoardItem =>
-    ({ id, kind: 'text', text: value, x, y, width, height: 40 })
-  const items: FactoryBoardItem[] = [
-    text('title', compareDraftTitle, 20, 13, 180),
-    frame('old', '旧稿', 20, 77, 165, 236),
-    frame('new', '新稿', 199, 77, 165, 236),
-    frame('changes', '差异列表', 378, 77, 155, 236),
-    { id: 'old-import', kind: 'button', text: '选择旧稿', x: 42, y: 132, width: 122, height: 36 },
-    { id: 'new-import', kind: 'button', text: '选择新稿', x: 220, y: 132, width: 122, height: 36 },
-    { id: 'search', kind: 'input', text: '搜索两篇文档', x: 390, y: 132, width: 131, height: 36 },
-    text('old-content', '档案保留 30 天', 39, 196, 125),
-    text('new-content', '档案保留 90 天', 218, 196, 125),
-    text('change-content', exampleChange, 394, 177, 122),
-  ]
-  const zoom = Math.min(1, Math.max(.42, (width - 24) / 550))
-  const center = Math.max(0, (width - 550 * zoom) / 2)
-  return { items: items.map(item => ({ ...item, x: center + item.x * zoom, y: 22 + item.y * zoom,
-    width: item.width * zoom, height: item.height * zoom })), viewport: { x: 0, y: 0, zoom: 1 } }
 }
 
 type DemoDraft = {
@@ -151,14 +127,14 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   }: { current?(): boolean; onWrite?(value: string): void; characterInterval?: number } = {}) {
     let before = input.value
     let written = ''
-    const parts = characterInterval ? Array.from(value) : value.match(/.{1,3}/gsu) ?? []
+    const parts = characterInterval ? Array.from(value) : value.match(/.{1,2}/gsu) ?? []
     for (const part of parts) {
       if (!current() || input.value !== before) throw Error('输入内容已变化，已停止演示。')
       written += part
       write(input, written, part)
       onWrite?.(written)
       before = written
-      if (written !== value) await wait(characterInterval ?? 28)
+      if (written !== value) await wait(characterInterval ?? 62)
     }
   }
   function submission(turn: (typeof compareDemoTurns)[number]) {
@@ -172,7 +148,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
         if (input.value !== turn.prompt) {
           await click(input, () => input.focus({ preventScroll: true }))
           await type(input, turn.prompt, { current: () => composer() === input, onWrite: value => { typed = value } })
-          await wait(350)
+          await wait(240)
         }
         await rpc('arm')
         const send = await until(() => composer()?.closest('.uV2eYG_root')?.querySelector<HTMLButtonElement>(
@@ -199,8 +175,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   const boardItem = (kind: 'frame' | 'input' | 'button' | 'text', label: string) => [...factory().querySelectorAll<HTMLElement>(
     '.af-board-stage [data-kind="' + kind + '"][data-item]',
   )].find(node => node.textContent?.trim() === label && node.getClientRects().length)
-  async function renamePrototypeItem(choice: HTMLElement, after: string) {
-    const isButton = choice.dataset.kind === 'button'
+  async function nameFilterButton(choice: HTMLElement) {
     if (!choice.hasAttribute('data-editing')) {
       await click(choice, () => {
         const point = homeGuideTargetPoint(doc, choice, true)
@@ -208,16 +183,16 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       })
     }
     const input = await until(() => visible<HTMLTextAreaElement>('.af-board-editor', factory()), '原型文字编辑器尚未就绪。')
-    if (isButton) await wait(280)
-    await type(input, after, { characterInterval: isButton ? 165 : undefined })
-    await wait(isButton ? 480 : 180)
+    await wait(190)
+    await type(input, compareReviewControls.filter, { characterInterval: 165 })
+    await wait(350)
     input.dispatchEvent(new win.KeyboardEvent('keydown', {
       bubbles: true, cancelable: true, key: 'Enter',
     }))
-    return until(() => boardItem(isButton ? 'button' : 'input', after), '原型里的「' + after + '」未保存。')
+    return until(() => boardItem('button', compareReviewControls.filter), '原型中的筛选按钮未保存。')
   }
   type BoardPoint = { x: number; y: number }
-  async function dragOnPrototype(stage: HTMLElement, source: HTMLElement, gesture: 'move' | 'draw',
+  async function drawFilterButton(stage: HTMLElement,
     canvasPoints: { from(): BoardPoint; to(): BoardPoint }) {
     const fire = (target: HTMLElement, type: string, x: number, y: number, buttons: number) => {
       target.dispatchEvent(new win.PointerEvent(type, {
@@ -227,13 +202,13 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     }
     let ownsGesture = false
     try {
-      await pointer.perform({ target: stage, fromTarget: source, action: 'drag', hover: 'none', canvasPoints,
+      await pointer.perform({ target: stage, fromTarget: stage, action: 'drag', hover: 'none', canvasPoints,
         onFrame({ x, y, phase }) {
           if (phase === 'pressed') {
             if (stage.dataset.gesture) throw Error('请结束画板上的当前操作，再继续播放。')
-            fire(source, 'pointerdown', x, y, 1)
+            fire(stage, 'pointerdown', x, y, 1)
             ownsGesture = true
-            if (stage.dataset.gesture !== gesture) throw Error('原型画板尚未就绪，请继续播放重试。')
+            if (stage.dataset.gesture !== 'draw') throw Error('原型画板尚未就绪，请继续播放重试。')
           }
           if (phase === 'dragging') fire(stage, 'pointermove', x, y, 1)
           if (phase === 'released') { fire(stage, 'pointerup', x, y, 0); ownsGesture = false }
@@ -245,28 +220,13 @@ export async function playDocumentCompareDemo(doc: Document, options: {
   }
   let filterButtonId: string | undefined
   async function adjustPrototype() {
-    if (!boardItem('input', compareReviewControls.search)) {
-      const search = await until(() => boardItem('input', '搜索两篇文档'), '原型搜索框尚未就绪。')
-      await renamePrototypeItem(search, compareReviewControls.search)
-    }
     if (boardItem('button', compareReviewControls.filter)) return
-    const review = await until(() => boardItem('frame', '差异列表'), '差异列表原型尚未就绪。')
-    const stage = review.closest<HTMLElement>('.af-board-stage')!
-    const point = (x: number, y: number) => {
-      const bounds = review.getBoundingClientRect()
-      return { x: bounds.left + bounds.width * x, y: bounds.top + bounds.height * y }
-    }
-    const belowButton = () => {
-      const example = boardItem('text', exampleChange)
-      return example && example.getBoundingClientRect().top >= point(0, .62).y ? example : undefined
-    }
-    if (!belowButton()) {
-      const example = await until(() => boardItem('text', exampleChange), '示例差异文字尚未就绪。')
-      await dragOnPrototype(stage, example, 'move', {
-        from: () => homeGuideTargetPoint(doc, example, true),
-        to: () => ({ x: homeGuideTargetPoint(doc, example, true).x, y: point(0, .75).y }),
-      })
-      await until(belowButton, '示例差异文字尚未移到筛选按钮下方。')
+    const search = await until(() => boardItem('input', compareReviewControls.search), '差异搜索框原型尚未就绪。')
+    const stage = search.closest<HTMLElement>('.af-board-stage')!
+    const filterCorner = (end: boolean) => {
+      const bounds = search.getBoundingClientRect()
+      const top = bounds.bottom + reviewControlGap * bounds.height / reviewControlHeight
+      return { x: end ? bounds.right : bounds.left, y: end ? top + bounds.height : top }
     }
     let filter = filterButtonId ? visible<HTMLElement>('[data-item="' + filterButtonId + '"]', stage) : boardItem('button', '按钮')
     if (!filter) {
@@ -277,11 +237,11 @@ export async function playDocumentCompareDemo(doc: Document, options: {
         await click(await until(() => visible('.af-board-menu [data-action="components"]', factory()), '原型组件菜单尚未就绪。'))
       }
       await click(await until(() => visible('.af-board-menu [data-action="button"]', factory()), '原型按钮工具尚未就绪。'))
-      await dragOnPrototype(stage, stage, 'draw', { from: () => point(.08, .44), to: () => point(.92, .60) })
+      await drawFilterButton(stage, { from: () => filterCorner(false), to: () => filterCorner(true) })
       filter = await until(() => boardItem('button', '按钮'), '新插入的按钮尚未就绪。')
     }
     filterButtonId = filter.dataset.item
-    await renamePrototypeItem(filter, compareReviewControls.filter)
+    await nameFilterButton(filter)
   }
   async function inspectPreview(checkLabel: string, enabledControl = false) {
     return until(async () => {
@@ -373,7 +333,7 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     if (snapshot?.text.includes(analysisRecommendation)) return
     if (!snapshot?.controls.some(item => item.label === '总结全部差异')) await clickPreview(compareAnalysisTab)
     if (!(await draft!.observe())?.text.includes('正在解读差异…')) await clickPreview('总结全部差异', async analysisSignal => {
-      await wait(1700)
+      await wait(1250)
       analysisSignal.throwIfAborted()
       return { text: sampleAnalysis, model: '文档比对演示', requestId: runId }
     })
@@ -388,11 +348,11 @@ export async function playDocumentCompareDemo(doc: Document, options: {
     const publish = await until(publication, '发布对话框尚未就绪。')
     await until(() => visible('.af-publish-avatar i', publish)?.style.maskImage.includes(documentCompareDemoIcon) ? true : undefined,
       '应用图标尚未就绪。')
-    await wait(550)
+    await wait(450)
     const submit = publish.querySelector<HTMLButtonElement>('[type=submit]')!
     if (!submit.disabled) await click(submit)
     await until(() => draft!.published() ? true : undefined, '暂时未确认发布成功。')
-    await wait(950)
+    await wait(800)
   }
 
   async function playScenes() {
@@ -418,12 +378,11 @@ export async function playDocumentCompareDemo(doc: Document, options: {
       { id: 'prototype', hold: 0, run: submission(compareDemoTurns[0]!) },
       { id: 'adjust', hold: 0, run: adjustPrototype },
       { id: 'generate', hold: 0, run: submission(compareDemoTurns[1]!) },
-      { id: 'review', hold: 1650, run: async () => { await inspectPreview('差异列表') } },
-      { id: 'revise', hold: 0, run: submission(compareDemoTurns[2]!) },
+      { id: 'review', hold: 1900, run: async () => { await inspectPreview(compareAnalysisTab, true) } },
       { id: 'old-pdf', hold: 320, run: () => importSample(0, 'left') },
       { id: 'new-pdf', hold: 0, run: () => importSample(1, 'right') },
-      { id: 'compare', hold: 650, run: async () => { await inspectPreview('导出差异 CSV', true) } },
-      { id: 'analyse', hold: 3100, run: showAnalysis },
+      { id: 'compare', hold: 1700, run: async () => { await inspectPreview('导出差异 CSV', true) } },
+      { id: 'analyse', hold: 4200, run: showAnalysis },
       { id: 'publish', hold: 0, run: publishApp },
     ]
     const root = factory()

@@ -225,7 +225,7 @@ it.each([['zh', false], ['en', false], ['zh', true], ['en', true]])('waits for t
   expect(f.outside).toEqual([])
 })
 
-it('replays three stamped application prompts in a freshly created native project and restores the previous model', async () => {
+it('replays two stamped application prompts in a freshly created native project and restores the previous model', async () => {
   const f = await fixture('无关目录标题', createDocumentCompareGuideChat)
   const { cwd: _unused, ...input } = f.input
   await expect(f.runtime.prepare(input)).rejects.toThrow('从首页的加号')
@@ -236,6 +236,8 @@ it('replays three stamped application prompts in a freshly created native projec
   }, { isTrustedRequest: () => true, checkPrivate: () => {}, readBody: request => request.body })
   cleanups.push(remove)
   await f.runtime.prepare(input)
+  expect(compareDemoTurns.map(turn => turn.id)).toEqual(['prototype', 'build'])
+  expect(compareDemoTurns[1].prompt).toContain('AI 分析')
   for (const [index, turn] of compareDemoTurns.entries()) {
     let id
     const response = new EventEmitter()
@@ -272,7 +274,7 @@ it('replays three stamped application prompts in a freshly created native projec
     .map(event => event.data.chunk.text)
   expect(deltas.length).toBeGreaterThan(compareDemoTurns.length)
   expect(deltas.join('')).toBe(compareDemoTurns.map(turn => turn.thinking).join(''))
-  expect(f.agent.session.events.filter(event => event.type === 'assistant/message')).toHaveLength(3)
+  expect(f.agent.session.events.filter(event => event.type === 'assistant/message')).toHaveLength(2)
   expect(f.agent.session.requestHeader().config).toMatchObject({ provider: 'outside', model: 'normal' })
   expect(f.outside).toEqual([])
 }, 35_000)

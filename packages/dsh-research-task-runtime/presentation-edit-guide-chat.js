@@ -10,9 +10,9 @@ const presentationEditGuide = {
   armFields: ['prompt', 'referenceLabel', 'marks'], advanceFields: ['reply'],
   arm(turn, { prompt, referenceLabel, marks }, index) {
     if (marks !== undefined) {
-      if (index !== 1 || referenceLabel || !Array.isArray(marks) || marks.length !== 2 ||
+      if (index !== 1 || referenceLabel || !Array.isArray(marks) || marks.length !== 1 ||
           !marks.every(label => shortText(label, 256)) || !shortText(prompt, 2048) ||
-          prompt.split('\n').length !== marks.length || new Set(marks).size !== marks.length) throw Error('两条标注与意见不匹配。')
+          prompt.split('\n').length !== marks.length || new Set(marks).size !== marks.length) throw Error('图表标注与意见不匹配。')
       if (turn.armed && (turn.prompt !== prompt || JSON.stringify(turn.marks) !== JSON.stringify(marks))) throw Error('演示草稿已变化。')
       Object.assign(turn, { prompt, marks })
       return
@@ -42,7 +42,7 @@ const presentationEditGuide = {
   },
   intro: (_locale, index) => [
     '我会逐页阅读标题、图表与数据口径，写成能直接照着讲的备注，并补好翻页衔接。\n\n正在准备 20 页演讲稿…\n\n',
-    '已定位两处标注。我会把第 12 页的表格文字上下居中，同时把第 10 页图表改为横向条形图，保留原数据和配色。\n\n正在更新框选区域…\n\n',
+    '已定位第 10 页的标注。我会把图表改为横向条形图，保留原数据和配色。\n\n正在更新框选区域…\n\n',
     '已定位所选标题。我会核对本页五种情景的结果，将标题改为一句结论，保留字号、位置和页面布局。\n\n正在修改标题…\n\n',
     '已读取这段备注。我会保留 10% 和 4.1 万亿美元等数字与条件，改成更自然的口头表达，并保留选区前后的原文。\n\n正在优化选中逐字稿…\n\n'
   ][index],

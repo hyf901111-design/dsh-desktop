@@ -142,7 +142,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
 
   const typeTo=async(t,length)=>{
    const input=await readyInput(t),chars=[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(HomeWorkbenchPrompt)].map(p=>p.segment),backdrop=input.closest('.uV2eYG_root')?.querySelector('[data-input-backdrop]'),paint=backdrop&&typeof createAssistantTextPaint==='function'?createAssistantTextPaint(backdrop,{epoch:1,live:true},'composer'):null
-   try{for(let i=t.typedCount;i<length;i++){await playing(t);if(inputFor(t)!==input)throw changed();const s=t.shell.snapshot;if(s.draft!==t.draft||s.draftRev!==t.revision||s.imageIds?.length||s.occurrences?.length)throw Error('输入内容已变化，自动填写已停止并保留草稿。');t.draft+=chars[i];t.shell.setDraft(t.draft);t.revision=t.shell.snapshot.draftRev;t.typedCount=i+1;await waitFor(t,()=>input.value===t.draft);if(inputFor(t)!==input)throw changed();input.focus();input.setSelectionRange(input.value.length,input.value.length);t.shell.track(t.draft,t.draft.length);paint?.update();await hold(t,/[，。！？]$/.test(chars[i])?220:52)}}finally{paint?.dispose()}
+   try{for(let i=t.typedCount;i<length;i++){await playing(t);if(inputFor(t)!==input)throw changed();const s=t.shell.snapshot;if(s.draft!==t.draft||s.draftRev!==t.revision||s.imageIds?.length||s.occurrences?.length)throw Error('输入内容已变化，自动填写已停止并保留草稿。');t.draft+=chars[i];t.shell.setDraft(t.draft);t.revision=t.shell.snapshot.draftRev;t.typedCount=i+1;await waitFor(t,()=>input.value===t.draft);if(inputFor(t)!==input)throw changed();input.focus();input.setSelectionRange(input.value.length,input.value.length);t.shell.track(t.draft,t.draft.length);paint?.update();if(i+1<length)await hold(t,/[，。！？]$/.test(chars[i])?155:45)}}finally{paint?.dispose()}
   }
   const layout=(t,tab)=>{
    const w=t.resource.workspace,s=w.getSnapshot(),m=createResearchGrid().metrics(s.canvasSize.availableWidth||s.canvasSize.width),cells=new Map(homeWorkbenchReplayCells(tab,m,sessionId).map(cell=>[cell.id,cell]))
@@ -164,11 +164,6 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    const w=t.resource.workspace,buttons=()=>[...t.host.querySelectorAll('[role="tab"]')],name=HomeWorkbenchTabs.find(p=>p.id===tab).name
    await waitFor(t,()=>buttons().some(b=>b.textContent?.includes(name)))
    const button=buttons().find(b=>b.textContent?.includes(name));await cue(t,button,'查看'+name);button.click();await waitFor(t,()=>w.getActiveBoardTab()===button.dataset.boardTab);w.setViewport({x:0,y:0,scale:1})
-  }
-  const revealLinks=async(t,tab,role)=>{
-   const id=nodeId(tab,role),target=()=>{const card=t.host.querySelector('[data-research-node-id="'+id+'"]');return card?.querySelector('.ew-grid-header .ew-grid-title')||card?.querySelector('[data-research-node-title]')}
-   await waitFor(t,()=>!!target());await cue(t,target(),'查看组件联动');
-   t.resource.workspace.setSelection({selectedNodeIds:[id],orderedFileIds:[]})
   }
   const phase=(t,p,stage)=>{const node=panelNode(t,p),w=t.resource.workspace;if(!node||node.generationStatus==='completed')return;const status=stage>=p.begin?'running':'queued';HomeWorkbenchGenerationStages.set(node.id,{role:p.role,stage,parent:p.parent});w.setArtifacts(w.getSnapshot().artifacts.map(n=>n.id===node.id?{...n,generationStatus:status,...status==='running'?{generationStartedAt:n.generationStatus==='running'?(n.generationStartedAt??Date.now()):Date.now()}:{}}:n))}
   const completePanel=async(t,p)=>{
@@ -216,7 +211,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    const index=HomeWorkbenchSteps.findIndex(s=>s.id===d.command);if(index<0||index>t.index+1)throw Error('工作台步骤顺序已变化。');if(index<=t.index)return;await playing(t)
    if(index===0){const input=await readyInput(t);await cue(t,input,'输入研究需求');if(inputFor(t)!==input)throw changed();input.focus()}
    if(index===1)await typeTo(t,32)
-   if(index===2){await typeTo(t,[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(HomeWorkbenchPrompt)].length);await cue(t,inputFor(t)?.closest('.uV2eYG_root')?.querySelector('button.uV2eYG_primary'),'准备发送研究需求','move')}
+   if(index===2)await typeTo(t,[...new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(HomeWorkbenchPrompt)].length)
    if(index===3){
     const unchanged=()=>t.shell.snapshot.draft===HomeWorkbenchPrompt&&t.shell.snapshot.draftRev===t.revision&&!t.shell.snapshot.imageIds?.length&&!t.shell.snapshot.occurrences?.length
     if(!unchanged())throw Error('需求已编辑，演示已停止并保留草稿。')
@@ -230,7 +225,7 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    await playing(t)
    if(index===5){
     setPlanning(value=>({...value,phase:'组织研究页签',detail:'行情与业绩 / 估值与回报 / 公告与关注'}))
-    await hold(t,1400)
+    await hold(t,900)
     setPlanning(value=>({...value,phase:'对齐数据口径',detail:'2025年报 · 2026Q1 · 2026-04-30 日终'}))
    }
    if(index===6)setPlanning(value=>({...value,phase:'规划已完成',detail:'三个页签 · 标的切换与参数联动'}))
@@ -265,9 +260,6 @@ function NativeHomeWorkbenchPortal({sessionId,subagentPanel=false,researchWorksp
    if(index===15){await selectTab(t,'valuation');createPage(t,'valuation')}
    if(index===20){await selectTab(t,'documents');createPage(t,'documents')}
    if(index>=8){const tab=index>=20?'documents':index>=15?'valuation':'overview';for(const p of HomeWorkbenchPanels.filter(p=>p.tab===tab))phase(t,p,index);for(const p of HomeWorkbenchPanels.filter(p=>p.tab===tab&&p.complete===index))await completePanel(t,p);save(t)}
-   if(index===14)await revealLinks(t,'overview','watchlist')
-   if(index===19)await revealLinks(t,'valuation','valuation')
-   if(index===24)await revealLinks(t,'documents','directory')
    if(index===24){if(!HomeWorkbenchPanels.every(p=>{const node=panelNode(t,p);return node?.generationStatus==='completed'&&node.containerSpec}))throw Error('仍有研究组件未生成完成。');save(t);await rpc(t,'checkpoint',{stage:'completed'});t.complete=true;await rpc(t,'flush');save(t);activity(t,false)}t.index=index
   }
   const receive=e=>{const d=e.detail;if(stopped||!d||d.sessionId!==sessionId||typeof d.requestId!=='string')return;const fingerprint=JSON.stringify(d),prior=requests.get(d.requestId);if(prior){if(prior.fingerprint!==fingerprint)return reply(d,false,'请求标识已使用。');prior.promise.then(()=>reply(d,true),error=>reply(d,false,error.message));return}const promise=execute(d);requests.set(d.requestId,{fingerprint,promise});if(requests.size>128)requests.delete(requests.keys().next().value);promise.then(()=>reply(d,true),error=>{if(owned?.detail.runId===d.runId)dispose();reply(d,false,error.message)})}

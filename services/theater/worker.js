@@ -12,7 +12,7 @@ export default {
     if (request.method === 'HEAD')
       return new Response(null, {
         status: 204,
-        headers: { 'cache-control': 'no-store', 'x-ework-theater': '1' },
+        headers: { 'cache-control': 'no-store', 'x-ework-theater': '1', 'x-ework-theater-seating': '1' },
       })
     if (request.method !== 'GET') return error(405, 'METHOD_NOT_ALLOWED')
     try {
@@ -56,7 +56,7 @@ export class TheaterStage {
     server.accept()
     this.stage.join(server, seat, async () => {
       const next = await grant()
-      return !!next && next.member === seat.member && next.presence === seat.presence
+      if (next?.member === seat.member && next.presence === seat.presence) return next
     })
     return new Response(null, { status: 101, webSocket: client })
   }

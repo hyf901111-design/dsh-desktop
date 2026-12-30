@@ -145,7 +145,7 @@ export async function mountPresentationEditGuideChat(document: Document, options
         preparing = false
       }
       const chips = () => [...(composer()?.closest('.uV2eYG_root')?.querySelectorAll('[data-reference-source="presentation-reference"]') ?? [])]
-      const expectedChips = existing && index === 1 ? 2 : Number(index > 0)
+      const expectedChips = Number(index > 0)
       const initial = await waitFor(() => {
         if (!composer()) return
         const refs = chips()
@@ -156,11 +156,11 @@ export async function mountPresentationEditGuideChat(document: Document, options
         }
         return refs
       }, '当前演示会话的输入框或选区尚未就绪。')
-      const marks = expectedChips === 2 ? initial.map(el => chipLabel(el) || '') : undefined
-      const referenceLabel = expectedChips === 1 ? chipLabel(initial[0]!) : undefined
+      const marks = existing && index === 1 ? initial.map(el => chipLabel(el) || '') : undefined
+      const referenceLabel = !marks && expectedChips === 1 ? chipLabel(initial[0]!) : undefined
       if ((index > 0 && !marks && !referenceLabel) || (index === 0 && initial.length)) throw Error('未找到本步骤的演示选区。')
       if (marks) {
-        await waitFor(() => { const input = composer(); return input && matchesMarks(input, text.split('\n'), marks) || undefined }, '两条标注和修改意见尚未就绪。')
+        await waitFor(() => { const input = composer(); return input && matchesMarks(input, text.split('\n'), marks) || undefined }, '图表标注和修改意见尚未就绪。')
         pending = { text, marks }
         return
       }

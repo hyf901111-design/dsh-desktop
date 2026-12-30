@@ -390,6 +390,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
       if (visible) { const rect = target.getBoundingClientRect(); if (rect.width <= 0 || rect.height <= 0 || rect.right <= 0 || rect.bottom <= 0 || rect.left >= window.innerWidth || rect.top >= window.innerHeight) throw Error('原生操作控件已离开可见区域。') }
     }
     const cue = async (ticket, target, label, action = 'move', fromTarget, keepCanvasFrame = false) => {
+      const gestureEpoch = ticket.selectionEpoch
       await playing(ticket); targetReady(ticket, target); if (fromTarget) targetReady(ticket, fromTarget)
       const marker = document.documentElement.dataset.homeGuidePointerRun
       if (marker && marker !== ticket.detail.runId) throw changed()
@@ -419,13 +420,27 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
       previous=undefined
       await settle(ticket,positioned(true),2,2400,true)
       if(document.documentElement.dataset.homeGuidePointerRun!==marker)throw changed()
+      // The native port drag selects its source once it crosses the drag threshold.
+      // Own only that selection, so cancellation can restore the user's previous selection.
+      let sourceSelected = false
+      const send = (element, type, point) => {
+        react_dom.flushSync(() => element.dispatchEvent(new window.PointerEvent(type, {
+          bubbles:true, cancelable:true, composed:true, pointerId:7101, pointerType:'mouse', isPrimary:true,
+          button:0, buttons:type==='pointerup'||type==='pointercancel'?0:1, clientX:point.x, clientY:point.y
+        })))
+        if (type !== 'pointermove' || sourceSelected || ticket.selectionEpoch !== gestureEpoch) return
+        const selection = ticket.resource.workspace.getSnapshot().selection
+        if (selection.selectedNodeIds.length === 1 && selection.selectedNodeIds[0] === fromTarget.dataset.financialPortNode) {
+          sourceSelected = true
+          ticket.ownedSelection = JSON.stringify(selection)
+          ticket.ownedSelectionEpoch = gestureEpoch
+        }
+      }
       if (marker) {
         ticket.pointerRun = marker
         await new Promise((resolve, reject) => {
           const requestId = window.crypto.randomUUID(); let done = false, pressed = false, released = false
           const canvas=target.closest('[data-research-canvas]'),nativeConnection=action==='drag'&&fromTarget?.dataset.financialPort==='output'&&target.dataset.financialPort==='input'&&canvas&&canvas===fromTarget.closest('[data-research-canvas]')&&ticket.host.contains(canvas)
-          const pointerId=7101,gestureEpoch=ticket.selectionEpoch
-          const send=(element,type,point)=>react_dom.flushSync(()=>element.dispatchEvent(new window.PointerEvent(type,{bubbles:true,cancelable:true,composed:true,pointerId,pointerType:'mouse',isPrimary:true,button:0,buttons:type==='pointerup'||type==='pointercancel'?0:1,clientX:point.x,clientY:point.y})))
           const progress=event=>{const value=event.detail;if(done||!nativeConnection||value?.runId!==marker||value.requestId!==requestId)return;try{check(ticket);if(ticket.selectionEpoch!==gestureEpoch||ticket.resource.workspace.getPreviewMode?.())throw changed();targetReady(ticket,fromTarget,true);targetReady(ticket,target,true);if(!Number.isFinite(value.x)||!Number.isFinite(value.y))throw changed();if(value.phase==='pressed'&&!pressed){pressed=true;send(fromTarget,'pointerdown',value)}else if(value.phase==='dragging'&&pressed&&!released)send(document,'pointermove',value);else if(value.phase==='released'&&pressed&&!released){released=true;send(document,'pointerup',value)}}catch(error){finish(error)}}
           const targetToken = marker + ':' + requestId + ':target', fromTargetToken = fromTarget ? marker + ':' + requestId + ':from' : undefined
           const targets = [[target, targetToken], ...(fromTarget ? [[fromTarget, fromTargetToken]] : [])]
@@ -443,9 +458,9 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
         window.dispatchEvent(new window.CustomEvent('sherlock:home-guide-cue', { detail: { runId: ticket.detail.runId, target, label } }))
         await delay(ticket, 450)
         if(action==='drag'&&fromTarget?.dataset.financialPort==='output'&&target.dataset.financialPort==='input'){
-          const a=fromTarget.getBoundingClientRect(),b=target.getBoundingClientRect(),start={x:a.left+a.width/2,y:a.top+a.height/2},end={x:b.left+b.width/2,y:b.top+b.height/2},send=(element,type,p)=>react_dom.flushSync(()=>element.dispatchEvent(new window.PointerEvent(type,{bubbles:true,cancelable:true,composed:true,pointerId:7101,pointerType:'mouse',isPrimary:true,button:0,buttons:type==='pointerup'||type==='pointercancel'?0:1,clientX:p.x,clientY:p.y})))
-          const epoch=ticket.selectionEpoch;let released=false
-          const valid=()=>{check(ticket);if(ticket.selectionEpoch!==epoch||ticket.resource.workspace.getPreviewMode?.())throw changed();targetReady(ticket,fromTarget,true);targetReady(ticket,target,true)}
+          const a=fromTarget.getBoundingClientRect(),b=target.getBoundingClientRect(),start={x:a.left+a.width/2,y:a.top+a.height/2},end={x:b.left+b.width/2,y:b.top+b.height/2}
+          let released=false
+          const valid=()=>{check(ticket);if(ticket.selectionEpoch!==gestureEpoch||ticket.resource.workspace.getPreviewMode?.())throw changed();targetReady(ticket,fromTarget,true);targetReady(ticket,target,true)}
           try{valid();send(fromTarget,'pointerdown',start);send(document,'pointermove',{x:(start.x+end.x)/2,y:(start.y+end.y)/2});await frame(ticket);await playing(ticket);valid();send(document,'pointermove',end);await frame(ticket);await playing(ticket);valid();send(document,'pointerup',end);released=true}finally{if(!released)send(document,'pointercancel',end)}
         }
       }
@@ -459,7 +474,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
       ticket.ownedSelection = JSON.stringify(workspace.getSnapshot().selection)
       ticket.ownedSelectionEpoch = ticket.selectionEpoch
     }
-    const click = async (ticket, target, label, afterClick, beforeClick) => {
+    const click = async (ticket, target, label, afterClick) => {
       await cue(ticket, target, label, 'click')
       await playing(ticket); targetReady(ticket, target, true)
       const before = ticket.resource.workspace.getSnapshot().selection
@@ -467,7 +482,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
         ticket.originalSelection = structuredClone(before); ticket.selectionBaselineEpoch = ticket.selectionEpoch
       }
       const canvas=ticket.host.querySelector('[data-research-canvas]'),pendingReveal=canvas?.__eworkReveal
-      react_dom.flushSync(() => { beforeClick?.(); target.click(); afterClick?.() })
+      react_dom.flushSync(() => { target.click(); afterClick?.() })
       // Cancel only this native click's queued reveal; the actor awaits its own
       // pause-aware scroll after the final grid geometry has settled.
       if(canvas?.__eworkReveal && canvas.__eworkReveal!==pendingReveal)delete canvas.__eworkReveal
@@ -825,26 +840,12 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
             if (workspace.getSnapshot().artifacts.find(node => node.id === targetId)?.containerSpec[field] === sourceId) continue
             if (ticket.selectionEpoch !== selectionLease.input) throw changed()
             const port = (nodeId, side) => ticket.host.querySelector('[data-financial-port-node="' + CSS.escape(nodeId) + '"][data-financial-port="' + side + '"]')
-            if(!workspace.getSnapshot().selection.selectedNodeIds.includes(sourceId)){
-              const isWatchlist = sourceId === watchlist
-              const card = ticket.host.querySelector('[data-research-node-id="' + CSS.escape(sourceId) + '"]')
+            for (const [nodeId, side] of [[sourceId, 'output'], [targetId, 'input']]) {
+              if (port(nodeId, side)) continue
+              const card = ticket.host.querySelector('[data-research-node-id="' + CSS.escape(nodeId) + '"]')
               if (!card) throw changed()
               await scrollTarget(ticket, card)
-              // Both captions stay mounted when live results replace the chart or stock rows.
-              const caption = isWatchlist ? '.ew-watch-meta [aria-live="polite"]' : '.ew-quote-price-line strong'
-              await settle(ticket, () => !!card.querySelector(caption))
-              const selectTarget = card.querySelector(caption)
-              await click(ticket, selectTarget, '选择' + (isWatchlist ? '自选股' : '行情') + '组件', undefined, () => {
-                if (ticket.selectionEpoch !== selectionLease.input) throw changed()
-                const box = selectTarget.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2
-                const hit = document.elementFromPoint(x, y)
-                if (!hit || !selectTarget.contains(hit) || hit.closest('[data-research-node-id]') !== card) throw changed()
-                for(const type of ['pointerdown','pointerup'])hit.dispatchEvent(new window.PointerEvent(type,{bubbles:true,cancelable:true,composed:true,pointerId:7102,pointerType:'mouse',isPrimary:true,button:0,buttons:type==='pointerdown'?1:0,clientX:x,clientY:y}))
-              })
-              if(!workspace.getSnapshot().selection.selectedNodeIds.includes(sourceId))throw changed()
-              ticket.ownedSelection=JSON.stringify(workspace.getSnapshot().selection);ticket.ownedSelectionEpoch=ticket.selectionEpoch
             }
-            if(!port(targetId,'input')){const card=ticket.host.querySelector('[data-research-node-id="'+CSS.escape(targetId)+'"]');if(!card)throw changed();await scrollTarget(ticket,card)}
             await settle(ticket, () => !!port(sourceId, 'output') && !!port(targetId, 'input'))
             const from = port(sourceId, 'output'), target = port(targetId, 'input'), a = from.getBoundingClientRect(), b = target.getBoundingClientRect()
             let keepPairFrame = keepCanvasFrame
@@ -867,7 +868,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
             await cue(ticket, target, label, 'drag', from, keepPairFrame)
             if(signature(workspace.getWorkbenchCells())!==beforeSignature)throw changed()
             await playing(ticket)
-            await settle(ticket, () => workspace.getSnapshot().artifacts.find(node => node.id === targetId)?.containerSpec[field] === sourceId && !!ticket.host.querySelector('[data-financial-link]'))
+            await settle(ticket, () => workspace.getSnapshot().artifacts.find(node => node.id === targetId)?.containerSpec[field] === sourceId && !!ticket.host.querySelector('[data-financial-link="' + CSS.escape(targetId) + '"][data-connection-source="' + CSS.escape(sourceId) + '"]'))
           }
         } finally {
           if (ticket.selectionEpoch === ticket.ownedSelectionEpoch && JSON.stringify(workspace.getSnapshot().selection) === ticket.ownedSelection) {
@@ -917,7 +918,7 @@ function NativeHomeGuidePortal({ sessionId, subagentPanel = false, researchWorks
           await settle(ticket)
         }
       } else {
-        if(!ticket.arranged)await arrangeBoard('整理六个组件，保留完整阅读空间')
+        if(!ticket.arranged)await arrangeBoard('整理看板，保留完整阅读空间')
         else { clearOwnedSelection(ticket); await settle(ticket) }
       }
       await save(ticket)

@@ -4,7 +4,7 @@ import type { Surfaces } from './surfaces'
 import { Kit } from './kit'
 import { chair } from './props'
 import { chairJacket } from './workspace'
-import { floorHeight, presenter, theaterPlan } from './theater-plan'
+import { floorHeight, presenter, theaterPlan, type AudienceSeat } from './theater-plan'
 import { look, standIns, type Identity, type Look } from './identity'
 import { conference, desks, inRoom, officePlan, type FloorPlan, type Place } from './layout'
 import type { Task } from './collaboration'
@@ -254,6 +254,9 @@ export function makeStaff(scene: T.Scene, surfaces: Surfaces, screenSignal = fal
     assign,
     observeStage(id?: string, walk = false) {
       floors.visible.observeStage(id ? figures.findIndex(figure => figure.person.id === id) : -1, walk)
+    },
+    observeSeats(seating: AudienceSeat[], host: string | undefined, walk: boolean) {
+      floors.visible.observeSeats(figures.map(f => f.person.id), seating, host, walk)
     },
     get life() {
       return floors.visible

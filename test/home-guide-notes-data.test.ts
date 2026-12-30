@@ -1,4 +1,5 @@
 import {describe,expect,it,vi} from 'vitest'
+import {HOME_NOTES_EXAMPLE_SCENES,HOME_NOTES_EXAMPLE_WRITING} from '../src/preload/home-guide-notes-example'
 import {HOME_NOTES_GUIDE_BLOCKS,HOME_NOTES_GUIDE_TITLE,createHomeNotesGuideBridge,homeNotesGuideChallengeResult} from '../src/preload/home-guide-notes-data'
 import {challengeDocumentBlocks} from '../src/preload/notes/challenge-scheduler'
 import {challengeReplacementScope,challengeReplacementBody} from '../src/shared/notes-challenge'
@@ -13,6 +14,18 @@ import * as guideContract from '../packages/dsh-research-task-runtime/home-notes
 const sessionId='home-guide-notes-contract'
 const review=()=>({sessionId,requestId:'review-1',action:'review' as const,level:3 as const,title:HOME_NOTES_GUIDE_TITLE,blocks:challengeDocumentBlocks(HOME_NOTES_GUIDE_BLOCKS)})
 describe('homepage note example data and isolated bridge',()=>{
+ it('leaves no unrepaired claims after the single home example correction',()=>{
+  const blocks=challengeDocumentBlocks(HOME_NOTES_EXAMPLE_WRITING.flat())
+  const request={...review(),blocks}
+  const issues=homeNotesGuideChallengeResult(request).issues
+  expect(issues.map(issue=>issue.quote)).toEqual(['环比增长174.57%'])
+  const suggestion=homeNotesGuideChallengeResult({...request,action:'optimize',thread:{...issues[0]!,messages:[]}})
+  expect(suggestion.reply?.replacement).toBe(guideData.HOME_NOTES_GROWTH_REPLACEMENT)
+  const corrected=blocks.map(block=>block.id===issues[0]!.blockId?{...block,text:suggestion.reply!.replacement!}:block)
+  expect(homeNotesGuideChallengeResult({...request,blocks:corrected}).issues).toEqual([])
+  expect(HOME_NOTES_EXAMPLE_SCENES.filter(([id])=>['growth-evidence','note-chart-review','optimize'].includes(id))
+    .map(([id,,,hold])=>[id,hold])).toEqual([['note-chart-review',2450],['growth-evidence',2500],['optimize',2200]])
+ })
  it('keeps actual daily prices separate from the three primary financial reports and quarter arithmetic',()=>{
   const facts=guideContract.HOME_NOTES_RESEARCH_FACTS,sources=guideContract.HOME_NOTES_REPORT_SOURCES
   expect(facts.period).toHaveLength(243);expect(Object.values(facts.values).map(values=>values[0])).toEqual([100,100])
@@ -114,11 +127,11 @@ describe('homepage note example data and isolated bridge',()=>{
   const bridge=createHomeNotesGuideBridge(sessionId,new AbortController().signal,undefined,undefined,wait)
   let settled=false
   const first=bridge.request('challenge',review()).then(value=>{settled=true;return value})
-  await vi.waitFor(()=>expect(pauses).toEqual([2000]))
+  await vi.waitFor(()=>expect(pauses).toEqual([1050]))
   expect(settled).toBe(false);releases.shift()!();expect((await first).issues).toHaveLength(3)
   const request=review(),issue=homeNotesGuideChallengeResult(request).issues[0]!
   const next=bridge.request('challenge',{...request,requestId:'optimize-clock',action:'optimize',thread:{...issue,messages:[]}})
-  await vi.waitFor(()=>expect(pauses).toEqual([2000,1700]))
+  await vi.waitFor(()=>expect(pauses).toEqual([1050,1000]))
   const rejected=expect(next).rejects.toThrow()
   bridge.dispose();await rejected
   releases.shift()!();await Promise.resolve()
