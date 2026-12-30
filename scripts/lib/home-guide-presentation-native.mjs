@@ -291,7 +291,7 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
      const verifyPreparedDraft=()=>{
       if(ticket.shell.snapshot.draft!==preparedDraft||ticket.shell.snapshot.draftRev!==preparedRevision||ticket.shell.snapshot.imageIds?.length||JSON.stringify(ticket.shell.snapshot.occurrences??[])!==preparedOccurrences)throw Error('输入内容已更改，已停止自动填写。')
      }
-     const showStableCaret=async action=>{
+     const showStableCaret=async(repoint=false)=>{
       let previous,stableFrames=0
       await waitFor(ticket,()=>{
        verifyPreparedDraft()
@@ -305,6 +305,7 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
       caretTarget.setAttribute('aria-hidden','true')
       caretTarget.style.cssText='position:fixed;pointer-events:none;width:2px;height:2px;left:'+(previous[0]-1)+'px;top:'+(previous[1]-1)+'px'
       document.body.append(caretTarget)
+      const action=repoint||document.activeElement===input?'move':'click'
       try{await cue(ticket,caretTarget,ticket.kind==='report'?'填写研究问题':'填写研报转换要求',action)}
       finally{caretTarget.remove()}
       verifyPreparedDraft()
@@ -314,8 +315,9 @@ function NativeHomePresentationPortal({sessionId,subagentPanel=false}){
      }
      // Text can reflow inside the same composer as its skill chip settles.
      // Repoint once before typing, with the original page, input and draft still owned.
-     if(!await showStableCaret('click')&&!await showStableCaret('move'))throw changed()
-     input.focus({preventScroll:true});input.click();input.setSelectionRange(input.value.length,input.value.length);ticket.shell.track(preparedDraft,preparedDraft.length)
+     if(!await showStableCaret()&&!await showStableCaret(true))throw changed()
+     if(document.activeElement!==input){input.focus({preventScroll:true});input.click()}
+     input.setSelectionRange(input.value.length,input.value.length);ticket.shell.track(preparedDraft,preparedDraft.length)
      verifyPreparedDraft()
      const unchanged=()=>ticket.shell.snapshot.draft===prior&&ticket.shell.snapshot.draftRev===revision&&!ticket.shell.snapshot.imageIds?.length&&JSON.stringify(ticket.shell.snapshot.occurrences??[])===preparedOccurrences
      const prefix=ticket.shell.snapshot.draft.trimEnd()+' ',brief=ticket.prepared.brief
