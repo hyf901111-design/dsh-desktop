@@ -25,3 +25,31 @@
 - Notes and spreadsheets · The notes demo keeps the chart, quotes and a month-over-month correction and skips a repeated summary. The spreadsheet demo keeps the source range selected as it scrolls.
 - Presentation editing · The demo marks up and edits one image on the same slide so you can compare it before and after the change.
 - Slides, reports and posters · The slides and research report demos skip a second look at attachments and repeated pauses between replies. The poster demo starts typing as soon as the text box has focus.
+
+## 发布验证
+
+构建提交为 `8f3121ba952496aabecea3a4257279f05cb1cadb`。macOS 标准与兼容通道、Windows x64 Dev、Linux x64 和 ARM64 已开放 2.1.4。设置中的「关于」页与五份线上更新清单逐条匹配，中英文各 10 条。
+
+已看过 2.1.3 导览的用户首次进入 2.1.4 主界面时会看到小镇视频。三端点击「进入小镇」都能打开地图。使用同一配置再次启动时，导览不再弹出。右栏收起时积分与展开按钮相距 8 像素。剧院中双方都升级后可互相看到换座。
+
+### 差分下载
+
+以下数字以 MiB 为单位。客户端有上一版安装包时可复用相同片段。Linux 的新索引内嵌在 AppImage 中，旧索引从本机读取。Mac 和 Windows 在需要补取旧索引时参考「含新旧索引」一列。缓存缺失或校验失败时仍可下载完整包。
+
+| 从 2.1.3 升级 | 变化的数据 | 含新索引 | 含新旧索引 | 完整包 | 含新索引占比 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mac 标准通道 | 16.78 | 17.67 | 18.57 | 894.94 | 1.97% |
+| Mac 兼容通道 | 23.51 | 24.48 | 25.44 | 976.90 | 2.51% |
+| Linux x64 | 23.53 | 24.43 | 24.43 | 870.58 | 2.81% |
+| Linux ARM64 | 23.39 | 24.28 | 24.28 | 865.97 | 2.80% |
+| Windows Dev x64 | 21.91 | 22.71 | 23.50 | 803.69 | 2.83% |
+
+使用 2.1.0 至 2.1.3 的正式归档，在本地验证了 20 条差分路径。从公开地址分段取回五个通道的数据后，重建文件均与发布包逐字节相同。Windows Dev 另验证了从 2.1.2、2.1.0 和 2.0.1 重建。
+
+Windows 11 ARM 虚拟机上的 x64 Dev 客户端通过签名清单从 2.1.3 升级，下载了 21.91 MiB 差分数据，保留原配置并自动重启，未触发完整包回退。安装器和主程序均无 Authenticode 签名，Windows 正式通道保持关闭。
+
+### Mac 安装提示
+
+标准包使用 Developer ID 签名，兼容包仍使用旧版签名。此次按要求跳过 Apple 公证。带下载隔离标记的公开 DMG 及其中的应用均未通过本机 Gatekeeper 检查，浏览器下载和 Homebrew 新装可能受阻。
+
+Homebrew Cask 已同步到 [2.1.4](https://github.com/awake-ai-lab/homebrew-tap/commit/684d47befb98f7697f25058ffaa69976d6b3bd99)。DMG 的 SHA-256 为 `3cfc84fc137562e0a184eb7445ae98e50a6440040f3369887a2ef8bf9ab81170`。
