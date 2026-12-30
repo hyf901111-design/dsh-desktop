@@ -51,6 +51,8 @@ it('在市场试搭和购买，另一位住户在地图和房间中看到变更�
     const original = f.account.messagingRequest.bind(f.account)
     f.account.messagingRequest = async (path, init) => {
       if (path.startsWith('/digital-office/homes')) {
+        const params = new URL(path, 'https://fixture.invalid').searchParams
+        if (params.has('studio')) return Response.json({ resident: params.get('resident'), agents: [] })
         const etag = '"' + String(closet.version * 2 + Number(honorWall)).padStart(64, '0') + '"'
         if (new Headers(init.headers).get('if-none-match') === etag) {
           if (!mine) unchanged++
@@ -210,7 +212,9 @@ it('在市场试搭和购买，另一位住户在地图和房间中看到变更�
     expect(await peer.edit.innerText()).toContain('组织颁发')
     expect(await peer.edit.innerText()).not.toContain('尚未公开的个人荣誉')
     expect(await peer.edit.locator('#hills-save').isVisible()).toBe(false)
-    expect(unchanged).toBeGreaterThan(0)
+    // A quick save can change the version on every poll up to this point.
+    // Allow the next conditional read to confirm the now-stable directory.
+    await expect.poll(() => unchanged, { timeout: 12500 }).toBeGreaterThan(0)
     // Revoke while the visitor is looking at the actual case and the
     // owner has unsaved work. A previous draft cannot restore the case.
     await first.hills.locator('#hills-arrange').click()

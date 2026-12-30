@@ -660,7 +660,6 @@ export function sculpt(
   surfaces: Surfaces,
   material: T.MeshStandardMaterial,
   crop: 'head' | 'outfit' | 'full' = 'full',
-  mascot?: { head(k: Kit): void; eyes(k: Kit): void },
 ) {
   const outfitOnly = crop === 'outfit'
   const shortSleeves = style.outfit === 6
@@ -670,8 +669,6 @@ export function sculpt(
   const bones: T.Bone[] = [],
     geometries: T.BufferGeometry[] = []
   function part(name: string, paint: (k: Kit) => void) {
-    // Studio mascots have their own silhouettes, but share the gaze and blink joints.
-    if (mascot && (name === 'pony' || name === 'brows' || name === 'mouth')) return new T.Bone()
     // Portraits have the very same facial joints, without any torso or props.
     if (outfitOnly && !['suit', 'sleeve', 'cuff'].includes(name)) return new T.Bone()
     if (outfitOnly && shortSleeves && name === 'cuff') return new T.Bone()
@@ -699,7 +696,7 @@ export function sculpt(
     k.ellipsoid(0, 0, 0, 0.207, 0.113, 0.146, style.pants, undefined, true)
     k.cyl(0, 0.021, 0, 0.119, 0.039, midnight)
   })
-  const face = part('head', (k) => mascot ? mascot.head(k) : head(k, style))
+  const face = part('head', (k) => head(k, style))
   const tail =
     style.long && style.style === 2
       ? part('pony', (k) => {
@@ -772,7 +769,6 @@ export function sculpt(
     }
   })
   const eyes = part('blink', (k) => {
-    if (mascot) return mascot.eyes(k)
     for (const i of sides) {
       const eye = k.at((0.099 + 0.002 * style.trim) * i, 0, 0, 0, 1, 0, style.eyes === 2 ? i * 0.19 : 0)
       if (style.eyes === 3) {

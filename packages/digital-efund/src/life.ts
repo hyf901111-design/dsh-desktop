@@ -132,7 +132,6 @@ export class Worker {
   phase: number
   lastFrame = 0
   greetAt = -Infinity
-  greetYaw?: number
   emphasis = 0
   tabletBlend = 0
   talking = false

@@ -502,10 +502,11 @@ export function createHills(
   function focusStudio(open: boolean, index?: number) {
     const studio = studioAction()
     if (!stage || !studio) return
+    const entering = open && !studio.open
     studio.open = open
     studio.selected = index === undefined ? undefined : studio.room.agents[index]?.id
     controls.leave.focus({ preventScroll: true })
-    stage.frameStudio(menu)
+    stage.frameStudio(entering, menu)
     menu()
   }
   const locateStudio = studioControls(modal,

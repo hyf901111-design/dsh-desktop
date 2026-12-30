@@ -124,11 +124,7 @@ export function animate(
   const weight = seated ? seated * (0.55 * sin(0.47 * t) + 0.45 * sin(0.23 * t + phase)) : effort * sin(t * 0.585)
   const walkingTurn = walk * (p.stride?.anticipation(p.progress, p.yaw) ?? 0)
   const thinking = (t + actor.phase * 1.64) % (23.81 + 7 * actor.energy)
-  // The studio visitor approaches from behind the chair. Lower the hand
-  // from the chin before the shoulders follow the turn toward them.
-  const greeting = (time - actor.greetAt) * (actor.greetYaw === undefined ? 1 : 1.18)
-  const turnToVisitor = actor.greetYaw === undefined ? 0 : work * ease(0, 0.32, 1.42, 1.94, greeting)
-  const check = work * ease(1.25, 2.19, 4.47, 5.51, thinking) * (1 - turnToVisitor)
+  const check = work * ease(1.25, 2.19, 4.47, 5.51, thinking)
   const mouse = work * ease(4.12, 4.74, 8.88, 9.64, t % (13.82 + actor.energy * 3.9))
   const type = work - check
   const cycle = t % (14.7 + actor.energy * 6.32)
@@ -193,7 +189,6 @@ export function animate(
     0.2 * attention +
     0.083 * mouse -
     0.102 * check +
-    (actor.greetYaw ?? 0) * 0.22 * turnToVisitor +
     actor.handedness * (accent - opening) * speech * 0.098
   rig.mesh.position.set(p.x, 0, p.z)
   rig.mesh.rotation.y = p.yaw
@@ -223,10 +218,10 @@ export function animate(
   look += (kind === 'coffee' ? (p.place.x < 7 ? 1 : -1) * 0.36 : 0) * (1 - sip) * effort
   // Look up from the desk, acknowledge the visitor and settle back into
   // the current pose, without interrupting a stride or a meeting gesture.
+  const greeting = time - actor.greetAt
   const hello = ease(0, 0.37, 1.21, 1.86, greeting) * (work + meal * (1 - bite)) * (1 - speech)
   if (actor.focus) look *= 0.5
-  if (actor.greetYaw === undefined) look += hello * actor.handedness * 0.34
-  else look = mix(look, actor.greetYaw, hello)
+  look += hello * actor.handedness * 0.34
   look += checkOrder * (1 - glanceDown) * (0.35 + 0.06 * sin(t))
   const nod =
     hello * (-0.29 + 0.16 * ease(0.46, 0.68, 0.73, 1.05, greeting)) +

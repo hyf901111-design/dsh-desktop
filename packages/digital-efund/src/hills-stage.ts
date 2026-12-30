@@ -12,7 +12,7 @@ import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-
 import { buildSeconds, construction, constructionPhase } from './hills-construction'
 import { monitors, screenPose } from './kit'
 import { projectMonitor } from './monitor-outline'
-import { loftScale } from './hills-studio'
+import { loftScale } from './studio-stairs'
 import { interior } from './hills-interior'
 import { shell, garden } from './hills-villas'
 import { houseScale, houseZ, type HomeDesign } from './home-design'
@@ -307,12 +307,12 @@ export class HillsStage {
       const desk = room.plan.positions[studio.index]
       const { width, depth } = room.plan
       const ratio = this.w / this.h
-      const span = desk ? max(2.48, 3.05 / ratio) : max(depth * 0.73 + 1.62, (width + 1.1) / ratio)
+      const span = desk ? max(1.99, 2.82 / ratio) : max(depth * 0.68 + 2.22, (width + 0.87) / ratio)
       return {
-        center: desk ? room.world(desk.x, 1.03, desk.z) : room.world(0, 1.058, 0.042),
+        center: desk ? room.world(desk.x + 0.03 * desk.side, 1.195, desk.z) : room.world(0, 1.193, -0.025),
         span: span * loftScale * houseScale,
-        yaw: plot.yaw + (desk ? 0.164 : -0.081),
-        pitch: desk ? 0.342 : depth > 5 ? 0.657 : 0.53,
+        yaw: plot.yaw + (desk ? 0.222 * desk.side : 0.034),
+        pitch: desk ? 0.308 : depth > 5 ? 0.657 : 0.53,
         indoors: 1, reading: 0, desk: desk ? 1 : 0,
       }
     }
@@ -339,7 +339,7 @@ export class HillsStage {
     }
     const span = max(
       design.depth * 0.751 + 8.38,
-      (design.width * (design.sideStudy ? 1.363 : 1.267) * this.h) / this.w,
+      (max(design.width + 3.8, design.width * (design.sideStudy ? 1.363 : 1.267)) * this.h) / this.w,
       design.depth * (design.sideStudy ? 1.465 : 1.29),
     )
     return {
@@ -462,8 +462,7 @@ export class HillsStage {
     const nearRoom = lerp(far, max(p.span * 1.1, 9), smoothstep(p.indoors, 0.41, 1))
     // Isolate the laptop as the camera swings around its lid. A chair,
     // wall or visitor behind the desk must not obscure the screen.
-    // Stop just in front of the selected chair when looking through
-    // another row of agents. The final monitor flight still isolates glass.
+    // Clip the nearer row when looking across it to a rear workstation.
     const nearDesk = lerp(nearRoom, 1.19 * loftScale * houseScale, smoothstep(p.desk ?? 0, .25, .95))
     const clearance = lerp(nearDesk, 0.12 * houseScale, smoothstep(p.computer ?? 0, .18, .85))
     lens.near = max(0.045, distance - lerp(clearance, 0.412, close))
@@ -896,19 +895,19 @@ export class HillsStage {
     if (!studio?.open || this.moving) return []
     const { room } = studio
     const scale = this.h * houseScale * loftScale / this.span
-    return room.plan.positions.map(({ x, z }) => {
-      const rear = z < 0 && !studio.selected
-      const pin = this.project(rear ? room.world(x - 0.26, 2.24, z - 0.29) : room.world(x - 0.255, 0.056, z + 0.85))
+    return room.plan.positions.map(({ x, z, side }) => {
+      const rear = room.agents.length > 3 && z < 0 && !studio.selected
+      const pin = this.project(rear ? room.world(x - 0.53 * side, 2.29, z - 0.29) : room.world(x - 0.566 * side, studio.selected ? 0.951 : 0.651, z + 0.181))
       // A readable label has a minimum pixel height even when its desk
       // shrinks with a narrow window. Leave the entire bezel clickable.
       if (rear) pin.y -= Math.max(0, 24 - scale * 0.19)
       return { ...pin, width: scale * 2.15 }
     })
   }
-  frameStudio(done: () => void) {
+  frameStudio(entering: boolean, done: () => void) {
     if (!this.studio || this.moving) return
     this.focused = false
-    if (this.studio.selected && !this.reduced.matches) this.studio.room.greet(this.studio.index, performance.now() / 1000)
+    if ((entering || this.studio.selected) && !this.reduced.matches) this.studio.room.greet(this.studio.index, performance.now() / 1000)
     this.fly(this.insideShot(), this.studio.open && this.studio.selected ? 560 : 786, done)
   }
   studioChanged() {
