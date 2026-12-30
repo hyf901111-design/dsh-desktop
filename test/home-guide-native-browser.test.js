@@ -447,6 +447,12 @@ it.each([{width:1460,height:1000},{width:580,height:1000},{width:1080,height:640
   expect(watch.containerSpec.symbols.map(s=>s.market+':'+s.code)).toEqual(['US:AAPL','SH:600900','SH:601138','SZ:000858','SZ:000425'])
   expect(watch.containerSpec.symbols[0].name).toBe('苹果');expect(indices.containerSpec.symbols.map(s=>s.code)).toEqual(['000300','000001','399001','399006','000688','000016','^GSPC','^IXIC','^NDX','^RUT'])
   expect(watch.containerSpec.selectedSymbol).toBe('SZ:000858');expect(quote.containerSpec.symbols[0].code).toBe('000858')
+  for(const code of ['600900','000858'])for(const action of ['quotes','history']){
+   const requests=state.requests.filter(r=>r.action===action&&r.symbols?.length===1&&r.symbols[0].code===code)
+   expect(requests.length).toBeGreaterThan(0)
+   expect(requests.every(r=>r.source==='backup')).toBe(true)
+  }
+  expect(state.disk.find(n=>n.id===quote.id).containerSpec).toMatchObject({dataSource:'backup',selectedSymbol:'SZ:000858'})
   expect(quote.containerSpec.linkedWatchlistId).toBe(watch.id);expect(news.containerSpec.linkedSourceId).toBe(quote.id);expect(announcements.containerSpec.linkedSourceId).toBe(quote.id)
   if(width>1000&&!stacked)expect(indices.width).toBeGreaterThan(watch.width*1.9);expect(calendar.width).toBe(indices.width)
   if(width>1000&&!stacked){expect(watch.y).toBe(quote.y);expect(news.y).toBe(announcements.y);expect(watch.x).toBeLessThan(quote.x);expect(news.x).toBeLessThan(announcements.x)}else{expect(watch.width).toBe(indices.width);expect(watch.y).toBeLessThan(quote.y);expect(news.y).toBeLessThan(announcements.y);expect(indices.height).toBeGreaterThanOrEqual(410)}
