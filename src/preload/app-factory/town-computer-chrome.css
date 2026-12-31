@@ -78,14 +78,7 @@ html[data-odyssey-native-window-move] #town-computer-topbar { -webkit-app-region
   position: absolute;
   inset: 0;
   background: linear-gradient(170deg,#3c4959,#80654f);
-  --x: var(--town-screen-x);
-  --y: var(--town-screen-y);
-  --r: calc(100% - var(--x));
-  --b: calc(100% - var(--y));
-  clip-path: polygon(evenodd, 0 0,100% 0,100% 100%,0 100%,0 0,
-    var(--x) var(--y),var(--r) var(--y),var(--r) var(--b),var(--x) var(--b),var(--x) var(--y));
 }
-#town-computer-room canvas { width: 100%; height: 100%; }
 #town-computer-room canvas, :is(#town-computer-film, #town-computer-approach) > :is(img,canvas) {
   position: absolute;
   max-width: none;
@@ -98,11 +91,9 @@ html[data-odyssey-native-window-move] #town-computer-topbar { -webkit-app-region
 }
 #town-computer-room [data-town-monitor] {
   position: absolute;
-  inset: var(--town-rim);
-  transform-origin: center;
-  border-radius: 9px;
-  box-shadow: inset 0 0 0 1px #fff2, 0 0 0 4px #10151c, 0 0 0 5px #29313b;
+  box-shadow: inset 0 0 0 1em #fff2, 0 0 0 4em #10151c, 0 0 0 5em #29313b;
 }
+#town-computer-room [data-town-monitor]:last-child { background: #10151c; }
 /* One outer rail spans the original scene, both moving layers and Home.
    Keep the screen itself hidden until its depth is committed. */
 html:not([data-town-depth]) #town-computer-room { display: none; }
@@ -115,7 +106,6 @@ html:is([data-town-zoom],[data-town-pulling]) #town-computer-bezel {
   inset: 0;
   overflow: hidden;
   z-index: 2;
-  clip-path: inset(var(--flight-y) var(--flight-x));
   pointer-events: auto;
   -webkit-app-region: no-drag;
 }

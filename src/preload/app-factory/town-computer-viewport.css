@@ -9,6 +9,7 @@ html[data-town-depth] #root {
   translate: var(--town-offset-x, 0px) var(--town-offset-y, 0px);
   transform-origin: center;
   transform: scale(var(--town-scale));
+  clip-path: inset(0 round 15px);
   transition: none !important;
 }
 html[data-town-depth] #root [data-dsh-frame] {
@@ -56,7 +57,7 @@ html[data-town-depth] [data-dsh-panel-host] {
   --town-right: calc(var(--town-screen-x) - var(--town-offset-x, 0px));
   --town-bottom: calc(var(--town-screen-y) - var(--town-offset-y, 0px));
   --town-left: calc(var(--town-screen-x) + var(--town-offset-x, 0px));
-  clip-path: inset(var(--town-top) var(--town-right) var(--town-bottom) var(--town-left));
+  clip-path: inset(var(--town-top) var(--town-right) var(--town-bottom) var(--town-left) round calc(15px * var(--town-scale)));
 }
 html[data-town-depth] [data-dsh-panel-host] > :is(.t8lSSG_toggleCluster, .t8lSSG_panel) {
   scale: var(--town-scale);

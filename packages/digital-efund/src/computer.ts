@@ -1,4 +1,5 @@
 import { recordFlight, type ComputerFlight, type ParkPhoto } from './computer-flight'
+import type { MonitorOutline } from './monitor-outline'
 import type { Tour } from './camera'
 import { desktop } from './desktop'
 import { deskLabel } from '../tools/seating.mjs'
@@ -126,13 +127,13 @@ export function createComputer(signal: AbortSignal) {
       const pending = snapshot.catch(() => undefined)
       if (flight && !flight.sent) flight.park = pending
     },
-    arrived() {
+    arrived(outline?: MonitorOutline) {
       if (!flight || flight.sent) return
       flight.sent = true
       timer = window.setTimeout(dismiss, 8000)
       const active = flight
       const background = active.park && readBackdrop(active.park)
-      void Promise.all([active.recorder.finish().catch(() => undefined), background]).then(([shot, park]) => {
+      void Promise.all([active.recorder.finish(outline).catch(() => undefined), background]).then(([shot, park]) => {
         if (active !== flight || signal.aborted) return
         if (shot && park) shot.park = park
         active.enter(shot)
