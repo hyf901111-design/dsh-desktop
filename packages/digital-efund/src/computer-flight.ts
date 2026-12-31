@@ -1,16 +1,20 @@
 // Only the town's own WebGL canvas is sampled. No client UI, chat or user
 // desktop is captured. Store compressed frames, never a live rendering surface.
 export type ParkPhoto = { image: Blob; night: boolean }
+// Casing size and centre relative to the glass, in glass widths and heights.
+// Positive y points down in the photograph.
+export type Bezel = { width: number; height: number; dx: number; dy: number }
 export type ComputerFlight = {
   photo: Blob
   park?: ParkPhoto
+  bezel?: Bezel
   frames: Blob[]
   aspect: number
   ratio: number
 }
 
-// Share the exact glass extents between the projection and the client bezel.
-export const glassFill = 0.79
+// Leave enough scenery to centre even the tallest casing inside the client.
+export const glassFill = 0.70
 // Camera travel leaves room for the handoff to the live desktop.
 export const approachMs = 330
 
@@ -111,7 +115,7 @@ export function recordFlight(ratio: number, screenScale = 1) {
       queued = true
       queueMicrotask(preview)
     },
-    async finish(): Promise<ComputerFlight | undefined> {
+    async finish(outline?: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>): Promise<ComputerFlight | undefined> {
       if (!source?.width || !source.height) {
         release()
         return
@@ -131,7 +135,20 @@ export function recordFlight(ratio: number, screenScale = 1) {
       const images = frames.filter((b): b is Blob => !!b)
       frames.length = 0
       if (!photo) return
-      return { photo, frames: images, aspect, ratio }
+      const shot: ComputerFlight = { photo, frames: images, aspect, ratio }
+      if (outline) {
+        // The camera aims at the glass. Measure the projected casing in the
+        // same unit viewport the host uses to place the final photograph.
+        const w = glassFill * Math.min(1, ratio / aspect)
+        const h = glassFill * Math.min(1, aspect / ratio)
+        shot.bezel = {
+          width: outline.width / w,
+          height: outline.height / h,
+          dx: (outline.left + outline.width / 2 - 0.5) / w,
+          dy: (outline.top + outline.height / 2 - 0.5) / h,
+        }
+      }
+      return shot
     },
   }
 }

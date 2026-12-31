@@ -11,7 +11,7 @@ import { hallDepth, hallWidth, marketLayer } from './hills-workshop'
 import { residentialAreas, firstCrossing, plotFor, workshopSite } from './hills-plan'
 import { buildSeconds, construction, constructionPhase } from './hills-construction'
 import { monitors, screenPose } from './kit'
-import { projectMonitor } from './monitor-outline'
+import { projectMonitor, type MonitorOutline } from './monitor-outline'
 import { loftScale } from './studio-stairs'
 import { paintRoofs, type RoofTile } from './hills-roofs'
 import { interior } from './hills-interior'
@@ -280,17 +280,28 @@ export class HillsStage {
     if (!layer) return []
     return monitors(layer).map(({ matrix }) => screenPose(new T.Matrix4().multiplyMatrices(layer.matrixWorld, matrix)))
   }
+  private computerProjection(layer: T.Object3D) {
+    return new T.Matrix4()
+      .multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
+      .multiply(layer.matrixWorld)
+  }
   computerOutlines() {
     const layer = this.computerLayer
     if (!layer) return []
-    const projection = new T.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse)
-    projection.multiply(layer.matrixWorld)
+    const projection = this.computerProjection(layer)
     return monitors(layer).map(screen => projectMonitor(screen, projection, this.w, this.h))
   }
-  computer(index: number | undefined, done: () => void, restore = false) {
+  computer(index: number | undefined, done: (outline?: MonitorOutline) => void, restore = false) {
     if (!this.house) return
     this.monitor = index
-    this.fly(this.insideShot(), restore ? 0 : approachMs, done)
+    this.fly(this.insideShot(), restore ? 0 : approachMs, () => {
+      // A resident refresh can rebuild the room during the flight. Sample
+      // the layer that was just rendered, including on a restored landing.
+      const layer = this.computerLayer
+      if (index === undefined || !layer) return done()
+      const screen = monitors(layer)[index]
+      done(screen && projectMonitor(screen, this.computerProjection(layer), 1, 1))
+    })
   }
   private insideShot(reading = false): Shot {
     const { inside, parcel } = this.house!

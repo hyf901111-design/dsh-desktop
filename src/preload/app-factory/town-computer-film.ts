@@ -8,6 +8,15 @@ export function checkFlight(win: Window & typeof globalThis, shot?: ComputerFlig
   if (!shot || !valid(shot.photo) || !Array.isArray(shot.frames) || shot.frames.length > 36 ||
       !shot.frames.every(valid) || !Number.isFinite(shot.aspect) || !Number.isFinite(shot.ratio) ||
       shot.aspect < .1 || shot.aspect > 10 || shot.ratio < .5 || shot.ratio > 4) return
+  if (shot.bezel) {
+    const { width, height, dx, dy } = shot.bezel
+    // The projected glass must fit inside its casing. Never apply arbitrary
+    // renderer offsets to the real interactive desktop.
+    if (![width, height, dx, dy].every(Number.isFinite) ||
+        width > 1.3 || height > 1.3 || width < 1 + 2 * Math.abs(dx) || height < 1 + 2 * Math.abs(dy))
+      delete shot.bezel
+    else shot.bezel = { width, height, dx, dy }
+  }
   if (shot.park && (!(shot.park.image instanceof win.Blob) || shot.park.image.type !== 'image/png' ||
       !shot.park.image.size || shot.park.image.size > 2 * 1024 * 1024 || typeof shot.park.night !== 'boolean'))
     delete shot.park
@@ -46,19 +55,39 @@ export function trimFlights(levels: { shot?: ComputerFlight }[]) {
   }
 }
 
-// Each desk occupies its parent's glass. Use one ratio for the live
-// desktop, the photographed surroundings and both directions of the flight.
-const screenRatio = .828
-export function framing(win: Pick<Window, 'innerWidth' | 'innerHeight'>, shot?: ComputerFlight, depth = 1) {
+export type DeskPhoto = Pick<ComputerFlight, 'aspect' | 'ratio' | 'bezel'>
+export type Glass = {
+  cx: number; cy: number; width: number; height: number; scale: number
+  photoWidth: number; photoHeight: number; radius: number
+}
+
+// All coordinates are local to the window-sized space centered under the
+// Town bar. The camera aims at the glass, not the center of the casing.
+export function framing(win: Pick<Window, 'innerWidth' | 'innerHeight'>, shot?: DeskPhoto,
+  parent?: Glass, stage?: Pick<DOMRect, 'width' | 'height'>): Glass {
   const w = win.innerWidth, h = win.innerHeight
-  const scale = screenRatio ** depth
+  const bezel = shot?.bezel ?? { width: 1.08, height: 1.14, dx: 0, dy: 0 }
+  const available = parent ?? stage ?? { width: w, height: h }
+  const gap = parent ? Math.min(parent.width, parent.height) * .024 :
+    Math.min(32, Math.min(available.width, available.height) * .034)
+  const scale = Math.min(parent ? parent.scale * .828 : .79,
+    (available.width - 2 * gap) / (w * bezel.width),
+    (available.height - 2 * gap) / (h * bezel.height))
   const width = w * scale, height = h * scale
-  const x = (w - width) / 2, y = (h - height) / 2
+  const cx = (parent?.cx ?? w / 2) - width * bezel.dx
+  const cy = (parent?.cy ?? h / 2) - height * bezel.dy
   const ratio = shot?.ratio ?? 16 / 9
   const aspect = shot?.aspect ?? w / h
   const photoWidth = width / (glassFill * Math.min(1, ratio / aspect))
   const photoHeight = height / (glassFill * Math.min(1, aspect / ratio))
-  return { x, y, width, height, scale, photoWidth, photoHeight }
+  return { cx, cy, width, height, scale, photoWidth, photoHeight, radius: 15 * scale }
+}
+
+export function placeFlight(layer: HTMLElement, canvas: HTMLCanvasElement, glass: Glass, parent?: Glass) {
+  Object.assign(canvas.style, { width: glass.photoWidth + 'px', height: glass.photoHeight + 'px',
+    left: glass.cx + 'px', top: glass.cy + 'px' })
+  if (parent) layer.style.clipPath = 'xywh(' + (parent.cx - parent.width / 2) + 'px ' +
+    (parent.cy - parent.height / 2) + 'px ' + parent.width + 'px ' + parent.height + 'px round ' + parent.radius + 'px)'
 }
 
 type ScreenBox = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>
@@ -67,12 +96,11 @@ export function rememberFrame(win: Pick<Window, 'innerWidth' | 'innerHeight'>, b
   if (!w || !h || !box.width || !box.height) return
   return { left: box.left / w, top: box.top / h, width: box.width / w, height: box.height / h }
 }
-export function fromScene(space: HTMLElement, box: ScreenBox, shot?: ComputerFlight, depth = 1) {
+export function fromScene(space: HTMLElement, box: ScreenBox, glass: Glass) {
   const origin = space.getBoundingClientRect()
-  const { photoWidth, photoHeight } = framing(space.ownerDocument.defaultView!, shot, depth)
-  return 'translate(' + (box.left - origin.left + (box.width - origin.width) / 2) + 'px,' +
-    (box.top - origin.top + (box.height - origin.height) / 2) + 'px) scale(' +
-    box.width / photoWidth + ',' + box.height / photoHeight + ')'
+  return 'translate(' + (box.left - origin.left + box.width / 2 - glass.cx) + 'px,' +
+    (box.top - origin.top + box.height / 2 - glass.cy) + 'px) scale(' +
+    box.width / glass.photoWidth + ',' + box.height / glass.photoHeight + ')'
 }
 
 // A blob URL in an <img> can leave a new full-resolution decode in the
@@ -111,7 +139,7 @@ export function releaseDeskPhoto(canvas: HTMLCanvasElement) {
 // Decode a small sliding window of the real approach in reverse. The town
 // starts rebuilding at the same time, under the moving picture. No second
 // WebGL context, timer or decoder runs while the computer is in use.
-export function pullBack(space: HTMLElement, shot: ComputerFlight | undefined, depth: number, reduced: MediaQueryList, done: () => void, previous?: ScreenBox) {
+export function pullBack(space: HTMLElement, shot: ComputerFlight | undefined, glass: Glass, parent: Glass | undefined, reduced: MediaQueryList, done: () => void, previous?: ScreenBox) {
   const doc = space.ownerDocument
   const win = doc.defaultView!
   const layer = doc.createElement('div')
@@ -119,11 +147,7 @@ export function pullBack(space: HTMLElement, shot: ComputerFlight | undefined, d
   layer.setAttribute('aria-hidden', 'true')
   const canvas = doc.createElement('canvas')
   const paint = canvas.getContext('bitmaprenderer')
-  const { photoWidth, photoHeight } = framing(win, shot, depth)
-  Object.assign(canvas.style, { width: photoWidth + 'px', height: photoHeight + 'px' })
-  const parent = framing(win, undefined, depth - 1)
-  layer.style.setProperty('--flight-x', parent.x + 'px')
-  layer.style.setProperty('--flight-y', parent.y + 'px')
+  placeFlight(layer, canvas, glass, parent)
   const frames = reduced.matches || !paint ? [] : shot?.frames ?? []
   layer.append(canvas)
   space.append(layer)
@@ -142,7 +166,7 @@ export function pullBack(space: HTMLElement, shot: ComputerFlight | undefined, d
   let aligned = false
   let destination: string | undefined
   function land(box: ScreenBox) {
-    const end = fromScene(space, box, shot, depth)
+    const end = fromScene(space, box, glass)
     if (destination === end) return
     destination = end
     // Commit the first transform to the compositor before workspace

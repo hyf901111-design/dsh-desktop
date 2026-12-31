@@ -2,7 +2,7 @@ import officeIcon from '../../../packages/digital-efund/assets/office.svg?inline
 import { digitalEfundAppId } from '../../shared/builtin-workspace-apps'
 import railStyles from './town-computer-rail.css?raw'
 import { computerRings } from './town-computer-rings'
-import { firstPaint, framing, fromScene, pullBack, releaseDeskPhoto, showDeskPhoto, type rememberFrame } from './town-computer-film'
+import { firstPaint, placeFlight, fromScene, pullBack, releaseDeskPhoto, showDeskPhoto, type rememberFrame } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import viewport from './town-computer-viewport.css?raw'
 import styles from './town-computer-chrome.css?raw'
@@ -43,7 +43,6 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       <path d="M13.5 8h-11m4.75-4.75L2.5 8l4.75 4.75"/>
     </svg><span></span>`
   const rings = computerRings(space)
-  bezel.style.setProperty('--town-rim', rings.inset)
   topbar.append(icon, title, computer, exit)
   space.append(rings.room)
   stage.append(space)
@@ -133,20 +132,18 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       // The final WebGL photo already matches the visible scene. Expand
       // just that image inside the parent glass. The compositor can keep
       // moving it while Home mounts, without two whole-window snapshots.
-      const parent = framing(win, undefined, depth)
-      const desk = framing(win, view, depth + 1)
+      const parent = rings.at(depth)
+      const desk = rings.preview(view)
       layer.id = 'town-computer-approach'
       layer.setAttribute('aria-hidden', 'true')
-      layer.style.setProperty('--flight-x', parent.x + 'px')
-      layer.style.setProperty('--flight-y', parent.y + 'px')
-      Object.assign(image.style, { width: desk.photoWidth + 'px', height: desk.photoHeight + 'px' })
+      placeFlight(layer, image, desk, parent)
       layer.append(image)
       space.append(layer)
       cancelApproach = skip
       reduced.addEventListener('change', skip)
       doc.addEventListener('visibilitychange', skip)
       const duration = 216
-      const zoom = image.animate([{ transform: fromScene(space, screen, view, depth + 1) }, { transform: 'none' }],
+      const zoom = image.animate([{ transform: fromScene(space, screen, desk) }, { transform: 'none' }],
         { duration, easing: 'cubic-bezier(.28,.42,.26,1)', fill: 'both' })
       const moved = zoom.finished.catch(() => {})
       // Submit the transform before tearing down WebGL and mounting Home.
@@ -177,9 +174,10 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   }
   return {
     show, hide, enter,
+    scale: (level: number) => rings.at(level)?.scale ?? 1,
     pullBack(previous: ReturnType<typeof rememberFrame>) {
       film?.finish()
-      film = pullBack(space, shot, depth, reduced, () => {
+      film = pullBack(space, shot, rings.at(depth)!, rings.at(depth - 1), reduced, () => {
         film = undefined
         detachIfIdle()
       }, previous)

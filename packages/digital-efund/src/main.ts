@@ -510,7 +510,9 @@ async function start() {
       request()
     }
     presentFirstView()
-    if (atComputer && !tour.travelling && computer.current && !computer.ready) computer.arrived()
+    const stop = computer.current
+    if (atComputer && !tour.travelling && stop && 'desk' in stop && !computer.ready)
+      computer.arrived(desks?.finalOutline(stop.index, tour.camera))
     if (atComputer && computer.ready) return
     if (view.moving) request()
     else if (!paused) loop()

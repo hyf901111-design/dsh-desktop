@@ -2,12 +2,12 @@ import {readFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import {build} from 'esbuild'
 import {afterAll,beforeAll,expect,it} from 'vitest'
-import {patchFigmaInlineReferences} from '../scripts/lib/figma-inline-references-client.mjs'
+import {patchComposerCaretScroll,patchFigmaInlineReferences} from '../scripts/lib/figma-inline-references-client.mjs'
 import {patchSkillCommandPopup} from '../scripts/lib/skill-command-menu.mjs'
 
 let browser,bootstrap
 const installedConversation=readFileSync('node_modules/@deepseek-ai/dsh-client-ui-conversation/lib/client.js','utf8')
-const conversation=(installedConversation.includes('/* sherlock-figma-inline-reference-v1 */')?installedConversation:patchFigmaInlineReferences(installedConversation)).split('\n//# sourceMappingURL=')[0].replace('exports.SessionInputShell = SessionInputShell;','exports.InputBarForTest = InputBar;\nexports.SessionInputShell = SessionInputShell;')
+const conversation=(installedConversation.includes('/* sherlock-figma-inline-reference-v1 */')?patchComposerCaretScroll(installedConversation):patchFigmaInlineReferences(installedConversation)).split('\n//# sourceMappingURL=')[0].replace('exports.SessionInputShell = SessionInputShell;','exports.InputBarForTest = InputBar;\nexports.SessionInputShell = SessionInputShell;')
 const commands=patchSkillCommandPopup(readFileSync('node_modules/@deepseek-ai/dsh-client-ui-commands/lib/client.js','utf8')).replace('exports.PopupSelectController = PopupSelectController;','exports.PopupSelectViewForTest = PopupSelectView;\nexports.PopupSelectController = PopupSelectController;')
 const native=[...conversation.matchAll(/const css(?:\$\d+)? = ("(?:[^"\\]|\\.)*");/g)].map(match=>JSON.parse(match[1])).filter(css=>css.includes('.uV2eYG_chip')).join('\n')
 const researchTagCss=JSON.parse(conversation.match(/const sherlockInputChipCss = ("(?:[^"\\]|\\.)*");/u)[1])
@@ -220,5 +220,92 @@ it('fits PPT annotation labels to native 24px HUG cells with original 18px numbe
   await chip.locator('.sherlock-inline-reference-remove').click({timeout:3000})
   expect(await page.evaluate(()=>window.fixture.shell.snapshot.occurrences.filter(o=>o.source==='pptx-annotation').map(o=>JSON.parse(o.ref).markId))).toEqual(['mark12'])
   expect(await page.evaluate(()=>window.fixture.shell.snapshot.draft)).toBe(before.draft.slice(0,before.occurrences[5].offset)+before.draft.slice(before.occurrences[5].offset+1));expect(errors).toEqual([])
+ }finally{await page.close()}
+},15000)
+
+it.each([[0,1],[1,.828],[1,.79],[2,.6317]])('keeps the native composer caret visible across long edits at depth %i and scale %f',async (depth,scale)=>{
+ const {page,errors}=await fixture()
+ try{
+  await page.addStyleTag({content:readFileSync('src/preload/app-factory/town-computer-viewport.css','utf8')})
+  await page.evaluate(({depth,scale})=>{
+   const root=document.createElement('div')
+   root.id='root'
+   document.body.append(root)
+   root.append(document.querySelector('#fixture'))
+   root.style.setProperty('--dsh-composer-text-max-height','144px')
+   if(depth){
+    const html=document.documentElement
+    html.dataset.townDepth=String(depth)
+    html.style.setProperty('--town-scale',String(scale))
+    html.style.setProperty('--town-offset-x','35px')
+    html.style.setProperty('--town-offset-y','22px')
+   }
+   window.fixture.shell.setDraft('')
+  },{depth,scale})
+  const input=page.locator('textarea')
+  await expect.poll(()=>input.inputValue()).toBe('')
+  await input.focus()
+  const measure=()=>input.evaluate(async el=>{
+   await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+   const port=el.closest('[data-input-scroll]'),mirror=port.querySelector('[data-input-mirror]')
+   const backdrop=port.querySelector('[data-input-backdrop]')
+   const text=mirror.firstChild,at=el.selectionEnd,range=document.createRange()
+   const afterNewline=el.value[at-1]==='\n'
+   const shift=afterNewline ? parseFloat(getComputedStyle(mirror).lineHeight)*(port.getBoundingClientRect().height/port.offsetHeight) : 0
+   range.setStart(text,afterNewline ? at-1 : at)
+   range.setEnd(text,at)
+   const caret=range.getBoundingClientRect(),box=port.getBoundingClientRect()
+   const painted=backdrop.querySelector('[data-draft-start]').getClientRects()
+   const line=at===0 ? painted[0] : painted[painted.length-1]
+   return {active:el===document.activeElement,at,top:Math.min(caret.top+shift,line.top)-box.top,
+    bottom:box.bottom-Math.max(caret.bottom+shift,line.bottom),scale:box.height/port.offsetHeight,
+    scroll:port.scrollTop,max:port.scrollHeight-port.clientHeight,inner:el.scrollTop,
+    matches:backdrop.textContent===el.value}
+  })
+  const check=async offset=>{
+   const result=await measure()
+   expect(result).toMatchObject({active:true,at:offset,matches:true,inner:0})
+   expect(result.scale).toBeCloseTo(scale,4)
+   expect(result.max).toBeGreaterThan(500)
+   expect(result.top).toBeGreaterThanOrEqual(-1)
+   expect(result.bottom).toBeGreaterThanOrEqual(-1)
+   return result
+  }
+  const text=Array.from({length:32},(_,n)=>'第 '+(n+1)+' 行文字').join('\n')
+  await page.keyboard.insertText(text)
+  const first=await check(text.length)
+  expect(first.scroll).toBeGreaterThan(500)
+  await input.press('Shift+Enter')
+  await check(text.length+1)
+
+  // Native paste restores its own selection on the following animation frame.
+  await input.evaluate((el,text)=>{
+   const clipboardData=new DataTransfer()
+   clipboardData.setData('text/plain',text)
+   el.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData}))
+  },text)
+  let expected=text+'\n'+text
+  await check(expected.length)
+
+  if(depth){
+   // An IME/editor insertion into a non-empty draft does not use onPaste.
+   await page.keyboard.insertText('\n'+text)
+   expected+='\n'+text
+   await check(expected.length)
+   const session=await page.context().newCDPSession(page)
+   await session.send('Input.imeSetComposition',{text:'zhong',selectionStart:5,selectionEnd:5})
+   await check(expected.length+5)
+   await session.send('Input.insertText',{text:'中'})
+   await session.detach()
+   expected+='中'
+   await check(expected.length)
+  }
+  await input.press(process.platform==='darwin'?'Meta+ArrowUp':'Control+Home')
+  expect((await check(0)).scroll).toBeLessThan(12)
+  await input.press(process.platform==='darwin'?'Meta+ArrowDown':'Control+End')
+  await check(expected.length)
+  expect(await input.inputValue()).toBe(expected)
+  expect(await page.evaluate(()=>window.fixture.shell.snapshot.draft)).toBe(expected)
+  expect(errors).toEqual([])
  }finally{await page.close()}
 },15000)

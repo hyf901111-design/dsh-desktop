@@ -245,11 +245,11 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       const ctx = canvas.getContext('2d')!
       // Sample across the first desk, excluding the glass, to catch a
       // later level accidentally painting over its parent's environment.
-      return Array.from(ctx.getImageData(0, 0, 20, canvas.height).data)
+      return Array.from(ctx.getImageData(Math.round(canvas.width * .1), 0, 20, canvas.height).data)
         .reduce((a, b) => (a * 31 + b) >>> 0, 0)
     })
     let first: number
-    let outer: { width: number; height: number }
+    let outer: { x: number; y: number; width: number; height: number }
     async function checkMonitor(place: string, count: number) {
       await tab.locator('html:not([data-town-zoom]) #town-computer-room canvas').waitFor()
       expect(await tab.locator('#town-computer-approach').count()).toBe(0)
@@ -260,10 +260,20 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       for (const key of ['x', 'y', 'width', 'height'] as const)
         expect(Math.abs(glass[key] - bounds[key])).toBeLessThan(.05)
       const scale = bounds.width / 1380
-      expect(scale).toBeCloseTo(.828 ** count, 5)
+      const stage = (await tab.locator('#town-computer-stage').boundingBox())!
+      const container = count === 1 ? stage : outer!
+      const bezel = await rings.last().evaluate((edge: HTMLElement) => JSON.parse(edge.dataset.bezel!))
+      expect(bezel.height).toBeGreaterThan(1.02)
+      const left = glass.x + glass.width * (.5 + bezel.dx - bezel.width/2) - container.x
+      const top = glass.y + glass.height * (.5 + bezel.dy - bezel.height/2) - container.y
+      expect(left).toBeGreaterThan(12)
+      expect(top).toBeGreaterThan(12)
+      expect(left * 2 + glass.width * bezel.width).toBeCloseTo(container.width, 1)
+      expect(top * 2 + glass.height * bezel.height).toBeCloseTo(container.height, 1)
+      expect(scale).toBeLessThan(.81)
+      expect(await tab.locator('#root').evaluate((el: HTMLElement) => getComputedStyle(el).clipPath)).toContain('round')
       expect(bounds.height / 920).toBeCloseTo(scale, 5)
-      const edgeScale = await rings.last().evaluate((el: HTMLElement) => Number(getComputedStyle(el).scale))
-      expect(edgeScale).toBeCloseTo(.828 ** (count - 1), 5)
+      expect(await rings.last().evaluate((el: HTMLElement) => parseFloat(getComputedStyle(el).borderRadius))).toBeGreaterThan(6)
       const back = (await exit.boundingBox())!
       expect((await exit.textContent())!.trim()).toBe('返回小镇')
       const bar = (await tab.locator('#town-computer-topbar').boundingBox())!
@@ -290,8 +300,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       }
       expect(bounds.x).toBeGreaterThan(40)
       expect(bounds.y).toBeGreaterThan(40)
-      expect(bounds.width).toBeGreaterThan(900)
-      expect(bounds.height).toBeGreaterThan(580)
+      expect(bounds.width).toBeGreaterThan(825)
+      expect(bounds.height).toBeGreaterThan(550)
       if (count === 1) {
         first = await rim()
         expect(first).not.toBe(0)
@@ -361,9 +371,9 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await tab.evaluate(() => !('moveBefore' in document.body) || (window as any).reusedEmpty)).toBe(true)
     const surface = tab.locator('body > [data-workspace-surface]')
     const pane = (await surface.boundingBox())!
-    expect(pane.width).toBeCloseTo(1040 * .828, 1)
-    expect(pane.height).toBeCloseTo(750 * .828, 1)
-    expect(await scale()).toBeCloseTo(.828)
+    expect(pane.width).toBeCloseTo(1040 * outer!.width / 1380, 1)
+    expect(pane.height).toBeCloseTo(750 * outer!.width / 1380, 1)
+    expect(await scale()).toBeCloseTo(outer!.width / 1380)
     expect(await surface.evaluate((el: HTMLElement) => [el.clientWidth, el.clientHeight])).toEqual([1040, 750])
     await map.locator('#town-hills').press('Enter')
     // The sandbox returns local DOMRects. Drive the pointer in the host
@@ -404,10 +414,15 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     const screen = tab.locator('#root')
     const ratio = (await screen.boundingBox())!.width / 1380
     await tab.setViewportSize({ width: 1010, height: 660 })
+    await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const resized = (await screen.boundingBox())!
-    expect(resized.width).toBeCloseTo(1010 * ratio, 2)
-    expect(resized.height).toBeCloseTo(660 * ratio, 2)
+    expect(resized.width / 1010).toBeCloseTo(resized.height / 660, 5)
+    expect(resized.width).toBeGreaterThan(590)
+    const resizedGlass = (await rings.last().boundingBox())!
+    expect(resizedGlass.y).toBeCloseTo(resized.y, 1)
+    expect(resizedGlass.x).toBeCloseTo(resized.x, 1)
     await tab.setViewportSize({ width: 1380, height: 920 })
+    await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     expect(await depth()).toBe('2')
     expect(await exit.getAttribute('title')).toContain('第 2 层')
     expect(await tab.locator('main textarea').inputValue()).toBe('保留工作区草稿')
@@ -423,7 +438,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     })
     await launch.click()
     await scene.locator('html[data-odyssey-theme=light] #town-hills canvas[data-ready]').first().waitFor()
-    expect(await scale()).toBeCloseTo(.828 ** 2)
+    expect(await scale()).toBeCloseTo(ratio)
     expect(tab.frames().length).toBe(frames)
     await leave('home', 1)
     expect(await tab.evaluate(() => (window as any).sharedPages())).toBe(true)
@@ -432,7 +447,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await rim()).toBe(first!)
     await screens.first().waitFor()
     expect(await depth()).toBe('1')
-    expect(await scale()).toBeCloseTo(.828)
+    expect(await scale()).toBeCloseTo(outer!.width / 1380)
     expect(await screens.count()).toBe(4)
     // A direct home return uses only the house renderer. Leaving the
     // house must still initialise the map and the public venue normally.

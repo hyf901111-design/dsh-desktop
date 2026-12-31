@@ -65,6 +65,7 @@ it('keeps pinned apps outside the glass, including overflowed pins and a trusted
     expect(await rail.count()).toBe(1)
     for (const width of [1380, 1001, 720]) {
       await tab.setViewportSize({ width, height: 720 })
+      await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       const bar = tab.locator('#town-computer-topbar')
       await bar.waitFor()
       expect(await bar.innerText()).toContain('远山')
