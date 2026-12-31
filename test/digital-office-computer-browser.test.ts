@@ -108,7 +108,10 @@ rail.addEventListener('sherlock:sidebar-show-home',event=>{
 window.attach=value=>{ pages=value; open() }
 `
 
-it('hands assigned office and home computers to the signed-in workspace and restores one level at a time', async () => {
+it.each([
+  { flex: false, name: 'hands assigned office and home computers to the signed-in workspace and restores one level at a time' },
+  { flex: true, name: 'lets a visitor use a free office desk, return to it and release it' },
+])('$name', async ({ flex }) => {
   const pw = await import(
     process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
   )
@@ -147,7 +150,20 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     floor: 1,
     deskId: ['d7', 'd32', 'd1', 'd8'][i],
   }))
+  const moves: (string | null)[] = []
+  let current: string | undefined
+  const free = ['d7', 'd21', 'd29']
   fixture.account.messagingRequest = async (path, init) => {
+    if (path === '/digital-office/desk') {
+      const command = JSON.parse(String(init.body))
+      const { deskId } = command
+      expect(command).toEqual({ org: 'same', area: 'main', deskId, revision: presence.revision })
+      moves.push(deskId)
+      if (deskId === 'd29') return Response.json({ error: '该工位已被占用' }, { status: 409 })
+      current = deskId ?? undefined
+      presence.revision++
+      return Response.json({ ok: true })
+    }
     if (path.startsWith('/digital-office/homes')) {
       if (path.includes('mine=') || path.includes('resident=')) return Response.json({ mine: true, shares: [] })
       return Response.json({ organization, organizations: [organization], homes })
@@ -161,7 +177,14 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     if (path !== '/directory' || !new Headers(init.headers).has('x-ework-digital-office')) return response
     return Response.json({
       ...(await response.json()),
-      digitalOffice: { id: 'main', name: '测试办公区', organizationId: 'same', layout: 'efund-v1', presence, seats },
+      digitalOffice: {
+        id: 'main', name: '测试办公区', organizationId: 'same', layout: 'efund-v1',
+        seats: flex ? [...seats.slice(1), ...(current ? [{ ...seats[0], deskId: current }] : [])] : seats,
+        ...(flex && !current && { visitors: ['reader'] }),
+        presence: flex && presence.revision
+          ? { ...presence, flex: { current, available: free.filter(desk => desk !== current) } }
+          : presence,
+      },
     })
   }
   const browser = await pw.chromium.launch({
@@ -213,6 +236,76 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await scale()).toBe(1)
     await map.locator('button[data-venue=office]').click()
     await map.waitFor({ state: 'hidden' })
+    if (flex) {
+      const seat = (id: string) => scene.locator('#office-flex-desks button[data-desk=' + id + ']')
+      const work = (id: string) => scene.locator('#office-computers button[data-desk=' + id + ']').first()
+      const use = scene.locator('#office-use-desk')
+      const leave = scene.locator('#office-leave-desk')
+      const capture = async (name: string) => {
+        if (process.env.OFFICE_CAPTURE) await tab.screenshot({path:resolve(process.env.OFFICE_CAPTURE, name+'.png')})
+      }
+      await seat('d7').waitFor()
+      await scene.locator('#view[data-projection]:not([data-projection=moving])').waitFor()
+      expect(await seat('d32').count()).toBe(0)
+      expect(await work('d7').count()).toBe(0)
+      await seat('d7').evaluate((button: HTMLButtonElement) => button.click())
+      const forged = await scene.locator('#view').evaluate(async () => {
+        const api = (window as any).digitalOffice
+        const snapshot = await api.request({ action: 'status' })
+        const reply = await api.request({
+          action: 'set-desk', deskId: 'd7', fromVenue: 'office', version: snapshot.body.version,
+        })
+        return reply.status
+      })
+      expect(forged).toBe(409)
+      expect(moves).toEqual([])
+      const chair = await seat('d7').boundingBox()
+      const x = chair.x + chair.width / 2, y = chair.y + chair.height / 2
+      await tab.mouse.move(x,y)
+      await capture('flex-hover')
+      expect(await seat('d7').getAttribute('data-lit')).toBe('')
+      await tab.mouse.click(x,y)
+      await use.waitFor({timeout:7000})
+      await work('d7').waitFor()
+      expect(moves).toEqual(['d7'])
+      await capture('flex-seated')
+      await use.click()
+      await exit.waitFor()
+      expect(await depth()).toBe('1')
+      expect(moves).toEqual(['d7'])
+      await capture('flex-computer')
+      await exit.click()
+      await leave.waitFor()
+      await work('d7').waitFor()
+      await seat('d29').press('Enter')
+      await expect.poll(() => moves.length).toBe(2)
+      await leave.waitFor()
+      expect(current).toBe('d7')
+      await seat('d21').press('Enter')
+      await work('d21').waitFor()
+      await leave.click()
+      await seat('d21').waitFor()
+      await capture('flex-left')
+      expect(await work('d21').count()).toBe(0)
+      expect(moves).toEqual(['d7','d29','d21',null])
+      await seat('d21').press('Enter')
+      await work('d21').waitFor()
+      await scene.locator('#town-back').click()
+      await map.waitFor()
+      await expect.poll(() => moves.slice(-2)).toEqual(['d21',null])
+      await map.locator('button[data-venue=office]').click()
+      await map.waitFor({state:'hidden'})
+      await seat('d7').press('Enter')
+      await work('d7').waitFor()
+      await work('d7').press('Enter')
+      await launch.waitFor()
+      await town.click()
+      await map.waitFor()
+      await expect.poll(() => moves.slice(-2)).toEqual(['d7',null])
+      expect(errors).toEqual([])
+      return
+    }
+    expect(await scene.locator('#office-flex-desks button').count()).toBe(0)
     const desk = scene.locator('main button[data-desk=d7]').last()
     await desk.waitFor()
     expect(await roomPixels()).toBeGreaterThan(500000)

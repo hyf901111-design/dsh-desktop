@@ -223,6 +223,7 @@ export function mountTownComputers(
     }
     trip.claimed = true
     return {
+      leavingOffice: trip.destination === 'map' && levels.some(level => 'desk' in level.stop),
       previous: trip.transfer?.frame,
       covered: !!trip.flight?.covered,
       reattach(parent: HTMLElement, frame: HTMLIFrameElement) {
@@ -267,6 +268,7 @@ export function mountTownComputers(
       if (popping && returning?.destination === 'map') return 1
       return chrome.scale(levels.length - (popping ? 1 : 0))
     },
+    get enteringComputer() { return !!entering },
     // Each visit has a new sandbox document and port. Popping the last
     // level releases the shared copy of the installed source.
     get installedPages() {

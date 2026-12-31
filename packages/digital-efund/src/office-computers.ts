@@ -143,5 +143,8 @@ export function officeComputers(
     projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     return projectMonitor(screen, projection, 1, 1)
   }
-  return { assign, place, pick, open, restore, finalOutline }
+  function ownMonitor(desk: string) {
+    return targets.find(t => t.desk === desk && t.person?.mine)?.index
+  }
+  return { assign, place, pick, open, restore, finalOutline, ownMonitor }
 }

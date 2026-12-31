@@ -274,6 +274,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       })
       const command = data as Record<string, unknown>
       const authorized = !!gesture && gesture.action === command.action &&
+        (command.action !== 'set-desk' || gesture.text === JSON.stringify(command.deskId)) &&
         (command.action !== 'build-home' || (typeof command.lot === 'number' &&
           gesture.text === JSON.stringify([command.org, command.lot,command.style]))) &&
         (command.action !== 'furnish-home' || gesture.text === JSON.stringify([command.org,command.lot,command.version,JSON.stringify(command.floor)])) &&
@@ -369,6 +370,21 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     handled.add(event)
     send({ editStudioAgent: event.target.dataset.studioEdit, revision })
   }, true)
+  const deskGesture = canUseComputer ? (event: MouseEvent, desk: string | null) => {
+    if (!(event instanceof MouseEvent) || !event.isTrusted || handled.has(event) || event.button !== 0 ||
+        !(event.target instanceof Element) || !event.target.isConnected ||
+        document.documentElement.dataset.odysseyVenue !== 'office' ||
+        document.querySelector('#venue-home[open], html[data-computer]')) return false
+    const button = event.target.closest<HTMLButtonElement>('button:enabled:not([hidden])')
+    const tap = event instanceof PointerEvent && event.type === 'pointerup' && event.isPrimary &&
+      event.target.matches('canvas#view') && desk !== null
+    if (!tap && !(event.type === 'click' && button &&
+        (desk === null ? button.id === 'office-leave-desk' :
+          button.matches('#office-flex-desks button[data-desk]') && button.dataset.desk === desk))) return false
+    handled.add(event)
+    authorize('set-desk', JSON.stringify(desk))
+    return true
+  } : undefined
   // Bind a single real tap to its original screen before the camera moves.
   // The renderer spends this one-shot gesture only if the flight finishes.
   const computer = canUseComputer ? (event: MouseEvent, stop: object, ratio: number) => {
@@ -379,7 +395,8 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       if (document.documentElement.dataset.odysseyVenue !== 'office' || document.querySelector('#venue-home[open]')) return
       const tap = event instanceof PointerEvent && event.type === 'pointerup' && event.isPrimary &&
         event.target.matches('canvas#view')
-      if (!tap && !(button && button.matches('#office-computers button[data-desk]') && button.dataset.desk === stop.desk)) return
+      const ownDesk = button && button.id === 'office-use-desk' && button.dataset.occupied === stop.desk
+      if (!tap && !ownDesk && !(button && button.matches('#office-computers button[data-desk]') && button.dataset.desk === stop.desk)) return
     } else if (!button || !button.matches('#hills-view[open][data-level="house"]:not([data-checking]) button[data-computer]') ||
         !('index' in stop) || button.dataset.computer !== String(stop.index)) return
     handled.add(event)
@@ -412,7 +429,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
     send({ chatWith: peer.dataset.peer, revision })
   } : undefined
   if (!conversation) Object.defineProperty(window, 'digitalOffice', {
-    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, returning, returnStop, screenScale, media, showPane: () => send('show') }),
+    value: Object.freeze({ request, remember, rememberNote, groupStatus, projection, library, openPeer, computer, deskGesture, returning, returnStop, screenScale, media, showPane: () => send('show') }),
   })
 }
 
@@ -823,6 +840,10 @@ export function mountDigitalOffice(
   // Start directly at the verified destination. Do not wait for a painted
   // town map before providing the bookmark to the scene.
   let returnTo = computers?.takeReturn()
+  function releaseDesk() {
+    if (entered === 'office' && (lastSnapshot?.presence as {flex?: unknown})?.flex)
+      void request({ action: 'release-desk', officeSession: sessionId }).catch(() => {})
+  }
   // Read the current roster while the returning house parses its scene.
   // Only the first matching request of this mount may consume that read.
   let returningHomes: { org?: string; revision: number; reply: Promise<OfficeReply> } | undefined
@@ -1176,6 +1197,7 @@ export function mountDigitalOffice(
         leaveLibrary()
         projection?.reset()
         if (marketVenue) forgetHomes()
+        releaseDesk()
         entered = undefined
         voice.clear()
         publishHistory()
@@ -1506,19 +1528,23 @@ export function mountDigitalOffice(
       return
     }
     const drafts = currentDrafts()
-    const needsGesture = ['post', 'feedback', 'advance', 'retry', 'summarize', 'stop', 'resume'].includes(action)
+    const invalidDesk = action === 'set-desk' && (entered !== 'office' || fromVenue !== entered ||
+      lastSnapshot?.venue !== entered || version !== lastSnapshot.version || data.data.renew !== undefined)
+    const needsGesture = ['set-desk', 'post', 'feedback', 'advance', 'retry', 'summarize', 'stop', 'resume'].includes(action)
     const legacy = ['plan', 'send', 'whisper', 'suggest'].includes(action)
     const invalidPost = action === 'post' && (typeof text !== 'string' || !text.trim() ||
       text !== drafts.groupText() || fromVenue !== entered || lastSnapshot?.venue !== entered || version !== lastSnapshot?.version)
     // The scene can supply message text, never an audience, extra permissions
     // or a task prepared elsewhere. Resolve routing in the authenticated host.
-    const command = action === 'post'
+    const command = action === 'set-desk'
+      ? { action, deskId: data.data.deskId, version, fromVenue: entered, officeSession: scope, nativeSidebar: true }
+      : action === 'post'
       ? { action, text, version, fromVenue: entered, officeSession: scope }
       : { ...data.data, officeSession: scope, nativeSidebar: true, switching: attempt > 0 && !lastSnapshot }
     let result: OfficeReply = !active() || (action === 'enter-venue' && !!entered) ||
-        ['sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence', 'study-catalog', 'ask-guard'].includes(action)
+        ['release-desk', 'sidebar', 'session-empty', 'archive', 'save-draft', 'set-presence', 'study-catalog', 'ask-guard'].includes(action)
       ? closed
-      : legacy || invalidPost || (needsGesture && (!data.authorized || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight))
+      : legacy || invalidPost || invalidDesk || (needsGesture && (!data.authorized || !entered || !scene.frame.clientWidth || !scene.frame.clientHeight))
         ? { status: 409, body: { error: '当前消息或场景已变化，请重试。' } }
         : await request(command).catch(() => unavailable)
     const receipt = result.body.posted as { id?: string } | undefined
@@ -1699,6 +1725,7 @@ export function mountDigitalOffice(
       }
       if (!moved) container.prepend(scene.frame)
     } else if (!moved) container.replaceChildren(scene.frame)
+    if (returnTo?.leavingOffice) void request({ action: 'release-desk' }).catch(() => {})
     returnTo?.mount(scene.frame)
   }
   initial.observe(container)
@@ -1735,6 +1762,7 @@ export function mountDigitalOffice(
       voice.dispose()
       disconnectStage()
       projection?.dispose()
+      if (!computers?.enteringComputer) releaseDesk()
       scene.dispose(computers?.handoff)
       vacant?.release()
       style.remove()
