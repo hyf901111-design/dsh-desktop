@@ -155,6 +155,42 @@
           "未提供显示器投影的旧场景使用默认边框比例。"
         ],
         "generatedAt": "2026-12-31T02:29:59.311Z"
+      },
+      "merged": {
+        "mergeCommit": "ff6c216b93fa891d9729355984d9d32007a5a53b",
+        "verificationCommit": "ff6c216b93fa891d9729355984d9d32007a5a53b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/figma-inline-references-patch.test.js",
+              "test/town-computer-backdrop.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/town-computer-rail-browser.test.ts test/town-computer-film.test.ts test/figma-inline-references-patch.test.js test/town-computer-backdrop.test.js",
+            "verifiedCommit": "ff6c216b93fa891d9729355984d9d32007a5a53b",
+            "completedAt": "2026-12-31T02:30:17.286Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ff6c216b93fa891d9729355984d9d32007a5a53b",
+            "completedAt": "2026-12-31T02:30:17.286Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-31T02:30:17.286Z"
       }
     }
   ],
