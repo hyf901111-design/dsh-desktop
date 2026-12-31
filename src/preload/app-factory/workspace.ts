@@ -1362,6 +1362,16 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
   for(const name of selectionEvents)doc.addEventListener(name,invalidateHistory)
   return {
     conversations, bindConversation, restoreConversation, sidebarProjects, openSidebarProject,
+    async returnToTown() {
+      try {
+        await open(digitalEfundAppId, false, true)
+      } catch (error) {
+        report(error)
+        throw error
+      }
+      if (!active() || host.current()?.route !== digitalEfundAppId)
+        throw new win.DOMException('Navigation superseded', 'AbortError')
+    },
     officeSessionRows: () => officeSessions.sidebarSnapshot,
     async unusedOfficeSession(projectId:string, officeSession:string) {
       const owner = profile

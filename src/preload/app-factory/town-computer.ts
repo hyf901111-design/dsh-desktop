@@ -88,7 +88,7 @@ export function mountTownComputers(
 ) {
   const win = doc.defaultView!
   const levels: Level[] = []
-  const chrome = townComputerChrome(doc, leave)
+  const chrome = townComputerChrome(doc, leave, () => !!returning)
   let operation: AbortController | undefined
   let entering: string | undefined
   let vacant: (Transfer & { owner: string; ready: boolean; timer: number }) | undefined

@@ -9,7 +9,7 @@ import styles from './town-computer-chrome.css?raw'
 
 // The live client keeps its normal layout. The bezel and exit button stay
 // outside the scaled content, in actual window coordinates.
-export function townComputerChrome(doc: Document, leave: (destination: 'parent' | 'map') => void) {
+export function townComputerChrome(doc: Document, leave: (destination: 'parent' | 'map') => void, returning = () => false) {
   const win = doc.defaultView!
   const html = doc.documentElement
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
@@ -62,7 +62,7 @@ export function townComputerChrome(doc: Document, leave: (destination: 'parent' 
   let owner = '', depth = 0
   // Leave the pins in place without allowing a concurrent route change.
   bezel.addEventListener('click', event => {
-    if (entering || film) event.stopPropagation()
+    if (entering || film || returning()) event.stopPropagation()
   }, true)
   bezel.addEventListener('click', event => {
     const button = event.target instanceof win.Element ? event.target.closest('button') : null

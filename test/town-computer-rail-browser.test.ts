@@ -141,6 +141,7 @@ it('keeps the left shortcuts clear throughout an animated computer handoff, even
       const computers = mountTownComputers(document, () => 'reader', async () => {
         if (window.cancelMap) {
           window.cancelMap = false
+          await new Promise(resolve => { window.finishSave = resolve })
           throw new Error('Pending changes')
         }
         const trip = computers.takeReturn()
@@ -255,8 +256,16 @@ it('keeps the left shortcuts clear throughout an animated computer handoff, even
       expect(entered).toBe(mode !== 'cancel')
       const levels = mode === 'normal' ? ['远山', '晨星'] : entered ? ['晨星'] : []
       if (mode === 'normal') {
-        await tab.evaluate(() => { (window as any).cancelMap = true })
+        await tab.evaluate(() => {
+          (window as any).cancelMap = true
+          document.querySelector('[data-sidebar-home]')!.addEventListener('click', () => {
+            document.body.dataset.escaped = 'true'
+          }, { once: true })
+        })
         await tab.locator('#town-computer-map').click()
+        await tab.locator('#town-computer-rail [data-town-action=home]').click()
+        expect(await tab.locator('body').getAttribute('data-escaped')).toBeNull()
+        await tab.evaluate(() => (window as any).finishSave())
         expect(await tab.locator('html').getAttribute('data-town-depth')).toBe('2')
         expect(await tab.locator('#town-computer-film').count()).toBe(0)
       }
