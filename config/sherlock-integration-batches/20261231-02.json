@@ -136,6 +136,100 @@
           "新加入的原生对话框需按实际布局选择居中或锚点定位。"
         ],
         "generatedAt": "2026-12-31T03:11:59.671Z"
+      },
+      "merged": {
+        "mergeCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+        "verificationCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/figma-inline-references-patch.test.js",
+              "test/town-computer-backdrop.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/town-computer-rail-browser.test.ts test/town-computer-film.test.ts test/figma-inline-references-patch.test.js test/town-computer-backdrop.test.js",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run admin:build",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-invite-organization.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-invite-organization.mjs",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-invite-display-name.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-invite-display-name.mjs",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run test:admin",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin:online"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run test:admin:online",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-31T03:12:04.300Z"
       }
     },
     {
