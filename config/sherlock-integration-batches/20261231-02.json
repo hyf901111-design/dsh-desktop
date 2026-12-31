@@ -1,0 +1,185 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261231-02",
+  "branch": "codex/integration/20261231-02",
+  "baseMainCommit": "9845cb1721ef8109efe9bc5948fdff3d4f92d94d",
+  "expectedMainCommit": "9845cb1721ef8109efe9bc5948fdff3d4f92d94d",
+  "createdAt": "2026-12-31T02:30:00.994Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "按显示器外框居中小镇电脑，修复内圆角与长文输入滚动",
+        "branch": "codex/feat/town-monitor-20261231",
+        "baseCommit": "9845cb1721ef8109efe9bc5948fdff3d4f92d94d",
+        "tipCommit": "a3ff33ee2c5f84d0d713eaad839095b5d04d97b6",
+        "commits": [
+          {
+            "commit": "f78ba102204e155d260a4479532327d15726754d",
+            "parents": [
+              "9845cb1721ef8109efe9bc5948fdff3d4f92d94d"
+            ],
+            "subject": "按小镇显示器实际外框缩放居中并补齐屏幕内圆角"
+          },
+          {
+            "commit": "a3ff33ee2c5f84d0d713eaad839095b5d04d97b6",
+            "parents": [
+              "f78ba102204e155d260a4479532327d15726754d"
+            ],
+            "subject": "按小镇电脑的缩放比例修正长文输入时的光标跟随"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/computer-flight.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/computer.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-stage.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/office-computers.ts"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-inline-references-client.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-inline-references-client.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-chrome.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-chrome.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-film.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-rings.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-viewport.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/composer-inline-tags-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-computer-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-inline-references-patch.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/town-computer-film.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/town-computer-rail-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/town-computer-backdrop.test.js",
+              "test/digital-office-computer-browser.test.ts",
+              "test/digital-office-studio-browser.test.ts",
+              "test/digital-office-camera.test.js",
+              "test/figma-panel-drag-recovery.test.ts",
+              "test/workspace-sidebars.test.ts",
+              "test/composer-inline-tags-browser.test.js",
+              "test/figma-inline-references-input.test.js",
+              "test/figma-inline-references-patch.test.js",
+              "test/figma-inline-references-projection.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "核验小镇显示器外框、屏幕圆角、电脑嵌套与返回、输入光标和中文预编辑",
+            "verifiedCommit": "a3ff33ee2c5f84d0d713eaad839095b5d04d97b6",
+            "completedAt": "2026-12-31T02:29:58Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过",
+            "verifiedCommit": "a3ff33ee2c5f84d0d713eaad839095b5d04d97b6",
+            "completedAt": "2026-12-31T02:29:58Z",
+            "timeoutMs": 420000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chrome 实测办公区与住宅画面、嵌套返回与缩放后输入框。对照一层和两层缩放下的长文粘贴、连续追加和中文合成提交。"
+        },
+        "acceptanceCriteria": [
+          "小镇应用区内按完整外框居中，上下留白对称",
+          "办公区与住宅显示器内缘有圆角，保留原顶栏、导航与返回功能",
+          "长文与换行后光标停在可见范围，编辑和中文输入可继续"
+        ],
+        "risks": [
+          "未提供显示器投影的旧场景使用默认边框比例。"
+        ],
+        "generatedAt": "2026-12-31T02:29:59.311Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/town-computer-rail-browser.test.ts",
+        "test/town-computer-film.test.ts",
+        "test/figma-inline-references-patch.test.js",
+        "test/town-computer-backdrop.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
