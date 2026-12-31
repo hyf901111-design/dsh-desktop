@@ -11,7 +11,7 @@ const firstCyclopsRelease = '2.0.0'
 const cyclopsMarker = 'post-update-intro-cyclops-' + firstCyclopsRelease
 // Newest first. Keep a separate receipt for each edition of the tour so
 // installed users see the new map once, even across a skipped release.
-const townReleases = ['2.1.6', '2.1.5', '2.1.4', '2.1.3', '2.1.2', '2.1.1', '2.1.0']
+const townReleases = ['2.1.7', '2.1.6', '2.1.5', '2.1.4', '2.1.3', '2.1.2', '2.1.1', '2.1.0']
 const townMarker = (release: string) => 'post-update-intro-town-' + release
 
 function markerPaths(userData: string, marker: string) {
