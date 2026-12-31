@@ -3,6 +3,7 @@ import { hash, passwordHash } from '../accounts/auth.js'
 import { AiQuotaError, AiQuotaLedger, AFP_UNITS, MAX_QUOTA, NORMAL_QUOTA } from '../accounts/ai-quota.js'
 import { MAX_FEEDBACK_IMAGES, isFeedbackImage } from '../../packages/dsh-research-collaboration/feedback-images.js'
 import { isFeedbackLog } from '../../packages/dsh-research-collaboration/feedback-log.js'
+import { sortUsersByClientVersion } from './user-version-order.mjs'
 
 export class AdminError extends Error {
   constructor(message, status=400) { super(message); this.status=status }
@@ -14,7 +15,8 @@ const idOf = value => { if(typeof value!=='string'||!/^[-a-zA-Z0-9]{1,128}$/.tes
 const userColumns = `u.id,u.username,u.display_name AS displayName,u.created_at AS createdAt,u.disabled,p.public_id AS publicId,NULLIF(MAX(COALESCE(a.last_login_at,0),COALESCE((SELECT MAX(s.expires_at)-2592000 FROM sessions s WHERE s.user_id=u.id),0)),0) AS lastLoginAt,a.last_seen_at AS lastSeenAt,
  (SELECT COUNT(*) FROM sessions s WHERE s.user_id=u.id AND s.expires_at>unixepoch() AND u.disabled=0) AS sessionCount,
  (SELECT COUNT(*) FROM usage_events e WHERE e.user_id=u.id AND e.started_at>=unixepoch()-2592000) AS requestCount`
-const listedUserColumns = userColumns + ',(SELECT version FROM account_client_versions WHERE user_id=u.id) AS clientVersion'
+const clientVersionColumn = '(SELECT version FROM account_client_versions WHERE user_id=u.id) AS clientVersion'
+const listedUserColumns = userColumns + ',' + clientVersionColumn
 const userFrom = 'FROM users u LEFT JOIN research_public_ids p ON p.user_id=u.id LEFT JOIN account_activity a ON a.user_id=u.id'
 const userOrder = new Map([
   ['username','u.username COLLATE NOCASE'], ['status','u.disabled'], ['lastLoginAt','lastLoginAt'],
@@ -95,8 +97,8 @@ export class AdminRepository {
     const q=(params.get('q')||'').trim();if(q.length>128)throw new AdminError('搜索内容过长')
     const status=params.get('status')||'all';if(!['all','enabled','disabled','sessions','active'].includes(status))throw new AdminError('无效状态')
     const sort=params.get('sort')||'createdAt',direction=params.get('direction')||'desc'
-    const byQuota=quotaOrder.get(sort)
-    if((!userOrder.has(sort)&&!byQuota)||!['asc','desc'].includes(direction))throw new AdminError('无效排序')
+    const byQuota=quotaOrder.get(sort),byVersion=sort==='clientVersion'
+    if((!userOrder.has(sort)&&!byQuota&&!byVersion)||!['asc','desc'].includes(direction))throw new AdminError('无效排序')
     const conditions=[],args=[]
     if(q){conditions.push('(instr(lower(u.username),lower(?))>0 OR instr(lower(u.display_name),lower(?))>0 OR instr(u.id,?)>0 OR instr(p.public_id,?)>0)');args.push(q,q,q,q)}
     if(status==='enabled')conditions.push('u.disabled=0')
@@ -107,21 +109,26 @@ export class AdminRepository {
     const pageSize=25,offset=(page-1)*pageSize
     const balancesPromise=this.listQuotaBalances()
     let users,total,balances
-    if(byQuota){
+    if(byQuota||byVersion){
+      const rankColumns=byVersion?'u.id,'+clientVersionColumn:'u.id'
       const [matching,quota]=await Promise.all([
-        this.rows(`SELECT u.id ${userFrom}${where} ORDER BY ${stableUserOrder}`,...args),
+        this.rows(`SELECT ${rankColumns} ${userFrom}${where} ORDER BY ${stableUserOrder}`,...args),
         balancesPromise
       ])
       balances=quota
       total=matching.length
-      // Rank the entire filtered list using the same allocation snapshot, then fetch only the current page.
-      matching.sort((left,right)=>compareBalance(left,right,balances,byQuota,direction))
-      const ids=matching.slice(offset,offset+pageSize).map(row=>row.id)
+      // Rank the entire filtered result before fetching details for just this page.
+      if(byVersion)sortUsersByClientVersion(matching,direction)
+      else matching.sort((left,right)=>compareBalance(left,right,balances,byQuota,direction))
+      const selected=matching.slice(offset,offset+pageSize)
+      const ids=selected.map(row=>row.id)
       users=[]
       if(ids.length){
-        const rows=await this.rows(`SELECT ${listedUserColumns} ${userFrom} WHERE u.id IN (${ids.map(()=>'?').join(',')})`,...ids)
+        // Keep the version used for ordering even if a device reports again during the request.
+        const fields=byVersion?userColumns:listedUserColumns
+        const rows=await this.rows(`SELECT ${fields} ${userFrom} WHERE u.id IN (${ids.map(()=>'?').join(',')})`,...ids)
         const byId=new Map(rows.map(row=>[row.id,row]))
-        users=ids.map(id=>byId.get(id)).filter(Boolean)
+        users=selected.filter(row=>byId.has(row.id)).map(row=>({...byId.get(row.id),...row}))
       }
     }else{
       const nulls=sort==='lastLoginAt'?' NULLS LAST':''
@@ -410,6 +417,10 @@ export class AdminRepository {
     await this.mutate(input,action,id,user.username,commands)
     return {ok:true,...(password?{password}:{}),operationId:input.operationId}
   }
+  async inviteOrganizationsReady() {
+    // Do not issue a preassigned code until redemption is wired to registration.
+    return !!(await this.first("SELECT name FROM sqlite_master WHERE type='trigger' AND name='assign_invite_organization'"))
+  }
   async invites(params) {
     const status=params.get('status')||'all',q=(params.get('q')||'').trim(),page=pageOf(params)
     if(!['all','available','disabled','expired','exhausted'].includes(status)||q.length>128)throw new AdminError('无效筛选条件')
@@ -422,7 +433,10 @@ export class AdminRepository {
     const {total,asOf,nextExpiry}=await this.first(`SELECT unixepoch() AS asOf,
       COUNT(*) FILTER (WHERE ${filter}) AS total, MIN(expires_at) FILTER (WHERE status='available') AS nextExpiry
       FROM (SELECT i.expires_at,${statusCase('unixepoch()')} AS status ${source})`,status,status,q,q,q)
-    const invites=await this.rows(`SELECT * FROM (SELECT i.hash AS id,i.expires_at AS expiresAt,i.max_uses AS maxUses,
+    const organization = await this.inviteOrganizationsReady()
+      ? 'm.organization_id AS organizationId,(SELECT name FROM yigoutong_organizations WHERE id=m.organization_id) AS organizationName'
+      : 'NULL AS organizationId,NULL AS organizationName'
+    const invites=await this.rows(`SELECT * FROM (SELECT i.hash AS id,i.expires_at AS expiresAt,i.max_uses AS maxUses,${organization},
       i.uses,i.disabled,m.label,m.created_at AS createdAt,m.created_by AS createdBy,${statusCase('?')} AS status ${source})
       WHERE ${filter} ORDER BY COALESCE(createdAt,0) DESC,expiresAt DESC,id LIMIT 25 OFFSET ?`,asOf,q,q,q,status,status,(page-1)*25)
     return {invites,total,page,pageSize:25,asOf,nextExpiry}
@@ -438,18 +452,31 @@ export class AdminRepository {
     if(typeof input.label!=='string'||input.label.length>80)throw new AdminError('备注限 80 字')
     const label = input.label.trim()
     const registrationName = count === 1 && maxUses === 1 ? userDisplayName(input.label) : null
+    let organization
+    if (input.organizationId != null) {
+      if (!await this.inviteOrganizationsReady()) throw new AdminError('组织预选尚未启用，请先应用账号数据库迁移或清除组织后生成', 503)
+      organization = await this.organization(input.organizationId)
+    }
     const expiresAt=now()+days*86400,invites=[],commands=[]
     for(let n=0;n<count;n++){
       const code=randomBytes(24).toString('hex'),id=hash(code)
-      invites.push({id,code,expiresAt,maxUses,label})
+      invites.push({id,code,expiresAt,maxUses,label,organizationId:organization?.id ?? null,organizationName:organization?.name ?? null})
       commands.push(
         registrationName
           ? this.statement('INSERT INTO invites(hash,expires_at,max_uses,registration_display_name) VALUES(?,?,?,?)',id,expiresAt,maxUses,registrationName)
           : this.statement('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)',id,expiresAt,maxUses),
-        this.statement('INSERT INTO admin_invite_metadata(invite_hash,label,created_at,created_by) VALUES(?,?,?,?)',id,label,now(),this.actor)
+        organization
+          ? this.statement('INSERT INTO admin_invite_metadata(invite_hash,label,created_at,created_by,organization_id) VALUES(?,?,?,?,?)',id,label,now(),this.actor,organization.id)
+          : this.statement('INSERT INTO admin_invite_metadata(invite_hash,label,created_at,created_by) VALUES(?,?,?,?)',id,label,now(),this.actor)
       )
     }
-    await this.mutate(input,'create-invites',input.operationId,`${count} 个邀请码 · ${label||'未备注'}`,commands)
+    const target = `${count} 个邀请码 · ${label || '未备注'}` + (organization ? ` · ${organization.name}` : '')
+    try {
+      await this.mutate(input,'create-invites',input.operationId,target,commands)
+    } catch (error) {
+      if (organization && /FOREIGN KEY constraint failed/i.test(String(error))) throw new AdminError('组织不存在或已删除', 404)
+      throw error
+    }
     return {invites,operationId:input.operationId}
   }
   async inviteStatus(id,input) {

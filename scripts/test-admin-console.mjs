@@ -92,4 +92,45 @@ try {
     assert.equal((await listInvites('all')).invites.find(i=>i.id===inviteId).status,disabled?'disabled':'exhausted')
   }
   console.log('PASS 管理接口：登录时间、活动、真实账号改密与会话撤销、停用恢复、邀请码核销与失效状态筛选、幂等重试、参数化检索、用量及无敏感值审计。')
+  await checkClientVersionOrder(db,call)
 } finally { await mf.dispose() }
+
+async function checkClientVersionOrder(db,call) {
+  const older=Array.from({length:21},(_,i)=>'1.0.'+(i+1))
+  const stable=['v2.10.0+build.9','2.10.0','2.10.0+build.42']
+  const pre=['2.10.0-beta','2.10.0-rc.2','V2.10.0-rc.10']
+  // The newest version belongs to a user outside the default first page.
+  const versions=[null,'2.9.11',...pre,stable[2],...stable.slice(0,2),...older,'10.0.0',null]
+  const prefix='version-test-',invite=crypto.randomUUID()
+  await db.prepare('INSERT INTO invites(hash,max_uses,expires_at) VALUES(?,?,unixepoch()+600)').bind(invite,versions.length).run()
+  const statements=[]
+  for (const [index,version] of versions.entries()) {
+    const id=prefix+index
+    // Equal versions use registration time, then ID, regardless of sort direction.
+    const createdAt=stable.includes(version)?(version===stable[2]?1:900):1000-index
+    statements.push(db.prepare('INSERT INTO users(id,username,password_hash,invite_hash,created_at,disabled) VALUES(?,?,?,?,?,?)')
+      .bind(id,id,'fixture',invite,createdAt,Number(index===0||version==='2.9.11')))
+    if (version) statements.push(db.prepare('INSERT INTO account_client_versions(user_id,version,reported_at) VALUES(?,?,?)')
+      .bind(id,version,Date.now()))
+  }
+  await db.batch(statements)
+  const list=async (direction,page=1,status='all')=>{
+    const response=await call('/api/users?'+new URLSearchParams({q:prefix,sort:'clientVersion',direction,page,status}))
+    assert.equal(response.status,200)
+    return response.data
+  }
+  for (const [direction,expected] of [
+    ['asc',[...older,'2.9.11',...pre,...stable,'10.0.0']],
+    ['desc',['10.0.0',...stable,...pre.slice().reverse(),'2.9.11',...older.slice().reverse()]]
+  ]) {
+    const first=await list(direction),second=await list(direction,2)
+    assert.equal(first.total,versions.length)
+    assert.equal(first.users.length,25)
+    const users=[...first.users,...second.users]
+    assert.deepEqual(users.map(u=>u.clientVersion),[...expected,null,null])
+    assert.deepEqual(users.slice(-2).map(u=>u.id),[prefix+'0',prefix+(versions.length-1)])
+  }
+  assert.deepEqual((await list('desc',1,'disabled')).users.map(u=>u.clientVersion),['2.9.11',null])
+  assert.equal((await call('/api/users?sort=clientVersion&direction=invalid')).status,400)
+  console.log('PASS 用户客户端版本排序、筛选和跨页顺序')
+}

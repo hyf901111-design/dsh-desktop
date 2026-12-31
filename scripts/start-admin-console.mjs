@@ -16,7 +16,7 @@ if(local){
     '0044_digital_office_notices.sql', '0045_digital_office_talks.sql', '0046_town_notice_media.sql',
     '0047_town_homes.sql','0048_town_points.sql','0049_town_guide.sql','0050_town_construction.sql',
     '0051_residential_areas.sql','0052_town_decor.sql','0053_town_interiors.sql','0054_town_honor_walls.sql',
-    '0055_theater_membership.sql']
+    '0055_theater_membership.sql','0056_invite_organization.sql']
   for(const name of migrations){
     const sql=await readFile(new URL(`../services/accounts/migrations/${name}`,import.meta.url),'utf8')
     await db.exec(sql.replace(/^--.*$/gm,'').replaceAll('\n',' '))
@@ -33,6 +33,8 @@ if(local){
     await db.prepare("INSERT INTO yigoutong_org_assignments(organization_id,user_id,created_at) VALUES('office-test',?,unixepoch())").bind(id).run()
     if(i!==7)await db.prepare("INSERT INTO yigoutong_assistant_sync VALUES(?,'athena:personal','profile',1,?)")
       .bind(id,JSON.stringify({character:['athena','apollo','helen'][i%3], name:names[i], groupMentionEnabled:i!==8})).run()
+    const version=['2.1.10','2.1.9','2.0.12','2.1.10-beta.1',null,'1.9.8'][i%6]
+    if(version)await db.prepare('INSERT INTO account_client_versions(user_id,version,reported_at) VALUES(?,?,?)').bind(id,version,Date.now()).run()
     if(i<4)await db.prepare('INSERT INTO sessions(hash,user_id,expires_at) VALUES(?,?,?)').bind(hash('synthetic-session-'+i),id,Math.floor(Date.now()/1000)+2592000-i*3600).run()
     if(i===6)await db.prepare('UPDATE users SET disabled=1 WHERE id=?').bind(id).run()
     for(let j=0;j<4+i;j++)await db.prepare('INSERT INTO usage_events(id,user_id,capability,started_at,status) VALUES(?,?,?,?,?)').bind(crypto.randomUUID(),id,['fund-research','tushare','datayes-mcp'][j%3],Math.floor(Date.now()/1000)-j*86400,j%5===0?503:200).run()

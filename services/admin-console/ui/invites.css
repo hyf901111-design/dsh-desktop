@@ -1,0 +1,81 @@
+.invite-org-cell {
+  min-width: 106px;
+  max-width: 170px;
+  white-space: normal;
+}
+.invite-org-name,
+.invite-org-summary,
+.invite-org-option > span:first-child,
+#invite-org-choice {
+  overflow-wrap: anywhere;
+}
+.invite-org-name { color: var(--text); }
+.invite-org-summary { display: block; margin-top: 6px; }
+
+.form-grid.invite-limits {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.invite-limits input { min-width: 0; }
+.invite-org-field small { font-size: 11px; line-height: 18px; }
+.invite-org-selection {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.button.invite-org-trigger {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  text-align: left;
+  padding: 8px 10px;
+}
+.invite-org-trigger > span {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+}
+#invite-org-choice {
+  flex: 1;
+  white-space: normal;
+  color: var(--text);
+}
+
+.invite-org-search input { flex: 1; min-width: 0; }
+.invite-org-results {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.invite-org-results .feedback { min-height: 95px; }
+.invite-org-results .pagination { padding: 10px; flex-wrap: wrap; }
+.invite-org-options {
+  max-height: min(52dvh, 380px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
+}
+.invite-org-option {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 12px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+}
+.invite-org-option + .invite-org-option { border-top: 1px solid var(--divider); }
+.invite-org-option:hover { background: var(--hover); }
+.invite-org-option[aria-pressed=true] { background: var(--active); }
+.invite-org-option:focus-visible { outline-offset: -2px; }
+.invite-org-option small,
+.invite-org-option > span:last-child { color: var(--muted); font-size: 11px; }
+.invite-org-option small { display: block; margin-top: 4px; }
+.invite-org-option > span:last-child { flex: none; }
+
+@media (max-width: 360px) {
+  .form-grid.invite-limits { grid-template-columns: 1fr 1fr; column-gap: 12px; row-gap: 0; }
+  .invite-limits .field:last-child { grid-column: 1 / -1; }
+}
