@@ -136,6 +136,18 @@ export function releaseDeskPhoto(canvas: HTMLCanvasElement) {
   canvas.width = canvas.height = 1
 }
 
+// The scene iframe can occupy only part of a desktop (open sidebar or chat).
+// Fill the old screen until the rest of the new desktop is ready to paint.
+export function coverScene(view: ScreenBox, scene: ScreenBox): ScreenBox {
+  const ratio = Math.max(1, view.width / scene.width, view.height / scene.height)
+  const width = scene.width * ratio, height = scene.height * ratio
+  return {
+    left: Math.min(view.left, Math.max(view.left + view.width - width, scene.left + (scene.width - width) / 2)),
+    top: Math.min(view.top, Math.max(view.top + view.height - height, scene.top + (scene.height - height) / 2)),
+    width, height,
+  }
+}
+
 // Decode a small sliding window of the real approach in reverse. The town
 // starts rebuilding at the same time, under the moving picture. No second
 // WebGL context, timer or decoder runs while the computer is in use.
@@ -152,39 +164,72 @@ export function pullBack(space: HTMLElement, shot: ComputerFlight | undefined, g
   layer.append(canvas)
   space.append(layer)
   doc.documentElement.toggleAttribute('data-town-pulling', true)
-  const start = win.performance.now()
+  let start = 0
   let ended = false, ready = false, frame = 0, fallback = 0
   let target: HTMLIFrameElement | undefined
   let landing: Animation | undefined
   let fading: Animation | undefined
-  const duration = reduced.matches ? 0 : 630
+  const duration = reduced.matches ? 0 : frames.length > 1 ? 530 : 215
   const queue = new Map<number, ImageBitmap | null>()
   let shown = frames.length, decoding = 0
-  // Share the motion canvas with its endpoint. Never replace a running
-  // pullback with a late full-size photo, including after cancellation.
-  if (shot) void showDeskPhoto(canvas, shot.photo, () => !ended && shown === frames.length)
-  let aligned = false
   let destination: string | undefined
-  function land(box: ScreenBox) {
+  let settled = 0
+  const origin = space.getBoundingClientRect()
+  const view = parent ? {
+    left: origin.left + parent.cx - parent.width / 2, top: origin.top + parent.cy - parent.height / 2,
+    width: parent.width, height: parent.height,
+  } : space.parentElement!.getBoundingClientRect()
+  function land(box: ScreenBox, ms: number) {
     const end = fromScene(space, box, glass)
     if (destination === end) return
     destination = end
-    // Commit the first transform to the compositor before workspace
-    // navigation. Reconcile a resized window / changed sidebar in flight.
     const startAt = landing ? win.getComputedStyle(canvas).transform : 'none'
-    // Keep the compositor moving through the whole pullback, including
-    // the tail where the room is being rebuilt and the next decoded frame
-    // may be late. The fast initial ease still uncovers the desk promptly.
-    const remaining = landing ? Math.max(80, duration - (win.performance.now() - start)) : duration
     landing?.cancel()
-    const frames = [{ transform: startAt }, { transform: end }]
-    const options = { duration: reduced.matches ? 0 : remaining, easing: 'cubic-bezier(.15,.72,.18,1)', fill: 'forwards' as const }
-    landing = canvas.animate(frames, options)
+    settled = win.performance.now() + ms
+    landing = canvas.animate([{ transform: startAt }, { transform: end }], {
+      duration: ms, easing: 'cubic-bezier(.22,.58,.28,1)', fill: 'both',
+    })
   }
-  if (previous && shot && !reduced.matches) land({
-    left: previous.left * win.innerWidth, top: previous.top * win.innerHeight,
-    width: previous.width * win.innerWidth, height: previous.height * win.innerHeight,
-  })
+  async function bounded<T>(work: Promise<T>, ms: number) {
+    let timer = 0
+    const timeout = new Promise<undefined>(resolve => { timer = win.setTimeout(resolve, ms) })
+    try { return await Promise.race([work, timeout]) }
+    finally { win.clearTimeout(timer) }
+  }
+  async function begin() {
+    // Do not remove or rescale the live desktop under a transparent film.
+    // Decode the close-up first, then start the clock for the reverse camera.
+    let waiting = true
+    const photo = shot && showDeskPhoto(canvas, shot.photo, () => !ended && waiting)
+    const drawn = await (photo && bounded(photo, 160))
+    waiting = false
+    if (ended) return
+    if (!drawn) {
+      // A slow or damaged photo must not leave a transparent cover over
+      // the incoming scene. Use the closest decoded frame or normal loading.
+      const still = queue.get(frames.length - 1)
+      if (!still || !paint) return finish()
+      paint.transferFromImageBitmap(still)
+      shown = frames.length - 1
+      queue.delete(shown)
+    }
+    if (!reduced.matches && !doc.hidden) {
+      const cover = canvas.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 70 })
+      await bounded(cover.finished.catch(() => {}), 110)
+      cover.cancel()
+    }
+    if (ended) return
+    start = win.performance.now()
+    if (shot && !reduced.matches && view.width && view.height) {
+      const box = previous ? {
+        left: previous.left * win.innerWidth, top: previous.top * win.innerHeight,
+        width: previous.width * win.innerWidth, height: previous.height * win.innerHeight,
+      } : view
+      land(coverScene(view, box), duration)
+    }
+    frame = win.requestAnimationFrame(tick)
+    if (!doc.hidden && !reduced.matches) await firstPaint(win)
+  }
   function decode(index: number) {
     if (index < 0 || queue.has(index) || index >= shown || decoding >= 3) return
     decoding++
@@ -223,7 +268,10 @@ export function pullBack(space: HTMLElement, shot: ComputerFlight | undefined, g
     const elapsed = win.performance.now() - start
     const progress = !duration || reduced.matches ? 1 : Math.min(1, elapsed / duration)
     if (frames.length && !reduced.matches && paint) {
-      const index = Math.round((1 - progress) * frames.length)
+      // First move through the glass, then reverse the camera. Sampling
+      // both at full speed from frame zero makes the monitor jump twice.
+      const travel = Math.max(0, (progress - .16) / .84)
+      const index = Math.round((1 - travel) * frames.length)
       for (const [i, image] of queue) {
         if (i > index + 1) {
           image?.close()
@@ -240,18 +288,19 @@ export function pullBack(space: HTMLElement, shot: ComputerFlight | undefined, g
         break
       }
     }
-    if (target && !aligned && target.clientWidth && target.clientHeight) {
-      land(target.getBoundingClientRect())
-      aligned = true
+    // Only the painted iframe is a reliable destination. Its first
+    // layout can still carry the inner screen scale or an opening sidebar.
+    if (ready && target && target.clientWidth && target.clientHeight && !reduced.matches) {
+      const rect = target.getBoundingClientRect()
+      if (rect.width && rect.height) land(rect, Math.max(100, duration - elapsed))
     }
-    if (ready && (reduced.matches || progress === 1 || !frames.length || !paint)) {
-      if (reduced.matches) return finish()
-      // The live scene may have missed the end of the flight under load.
-      // Fade as soon as it is painted, keeping at least two 60 Hz frames.
-      const fade = Math.max(34, Math.min(72, 900 - elapsed))
+    if (ready && (reduced.matches || doc.hidden || !shot ||
+        (progress === 1 && win.performance.now() >= settled))) {
+      if (reduced.matches || doc.hidden || !shot) return finish()
+      const fade = 72
       fading = layer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: fade, fill: 'forwards' })
       fading.onfinish = fading.oncancel = finish
-    } else if (progress < 1 || !aligned) frame = win.requestAnimationFrame(tick)
+    } else if (progress < 1 || ready) frame = win.requestAnimationFrame(tick)
     else frame = 0
   }
   // Start decoding before app navigation begins work on the main thread.
@@ -260,11 +309,9 @@ export function pullBack(space: HTMLElement, shot: ComputerFlight | undefined, g
     decode(frames.length - 2)
   }
   reduced.addEventListener('change', skip)
-  frame = win.requestAnimationFrame(tick)
   return {
-    // Let the browser submit the cover and transform before starting the
-    // potentially expensive navigation. A suspended window must not block it.
-    firstPaint: !landing || doc.hidden ? undefined : firstPaint(win),
+    firstPaint: begin(),
+    get covered() { return !ended },
     mount(scene: HTMLIFrameElement) { target = scene },
     present(scene: HTMLIFrameElement) {
       if (ended || ready) return

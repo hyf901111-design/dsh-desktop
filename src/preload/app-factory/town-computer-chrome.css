@@ -49,6 +49,7 @@ html[data-odyssey-native-window-move] #town-computer-topbar { -webkit-app-region
   background: currentColor;
 }
 #town-computer-topbar > span + span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--odyssey-muted, inherit);
@@ -97,7 +98,7 @@ html[data-odyssey-native-window-move] #town-computer-topbar { -webkit-app-region
 /* One outer rail spans the original scene, both moving layers and Home.
    Keep the screen itself hidden until its depth is committed. */
 html:not([data-town-depth]) #town-computer-room { display: none; }
-html:not([data-town-depth]) #town-computer-exit { visibility: hidden; }
+html:not([data-town-depth]) #town-computer-topbar > button { visibility: hidden; }
 html:is([data-town-zoom],[data-town-pulling]) #town-computer-bezel {
   z-index: 2147483501;
 }
@@ -111,16 +112,11 @@ html:is([data-town-zoom],[data-town-pulling]) #town-computer-bezel {
 }
 :is(#town-computer-film, #town-computer-approach) > canvas { will-change: transform, opacity; }
 /* Lay out the live client just once underneath the moving image. */
-html[data-town-zoom] #root [data-dsh-frame] { transition: none !important; }
-html[data-town-zoom] #root .hHd-Xa_wide { animation-duration: 0s !important; }
-#town-computer-film { animation: town-return 95ms ease-out; }
+html:is([data-town-zoom], [data-town-pulling]) #root [data-dsh-frame] { transition: none !important; }
+html:is([data-town-zoom], [data-town-pulling]) #root .hHd-Xa_wide { animation-duration: 0s !important; }
 html[data-town-pulling] [data-town-opening] { visibility: hidden; }
-@keyframes town-return { from { opacity: 0 } }
-@media (prefers-reduced-motion: reduce) {
-  #town-computer-film { animation: none }
-}
-#town-computer-exit {
-  margin: 0 0 0 auto;
+#town-computer-exit { margin-left: auto; }
+#town-computer-topbar > button {
   display: flex;
   flex: none;
   align-items: center;
@@ -135,6 +131,15 @@ html[data-town-pulling] [data-town-opening] { visibility: hidden; }
   cursor: pointer;
   -webkit-app-region: no-drag;
 }
-#town-computer-exit:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
-#town-computer-exit:focus-visible { outline: 2px solid var(--odyssey-active, #477ef3); outline-offset: 2px; }
-#town-computer-exit svg { width: 14px; height: 14px; flex: none; }
+#town-computer-topbar > button:hover { background: color-mix(in srgb, currentColor 9%, transparent); }
+#town-computer-topbar > button:focus-visible { outline: 2px solid var(--odyssey-active, #477ef3); outline-offset: 2px; }
+#town-computer-topbar > button svg { width: 14px; height: 14px; flex: none; }
+@media (max-width: 600px) {
+  #town-computer-topbar { padding: 0 7px; gap: 5px; }
+  #town-computer-topbar > span:first-of-type { display: none; }
+  #town-computer-topbar > span + span:not(:empty)::before { display: none; }
+  #town-computer-topbar > button { padding-inline: 7px; }
+}
+@media (max-width: 460px) {
+  #town-computer-topbar > button svg { display: none; }
+}

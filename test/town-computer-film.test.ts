@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { checkFlight, framing, releaseDeskPhoto, showDeskPhoto, trimFlights } from '../src/preload/app-factory/town-computer-film'
+import { checkFlight, coverScene, framing, releaseDeskPhoto, showDeskPhoto, trimFlights } from '../src/preload/app-factory/town-computer-film'
 import { glassFill, recordFlight, type ComputerFlight } from '../packages/digital-efund/src/computer-flight'
 
 const jpeg = (size: number) => new Blob([new Uint8Array(size)], { type: 'image/jpeg' })
@@ -251,5 +251,22 @@ it('centers the whole casing, allowing a thicker chin, across stage sizes and ne
         parent = glass
       }
     }
+  }
+})
+
+it('covers the entire parent during a delayed return without distorting the camera', () => {
+  const outer = { left: 80, top: 54, width: 1290, height: 836 }
+  expect(coverScene(outer, outer)).toEqual(outer)
+  for (const box of [
+    { left: 360, top: 100, width: 680, height: 500 },
+    { left: -32, top: 34, width: 1440, height: 600 },
+    { left: 200, top: 10, width: 540, height: 920 },
+  ]) {
+    const cover = coverScene(outer, box)
+    expect(cover.width / cover.height).toBeCloseTo(box.width / box.height)
+    expect(cover.left).toBeLessThanOrEqual(outer.left)
+    expect(cover.top).toBeLessThanOrEqual(outer.top)
+    expect(cover.left + cover.width).toBeGreaterThanOrEqual(outer.left + outer.width)
+    expect(cover.top + cover.height).toBeGreaterThanOrEqual(outer.top + outer.height)
   }
 })
