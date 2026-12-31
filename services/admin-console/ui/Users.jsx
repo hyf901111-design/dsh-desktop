@@ -6,7 +6,7 @@ import {formatAfp,UserAiQuota} from './AiQuota'
 const columns = [
   ['username', '用户', 'asc'],
   ['displayName', '显示名称'],
-  ['clientVersion', '客户端版本'],
+  ['clientVersion', '客户端版本', 'desc'],
   ['status', '账号状态', 'asc'],
   ['fiveHour', '5 小时剩余', 'desc'],
   ['week', '本周剩余', 'desc'],
@@ -164,7 +164,11 @@ export function Users({revision,refresh,onAction}){
   const [sort,setSort]=useState({field:'createdAt',direction:'desc'})
   const exportController=useRef(null),mounted=useRef(true)
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;exportController.current?.abort()}},[])
-  useEffect(()=>{const timer=setTimeout(()=>{setSearch(q);setPage(1)},250);return()=>clearTimeout(timer)},[q])
+  useEffect(()=>{
+    if (q === search) return
+    const timer = setTimeout(()=>{setSearch(q);setPage(1)},250)
+    return ()=>clearTimeout(timer)
+  },[q,search])
   const query=currentPage=>new URLSearchParams({q:search,status,page:currentPage,sort:sort.field,direction:sort.direction})
   const resource=useResource('/api/users?'+query(page),revision),overview=useResource('/api/overview',revision)
   function changeSort(field,initialDirection){
