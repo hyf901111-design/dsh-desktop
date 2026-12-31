@@ -65,7 +65,6 @@ dialog[data-game-folder-panel]::before {
   pointer-events:none;
   backdrop-filter:blur(6px);
 }
-html[data-town-depth] dialog[data-game-folder-panel] { scale:var(--town-scale, 1); }
 :is(html[data-odyssey-theme=dark], body[data-ds-dark-theme]) [data-game-folder] > .odyssey-games-icon {
   background:linear-gradient(145deg, #ffffff36, #ffffff1f);
 }
