@@ -79,6 +79,39 @@ html[data-town-depth] [data-dsh-panel-host] > .t8lSSG_bottomPanel {
   width: calc(anchor-size(width) / var(--town-scale) - 24px);
 }
 
+/* Native dialogs and their backdrops escape #root. Keep the same glass
+   centre through resizes, with the rail, title bar and monitor chin excluded. */
+html[data-town-depth] :is(
+    .odyssey-explore, [data-game-folder-panel], .sherlock-auth-dialog,
+    .odyssey-custom-wallpaper-dialog, .sherlock-avatar-editor,
+    .odyssey-twin-editor .im-dialog, .srb-session-search) {
+  &, &::backdrop {
+    translate: var(--town-offset-x, 0px) var(--town-offset-y, 0px);
+    transform-origin: center;
+    scale: var(--town-scale);
+  }
+  /* Retain the smaller editors' own corners and shadows. */
+  &::backdrop, &:is(.odyssey-explore, [data-game-folder-panel], .sherlock-auth-dialog) {
+    clip-path: inset(0 round 15px);
+  }
+}
+/* Session search is pinned near the top, unlike centred native dialogs. */
+html[data-town-depth] dialog.srb-dialog.srb-session-search {
+  transform-origin: 50% calc(50vh - var(--search-top));
+}
+
+/* The account popover is itself in the top layer. Anchor in window pixels
+   so its top right follows the button without a second offset. */
+html[data-town-depth] .odyssey-explore-account { anchor-name: --town-account; }
+html[data-town-depth] .odyssey-explore [data-explore-account-menu]:popover-open {
+  position-anchor: --town-account;
+  left: auto !important;
+  right: anchor(right);
+  top: calc(anchor(bottom) + 12px * var(--town-scale)) !important;
+  transform-origin: top right;
+  scale: var(--town-scale);
+}
+
 /* Top-layer popovers and body portals escape the root transform. */
 html[data-town-depth] :is([data-odyssey-floating-surface]:popover-open,
     body > .st-menu, body > [data-navigation-menu], body > [data-navigation-tooltip],

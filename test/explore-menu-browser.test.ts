@@ -1,7 +1,7 @@
 import { digitalEfundAppId, troyAppId } from '../src/shared/builtin-workspace-apps'
 import {expect,it} from 'vitest'
 import {readFile,writeFile} from 'node:fs/promises'
-import {createExploreBrowserFixture} from './helpers/explore-menu-browser-fixture'
+import {createExploreBrowserFixture, mountTownDesktop} from './helpers/explore-menu-browser-fixture'
 import {messagingAppIcon} from '../src/preload/messaging/icons'
 import {scheduledStyles} from '../src/preload/scheduled/style'
 import {HOME_THEMES} from '../src/shared/home-themes'
@@ -169,6 +169,23 @@ it.each([true,false])('dismisses only the account popover on the first Explore b
   await f.page.mouse.click(8,400);await uiExpect(dialog).not.toBeVisible();expect(await f.page.evaluate(()=>(window as any).underlyingNavigations)).toBe(0);expect(f.errors).toEqual([])
  }finally{await f.close()}
 },15000)
+async function openAvatarEditor(page:any) {
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'); canvas.width = 96; canvas.height = 62
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#d54545'; context.fillRect(0, 0, 36, 62)
+    context.fillStyle = '#326b80'; context.fillRect(36, 0, 30, 62)
+    context.fillStyle = '#6250be'; context.fillRect(66, 0, 30, 62)
+    return canvas.toDataURL().split(',')[1]
+  })
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('menuitem', { name: '更换头像', exact: true }).click()
+  await (await chooser).setFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
+  const editor = page.getByRole('dialog', { name: '调整头像', exact: true })
+  await uiExpect(editor.getByRole('button', { name: '保存头像', exact: true })).toBeEnabled()
+  return editor
+}
+
 it('shows the administrator name on Explore, the stable login in its menu, and updates the local avatar', async () => {
  const f = await fixture({ accountProfile: { username: 'analyst_01', displayName: '林知夏' } })
  try {
@@ -179,30 +196,15 @@ it('shows the administrator name on Explore, the stable login in its menu, and u
   const menu = f.page.getByRole('menu')
   await uiExpect(menu).toContainText('用户名：analyst_01')
   await uiExpect(menu).toContainText('用户 ID：1234567890')
-  const png = await f.page.evaluate(() => {
-   const canvas = document.createElement('canvas'); canvas.width = 96; canvas.height = 62
-   const context = canvas.getContext('2d')!
-   context.fillStyle = '#d54545'; context.fillRect(0, 0, 36, 62)
-   context.fillStyle = '#326b80'; context.fillRect(36, 0, 30, 62)
-   context.fillStyle = '#6250be'; context.fillRect(66, 0, 30, 62)
-   return canvas.toDataURL().split(',')[1]
-  })
-  const editor = f.page.getByRole('dialog', { name: '调整头像', exact: true })
+  const editor = await openAvatarEditor(f.page)
   const save = editor.getByRole('button', { name: '保存头像', exact: true })
-  const openEditor = async () => {
-   const chooser = f.page.waitForEvent('filechooser')
-   await menu.getByRole('menuitem', { name: '更换头像', exact: true }).click()
-   await (await chooser).setFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
-   await uiExpect(save).toBeEnabled()
-  }
-  await openEditor()
   await uiExpect(anchor.locator('.sherlock-account-avatar img')).toHaveCount(0)
   await f.page.keyboard.press('Escape')
   await uiExpect(editor).toBeHidden()
   await uiExpect(anchor).toBeFocused()
   expect(await f.page.evaluate(() => (window as any).calls.filter((row:any) => row.action === 'avatar-set'))).toEqual([])
   await anchor.click()
-  await openEditor()
+  await openAvatarEditor(f.page)
 
   const crop = editor.locator('canvas[aria-label="头像裁剪区域"]')
   const preview = editor.getByRole('img', { name: '圆形头像预览', exact: true })
@@ -830,21 +832,115 @@ it('pages the live application grid with the wheel, dots and keyboard and opens 
   } finally {await f.close()}
 },25000)
 
+async function checkTownSurface(page:any, surface:any) {
+  const monitor = page.locator('[data-town-monitor]').last()
+  const glass = await monitor.boundingBox()
+  const root = await page.locator('#root').boundingBox()
+  const box = await surface.boundingBox()
+  for (const key of ['x','y','width','height'] as const) {
+    expect(root[key]).toBeCloseTo(glass[key], 1)
+    expect(box[key]).toBeCloseTo(glass[key], 1)
+  }
+  const {width, height} = page.viewportSize()
+  const scale = root.width / width
+  const dx = root.x + (root.width - width) / 2, dy = root.y + (root.height - height) / 2
+  expect(Math.abs(dx)).toBeGreaterThan(1)
+  expect(Math.abs(dy)).toBeGreaterThan(1)
+  expect(Math.abs(dx - dy)).toBeGreaterThan(1)
+  // The native ::backdrop is painted separately from the dialog. A matching
+  // dialog rectangle alone would not catch a veil bleeding over the bezel.
+  const clips = await surface.evaluate((node:HTMLElement) => [null, '::backdrop'].map(pseudo => {
+    const style = getComputedStyle(node, pseudo)
+    return {translate:style.translate, scale:style.scale, clip:style.clipPath}
+  }))
+  expect(clips[1]).toEqual(clips[0])
+  expect(clips[0].clip).toMatch(/round 15px/)
+  expect(await monitor.evaluate((node:HTMLElement) => parseFloat(getComputedStyle(node).borderRadius)))
+    .toBeCloseTo(15 * scale, 2)
+  return {glass, root, box, scale, dx, dy, clips}
+}
+
+it('aligns Explore with the live town monitor through resize and returns to full-window Explore', async () => {
+  const f = await fixture({width:1380,height:900})
+  const page = f.page, dialog = page.locator('dialog.odyssey-explore')
+  try {
+    await mountTownDesktop(page)
+    await open(page)
+    const account = dialog.locator('.odyssey-explore-account')
+    const menu = page.getByRole('menu')
+    await clickExploreControl(page,'.odyssey-explore-account')
+    await uiExpect(menu).toBeVisible()
+    async function checkAccount() {
+      const bounds = await checkTownSurface(page, dialog)
+      const {glass, scale} = bounds
+      const anchor = await account.boundingBox(), popup = await menu.boundingBox()
+      const path = evidence + '/town-account-' + page.viewportSize().width
+      await writeFile(path + '.json',JSON.stringify({...bounds,anchor,popup},null,2))
+      await page.screenshot({path:path + '.png'})
+      expect(popup.x + popup.width).toBeCloseTo(anchor.x + anchor.width, 0)
+      expect(popup.y).toBeCloseTo(anchor.y + anchor.height + 12 * scale, 0)
+      expect(popup.width).toBeCloseTo(224 * scale, 0)
+      expect(popup.x).toBeGreaterThan(glass.x)
+      expect(popup.y + popup.height).toBeLessThan(glass.y + glass.height)
+    }
+    await checkAccount()
+    await page.setViewportSize({width:1001,height:720})
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)))
+    await checkAccount()
+    await menu.getByRole('menuitem',{name:'复制用户 ID',exact:true}).click()
+    expect(await page.evaluate(() => (window as any).copied)).toEqual(['1234567890'])
+    const apps = dialog.getByRole('tab',{name:'应用程序',exact:true})
+    await apps.click()
+    await uiExpect(apps).toHaveAttribute('aria-selected','true')
+    await uiExpect(menu).not.toBeVisible()
+    await clickExploreControl(page,'[data-explore-close]')
+    await uiExpect(dialog).not.toBeVisible()
+    await open(page)
+    const {glass} = await checkTownSurface(page, dialog)
+    await page.mouse.click(glass.x + 8, glass.y + glass.height / 2)
+    await uiExpect(dialog).not.toBeVisible()
+    await page.locator('#town-computer-exit').click()
+    await open(page)
+    expect(await dialog.boundingBox()).toEqual({x:0,y:0,width:1001,height:720})
+    await page.keyboard.press('Escape')
+    await uiExpect(dialog).not.toBeVisible()
+    expect(f.errors).toEqual([])
+  } finally { await f.close() }
+}, 20000)
+
+it('centers the avatar editor in the nested town glass and returns focus to Explore on cancel', async () => {
+  const f = await fixture({width:1200,height:850,dark:false})
+  const page = f.page, dialog = page.locator('dialog.odyssey-explore')
+  try {
+    await mountTownDesktop(page, 2)
+    await open(page)
+    const {glass, scale, clips} = await checkTownSurface(page, dialog)
+    const account = dialog.locator('.odyssey-explore-account')
+    await account.click()
+    const editor = await openAvatarEditor(page)
+    const box = await editor.boundingBox()
+    await page.screenshot({path:evidence+'/town-avatar-editor.png'})
+    expect(box.x + box.width / 2).toBeCloseTo(glass.x + glass.width / 2, 1)
+    expect(box.y + box.height / 2).toBeCloseTo(glass.y + glass.height / 2, 1)
+    expect(box.width).toBeCloseTo(448 * scale, 1)
+    expect(await editor.evaluate((node:HTMLElement) => {
+      const style = getComputedStyle(node,'::backdrop')
+      return {translate:style.translate, scale:style.scale, clip:style.clipPath}
+    })).toEqual(clips[1])
+    await editor.getByRole('button',{name:'取消',exact:true}).click()
+    await uiExpect(editor).toBeHidden()
+    await uiExpect(account).toBeFocused()
+    await uiExpect(dialog).toBeVisible()
+    expect(await page.evaluate(() => (window as any).calls.some((row:any) => row.action === 'avatar-set'))).toBe(false)
+    expect(f.errors).toEqual([])
+  } finally { await f.close() }
+}, 15000)
+
 it('keeps the game folder and keyboard focus on the current nested desktop across a page resize', async () => {
   const f = await fixture({width:1200, height:850, dark:false})
-  const page = f.page, scale = .828 ** 4
+  const page = f.page
   try {
-    await page.addStyleTag({content: await readFile('src/preload/app-factory/town-computer-viewport.css','utf8')})
-    await page.evaluate((value:number) => {
-      const root = document.createElement('div')
-      root.id = 'root'
-      const sidebar = document.getElementById('sidebar')!
-      sidebar.style.zIndex = '1'
-      root.append(sidebar, document.querySelector('main')!)
-      document.body.prepend(root)
-      document.documentElement.dataset.townDepth = '4'
-      document.documentElement.style.setProperty('--town-scale', String(value))
-    }, scale)
+    await mountTownDesktop(page, 4)
     await open(page)
     await page.getByRole('tab',{name:'应用程序',exact:true}).click()
     const launcher = page.locator('[data-game-folder=explore]')
@@ -852,6 +948,7 @@ it('keeps the game folder and keyboard focus on the current nested desktop acros
     const games = folder.locator('[data-game-app]')
     await launcher.press('Enter')
     await uiExpect(games.first()).toBeFocused()
+    await checkTownSurface(page, folder)
     expect(await games.evaluateAll((nodes:HTMLElement[]) => nodes.map(node => node.dataset.gameApp)))
       .toEqual(gameApps.map(([, id]) => id))
     await page.keyboard.press('ArrowRight')
@@ -862,13 +959,8 @@ it('keeps the game folder and keyboard focus on the current nested desktop acros
     await page.setViewportSize({width:650,height:510})
     await uiExpect(page.locator('#odyssey-explore-apps')).toHaveAttribute('data-apps-page','2')
     await uiExpect(games.nth(1)).toBeFocused()
-    for (const surface of [page.locator('dialog.odyssey-explore'), folder]) {
-      const box = await surface.boundingBox()
-      expect(box.width).toBeCloseTo(650 * scale, 0)
-      expect(box.height).toBeCloseTo(510 * scale, 0)
-      expect(box.x + box.width / 2).toBeCloseTo(325, 0)
-      expect(box.y + box.height / 2).toBeCloseTo(255, 0)
-    }
+    await checkTownSurface(page, page.locator('dialog.odyssey-explore'))
+    await checkTownSurface(page, folder)
     expect(await games.evaluateAll((nodes:HTMLElement[]) => nodes.every(node => {
       const r = node.getBoundingClientRect()
       return node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
