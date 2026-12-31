@@ -1,0 +1,533 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261231-02",
+  "branch": "codex/integration/20261231-02",
+  "baseMainCommit": "9845cb1721ef8109efe9bc5948fdff3d4f92d94d",
+  "expectedMainCommit": "9845cb1721ef8109efe9bc5948fdff3d4f92d94d",
+  "createdAt": "2026-12-31T02:30:00.994Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "修正小镇电脑内探索和二级弹窗位置，保持菜单与按钮对齐",
+        "branch": "codex/feat/town-monitor-20261231",
+        "baseCommit": "a3ff33ee2c5f84d0d713eaad839095b5d04d97b6",
+        "tipCommit": "c3c12bca640a3780f3fca298080caab02fece031",
+        "commits": [
+          {
+            "commit": "c73a54ecc8f5245734a8fd407a097b4c72e5aabb",
+            "parents": [
+              "a3ff33ee2c5f84d0d713eaad839095b5d04d97b6"
+            ],
+            "subject": "让小镇探索页、弹窗和遮罩贴合实际显示器并跟随窗口缩放"
+          },
+          {
+            "commit": "c3c12bca640a3780f3fca298080caab02fece031",
+            "parents": [
+              "c73a54ecc8f5245734a8fd407a097b4c72e5aabb"
+            ],
+            "subject": "修正屏幕内设置及独立下拉菜单的坐标换算"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/lib/figma-menu-placement.mjs"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-viewport.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/explore-menu.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/game-folder.css"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-menu-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/explore-twin-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/figma-menu-placement-browser.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/figma-menu-placement.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/helpers/explore-menu-browser-fixture.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/explore-menu-browser.test.ts",
+              "test/explore-twin-browser.test.ts",
+              "test/explore-custom-wallpapers-browser.test.ts",
+              "-t",
+              "town|nested|three twin editors|through resize|avatar editor|creates, previews|closes from the surrounding|keeps account actions|keeps account dismissal|cancels pending search|starts search|localizes the new Explore|searches actual source|dismiss.*editor|shows the administrator"
+            ],
+            "outcome": "passed",
+            "summary": "验证探索、头像与分身编辑、游戏文件夹随屏幕定位、窗口缩放和退出",
+            "verifiedCommit": "c3c12bca640a3780f3fca298080caab02fece031",
+            "completedAt": "2026-12-31T03:11:59Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=2",
+              "test/explore-account-theme-browser.test.ts",
+              "test/explore-search.test.ts",
+              "test/sidebar-session-search.test.ts",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/figma-menu-placement.test.js",
+              "test/figma-menu-placement-browser.test.js",
+              "test/figma-provider-menu.test.js",
+              "test/figma-menu-scope.test.ts",
+              "test/figma-sidebar-overlay.test.ts",
+              "test/figma-settings-dismiss.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "验证设置及独立下拉菜单、搜索、主题和小镇导航回归",
+            "verifiedCommit": "c3c12bca640a3780f3fca298080caab02fece031",
+            "completedAt": "2026-12-31T03:11:59Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过",
+            "verifiedCommit": "c3c12bca640a3780f3fca298080caab02fece031",
+            "completedAt": "2026-12-31T03:11:59Z",
+            "timeoutMs": 420000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在 Chrome 中实测小镇显示器缩放、四层电脑、退出后恢复全窗口、探索账户菜单与编辑器、设置下拉菜单，在普通模式对照。"
+        },
+        "acceptanceCriteria": [
+          "探索与蒙层均贴合当前显示器的内缘和圆角",
+          "账户与设置菜单跟随触发按钮，二级弹窗、会话搜索、游戏文件夹按屏幕定位",
+          "切换窗口尺寸、嵌套电脑与返回普通界面不保留错位"
+        ],
+        "risks": [
+          "新加入的原生对话框需按实际布局选择居中或锚点定位。"
+        ],
+        "generatedAt": "2026-12-31T03:11:59.671Z"
+      },
+      "merged": {
+        "mergeCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+        "verificationCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/figma-inline-references-patch.test.js",
+              "test/town-computer-backdrop.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/town-computer-rail-browser.test.ts test/town-computer-film.test.ts test/figma-inline-references-patch.test.js test/town-computer-backdrop.test.js",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run admin:build",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-invite-organization.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-invite-organization.mjs",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-invite-display-name.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-invite-display-name.mjs",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run test:admin",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin:online"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run test:admin:online",
+            "verifiedCommit": "c8bd1fc4ce1051342a802310795a08efd08a4536",
+            "completedAt": "2026-12-31T03:12:04.300Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-31T03:12:04.300Z"
+      }
+    },
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "管理台按版本排序和邀请码预选组织",
+        "branch": "codex/feat/admin-invite-org-20261231",
+        "baseCommit": "9845cb1721ef8109efe9bc5948fdff3d4f92d94d",
+        "tipCommit": "c0b1fdaaa4980e01af2cdc8df312c0ffbbf0d49c",
+        "commits": [
+          {
+            "commit": "2833504867f3e7371d297228e56bb64decd0392d",
+            "parents": [
+              "9845cb1721ef8109efe9bc5948fdff3d4f92d94d"
+            ],
+            "subject": "管理后台支持按客户端版本对所有筛选用户排序后分页"
+          },
+          {
+            "commit": "c0b1fdaaa4980e01af2cdc8df312c0ffbbf0d49c",
+            "parents": [
+              "2833504867f3e7371d297228e56bb64decd0392d"
+            ],
+            "subject": "生成邀请码时预选组织，核销时同步创建成员关系"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "scripts/start-admin-console.mjs"
+          },
+          {
+            "status": "M",
+            "path": "scripts/test-admin-console.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/test-invite-organization.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0056_invite_organization.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/repository.mjs"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/Invites.jsx"
+          },
+          {
+            "status": "M",
+            "path": "services/admin-console/ui/Users.jsx"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/ui/invites.css"
+          },
+          {
+            "status": "A",
+            "path": "services/admin-console/user-version-order.mjs"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "管理台生产构建通过",
+            "verifiedCommit": "c0b1fdaaa4980e01af2cdc8df312c0ffbbf0d49c",
+            "completedAt": "2026-12-31T02:41:47Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-invite-organization.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "邀请码预选与组织注册核销、异常回滚验证通过",
+            "verifiedCommit": "c0b1fdaaa4980e01af2cdc8df312c0ffbbf0d49c",
+            "completedAt": "2026-12-31T02:41:47Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-invite-display-name.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "个人备注、历史码与批量核销通过",
+            "verifiedCommit": "c0b1fdaaa4980e01af2cdc8df312c0ffbbf0d49c",
+            "completedAt": "2026-12-31T02:41:47Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin"
+            ],
+            "outcome": "passed",
+            "summary": "管理员接口、跨页版本排序、本机入口验证通过",
+            "verifiedCommit": "c0b1fdaaa4980e01af2cdc8df312c0ffbbf0d49c",
+            "completedAt": "2026-12-31T02:41:47Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin:online"
+            ],
+            "outcome": "passed",
+            "summary": "隔离环境下管理台登录、权限与审计检查通过",
+            "verifiedCommit": "c0b1fdaaa4980e01af2cdc8df312c0ffbbf0d49c",
+            "completedAt": "2026-12-31T02:41:47Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "在本机隔离管理台检验 22 位账号客户端版本双向排序、预发布次序、空值置底。检验组织搜索、选择、切换、清除、批量生成、列表及未选组织的生成流程。"
+        },
+        "acceptanceCriteria": [
+          "生成邀请码时可指定一个组织，未选组织仍可生成，列表显示组织名称",
+          "新账号注册时自动加入所选组织，未分配的旧码保持原行为，加入失败回滚",
+          "用户列表版本列按版本号双向排序，覆盖全部筛选结果，未上报置底"
+        ],
+        "risks": [
+          "正式启用预选组织需先应用共享 D1 的 0056_invite_organization.sql。本次仅使用本地数据。",
+          "删除组织会清除邀请码上的关联，剩余可用次数仍有效。"
+        ],
+        "generatedAt": "2026-12-31T02:42:15.308Z"
+      },
+      "merged": {
+        "mergeCommit": "7767b24d9afb15c6898c287d014e592c775c997d",
+        "verificationCommit": "7767b24d9afb15c6898c287d014e592c775c997d",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/figma-inline-references-patch.test.js",
+              "test/town-computer-backdrop.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --maxWorkers=1 test/town-computer-rail-browser.test.ts test/town-computer-film.test.ts test/figma-inline-references-patch.test.js test/town-computer-backdrop.test.js",
+            "verifiedCommit": "7767b24d9afb15c6898c287d014e592c775c997d",
+            "completedAt": "2026-12-31T02:42:25.075Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "7767b24d9afb15c6898c287d014e592c775c997d",
+            "completedAt": "2026-12-31T02:42:25.075Z",
+            "timeoutMs": 240000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "admin:build"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run admin:build",
+            "verifiedCommit": "7767b24d9afb15c6898c287d014e592c775c997d",
+            "completedAt": "2026-12-31T02:42:25.075Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-invite-organization.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-invite-organization.mjs",
+            "verifiedCommit": "7767b24d9afb15c6898c287d014e592c775c997d",
+            "completedAt": "2026-12-31T02:42:25.075Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-invite-display-name.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：node scripts/test-invite-display-name.mjs",
+            "verifiedCommit": "7767b24d9afb15c6898c287d014e592c775c997d",
+            "completedAt": "2026-12-31T02:42:25.075Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run test:admin",
+            "verifiedCommit": "7767b24d9afb15c6898c287d014e592c775c997d",
+            "completedAt": "2026-12-31T02:42:25.075Z",
+            "timeoutMs": 180000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "test:admin:online"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run test:admin:online",
+            "verifiedCommit": "7767b24d9afb15c6898c287d014e592c775c997d",
+            "completedAt": "2026-12-31T02:42:25.075Z",
+            "timeoutMs": 180000
+          }
+        ],
+        "recordedAt": "2026-12-31T02:42:25.075Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--maxWorkers=1",
+        "test/town-computer-rail-browser.test.ts",
+        "test/town-computer-film.test.ts",
+        "test/figma-inline-references-patch.test.js",
+        "test/town-computer-backdrop.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "admin:build"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-invite-organization.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "node",
+        "scripts/test-invite-display-name.mjs"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "test:admin"
+      ],
+      "timeoutMs": 180000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "test:admin:online"
+      ],
+      "timeoutMs": 180000
+    }
+  ],
+  "mainSynchronizations": []
+}

@@ -4,4 +4,5 @@ export interface ReferenceBeforeInput { value: string; start: number; end: numbe
 export function referenceMarkerForDraft(draft: string): string | null
 export function projectReferenceDraft(draft: string, occurrences: readonly ReferenceOccurrence[], selectedId: string | number | null, ready?: boolean): ReferenceProjection
 export function unprojectReferenceEdit(next: string, projection: ReferenceProjection, beforeInput?: ReferenceBeforeInput): string
+export function patchComposerCaretScroll(source: string): string
 export function patchFigmaInlineReferences(source: string): string

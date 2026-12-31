@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261231-04",
+  "branch": "codex/integration/20261231-04",
+  "baseMainCommit": "0c9f4da48bca239c02067aa65ed36dbd364d61ac",
+  "expectedMainCommit": "0c9f4da48bca239c02067aa65ed36dbd364d61ac",
+  "createdAt": "2026-12-31T05:11:49.734Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "小镇电脑等待保存时防止侧栏抢占，取消后允许立即重试",
+        "branch": "codex/feat/town-guard-20261231",
+        "baseCommit": "0c9f4da48bca239c02067aa65ed36dbd364d61ac",
+        "tipCommit": "a52d0d5c0b3983371f32ac8269412e2b898c2ac9",
+        "commits": [
+          {
+            "commit": "a52d0d5c0b3983371f32ac8269412e2b898c2ac9",
+            "parents": [
+              "0c9f4da48bca239c02067aa65ed36dbd364d61ac"
+            ],
+            "subject": "保护返回小镇时的保存过程，导航取消或打开失败后立即恢复操作"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-chrome.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/town-computer-rail-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/digital-office-computer-browser.test.ts",
+              "test/digital-office-studio-browser.test.ts",
+              "test/town-computer-backdrop.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "实测办公室与住宅两层返回、直接回导航页、取消和侧栏、镜头过渡",
+            "verifiedCommit": "a52d0d5c0b3983371f32ac8269412e2b898c2ac9",
+            "completedAt": "2026-12-31T05:11:48Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过",
+            "verifiedCommit": "a52d0d5c0b3983371f32ac8269412e2b898c2ac9",
+            "completedAt": "2026-12-31T05:11:48Z",
+            "timeoutMs": 420000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chrome 实测嵌套电脑、工作室、窄窗口、动效和减弱动态效果、直达小镇地图。"
+        },
+        "acceptanceCriteria": [
+          "内外层均有两个返回按钮",
+          "返回上一层保留原场景，返回小镇回到全尺寸地图",
+          "返回期间保持原屏幕覆盖，等待场景就绪后交接"
+        ],
+        "risks": [
+          "图片解码异常时使用普通加载页。"
+        ],
+        "generatedAt": "2026-12-31T05:11:48.180Z"
+      },
+      "merged": {
+        "mergeCommit": "c0708814a17a0fae11e60c9a9bd36680e7cff3cc",
+        "verificationCommit": "c0708814a17a0fae11e60c9a9bd36680e7cff3cc",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/town-computer-backdrop.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/town-computer-rail-browser.test.ts test/town-computer-film.test.ts test/town-computer-backdrop.test.js",
+            "verifiedCommit": "c0708814a17a0fae11e60c9a9bd36680e7cff3cc",
+            "completedAt": "2026-12-31T05:11:53.592Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "c0708814a17a0fae11e60c9a9bd36680e7cff3cc",
+            "completedAt": "2026-12-31T05:11:53.592Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-31T05:11:53.592Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=1",
+        "test/town-computer-rail-browser.test.ts",
+        "test/town-computer-film.test.ts",
+        "test/town-computer-backdrop.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

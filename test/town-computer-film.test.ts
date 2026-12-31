@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { checkFlight, framing, releaseDeskPhoto, showDeskPhoto, trimFlights } from '../src/preload/app-factory/town-computer-film'
-import { recordFlight, type ComputerFlight } from '../packages/digital-efund/src/computer-flight'
+import { checkFlight, coverScene, framing, releaseDeskPhoto, showDeskPhoto, trimFlights } from '../src/preload/app-factory/town-computer-film'
+import { glassFill, recordFlight, type ComputerFlight } from '../packages/digital-efund/src/computer-flight'
 
 const jpeg = (size: number) => new Blob([new Uint8Array(size)], { type: 'image/jpeg' })
 const photo = jpeg(256 * 1024)
@@ -169,6 +169,20 @@ it('keeps the original dimensions of a small screen with reduced motion', async 
   expect(await done).toMatchObject({ photo, frames: [] })
 })
 
+it('records the casing relative to the glass even when the viewport is wider than the monitor', async () => {
+  const { writes } = canvasCapture(true)
+  const flight = recordFlight(4 / 3)
+  flight.capture({ width: 960, height: 540 } as HTMLCanvasElement)
+  const w = glassFill * .75, h = glassFill
+  const done = flight.finish({ left: .5 - .53 * w, top: .5 - .55 * h, width: 1.06 * w, height: 1.14 * h })
+  writes[0]!.finish(photo)
+  const bezel = (await done)?.bezel
+  expect(bezel?.width).toBeCloseTo(1.06, 6)
+  expect(bezel?.height).toBeCloseTo(1.14, 6)
+  expect(bezel?.dx).toBeCloseTo(0, 6)
+  expect(bezel?.dy).toBeCloseTo(.02, 6)
+})
+
 it('bounds the whole stack, favouring recent flights and keeping the endpoints of older ones', () => {
   const levels: { shot?: ComputerFlight }[] = Array.from({ length: 9 }, () => ({ shot: shot() }))
   const older = levels[2]!.shot!.frames
@@ -198,36 +212,61 @@ it('keeps office scenery within the same stack budget and drops invalid scenery 
   expect(safe?.photo).toBe(photo)
 })
 
-it('keeps the monitor in view when resizing and degrades safely for a bad photo', () => {
+it('rejects untrusted offsets while retaining a usable picture', () => {
   const win = { innerWidth: 1200, innerHeight: 800, Blob } as Window & typeof globalThis
   const flight = shot()
   expect(checkFlight(win, flight)).toBe(flight)
   expect(checkFlight(win, { ...flight, photo: new Blob() })).toBeUndefined()
-  for (const [w, h] of [[1000, 670], [1440, 900], [2220, 1000]] as const) {
-    const rect = framing({ innerWidth: w, innerHeight: h } as Window, flight)
-    expect(rect.photoWidth).toBeGreaterThanOrEqual(w)
-    expect(rect.photoHeight).toBeGreaterThanOrEqual(h)
-    expect(rect.width / w).toBeCloseTo(rect.scale)
-    expect(rect.height / h).toBeCloseTo(rect.scale)
-    expect(rect.scale).toBeCloseTo(.828)
+  for (const dx of [NaN, Infinity, 1, -.1]) {
+    expect(checkFlight(win, { ...flight, bezel: { width: 1.08, height: 1.13, dx, dy: 0 } })?.bezel).toBeUndefined()
   }
 })
 
-it('scales the glass, surroundings and gaps by the same ratio at every depth', () => {
-  const viewport = { innerWidth: 1380, innerHeight: 900 }
-  const stack = Array.from({ length: 9 }, (_, depth) => framing(viewport, undefined, depth))
-  expect(stack[0]).toMatchObject({ x: 0, y: 0, width: 1380, height: 900, scale: 1 })
-  for (let i = 1; i < stack.length; i++) {
-    const prev = stack[i - 1]!, next = stack[i]!
-    expect(next.width / prev.width).toBeCloseTo(.828, 8)
-    expect(next.height / prev.height).toBeCloseTo(.828, 8)
-    expect(next.photoWidth / prev.photoWidth).toBeCloseTo(.828, 8)
-    expect(next.photoHeight / prev.photoHeight).toBeCloseTo(.828, 8)
-    expect(next.photoWidth).toBeGreaterThan(prev.width)
-    expect(next.photoHeight).toBeGreaterThan(prev.height)
-    expect(next.x * 2 + next.width).toBeCloseTo(viewport.innerWidth)
-    expect(next.y * 2 + next.height).toBeCloseTo(viewport.innerHeight)
-    expect((next.x - prev.x) / prev.width).toBeCloseTo(.086, 8)
-    expect((next.y - prev.y) / prev.height).toBeCloseTo(.086, 8)
+it('centers the whole casing, allowing a thicker chin, across stage sizes and nested computers', () => {
+  for (const [w, h] of [[720, 580], [1001, 720], [1380, 900], [2220, 1000], [1440, 1520]] as const) {
+    const stage = { width: w - 90, height: h - 64 }
+    for (const bezel of [
+      { width: 1.182/1.121, height: .699/.631, dx: 0, dy: .008/.631 },
+      { width: 1.04, height: 1.13, dx: .002, dy: .038 },
+      { width: 1.08, height: 1.16, dx: 0, dy: .004 },
+    ]) {
+      const view = { ...shot(), bezel }
+      const win = { innerWidth: w, innerHeight: h }
+      let parent: ReturnType<typeof framing> | undefined
+      for (let i = 0; i < 7; i++) {
+        const glass = framing(win, view, parent, stage)
+        const bounds: {width:number; height:number} = parent ?? stage
+        expect(glass.scale).toBeLessThan(.81)
+        expect(glass.width / w).toBeCloseTo(glass.height / h, 8)
+        expect(glass.cx + glass.width * bezel.dx).toBeCloseTo(parent?.cx ?? w/2, 8)
+        expect(glass.cy + glass.height * bezel.dy).toBeCloseTo(parent?.cy ?? h/2, 8)
+        expect(glass.width * bezel.width).toBeLessThan(bounds.width * .98)
+        expect(glass.height * bezel.height).toBeLessThan(bounds.height * .98)
+        expect(glass.photoWidth).toBeGreaterThan(bounds.width)
+        expect(glass.photoHeight).toBeGreaterThan(bounds.height)
+        if (!parent) {
+          expect(glass.height * bezel.height).toBeLessThanOrEqual(stage.height - 30)
+          expect(glass.width * bezel.width).toBeLessThanOrEqual(stage.width - 30)
+        }
+        parent = glass
+      }
+    }
+  }
+})
+
+it('covers the entire parent during a delayed return without distorting the camera', () => {
+  const outer = { left: 80, top: 54, width: 1290, height: 836 }
+  expect(coverScene(outer, outer)).toEqual(outer)
+  for (const box of [
+    { left: 360, top: 100, width: 680, height: 500 },
+    { left: -32, top: 34, width: 1440, height: 600 },
+    { left: 200, top: 10, width: 540, height: 920 },
+  ]) {
+    const cover = coverScene(outer, box)
+    expect(cover.width / cover.height).toBeCloseTo(box.width / box.height)
+    expect(cover.left).toBeLessThanOrEqual(outer.left)
+    expect(cover.top).toBeLessThanOrEqual(outer.top)
+    expect(cover.left + cover.width).toBeGreaterThanOrEqual(outer.left + outer.width)
+    expect(cover.top + cover.height).toBeGreaterThanOrEqual(outer.top + outer.height)
   }
 })

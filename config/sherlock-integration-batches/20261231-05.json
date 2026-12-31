@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261231-05",
+  "branch": "codex/integration/20261231-05",
+  "baseMainCommit": "efd0494585b6a0fb57f73e1b706ac34ceb76545b",
+  "expectedMainCommit": "efd0494585b6a0fb57f73e1b706ac34ceb76545b",
+  "createdAt": "2026-12-31T05:27:04.951Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "易方达无固定工位成员可在数字富凯空位入座和使用电脑",
+        "branch": "codex/feat/town-flex-20261231",
+        "baseCommit": "efd0494585b6a0fb57f73e1b706ac34ceb76545b",
+        "tipCommit": "8a954eab81b0ebcd432b67fabe024157de17d597",
+        "commits": [
+          {
+            "commit": "9d8f4c20c671711a1501632ac2c08ba04bbf846b",
+            "parents": [
+              "efd0494585b6a0fb57f73e1b706ac34ceb76545b"
+            ],
+            "subject": "为易方达未分配工位的成员提供临时入座，保留固定席并防止重复占座"
+          },
+          {
+            "commit": "7e22aa2ccd5ce6806648bf0b774655ae2bad9463",
+            "parents": [
+              "9d8f4c20c671711a1501632ac2c08ba04bbf846b"
+            ],
+            "subject": "同步临时工位状态，按登录会话续期并在离开办公区时释放"
+          },
+          {
+            "commit": "8a954eab81b0ebcd432b67fabe024157de17d597",
+            "parents": [
+              "7e22aa2ccd5ce6806648bf0b774655ae2bad9463"
+            ],
+            "subject": "在数字富凯点击空椅入座，支持使用电脑、换座、离座和返回工位"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/computer.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/desktop.ts"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/flex-desks.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/office-computers.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-switch.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/ework.mjs"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.d.mts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/tools/tasks.mjs"
+          },
+          {
+            "status": "A",
+            "path": "scripts/test-office-desks.mjs"
+          },
+          {
+            "status": "A",
+            "path": "services/accounts/migrations/0057_digital_office_desks.sql"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/README.md"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/digital-office.js"
+          },
+          {
+            "status": "A",
+            "path": "services/messaging/office-desks.js"
+          },
+          {
+            "status": "M",
+            "path": "services/messaging/worker.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/cloud.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-computer-browser.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-flex-client.test.js"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/digital-office-flex-client.test.js",
+              "test/digital-office-seating.test.ts",
+              "test/digital-office-venue-seating.test.ts",
+              "test/digital-office-batch-seating.test.js",
+              "test/digital-office-admin-scope.test.js",
+              "test/digital-office-computer-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "实测点击空位、本人电脑、冲突换座、离座和退出释放，回归固定工位、导航及权限",
+            "verifiedCommit": "8a954eab81b0ebcd432b67fabe024157de17d597",
+            "completedAt": "2026-12-31T05:27:03Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过",
+            "verifiedCommit": "8a954eab81b0ebcd432b67fabe024157de17d597",
+            "completedAt": "2026-12-31T05:27:03Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "node",
+              "scripts/test-office-desks.mjs"
+            ],
+            "outcome": "passed",
+            "summary": "消息服务和隔离数据库定向验证通过",
+            "verifiedCommit": "8a954eab81b0ebcd432b67fabe024157de17d597",
+            "completedAt": "2026-12-31T05:27:03Z",
+            "timeoutMs": 420000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chrome 实测鼠标点击空椅、进入本人电脑、返回工位、模拟占用冲突、换座与离座，验证两种回地图路径。"
+        },
+        "acceptanceCriteria": [
+          "组织和固定工位双重校验，缺席仍保留固定座位",
+          "有空位可入座、使用本人电脑并换座离座",
+          "多人争抢同一空位仅一人成功，异常断线有超时回收"
+        ],
+        "risks": [
+          "需先部署共享库增量迁移 0057 及消息服务，老服务可继续按原逻辑使用。"
+        ],
+        "generatedAt": "2026-12-31T05:27:03.172Z"
+      },
+      "merged": {
+        "mergeCommit": "6e89c3504f4f90675e4dfccc2786dd5cfb7e7f73",
+        "verificationCommit": "6e89c3504f4f90675e4dfccc2786dd5cfb7e7f73",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-flex-client.test.js",
+              "test/digital-office-seating.test.ts",
+              "test/digital-office-batch-seating.test.js",
+              "test/digital-office-admin-scope.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-flex-client.test.js test/digital-office-seating.test.ts test/digital-office-batch-seating.test.js test/digital-office-admin-scope.test.js",
+            "verifiedCommit": "6e89c3504f4f90675e4dfccc2786dd5cfb7e7f73",
+            "completedAt": "2026-12-31T05:27:09.076Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "6e89c3504f4f90675e4dfccc2786dd5cfb7e7f73",
+            "completedAt": "2026-12-31T05:27:09.076Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-31T05:27:09.076Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=1",
+        "test/digital-office-flex-client.test.js",
+        "test/digital-office-seating.test.ts",
+        "test/digital-office-batch-seating.test.js",
+        "test/digital-office-admin-scope.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

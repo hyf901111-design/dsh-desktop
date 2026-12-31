@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest'
-import { createExploreBrowserFixture } from './helpers/explore-menu-browser-fixture'
+import { createExploreBrowserFixture, mountTownDesktop } from './helpers/explore-menu-browser-fixture'
 import { MESSAGING_ATHENA, type TwinSummary } from '../src/shared/messaging'
 
 const ui = createExploreBrowserFixture(process.env.SHERLOCK_EXPLORE_EVIDENCE ?? '/tmp/sherlock-explore-twin')
 
-async function launch(options: Parameters<typeof ui.fixture>[0] = {}) {
+async function launch(options: Parameters<typeof ui.fixture>[0] = {}, townDepth = 0) {
   const fixture = await ui.fixture({ width: 1380, height: 900, ...options })
   const { page, errors } = fixture
   page.setDefaultTimeout(4500)
@@ -59,6 +59,7 @@ async function launch(options: Parameters<typeof ui.fixture>[0] = {}) {
     }
     w.fixture.restart()
   })
+  if (townDepth) await mountTownDesktop(page, townDepth)
   await ui.open(page)
   const tab = page.getByRole('tab', { name: '我的分身', exact: true })
   const panel = page.locator('#odyssey-explore-twin')
@@ -156,6 +157,41 @@ it('lets the badge follow a pointer across the entire window without a caption o
     expect(await card.boundingBox()).toEqual(box)
     await card.click()
     await ui.uiExpect(card).toHaveAttribute('data-flipped', 'true')
+    expect(errors).toEqual([])
+  } finally { await close() }
+}, 15000)
+
+it('centres the three twin editors on the nested computer and restores their triggers', async () => {
+  const { page, tab, panel, errors, close } = await launch({}, 2)
+  try {
+    await tab.click()
+    const dialog = page.locator('.odyssey-twin-editor dialog:modal')
+    for (const name of ['编辑设定', '管理记忆', '调整能力']) {
+      const trigger = panel.getByRole('button', { name, exact: true })
+      await trigger.click()
+      await dialog.locator('form').waitFor()
+      const geometry = await dialog.evaluate(async (node: HTMLElement) => {
+        await Promise.all(node.getAnimations().map(animation => animation.finished))
+        const box = node.getBoundingClientRect()
+        const glass = document.querySelector('#root')!.getBoundingClientRect()
+        const veil = getComputedStyle(node, '::backdrop')
+        return {
+          dx: box.left + box.right - glass.left - glass.right,
+          dy: box.top + box.bottom - glass.top - glass.bottom,
+          scale: box.width / node.offsetWidth, expected: glass.width / innerWidth,
+          veil: Number(veil.scale), clip: veil.clipPath,
+          inside: box.height <= glass.height && box.width <= glass.width,
+        }
+      })
+      expect(geometry.inside).toBe(true)
+      expect(Math.abs(geometry.dx)).toBeLessThan(1)
+      expect(Math.abs(geometry.dy)).toBeLessThan(1)
+      expect(geometry.scale).toBeCloseTo(geometry.expected, 2)
+      expect(geometry.veil).toBeCloseTo(geometry.expected, 4)
+      expect(geometry.clip).toContain('round 15px')
+      await page.keyboard.press('Escape')
+      await ui.uiExpect(trigger).toBeFocused()
+    }
     expect(errors).toEqual([])
   } finally { await close() }
 }, 15000)

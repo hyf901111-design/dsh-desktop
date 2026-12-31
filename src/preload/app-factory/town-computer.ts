@@ -1,4 +1,4 @@
-import { checkFlight, framing, rememberFrame, trimFlights } from './town-computer-film'
+import { checkFlight, rememberFrame, trimFlights } from './town-computer-film'
 import type { ComputerFlight } from '../../../packages/digital-efund/src/computer-flight'
 import type { OfficePages } from '../../shared/digital-office'
 import { townComputerChrome } from './town-computer-chrome'
@@ -88,11 +88,11 @@ export function mountTownComputers(
 ) {
   const win = doc.defaultView!
   const levels: Level[] = []
-  const chrome = townComputerChrome(doc, leave)
+  const chrome = townComputerChrome(doc, leave, () => !!returning)
   let operation: AbortController | undefined
   let entering: string | undefined
   let vacant: (Transfer & { owner: string; ready: boolean; timer: number }) | undefined
-  let returning: { level: Level; claimed: boolean; flight: ReturnType<typeof chrome.pullBack>; transfer?: Transfer } | undefined
+  let returning: { level: Level; claimed: boolean; destination: 'map' | 'parent'; flight?: ReturnType<typeof chrome.pullBack>; transfer?: Transfer } | undefined
   let timer = 0
 
   function refresh(image?: HTMLCanvasElement) {
@@ -192,15 +192,18 @@ export function mountTownComputers(
       }
     }
   }
-  async function leave() {
+  async function leave(destination: 'map' | 'parent') {
     const top = levels.at(-1)
     if (!top || operation) return
     if (top.profile !== profile()) return reset()
     const task = (operation = new win.AbortController())
-    returning = { level: top, claimed: false, flight: chrome.pullBack(top.frame) }
+    // A direct map visit must not replay a desk flight or send a restore
+    // message. Keep the whole stack intact until the new scene commits.
+    returning = { level: top, claimed: false, destination,
+      flight: destination === 'parent' ? chrome.pullBack(top.frame) : undefined }
     timer = win.setTimeout(cancel, 15000)
     try {
-      if (returning.flight.firstPaint) await returning.flight.firstPaint
+      if (returning.flight?.firstPaint) await returning.flight.firstPaint
       if (task.signal.aborted) return
       if (top.profile !== profile()) return reset()
       // Normal app navigation flushes notes, presentations and sheets first.
@@ -220,7 +223,9 @@ export function mountTownComputers(
     }
     trip.claimed = true
     return {
+      leavingOffice: trip.destination === 'map' && levels.some(level => 'desk' in level.stop),
       previous: trip.transfer?.frame,
+      covered: !!trip.flight?.covered,
       reattach(parent: HTMLElement, frame: HTMLIFrameElement) {
         if (returning !== trip || trip.transfer?.frame !== frame) return false
         const moved = moveFrame(parent, frame)
@@ -228,24 +233,28 @@ export function mountTownComputers(
         trip.transfer = undefined
         return moved
       },
-      stop: 'desk' in trip.level.stop
+      stop: trip.destination === 'map' ? undefined : 'desk' in trip.level.stop
         ? { ...trip.level.stop, park: trip.level.shot?.park }
         : trip.level.stop,
       mount(scene: HTMLIFrameElement) {
         if (returning !== trip) return
-        levels.pop()
-        // Transfer the surrounding client's choice only on a committed pop.
-        // Cancelled returns leave this computer and its sidebar untouched.
-        onReturn?.(trip.level.parentSidebar)
+        // The mounted scene has its own first-paint deadline after load.
+        // Allow that deadline to finish before the navigation watchdog.
+        win.clearTimeout(timer)
+        timer = win.setTimeout(cancel, 35000)
+        const home = trip.destination === 'map'
+        const restore = home ? levels[0] : trip.level
+        levels.length = home ? 0 : levels.length - 1
+        onReturn?.(restore?.parentSidebar)
         refresh()
-        trip.flight.mount(scene)
+        trip.flight?.mount(scene)
       },
       presented(scene: HTMLIFrameElement) {
         if (returning !== trip) return
         win.clearTimeout(timer)
         returning = undefined
         operation = undefined
-        trip.flight.present(scene)
+        trip.flight?.present(scene)
       },
       cancel() {
         if (returning === trip) cancel()
@@ -256,8 +265,10 @@ export function mountTownComputers(
     // The replacement sandbox is created before mount() pops its level.
     get sceneScale() {
       const popping = returning?.claimed && returning.level === levels.at(-1)
-      return framing(win, undefined, levels.length - (popping ? 1 : 0)).scale
+      if (popping && returning?.destination === 'map') return 1
+      return chrome.scale(levels.length - (popping ? 1 : 0))
     },
+    get enteringComputer() { return !!entering },
     // Each visit has a new sandbox document and port. Popping the last
     // level releases the shared copy of the installed source.
     get installedPages() {

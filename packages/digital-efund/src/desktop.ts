@@ -8,6 +8,7 @@ export type DesktopOffice = {
   screenScale?: number
   returning?: 'office' | 'home'
   returnStop?: Promise<Stop | undefined>
+  deskGesture?(event: MouseEvent, desk: string | null): boolean
   computer?(event: MouseEvent, stop: object, ratio: number): ((shot?: ComputerFlight) => void) | undefined
   openPeer?(press: MouseEvent | KeyboardEvent, scenePeer?: string): void
   library?(index: number): void

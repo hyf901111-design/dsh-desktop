@@ -4,7 +4,7 @@ import {createRequire} from 'node:module'
 import {stripComposerWorkspaceBar} from '../scripts/lib/patch-figma-final-shell.mjs'
 import {stripKnowledgeSharedResearch} from '../scripts/lib/knowledge-shared-research.mjs'
 import { it } from 'vitest'
-import {deleteInlineReferenceOccurrence,inlineReferenceArrowSelection,patchFigmaInlineReferences,selectedInlineReferenceOccurrenceId,useReferenceProjection} from '../scripts/lib/figma-inline-references-client.mjs'
+import {deleteInlineReferenceOccurrence,inlineReferenceArrowSelection,patchComposerCaretScroll,patchFigmaInlineReferences,selectedInlineReferenceOccurrenceId,useReferenceProjection} from '../scripts/lib/figma-inline-references-client.mjs'
 import {patchResearchCreationProgress} from '../scripts/lib/research-creation-progress.mjs'
 import {stripSpreadsheetClient} from '../scripts/lib/spreadsheet-client.mjs'
 import {stripResearchBoardHeaderClient} from '../scripts/lib/research-board-header-client.mjs'
@@ -23,6 +23,12 @@ const installed=stripKnowledgeSharedResearch(stripComposerWorkspaceBar(unwrapped
 const source = stripKnowledgeConversation(stripBrowserAppNative(stripResearchBoardHeaderClient(
   stripConversationPermissionDefault(stripSpreadsheetClient(installed))
 )))
+it('upgrades the installed InputBar scrolling once and rejects a partial caret patch',()=>{
+ const installed=patchComposerCaretScroll(resident)
+ assert.equal(patchComposerCaretScroll(installed),installed)
+ const damaged=installed.replace('(rect.bottom - box.bottom) / scale + line','rect.bottom - box.bottom + line')
+ assert.throws(()=>patchComposerCaretScroll(damaged),/caret scroll installation drifted/)
+})
 it('repairs the rc.7 research tag font in resident bundles and matches the fresh install',async()=>{
  const current=patchFigmaInlineReferences(source)
  const patch=await readFile('patches/@deepseek-ai+dsh-client-ui-conversation+0.1.0-rc.7.patch','utf8')

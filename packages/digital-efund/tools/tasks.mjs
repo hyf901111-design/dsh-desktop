@@ -349,7 +349,12 @@ export class Office {
           JSON.stringify(directory.agents) !== JSON.stringify(this.directory.agents)) {
           // A wardrobe change must not invalidate recipients, private
           // drafts or an approved send. Identity changes still do.
-          if (moved || renamed || directory.agents.length !== this.directory.agents.length ||
+          // A stale desk click must not move a newer seat, even if the same
+          // people are still on the floor. Vacancies alone only redraw it.
+          const before = this.directory.presence, after = directory.presence
+          const deskChanged = (before?.flex || after?.flex) && (before?.revision !== after?.revision ||
+            !!before?.flex !== !!after?.flex || before?.flex?.current !== after?.flex?.current)
+          if (moved || renamed || deskChanged || directory.agents.length !== this.directory.agents.length ||
               directory.agents.some((agent, index) => fingerprint(agent) !== fingerprint(this.directory.agents[index]))) {
             this.version = randomUUID()
             this.pending.clear()
@@ -565,6 +570,35 @@ export class Office {
         }
         await this.refresh(data.venue, true, chosen)
         ensure(arrived(this.directory.presence), '入场信息已变化，请重新进入。', 409)
+        break
+      }
+      case 'set-desk': {
+        const { deskId, version } = data
+        const { presence, orgId, area } = this.directory
+        ensure(!this.closed && version === this.version && !this.settingDesk, '工位信息已变化，请重新选择。', 409)
+        ensure(origin === 'office' && presence?.venue === 'office' && presence.allowed.includes('office') &&
+          presence.flex && area?.id, '当前无法使用临时工位。', 403)
+        ensure((deskId === null || typeof deskId === 'string') && data.renew === undefined, '工位选择无效。')
+        ensure(deskId === null ? presence.flex.current : presence.flex.available.includes(deskId),
+          '工位已不可用，请重新选择。', 409)
+        this.settingDesk = true
+        try {
+          // Resolve every authority-bearing field from the validated roster.
+          // A conflict triggers one read, never another attempt to claim it.
+          try {
+            await this.link.setDesk(deskId, presence.revision, orgId, area.id)
+          } catch (error) {
+            if (error.status === 403 || error.status === 409) await this.refresh(undefined, true)
+            throw error
+          }
+          await this.refresh(undefined, true)
+          const latest = this.directory.presence
+          ensure(this.room === origin && this.directory.area?.id === area.id &&
+            latest?.revision === presence.revision + 1 && latest.flex && (latest.flex.current ?? null) === deskId,
+            '工位信息已变化，请重新选择。', 409)
+        } finally {
+          this.settingDesk = false
+        }
         break
       }
       case 'set-presence': {

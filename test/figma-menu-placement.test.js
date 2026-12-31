@@ -16,7 +16,21 @@ it('patches both the source and the actual bundled Menu idempotently with valid 
  for(const [file,bundled]of [['node_modules/@deepseek-ai/dsh-client-ui-primitives/lib/index.js',false],[dir+'/'+readdirSync(dir).find(n=>n.startsWith('index-')&&n.endsWith('.js')),true]]){
   const patched=patchFigmaMenuPlacement(readFileSync(file,'utf8'),bundled);
   expect(patchFigmaMenuPlacement(patched,bundled)).toBe(patched);
+  expect(patched).toContain(bundled?'Q(placeFigmaPortal(ce,B.current,g,p))':'setFixedPos(placeFigmaPortal(r,listRef.current,side,align))');
   const start=patched.indexOf('function placeFigmaMenu('),end=patched.indexOf(bundled?'function Y3(':'function Menu(',start);
   expect(()=>new Script(patched.slice(start,end))).not.toThrow();
  }
+});
+it.each([false,true])('upgrades a previously patched Menu exactly like a fresh install (bundled=%s)',bundled=>{
+ const menu=placement=>bundled
+   ? `function Y3(){const q=()=>{${placement}};return q()}`
+   : `function Menu(){const place=()=>{${placement}\n\t\t};place()}`;
+ const clean=menu(bundled?'const le=12,he=window.innerWidth':'const MARGIN = 12;');
+ const old='/* odyssey:menu-edge-placement:20260912 */\n'+placeFigmaMenu.toString()+'\n'+menu(bundled
+   ? 'Q(placeFigmaMenu(ce,B.current?.offsetWidth??0,B.current?.offsetHeight??0,window.innerWidth,window.innerHeight,g,p))'
+   : 'setFixedPos(placeFigmaMenu(r,listRef.current?.offsetWidth??0,listRef.current?.offsetHeight??0,window.innerWidth,window.innerHeight,side,align));');
+ const upgraded=patchFigmaMenuPlacement(old,bundled);
+ expect(upgraded).toBe(patchFigmaMenuPlacement(clean,bundled));
+ expect(patchFigmaMenuPlacement(upgraded,bundled)).toBe(upgraded);
+ expect(()=>new Script(upgraded)).not.toThrow();
 });

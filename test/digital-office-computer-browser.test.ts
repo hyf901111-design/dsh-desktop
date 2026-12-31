@@ -108,7 +108,10 @@ rail.addEventListener('sherlock:sidebar-show-home',event=>{
 window.attach=value=>{ pages=value; open() }
 `
 
-it('hands assigned office and home computers to the signed-in workspace and restores one level at a time', async () => {
+it.each([
+  { flex: false, name: 'hands assigned office and home computers to the signed-in workspace and restores one level at a time' },
+  { flex: true, name: 'lets a visitor use a free office desk, return to it and release it' },
+])('$name', async ({ flex }) => {
   const pw = await import(
     process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
   )
@@ -147,7 +150,20 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     floor: 1,
     deskId: ['d7', 'd32', 'd1', 'd8'][i],
   }))
+  const moves: (string | null)[] = []
+  let current: string | undefined
+  const free = ['d7', 'd21', 'd29']
   fixture.account.messagingRequest = async (path, init) => {
+    if (path === '/digital-office/desk') {
+      const command = JSON.parse(String(init.body))
+      const { deskId } = command
+      expect(command).toEqual({ org: 'same', area: 'main', deskId, revision: presence.revision })
+      moves.push(deskId)
+      if (deskId === 'd29') return Response.json({ error: '该工位已被占用' }, { status: 409 })
+      current = deskId ?? undefined
+      presence.revision++
+      return Response.json({ ok: true })
+    }
     if (path.startsWith('/digital-office/homes')) {
       if (path.includes('mine=') || path.includes('resident=')) return Response.json({ mine: true, shares: [] })
       return Response.json({ organization, organizations: [organization], homes })
@@ -161,7 +177,14 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     if (path !== '/directory' || !new Headers(init.headers).has('x-ework-digital-office')) return response
     return Response.json({
       ...(await response.json()),
-      digitalOffice: { id: 'main', name: '测试办公区', organizationId: 'same', layout: 'efund-v1', presence, seats },
+      digitalOffice: {
+        id: 'main', name: '测试办公区', organizationId: 'same', layout: 'efund-v1',
+        seats: flex ? [...seats.slice(1), ...(current ? [{ ...seats[0], deskId: current }] : [])] : seats,
+        ...(flex && !current && { visitors: ['reader'] }),
+        presence: flex && presence.revision
+          ? { ...presence, flex: { current, available: free.filter(desk => desk !== current) } }
+          : presence,
+      },
     })
   }
   const browser = await pw.chromium.launch({
@@ -193,6 +216,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     const frames = tab.frames().length
     const map = scene.locator('#venue-home[open]:not([aria-busy])')
     const exit = tab.locator('#town-computer-exit')
+    const town = tab.locator('#town-computer-map')
     const launch = tab.locator('#launch-town')
     async function expectMapPresented() {
       await tab.locator('[data-town-opening]').waitFor({state:'detached', timeout:8000})
@@ -212,6 +236,76 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await scale()).toBe(1)
     await map.locator('button[data-venue=office]').click()
     await map.waitFor({ state: 'hidden' })
+    if (flex) {
+      const seat = (id: string) => scene.locator('#office-flex-desks button[data-desk=' + id + ']')
+      const work = (id: string) => scene.locator('#office-computers button[data-desk=' + id + ']').first()
+      const use = scene.locator('#office-use-desk')
+      const leave = scene.locator('#office-leave-desk')
+      const capture = async (name: string) => {
+        if (process.env.OFFICE_CAPTURE) await tab.screenshot({path:resolve(process.env.OFFICE_CAPTURE, name+'.png')})
+      }
+      await seat('d7').waitFor()
+      await scene.locator('#view[data-projection]:not([data-projection=moving])').waitFor()
+      expect(await seat('d32').count()).toBe(0)
+      expect(await work('d7').count()).toBe(0)
+      await seat('d7').evaluate((button: HTMLButtonElement) => button.click())
+      const forged = await scene.locator('#view').evaluate(async () => {
+        const api = (window as any).digitalOffice
+        const snapshot = await api.request({ action: 'status' })
+        const reply = await api.request({
+          action: 'set-desk', deskId: 'd7', fromVenue: 'office', version: snapshot.body.version,
+        })
+        return reply.status
+      })
+      expect(forged).toBe(409)
+      expect(moves).toEqual([])
+      const chair = await seat('d7').boundingBox()
+      const x = chair.x + chair.width / 2, y = chair.y + chair.height / 2
+      await tab.mouse.move(x,y)
+      await capture('flex-hover')
+      expect(await seat('d7').getAttribute('data-lit')).toBe('')
+      await tab.mouse.click(x,y)
+      await use.waitFor({timeout:7000})
+      await work('d7').waitFor()
+      expect(moves).toEqual(['d7'])
+      await capture('flex-seated')
+      await use.click()
+      await exit.waitFor()
+      expect(await depth()).toBe('1')
+      expect(moves).toEqual(['d7'])
+      await capture('flex-computer')
+      await exit.click()
+      await leave.waitFor()
+      await work('d7').waitFor()
+      await seat('d29').press('Enter')
+      await expect.poll(() => moves.length).toBe(2)
+      await leave.waitFor()
+      expect(current).toBe('d7')
+      await seat('d21').press('Enter')
+      await work('d21').waitFor()
+      await leave.click()
+      await seat('d21').waitFor()
+      await capture('flex-left')
+      expect(await work('d21').count()).toBe(0)
+      expect(moves).toEqual(['d7','d29','d21',null])
+      await seat('d21').press('Enter')
+      await work('d21').waitFor()
+      await scene.locator('#town-back').click()
+      await map.waitFor()
+      await expect.poll(() => moves.slice(-2)).toEqual(['d21',null])
+      await map.locator('button[data-venue=office]').click()
+      await map.waitFor({state:'hidden'})
+      await seat('d7').press('Enter')
+      await work('d7').waitFor()
+      await work('d7').press('Enter')
+      await launch.waitFor()
+      await town.click()
+      await map.waitFor()
+      await expect.poll(() => moves.slice(-2)).toEqual(['d7',null])
+      expect(errors).toEqual([])
+      return
+    }
+    expect(await scene.locator('#office-flex-desks button').count()).toBe(0)
     const desk = scene.locator('main button[data-desk=d7]').last()
     await desk.waitFor()
     expect(await roomPixels()).toBeGreaterThan(500000)
@@ -221,7 +315,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await scene.locator('html').getAttribute('data-computer')).toBeNull()
     await peer.press('Enter')
     await launch.waitFor()
-    expect((await exit.textContent())!.trim()).toBe('返回小镇')
+    expect((await exit.textContent())!.trim()).toBe('返回上一层')
+    expect((await town.textContent())!.trim()).toBe('返回小镇')
     expect(await exit.getAttribute('title')).toContain('小岚')
     expect(await exit.getAttribute('title')).not.toContain('private context')
     // DOM removal is synchronous. A cross-process frame can send its
@@ -245,11 +340,11 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       const ctx = canvas.getContext('2d')!
       // Sample across the first desk, excluding the glass, to catch a
       // later level accidentally painting over its parent's environment.
-      return Array.from(ctx.getImageData(0, 0, 20, canvas.height).data)
+      return Array.from(ctx.getImageData(Math.round(canvas.width * .1), 0, 20, canvas.height).data)
         .reduce((a, b) => (a * 31 + b) >>> 0, 0)
     })
     let first: number
-    let outer: { width: number; height: number }
+    let outer: { x: number; y: number; width: number; height: number }
     async function checkMonitor(place: string, count: number) {
       await tab.locator('html:not([data-town-zoom]) #town-computer-room canvas').waitFor()
       expect(await tab.locator('#town-computer-approach').count()).toBe(0)
@@ -260,12 +355,26 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       for (const key of ['x', 'y', 'width', 'height'] as const)
         expect(Math.abs(glass[key] - bounds[key])).toBeLessThan(.05)
       const scale = bounds.width / 1380
-      expect(scale).toBeCloseTo(.828 ** count, 5)
+      const stage = (await tab.locator('#town-computer-stage').boundingBox())!
+      const container = count === 1 ? stage : outer!
+      const bezel = await rings.last().evaluate((edge: HTMLElement) => JSON.parse(edge.dataset.bezel!))
+      expect(bezel.height).toBeGreaterThan(1.02)
+      const left = glass.x + glass.width * (.5 + bezel.dx - bezel.width/2) - container.x
+      const top = glass.y + glass.height * (.5 + bezel.dy - bezel.height/2) - container.y
+      expect(left).toBeGreaterThan(12)
+      expect(top).toBeGreaterThan(12)
+      expect(left * 2 + glass.width * bezel.width).toBeCloseTo(container.width, 1)
+      expect(top * 2 + glass.height * bezel.height).toBeCloseTo(container.height, 1)
+      expect(scale).toBeLessThan(.81)
+      expect(await tab.locator('#root').evaluate((el: HTMLElement) => getComputedStyle(el).clipPath)).toContain('round')
       expect(bounds.height / 920).toBeCloseTo(scale, 5)
-      const edgeScale = await rings.last().evaluate((el: HTMLElement) => Number(getComputedStyle(el).scale))
-      expect(edgeScale).toBeCloseTo(.828 ** (count - 1), 5)
+      expect(await rings.last().evaluate((el: HTMLElement) => parseFloat(getComputedStyle(el).borderRadius))).toBeGreaterThan(6)
       const back = (await exit.boundingBox())!
-      expect((await exit.textContent())!.trim()).toBe('返回小镇')
+      expect((await exit.textContent())!.trim()).toBe('返回上一层')
+      const direct = (await town.boundingBox())!
+      expect(direct.x).toBeGreaterThan(back.x + back.width)
+      expect(direct.y).toEqual(back.y)
+      expect(direct.height).toEqual(back.height)
       const bar = (await tab.locator('#town-computer-topbar').boundingBox())!
       expect(bar.height).toBe(44)
       expect(back.x).toBeGreaterThanOrEqual(bar.x)
@@ -290,8 +399,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       }
       expect(bounds.x).toBeGreaterThan(40)
       expect(bounds.y).toBeGreaterThan(40)
-      expect(bounds.width).toBeGreaterThan(900)
-      expect(bounds.height).toBeGreaterThan(580)
+      expect(bounds.width).toBeGreaterThan(825)
+      expect(bounds.height).toBeGreaterThan(550)
       if (count === 1) {
         first = await rim()
         expect(first).not.toBe(0)
@@ -361,9 +470,9 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await tab.evaluate(() => !('moveBefore' in document.body) || (window as any).reusedEmpty)).toBe(true)
     const surface = tab.locator('body > [data-workspace-surface]')
     const pane = (await surface.boundingBox())!
-    expect(pane.width).toBeCloseTo(1040 * .828, 1)
-    expect(pane.height).toBeCloseTo(750 * .828, 1)
-    expect(await scale()).toBeCloseTo(.828)
+    expect(pane.width).toBeCloseTo(1040 * outer!.width / 1380, 1)
+    expect(pane.height).toBeCloseTo(750 * outer!.width / 1380, 1)
+    expect(await scale()).toBeCloseTo(outer!.width / 1380)
     expect(await surface.evaluate((el: HTMLElement) => [el.clientWidth, el.clientHeight])).toEqual([1040, 750])
     await map.locator('#town-hills').press('Enter')
     // The sandbox returns local DOMRects. Drive the pointer in the host
@@ -393,7 +502,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await screens.last().evaluate(hint)).toBe('"观察屏幕"')
     await tab.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
     await expect.poll(() => screens.last().evaluate(hint)).toBe('"Observe screen"')
-    expect((await exit.textContent())!.trim()).toBe('Back to town')
+    expect((await exit.textContent())!.trim()).toBe('Back one level')
+    expect((await town.textContent())!.trim()).toBe('Back to town')
     await tab.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'zh' })
     await expect.poll(() => screens.last().evaluate(hint)).toBe('"观察屏幕"')
     if (process.env.OFFICE_CAPTURE)
@@ -404,10 +514,15 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     const screen = tab.locator('#root')
     const ratio = (await screen.boundingBox())!.width / 1380
     await tab.setViewportSize({ width: 1010, height: 660 })
+    await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const resized = (await screen.boundingBox())!
-    expect(resized.width).toBeCloseTo(1010 * ratio, 2)
-    expect(resized.height).toBeCloseTo(660 * ratio, 2)
+    expect(resized.width / 1010).toBeCloseTo(resized.height / 660, 5)
+    expect(resized.width).toBeGreaterThan(590)
+    const resizedGlass = (await rings.last().boundingBox())!
+    expect(resizedGlass.y).toBeCloseTo(resized.y, 1)
+    expect(resizedGlass.x).toBeCloseTo(resized.x, 1)
     await tab.setViewportSize({ width: 1380, height: 920 })
+    await tab.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     expect(await depth()).toBe('2')
     expect(await exit.getAttribute('title')).toContain('第 2 层')
     expect(await tab.locator('main textarea').inputValue()).toBe('保留工作区草稿')
@@ -423,7 +538,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     })
     await launch.click()
     await scene.locator('html[data-odyssey-theme=light] #town-hills canvas[data-ready]').first().waitFor()
-    expect(await scale()).toBeCloseTo(.828 ** 2)
+    expect(await scale()).toBeCloseTo(ratio)
     expect(tab.frames().length).toBe(frames)
     await leave('home', 1)
     expect(await tab.evaluate(() => (window as any).sharedPages())).toBe(true)
@@ -432,7 +547,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await rim()).toBe(first!)
     await screens.first().waitFor()
     expect(await depth()).toBe('1')
-    expect(await scale()).toBeCloseTo(.828)
+    expect(await scale()).toBeCloseTo(outer!.width / 1380)
     expect(await screens.count()).toBe(4)
     // A direct home return uses only the house renderer. Leaving the
     // house must still initialise the map and the public venue normally.
@@ -464,6 +579,25 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await exit.count()).toBe(0)
     expect(tab.frames().length).toBe(frames)
     expect(fixture.delivered).toEqual([])
+    // Jump out of two computers in one navigation, without replaying
+    // the house or office stop. The map must receive an unscaled viewport.
+    await tab.emulateMedia({ reducedMotion: 'reduce' })
+    await desk.press('Enter')
+    await launch.click()
+    await expectMapPresented()
+    await map.locator('button[data-venue=office]').press('Enter')
+    await map.waitFor({ state: 'hidden' })
+    await desk.press('Enter')
+    await launch.waitFor()
+    expect(await depth()).toBe('2')
+    await town.click()
+    await map.waitFor()
+    await expectMapPresented()
+    expect(await depth()).toBeNull()
+    expect(await scale()).toBe(1)
+    expect(await scene.locator('html').evaluate(() => (window as any).digitalOffice.returning)).toBeUndefined()
+    expect(await tab.locator('#town-computer-bezel, #town-computer-film').count()).toBe(0)
+    expect(await tab.evaluate(() => (window as any).sharedPages())).toBe(false)
     // A cached page must keep its renderer. Permanent departure drops
     // the context even if a detached frame is still reachable from JS.
     expect(await scene.locator('canvas#view').evaluate((canvas: HTMLCanvasElement) => {

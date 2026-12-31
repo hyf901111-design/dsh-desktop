@@ -356,7 +356,7 @@ function initializeUi(): void {
   configureFactoryAssetStorage(createNativeFactoryAssetStorage(ipcRenderer, getFactoryProfile))
   appFactory = mountAppFactory(document, workspaceSurfaceHost,
     file => safePathForFile(file, webUtils.getPathForFile), officeTwin(messaging.assistant, messaging.openCommunityChat),
-    signal => openNavigationApp(digitalEfundAppId, signal, 'home'))
+    signal => openNavigationApp(digitalEfundAppId, signal, 'town-return'))
   const unbindFactoryGoal=bindFactoryGoalRequests(ipcRenderer,scope=>appFactory?.prepareGoal(scope)??Promise.resolve(undefined))
   window.addEventListener('unload',()=>{unbindFactoryGoal();appFactory?.dispose()},{once:true})
   mountResearchBoardNotifications(document, boards, () => workspaceSurfaceHost.revealConversation(), undefined, messaging.announcements)
@@ -891,7 +891,7 @@ function initializeUi(): void {
     void openSessionWorkspaceView(detail.sessionId, detail.view).catch(() => {})
   }
   document.addEventListener(sessionWorkspaceViewEvent, onSessionWorkspaceView)
-  const openNavigationApp = async (app: NavigationShortcut | HomeApp, signal: AbortSignal, region?: NavigationRegion | 'home', sessionId?: string, validListing?: () => boolean) => {
+  const openNavigationApp = async (app: NavigationShortcut | HomeApp, signal: AbortSignal, region?: NavigationRegion | 'home' | 'town-return', sessionId?: string, validListing?: () => boolean) => {
     if (isPanelGame(app)) {
       const openPanel = app.replace('odyssey-', 'odyssey:open-')
       if (!signal.aborted && document.dispatchEvent(new Event(openPanel, { cancelable: true }))) {
@@ -920,10 +920,19 @@ function initializeUi(): void {
     if (app === 'app-factory' || app === 'manage-apps' || isFactoryAppId(app)) {
       await flushBeforeCreate()
       if (signal.aborted || request !== workspaceViewRequest || workspaceSurfaceHost.current() !== origin ||
-          (sessionId && findWorkspaceSession(document)?.dataset.eworkNotesSession !== sessionId)) return
+          (sessionId && findWorkspaceSession(document)?.dataset.eworkNotesSession !== sessionId)) {
+        if (region === 'town-return') throw new DOMException('Navigation superseded', 'AbortError')
+        return
+      }
       if (validListing && !validListing()) return
       if (isFactoryAppId(app) && !getFactoryApp(app)) throw new Error('找不到已发布应用')
       if (sessionId) document.body.dataset.sessionWorkspaceSwitch = sessionId
+      // A return owns a pending camera transition. Propagate open failures
+      // to its caller so it can release the controls and keep the bookmark.
+      if (region === 'town-return') {
+        if (!appFactory) throw new Error('小镇暂时无法打开')
+        return appFactory.returnToTown()
+      }
       window.dispatchEvent(new CustomEvent('odyssey:open-app-factory', {
         detail: { appId: isFactoryAppId(app) ? app : undefined, create: app === 'app-factory', manage: app === 'manage-apps' }
       }))

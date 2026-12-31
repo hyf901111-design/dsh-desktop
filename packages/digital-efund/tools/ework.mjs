@@ -62,7 +62,8 @@ export function scope(directory, profile, expected, venue = 'office', theaterOrg
   ensure(shared.size === orgs.length, invalid, 403)
   // The anchor preserves the native session. A theater has its own room
   // within that session and cannot use a union of organization directories.
-  const org = efundOrganization(orgs) ?? orgs[0]
+  const efund = efundOrganization(orgs)
+  const org = efund ?? orgs[0]
   const office = directory.digitalOffice
   const seats = officeSeats(office, org?.id ?? null, venue)
   const presence = office?.presence
@@ -71,6 +72,17 @@ export function scope(directory, profile, expected, venue = 'office', theaterOrg
       Array.isArray(presence.allowed) && presence.allowed.every(isVenue) &&
       new Set(presence.allowed).size === presence.allowed.length &&
       (!seats.has(expected) || (venue === presence.venue && presence.allowed.includes(venue))), invalid, 403)
+  }
+  let flex
+  if (presence?.flex !== undefined) {
+    const { available, current } = presence.flex ?? {}
+    const desks = venuePlans.office.deskIds
+    const taken = new Set(office.seats.map(s => s.deskId))
+    ensure(efund && venue === 'office' && presence.venue === venue && presence.allowed.includes(venue) &&
+      presence.revision > 0 && Array.isArray(available) && available.length <= desks.length &&
+      new Set(available).size === available.length && available.every(id => desks.includes(id) && !taken.has(id)) &&
+      current === seats.get(expected)?.deskId, invalid, 403)
+    flex = { available: [...available], ...(current && { current }) }
   }
   let theaters
   if (presence?.theaters !== undefined) {
@@ -125,6 +137,7 @@ export function scope(directory, profile, expected, venue = 'office', theaterOrg
     me: clean(self.name),
     orgId: org?.id ?? 'private:' + expected,
     ...(presence && { presence: { venue: presence.venue, revision: presence.revision, allowed: presence.allowed,
+      ...(flex && { flex }),
       ...(presence.theaterOrg && { theaterOrg:presence.theaterOrg }), ...(theaters && { theaters }) } }),
     ...(office && { area: { id: room?.area ?? office.id, name: clean(office.name), venue } }),
     agents: [...agents.values()],
@@ -310,6 +323,21 @@ export class EWork {
     ensure(isVenue(venue) && Number.isSafeInteger(revision) && revision >= 0, '场景选择无效。')
     const result = await this.#request(im + '/digital-office/presence', { venue, revision }, undefined, false, venue, theaterOrg)
     ensure(result.venue === venue && result.revision === revision + 1, '未能确认分身位置，请刷新。', 502)
+  }
+  async setDesk(deskId, revision, org, area, renew = false) {
+    ensure((venuePlans.office.deskIds.includes(deskId) || (deskId === null && !renew)) &&
+      Number.isSafeInteger(revision) && revision > 0 && typeof org === 'string' && idPattern.test(org) &&
+      typeof area === 'string' && idPattern.test(area), '工位信息无效。')
+    try {
+      const result = await this.#request(im + '/digital-office/desk', {
+        deskId, revision, org, area, ...(renew && { renew: true }),
+      })
+      ensure(result?.ok === true, '未能确认工位，请刷新。', 502)
+    } catch (error) {
+      if (error.status === 409) throw new Notice('工位已被使用或位置已变化，请重新选择。', 409)
+      if (error.status === 403) throw new Notice('当前无法使用临时工位，请重新进入办公区。', 403)
+      throw error
+    }
   }
   async sceneReply(agent, id, text, job) {
     ensure(!agent.mine && job.intent === 'broadcast' && text.trim() && text.length <= 8000,

@@ -135,5 +135,16 @@ export function officeComputers(
       'computer',
     )
   }
-  return { assign, place, pick, open, restore }
+  function finalOutline(index: number, camera: T.Camera) {
+    // A desk may have several displays. The hit-test outlines are hidden
+    // during travel, so project the selected display again at arrival.
+    const screen = targets[index]
+    if (!screen) return
+    projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    return projectMonitor(screen, projection, 1, 1)
+  }
+  function ownMonitor(desk: string) {
+    return targets.find(t => t.desk === desk && t.person?.mine)?.index
+  }
+  return { assign, place, pick, open, restore, finalOutline, ownMonitor }
 }

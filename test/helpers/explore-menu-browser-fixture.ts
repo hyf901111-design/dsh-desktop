@@ -16,6 +16,8 @@ beforeAll(async()=>{
  ${siren?"import './test/fixtures/siren-usage'":''}
  import { setTwinSpeechPlayer } from './src/preload/twin-speech'
  window.setTwinSpeechPlayer=setTwinSpeechPlayer
+ import { townComputerChrome } from './src/preload/app-factory/town-computer-chrome'
+ window.townComputerChrome=townComputerChrome
  import{mountUiLocalization}from'./src/preload/ui-localization';mountUiLocalization(document);
  import{mountDesktopMenuMaterial}from'./src/preload/desktop-menu-material';mountDesktopMenuMaterial(document);
  import{prepareWallpaperArtwork,createCustomWallpaperSurface}from'./src/preload/custom-wallpaper-renderer';
@@ -60,12 +62,13 @@ beforeAll(async()=>{
   builder.onLoad({filter:/.*/,namespace:'raw'},async args=>({contents:'export default '+JSON.stringify(await readFile(args.path,'utf8')),loader:'js'}))
   builder.onLoad({filter:/.*/,namespace:'asset'},async args=>{const mime=args.path.endsWith('.svg')?'image/svg+xml':args.path.endsWith('.png')?'image/png':args.path.endsWith('.webp')?'image/webp':'image/jpeg';return{contents:'export default '+JSON.stringify('data:'+mime+';base64,'+(await readFile(args.path)).toString('base64')),loader:'js'}})
  }}]});script=result.outputFiles[0]!.text
- const runtime=await import(/* @vite-ignore */pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js').href)
- uiExpect=(await import(/* @vite-ignore */pathToFileURL('/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/test.mjs').href)).expect
+ const playwright=pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH || '/Users/heyafeng/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.js')
+ const runtime=await import(/* @vite-ignore */playwright.href)
+ uiExpect=(await import(/* @vite-ignore */new URL('./test.mjs',playwright).href)).expect
  // SwiftShader software rasterization makes the real GL previews dominate the
  // suite deadline on macOS. Use the same local Metal path as the client, while
  // retaining the existing software fallback on other platforms.
- browser=await(runtime.default??runtime).chromium.launch({headless:true,executablePath:'/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell',args:['--enable-unsafe-swiftshader',...(process.platform==='darwin'?['--use-angle=metal']:[])]})
+ browser=await(runtime.default??runtime).chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_EXECUTABLE_PATH || '/Users/heyafeng/Library/Caches/ms-playwright/chromium_headless_shell-1223/chrome-headless-shell-mac-arm64/chrome-headless-shell',args:['--enable-unsafe-swiftshader',...(process.platform==='darwin'?['--use-angle=metal']:[])]})
  const probe=await browser.newPage()
  try{const renderer=await probe.evaluate(()=>{const canvas=document.createElement('canvas'),gl=canvas.getContext('webgl2');if(!gl)return{available:false};const debug=gl.getExtension('WEBGL_debug_renderer_info');gl.clearColor(.125,.25,.375,1);gl.clear(gl.COLOR_BUFFER_BIT);const pixel=new Uint8Array(4);gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);return{available:true,vendor:debug?gl.getParameter(debug.UNMASKED_VENDOR_WEBGL):null,renderer:debug?gl.getParameter(debug.UNMASKED_RENDERER_WEBGL):null,pixel:[...pixel]}});await writeFile(evidence+'/browser-renderer.json',JSON.stringify({platform:process.platform,...renderer},null,2))}finally{await probe.close()}
 },60000)
@@ -81,4 +84,22 @@ async function open(page:any){await page.getByRole('button',{name:'探索',exact
 async function clickExploreControl(page:any,selector:string){const node=page.locator('dialog.odyssey-explore '+selector),box=await node.boundingBox();expect(box).not.toBeNull();const point={x:box.x+box.width/2,y:box.y+box.height/2};expect(await node.evaluate((node:HTMLElement,point:any)=>node.contains(document.elementFromPoint(point.x,point.y)),point)).toBe(true);await page.mouse.click(point.x,point.y)}
 
  return{evidence,fixture,open,clickExploreControl,uiExpect:(...args:any[])=>uiExpect(...args)}
+}
+
+// Use the real chrome, which reserves room for the rail and the title bar.
+// A centred scale alone misses the extra offset from the display's chin.
+export async function mountTownDesktop(page:any, depth = 1) {
+  await page.evaluate((count:number) => {
+    const root = document.createElement('div')
+    root.id = 'root'
+    const sidebar = document.getElementById('sidebar')!
+    sidebar.style.zIndex = '1'
+    root.append(sidebar, document.querySelector('main')!)
+    document.body.prepend(root)
+    const chrome = (window as any).townComputerChrome(document, () => chrome.hide())
+    for (let level = 1; level <= count; ++level) chrome.show('砚秋', level, {
+      aspect: innerWidth / innerHeight, ratio: 1.121 / .631,
+      bezel: {width: 1.182 / 1.121, height: .699 / .631, dx: 0, dy: .008 / .631},
+    })
+  }, depth)
 }
