@@ -1,0 +1,134 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20261231-03",
+  "branch": "codex/integration/20261231-03",
+  "baseMainCommit": "41a210d7257b735e542ff24aa46ff26895622634",
+  "expectedMainCommit": "41a210d7257b735e542ff24aa46ff26895622634",
+  "createdAt": "2026-12-31T05:07:17.206Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "小镇电脑分开返回上一层与直达小镇，避免退场时画面跳动",
+        "branch": "codex/feat/town-return-20261231",
+        "baseCommit": "41a210d7257b735e542ff24aa46ff26895622634",
+        "tipCommit": "3853dded347ac36c49905099de6ce319bc1069f4",
+        "commits": [
+          {
+            "commit": "3853dded347ac36c49905099de6ce319bc1069f4",
+            "parents": [
+              "41a210d7257b735e542ff24aa46ff26895622634"
+            ],
+            "subject": "区分返回上一层与直达小镇导航，修正显示器退场时的白屏和跳位"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-chrome.css"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-chrome.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer-film.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-computer.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-computer-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/town-computer-film.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/town-computer-rail-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/digital-office-computer-browser.test.ts",
+              "test/digital-office-studio-browser.test.ts",
+              "test/town-computer-backdrop.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "实测办公室与住宅两层返回、直接回导航页、取消和侧栏、镜头过渡",
+            "verifiedCommit": "3853dded347ac36c49905099de6ce319bc1069f4",
+            "completedAt": "2026-12-31T05:06:41Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过",
+            "verifiedCommit": "3853dded347ac36c49905099de6ce319bc1069f4",
+            "completedAt": "2026-12-31T05:06:41Z",
+            "timeoutMs": 420000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chrome 实测嵌套电脑、工作室、窄窗口、动效和减弱动态效果、直达小镇地图。"
+        },
+        "acceptanceCriteria": [
+          "内外层均有两个返回按钮",
+          "返回上一层保留原场景，返回小镇回到全尺寸地图",
+          "返回期间保持原屏幕覆盖，等待场景就绪后交接"
+        ],
+        "risks": [
+          "图片解码异常时使用普通加载页。"
+        ],
+        "generatedAt": "2026-12-31T05:07:15.483Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=1",
+        "test/town-computer-rail-browser.test.ts",
+        "test/town-computer-film.test.ts",
+        "test/town-computer-backdrop.test.js"
+      ],
+      "timeoutMs": 300000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
