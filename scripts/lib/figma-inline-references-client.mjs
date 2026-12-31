@@ -339,7 +339,39 @@ function patchInlineReferenceInteractions(source) {
   input = replaceOne(input, 'const input = useInput((s) => s);', runtime + 'const input = useInput((s) => s);')
   return source.slice(0, start) + input + source.slice(end)
 }
+// InputBar draws the text in a backdrop, but scrolls an outer element to
+// reveal the native textarea's selection. DOMRects include the desktop
+// transform. scrollTop and the extra line after a newline are local CSS px.
+export function patchComposerCaretScroll(source) {
+  const originalScroll = `const box = scrollEl.getBoundingClientRect();
+\t\t\t\tif (rect.bottom + line > box.bottom) scrollEl.scrollTop += rect.bottom + line - box.bottom;
+\t\t\t\telse if (rect.top + line < box.top) scrollEl.scrollTop -= box.top - rect.top - line;`
+  const scaledScroll = `const box = scrollEl.getBoundingClientRect();
+                const scale = Number(scrollEl.ownerDocument.documentElement.style.getPropertyValue("--town-scale")) || 1;
+                const below = (rect.bottom - box.bottom) / scale + line;
+                const above = (box.top - rect.top) / scale - line;
+                if (below > 0) scrollEl.scrollTop += below;
+                else if (above > 0) scrollEl.scrollTop -= above;`
+  // The native effect only tracks the empty → non-empty transition. A
+  // second multiline edit can extend the mirror after Chromium has already
+  // scrolled to the old end. Follow draft edits only in the scaled client.
+  const originalEffect = `if (locked || draft === "" || el === null) return;
+\t\t\t\trevealSelectionFocus(el);
+\t\t\t}, [draft !== ""]);`
+  const scaledEffect = `if (locked || draft === "" || el === null) return;
+                if (document.documentElement.hasAttribute("data-town-depth") && document.activeElement !== el) return;
+                revealSelectionFocus(el);
+            }, [document.documentElement.hasAttribute("data-town-depth") ? draft : draft !== ""]);`
+  if (source.includes(scaledScroll) || source.includes(scaledEffect)) {
+    if (source.split(scaledScroll).length !== 2 || source.split(scaledEffect).length !== 2 ||
+        source.includes(originalScroll) || source.includes(originalEffect)) throw Error('Composer caret scroll installation drifted')
+    return source
+  }
+  return replaceOne(replaceOne(source, originalScroll, scaledScroll), originalEffect, scaledEffect)
+}
+
 export function patchFigmaInlineReferences(source) {
+  source = patchComposerCaretScroll(source)
   // Older installations still carry the truncated 827-character rc.7
   // font from patch-package. Repair only its known name-table fragment.
   source = source.replace(/(font-family:DshChipCellLarge;src:url\(data:font\/ttf;base64,)([A-Za-z0-9+/=]{827})(?=\))/g,
