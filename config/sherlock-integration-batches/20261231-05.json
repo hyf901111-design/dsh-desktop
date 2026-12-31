@@ -190,6 +190,44 @@
           "需先部署共享库增量迁移 0057 及消息服务，老服务可继续按原逻辑使用。"
         ],
         "generatedAt": "2026-12-31T05:27:03.172Z"
+      },
+      "merged": {
+        "mergeCommit": "6e89c3504f4f90675e4dfccc2786dd5cfb7e7f73",
+        "verificationCommit": "6e89c3504f4f90675e4dfccc2786dd5cfb7e7f73",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-flex-client.test.js",
+              "test/digital-office-seating.test.ts",
+              "test/digital-office-batch-seating.test.js",
+              "test/digital-office-admin-scope.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-flex-client.test.js test/digital-office-seating.test.ts test/digital-office-batch-seating.test.js test/digital-office-admin-scope.test.js",
+            "verifiedCommit": "6e89c3504f4f90675e4dfccc2786dd5cfb7e7f73",
+            "completedAt": "2026-12-31T05:27:09.076Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "6e89c3504f4f90675e4dfccc2786dd5cfb7e7f73",
+            "completedAt": "2026-12-31T05:27:09.076Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-31T05:27:09.076Z"
       }
     }
   ],
