@@ -417,6 +417,10 @@ export class AdminRepository {
     await this.mutate(input,action,id,user.username,commands)
     return {ok:true,...(password?{password}:{}),operationId:input.operationId}
   }
+  async inviteOrganizationsReady() {
+    // Do not issue a preassigned code until redemption is wired to registration.
+    return !!(await this.first("SELECT name FROM sqlite_master WHERE type='trigger' AND name='assign_invite_organization'"))
+  }
   async invites(params) {
     const status=params.get('status')||'all',q=(params.get('q')||'').trim(),page=pageOf(params)
     if(!['all','available','disabled','expired','exhausted'].includes(status)||q.length>128)throw new AdminError('无效筛选条件')
@@ -429,7 +433,10 @@ export class AdminRepository {
     const {total,asOf,nextExpiry}=await this.first(`SELECT unixepoch() AS asOf,
       COUNT(*) FILTER (WHERE ${filter}) AS total, MIN(expires_at) FILTER (WHERE status='available') AS nextExpiry
       FROM (SELECT i.expires_at,${statusCase('unixepoch()')} AS status ${source})`,status,status,q,q,q)
-    const invites=await this.rows(`SELECT * FROM (SELECT i.hash AS id,i.expires_at AS expiresAt,i.max_uses AS maxUses,
+    const organization = await this.inviteOrganizationsReady()
+      ? 'm.organization_id AS organizationId,(SELECT name FROM yigoutong_organizations WHERE id=m.organization_id) AS organizationName'
+      : 'NULL AS organizationId,NULL AS organizationName'
+    const invites=await this.rows(`SELECT * FROM (SELECT i.hash AS id,i.expires_at AS expiresAt,i.max_uses AS maxUses,${organization},
       i.uses,i.disabled,m.label,m.created_at AS createdAt,m.created_by AS createdBy,${statusCase('?')} AS status ${source})
       WHERE ${filter} ORDER BY COALESCE(createdAt,0) DESC,expiresAt DESC,id LIMIT 25 OFFSET ?`,asOf,q,q,q,status,status,(page-1)*25)
     return {invites,total,page,pageSize:25,asOf,nextExpiry}
@@ -445,18 +452,31 @@ export class AdminRepository {
     if(typeof input.label!=='string'||input.label.length>80)throw new AdminError('备注限 80 字')
     const label = input.label.trim()
     const registrationName = count === 1 && maxUses === 1 ? userDisplayName(input.label) : null
+    let organization
+    if (input.organizationId != null) {
+      if (!await this.inviteOrganizationsReady()) throw new AdminError('组织预选尚未启用，请先应用账号数据库迁移或清除组织后生成', 503)
+      organization = await this.organization(input.organizationId)
+    }
     const expiresAt=now()+days*86400,invites=[],commands=[]
     for(let n=0;n<count;n++){
       const code=randomBytes(24).toString('hex'),id=hash(code)
-      invites.push({id,code,expiresAt,maxUses,label})
+      invites.push({id,code,expiresAt,maxUses,label,organizationId:organization?.id ?? null,organizationName:organization?.name ?? null})
       commands.push(
         registrationName
           ? this.statement('INSERT INTO invites(hash,expires_at,max_uses,registration_display_name) VALUES(?,?,?,?)',id,expiresAt,maxUses,registrationName)
           : this.statement('INSERT INTO invites(hash,expires_at,max_uses) VALUES(?,?,?)',id,expiresAt,maxUses),
-        this.statement('INSERT INTO admin_invite_metadata(invite_hash,label,created_at,created_by) VALUES(?,?,?,?)',id,label,now(),this.actor)
+        organization
+          ? this.statement('INSERT INTO admin_invite_metadata(invite_hash,label,created_at,created_by,organization_id) VALUES(?,?,?,?,?)',id,label,now(),this.actor,organization.id)
+          : this.statement('INSERT INTO admin_invite_metadata(invite_hash,label,created_at,created_by) VALUES(?,?,?,?)',id,label,now(),this.actor)
       )
     }
-    await this.mutate(input,'create-invites',input.operationId,`${count} 个邀请码 · ${label||'未备注'}`,commands)
+    const target = `${count} 个邀请码 · ${label || '未备注'}` + (organization ? ` · ${organization.name}` : '')
+    try {
+      await this.mutate(input,'create-invites',input.operationId,target,commands)
+    } catch (error) {
+      if (organization && /FOREIGN KEY constraint failed/i.test(String(error))) throw new AdminError('组织不存在或已删除', 404)
+      throw error
+    }
     return {invites,operationId:input.operationId}
   }
   async inviteStatus(id,input) {

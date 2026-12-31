@@ -16,7 +16,7 @@ if(local){
     '0044_digital_office_notices.sql', '0045_digital_office_talks.sql', '0046_town_notice_media.sql',
     '0047_town_homes.sql','0048_town_points.sql','0049_town_guide.sql','0050_town_construction.sql',
     '0051_residential_areas.sql','0052_town_decor.sql','0053_town_interiors.sql','0054_town_honor_walls.sql',
-    '0055_theater_membership.sql']
+    '0055_theater_membership.sql','0056_invite_organization.sql']
   for(const name of migrations){
     const sql=await readFile(new URL(`../services/accounts/migrations/${name}`,import.meta.url),'utf8')
     await db.exec(sql.replace(/^--.*$/gm,'').replaceAll('\n',' '))
