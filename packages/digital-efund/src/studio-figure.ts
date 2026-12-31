@@ -409,6 +409,7 @@ export function studioFigure(person: { id: string; character: string }, side = 1
   update(0)
   return {
     mesh,
+    center: () => face.getWorldPosition(new T.Vector3()),
     update,
     greet(seconds: number) {
       greeting = seconds

@@ -1,3 +1,4 @@
+import officeIcon from '../../../packages/digital-efund/assets/office.svg?inline'
 import { digitalEfundAppId } from '../../shared/builtin-workspace-apps'
 import railStyles from './town-computer-rail.css?raw'
 import { computerRings } from './town-computer-rings'
@@ -17,17 +18,37 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   doc.head.append(style)
   const bezel = doc.createElement('div')
   bezel.id = 'town-computer-bezel'
+  // The workspace itself is unmounted when Home opens. Keep its frame
+  // independently of both renderers for the entire flight and all levels.
+  const frame = doc.createElement('div')
+  frame.id = 'town-computer-frame'
+  const topbar = doc.createElement('header')
+  topbar.id = 'town-computer-topbar'
+  topbar.setAttribute('data-odyssey-window-move', '')
+  const icon = doc.createElement('i')
+  icon.setAttribute('aria-hidden', 'true')
+  icon.style.maskImage = 'url("' + officeIcon + '")'
+  const title = doc.createElement('span')
+  const computer = doc.createElement('span')
+  computer.setAttribute('data-ui-preserve', '')
+  const stage = doc.createElement('div')
+  stage.id = 'town-computer-stage'
+  const space = doc.createElement('div')
+  space.id = 'town-computer-space'
   const exit = doc.createElement('button')
   exit.id = 'town-computer-exit'
   exit.type = 'button'
-  exit.toggleAttribute('data-mac', win.navigator.platform.startsWith('Mac'))
   exit.innerHTML = `
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M13.5 8h-11m4.75-4.75L2.5 8l4.75 4.75"/>
     </svg><span></span>`
-  const rings = computerRings(doc)
+  const rings = computerRings(space)
   bezel.style.setProperty('--town-rim', rings.inset)
-  bezel.append(rings.room, exit)
+  topbar.append(icon, title, computer, exit)
+  space.append(rings.room)
+  stage.append(space)
+  frame.append(topbar, stage)
+  bezel.append(frame)
   let shot: ComputerFlight | undefined
   let film: ReturnType<typeof pullBack> | undefined
   let disposed = false, entering = false
@@ -47,6 +68,8 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     const en = html.dataset.odysseyLocale === 'en'
     const action = en ? 'Back to town' : '返回小镇'
     const name = owner ? owner + (en ? '’s computer' : '的电脑') : en ? 'My computer' : '我的电脑'
+    title.textContent = en ? 'E Fund Town' : '易方达小镇'
+    computer.textContent = depth ? name : ''
     exit.querySelector('span')!.textContent = action
     exit.title = action + ' · ' + name + (depth > 1 ? (en ? ' · Level ' : ' · 第 ') + depth + (en ? '' : ' 层') : '')
   }
@@ -55,6 +78,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
 
   function attach() {
     if (bezel.isConnected) return
+    localize()
     doc.body.append(bezel)
     locale.observe(html, { attributes: true, attributeFilter: ['data-odyssey-locale'] })
   }
@@ -69,10 +93,10 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     owner = label.trim()
     depth = level
     shot = view
+    attach()
     rings.show(level, shot, image)
     html.dataset.townDepth = String(depth)
     localize()
-    attach()
   }
   function hide() {
     depth = 0
@@ -117,12 +141,12 @@ export function townComputerChrome(doc: Document, leave: () => void) {
       layer.style.setProperty('--flight-y', parent.y + 'px')
       Object.assign(image.style, { width: desk.photoWidth + 'px', height: desk.photoHeight + 'px' })
       layer.append(image)
-      bezel.append(layer)
+      space.append(layer)
       cancelApproach = skip
       reduced.addEventListener('change', skip)
       doc.addEventListener('visibilitychange', skip)
       const duration = 216
-      const zoom = image.animate([{ transform: fromScene(win, screen, view, depth + 1) }, { transform: 'none' }],
+      const zoom = image.animate([{ transform: fromScene(space, screen, view, depth + 1) }, { transform: 'none' }],
         { duration, easing: 'cubic-bezier(.28,.42,.26,1)', fill: 'both' })
       const moved = zoom.finished.catch(() => {})
       // Submit the transform before tearing down WebGL and mounting Home.
@@ -155,7 +179,7 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     show, hide, enter,
     pullBack(previous: ReturnType<typeof rememberFrame>) {
       film?.finish()
-      film = pullBack(bezel, shot, depth, reduced, () => {
+      film = pullBack(space, shot, depth, reduced, () => {
         film = undefined
         detachIfIdle()
       }, previous)

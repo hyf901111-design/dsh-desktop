@@ -837,7 +837,8 @@ function odysseyTownScale(doc = globalThis.document) {
 export function odysseyClampPanelWidth(width, viewport = globalThis.window?.innerWidth ?? 640, doc = globalThis.document) {
   const sidebar = doc?.querySelector?.('.pI_x6G_sidebarCol');
   const scale = odysseyTownScale(doc);
-  const origin = viewport * (1 - scale) / 2;
+  const offset = Number.parseFloat(doc?.documentElement?.style?.getPropertyValue('--town-offset-x')) || 0;
+  const origin = viewport * (1 - scale) / 2 + offset;
   // An expanded overlay paints beyond its reserved 80 px rail, without taking workspace width.
   const overlayFrame = sidebar?.closest?.('[data-odyssey-sidebar-overlay=true]');
   const boundary = overlayFrame ? overlayFrame.getBoundingClientRect().left : sidebar?.getBoundingClientRect?.().right ?? origin;

@@ -55,3 +55,11 @@
   width: 20px;
   height: 20px;
 }
+
+/* Keep the original label and projected glass controls above the floating
+   avatar at narrow widths. A press on the name still moves the camera. */
+#hills-view[data-studio] #studio-agents button,
+#hills-view[data-studio] button[data-computer] { z-index: 2; }
+#hills-view button[data-studio-edit]:is(:hover, :focus-visible) {
+  box-shadow: 0 0 0 2px #fff9, 0 0 14px #fff6;
+}

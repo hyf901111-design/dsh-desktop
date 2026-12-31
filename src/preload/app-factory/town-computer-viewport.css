@@ -6,6 +6,7 @@ html[data-town-depth] #root {
   width: 100vw !important;
   height: 100vh !important;
   margin: 0 !important;
+  translate: var(--town-offset-x, 0px) var(--town-offset-y, 0px);
   transform-origin: center;
   transform: scale(var(--town-scale));
   transition: none !important;
@@ -51,11 +52,15 @@ html[data-town-depth] body > .pI_x6G_handle[data-side=sidebar] {
 /* Better Sidebar checks for a viewport-sized host. Scale its children
    about their original window edges without overriding slide animations. */
 html[data-town-depth] [data-dsh-panel-host] {
-  clip-path: inset(var(--town-screen-y) var(--town-screen-x));
+  --town-top: calc(var(--town-screen-y) + var(--town-offset-y, 0px));
+  --town-right: calc(var(--town-screen-x) - var(--town-offset-x, 0px));
+  --town-bottom: calc(var(--town-screen-y) - var(--town-offset-y, 0px));
+  --town-left: calc(var(--town-screen-x) + var(--town-offset-x, 0px));
+  clip-path: inset(var(--town-top) var(--town-right) var(--town-bottom) var(--town-left));
 }
 html[data-town-depth] [data-dsh-panel-host] > :is(.t8lSSG_toggleCluster, .t8lSSG_panel) {
   scale: var(--town-scale);
-  translate: calc(0px - var(--town-screen-x)) var(--town-screen-y);
+  translate: calc(0px - var(--town-right)) var(--town-top);
   transform-origin: calc(100% + 10px) -10px;
 }
 html[data-town-depth] [data-dsh-panel-host] > .t8lSSG_toggleCluster {
@@ -66,7 +71,7 @@ html[data-town-depth] [data-dsh-panel-host] > .t8lSSG_bottomPanel {
   position-anchor: --town-center;
   position-visibility: always;
   scale: var(--town-scale);
-  translate: 0 calc(0px - var(--town-screen-y));
+  translate: 0 calc(0px - var(--town-bottom));
   transform-origin: -12px calc(100% + 22px);
   right: auto !important;
   left: anchor(left) !important;

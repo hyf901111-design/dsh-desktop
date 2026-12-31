@@ -10,6 +10,8 @@ it('keeps pinned apps outside the glass, including overflowed pins and a trusted
     stdin: { resolveDir: process.cwd(), contents: `
       import { mountNavigationShortcuts } from './src/preload/navigation-shortcuts'
       import { townComputerChrome } from './src/preload/app-factory/town-computer-chrome'
+      import { clientViewport } from './src/preload/client-viewport'
+      window.viewport = () => clientViewport(document)
       const app = document.querySelector('[data-sidebar-home]')
       const opened = window.opened = []
       app.onclick = () => opened.push('home')
@@ -61,8 +63,31 @@ it('keeps pinned apps outside the glass, including overflowed pins and a trusted
     await button('note').waitFor({ state: 'detached' })
     expect(await button('messaging').getAttribute('data-count')).toBeNull()
     expect(await rail.count()).toBe(1)
-    for (const width of [1380, 720]) {
+    for (const width of [1380, 1001, 720]) {
       await tab.setViewportSize({ width, height: 720 })
+      const bar = tab.locator('#town-computer-topbar')
+      await bar.waitFor()
+      expect(await bar.innerText()).toContain('远山')
+      expect(await bar.boundingBox()).toEqual({ x: 80, y: 10, width: width - 90, height: 44 })
+      expect(await tab.locator('#town-computer-frame').evaluate((el: Element) => {
+        const css = getComputedStyle(el)
+        return [css.borderRadius, css.overflow]
+      })).toEqual(['15px', 'hidden'])
+      const stage = await tab.locator('#town-computer-stage').boundingBox()
+      expect(stage).toEqual({ x: 80, y: 54, width: width - 90, height: 656 })
+      for (const target of ['#root', '[data-town-monitor="1"]', '[data-town-monitor="2"]']) {
+        const rect = await tab.locator(target).boundingBox()
+        expect(rect.x + rect.width / 2).toBeCloseTo(stage.x + stage.width / 2, 1)
+        expect(rect.y + rect.height / 2).toBeCloseTo(stage.y + stage.height / 2, 1)
+      }
+      const alignment = await tab.evaluate(() => {
+        const viewport = (window as any).viewport()
+        const root = document.getElementById('root')!
+        const box = root.getBoundingClientRect()
+        return [viewport.localX(box.x), viewport.localY(box.y),
+          parseFloat(viewport.left(0)) - box.x, parseFloat(viewport.top(0)) - box.y]
+      })
+      for (const error of alignment) expect(Math.abs(error)).toBeLessThan(.05)
       const left = await rail.boundingBox()
       expect(left.width).toBeGreaterThanOrEqual(36)
       expect(left.x + left.width).toBeLessThan((await tab.locator('[data-town-monitor="1"]').boundingBox()).x)
@@ -179,6 +204,15 @@ it('keeps the left shortcuts clear throughout an animated computer handoff, even
         function sample() {
           if (document.getAnimations().some(a => a.playState === 'running' && a.effect instanceof KeyframeEffect &&
             a.effect.getKeyframes().some(k => k.transform))) animations.add(phase)
+          const bezel = document.querySelector('#town-computer-bezel')
+          if (bezel) {
+            const bar = bezel.querySelector('#town-computer-topbar')?.getBoundingClientRect()
+            const scene = bezel.querySelector('#town-computer-stage')
+            if (!bar || bar.y !== 10 || bar.x !== 80 || bar.height !== 44 || !scene ||
+                getComputedStyle(scene).overflow !== 'hidden' ||
+                bezel.querySelector(':is(#town-computer-approach,#town-computer-film):not(#town-computer-stage *)'))
+              blocked.add(phase + ' window frame')
+          }
           for (const { name, selector, x, y } of controls) {
             const button = document.elementFromPoint(x, y)?.closest('button')
             const box = button?.getBoundingClientRect()
