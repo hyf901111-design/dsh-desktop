@@ -103,6 +103,43 @@
           "图片解码异常时使用普通加载页。"
         ],
         "generatedAt": "2026-12-31T05:07:15.483Z"
+      },
+      "merged": {
+        "mergeCommit": "ceeb347365e9d535aef0e24a1ae671bed1de5364",
+        "verificationCommit": "ceeb347365e9d535aef0e24a1ae671bed1de5364",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/town-computer-rail-browser.test.ts",
+              "test/town-computer-film.test.ts",
+              "test/town-computer-backdrop.test.js"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/town-computer-rail-browser.test.ts test/town-computer-film.test.ts test/town-computer-backdrop.test.js",
+            "verifiedCommit": "ceeb347365e9d535aef0e24a1ae671bed1de5364",
+            "completedAt": "2026-12-31T05:07:20.980Z",
+            "timeoutMs": 300000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "ceeb347365e9d535aef0e24a1ae671bed1de5364",
+            "completedAt": "2026-12-31T05:07:20.980Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2026-12-31T05:07:20.980Z"
       }
     }
   ],
