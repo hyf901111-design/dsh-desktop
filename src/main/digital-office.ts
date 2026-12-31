@@ -47,6 +47,8 @@ const actions = new Set([
   'refresh',
   'enter-venue',
   'set-presence',
+  'set-desk',
+  'release-desk',
   'post',
   'plan',
   'suggest',
@@ -139,7 +141,7 @@ function transport(account: Account, current: () => boolean): OfficeTransport {
           path === '/assistant-sync/profile/athena%3Apersonal' ||
           /^\/history\?after=\d{1,16}$/.test(path)
         const write = path === '/contacts/assistant-chat' || path === '/digital-office/messages' ||
-          path === '/digital-office/presence' || path === '/digital-office/reply'
+          path === '/digital-office/presence' || path === '/digital-office/desk' || path === '/digital-office/reply'
         if ((read && method === 'GET') || (write && method === 'POST' && typeof body === 'string'))
           return account.messagingRequest(path as MessagingCloudRoute, init, signal)
       }
@@ -152,6 +154,14 @@ function transport(account: Account, current: () => boolean): OfficeTransport {
   }
 }
 
+type DeskLease = {
+  deskId: string
+  revision: number
+  org: string
+  area: string
+  timer: ReturnType<typeof setInterval>
+}
+
 type Session = {
   owner: string
   generation: number
@@ -160,6 +170,9 @@ type Session = {
   office?: Office
   auditorium?: string
   loaded: Map<string, Set<OfficeRoom>>
+  activeScope?: string
+  lease?: DeskLease
+  deskChange?: Promise<Record<string, unknown>>
 }
 
 // One coordination session per signed-in account generation. Detaching a
@@ -174,10 +187,88 @@ export function createDigitalOffice(
 ) {
   let session: Session | undefined
   let disposed = false
+  function stopLease(value: Session) {
+    if (value.lease) clearInterval(value.lease.timer)
+    value.lease = undefined
+  }
+  function ownedDesk(value: Session) {
+    const { office, lease } = value
+    if (!lease) return
+    const presence = office?.directory.presence
+    if (session === value && !disposed && account.authenticated && profile() === value.owner &&
+        account.generation === value.generation && office && !office.expired && office.venue === 'office' &&
+        account.accountId === office.directory.accountId && office.directory.orgId === lease.org &&
+        office.directory.area?.id === lease.area && presence?.venue === 'office' &&
+        presence.revision === lease.revision && presence.flex?.current === lease.deskId) return lease
+    stopLease(value)
+  }
+  // A directory read can observe a seat held by a different device. Only a
+  // successful local selection starts a heartbeat, pinned to that exact move.
+  function keepDesk(value: Session, office: Office) {
+    stopLease(value)
+    const { presence, orgId: org, area } = office.directory
+    const deskId = presence?.flex?.current
+    if (!deskId || !presence || !area) return
+    const lease: DeskLease = {
+      deskId, revision: presence.revision, org, area: area.id,
+      timer: setInterval(async () => {
+        if (ownedDesk(value) !== lease) return
+        try {
+          await value.link.setDesk(lease.deskId, lease.revision, lease.org, lease.area, true)
+        } catch (error) {
+          if (ownedDesk(value) !== lease || !(error instanceof Notice)) return
+          if (error.status === 401) return close()
+          if (error.status !== 409 && error.status !== 403) return
+          stopLease(value)
+          // Refresh the visible roster, but never retry as a new selection.
+          await office.refresh(undefined, true).catch(() => {})
+        }
+      }, 4 * 60_000),
+    }
+    lease.timer.unref()
+    value.lease = lease
+  }
+  async function changeDesk(value: Session, office: Office, input: {officeSession?:unknown; deskId?:unknown}) {
+    if (value.deskChange || input.officeSession !== value.activeScope)
+      throw new Notice('工位操作或会话已变化，请重新选择。', 409)
+    const previous = office.directory
+    try {
+      value.deskChange = office.command(input)
+      const result = await value.deskChange
+      const { area, presence } = office.directory
+      if (session === value && previous.presence && area?.id === previous.area?.id &&
+          presence?.revision === previous.presence.revision + 1 &&
+          (presence.flex?.current ?? null) === input.deskId) keepDesk(value, office)
+      return result
+    } finally {
+      value.deskChange = undefined
+    }
+  }
+  async function releaseDesk(value: Session, input: {officeSession?:unknown; version?:unknown}) {
+    if ((input.officeSession !== undefined && input.officeSession !== value.activeScope) ||
+        (input.version !== undefined && input.version !== value.office?.version)) return false
+    // A close can race the acknowledgement for the user's last click.
+    const scope = value.activeScope
+    if (value.deskChange) await value.deskChange.catch(() => {})
+    if (scope !== value.activeScope || value.deskChange) return false
+    const lease = ownedDesk(value)
+    if (!lease || !value.office) return false
+    stopLease(value)
+    try {
+      await value.office.command({ action:'set-desk', deskId:null, version:value.office.version })
+      return true
+    } catch (error) {
+      if (error instanceof Notice && (error.status === 403 || error.status === 409)) return false
+      throw error
+    }
+  }
   function close() {
     const old = session
     session = undefined
-    if (old) void (old.office ?? old.link).close().catch(() => {})
+    if (old) {
+      stopLease(old)
+      void (old.office ?? old.link).close().catch(() => {})
+    }
   }
   const unsubscribe = account.subscribeSessionChanged(close)
   function open(owner: string, id: string, venue: VenueId) {
@@ -233,6 +324,15 @@ export function createDigitalOffice(
   return {
     theaterScope,
     dispose() {
+      const old = session
+      const lease = old && ownedDesk(old)
+      if (old && lease) {
+        // will-quit cannot wait. Give the release its own signal so closing
+        // pending office requests does not abort it. Logout never uses it.
+        const link = new EWork(transport(account, () => account.generation === old.generation &&
+          account.authenticated && account.accountId === old.office?.directory.accountId && profile() === old.owner))
+        void link.setDesk(null, lease.revision, lease.org, lease.area).catch(() => {})
+      }
       disposed = true
       unsubscribe()
       close()
@@ -307,12 +407,17 @@ export function createDigitalOffice(
             ? db?.sidebar(owner,org,room) : db?.list(owner,org,room)
           return { status:200, body:{ rows:rows ?? [], venue } }
         }
+        if (action === 'release-desk') {
+          used = session
+          const released = used ? await releaseDesk(used, data) : false
+          return {status:200,body:{released}}
+        }
         if (!session && action !== 'attach') throw loggedOut()
         // Reopening a resident office must not remount a former member
         // from the cached session. Concurrent first loads share one request.
         const input = data as {
           officeSession?:unknown; version?:unknown; draft?:unknown; switching?:boolean; venue?:unknown; fromVenue?:unknown
-          nativeSidebar?:unknown; theaterOrg?:unknown
+          nativeSidebar?:unknown; theaterOrg?:unknown; deskId?:unknown
         }
         const venue = input.venue === undefined
           ? (action === 'attach' ? 'office' : session?.office?.venue ?? 'office')
@@ -368,6 +473,7 @@ export function createDigitalOffice(
             used.loaded.set(scope,rooms)
           }
         }
+        if (opening) used.activeScope = typeof input.officeSession === 'string' ? input.officeSession : undefined
         if (action === 'archive') return {status:200,body:{archive:db?.archive(owner,org) ?? []}}
         if (action === 'save-draft') {
           if (office.version !== input.version) return failure(409,'成员已变化，请刷新后重新选择。')
@@ -381,7 +487,8 @@ export function createDigitalOffice(
           ...(db && scope && { rows:input.nativeSidebar === true ? db.sidebar(owner,org,room) : db.list(owner,org,room),
             savedDraft:db.draft(owner,org,scope,room),
             hasLegacy:db.hasLegacy(owner,org) })
-        } : action === 'refresh' ? office.snapshot() : await office.command(data)
+        } : action === 'refresh' ? office.snapshot()
+          : action === 'set-desk' ? await changeDesk(used, office, input) : await office.command(data)
         if (current !== office.venue || room !== office.room) return failure(409,'场景已切换，请重新打开。')
         if (
           used !== session ||
@@ -396,6 +503,8 @@ export function createDigitalOffice(
         if (used && (!used.office || (error instanceof Notice && error.status === 401))) close()
         if (error instanceof Notice) return failure(error.status, error.message)
         return failure(503, '暂时无法连接办公室，请稍后重试。')
+      } finally {
+        if (used?.lease) ownedDesk(used)
       }
     },
   }
