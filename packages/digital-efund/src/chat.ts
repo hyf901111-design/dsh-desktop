@@ -54,6 +54,7 @@ type ClientResult = State & {
 }
 type View = 'closed' | 'list' | 'chat' | 'preview' | 'offline'
 export type OfficeState = {
+  flex?: Presence['flex']
   meetingNote?: Omit<Feedback, 'request'>
   total: number
   vacant?: VacantVenue
@@ -281,6 +282,7 @@ export function mountChat(
     if (quick) updateComposer()
     const meetings = state?.jobs.filter((j) => j.mode === 'meeting') ?? []
     stage({
+      flex: state?.venue === 'office' && owner && desktop?.deskGesture ? state.presence?.flex : undefined,
       total: roster().length,
       vacant: vacantVenue(),
       people: state?.agents,
@@ -1265,6 +1267,20 @@ export function mountChat(
     },
     attach,
     enterVenue,
+    async setDesk(event: MouseEvent, deskId: string | null) {
+      const seats = state?.presence?.flex
+      if (!state || venue !== 'office' || !seats || entering || busy ||
+          !(deskId === null ? seats.current : seats.available.includes(deskId)) ||
+          !desktop?.deskGesture?.(event, deskId)) throw Error('请稍后重试')
+      try {
+        const result = await call({ action: 'set-desk', deskId, version: state.version })
+        if (!result.agents || result.venue !== venue) throw Error('请重新进入办公区')
+        apply(result)
+      } catch (e) {
+        void sync(true)
+        throw e
+      }
+    },
     revise(id: string, part?: string) {
       const task = state?.jobs.find(j => j.id === id && j.target === all)
       if (!task || busy || view !== 'closed') throw Error('任务已切换，请核对后再试。')

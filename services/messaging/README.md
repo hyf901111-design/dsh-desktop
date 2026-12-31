@@ -17,6 +17,12 @@
 
 剧院以组织和当前办公区分隔放映、主持交接和预约。多组织用户选择本次放映所属的组织。联机服务校验会话、直接组织关系和剧院在场记录，与是否有固定座位、是否已公开分身无关。更换组织或离场后，旧连接失效。
 
+### 富凯临时工位
+
+先在共享账号库完成 `0057_digital_office_desks.sql` 迁移。迁移前目录仍可读取，临时工位接口返回 503。已实际进入办公室、开放数字分身且没有固定工位的易方达成员，可以从自己的 `digitalOffice.presence.flex.available` 选择空位。`current` 是本人当前的临时工位，不在可选列表中。管理员保留的座位始终优先，人员暂时离开仍保留其工位。
+
+`POST /digital-office/desk` 接收 `deskId`、`revision`、`org` 和 `area`。改座或传 `deskId: null` 起身会递增在场版本。附带 `renew: true` 只续租本人当前有效的同一工位，不改变版本。离开办公室立即释放，未续租的工位在 15 分钟后可重新使用。服务端从登录身份和直接组织成员关系核实资格，禁止代选。权限不足返回 403，座位或版本冲突返回 409，客户端刷新目录后再选择。临时座位不会写入固定排座或改变访问权限。
+
 ### 住宅用地
 
 消息服务与管理台共用账号库。接入前核实 `0006_knowledge_shares.sql` 已应用，并在现有小镇迁移之后依次应用 `0047_town_homes.sql`、`0048_town_points.sql`、`0049_town_guide.sql`、`0050_town_construction.sql`、`0051_residential_areas.sql`、`0052_town_decor.sql`、`0053_town_interiors.sql`、`0054_town_honor_walls.sql`。随后更新消息服务和管理台，再接入客户端。剧院同步另需更新联机服务。
@@ -32,6 +38,7 @@
 
 ```bash
 node scripts/test-digital-office-admin.mjs
+node scripts/test-office-desks.mjs
 ```
 
 ## 本地验收

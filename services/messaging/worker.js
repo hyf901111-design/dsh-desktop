@@ -2,9 +2,10 @@ import { furnishHome, decorateHome, inventory } from './town-decor.js'
 import { townGuard } from './town-guard.js'
 import { townTransaction, wallet } from './town-points.js'
 import { townHomes, studyShares, homeStudio, buildHome } from './town-homes.js'
-import { applyOfficeDirectory, isVenue, legacyVenueSeats, setOfficePresence, townNotices, townPoster } from './digital-office.js'
+import { applyOfficeDirectory, isVenue, legacyVenueSeats, setOfficeDesk, setOfficePresence, townNotices, townPoster } from './digital-office.js'
 import { officeReply } from './office-reply.js'
 import { markTalks, schedule, talkInbox } from './theater-talks.js'
+import { deskIds } from '../../packages/digital-efund/tools/seating.mjs'
 import { primaryName, outfitCount } from '../../packages/digital-efund/tools/appearance.mjs'
 import { primaryAssistant } from './contact-assistants.js'
 import { nativeSkills, renderSkillArtifact } from './cloud-skills.js'
@@ -577,7 +578,7 @@ export async function handleMessaging(request, env, ctx) {
   const groupKnowledgeId = path.startsWith('/group-knowledge/') && isId(path.slice('/group-knowledge/'.length)) ? path.slice('/group-knowledge/'.length) : undefined
   const assistantSyncMethod = assistantSync && (!assistantSync.operation && (assistantSync.kind === 'index' || method === 'GET') ? 'GET' : 'PUT')
   const expectedMethod = (groupKnowledgeId ? 'POST' : undefined) ?? assistantSyncMethod ?? ({
-    '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
+    '/digital-office/desk': 'POST', '/digital-office/presence': 'POST', '/digital-office/messages': 'POST', '/digital-office/reply': 'POST',
     '/digital-office/notices': 'GET', '/digital-office/homes': 'GET', '/digital-office/build': 'POST', '/digital-office/guard': 'POST',
     '/digital-office/credits': 'POST', '/digital-office/upgrade': 'POST', '/digital-office/decor': 'POST', '/digital-office/floor': 'POST',
     '/digital-office/talks': method === 'GET' ? 'GET' : 'POST', '/digital-office/talks/read': 'POST',
@@ -686,6 +687,22 @@ export async function handleMessaging(request, env, ctx) {
       const before = Number(url.searchParams.get('before') ?? Number.MAX_SAFE_INTEGER)
       requireRequest(Number.isSafeInteger(before) && before > 0)
       return json(await townNotices(db, user.id, before))
+    }
+    if (path === '/digital-office/desk') {
+      const body = await readJson(request, 512)
+      const { deskId, revision, org, area, renew } = body
+      requireRequest(Object.keys(body).length === (renew ? 5 : 4) && isAccountId(org) && isAccountId(area) &&
+        (deskId === null || deskIds.includes(deskId)) && (renew === undefined || (renew === true && deskId !== null)) &&
+        Number.isSafeInteger(revision) && revision >= 0 && revision < Number.MAX_SAFE_INTEGER)
+      if (env.MESSAGING_WRITE_LIMITER) {
+        const { success } = await env.MESSAGING_WRITE_LIMITER.limit({ key: `office-desk:${user.id}` })
+        if (!success) return authError('MESSAGING_SERVICE_BUSY', 429)
+      }
+      const status = await setOfficeDesk(db, user.id, body)
+      if (status === 'unavailable') return authError('MESSAGING_SERVICE_UNAVAILABLE', 503)
+      if (status === 'denied') return authError('OFFICE_DESK_UNAVAILABLE', 403)
+      if (status === 'stale') return authError('OFFICE_DESK_CHANGED', 409)
+      return json({ ok: true })
     }
     if (path === '/digital-office/presence') {
       const body = await readJson(request, 512)

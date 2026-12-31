@@ -20,6 +20,7 @@ import { createRenderer } from './render'
 import { daylight, lighting } from './lighting'
 import { createComputer } from './computer'
 import { officeComputers } from './office-computers'
+import { flexDesks } from './flex-desks'
 import { createVenueHome } from './venue-home'
 import { bind } from './controls'
 import { mountChat, type OfficeState } from './chat'
@@ -61,6 +62,7 @@ async function start() {
   let venue: Venue = desktop ? toVenue(root.dataset.odysseyVenue) : preferredVenue(window)
   if (!desktop) root.toggleAttribute('data-night', daylight(new Date()).night >= 0.5)
   let desks: ReturnType<typeof officeComputers> | undefined
+  let flex: ReturnType<typeof flexDesks> | undefined
   const computer = createComputer(signal)
   const home = createVenueHome(reduce, signal, computer)
   // Keep explicit camera and rehearsal links direct. The application opens
@@ -80,6 +82,7 @@ async function start() {
     }
     home.members(state.people)
     desks?.assign(state.visible)
+    flex?.assign(state.flex)
     const seat = computer.current
     if (seat && 'desk' in seat && !state.visible.some(p => !p.visiting && p.id === seat.id && p.deskId === seat.desk))
       computer.dismiss()
@@ -145,6 +148,15 @@ async function start() {
     if (venue !== 'theater') world.section = townShell(world.scene, venue, surfaces)
     if (venue === 'office' && desktop?.computer) {
       desks = officeComputers(world.scene, surfaces, openDesk)
+      if (desktop.deskGesture) flex = flexDesks(async (event, id) => {
+        if (switching || home.visible || venue !== 'office' || room.preview || computer.current) return
+        if (room.isOpen) room.close()
+        await chat.setDesk(event, id)
+        request()
+      }, (event, id) => {
+        const index = desks?.ownMonitor(id)
+        if (index !== undefined) openDesk(index, event)
+      })
     }
     cache.set(venue, world)
     return world
@@ -304,7 +316,7 @@ async function start() {
   }, {signal})
   window.addEventListener('odyssey:office-session', () => readAtDesk(false), {signal})
   function openDesk(index: number, event: MouseEvent) {
-    if (venue !== 'office' || home.visible || switching || room.preview || computer.current) return
+    if (venue !== 'office' || home.visible || switching || room.preview || computer.current || flex?.pending) return
     if (room.isOpen) room.close()
     chat.hover(undefined, -1, -1)
     desks?.open(index, tour, computer, event)
@@ -324,9 +336,13 @@ async function start() {
       const hit = x < 0 ? undefined : staff.pick(tour.camera, x, y, canvas)
       const person = hit?.person
       if (tour.visit.anchored) return false
-      if (venue === 'office' && !room.preview && desks?.pick(x, y, tap, hit?.foreground)) {
-        chat.hover(undefined, -1, -1)
-        return true
+      if (venue === 'office' && !room.preview) {
+        const monitor = desks?.pick(x, y, tap, hit?.foreground)
+        if (monitor || person) flex?.highlight()
+        if (monitor || (!person && flex?.pick(tour.camera, x, y, tap))) {
+          chat.hover(undefined, -1, -1)
+          return true
+        }
       }
       if (person?.mine && !room.preview) {
         if (select) {
@@ -465,8 +481,10 @@ async function start() {
     const view = tour.update(now, arrival, tour.following ? staff.ownerAnchor : undefined)
     reflectFollow()
     const atComputer = tour.visit.kind === 'computer'
-    desks?.place(venue === 'office' && !home.visible && !room.preview && !tour.travelling && !atComputer
-      ? tour.camera : undefined, bufferWidth, bufferHeight)
+    const officeCamera = venue === 'office' && !home.visible && !room.preview && !tour.travelling && !atComputer
+      ? tour.camera : undefined
+    desks?.place(officeCamera, bufferWidth, bufferHeight)
+    flex?.place(officeCamera, bufferWidth, bufferHeight)
     const projection = tour.travelling ? 'moving' : view.eye ? 'inside' : 'overview'
     if (canvas.dataset.projection !== projection) canvas.dataset.projection = projection
     const date = new Date()
