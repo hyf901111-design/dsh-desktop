@@ -834,11 +834,11 @@ export function mountDigitalOffice(
     // the fallback. Never remove the wordmark over an empty document.
     // Once loaded, reveal a failed WebGL startup's own error if needed.
     if (opening) revealTimeout = win.setTimeout(revealTown, 15000)
-    if (returnTo) scene.port.postMessage({ computerReturn: returnTo.stop, revision })
+    if (returnTo?.stop) scene.port.postMessage({ computerReturn: returnTo.stop, revision })
     reconcileLobbyPanel()
     mountTab()
   }, !!theater, !!theater?.connect, !!settings?.direct, !!settings, !!computers,
-  returnTo && ('desk' in returnTo.stop ? 'office' : 'home'), computers?.sceneScale, previous)
+  returnTo?.stop && ('desk' in returnTo.stop ? 'office' : 'home'), computers?.sceneScale, previous)
   if (source.files) scene.port.postMessage({ townMedia: source.files })
   // Keep both existing documents, their drafts and the active task connected.
   // Only remember a choice after the renderer confirms the new floor.
@@ -1662,8 +1662,8 @@ export function mountDigitalOffice(
     win.clearTimeout(revealTimeout)
     layer.style.pointerEvents = 'none'
     scene.frame.style.removeProperty('opacity')
-    if (trip || win.matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove()
-    scene.frame.animate([{opacity: 0}, {opacity: 1}], { duration: 320, easing: 'ease-out' })
+    if (trip?.covered || win.matchMedia('(prefers-reduced-motion: reduce)').matches) return layer.remove()
+    if (!trip) scene.frame.animate([{opacity: 0}, {opacity: 1}], { duration: 320, easing: 'ease-out' })
     const exit = layer.animate([{opacity: 1}, {opacity: 0}], {
       duration: 320, easing: 'cubic-bezier(.3,0,.25,1)', fill: 'forwards',
     })
@@ -1677,7 +1677,7 @@ export function mountDigitalOffice(
     if (mounted || !sessionId || !active() || !container.clientWidth || !container.clientHeight) return
     mounted = true
     initial.disconnect()
-    if (returnTo && 'lot' in returnTo.stop) {
+    if (returnTo?.stop && 'lot' in returnTo.stop) {
       const { org } = returnTo.stop
       returningHomes = { org, revision, reply: request({ action: 'homes', org }).catch(() => unavailable) }
     }
@@ -1693,7 +1693,10 @@ export function mountDigitalOffice(
       // The map signals readiness after its first WebGL animation frame.
       // Keep even a reused cross-process frame eligible to paint while the
       // wordmark is up. A return flight already covers the whole frame.
-      if (!returnTo) scene.frame.style.opacity = '0.01'
+      if (!returnTo?.covered) {
+        scene.frame.style.opacity = '0.01'
+        if (returnTo) opening.style.background = 'var(--af-canvas, Canvas)'
+      }
       if (!moved) container.prepend(scene.frame)
     } else if (!moved) container.replaceChildren(scene.frame)
     returnTo?.mount(scene.frame)

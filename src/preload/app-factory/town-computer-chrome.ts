@@ -9,7 +9,7 @@ import styles from './town-computer-chrome.css?raw'
 
 // The live client keeps its normal layout. The bezel and exit button stay
 // outside the scaled content, in actual window coordinates.
-export function townComputerChrome(doc: Document, leave: () => void) {
+export function townComputerChrome(doc: Document, leave: (destination: 'parent' | 'map') => void) {
   const win = doc.defaultView!
   const html = doc.documentElement
   const reduced = win.matchMedia('(prefers-reduced-motion: reduce)')
@@ -42,8 +42,15 @@ export function townComputerChrome(doc: Document, leave: () => void) {
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M13.5 8h-11m4.75-4.75L2.5 8l4.75 4.75"/>
     </svg><span></span>`
+  const map = doc.createElement('button')
+  map.id = 'town-computer-map'
+  map.type = 'button'
+  map.innerHTML = `
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1.5 3.5 6 2l4 1.5L14.5 2v10.5L10 14l-4-1.5L1.5 14zM6 2v10.5M10 3.5V14"/>
+    </svg><span></span>`
   const rings = computerRings(space)
-  topbar.append(icon, title, computer, exit)
+  topbar.append(icon, title, computer, exit, map)
   space.append(rings.room)
   stage.append(space)
   frame.append(topbar, stage)
@@ -59,13 +66,16 @@ export function townComputerChrome(doc: Document, leave: () => void) {
   }, true)
   bezel.addEventListener('click', event => {
     const button = event.target instanceof win.Element ? event.target.closest('button') : null
-    if (button !== exit && button?.dataset.townAction !== digitalEfundAppId) return
-    if (event.isTrusted && !disposed && !entering && !film && depth && !event.button && event.detail <= 1) leave()
+    if (button !== exit && button !== map && button?.dataset.townAction !== digitalEfundAppId) return
+    if (event.isTrusted && !disposed && !entering && !film && depth && !event.button && event.detail <= 1)
+      leave(button === map ? 'map' : 'parent')
   })
 
   function localize() {
     const en = html.dataset.odysseyLocale === 'en'
-    const action = en ? 'Back to town' : '返回小镇'
+    const action = en ? 'Back one level' : '返回上一层'
+    map.querySelector('span')!.textContent = en ? 'Back to town' : '返回小镇'
+    map.title = en ? 'Go directly to the town map' : '直接回到小镇导航页'
     const name = owner ? owner + (en ? '’s computer' : '的电脑') : en ? 'My computer' : '我的电脑'
     title.textContent = en ? 'E Fund Town' : '易方达小镇'
     computer.textContent = depth ? name : ''

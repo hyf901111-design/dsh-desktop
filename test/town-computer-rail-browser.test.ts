@@ -19,8 +19,8 @@ it('keeps pinned apps outside the glass, including overflowed pins and a trusted
         read: () => ({side: ['${digitalEfundAppId}', 'note', 'browser', 'knowledge'], messagingIndex: 1}),
         save: () => true, open: app => opened.push(app)
       })
-      const screen = window.screenView = townComputerChrome(document, () => {
-        opened.push('exit')
+      const screen = window.screenView = townComputerChrome(document, destination => {
+        opened.push(destination)
         screen.hide()
       })
       screen.show('晨星', 1)
@@ -97,11 +97,20 @@ it('keeps pinned apps outside the glass, including overflowed pins and a trusted
         return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b
       })).toBe(true)
     }
+    await tab.setViewportSize({ width: 480, height: 700 })
+    const actions = tab.locator('#town-computer-topbar button')
+    expect(await actions.allTextContents().then((labels: string[]) => labels.map(s => s.trim()))).toEqual(['返回上一层', '返回小镇'])
+    const previous = (await actions.first().boundingBox())!
+    const map = (await actions.last().boundingBox())!
+    expect(previous.x).toBeGreaterThan(80)
+    expect(previous.x + previous.width).toBeLessThan(map.x)
+    expect(map.x + map.width).toBeLessThan(480)
+    await actions.last().evaluate((el: HTMLElement) => el.click())
     await button(digitalEfundAppId).evaluate((el: HTMLElement) => el.click())
     expect(await rail.isVisible()).toBe(true)
     await button(digitalEfundAppId).click()
     await rail.waitFor({ state: 'detached' })
-    expect(await opened()).toEqual(['knowledge', 'messaging', 'home', 'exit'])
+    expect(await opened()).toEqual(['knowledge', 'messaging', 'home', 'parent'])
     expect(await tab.locator('[data-sidebar-home]').isVisible()).toBe(true)
     expect(errors).toEqual([])
   } finally {
@@ -130,6 +139,10 @@ it('keeps the left shortcuts clear throughout an animated computer handoff, even
         center.replaceChildren(scene)
       }
       const computers = mountTownComputers(document, () => 'reader', async () => {
+        if (window.cancelMap) {
+          window.cancelMap = false
+          throw new Error('Pending changes')
+        }
         const trip = computers.takeReturn()
         showTown()
         trip.mount(scene)
@@ -241,6 +254,12 @@ it('keeps the left shortcuts clear throughout an animated computer handoff, even
       }, { mode, town: digitalEfundAppId })
       expect(entered).toBe(mode !== 'cancel')
       const levels = mode === 'normal' ? ['远山', '晨星'] : entered ? ['晨星'] : []
+      if (mode === 'normal') {
+        await tab.evaluate(() => { (window as any).cancelMap = true })
+        await tab.locator('#town-computer-map').click()
+        expect(await tab.locator('html').getAttribute('data-town-depth')).toBe('2')
+        expect(await tab.locator('#town-computer-film').count()).toBe(0)
+      }
       for (const [i, owner] of levels.entries()) {
         expect(await tab.locator('#town-computer-rail').count()).toBe(1)
         expect(await tab.locator('[data-town-monitor]').count()).toBe(levels.length - i)

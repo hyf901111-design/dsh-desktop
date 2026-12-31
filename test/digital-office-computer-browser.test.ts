@@ -193,6 +193,7 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     const frames = tab.frames().length
     const map = scene.locator('#venue-home[open]:not([aria-busy])')
     const exit = tab.locator('#town-computer-exit')
+    const town = tab.locator('#town-computer-map')
     const launch = tab.locator('#launch-town')
     async function expectMapPresented() {
       await tab.locator('[data-town-opening]').waitFor({state:'detached', timeout:8000})
@@ -221,7 +222,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await scene.locator('html').getAttribute('data-computer')).toBeNull()
     await peer.press('Enter')
     await launch.waitFor()
-    expect((await exit.textContent())!.trim()).toBe('返回小镇')
+    expect((await exit.textContent())!.trim()).toBe('返回上一层')
+    expect((await town.textContent())!.trim()).toBe('返回小镇')
     expect(await exit.getAttribute('title')).toContain('小岚')
     expect(await exit.getAttribute('title')).not.toContain('private context')
     // DOM removal is synchronous. A cross-process frame can send its
@@ -275,7 +277,11 @@ it('hands assigned office and home computers to the signed-in workspace and rest
       expect(bounds.height / 920).toBeCloseTo(scale, 5)
       expect(await rings.last().evaluate((el: HTMLElement) => parseFloat(getComputedStyle(el).borderRadius))).toBeGreaterThan(6)
       const back = (await exit.boundingBox())!
-      expect((await exit.textContent())!.trim()).toBe('返回小镇')
+      expect((await exit.textContent())!.trim()).toBe('返回上一层')
+      const direct = (await town.boundingBox())!
+      expect(direct.x).toBeGreaterThan(back.x + back.width)
+      expect(direct.y).toEqual(back.y)
+      expect(direct.height).toEqual(back.height)
       const bar = (await tab.locator('#town-computer-topbar').boundingBox())!
       expect(bar.height).toBe(44)
       expect(back.x).toBeGreaterThanOrEqual(bar.x)
@@ -403,7 +409,8 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await screens.last().evaluate(hint)).toBe('"观察屏幕"')
     await tab.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'en' })
     await expect.poll(() => screens.last().evaluate(hint)).toBe('"Observe screen"')
-    expect((await exit.textContent())!.trim()).toBe('Back to town')
+    expect((await exit.textContent())!.trim()).toBe('Back one level')
+    expect((await town.textContent())!.trim()).toBe('Back to town')
     await tab.evaluate(() => { document.documentElement.dataset.odysseyLocale = 'zh' })
     await expect.poll(() => screens.last().evaluate(hint)).toBe('"观察屏幕"')
     if (process.env.OFFICE_CAPTURE)
@@ -479,6 +486,25 @@ it('hands assigned office and home computers to the signed-in workspace and rest
     expect(await exit.count()).toBe(0)
     expect(tab.frames().length).toBe(frames)
     expect(fixture.delivered).toEqual([])
+    // Jump out of two computers in one navigation, without replaying
+    // the house or office stop. The map must receive an unscaled viewport.
+    await tab.emulateMedia({ reducedMotion: 'reduce' })
+    await desk.press('Enter')
+    await launch.click()
+    await expectMapPresented()
+    await map.locator('button[data-venue=office]').press('Enter')
+    await map.waitFor({ state: 'hidden' })
+    await desk.press('Enter')
+    await launch.waitFor()
+    expect(await depth()).toBe('2')
+    await town.click()
+    await map.waitFor()
+    await expectMapPresented()
+    expect(await depth()).toBeNull()
+    expect(await scale()).toBe(1)
+    expect(await scene.locator('html').evaluate(() => (window as any).digitalOffice.returning)).toBeUndefined()
+    expect(await tab.locator('#town-computer-bezel, #town-computer-film').count()).toBe(0)
+    expect(await tab.evaluate(() => (window as any).sharedPages())).toBe(false)
     // A cached page must keep its renderer. Permanent departure drops
     // the context even if a detached frame is still reachable from JS.
     expect(await scene.locator('canvas#view').evaluate((canvas: HTMLCanvasElement) => {
