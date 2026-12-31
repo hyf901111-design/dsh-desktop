@@ -1,3 +1,4 @@
+import { changeDesk, hasOfficeDesks, officeDesks, projectDesks } from './office-desks.js'
 import { playback, noticeMediaResponse } from '../../packages/digital-efund/tools/notice-media.mjs'
 import {
   arrange, areaForVenue, efundOrganization, emptyArea, legacyRoomLimit, isVenue, seatOrder, venuePlans,
@@ -82,9 +83,10 @@ export async function townPoster(db, userId, bucket, ref) {
 // Fetch the signed-in account's assignments, never an organization supplied
 // by the scene. Keep membership ids and configuration revisions server-side.
 const activeAreas = `
-  SELECT mine.organization_id AS orgId, mine.membership_id AS membershipId,
+  SELECT mine.organization_id AS orgId, mine.membership_id AS membershipId, o.name AS orgName,
     coalesce(s.revision,0) AS revision, coalesce(s.current_area,'main') AS currentId, s.areas
   FROM yigoutong_org_assignments mine
+  JOIN yigoutong_organizations o ON o.id=mine.organization_id
   LEFT JOIN digital_office_settings s ON s.organization_id=mine.organization_id
   WHERE mine.user_id=?1 ORDER BY mine.organization_id`
 const publicProfile = `profile.kind='profile' AND profile.assistant_id='${primaryAssistant}'`
@@ -175,6 +177,17 @@ export async function setOfficePresence(db, userId, venue, revision, theaterOrg)
   return me && me.revision !== revision ? 'stale' : 'denied'
 }
 
+export async function setOfficeDesk(db, userId, input) {
+  if (!await hasOfficeDesks(db)) return 'unavailable'
+  const [mine, areas] = await db.batch([
+    db.prepare(myPresence).bind(userId),
+    db.prepare(activeAreas).bind(userId),
+  ])
+  const me = mine.results[0]
+  if (!me) return 'denied'
+  return changeDesk(db, userId, input, areas.results.map(activeOffice), me, activeAreas, myPresence)
+}
+
 // Prefer reservations across the viewer's direct memberships. Never assign
 // the same person twice or put a new desk in a second, synthetic room.
 export function combineSeats(candidates, venue) {
@@ -218,23 +231,26 @@ export function legacyVenueSeats(office, venue, self) {
   }
   office.seats = shown
   delete office.visitors
+  delete office.presence.flex
 }
 
 // A membership is never transitive. Preserve independently fixed positions
 // in directly shared organisations. Visiting does not allocate a workstation.
 export async function applyOfficeDirectory(db, directory, venue = 'office', theaterOrg) {
   const self = directory.self.id
-  const [mine, areas, people] = await db.batch([
+  const desks = venue === 'office' && await hasOfficeDesks(db)
+  const [mine, areas, people, leases] = await db.batch([
     db.prepare(myPresence).bind(self),
     db.prepare(activeAreas).bind(self),
     db.prepare(peers).bind(self),
+    ...(desks ? [db.prepare(officeDesks).bind(self)] : []),
   ])
   const me = mine.results[0]
   if (!me) throw Error('Inactive account')
   const orgs = directory.organizations ?? (directory.organization ? [directory.organization] : [])
   const anchor = efundOrganization(orgs) ?? orgs[0]
   const groups = new Map(areas.results.map(row => [row.orgId, activeOffice(row)]))
-  if (orgs.length !== groups.size || !orgs.every(org => groups.has(org.id))) throw Error('Organization changed')
+  if (orgs.length !== groups.size || !orgs.every(org => groups.get(org.id)?.orgName === org.name)) throw Error('Organization changed')
   if (theaterOrg != null && (venue !== 'theater' || !groups.has(theaterOrg))) return false
   const selected = venue === 'theater' ? theaterOrg ?? (groups.size === 1 ? anchor.id : undefined) : undefined
   const currentRoom = venue === 'theater' && [...groups.values()].find(group => group.membershipId === me.theaterMember)
@@ -269,6 +285,7 @@ export async function applyOfficeDirectory(db, directory, venue = 'office', thea
   if (alone && venue !== 'office')
     candidates.push({ userId: self, floor: 1, deskId: venuePlans[venue].automaticDesks[0], fixed: false })
   const seats = combineSeats(candidates, venue)
+  const flex = leases && projectDesks(ordered, me, self, seats, leases.results)
   const visible = new Set(seats.map(s => s.userId))
   const visitors = []
   const present = new Set(ordered.flatMap(group => [...group.present]))
@@ -290,6 +307,7 @@ export async function applyOfficeDirectory(db, directory, venue = 'office', thea
     ...(visitors.length > 0 && { visitors }),
     ...(selected && { theaterOrg: selected }),
     presence: { venue: me.venue, revision: me.revision, allowed,
+      ...(flex && { flex }),
       ...(currentRoom && { theaterOrg: currentRoom.orgId }),
       ...(ordered.length>1 && { theaters:ordered.map(group=>({
         org:group.orgId, name:orgs.find(o=>o.id===group.orgId).name, area:group.office.id
