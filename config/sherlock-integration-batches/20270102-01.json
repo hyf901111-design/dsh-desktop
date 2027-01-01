@@ -87,6 +87,85 @@
           "系统级 Metal 缓存及图形设备会影响首次绘制，慢请求仍会延迟室内可操作时间。"
         ],
         "generatedAt": "2027-01-01T20:25:43.389Z"
+      },
+      "merged": {
+        "mergeCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
+        "verificationCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-community-browser.test.ts",
+              "test/digital-office-venue-browser.test.ts",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-venue-flight.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office-venue-history.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-community-browser.test.ts test/digital-office-venue-browser.test.ts test/digital-office-community.test.ts test/digital-office-venue-flight.test.ts test/digital-office-presence.test.js test/digital-office-venue-history.test.ts",
+            "verifiedCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
+            "completedAt": "2027-01-01T20:25:53.178Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/owner-directions.test.ts",
+              "test/assistant-owner-memory.test.ts",
+              "test/primary-identity.test.js",
+              "test/messaging-group-assistant-turn.test.ts",
+              "test/assistant-memory-sync.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/owner-directions.test.ts test/assistant-owner-memory.test.ts test/primary-identity.test.js test/messaging-group-assistant-turn.test.ts test/assistant-memory-sync.test.ts",
+            "verifiedCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
+            "completedAt": "2027-01-01T20:25:53.178Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/messaging-desktop.test.ts",
+              "test/athena-runtime.test.js",
+              "-t",
+              "primary assistant owner directions|primary twin"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/messaging-desktop.test.ts test/athena-runtime.test.js -t primary assistant owner directions|primary twin",
+            "verifiedCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
+            "completedAt": "2027-01-01T20:25:53.178Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
+            "completedAt": "2027-01-01T20:25:53.178Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2027-01-01T20:25:53.178Z"
       }
     }
   ],
