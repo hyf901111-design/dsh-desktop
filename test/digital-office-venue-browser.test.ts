@@ -154,6 +154,14 @@ it('changes the managed roster and home positions with the live venue, leaving t
       const cancelPose = id === 'theater' && !before.includes('theater') ? await mapPose() : undefined
       if (firstOffice || cancelPose) await tab.emulateMedia({ reducedMotion: 'no-preference' })
       if (firstOffice) {
+        // Even when the roster is ready quickly, start the cold GPU work
+        // only after the approach has produced visible motion.
+        await map.evaluate((el: HTMLElement) => {
+          const win = el.ownerDocument.defaultView!
+          win.addEventListener('odyssey:venue-ready', () => {
+            el.dataset.arrivalScale = String(new DOMMatrixReadOnly(getComputedStyle(el).transform).a)
+          }, { once: true })
+        })
         try {
           await preview.click()
           await expect.poll(() => !!releaseOffice, { timeout: 30000 }).toBe(true)
@@ -180,7 +188,10 @@ it('changes the managed roster and home positions with the live venue, leaving t
         await choices.getByRole('button',{name:auditorium}).click()
       }
       await home.waitFor({state:'hidden'})
-      if (firstOffice) await tab.emulateMedia({ reducedMotion: 'reduce' })
+      if (firstOffice) {
+        expect(Number(await scene.locator('#community-map').getAttribute('data-arrival-scale'))).toBeGreaterThan(1.1)
+        await tab.emulateMedia({ reducedMotion: 'reduce' })
+      }
       await back.waitFor()
       expect(await scene.locator('#scene-floors').count()).toBe(0)
       expect(await back.innerText()).toBe('返回小镇')
