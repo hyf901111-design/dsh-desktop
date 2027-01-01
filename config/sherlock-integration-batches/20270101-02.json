@@ -1,0 +1,145 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20270101-02",
+  "branch": "codex/integration/20270101-02",
+  "baseMainCommit": "67aee7402b86a335eff109d01037b33183f45772",
+  "expectedMainCommit": "67aee7402b86a335eff109d01037b33183f45772",
+  "createdAt": "2027-01-01T10:36:44.058Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "小镇公告栏新增奥德赛广告，双向渐黑轮播并加快四栋建筑进入",
+        "branch": "codex/feat/town-board-fast-20270101",
+        "baseCommit": "67aee7402b86a335eff109d01037b33183f45772",
+        "tipCommit": "c7d7cd99e8ec36926f25369a466546830dc92e92",
+        "commits": [
+          {
+            "commit": "2de47179772548d4b51850bb2773e98dbb10edf6",
+            "parents": [
+              "67aee7402b86a335eff109d01037b33183f45772"
+            ],
+            "subject": "小镇公告栏轮播新年问候和奥德赛广告，切换时渐黑淡入"
+          },
+          {
+            "commit": "c7d7cd99e8ec36926f25369a466546830dc92e92",
+            "parents": [
+              "2de47179772548d4b51850bb2773e98dbb10edf6"
+            ],
+            "subject": "加快小镇四栋建筑进场，首帧就绪后缩短转场并跳过遮挡期间的重复绘制"
+          }
+        ],
+        "files": [
+          {
+            "status": "A",
+            "path": "packages/digital-efund/assets/town-odyssey.webm"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/park-view.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/town-display.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-flight.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-billboard-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-community-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-billboard-browser.test.ts",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-community-browser.test.ts",
+              "test/digital-office-venue-browser.test.ts",
+              "test/digital-office-venue-flight.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "验证双向渐黑、公告优先与回退、地图像素、首帧、四栋建筑、二维聊天和场景切换。",
+            "verifiedCommit": "c7d7cd99e8ec36926f25369a466546830dc92e92",
+            "completedAt": "2027-01-01T10:36:41.856Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过。",
+            "verifiedCommit": "c7d7cd99e8ec36926f25369a466546830dc92e92",
+            "completedAt": "2027-01-01T10:36:41.856Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 离线实录完整的新年、奥德赛、新年一轮，确认两个方向均先渐黑再亮起。实测四栋建筑首次进入和再次进入时长。"
+        },
+        "acceptanceCriteria": [
+          "无组织媒体时公告栏依次播放新年视频和奥德赛视频，双向渐黑，放大和收起连续播放",
+          "不覆盖用户已有的组织媒体，不启用声音",
+          "地图点击进场在首帧就绪后缩短到 720 毫秒，保留权限、名单和返回行为"
+        ],
+        "risks": [
+          "进场计时使用本地模拟服务，真实耗时还受网络和图形性能影响。"
+        ],
+        "generatedAt": "2027-01-01T10:36:41.856Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=1",
+        "test/digital-office-billboard-browser.test.ts",
+        "test/digital-office-community-browser.test.ts",
+        "test/digital-office-venue-flight.test.ts"
+      ],
+      "timeoutMs": 360000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
