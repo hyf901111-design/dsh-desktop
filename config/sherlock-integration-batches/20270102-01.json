@@ -1,0 +1,252 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20270102-01",
+  "branch": "codex/integration/20270102-01",
+  "baseMainCommit": "546cc7e5176d095048ce8d9df308ef62503658b1",
+  "expectedMainCommit": "546cc7e5176d095048ce8d9df308ef62503658b1",
+  "createdAt": "2027-01-01T20:04:02.164Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "小镇建筑点击即时放大与主人通过对话更新主智能体的记忆和角色",
+        "branch": "codex/feat/town-first-zoom-20270102",
+        "baseCommit": "546cc7e5176d095048ce8d9df308ef62503658b1",
+        "tipCommit": "e36a021aba8949de23c535842b8db775aaaaddb0",
+        "commits": [
+          {
+            "commit": "d22864134c9fc64cbda3606fef1f877491fa51ae",
+            "parents": [
+              "546cc7e5176d095048ce8d9df308ef62503658b1"
+            ],
+            "subject": "点击小镇建筑即放大地图，等待名单和室内首帧期间保持镜头推进"
+          },
+          {
+            "commit": "e36a021aba8949de23c535842b8db775aaaaddb0",
+            "parents": [
+              "d22864134c9fc64cbda3606fef1f877491fa51ae"
+            ],
+            "subject": "让主智能体按主人明确指令保存记忆或调整角色并在原对话反馈"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-flight.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-ground.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/athena.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/primary-identity.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/primary-identity.js"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/assistant-memories.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/capture-policy.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/memory/service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/owner-directions.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/assistant-owner-memory.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/athena-runtime.test.js"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/owner-directions.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-community-browser.test.ts",
+              "test/digital-office-venue-browser.test.ts",
+              "test/digital-office-community.test.ts",
+              "test/digital-office-venue-flight.test.ts",
+              "test/digital-office-presence.test.js",
+              "test/digital-office-venue-history.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "建筑进入、等待与取消、历史返回和移动状态 43 项通过。",
+            "verifiedCommit": "e36a021aba8949de23c535842b8db775aaaaddb0",
+            "completedAt": "2027-01-01T20:04:00.001Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/owner-directions.test.ts",
+              "test/assistant-owner-memory.test.ts",
+              "test/primary-identity.test.js",
+              "test/messaging-group-assistant-turn.test.ts",
+              "test/assistant-memory-sync.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "指令识别、长期记忆读写与同步、分身身份与群聊路由 75 项通过。",
+            "verifiedCommit": "e36a021aba8949de23c535842b8db775aaaaddb0",
+            "completedAt": "2027-01-01T20:04:00.001Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/messaging-desktop.test.ts",
+              "test/athena-runtime.test.js",
+              "-t",
+              "primary assistant owner directions|primary twin"
+            ],
+            "outcome": "passed",
+            "summary": "主智能体私聊和群聊更新回执与后续提示词 13 项通过。",
+            "verifiedCommit": "e36a021aba8949de23c535842b8db775aaaaddb0",
+            "completedAt": "2027-01-01T20:04:00.001Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过。",
+            "verifiedCommit": "e36a021aba8949de23c535842b8db775aaaaddb0",
+            "completedAt": "2027-01-01T20:04:00.001Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 实测直接点击办公区和剧院，在名单延迟 2300 ms 时约 22 和 26 ms 首次可见放大。消息服务结合临时 SQLite 验证主人引用分身回复、再开配置和后续群聊风格，验证长期记忆重开、关闭与写入失败回执。"
+        },
+        "acceptanceCriteria": [
+          "在地图点击富凯办公区、方达剧院即可看到放大，等待进入时仍允许取消，原有进入权限不变",
+          "主智能体按主人的明确指令区分长期记忆和角色调整，写入后在同一对话确认，失败明确说明",
+          "排除其他群成员、子智能体和转述，保持群聊和私聊风格隔离"
+        ],
+        "risks": [
+          "名单请求和室内首帧耗时仍影响到达可操作时间。",
+          "仅处理主人当前消息中明确的指令，不根据引用正文、附件或模型输出修改配置。验证使用隔离测试数据。"
+        ],
+        "generatedAt": "2027-01-01T20:04:00.001Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=1",
+        "test/digital-office-community-browser.test.ts",
+        "test/digital-office-venue-browser.test.ts",
+        "test/digital-office-community.test.ts",
+        "test/digital-office-venue-flight.test.ts",
+        "test/digital-office-presence.test.js",
+        "test/digital-office-venue-history.test.ts"
+      ],
+      "timeoutMs": 420000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=1",
+        "test/owner-directions.test.ts",
+        "test/assistant-owner-memory.test.ts",
+        "test/primary-identity.test.js",
+        "test/messaging-group-assistant-turn.test.ts",
+        "test/assistant-memory-sync.test.ts"
+      ],
+      "timeoutMs": 420000
+    },
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=1",
+        "test/messaging-desktop.test.ts",
+        "test/athena-runtime.test.js",
+        "-t",
+        "primary assistant owner directions|primary twin"
+      ],
+      "timeoutMs": 420000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}
