@@ -62,7 +62,8 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true, revision }), { once: true })
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
-    if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library') send({ venueReady: venue })
+    if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library')
+      send({ venueReady: venue, flat: !!document.getElementById('town-2d-room') })
   })
   // A coalesced move and release may both reach the cross-process frame
   // before Chromium applies pointer capture in the host. Report only the
@@ -974,21 +975,24 @@ export function mountDigitalOffice(
       return {mine:reply.body.mine === true, shares:reply.body.shares as string[]}
     }})
   }
+  // Chat-only theater visits must never subscribe to a live projection
+  // or count as viewers, including after a roster refresh.
+  const watching = () => active() && entered === 'theater' && !scene.frame.hasAttribute('data-town-2d')
   let canProject = !theater?.connect, audience = false
   let soundEpoch = 0
   const narrator = theater && theaterNarration(doc, {
-    active: () => active() && entered === 'theater' && canProject,
+    active: () => watching() && canProject,
     speaker: () => voice.speaker(lastSnapshot?.agents),
     speaking: on => voice.setReading(on),
     changed: reading => {
-      if (active() && entered === 'theater') scene.port.postMessage({reading, revision})
+      if (watching()) scene.port.postMessage({reading, revision})
     },
     send: samples => {
       if (stage && soundEpoch && canProject) stage.postMessage(theaterAudio(soundEpoch, samples))
     },
   })
   const projection = theater && mountTheaterHost(scene.frame, theater,
-    () => active() && entered === 'theater', () => sessionId,
+    watching, () => sessionId,
     projectDrop => scene.port.postMessage({projectDrop, revision}),
     () => audience,
     () => scene.port.postMessage({stageIn:{type:'notice',reason:'occupied'},revision}), narrator)
@@ -1009,15 +1013,15 @@ export function mountDigitalOffice(
     stage=undefined
   }
   function connectStage() {
-    if (!theater?.connect || stage || !active() || entered!=='theater' || lastSnapshot?.venue!=='theater') return
+    if (!theater?.connect || stage || !watching() || lastSnapshot?.venue!=='theater') return
     if (rejected && rejected.version===lastSnapshot.version) return
     const link = stage = theater.connect(sessionId)
     stageWatch=win.setInterval(()=>{
-      if (!active() || entered!=='theater') disconnectStage()
+      if (!watching()) disconnectStage()
       else link.postMessage({op:'present'})
     },5000)
     link.onmessage = ({data}) => {
-      if (!active() || stage!==link || entered!=='theater') return
+      if (!watching() || stage!==link) return
       if (data?.type==='stage' || data?.type==='personal' || data?.type==='offline') {
         const allowed = data.type==='personal' || data.type==='stage' && data.mine===true
         soundEpoch = data.type==='stage' && allowed && data.viewers > 0 ? data.epoch : 0
@@ -1214,6 +1218,7 @@ export function mountDigitalOffice(
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
+        scene.frame.toggleAttribute('data-town-2d', data.flat === true)
         refreshVenueBalance()
         if (venue==='theater') connectStage()
         else disconnectStage()
@@ -1306,7 +1311,7 @@ export function mountDigitalOffice(
       return
     }
     if (data?.stageOut) {
-      if (active() && entered==='theater') {
+      if (watching()) {
         if (data.stageOut.op === 'release' || data.stageOut.op === 'grant') narrator?.stop()
         // MessagePortMain receives null for an ArrayBuffer in the transfer
         // list. Clone once at the Electron boundary. Pure DOM ports transfer.
@@ -1344,7 +1349,7 @@ export function mountDigitalOffice(
       projection?.screen(data.screen)
       return
     }
-    if (data?.screenRelease && entered === 'theater' && active()) {
+    if (data?.screenRelease && watching()) {
       projection?.screenRelease(data.screenRelease)
       return
     }
@@ -1368,7 +1373,7 @@ export function mountDigitalOffice(
     if (data.data.action === 'theater') {
       const rev = revision
       let result: OfficeReply = closed
-      if (projection && entered === 'theater' && active() && (canProject || data.data.command?.op==='close')) {
+      if (projection && watching() && (canProject || data.data.command?.op==='close')) {
         try {
           result = { status: 200, body: { projection: await projection.request(data.data.command) } }
         } catch (err) {
@@ -1376,14 +1381,14 @@ export function mountDigitalOffice(
           result = { status: 400, body: { error: /^[\u3400-\u9fffA-Z][^/\\\n]{1,110}$/u.test(message) ? message : '内容暂时无法放映，请重试或选择其他文件。' } }
         }
       }
-      if (!disposed) scene.port.postMessage({id: data.id, result: active() && rev === revision && entered === 'theater' ? result : closed})
+      if (!disposed) scene.port.postMessage({id: data.id, result: watching() && rev === revision ? result : closed})
       return
     }
     const { action, text, version, fromVenue } = data.data
     const scope = sessionId
     const attempt = revision
     if (['talks','talk-members','reserve-talk','cancel-talk'].includes(action)) {
-      const available = () => active() && entered === 'theater' && attempt === revision && scope === sessionId
+      const available = () => watching() && attempt === revision && scope === sessionId
       const read = action === 'talks' || action === 'talk-members'
       const allowed = read || (data.authorized && scene.frame.clientWidth && scene.frame.clientHeight)
       const result = available() && allowed

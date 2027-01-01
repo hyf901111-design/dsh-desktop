@@ -5,6 +5,7 @@ import { build } from 'esbuild'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { venuePlans } from '../packages/digital-efund/tools/seating.mjs'
 import { officeFixture } from './digital-office-fixture'
+import { boot as libraryBoot, shell as libraryShell } from './digital-office-library-fixture'
 
 const pageShell = `<!doctype html><html data-odyssey-theme="dark"><head>
 <style>body{margin:0;background:#262626;color:#eee}
@@ -312,3 +313,104 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await browser.close()
   }
 }, 540000)
+
+it('keeps the map and venue chat usable when Chromium disables WebGL', async () => {
+  const pw = await import(
+    process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
+  )
+  const client = await build({
+    stdin: { contents: libraryBoot, resolveDir: process.cwd() },
+    loader: { '.css': 'text' }, define: { 'process.env.NODE_ENV': '"production"' },
+    bundle: true, write: false, format: 'iife', minify: true, target: 'chrome120',
+  })
+  const pages = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
+  const browser = await pw.chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--disable-webgl', '--disable-gpu'],
+  })
+  const f = officeFixture()
+  const entries: string[] = []
+  const errors: string[] = []
+  try {
+    const tab = await browser.newPage({ viewport: { width: 1320, height: 922 } })
+    tab.setDefaultTimeout(8000)
+    tab.on('pageerror', (e: Error) => errors.push(e.message))
+    tab.on('console', (m: any) => {
+      if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text().slice(0, 180))
+    })
+    await tab.route('**/*', (r: any) => r.request().url() === 'http://localhost/'
+      ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: libraryShell })
+      : (errors.push('unexpected request'), r.abort()))
+    await tab.exposeFunction('officeRequest', (data: { action: string; venue: string }) => {
+      if (data.action === 'enter-venue') entries.push(data.venue)
+      return f.request(data)
+    })
+    await tab.exposeFunction('loadCatalog', async () => [])
+    await tab.goto('http://localhost/')
+    await tab.addScriptTag({ content: client.outputFiles[0]!.text })
+    await tab.evaluate((pages: unknown) => {
+      const host = window as any
+      host.theater = { connect() { throw Error('2D mode joined the live screening') } }
+      host.attach(pages)
+    }, pages)
+    const scene = tab.frameLocator('[data-digital-office=scene]')
+    const home = scene.locator('#venue-home[open]')
+    const back = scene.locator('#town-back')
+    const field = scene.locator('#message')
+    await scene.locator('#view').waitFor({ state: 'attached' })
+    expect(await scene.locator('#view').evaluate((v: HTMLCanvasElement) => !v.getContext('webgl2'))).toBe(true)
+    await home.locator('.park-ground:not([hidden])').waitFor()
+    expect(await scene.locator('#loading').isVisible()).toBe(false)
+    expect(await scene.locator('#town-hills, #town-fountain').evaluateAll(
+      (els: HTMLElement[]) => els.every(el => !el.offsetWidth))).toBe(true)
+    expect(entries).toEqual([])
+    await home.locator('#town-board').click()
+    await scene.locator('#town-reader[open][data-ready]').waitFor()
+    await tab.keyboard.press('Escape')
+    await scene.locator('#town-reader').waitFor({ state: 'hidden' })
+    const side = tab.frameLocator('[data-digital-office=conversation]')
+    const note = '下午三点开始，无需回复'
+    const route = ['office', 'mcdonalds', 'library', 'theater', 'office'] as const
+    for (const venue of route) {
+      const card = home.locator('[data-venue="' + venue + '"]')
+      if (venue === 'library') await card.press('Space')
+      else await card.click()
+      await back.waitFor()
+      await scene.locator('#town-2d-room[data-venue="' + venue + '"] canvas').waitFor()
+      expect(await home.count()).toBe(0)
+      await expect.poll(() => tab.locator('[data-digital-office=scene]').getAttribute('title')).toContain(venuePlans[venue].name)
+      if (process.env.OFFICE_PRESENCE_CAPTURE)
+        await tab.screenshot({ path: resolve(process.env.OFFICE_PRESENCE_CAPTURE, 'flat-' + venue + '.png') })
+      if (entries.length === 1) {
+        await field.fill(note)
+        await field.press('Enter')
+        await expect.poll(() => field.inputValue()).toBe('')
+        await side.getByText(note, { exact: true }).waitFor()
+        await field.fill('数字富凯草稿')
+      } else {
+        expect(await field.inputValue()).toBe(venue === 'office' ? '数字富凯草稿' : '')
+      }
+      if (venue === 'library') {
+        await tab.getByRole('button', { name: '查找共享文件' }).click()
+        await tab.getByRole('button', { name: '关闭他人共享' }).click()
+        await field.waitFor()
+        await tab.setViewportSize({ width: 738, height: 922 })
+        await tab.getByRole('button', { name: '查找共享文件' }).press('Enter')
+        await tab.getByRole('button', { name: '关闭他人共享' }).click()
+        await field.waitFor()
+        if (process.env.OFFICE_PRESENCE_CAPTURE)
+          await tab.screenshot({ path: resolve(process.env.OFFICE_PRESENCE_CAPTURE, 'flat-compact.png') })
+        await tab.setViewportSize({ width: 1320, height: 922 })
+      }
+      await back.click()
+      await home.locator('.park-ground:not([hidden])').waitFor()
+      await expect.poll(() => side.locator('#room-feed').innerText()).toBe('')
+    }
+    expect(entries).toEqual(route)
+    expect(f.delivered).toEqual([])
+    expect(errors).toEqual([])
+  } finally {
+    f.service.dispose()
+    await browser.close()
+  }
+}, 60000)

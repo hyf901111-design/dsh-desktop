@@ -147,6 +147,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   let back = false,
     busy = false
   let deferred = false
+  let flat = false
   let commit: ((venue: Venue, resume: boolean) => Promise<boolean | undefined>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
   let journey: { key: Venue; duration: number; returning: boolean; began?: number } | undefined
@@ -191,7 +192,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     if (hills.active) hills.pose()
   }
   function visit(prop: typeof fixtures[number], press?: PointerEvent, outer?: HTMLElement) {
-    if (busy || drag || !dialog.open || visiting()) return
+    if (busy || drag || !dialog.open || visiting() || (flat && prop !== board)) return
     highlight()
     error.hidden = true
     if (prop === hills) hills.open(press, outer)
@@ -204,7 +205,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     return root.dataset.odysseyTheme ? root.dataset.odysseyTheme === 'dark' : root.hasAttribute('data-night')
   }
   window.addEventListener('odyssey:town-market', () => {
-    if (!busy && !drag) {
+    if (!flat && !busy && !drag) {
       if (board.active) board.hide()
       if (fountain.active) fountain.hide()
       highlight()
@@ -274,7 +275,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     updateTheme()
     life?.show(active)
     board.show()
-    hills.show()
+    if (!flat) hills.show()
   }
   const theme = new MutationObserver(() => {
     if (lastTheme !== undefined) updateTheme()
@@ -375,7 +376,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   }
   function finishEntry() {
     close()
-    focusControl(document.getElementById('view'))
+    focusControl(flat ? document.getElementById('town-back') : view)
   }
   // A hover can finish lifting the roof before the room is ready. Check
   // once on departure, then only at the end of its opacity transition.
@@ -468,7 +469,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
           finishEntry()
           return true
         }
-        if (reduced.matches || document.hidden) return finishEntry()
+        if (flat || reduced.matches || document.hidden) return finishEntry()
         hills.depart()
         journey = { key, duration: resuming ? 1050 : 1290, returning: false }
         dialog.setAttribute('data-entering', '')
@@ -628,6 +629,13 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     showMap,
     refreshStreet,
     decodeMap,
+    use2D() {
+      flat = true
+      hills.hide()
+      fountain.hide()
+      hills.button.hidden = fountain.button.hidden = true
+      return (key: Venue) => buildings[key][townDark() ? 1 : 0]
+    },
     attachHills: hills.materials,
     resumeHouse: hills.resumeHouse,
     resumeOffice: () => accept('office', true, true),

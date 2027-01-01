@@ -24,7 +24,7 @@ installKnowledgeSidebar({service})
 window.addEventListener('sherlock:knowledge-open', event => window.management=event.detail.section)
 window.attach=pages=>{window.office=mountDigitalOffice(document.querySelector('main'),pages,()=>true,window.officeRequest,undefined,{
  topbar:document.querySelector('header'),mount:()=>({theme(){},dispose(){}})
-},undefined,(node,active)=>mountLibraryCatalog(node, active, {
+},window.theater,(node,active)=>mountLibraryCatalog(node, active, {
     received: window.loadCatalog,
     receipts: window.loadReceipts,
     withdraw: window.withdrawShare,
