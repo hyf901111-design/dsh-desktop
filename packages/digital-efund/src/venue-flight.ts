@@ -1,6 +1,9 @@
 import type { MapView } from './community'
 
 export const flightZoom = 1.61
+// Timed from the first rendered frame. The return to the square keeps
+// its wider reveal, independent of the shorter push into a building.
+export const flightDuration = { enter: 720, resume: 650, return: 1190 } as const
 
 // Inverse-project the remainder of the map flight, in park metres.
 // With z = 1 + .61t, each edge is ((t-1)pan ± half)/z + t*aim.

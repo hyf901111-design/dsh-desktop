@@ -106,6 +106,10 @@
   opacity: 0;
   transition: opacity 325ms 35ms ease-in-out;
 }
+#venue-home:not([data-returning]) button[data-opening] .venue-roof {
+  /* A tap has no hover lead-in. Reveal the interior before the dissolve. */
+  transition: opacity 155ms ease-out;
+}
 #community-map button::before {
   content: '';
   position: absolute;

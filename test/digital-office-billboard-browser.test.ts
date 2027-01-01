@@ -3,7 +3,7 @@ import { pathToFileURL } from 'node:url'
 import { expect, it } from 'vitest'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 
-it('keeps the town film playing through approach, respects private playlists and releases the decoder on exit', async () => {
+it('fades between both town films, keeps the close-up in sync and respects private playlists', async () => {
   const pw = await import(
     process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
   )
@@ -63,7 +63,7 @@ it('keeps the town film playing through approach, respects private playlists and
       () => (document.querySelector('#town-board video') as HTMLVideoElement)?.currentTime > 0.1,
     )
     const src = await board.locator('video').evaluate((v: HTMLVideoElement) => {
-      if (!v.loop || !v.muted || v.paused) throw Error('not a muted loop')
+      if (v.loop || !v.muted || v.paused || v.duration !== 8) throw Error('expected the New Year film first')
       ;(window as any).original = v
       return v.src
     })
@@ -76,6 +76,35 @@ it('keeps the town film playing through approach, respects private playlists and
         .evaluate((v: HTMLVideoElement) => v === (window as any).original && !v.paused && v.currentTime > 0),
     ).toBe(true)
     expect(await reader.getByRole('button').count()).toBe(1)
+    const transition = async (screen: typeof board, duration: number) =>
+      screen.locator('.town-screen').evaluate(async (surface: HTMLElement, expected: number) => {
+        const original = surface.querySelector('video')!
+        original.currentTime = original.duration - 0.12
+        const limit = performance.now() + 5000
+        let outgoing = false, black = false, incoming = false
+        while (performance.now() < limit) {
+          await new Promise(requestAnimationFrame)
+          const video = surface.querySelector('video')!
+          const filter = getComputedStyle(video).filter
+          const value = Number(filter.match(/brightness\(([\d.]+)\)/)?.[1] ?? 1)
+          if (video === original && value > 0.05 && value < 0.95) outgoing = true
+          if (value < 0.05) black = true
+          if (video !== original && value > 0.05 && value < 0.95) incoming = true
+          if (video !== original && value >= 0.99 && video.currentTime > 0.1) {
+            if (!outgoing || !black || !incoming || video.paused || !video.muted || video.duration !== expected)
+              throw Error(JSON.stringify({outgoing,black,incoming,duration:video.duration,paused:video.paused}))
+            return video.src
+          }
+        }
+        throw Error('town display did not advance')
+      }, duration)
+    const second = await transition(reader, 8.5)
+    expect(second).not.toBe(src)
+    await close()
+    expect(await board.locator('video').getAttribute('src')).toBe(second)
+    expect(await transition(board, 8)).toBe(src)
+    await board.click()
+    await reader.waitFor()
     await page.evaluate(() => {
       ;(window as any).playlist = {
         id: 9,
@@ -89,7 +118,7 @@ it('keeps the town film playing through approach, respects private playlists and
     })
     await close()
     await board.locator('.town-screen[data-published] img').waitFor()
-    expect(await page.evaluate(() => (window as any).released)).toContain(src)
+    expect(await page.evaluate(() => (window as any).released)).toEqual(expect.arrayContaining([src, second]))
     await board.click()
     await reader.waitFor()
     await reader.locator('video').waitFor()
@@ -109,7 +138,7 @@ it('keeps the town film playing through approach, respects private playlists and
       ;(window as any).playlist.media.revision = 5
     })
     await close()
-    await page.waitForFunction(() => (document.querySelector('#town-board video') as HTMLVideoElement)?.loop)
+    await board.locator('.town-screen:not([data-published]) video').waitFor()
     expect(await page.evaluate(() => (window as any).hits)).toEqual([
       [9, 4, 0],
       [9, 4, 1],
