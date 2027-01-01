@@ -156,7 +156,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   let flat = false
   let commit: ((venue: Venue, resume: boolean) => Promise<boolean | undefined>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
-  let journey: { key: Venue; duration: number; returning: boolean; began?: number } | undefined
+  let approach: Animation | undefined
+  let journey: { key: Venue; duration: number; returning: boolean; began?: number; startTravel?: number } | undefined
   let drag: { press: PointerEvent; sx: number; sy: number; moved: boolean } | undefined
   let lit: HTMLElement | undefined
   let unit = 0,
@@ -338,7 +339,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     if (!dialog.open || !dialog.clientWidth || !dialog.clientHeight) return
     // If the pane changes shape during the brief dissolve, keep the
     // registered camera and cover the new viewport with the same pixels.
-    if (journey && !journey.returning && w && h) {
+    if ((approach || (journey && !journey.returning)) && w && h) {
       map.style.scale = String(Math.max(dialog.clientWidth / w, dialog.clientHeight / h))
       return
     }
@@ -354,7 +355,40 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   }
   const bounds = new ResizeObserver(measure)
   bounds.observe(dialog)
+  function aim(key: Venue) {
+    const { box } = cards.get(key)!
+    const crop = framing[key].entry
+    const ratio = box.width / crop.width
+    return { x: box.x - ratio * crop.x, y: box.y + ratio * crop.y }
+  }
+  function transform(travel: number, aimX: number, aimY: number) {
+    const scale = 1 + travel * (flightZoom - 1)
+    // Keep these operations separate. The compositor then interpolates
+    // the same curved path as the room camera, including on a panned map.
+    return `translate3d(${dx * (1 - travel)}px,${dy * (1 - travel)}px,0) scale(${scale}) translate3d(${-travel * unit * aimX}px,${-travel * unit * aimY}px,0)`
+  }
+  const approachTravel = 0.98
+  function approachBuilding(key: Venue) {
+    if (approach || flat || !unit || reduced.matches || document.hidden || !map.animate) return
+    const { x, y } = aim(key)
+    ground.cover(flightBounds(mapView(), 0, x, y))
+    // Move only the opaque public map. Loading, choosing an organization
+    // and compiling the first WebGL frame can all outlast this animation.
+    // A brisk push with a long deceleration keeps moving on slow links.
+    // A fast room takes over immediately, without waiting for the tail.
+    approach = map.animate([
+      { transform: transform(0, x, y) },
+      { transform: transform(approachTravel, x, y) },
+    ], { duration: 2550, easing: 'cubic-bezier(.085,.52,.24,1)', fill: 'forwards' })
+  }
+  function stopApproach() {
+    if (!approach) return
+    approach.cancel()
+    approach = undefined
+    ground.cover()
+  }
   function finishJourney() {
+    stopApproach()
     cards.get(selected)?.button.removeAttribute('data-opening')
     highlight()
     drag = pending = journey = undefined
@@ -424,19 +458,24 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       } else finishEntry()
       return
     }
+    if (approach && began !== undefined) {
+      // Sample on the frame *after* presentation. During a slow WebGL draw
+      // the compositor keeps moving but that frame's animation time is frozen.
+      // Sampling there would rewind the map when the main thread catches up.
+      journey.startTravel = approachTravel * (approach.effect?.getComputedTiming().progress ?? 0)
+      stopApproach()
+    }
     // Use the same registered crop in both directions. The original pan and
     // zoom are retained even when the user has orbited the room a full turn.
     const t = returning ? 1 - elapsed : elapsed
     const card = cards.get(key)!
-    const { travel, opacity, progress } = arrivalTiming(key, t)
-    const scale = 1 + travel * (flightZoom - 1)
+    const { travel: step, opacity, progress } = arrivalTiming(key, t)
+    const start = journey.startTravel ?? 0
+    const travel = start + (1 - start) * step
     // Keep the opening aligned with the live room as the map moves.
     const crop = framing[key].entry
-    const ratio = card.box.width / crop.width
-    const aimX = card.box.x - ratio * crop.x, aimY = card.box.y + ratio * crop.y
-    const x = dx - travel * (dx + unit * aimX * scale)
-    const y = dy - travel * (dy + unit * aimY * scale)
-    map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
+    const { x: aimX, y: aimY } = aim(key)
+    if (!approach) map.style.transform = transform(travel, aimX, aimY)
     dialog.style.opacity = String(opacity)
     if (!returning && opacity === 0) releaseMap()
     else if (!returning) retireOutside(travel, aimX, aimY)
@@ -460,6 +499,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     cards.get(key)!.button.setAttribute('data-opening', '')
     highlight()
     dialog.setAttribute('aria-busy', 'true')
+    if (!resuming) approachBuilding(key)
     if (!commit) {
       pending = { key, resuming }
       return
@@ -467,9 +507,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     try {
       const entered = await commit(key, resuming)
       if (entered === undefined) {
-        busy = false
-        cards.get(key)!.button.removeAttribute('data-opening')
-        dialog.removeAttribute('aria-busy')
+        finishJourney()
+        measure()
         return
       }
       if (entered) {
@@ -488,9 +527,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     } catch (err) {
       if (!signal.aborted) console.error(err)
     }
-    busy = false
-    cards.get(key)!.button.removeAttribute('data-opening')
-    dialog.removeAttribute('aria-busy')
+    finishJourney()
+    measure()
     error.textContent = '暂时无法进入，请重试'
     error.hidden = false
   }
@@ -634,6 +672,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     },
     get deferred() {
       return deferred
+    },
+    get approaching() {
+      return !!approach
     },
     showMap,
     refreshStreet,

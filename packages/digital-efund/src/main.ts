@@ -598,6 +598,19 @@ async function start() {
     if (switching || signal.aborted) return false
     switching = true
     try {
+      // Let Chromium submit the public map animation before synchronous
+      // scene assembly or a fast cached reply can occupy the first frame.
+      if (home.approaching) {
+        await new Promise<void>(resolve => {
+          const frame = requestAnimationFrame(() => {
+            clearTimeout(timeout)
+            setTimeout(resolve, 0)
+          })
+          // The pane can go into the background before the frame runs.
+          const timeout = setTimeout(() => { cancelAnimationFrame(frame); resolve() }, 80)
+        })
+        if (signal.aborted || !home.visible) return false
+      }
       const level = next === venue ? world : await load(next)
       if (signal.aborted) return false
       // Confirm even a cached room only after it has loaded. During the
