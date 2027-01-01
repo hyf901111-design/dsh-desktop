@@ -432,6 +432,7 @@ export function mountAppFactory(doc: Document, host: WorkspaceSurfaceHost, fileP
         const valid = () => mark === epoch && current(p) && getFactoryProfile() === p.owner && p.html === office.html
         if (valid()) officePreview = mountDigitalOffice(frameHost, office, valid, data => projects.office(p.owner, data),
           officeSessions, officeSettings ? { topbar: header, ...officeSettings } : undefined, {
+            profile: p.owner,
             collection: session => clientTheaterCollection(doc, p.owner, session),
             connect(session) {
               const {port1,port2} = new MessageChannel()

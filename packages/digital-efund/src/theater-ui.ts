@@ -7,6 +7,8 @@ import { mountConsole } from './presenter-console'
 import { mountTalkDisplay } from './talk-display'
 import { speakerEye, speakerLens } from './presenter-view'
 import { mountProjectionDesk } from './projection-desk'
+import { waitForTalk } from './agent-talk'
+import type { ProjectionItem } from './projection-link'
 import { liveTheater } from './live-theater'
 import { mediaTypes, Projector, timeCode } from './projector'
 import {
@@ -888,9 +890,47 @@ export function mountTheater(
     )
       renderMode()
   }
+  function stageOccupied() {
+    return approaching || consolePad.active || !!me()?.journey || program.active || player.loaded ||
+      !!desk?.loading || live?.status === 'occupied'
+  }
+  async function present(item: ProjectionItem, stop: AbortSignal) {
+    if (!active || !live || !desk) throw Error('请先进入已联机的组织剧院。')
+    await waitForTalk(() => live.status !== 'connecting', stop, 6000, '剧院尚未联机。')
+    if (!active || live.status === 'offline') throw Error('当前未连接组织直播，无法演讲。')
+    if (stageOccupied()) throw Error('讲台已占用或正在放映。')
+    if (!await live.claim(true, stop)) {
+      stop.throwIfAborted()
+      throw Error('未能取得讲台，可能已有主持人。')
+    }
+    const epoch = live.hostEpoch
+    if (epoch === undefined) throw Error('当前未连接组织直播，无法演讲。')
+    try {
+      stop.throwIfAborted()
+      if (!active || !live.allowed || !beginStage(false)) throw Error('暂时无法到达讲台。')
+      await waitForTalk(() => {
+        if (!active || !live.allowed || live.hostEpoch !== epoch || (!approaching && !consolePad.active))
+          throw Error('已失去讲台，演讲中断。')
+        return consolePad.active
+      }, stop, 20000, '上台超时。')
+      const pages = await desk.present(item, stop)
+      if (!active || live.hostEpoch !== epoch || !live.allowed) throw Error('讲台已交接，演讲中断。')
+      return pages
+    } finally {
+      // A manual handoff or reconnect can already have changed the epoch.
+      // Only release the lectern acquired by this request.
+      if (live.hostEpoch === epoch) {
+        desk.end()
+        live.release()
+        await waitForTalk(() => live.hostEpoch !== epoch, signal, 4500, '讲台释放尚未确认。')
+      }
+    }
+  }
   return {
     step,
     follow,
+    present,
+    get occupied() { return stageOccupied() },
     suspend() {
       cinema.setLightsOff()
       program.reset()

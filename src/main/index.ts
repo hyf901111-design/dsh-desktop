@@ -120,6 +120,8 @@ import { installPresentation } from './presentation/service'
 import { PresentationStore } from './presentation/store'
 import { assistantPresentation } from './presentation/assistant-presentation'
 import { renderPresentationArchive } from './presentation/archive-renderer'
+import { agentTheaterClient } from './agent-theater-client'
+import { createAgentTheater } from './agent-theater'
 import { theaterSessions } from './theater-sessions'
 import { projectResearchBoard } from './theater-board-window'
 import { historySessionId } from '../shared/history-search'
@@ -929,7 +931,7 @@ const factoryProfile = () => {
 }
 function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, imageCanvases: ImageFactoryCanvases, chatReviews:ChatAppReviews,
   messaging: Pick<ReturnType<typeof registerMessaging>['service'], 'primaryTownAvatar' | 'townStudioAgents' | 'primaryVoice' | 'refreshAnnouncements'>,
-  knowledge: KnowledgeStore): void {
+  knowledge: KnowledgeStore) {
   const userData = app.getPath('userData')
   const wallpapers = new CustomHomeWallpaperStore(userData)
   registerHomeThemePreferences(ipcMain, () => mainWindow, userData, id => wallpapers.has(id))
@@ -1225,6 +1227,7 @@ function registerHarnessHandlers(researchCanvasStorage: ResearchCanvasStorage, i
       resolveExportSource: (value) => researchFilePreviewRegistry!.resolveExportSource(value)
     }
   })
+  return digitalOffice
 }
 
 async function executeDesktopMenuCommand(command: DesktopMenuCommand): Promise<void> {
@@ -2064,7 +2067,16 @@ async function bootstrap(): Promise<void> {
   let saveMessagingSchedule: ConstructorParameters<typeof AthenaService>[0]['scheduleMessage']
   let isGroupScheduledSession = (_id: unknown) => false
   const assistantMemories = new AssistantMemories(join(app.getPath('userData'), 'assistant-memory'), safeStorage)
+  let theaterTasks: ReturnType<typeof createAgentTheater> | undefined
   athena = new AthenaService({
+    async theater(owner, operationId, args, signal, view) {
+      if (!theaterTasks || integrationOwner() !== owner) throw Error('请先登录并打开客户端。')
+      if (view?.app === 'presentation' && args.action !== 'status') {
+        if (!visibleAthenaView(view, owner)) throw Error('演示文稿已切换，请先保存。')
+        await athenaNavigate({ operation: 'flush', app: 'presentation', from: view }, AbortSignal.any([signal, AbortSignal.timeout(7000)]))
+      }
+      return theaterTasks.execute(owner, operationId, args, signal)
+    },
     root: join(app.getPath('userData'), 'athena'),
     runtime: () => runtime?.snapshot().url,
     token: researchContext.token,
@@ -2269,7 +2281,11 @@ async function bootstrap(): Promise<void> {
       }
       if (!visibleAthenaView(view, turn.owner)) throw Error('当前工作区已变化。')
       if (view.generation) return clientCapabilities.athenaWorkspace(view, action, turn, signal)
-      const writable = allowsAthenaApp(turn.text, view.app, 'write')
+      const writable = allowsAthenaApp(turn.text, view.app, 'write', turn.primary && turn.ownerApps)
+      const management = clientCapabilities.athenaManagement(view, turn,
+        () => turn.isCurrent() && visibleAthenaView(view, turn.owner), signal)
+      if (management && action.operation === 'execute' &&
+          management.capabilities.some(entry => entry.id === action.capability)) return management.execute(action)
       if (view.app === 'knowledge') {
         const context = { owner: turn.owner, sessionId: turn.sessionId, documentId: turn.sessionId, mode: 'knowledge' as const,
           editable: writable, selectedBlockIds: [] }
@@ -2290,7 +2306,8 @@ async function bootstrap(): Promise<void> {
         }
       }
       if (view.app === 'plugin' && integrationService) {
-        if (action.operation === 'catalog') return { mode: view.app, capabilities: [capability('plugins.list', '查看当前账号和客户端内置插件的名称、版本及状态。')] }
+        if (action.operation === 'catalog') return { mode: view.app, capabilities: [
+          ...(management?.capabilities ?? []), capability('plugins.list', '查看当前账号和客户端内置插件的名称、版本及状态。')] }
         if (action.capability === 'plugins.list' && !Object.keys(action.arguments).length) {
           const plugins = Object.values(integrationService.store.snapshot().plugins)
             .filter(item => item.owner === 'bundled' || item.ownerAccountId === turn.owner).slice(0, 50)
@@ -2309,7 +2326,8 @@ async function bootstrap(): Promise<void> {
       }
       if (view.app === 'scheduled') {
         const sessionId = 'athena-watch-' + createHash('sha256').update(turn.owner).digest('hex')
-        if (action.operation === 'catalog') return { mode: view.app, capabilities: [capability('scheduled.watch.list', '列出此账号从 Athena 创建的行情提醒。'),
+        if (action.operation === 'catalog') return { mode: view.app, capabilities: [...(management?.capabilities ?? []),
+          capability('scheduled.watch.list', '列出此账号从 Athena 创建的行情提醒。'),
           ...(writable ? [capability('scheduled.watch.create', '按用户明确给出的沪深证券代码、涨跌幅阈值和检查间隔创建行情提醒。',
             { symbols: { type: 'array', items: { type: 'string' } }, thresholdPercent: { type: 'number' }, intervalMinutes: { type: 'integer' }, title: { type: 'string' } },
             ['symbols', 'thresholdPercent'])] : [])] }
@@ -2340,7 +2358,10 @@ async function bootstrap(): Promise<void> {
           return { status: 'succeeded', message: '已收藏当前网页。' }
         }
       }
-      if (action.operation === 'catalog') return { mode: view.app, capabilities: [], guidance: '当前停留在应用入口。文档操作需先 use 或 create 进入具体项目。' }
+      if (action.operation === 'catalog') return { mode: view.app, capabilities: [],
+        guidance: turn.ownerApps && turn.groupTools?.includes('computer_use')
+          ? '当前页面没有专用接口。仅用 computer_use 核对并操作用户指定的可见控件，核实结果后反馈。'
+          : '当前仅确认已打开应用入口。文档操作需先 use 或 create 进入具体项目。其他操作需要相应工具回执，不能将打开视为已完成。' }
       throw Error('当前应用没有这项读写能力。')
     },
     async insertImage(view, file, page, turn, signal) {
@@ -2603,6 +2624,38 @@ async function bootstrap(): Promise<void> {
     } catch { /* Unavailable or corrupt sessions stay out of the directory. */ }
     return { id, hasContent }
   }
+  const sessionCatalog = (profile: string, owner: string, active: string, check: () => void) => {
+    return theaterSessions({
+      rpc: taskRpc,
+      allowed: id => !isScheduledSession(id),
+      access: officeSessions, office: athenaFactory?.officeStore(),
+      project: (profile, id) => athenaFactory?.conversationLocation(profile, id)?.projectId,
+      view: id => researchCanvasStorage.peekItem('ework.session.view.v1:' + id),
+      notes: calendarNotes, sheets: knowledgeWorkbooks, decks: presentationStore, images: factoryCanvases,
+      shared: id => !!researchBoardsService?.isSharedSession(id),
+      hasResearch: id => researchBoardsService?.isSharedSession(id)
+        ? knowledgeSessionEvidence(owner, id, 'research').hasContent
+        : ['artifacts', 'files'].some(kind => (researchCanvasStorage.peekItem('sherlock.research.canvas.' + kind + '.v1:' + id)?.length ?? 0) > 2),
+      research: id => {
+        const shared = researchBoardsService?.isSharedSession(id)
+        const canvas = shared ? researchBoardsService!.readSharedCanvas(id)
+          : readStoredResearchCanvas({ getItem: key => researchCanvasStorage.peekItem(key) }, id)
+        const prefix = shared ? 'ework.research.shared-grid.v1:' : 'ework.research.grid.v1:'
+        return {
+          ...canvas,
+          grid: suffix => researchCanvasStorage.peekItem(prefix + id + suffix),
+          calendar: shared ? undefined : nodeId => calendarStore.list({ sessionId: id, nodeId }).events,
+          attachment: shared ? undefined : async (nodeId, authorizationId) =>
+            researchFilePreviewRegistry?.resolveExportSource({ sessionId: id, nodeId, authorizationId }) ?? null,
+          authorize: shared ? () => {
+            if (!researchBoardsService?.isSharedSession(id)) throw Error('共享看板已关闭。')
+            researchBoardsService.authorizeCanvasUse(id, false)
+          } : undefined,
+        }
+      },
+      pdf: deck => renderPresentationArchive(deck, 'pdf')
+    }, { profile, owner, active, check })
+  }
   registerTrustedMainWindowHandler(ipcMain, 'app-factory:theater-sessions', () => mainWindow,
     async (_event, profile: string, active: string, source) => {
       const { owner, generation } = knowledgeIdentity()
@@ -2614,36 +2667,7 @@ async function bootstrap(): Promise<void> {
       if (typeof active !== 'string' || !historySessionId.test(active) || source !== undefined &&
           (!source || typeof source.id !== 'string' || !historySessionId.test(source.id) || typeof source.kind !== 'string'))
         throw Error('会话标识无效。')
-      const sessions = theaterSessions({
-        rpc: taskRpc,
-        allowed: id => !isScheduledSession(id),
-        access: officeSessions, office: athenaFactory?.officeStore(),
-        project: (profile, id) => athenaFactory?.conversationLocation(profile, id)?.projectId,
-        view: id => researchCanvasStorage.peekItem('ework.session.view.v1:' + id),
-        notes: calendarNotes, sheets: knowledgeWorkbooks, decks: presentationStore, images: factoryCanvases,
-        shared: id => !!researchBoardsService?.isSharedSession(id),
-        hasResearch: id => researchBoardsService?.isSharedSession(id)
-          ? knowledgeSessionEvidence(owner, id, 'research').hasContent
-          : ['artifacts', 'files'].some(kind => (researchCanvasStorage.peekItem('sherlock.research.canvas.' + kind + '.v1:' + id)?.length ?? 0) > 2),
-        research: id => {
-          const shared = researchBoardsService?.isSharedSession(id)
-          const canvas = shared ? researchBoardsService!.readSharedCanvas(id)
-            : readStoredResearchCanvas({ getItem: key => researchCanvasStorage.peekItem(key) }, id)
-          const prefix = shared ? 'ework.research.shared-grid.v1:' : 'ework.research.grid.v1:'
-          return {
-            ...canvas,
-            grid: suffix => researchCanvasStorage.peekItem(prefix + id + suffix),
-            calendar: shared ? undefined : nodeId => calendarStore.list({ sessionId: id, nodeId }).events,
-            attachment: shared ? undefined : async (nodeId, authorizationId) =>
-              researchFilePreviewRegistry?.resolveExportSource({ sessionId: id, nodeId, authorizationId }) ?? null,
-            authorize: shared ? () => {
-              if (!researchBoardsService?.isSharedSession(id)) throw Error('共享看板已关闭。')
-              researchBoardsService.authorizeCanvasUse(id, false)
-            } : undefined,
-          }
-        },
-        pdf: deck => renderPresentationArchive(deck, 'pdf')
-      }, { profile, owner, active, check })
+      const sessions = sessionCatalog(profile, owner, active, check)
       const result = source === undefined ? await sessions.catalog() : await sessions.read(source)
       check()
       return result
@@ -2934,11 +2958,33 @@ async function bootstrap(): Promise<void> {
     void factoryBundles?.releaseDraft(owner,id,session.defaultSession,mainWindow?.webContents)?.catch(()=>console.warn('无法清理临时应用预览。'))
   })
   onServiceQuit(()=>chatReviews.cancel())
-  registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews, disposeMessaging.service, knowledge)
+  const digitalOffice = registerHarnessHandlers(researchCanvasStorage, factoryCanvases, chatReviews, disposeMessaging.service, knowledge)
   const scheduledStore = new TaskStore(join(app.getPath('userData'), 'scheduled-tasks.json'), Date.now, prompt => generateTaskTitle(runtime.snapshot().url, prompt))
   isScheduledSession = id => scheduledStore.list().some(task => task.sessionId === id || task.runs.some(run => run.sessionId === id))
   let scheduledLoadError: unknown
   try { await scheduledStore.load() } catch (error) { scheduledLoadError = error; console.error('[scheduled-tasks]', error) }
+  if (digitalOffice) {
+    const client = agentTheaterClient({
+      account: accountService, window: () => mainWindow, profile: factoryProfile, scope: digitalOffice.theaterScope,
+    })
+    registerTrustedMainWindowHandler(ipcMain, 'athena:theater-result', () => mainWindow, (_event, value) => client.result(value))
+    theaterTasks = createAgentTheater({
+      root: join(app.getPath('userData'), 'athena', 'theater'), account: accountService,
+      enter: client.enter, present: client.present,
+      prepare(owner, title) {
+        const profile = factoryProfile()
+        const generation = accountService!.generation
+        const check = () => {
+          if (!profile || integrationOwner() !== owner || generation !== accountService!.generation)
+            throw Error('请在当前账号下重新选择演示。')
+        }
+        check()
+        return sessionCatalog(profile!, owner, '', check).prepare(title)
+      },
+      notify: (owner, message) => disposeMessaging.service.reportTheaterTask(owner, message),
+    })
+    onServiceQuit(() => theaterTasks?.dispose())
+  }
   scheduledStoreForIntegrations = scheduledStore
   const taskVisible = (task: ScheduledTask, owner: string) =>
     (!task.watch || task.watch.ownerAccountId === owner) && (!task.groupOrigin || task.groupOrigin.ownerAccountId === owner) &&

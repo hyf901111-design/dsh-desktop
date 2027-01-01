@@ -4,7 +4,7 @@ import {canonicalConversationComponentInput} from '../../../packages/dsh-researc
 import type {ConversationComponentCapabilityAdapter,ConversationComponentVisibleContext,ConversationComponentExecutionIdentity} from '../../../packages/dsh-research-task-runtime/conversation-component-contract.js'
 import {NO_VISIBLE_CLIENT,VISIBLE_MODE_CHANGED} from '../../../packages/dsh-research-task-runtime/client-visible-binding.js'
 import {createClientCapabilityHost} from '../../../packages/dsh-research-task-runtime/client-capability-host.js'
-import {createClientCapabilityRegistry} from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
+import {createClientCapabilityRegistry,createCapabilityExecutor,type CapabilityCall} from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
 import type {ClientCapabilityContext} from '../../../packages/dsh-research-task-runtime/client-capabilities.js'
 import {allowsAthenaApp} from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import type {AthenaView, AthenaWorkspaceAction} from '../messaging/athena'
@@ -94,7 +94,25 @@ export class ClientCapabilityService{
   const binding=this.binding&&this.current(this.binding.sessionId)
   return binding?{ownerAccountId:binding.owner,sessionId:subject==='document'?binding.documentSessionId:binding.sessionId,mode:binding.mode,generation:binding.generation}:undefined
  }
- async athenaWorkspace(view: AthenaView, action: AthenaWorkspaceAction, authority: {id:string;owner:string;text:string}, signal: AbortSignal){
+ // The management panes can be opened directly from chat without a document
+ // session. Bind the normal handlers and confirmations to the live view token.
+ athenaManagement(view: AthenaView, authority: {id:string;owner:string;text:string;primary?:boolean;ownerApps?:true},
+   visible:()=>boolean, signal:AbortSignal) {
+  if(!authority.primary||!authority.ownerApps||!view.token||!this.options.management||
+      (view.app!=='plugin'&&view.app!=='scheduled')||!allowsAthenaApp(authority.text,view.app,'read',true)) return
+  const current=()=>!signal.aborted&&this.options.owner()===authority.owner&&visible()
+  if(!current()) throw Error('当前应用或账号已切换。')
+  const mode=view.app==='plugin'?'integrations':'scheduled'
+  const context:ClientCapabilityContext={owner:authority.owner,sessionId:authority.id,documentId:view.token,mode,
+   editable:allowsAthenaApp(authority.text,view.app,'write',true),selectedBlockIds:[]}
+  const registry=createClientCapabilityRegistry(this.options.management(authority.text,current))
+  const executor=createCapabilityExecutor(registry,()=>current()?context:undefined)
+  return {
+   capabilities:registry.catalog(context).filter(item=>item.available),
+   execute:(action:Extract<AthenaWorkspaceAction,{operation:'execute'}>)=>executor.execute(action as CapabilityCall,context,signal)
+  }
+ }
+ async athenaWorkspace(view: AthenaView, action: AthenaWorkspaceAction, authority: {id:string;owner:string;text:string;primary?:boolean;ownerApps?:true}, signal: AbortSignal){
   const binding=this.binding&&this.current(this.binding.sessionId)
   const mode=view.app==='note'?'notes':view.app
   if(!binding||binding.documentSessionId!==view.sessionId||binding.generation!==view.generation||binding.owner!==authority.owner||binding.mode!==mode)
@@ -102,7 +120,7 @@ export class ClientCapabilityService{
   const namespace=athenaNamespaces[view.app]
   const allowed=(id:string)=>{
    const entry=capabilitySchema.get(id)
-   return !!namespace&&id.startsWith(namespace)&&!!entry&&(!entry.write||allowsAthenaApp(authority.text,view.app,'write'))
+   return !!namespace&&id.startsWith(namespace)&&!!entry&&(!entry.write||allowsAthenaApp(authority.text,view.app,'write',authority.primary&&authority.ownerApps))
   }
   const input={sessionId:binding.sessionId,turnId:'athena:'+authority.id,expectedMode:binding.mode,authorityId:authority.id,authoritySeq:0,sourceInstruction:authority.text}
   if(action.operation==='catalog'){

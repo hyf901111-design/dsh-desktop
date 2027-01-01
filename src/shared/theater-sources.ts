@@ -22,7 +22,7 @@ export type TheaterMaterial =
   | { kind: 'research'; token: string; count: number }
   | { kind: 'image-factory'; content: CanvasRead }
   | { kind: 'media'; name: string; bytes: Uint8Array }
-  | { kind: 'pdf'; name: string; bytes: Uint8Array; notes?: string[]; visibleNotes?: string[] }
+  | { kind: 'pdf'; name: string; bytes: Uint8Array; notes?: string[]; visibleNotes?: string[]; version?: string }
 
 export type TheaterBoardAction = BoardGesture | { type: 'start'; dark: boolean } | { type: 'close' }
 export type TheaterBoardFrame = { position: BoardPosition; jpeg?: Uint8Array }

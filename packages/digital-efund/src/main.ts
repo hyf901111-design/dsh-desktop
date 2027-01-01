@@ -3,6 +3,7 @@ import * as T from 'three'
 import { buildOffice } from './floor'
 import { buildRestaurant } from './restaurant'
 import { mountTheater } from './theater-ui'
+import { bindAgentTalk, waitForTalk, type TalkEntry } from './agent-talk'
 import { buildLibrary } from './library'
 import { libraryPicker } from './library-picker'
 import { ledger, ledgerSize, stacks } from './library-targets'
@@ -107,6 +108,10 @@ async function start() {
   const returnChat = returning ? connectChat() : undefined
   function showFlatTown() {
     mountFlatTown(home, venue, returnChat ?? connectChat(), signal)
+    if (desktop?.projection) {
+      const unsupported = async () => { throw Error('当前为二维小镇，无法使用剧院直播演讲。') }
+      bindAgentTalk(signal, { enter: unsupported, present: unsupported })
+    }
     void home.decodeMap().then(() => {
       if (!signal.aborted) requestAnimationFrame(revealTown)
     })
@@ -597,9 +602,18 @@ async function start() {
     if (!home.visible) publishVenue()
   }
   let switching = false
-  async function change(next: Venue) {
+  async function change(next: Venue, talk?: TalkEntry) {
     if (switching || signal.aborted) return false
     switching = true
+    // An already connected host can deliver the stage while the room is
+    // still loading. Retain only this entry's latest status, never media.
+    let status: unknown
+    const rememberStage = (event: Event) => {
+      const data = (event as CustomEvent).detail
+      if (data?.type === 'stage' || data?.type === 'offline' || data?.type === 'personal') status = data
+    }
+    if (talk && next === 'theater' && !world.cinema)
+      window.addEventListener('odyssey:theater-live', rememberStage)
     try {
       // Already-loaded rooms can ask for their roster immediately.
       // Allow a paint before building any new room synchronously.
@@ -628,7 +642,7 @@ async function start() {
       if (moving) void moving.then(preparePark)
       else preparePark()
       try {
-        if ((await chat.enterVenue(next)) === false) return undefined
+        if ((await chat.enterVenue(next, talk)) === false) return undefined
       } finally {
         settled = true
         if (warm !== undefined) cancelIdleCallback(warm)
@@ -649,13 +663,16 @@ async function start() {
       last = 0
       tour.useFloor(level.layout?.plan ?? officePlan)
       setupTheater()
+      if (status) window.dispatchEvent(new CustomEvent('odyssey:theater-live', { detail: status }))
       chat.hover(undefined, -1, -1)
       labelVenue()
       return true
     } catch (error) {
+      if (talk) throw error
       if (!signal.aborted) console.error(error)
       return false
     } finally {
+      window.removeEventListener('odyssey:theater-live', rememberStage)
       switching = false
     }
   }
@@ -689,8 +706,8 @@ async function start() {
     else tour.go(areas.includes(area) ? area : 'all', true)
   }
   locate()
-  home.connect(async (next, resuming) => {
-    const result = await change(next)
+  home.connect(async (next, resuming, talk) => {
+    const result = await change(next, talk)
     if (!result) return result
     if (firstRoom && home.approaching && !lost && renderer.gl.extensions.has('KHR_parallel_shader_compile')) {
       try {
@@ -710,6 +727,31 @@ async function start() {
     publishVenue()
     request()
     return true
+  })
+  if (desktop?.projection) bindAgentTalk(signal, {
+    async enter(org, stop) {
+      if (switching || computer.current || home.deferred || room.preview)
+        throw Error('小镇正在切换场景，请稍后再试。')
+      if (world.cinema && !home.visible) {
+        if (theater?.occupied) throw Error('剧院已有主持或放映，请先结束。')
+        if (chat.matchesTheater(org)) {
+          publishVenue()
+          return
+        }
+      }
+      if (!home.visible) openHome()
+      await waitForTalk(() => !home.returning, stop, 8000, '返回小镇超时。')
+      // The ordinary accept path loads the roster and publishes venue-ready
+      // before the dissolve. Wait for the map to release input as well.
+      if (!await home.enterTheater(org, stop)) throw Error('当前无法从小镇进入剧院。')
+      await waitForTalk(() => !home.visible, stop, 20000, '进入剧院超时。')
+      if (venue !== 'theater' || !chat.matchesTheater(org)) throw Error('剧院已切换。')
+    },
+    async present(item, org, stop) {
+      if (venue !== 'theater' || !theater || home.visible || switching || !chat.matchesTheater(org))
+        throw Error('请先进入指定组织的剧院。')
+      return theater.present(item, stop)
+    },
   })
   window.addEventListener(
     'hashchange',

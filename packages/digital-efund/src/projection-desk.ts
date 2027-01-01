@@ -66,6 +66,7 @@ export function mountProjectionDesk(
   const input = find<HTMLInputElement>('page-jump'),
     total = find('page-total')
   let book: Book | undefined
+  let cancelOpen: (() => void) | undefined
   let board: ReturnType<typeof projectedBoard> | undefined
   let external = false
   let desired = 0,
@@ -119,6 +120,8 @@ export function mountProjectionDesk(
     reading.replaceChildren()
   }
   function cancel() {
+    cancelOpen?.()
+    cancelOpen = undefined
     narrator.stop()
     operation++
     if (!loading.hidden) void link.project({ op: 'close', book: '' }).catch(() => {})
@@ -184,7 +187,7 @@ export function mountProjectionDesk(
       error(err)
     })
   }
-  async function open(item: ProjectionItem) {
+  async function open(item: ProjectionItem, automatic = false) {
     dismiss()
     cancel()
     const ticket = operation
@@ -195,6 +198,10 @@ export function mountProjectionDesk(
       if (ticket !== operation) {
         if (result.kind === 'book') void link.project({ op: 'close', book: result.id }).catch(() => {})
         return
+      }
+      if (automatic && (result.kind !== 'book' || result.board || !result.count || !result.cue?.trim())) {
+        if (result.kind === 'book') void link.project({ op: 'close', book: result.id }).catch(() => {})
+        throw Error(result.kind === 'book' && !result.board ? '第 1 页缺少备注。' : '请选择带有逐页备注的演示文稿。')
       }
       if (result.kind === 'media') {
         loading.hidden = true
@@ -212,6 +219,7 @@ export function mountProjectionDesk(
           return
         }
         loading.hidden = true
+        cancelOpen = undefined
         end()
         book = { id: result.id, count: result.count, title: result.title, index: result.board?.index ?? 0,
           board:result.board, cue: result.cue }
@@ -219,8 +227,10 @@ export function mountProjectionDesk(
         external = true
         present(image, result.board ? result.page : undefined)
         if (book.board) follow(book)
+        return book
       }
     } catch (err) {
+      if (automatic) throw err
       if (ticket === operation) error(err)
     } finally {
       if (ticket === operation) loading.hidden = true
@@ -401,6 +411,30 @@ export function mountProjectionDesk(
     picker,
     narrator,
     get current() { return book },
+    get loading() { return !loading.hidden },
+    async present(item: ProjectionItem, stop: AbortSignal) {
+      if (book || !loading.hidden) throw Error('已有放映正在进行。')
+      stop.throwIfAborted()
+      const cancelTalk = () => end()
+      stop.addEventListener('abort', cancelTalk, { once: true })
+      try {
+        const opening = open(item, true)
+        // Cancellation must release the lectern even if the host is still
+        // rasterizing a large document. A late open is closed by its ticket.
+        const cancelled = new Promise<never>((_, reject) => {
+          cancelOpen = () => reject(Error('演示文稿加载已中断。'))
+        })
+        const selected = await Promise.race([opening, cancelled])
+        stop.throwIfAborted()
+        if (!selected) throw Error('演示文稿加载已中断。')
+        await narrator.readAll()
+        stop.throwIfAborted()
+        return selected.count
+      } finally {
+        cancelOpen = undefined
+        stop.removeEventListener('abort', cancelTalk)
+      }
+    },
     get board() { return board },
     end,
     key,

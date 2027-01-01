@@ -4,6 +4,7 @@ import type { AssistantBrief, AssistantPlan, AssistantPlanDraft } from './assist
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-host-apiproxy/api'
 import type { KnowledgeFolder } from './knowledge-library'
 import type { MemoryKind } from './memory'
+import { athenaApps } from '../../packages/dsh-research-task-runtime/athena-intent.js'
 
 export const MESSAGING_ATHENA = 'athena:personal'
 export const ATHENA_PERSON = { id: MESSAGING_ATHENA, name: 'Athena' } as const
@@ -13,7 +14,7 @@ export function isMessagingAssistant(id: unknown): id is `athena:${string}` {
 export function isMessagingGroupAssistant(id: unknown): id is `assistant-${string}` {
   return typeof id === 'string' && /^assistant-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id)
 }
-export const ATHENA_APPS = ['browser', 'knowledge', 'image-factory', 'research', 'note', 'spreadsheet', 'presentation', 'scheduled', 'app-factory', 'plugin'] as const
+export const ATHENA_APPS = athenaApps
 export type AthenaApp = typeof ATHENA_APPS[number]
 export const MESSAGING_REQUEST = 'messaging:request'
 export const MESSAGING_CHANGED = 'messaging:changed'

@@ -4,6 +4,7 @@ import type {
   ProjectionItem,
 } from '../../../packages/digital-efund/src/projection-link'
 import type { TheaterItem, TheaterCollection } from '../../shared/theater-sources'
+import type { ScheduledDeck } from '../../shared/agent-theater'
 import type { openTheaterBook } from './theater-render'
 import type { TheaterBook } from './theater-pages'
 import { mountScreenDrop } from './theater-drop'
@@ -11,6 +12,7 @@ import type { theaterNarration } from './theater-narration'
 import { knowledgeFormat, knowledgeFormats } from '../../shared/knowledge-library'
 
 export type TheaterService = {
+  profile?: string
   collection: (session: string) => TheaterCollection
   open: typeof openTheaterBook
   connect?: (session:string) => MessagePort
@@ -27,7 +29,7 @@ export function mountTheaterHost(
   narration?: ReturnType<typeof theaterNarration>,
 ) {
   let onScreen: { book: string; index: number } | undefined
-  const items = new Map<string, TheaterItem>()
+  const items = new Map<string, TheaterItem & { scheduled?: ScheduledDeck }>()
   // The old book must remain usable while the scene decodes the replacement.
   // At most the live book and one pending first page can be retained.
   const books = new Map<string, TheaterBook>()
@@ -35,7 +37,7 @@ export function mountTheaterHost(
     opening = 0,
     epoch = 0
   const changed = () => Error('放映内容已切换。')
-  function register(ref: TheaterItem): ProjectionItem {
+  function register(ref: TheaterItem & { scheduled?: ScheduledDeck }): ProjectionItem {
     const key = crypto.randomUUID()
     items.set(key, ref)
     const { title, group, detail, updatedAt } = ref
@@ -91,6 +93,7 @@ export function mountTheaterHost(
       case 'open': {
         const item = items.get(command.key)
         if (!item) throw Error('列表已变化，请重新选择。')
+        if (item.scheduled) items.delete(command.key)
         narration?.stop()
         const turn = ++opening
         for (const id of books.keys()) if (id !== command.keep) release(id)
@@ -100,7 +103,15 @@ export function mountTheaterHost(
           if (material.kind === 'research') void client.board?.(material.token, { type:'close' }).catch(() => {})
           throw changed()
         }
+        const scheduled = item.scheduled
+        if (scheduled && (material.kind !== 'pdf' || material.version !== scheduled.version ||
+            material.notes?.length !== scheduled.pages || material.notes.some(note => !note.trim())))
+          throw Error('演示文稿或备注已变化，请核对后重新安排。')
         const result = await service.open(frame.ownerDocument, item.title, item.group, material, client.board)
+        if (scheduled && (result instanceof File || result.count !== scheduled.pages)) {
+          if (!(result instanceof File)) result.close()
+          throw Error('演示页数与预约不一致。')
+        }
         if (result instanceof File) {
           if (!current()) throw changed()
           return { kind: 'media', file: result }
@@ -144,6 +155,8 @@ export function mountTheaterHost(
     }
   }
   return {
+    registerTalk: (deck: ScheduledDeck) => register({ id: deck.sessionId, title: deck.title, kind: 'presentation',
+      group: '演示', updatedAt: 0, scheduled: deck }),
     request,
     reset,
     screen: drop.update,

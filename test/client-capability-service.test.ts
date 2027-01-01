@@ -18,6 +18,35 @@ it('executes real canvas inspect→apply→undo and window commands with idempot
  expect((await h.action('ui.zoom.reset') as any).data.zoomLevel).toBe(0)
  expect(h.calls.map(c=>c[0])).toEqual(['inspect','apply','undo','zoom-in','fullscreen','zoom-reset'])
 })
+it('binds primary assistant management to the current owner, app, visibility and write intent', async () => {
+ const h=harness(), signal=new AbortController().signal
+ const listSchedule=vi.fn(async()=>({status:'succeeded',data:['晨报']}))
+ const toggleSchedule=vi.fn(async()=>({status:'succeeded'}))
+ h.o.management=()=>({listSchedule,toggleSchedule,listIntegrations:listSchedule})
+ const view={app:'scheduled' as const,token:'scheduled-view'}
+ const read={id:'turn',owner:'alice',text:'打开定时任务，查看任务列表。',primary:true,ownerApps:true as const}
+ let visible=true
+ const open=(request:typeof read)=>h.service.athenaManagement(view,request,()=>visible,signal)
+ expect(open({...read,primary:false})).toBeUndefined()
+ expect(h.service.athenaManagement({...view,app:'plugin'},read,()=>true,signal)).toBeUndefined()
+ const list=open(read)!
+ expect(list.capabilities.map(item=>item.id)).toEqual(['scheduled.list'])
+ const action={operation:'execute' as const,capability:'scheduled.set_enabled',requestId:'toggle',
+   arguments:{id:'morning',revision:'v1',enabled:false}}
+ expect((await list.execute(action)).status).toBe('unavailable')
+ expect(toggleSchedule).not.toHaveBeenCalled()
+ expect((await list.execute({...action,capability:'scheduled.list',requestId:'list',arguments:{}})).data).toEqual(['晨报'])
+ const edit=open({...read,text:'打开定时任务，再暂停晨报。'})!
+ expect((await edit.execute(action)).status).toBe('succeeded')
+ expect((await edit.execute(action)).status).toBe('succeeded')
+ expect(toggleSchedule).toHaveBeenCalledOnce()
+ visible=false
+ expect((await edit.execute({...action,requestId:'after-change'})).status).toBe('unavailable')
+ visible=true
+ h.changeOwner()
+ expect((await edit.execute({...action,requestId:'after-logout'})).status).toBe('unavailable')
+ expect(toggleSchedule).toHaveBeenCalledOnce()
+})
 it('admits Athena only to the intended workspace and exposes writes only with current user authorization', async () => {
  const h = harness(), signal = new AbortController().signal
  const visible = h.service.currentVisibleContext('document')!

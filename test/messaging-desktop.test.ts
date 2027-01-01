@@ -89,12 +89,12 @@ function personalTurn(turn: Parameters<AthenaService['run']>[0]) {
 }
 
 describe('primary assistant owner directions', () => {
-  async function fixture(privatePersona = '仅在私聊中使用代号白鸥。') {
+  async function fixture(privatePersona = '仅在私聊中使用代号白鸥。', device = false) {
     const identity = account(), root = makeRoot(), accountId = identity.accountId
     const primary = { id: 'assistant-' + randomUUID(), ownerId: accountId, profileId: MESSAGING_ATHENA,
       name: accountId + '的数字分身', character: 'athena' }
     const original = { name: primary.name, character: primary.character, persona: privatePersona,
-      groupPermissions: { readFiles: false, device: false, share: true, screenshot: false } }
+      groupPermissions: { readFiles: false, device, share: true, screenshot: false } }
     const initial = new MessagingStore(root, accountId)
     initial.saveAthenaProfile(original)
     const child = { ...primary, id: 'assistant-' + randomUUID(), name: accountId + '的Apollo',
@@ -157,6 +157,55 @@ describe('primary assistant owner directions', () => {
     return { accountId, root, group, primary, child, privatePersona, original, run, saveExplicit, send, groupReply,
       privateTurn, fromPeer, profile, sent, service }
   }
+
+  it('keeps an incomplete personal booking in its topic and reports later outcomes only to the owner', async () => {
+    const f = await fixture(undefined, true)
+    const instruction = '帮我去方达剧院预约一个演讲，到时候你自己用 PPT 备注和 TTS 来讲'
+    const { reply } = await f.privateTurn(instruction)
+    expect(reply.text).toContain('目前还没有预约')
+    expect(f.run).not.toHaveBeenCalled()
+    await f.privateTurn('明天14:00至14:30，主题《年度展望》，用同名PPT。')
+    expect(f.run.mock.calls.at(-1)?.[0]).toMatchObject({ primary: true, theater:'present', groupTools:undefined })
+    expect(f.run.mock.calls.at(-1)?.[0].text).toContain(instruction)
+    await f.fromPeer(instruction)
+    expect(f.run.mock.calls.at(-1)?.[0].theater).toBeUndefined()
+    f.service.reportTheaterTask('other', '不属于我')
+    f.service.reportTheaterTask(f.accountId, '本机演讲回执')
+    const thread = await f.service.request({action:'thread', conversationId:MESSAGING_ATHENA}) as MessagingThread
+    expect(thread.messages.find(m => m.text === '本机演讲回执')?.senderId).toBe(MESSAGING_ATHENA)
+    expect(thread.messages.find(m => m.text === '不属于我')).toBeUndefined()
+  })
+
+  it('binds foreground app operations to the local owner and primary seat only', async () => {
+    const f = await fixture(undefined, true)
+    const command = '打开应用「费用台账」，点击项目明细。'
+    await f.privateTurn(command)
+    expect(f.run.mock.calls.at(-1)?.[0]).toMatchObject({
+      primary: true, ownerApps: true, groupTools: ['athena_client', 'computer_use']
+    })
+    await f.fromPeer(command)
+    expect(f.run.mock.calls.at(-1)?.[0].ownerApps).not.toBe(true)
+    await f.groupReply((await f.send(f.group, '@' + f.child.name + ' ' + command)).id)
+    expect(f.run.mock.calls.at(-1)?.[0]).toMatchObject({ primary: false })
+    expect(f.run.mock.calls.at(-1)?.[0].ownerApps).not.toBe(true)
+    await f.groupReply((await f.send(f.group, '@' + f.primary.name + ' ' + command)).id)
+    expect(f.run.mock.calls.at(-1)?.[0]).toMatchObject({
+      primary: true, group: true, ownerApps: true, groupTools: ['athena_client', 'computer_use'], text: command
+    })
+    await f.privateTurn('从当前表格读取数据，再新建演示文稿，插入数据。')
+    const docs = f.run.mock.calls.at(-1)?.[0]
+    expect(docs?.ownerApps).toBe(true)
+    expect(docs?.groupTools).toBeUndefined()
+    await f.privateTurn('帮我制作一份单页可编辑的 DOCX 文件。')
+    expect(f.run.mock.calls.at(-1)?.[0].groupTools).toEqual(['athena_work'])
+  })
+
+  it('does not bypass the owner’s disabled group device permission for an app launch', async () => {
+    const f = await fixture()
+    const msg = await f.send(f.group, '@' + f.primary.name + ' 打开易方达小镇。')
+    expect((await f.groupReply(msg.id)).text).toContain('已关闭')
+    expect(f.run).not.toHaveBeenCalled()
+  })
 
   it('persists an owner reply as a role change and only forwards the public style to later group turns', async () => {
     const f = await fixture()
