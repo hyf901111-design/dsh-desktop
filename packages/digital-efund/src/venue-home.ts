@@ -676,6 +676,24 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     get approaching() {
       return !!approach
     },
+    // A cold Metal pipeline can stall the compositor itself. Submit a
+    // visible zoom before the first room draw, in parallel with its roster.
+    mapFrame(cold = false) {
+      return new Promise<void>(resolve => {
+        function tick() {
+          if (cold && approach && !signal.aborted && !document.hidden && !reduced.matches &&
+              (approach.effect?.getComputedTiming().progress ?? 1) < 0.3) {
+            frame = requestAnimationFrame(tick)
+          } else {
+            clearTimeout(timeout)
+            setTimeout(resolve, 0)
+          }
+        }
+        let frame = requestAnimationFrame(tick)
+        // A hidden window can stop receiving animation frames at any time.
+        const timeout = setTimeout(() => { cancelAnimationFrame(frame); resolve() }, cold ? 260 : 80)
+      })
+    },
     showMap,
     refreshStreet,
     decodeMap,

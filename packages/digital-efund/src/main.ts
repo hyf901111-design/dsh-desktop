@@ -220,6 +220,7 @@ async function start() {
     key = '',
     clock = -1
   let redraw = true
+  let firstRoom = true
   const loop = () => {
     if (!frame && !lost && !document.hidden && !signal.aborted) frame = requestAnimationFrame(paint)
   }
@@ -448,6 +449,7 @@ async function start() {
     (event) => {
       event.preventDefault()
       lost = true
+      firstRoom = true
       cancelAnimationFrame(frame)
       frame = 0
       notice('正在恢复画面…')
@@ -543,6 +545,7 @@ async function start() {
     if (backdrop && world.cinema) backdrop.opacity *= 1 - world.cinema.darkness * 0.87
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows, backdrop)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
+    firstRoom = false
     if (computer.current && 'desk' in computer.current) computer.capture(canvas)
     if (waitingForDesk !== undefined && !tour.travelling && tour.visit.anchored) {
       window.dispatchEvent(new CustomEvent('odyssey:reading-ready', {detail:waitingForDesk}))
@@ -598,36 +601,39 @@ async function start() {
     if (switching || signal.aborted) return false
     switching = true
     try {
-      // Let Chromium submit the public map animation before synchronous
-      // scene assembly or a fast cached reply can occupy the first frame.
-      if (home.approaching) {
-        await new Promise<void>(resolve => {
-          const frame = requestAnimationFrame(() => {
-            clearTimeout(timeout)
-            setTimeout(resolve, 0)
-          })
-          // The pane can go into the background before the frame runs.
-          const timeout = setTimeout(() => { cancelAnimationFrame(frame); resolve() }, 80)
-        })
+      // Already-loaded rooms can ask for their roster immediately.
+      // Allow a paint before building any new room synchronously.
+      if (home.approaching && !cache.has(next)) {
+        await home.mapFrame()
         if (signal.aborted || !home.visible) return false
       }
       const level = next === venue ? world : await load(next)
       if (signal.aborted) return false
       // Confirm even a cached room only after it has loaded. During the
       // round trip, prepare public scenery without touching the roster.
-      const warm = !home.deferred && window.requestIdleCallback?.(() => {
-        if (signal.aborted || lost || document.hidden || !home.visible || document.getElementById('theater-choice')) return
-        try {
-          park.prepare(root.hasAttribute('data-night'))
-        } catch (error) {
-          console.warn('小镇街景预加载失败，绘制时将重试。', error)
-        }
-      })
+      const moving = home.approaching ? home.mapFrame(firstRoom) : undefined
+      let settled = false
+      let warm: number | undefined
+      const preparePark = () => {
+        if (settled || home.deferred || signal.aborted) return
+        warm = window.requestIdleCallback?.(() => {
+          if (signal.aborted || lost || document.hidden || !home.visible || document.getElementById('theater-choice')) return
+          try {
+            park.prepare(root.hasAttribute('data-night'))
+          } catch (error) {
+            console.warn('小镇街景预加载失败，绘制时将重试。', error)
+          }
+        })
+      }
+      if (moving) void moving.then(preparePark)
+      else preparePark()
       try {
         if ((await chat.enterVenue(next)) === false) return undefined
       } finally {
-        if (typeof warm === 'number') cancelIdleCallback(warm)
+        settled = true
+        if (warm !== undefined) cancelIdleCallback(warm)
       }
+      if (moving) await moving
       if (signal.aborted) return false
       if (next === venue) return true
       readAtDesk(false)
@@ -686,6 +692,14 @@ async function start() {
   home.connect(async (next, resuming) => {
     const result = await change(next)
     if (!result) return result
+    if (firstRoom && home.approaching && !lost && renderer.gl.extensions.has('KHR_parallel_shader_compile')) {
+      try {
+        await renderer.prepare(world.scene, tour.camera)
+      } catch (error) {
+        if (!signal.aborted) console.warn('室内材质将随首帧载入。', error)
+      }
+      if (signal.aborted) return false
+    }
     if (!resuming) {
       chat.showOwner()
       // A visitor without a seated twin uses the same aisle, never another person's seat.

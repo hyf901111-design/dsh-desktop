@@ -240,6 +240,17 @@ export function createRenderer(
     v = new T.Vector3()
   return {
     gl,
+    async prepare(scene: T.Scene, camera: OfficeCamera) {
+      const previous = gl.getRenderTarget()
+      let ready
+      try {
+        gl.setRenderTarget(world)
+        ready = gl.compileAsync(scene, camera)
+      } finally {
+        gl.setRenderTarget(previous)
+      }
+      await ready
+    },
     changeFloor(sources: T.Vector3[], venue: Venue) {
       ambient.dispose()
       ambient = air(viewport, world.depthTexture!, sources)
