@@ -9,27 +9,47 @@
     {
       "handoff": {
         "schemaVersion": 1,
-        "featureName": "小镇建筑首次进入先呈现地图缩放，异步准备室内材质",
+        "featureName": "主智能体跨应用操作和方达剧院预约、自动演讲",
         "branch": "codex/feat/town-first-zoom-20270102",
-        "baseCommit": "e36a021aba8949de23c535842b8db775aaaaddb0",
-        "tipCommit": "34f7b8d086addce461236bdd3e506215b7d3264c",
+        "baseCommit": "34f7b8d086addce461236bdd3e506215b7d3264c",
+        "tipCommit": "1b5acd593e496915a9f182f832e8ca6202f15aee",
         "commits": [
           {
-            "commit": "34f7b8d086addce461236bdd3e506215b7d3264c",
+            "commit": "1b5acd593e496915a9f182f832e8ca6202f15aee",
             "parents": [
-              "e36a021aba8949de23c535842b8db775aaaaddb0"
+              "34f7b8d086addce461236bdd3e506215b7d3264c"
             ],
-            "subject": "先呈现小镇地图缩放，再异步准备首次进入所需的室内材质"
+            "subject": "让主智能体按主人指令跨应用操作并预约方达剧院、到点放映演示逐页朗读备注"
           }
         ],
         "files": [
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/agent-talk.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/chat.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/lectern-reading.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/live-theater.ts"
+          },
           {
             "status": "M",
             "path": "packages/digital-efund/src/main.ts"
           },
           {
             "status": "M",
-            "path": "packages/digital-efund/src/render.ts"
+            "path": "packages/digital-efund/src/projection-desk.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/theater-ui.ts"
           },
           {
             "status": "M",
@@ -37,7 +57,119 @@
           },
           {
             "status": "M",
-            "path": "test/digital-office-venue-browser.test.ts"
+            "path": "packages/dsh-research-task-runtime/athena-intent.d.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/athena-intent.js"
+          },
+          {
+            "status": "M",
+            "path": "packages/dsh-research-task-runtime/athena.js"
+          },
+          {
+            "status": "A",
+            "path": "src/main/agent-theater-client.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/agent-theater.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/index.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/athena.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/group-assistant-turn.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/messaging/service.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/main/messaging/theater-direction.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/state/client-capability-service.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/main/theater-sessions.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/preload/app-factory/agent-theater.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/theater-host.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/workspace.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/index.ts"
+          },
+          {
+            "status": "A",
+            "path": "src/shared/agent-theater.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/messaging.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/shared/theater-sources.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/agent-theater-chain.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/agent-theater.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/athena-apps.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/client-capability-service.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/digital-office-agent-talk-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-live-theater-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-projection-sources.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/messaging-desktop.test.ts"
+          },
+          {
+            "status": "A",
+            "path": "test/theater-direction.test.ts"
           }
         ],
         "checks": [
@@ -49,88 +181,20 @@
               "--dir",
               "test",
               "--maxWorkers=1",
-              "test/digital-office-community-browser.test.ts",
-              "test/digital-office-venue-browser.test.ts",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-venue-flight.test.ts",
-              "test/digital-office-presence.test.js",
-              "test/digital-office-venue-history.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "建筑进入、等待与取消、历史返回和移动状态 43 项通过。",
-            "verifiedCommit": "34f7b8d086addce461236bdd3e506215b7d3264c",
-            "completedAt": "2027-01-01T20:25:43.389Z",
-            "timeoutMs": 420000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "桌面客户端类型检查通过。",
-            "verifiedCommit": "34f7b8d086addce461236bdd3e506215b7d3264c",
-            "completedAt": "2027-01-01T20:25:43.389Z",
-            "timeoutMs": 240000
-          }
-        ],
-        "uiVerification": {
-          "outcome": "passed",
-          "summary": "新建用户目录及图形缓存，在 Electron 43.4.0 冷启动实测。富凯与方达剧院首个可见缩放约 81 和 78 毫秒，均先放大地图后呈现场景；临时阻塞名单和取消进入仍可正常恢复。"
-        },
-        "acceptanceCriteria": [
-          "在地图点击富凯办公区、方达剧院即可看到放大，等待进入时仍允许取消，原有进入权限不变",
-          "首次绘制室内前已能看到明显放大，弱网继续等待授权，避免影响其他建筑切换及返回。"
-        ],
-        "risks": [
-          "系统级 Metal 缓存及图形设备会影响首次绘制，慢请求仍会延迟室内可操作时间。"
-        ],
-        "generatedAt": "2027-01-01T20:25:43.389Z"
-      },
-      "merged": {
-        "mergeCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
-        "verificationCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--maxWorkers=1",
-              "test/digital-office-community-browser.test.ts",
-              "test/digital-office-venue-browser.test.ts",
-              "test/digital-office-community.test.ts",
-              "test/digital-office-venue-flight.test.ts",
-              "test/digital-office-presence.test.js",
-              "test/digital-office-venue-history.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-community-browser.test.ts test/digital-office-venue-browser.test.ts test/digital-office-community.test.ts test/digital-office-venue-flight.test.ts test/digital-office-presence.test.js test/digital-office-venue-history.test.ts",
-            "verifiedCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
-            "completedAt": "2027-01-01T20:25:53.178Z",
-            "timeoutMs": 420000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--maxWorkers=1",
-              "test/owner-directions.test.ts",
-              "test/assistant-owner-memory.test.ts",
-              "test/primary-identity.test.js",
+              "test/theater-direction.test.ts",
+              "test/agent-theater-chain.test.ts",
+              "test/agent-theater.test.ts",
+              "test/digital-office-projection-sources.test.ts",
+              "test/athena-apps.test.ts",
+              "test/athena-runtime.test.js",
               "test/messaging-group-assistant-turn.test.ts",
-              "test/assistant-memory-sync.test.ts"
+              "test/client-capability-service.test.ts",
+              "test/quick-command-apps.test.ts"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/owner-directions.test.ts test/assistant-owner-memory.test.ts test/primary-identity.test.js test/messaging-group-assistant-turn.test.ts test/assistant-memory-sync.test.ts",
-            "verifiedCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
-            "completedAt": "2027-01-01T20:25:53.178Z",
+            "summary": "剧院调度、主智能体权限、跨应用操作和投影资料 182 项通过。",
+            "verifiedCommit": "1b5acd593e496915a9f182f832e8ca6202f15aee",
+            "completedAt": "2027-01-01T20:53:07.698Z",
             "timeoutMs": 420000
           },
           {
@@ -142,14 +206,30 @@
               "test",
               "--maxWorkers=1",
               "test/messaging-desktop.test.ts",
-              "test/athena-runtime.test.js",
               "-t",
-              "primary assistant owner directions|primary twin"
+              "primary assistant owner directions"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/messaging-desktop.test.ts test/athena-runtime.test.js -t primary assistant owner directions|primary twin",
-            "verifiedCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
-            "completedAt": "2027-01-01T20:25:53.178Z",
+            "summary": "本人对话、同话题补充和私聊反馈 12 项通过。",
+            "verifiedCommit": "1b5acd593e496915a9f182f832e8ca6202f15aee",
+            "completedAt": "2027-01-01T20:53:07.698Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-live-theater-browser.test.ts",
+              "test/digital-office-agent-talk-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "真实浏览器场景、双端舞台、自动演讲与取消 4 项通过。",
+            "verifiedCommit": "1b5acd593e496915a9f182f832e8ca6202f15aee",
+            "completedAt": "2027-01-01T20:53:07.698Z",
             "timeoutMs": 420000
           },
           {
@@ -159,13 +239,24 @@
               "typecheck"
             ],
             "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "dce1ceec9ac3dc5fa0f6307da9967e2ef2d037e9",
-            "completedAt": "2027-01-01T20:25:53.178Z",
-            "timeoutMs": 240000
+            "summary": "桌面类型检查通过。",
+            "verifiedCommit": "1b5acd593e496915a9f182f832e8ca6202f15aee",
+            "completedAt": "2027-01-01T20:53:07.698Z",
+            "timeoutMs": 420000
           }
         ],
-        "recordedAt": "2027-01-01T20:25:53.178Z"
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 真实小镇宿主与 iframe 私有通道进场，双端舞台与模拟语音验证两页朗读及释放，确认版本变更阻止播放。"
+        },
+        "acceptanceCriteria": [
+          "主智能体按本人明确指令进入指定应用并核对结果，群成员或子智能体不可获得主人操作权。",
+          "按本人私聊预约，到点复核排期与文稿，通过现有剧院讲台朗读逐页备注并回报。"
+        ],
+        "risks": [
+          "需主客户端在线、登录本人账号且剧院共享舞台可用。语音与账号在本地环境模拟，未调用生产服务。"
+        ],
+        "generatedAt": "2027-01-01T20:53:07.698Z"
       }
     }
   ],
