@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import type { AssistantMemorySyncValue } from '../../shared/assistant-memory-sync'
-import type { AssistantMemoryCommand, AssistantMemoryDocument } from '../../shared/messaging'
+import { MESSAGING_ATHENA, type AssistantMemoryCommand, type AssistantMemoryDocument } from '../../shared/messaging'
 import type { MemoryRecall } from '../../shared/memory'
 import { MemoryService } from './service'
 import type { MemoryEncryption } from './store'
@@ -118,6 +118,15 @@ export class AssistantMemories {
         .sort((a, b) => b.lastConfirmedAt - a.lastConfirmedAt)
         .map(({ id, title, content, kind, lastConfirmedAt }) => ({ id, title, content, kind, lastConfirmedAt }))
     }
+  }
+
+  async saveExplicit(accountId: string, assistantId: string, available: () => boolean, messageId: string, content: string,
+    current: () => boolean = () => true): Promise<'saved' | 'unchanged' | 'disabled'> {
+    if (assistantId !== MESSAGING_ATHENA || !accountId.trim()) throw Error('智能体或账号无效。')
+    if (!available()) throw Error('当前账号已不可用。')
+    const service = await this.open(this.profile(accountId, assistantId, available))
+    // A message can be recalled independently of the account's lifetime.
+    return service.saveExplicitAssistantMemory(messageId, content, () => available() && current())
   }
 
   async readForSync(accountId: string, assistantId: string, available: () => boolean): Promise<AssistantMemorySyncValue> {

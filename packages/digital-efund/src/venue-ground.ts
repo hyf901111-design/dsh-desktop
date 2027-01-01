@@ -1,4 +1,6 @@
 import { plan, type MapView } from './community'
+import type { flightBounds } from './venue-flight'
+type FlightArea = ReturnType<typeof flightBounds>
 
 // Keep an apron on each side so an ordinary pan or a fly-in needs no new
 // pixels. Grow in blocks when zooming out, with no reallocations on zoom-in.
@@ -23,6 +25,7 @@ export function createVenueGround(map: HTMLElement, view: () => MapView) {
   let original: HTMLImageElement | undefined
   let fallbackURL: string | undefined
   let left = 0, top = 0
+  let flight: FlightArea | undefined
   function paint() {
     if (!brush || !active || map.hidden) return
     const { w, h, unit } = view()
@@ -34,8 +37,16 @@ export function createVenueGround(map: HTMLElement, view: () => MapView) {
     const width = active.width, height = active.height
     const sx = width / (plan.width * unit * matrix.a)
     const sy = height / (plan.height * unit * matrix.d)
-    const x = extent(width / 2 - matrix.e * sx, w * sx, width, left, sheet.hidden ? 0 : sheet.width)
-    const y = extent(height / 2 - matrix.f * sy, h * sy, height, top, sheet.hidden ? 0 : sheet.height)
+    // A compositor animation does not mutate inline styles. Reserve its
+    // whole path once, including when a new theme decodes mid-flight.
+    const x = flight
+      ? extent(width / 2 + (flight.left + flight.right) * width / (2 * plan.width),
+          (flight.right - flight.left) * width / plan.width, width, left, sheet.hidden ? 0 : sheet.width)
+      : extent(width / 2 - matrix.e * sx, w * sx, width, left, sheet.hidden ? 0 : sheet.width)
+    const y = flight
+      ? extent(height / 2 + (flight.top + flight.bottom) * height / (2 * plan.height),
+          (flight.bottom - flight.top) * height / plan.height, height, top, sheet.hidden ? 0 : sheet.height)
+      : extent(height / 2 - matrix.f * sy, h * sy, height, top, sheet.hidden ? 0 : sheet.height)
     if (!sheet.hidden && x.start === left && y.start === top && x.size === sheet.width && y.size === sheet.height) return
     left = x.start
     top = y.start
@@ -75,9 +86,13 @@ export function createVenueGround(map: HTMLElement, view: () => MapView) {
   sheet.addEventListener('contextlost', fallback)
   return {
     resize: paint,
+    cover(bounds?: FlightArea) {
+      flight = bounds
+      if (bounds) paint()
+    },
     // Keep the original for unusual pans until the existing crop alone
     // covers every remaining frame. Never redraw or resample on departure.
-    depart(bounds: { left: number; top: number; right: number; bottom: number }) {
+    depart(bounds: FlightArea) {
       if (!active || sheet.hidden) return
       const sx = active.width / plan.width, sy = active.height / plan.height
       const x = active.width / 2 - left, y = active.height / 2 - top

@@ -106,9 +106,13 @@ it('changes the managed roster and home positions with the live venue, leaving t
         ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: pageShell })
         : (errors.push('unexpected request'), r.abort()),
     )
-    await tab.exposeFunction('officeRequest', async (data: {action:string}) => {
+    let releaseOffice: (() => void) | undefined
+    await tab.exposeFunction('officeRequest', async (data: {action:string; venue?:string}) => {
       if (data.action === 'archive') errors.push('unexpected legacy history request')
       const reply=await f.request(data)
+      // Delay only the first real roster reply, without racing a network timer.
+      if (data.action === 'enter-venue' && data.venue === 'office' && !releaseOffice)
+        await new Promise<void>(resolve => { releaseOffice = resolve })
       if (data.action==='attach' || data.action==='refresh') reply.body.hasLegacy=true
       return reply
     })
@@ -126,6 +130,17 @@ it('changes the managed roster and home positions with the live venue, leaving t
     expect(await tab.locator('dialog.office-archive').count()).toBe(0)
     const back = scene.getByRole('button', {name:'返回小镇', exact:true})
     const original = await view.elementHandle()
+    const map = home.locator('#community-map')
+    const mapPose = () => map.evaluate((el: HTMLElement) => {
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(el).transform)
+      return { x: matrix.e, y: matrix.f, scale: matrix.a, width: el.clientWidth, height: el.clientHeight }
+    })
+    const expectMapCover = async () => {
+      expect(await map.isVisible()).toBe(true)
+      expect(await home.evaluate((el: HTMLElement) => getComputedStyle(el).opacity)).toBe('1')
+      expect(await back.isVisible()).toBe(false)
+      expect(await scene.locator('main').evaluate((el: HTMLElement) => el.inert)).toBe(true)
+    }
     const enter = async (id: keyof typeof layouts) => {
       await home.waitFor()
       expect(await back.isVisible()).toBe(false)
@@ -135,20 +150,37 @@ it('changes the managed roster and home positions with the live venue, leaving t
       await preview.hover()
       expect(await home.locator('#venue-pin').innerText()).toBe(venuePlans[id].name)
       expect(moves).toEqual(before)
-      if (id === 'mcdonalds') await preview.press('Space')
+      const firstOffice = id === 'office' && !before.length
+      const cancelPose = id === 'theater' && !before.includes('theater') ? await mapPose() : undefined
+      if (firstOffice || cancelPose) await tab.emulateMedia({ reducedMotion: 'no-preference' })
+      if (firstOffice) {
+        try {
+          await preview.click()
+          await expect.poll(() => !!releaseOffice, { timeout: 30000 }).toBe(true)
+          await expect.poll(async () => (await mapPose()).scale, { timeout: 5000 }).toBeGreaterThan(1.04)
+          await expectMapCover()
+        } finally {
+          releaseOffice?.()
+        }
+      } else if (id === 'mcdonalds') await preview.press('Space')
       else await preview.click()
       if (id === 'theater') {
         const choices = scene.locator('#theater-choice')
         await choices.waitFor()
         expect(await choices.locator(':scope > button').allInnerTexts()).toEqual(['易方达','第二组织'])
-        if (!moves.includes('theater')) {
+        if (cancelPose) {
           await choices.getByRole('button',{name:'取消'}).click()
+          await expect.poll(mapPose).toEqual(cancelPose)
+          await expectMapCover()
+          expect(await home.locator('#venue-error').isVisible()).toBe(false)
           expect(moves).toEqual(before)
+          await tab.emulateMedia({ reducedMotion: 'reduce' })
           await preview.click()
         }
         await choices.getByRole('button',{name:auditorium}).click()
       }
       await home.waitFor({state:'hidden'})
+      if (firstOffice) await tab.emulateMedia({ reducedMotion: 'reduce' })
       await back.waitFor()
       expect(await scene.locator('#scene-floors').count()).toBe(0)
       expect(await back.innerText()).toBe('返回小镇')
@@ -297,10 +329,19 @@ it('changes the managed roster and home positions with the live venue, leaving t
     presence.allowed = ['office']
     await back.click()
     await home.waitFor()
+    // A failed entry must also preserve a manually adjusted map.
+    const initial = await mapPose()
+    await map.evaluate((el: HTMLElement) => el.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, deltaY: 90, clientX: 300, clientY: 310,
+    })))
+    const beforeDenial = await mapPose()
+    expect(beforeDenial.width).toBeLessThan(initial.width)
+    await tab.emulateMedia({ reducedMotion: 'no-preference' })
     await home.getByRole('button', {name:'进入方达剧院', exact:true}).click()
     await scene.locator('#theater-choice').getByRole('button',{name:auditorium}).click()
     await home.locator('#venue-error').waitFor()
-    expect(await home.isVisible()).toBe(true)
+    await expect.poll(mapPose).toEqual(beforeDenial)
+    await expectMapCover()
     expect(await scene.locator('#view').getAttribute('data-venue')).toBe('office')
     expect(await side.locator('#room-feed').innerText()).toBe('')
     expect(moves).toEqual(['office','theater','office','office','theater','office'])

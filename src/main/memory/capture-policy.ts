@@ -1,3 +1,8 @@
+// Apply the same credential checks to explicitly saved memories and role text.
+export function containsPrivateCredential(value: string): boolean {
+  return /-----BEGIN [A-Z ]*PRIVATE KEY-----|(?:sk-|gh[pousr]_|github_pat_|AKIA)[\w-]{12,}|\bBearer\s+\S+|\b\d{15,19}\b|密码|密钥|验证码|口令|令牌|api[_ -]?key|access[_ -]?token|(?:secret|password|token)["']?\s*(?:[:=]|是|为|is\b)\s*\S+/iu.test(value.normalize('NFKC'))
+}
+
 // Preserve a subject immediately before a colon when the extractor quotes only
 // its value. The result remains one exact source span, never a generated fact.
 export function contextualMemoryEvidence(source: string, evidence: string): string {
