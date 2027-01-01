@@ -28,9 +28,14 @@ export type OfficeSettings = (
   accountId: string,
   current: () => boolean,
   dark: boolean,
-  saved: () => void,
+  saved: (createdId?: string) => void,
   voice: HTMLElement,
-) => { theme: (dark: boolean) => void; editSubagent?: (id: string) => void; dispose: () => void }
+) => {
+  theme: (dark: boolean) => void
+  editSubagent?: (id: string) => void
+  createSubagent?: () => void
+  dispose: () => void
+}
 export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOfficeComposer; direct?: CommunityChat['open'] }
 
 // Serialized with the built-in document. A port is handed in by the trusted
@@ -213,7 +218,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         return
       }
       if (!conversation && data?.studioChanged && data.revision === revision) {
-        window.dispatchEvent(new Event('odyssey:studio-changed'))
+        window.dispatchEvent(new CustomEvent('odyssey:studio-changed', { detail: data.createdId }))
         return
       }
       if (data?.homesExpired && data.revision === revision) {
@@ -361,15 +366,18 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   // A map drag captures the pointer on the dialog. Use the original press
   // to identify the visitor, never the element under the release position.
   const handled = new WeakSet<Event>()
-  // The sandbox can identify a figure on a real click. All profile data,
+  // The sandbox can identify a figure or creation prop on a real click. All profile data,
   // authorization and writes stay in the host's existing settings editor.
   if (pinnedPoints && !conversation) window.addEventListener('click', event => {
     if (!event.isTrusted || event.button !== 0 || event.detail > 1 || handled.has(event) ||
-        !(event.target instanceof HTMLButtonElement) || !event.target.matches(
-          '#hills-view[open][data-level="house"][data-studio]:not([data-checking]) > button[data-studio-edit]:enabled:not([hidden])'
-        ) || document.documentElement.hasAttribute('data-computer')) return
+        !(event.target instanceof Element) || document.documentElement.hasAttribute('data-computer')) return
+    const button = event.target.closest<HTMLButtonElement>(
+      '#hills-view[open][data-level="house"][data-studio]:not([data-checking]) > button:is([data-studio-edit],[data-studio-create]):enabled:not([hidden])'
+    )
+    if (!button || !button.isConnected) return
     handled.add(event)
-    send({ editStudioAgent: event.target.dataset.studioEdit, revision })
+    if (button.hasAttribute('data-studio-create')) send({ createStudioAgent: true, revision })
+    else send({ editStudioAgent: button.dataset.studioEdit, revision })
   }, true)
   const deskGesture = canUseComputer ? (event: MouseEvent, desk: string | null) => {
     if (!(event instanceof MouseEvent) || !event.isTrusted || handled.has(event) || event.button !== 0 ||
@@ -1058,10 +1066,13 @@ export function mountDigitalOffice(
     twin?.dispose()
     owner = id
     const valid = () => owner === id && active()
-    twin = id ? settings.mount(settings.topbar, id, valid, workspaceColorScheme(doc) === 'dark', () => {
+    twin = id ? settings.mount(settings.topbar, id, valid, workspaceColorScheme(doc) === 'dark', createdId => {
       if (!valid()) return
       scene.port.postMessage('profileChanged')
-      onMessagingChanged()
+      if (createdId && studio?.mine && studio.resident === id && !entered) {
+        win.clearTimeout(studioTimer)
+        scene.port.postMessage({ studioChanged: true, createdId, revision })
+      } else onMessagingChanged()
     }, voiceControl) : undefined
     if (twin) points?.afterSettings()
   }
@@ -1166,14 +1177,15 @@ export function mountDigitalOffice(
       if (active()) revealTown()
       return
     }
-    if (data?.editStudioAgent) {
+    if (data?.editStudioAgent || data?.createStudioAgent === true) {
       const id = data.editStudioAgent
       if (!active() || !sessionId || data.revision !== revision || entered || study || guard || marketVenue ||
           !scene.frame.clientWidth || !scene.frame.clientHeight || !studio?.mine || studio.resident !== owner ||
           !neighborhood || neighborhood.organization?.id !== studio.org ||
-          !neighborhood.homes.some(h => h.mine && h.id === owner && h.lot === studio!.lot) ||
-          !studio.agents.some(a => a.id === id)) return
-      twin?.editSubagent?.(id)
+          !neighborhood.homes.some(h => h.mine && h.id === owner && h.lot === studio!.lot)) return
+      if (data.createStudioAgent === true) {
+        if (id === undefined) twin?.createSubagent?.()
+      } else if (studio.agents.some(a => a.id === id)) twin?.editSubagent?.(id)
       return
     }
     if (data?.computerEnter) {

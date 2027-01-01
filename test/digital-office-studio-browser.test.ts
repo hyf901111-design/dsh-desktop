@@ -108,6 +108,7 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
   const studio = scene.locator('#hills-view[open][data-studio]')
   const screens = studio.locator('button[data-computer]:visible')
   const editors = studio.locator('button[data-studio-edit]:visible')
+  const create = studio.locator('button[data-studio-create]:visible')
   const labels = studio.locator('#studio-agents button:visible')
   const capture = async (name: string) => {
     if (process.env.STUDIO_SHOTS)
@@ -218,10 +219,21 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
       if (data.action === 'home-studio') requested.add(data.org + '/' + data.resident)
       return service.request('fixture', data)
     })
-    const reads: string[] = [], saves: string[] = []
-    await tab.exposeFunction('settingsRequest', (data: { action: string; accountId: string; assistantId: string; profile?: { name: string } }) => {
+    const reads: string[] = [], saves: string[] = [], creates: string[] = []
+    await tab.exposeFunction('settingsRequest', (data: {
+      action: string; accountId: string; assistantId: string; profile?: { name: string; character: string; groupMentionEnabled: boolean }
+    }) => {
       expect(data.accountId).toBe('reader')
       if (['athena-knowledge-folders', 'athena-skills', 'athena-models'].includes(data.action)) return []
+      if (data.action === 'create-assistant' && data.profile) {
+        expect(data.assistantId).toBeUndefined()
+        expect(data.profile.groupMentionEnabled).toBe(false)
+        const { name, character } = data.profile
+        const id = agents[mine.length]!.id
+        creates.push(name)
+        mine.push({ id, name, character })
+        return { id, title: name }
+      }
       const agent = mine.find(a => a.id === data.assistantId)!
       if (data.action === 'athena-profile') {
         reads.push(data.assistantId)
@@ -269,6 +281,18 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
     const portrait = editors.nth(1)
     const editor = tab.locator('.im-office-editor .im-assistant-settings')
     const name = editor.locator('.im-assistant-identity input').first()
+    await create.evaluate((button: HTMLButtonElement) => button.click())
+    await scene.locator('html').evaluate(() => (window as any).digitalOffice.request({ action: 'home-studio', org: 'same', resident: 'reader' }))
+    expect(await editor.count()).toBe(0)
+    await create.press('Enter')
+    await name.waitFor()
+    expect(await editor.innerText()).toContain('创建智能体')
+    await name.fill('未保存')
+    await editor.getByRole('button', { name: '取消', exact: true }).click()
+    await editor.waitFor({ state: 'detached' })
+    expect(creates).toEqual([])
+    expect(reads).toEqual([])
+    await checkRoom(mine)
     await portrait.evaluate((button: HTMLButtonElement) => button.click())
     expect(await editor.count()).toBe(0)
     await portrait.click()
@@ -291,6 +315,7 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
     await expect.poll(width, { timeout: 6000 }).toBeGreaterThan(before * 1.35)
     await capture('desk')
     await expect.poll(() => editors.count()).toBe(1)
+    expect(await create.count()).toBe(0)
     await editors.first().press('Enter')
     await name.waitFor()
     expect(await name.inputValue()).toBe('砚秋')
@@ -309,10 +334,33 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
     await changed()
     await checkRoom(mine)
     mine[1] = { ...mine[1]!, name: '砚秋 · 研报' }
-    mine.push(...agents.slice(3, 7))
+    mine.push(...agents.slice(3, 6))
     await changed()
     await checkRoom(mine.slice(0, 6))
     await capture('six')
+    const add = async (title: string, clickRobot = false) => {
+      if (clickRobot) {
+        // Aim above the label at the robot on the 3D cart.
+        const box = (await create.boundingBox())!
+        const scale = await create.evaluate((el: HTMLElement) => parseFloat(el.style.getPropertyValue('--cart-size')))
+        await tab.mouse.click(box.x + box.width / 2, box.y - scale * 0.8)
+      } else await create.click()
+      await name.waitFor()
+      expect(await name.inputValue()).not.toBe('未保存')
+      await name.fill(title)
+      if (process.env.STUDIO_SHOTS)
+        await tab.screenshot({ path: resolve(process.env.STUDIO_SHOTS, 'create.png') })
+      await editor.getByRole('button', { name: '添加', exact: true }).click()
+      await editor.waitFor({ state: 'detached' })
+      await expect.poll(() => labels.first().innerText()).toBe(title)
+    }
+    // A newly created seventh agent should bring us straight to the new floor.
+    await add(agents[6]!.name)
+    expect(creates).toEqual(['青岚'])
+    await checkRoom(mine.slice(6))
+    await create.waitFor()
+    await studio.locator('#studio-prev').click()
+    await checkRoom(mine.slice(0, 6))
     await studio.locator('#studio-next').click()
     await checkRoom(mine.slice(6))
     await capture('seventh')
@@ -357,6 +405,10 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
     await changed()
     await checkRoom([])
     await capture('empty')
+    await add('新伙伴', true)
+    await checkRoom(mine)
+    expect(creates).toEqual(['青岚', '新伙伴'])
+    await capture('first-agent')
     await hills.press('Escape')
     await door.waitFor()
     await hills.locator('#hills-return').click()
@@ -366,6 +418,7 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
     await checkRoom(peer)
     await capture('guest')
     expect(await editors.count()).toBe(0)
+    expect(await create.count()).toBe(0)
     // A forged guest button, even with a genuine click and a known own
     // assistant ID, must never mount the host editor.
     await studio.evaluate((el: HTMLElement, id: string) => {
@@ -376,6 +429,11 @@ it('keeps studio desks, characters and Odyssey screens in sync with the visited 
       el.append(button)
     }, agents[0]!.id)
     await editors.first().click()
+    await editors.first().evaluate((button: HTMLButtonElement) => {
+      delete button.dataset.studioEdit
+      button.dataset.studioCreate = ''
+    })
+    await create.click()
     await scene.locator('html').evaluate(() => (window as any).digitalOffice.request({ action: 'home-studio', org: 'same', resident: 'u0' }))
     expect(await editor.count()).toBe(0)
     expect(reads).toEqual([agents[1]!.id, agents[1]!.id, agents[6]!.id])

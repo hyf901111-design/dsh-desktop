@@ -2,7 +2,7 @@ import { Kit, PI, sides, type XYZ } from './kit'
 import type { HomeDesign } from './home-design'
 import { booksRow, cup, gold, ink, plant, porcelain, red, stack, teal } from './props'
 import { windows } from './hills-furniture'
-import { artCart, easel } from './studio-tools'
+import { easel } from './studio-tools'
 
 const honey = 0xf6b74a
 const paper = 0xfff5d6
@@ -129,7 +129,6 @@ export function atelier(k: Kit, d: HomeDesign, width: number, depth: number, nig
   sheet.rod([0.067, 0.021, 0.126], [0.217, 0.021, -0.133], 0.009, red)
   folio.ring(0.274, 0.068, 0.099, 0.064, 0.03, honey)
   notebook(folio.at(0.426, 0.008, -0.132, 0.604, 0.872), teal)
-  artCart(k.at(corner * (half - 0.768), 0.02, depth / 2 - 0.64, -corner * 0.659, 0.86))
   plant(k.at(-half + 0.411, 0.019, -depth / 2 + 1.373, 0, 0.843), d.seed, 0xc9764c)
   rug(k.at(-0.118, 0, depth > 6 ? 1.225 : 0.397, -0.118), Math.min(3.29, width * 0.44), 2.192)
 }
