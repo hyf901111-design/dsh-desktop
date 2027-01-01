@@ -22,6 +22,7 @@ import { createComputer } from './computer'
 import { officeComputers } from './office-computers'
 import { flexDesks } from './flex-desks'
 import { createVenueHome } from './venue-home'
+import { mountFlatTown } from './flat-town'
 import { bind } from './controls'
 import { mountChat, type OfficeState } from './chat'
 import { makeStaff } from './actors'
@@ -37,6 +38,20 @@ function notice(text: string) {
   status.textContent = text
   status.hidden = false
   revealTown()
+}
+
+function townContext() {
+  // A machine may only expose the system's default adapter. Keep the
+  // preference local to this canvas and never change Chromium's GPU policy.
+  for (const powerPreference of ['high-performance', 'default'] as const) {
+    try {
+      const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, stencil: false, powerPreference })
+      if (gl && !gl.isContextLost()) return gl
+    } catch {
+      // Some embedded browsers throw instead of returning null.
+    }
+  }
+  return null
 }
 
 async function start() {
@@ -90,6 +105,18 @@ async function start() {
   }
   const connectChat = () => mountChat(applyState, signal, id => room?.open(id), venue)
   const returnChat = returning ? connectChat() : undefined
+  function showFlatTown() {
+    mountFlatTown(home, venue, returnChat ?? connectChat(), signal)
+    void home.decodeMap().then(() => {
+      if (!signal.aborted) requestAnimationFrame(revealTown)
+    })
+  }
+  // A direct house return has its own renderer. Keep its drawing buffers
+  // separate from the public map until the user leaves the house.
+  if (returning !== 'home') {
+    context = townContext()
+    if (!context) return showFlatTown()
+  }
   const surfaces = new Surfaces()
   if (returning === 'home') {
     const stop = await desktop?.returnStop
@@ -107,6 +134,8 @@ async function start() {
       await left
       if (signal.aborted) return
     }
+    context = townContext()
+    if (!context) return showFlatTown()
     home.showMap()
     if (!restored) mapReady = home.decodeMap()
   }
@@ -114,17 +143,6 @@ async function start() {
   // opening the map or a public building, never on a direct house return.
   await surfaces.load()
   if (signal.aborted) return
-  context = canvas.getContext('webgl2', {
-    alpha: false,
-    antialias: false,
-    stencil: false,
-    powerPreference: 'high-performance',
-  })
-  if (!context) {
-    abort.abort()
-    document.getElementById('dock')!.hidden = true
-    return notice('请开启浏览器的 WebGL 2 硬件加速后重新打开。')
-  }
   type World = Awaited<ReturnType<typeof buildOffice>> & {
     light: ReturnType<typeof lighting>
     layout?: StageLayout
@@ -169,7 +187,13 @@ async function start() {
     world = await load(venue)
     if (signal.aborted) return
   }
-  const renderer = createRenderer(canvas, world.steam, venue)
+  let renderer: ReturnType<typeof createRenderer>
+  try {
+    renderer = createRenderer(canvas, world.steam, venue, context)
+  } catch (error) {
+    console.warn('小镇三维渲染器初始化失败，已切换到二维模式。', error)
+    return showFlatTown()
+  }
   const park = createParkView(renderer.gl, surfaces)
   let bufferWidth = 0, bufferHeight = 0
   if (returning !== 'home') home.attachHills(surfaces)

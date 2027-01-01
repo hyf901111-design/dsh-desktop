@@ -154,9 +154,11 @@ export function createRenderer(
   canvas: HTMLCanvasElement,
   sources: T.Vector3[],
   venue: Venue,
+  context?: WebGL2RenderingContext | null,
 ) {
   const gl = new T.WebGLRenderer({
     canvas,
+    context: context ?? undefined,
     alpha: false,
     antialias: false,
     stencil: false,
