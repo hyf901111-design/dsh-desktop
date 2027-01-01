@@ -330,7 +330,9 @@ it('keeps the original park pixels registered during office flights, nested zoom
       import {createVenueHome} from './packages/digital-efund/src/venue-home'
       import day from './packages/digital-efund/assets/venues/park-base-light.webp'
       import night from './packages/digital-efund/assets/venues/park-base-dark.webp'
+      import {flightDuration} from './packages/digital-efund/src/venue-flight'
       window.reference = { day, night }
+      window.flightDuration = flightDuration
       window.parks = []
       window.layersDecoded = []
       const decode = window.createImageBitmap.bind(window)
@@ -414,12 +416,23 @@ it('keeps the original park pixels registered during office flights, nested zoom
             await Promise.resolve()
           }
           const layers = Array.from(map.querySelectorAll<HTMLCanvasElement>('.venue-layer > canvas'))
+          const dialog = document.getElementById('venue-home')!
+          const duration = (window as any).flightDuration[returning ? 'return' : 'enter']
+          if (!returning && duration > 750) throw Error('Entry exceeds the post-render time budget')
+          // A slow initial render must never advance the dissolve or
+          // suppress the one real frame required before the clock starts.
+          const first = home.arrival(performance.now() + 1500)
+          if (!first || first.covered || (!returning && dialog.style.opacity !== '1'))
+            throw Error('Flight started before the first presentation')
           home.presented()
-          const start = performance.now()
+          const start = Math.ceil(performance.now())
           for (let i = 0; i <= 100; i++) {
-            const arrival = home.arrival(start + (returning ? 1190 : 1290) * i / 100)
+            const arrival = home.arrival(start + duration * i / 100)
             await Promise.resolve()
             if (i < 100 && !arrival) throw Error('Missing office flight')
+            if (arrival && arrival.covered !== (!returning && dialog.style.opacity === '1'))
+              throw Error('Skipped a visible room frame')
+            if (i === 100 && arrival) throw Error('Flight did not finish on time')
             if (!returning && i === 0 && (window as any).parks.some((image: ImageBitmap) => image.width > 0))
               throw Error('The initial office crop covers the entire flight but retained its source')
             if (!returning && i === 35 && map.querySelector('[data-venue=mcdonalds] .venue-layer > canvas'))
@@ -468,14 +481,14 @@ it('keeps the original park pixels registered during office flights, nested zoom
       document.documentElement.dataset.odysseyTheme = 'light'
       await Promise.resolve()
       await home.decodeMap()
-      home.arrival(now + 310)
+      home.arrival(now + (window as any).flightDuration.enter * .24)
       await Promise.resolve()
       covered()
-      home.arrival(now + 1300)
+      home.arrival(now + (window as any).flightDuration.enter + 10)
       home.show('office', true)
       await home.decodeMap()
       home.presented()
-      home.arrival(performance.now() + 1200)
+      home.arrival(performance.now() + (window as any).flightDuration.return + 10)
       await Promise.resolve()
       if (map.style.scale || map.querySelectorAll('.venue-layer > canvas').length !== 9)
         throw Error('The updated map was not restored on return')

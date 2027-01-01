@@ -486,6 +486,7 @@ async function start() {
       if (!bufferWidth || !bufferHeight) return
     }
     const arrival = home.arrival(now)
+    if (arrival?.covered) return request()
     if (!home.visible && pendingDesk) readAtDesk(true, pendingDesk.turn, pendingDesk.slot)
     // The opaque map is already a complete view. Do not upload a hidden
     // district, room, shadow maps and post-processing targets behind it.
@@ -599,9 +600,21 @@ async function start() {
     try {
       const level = next === venue ? world : await load(next)
       if (signal.aborted) return false
-      // Confirm even a preloaded scene. Opening the app, previewing a building
-      // and returning to the lobby must have no presence side effects.
-      if ((await chat.enterVenue(next)) === false) return undefined
+      // Confirm even a cached room only after it has loaded. During the
+      // round trip, prepare public scenery without touching the roster.
+      const warm = !home.deferred && window.requestIdleCallback?.(() => {
+        if (signal.aborted || lost || document.hidden || !home.visible || document.getElementById('theater-choice')) return
+        try {
+          park.prepare(root.hasAttribute('data-night'))
+        } catch (error) {
+          console.warn('小镇街景预加载失败，绘制时将重试。', error)
+        }
+      })
+      try {
+        if ((await chat.enterVenue(next)) === false) return undefined
+      } finally {
+        if (typeof warm === 'number') cancelIdleCallback(warm)
+      }
       if (signal.aborted) return false
       if (next === venue) return true
       readAtDesk(false)

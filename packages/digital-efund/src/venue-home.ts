@@ -9,7 +9,7 @@ import { streetLife } from './community-walkers'
 import { createTownBoard } from './town-board'
 import { arrivalTiming, bounded, building, plan, place, viewLimits, townFraming } from './community'
 import { createVenueGround } from './venue-ground'
-import { flightBounds, flightZoom } from './venue-flight'
+import { flightBounds, flightDuration, flightZoom } from './venue-flight'
 import { createVenueLayer } from './venue-layer'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
@@ -36,7 +36,13 @@ import libraryRoofDay from '../assets/venues/library-roof-light.webp'
 import libraryRoofNight from '../assets/venues/library-roof-dark.webp'
 import { venues, venueNames, type Venue } from './venue-switch'
 
-export type VenueArrival = { crop: (typeof framing)[Venue]['entry']; rect: DOMRect; progress: number; returning?: boolean }
+export type VenueArrival = {
+  crop: (typeof framing)[Venue]['entry']
+  rect: DOMRect
+  progress: number
+  returning?: boolean
+  covered?: boolean
+}
 const buildings = {
   office: [officeDay, officeNight],
   mcdonalds: [dinerDay, dinerNight],
@@ -441,6 +447,9 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       rect: card.button.getBoundingClientRect(),
       progress,
       returning,
+      // Always draw one complete room frame. The opaque lead-in after
+      // that first presentation only needs the compositor to move the map.
+      covered: !returning && began !== undefined && opacity === 1,
     }
   }
   async function accept(key: Venue, resuming = false, computerReturn = false) {
@@ -471,7 +480,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
         }
         if (flat || reduced.matches || document.hidden) return finishEntry()
         hills.depart()
-        journey = { key, duration: resuming ? 1050 : 1290, returning: false }
+        journey = { key, duration: resuming ? flightDuration.resume : flightDuration.enter, returning: false }
         dialog.setAttribute('data-entering', '')
         retireRoof()
         return
@@ -674,7 +683,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
         dialog.setAttribute('aria-busy', 'true')
         dialog.setAttribute('data-returning', '')
         cards.get(current)!.button.setAttribute('data-opening', '')
-        journey = { key: current, duration: 1190, returning: true }
+        journey = { key: current, duration: flightDuration.return, returning: true }
       }
     },
     connect(onEnter: NonNullable<typeof commit>) {
