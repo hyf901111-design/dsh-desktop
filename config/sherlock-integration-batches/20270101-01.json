@@ -110,6 +110,41 @@
           "未直接验证反馈者的 Ubuntu 环境。"
         ],
         "generatedAt": "2027-01-01T09:16:32.752Z"
+      },
+      "merged": {
+        "mergeCommit": "9727053865467fb1b33faff3077e1e9201f5d69b",
+        "verificationCommit": "9727053865467fb1b33faff3077e1e9201f5d69b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-venue-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-venue-browser.test.ts",
+            "verifiedCommit": "9727053865467fb1b33faff3077e1e9201f5d69b",
+            "completedAt": "2027-01-01T09:16:50.929Z",
+            "timeoutMs": 360000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9727053865467fb1b33faff3077e1e9201f5d69b",
+            "completedAt": "2027-01-01T09:16:50.929Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2027-01-01T09:16:50.929Z"
       }
     }
   ],
