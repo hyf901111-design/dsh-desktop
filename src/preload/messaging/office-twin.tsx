@@ -9,45 +9,47 @@ import { AssistantSettings } from './assistant-settings'
 import { MessagingIcon } from './icons'
 import { DigitalAvatar } from './digital-avatar'
 
-// The button and the editor both live in the trusted client. The office
+// A studio prop can ask the trusted client to open the editor. The office
 // document never sees the profile, its permissions, or the settings bridge.
-type OpenSubagent = (id: string) => void
+type OpenSubagent = (id?: string) => void
 function OfficeTwin({ doc, source, accountId, dark, current, saved, voice, editor }: {
-  doc: Document; source: TwinSource; accountId: string; dark: boolean; current: () => boolean; saved: () => void
+  doc: Document; source: TwinSource; accountId: string; dark: boolean; current: () => boolean; saved: (createdId?: string) => void
   voice: HTMLElement; editor: React.Ref<OpenSubagent>
 }) {
   const snapshot = useSyncExternalStore(source.subscribe, source.getSnapshot)
   const trigger = useRef<HTMLButtonElement>(null)
-  const [editing, setEditing] = useState<string>()
+  const [editing, setEditing] = useState<{ id?: string }>()
   const authorized = current() && snapshot?.accountId === accountId && !!snapshot.assistant
   useEffect(() => { if (!authorized) setEditing(undefined) }, [authorized])
-  useImperativeHandle(editor, () => (id: string) => {
-    if (current() && source.getSnapshot()?.accountId === accountId && isMessagingAssistant(id) && id !== MESSAGING_ATHENA)
-      setEditing(previous => previous ?? id)
+  useImperativeHandle(editor, () => (id?: string) => {
+    if (!current() || source.getSnapshot()?.accountId !== accountId) return
+    if (id !== undefined && (!isMessagingAssistant(id) || id === MESSAGING_ATHENA)) return
+    setEditing(previous => previous ?? { id })
   }, [current, source, accountId])
   if (!authorized || !snapshot?.assistant) return null
+  const primary = editing?.id === MESSAGING_ATHENA
   const person = { id: accountId, ...snapshot.assistant }
   function dismiss() {
     setEditing(undefined)
     doc.defaultView?.requestAnimationFrame(() => {
       if (!current() || doc.activeElement !== doc.body) return
-      const target = editing === MESSAGING_ATHENA ? trigger.current : doc.querySelector<HTMLIFrameElement>('iframe[data-digital-office=scene]')
+      const target = primary ? trigger.current : doc.querySelector<HTMLIFrameElement>('iframe[data-digital-office=scene]')
       target?.focus({ preventScroll: true })
     })
   }
   return <>
     <button ref={trigger} type="button" className="im-office-twin" data-dark={dark}
-      aria-label="智能体设置" title="智能体设置" aria-haspopup="dialog" aria-expanded={editing === MESSAGING_ATHENA}
-      onClick={() => { if (current() && source.getSnapshot()?.accountId === accountId) setEditing(MESSAGING_ATHENA) }}>
+      aria-label="智能体设置" title="智能体设置" aria-haspopup="dialog" aria-expanded={primary}
+      onClick={() => { if (current() && source.getSnapshot()?.accountId === accountId) setEditing({ id: MESSAGING_ATHENA }) }}>
       <DigitalAvatar person={person} />
       <span aria-hidden="true"><MessagingIcon name="settings" /></span>
     </button>
     {editing && createPortal(<div className="im-workspace im-office-editor" data-dark={dark}>
-      <AssistantSettings key={editing} accountId={accountId} assistantId={editing} request={source.request}
-        readAloud={editing === MESSAGING_ATHENA && <span className="im-twin-read-aloud" ref={slot => { if (slot) slot.append(voice) }} />}
+      <AssistantSettings key={editing.id ?? 'create'} accountId={accountId} assistantId={editing.id} request={source.request}
+        readAloud={primary && <span className="im-twin-read-aloud" ref={slot => { if (slot) slot.append(voice) }} />}
         accountSync={snapshot.assistantAccountSync} primaryAssistantName={person.name}
         cloudKnowledgeAvailable={!!snapshot.directory?.cloudKnowledge}
-        skillCatalog={snapshot.directory?.assistantSkillCatalog} dismiss={dismiss} saved={() => { dismiss(); saved() }} />
+        skillCatalog={snapshot.directory?.assistantSkillCatalog} dismiss={dismiss} saved={created => { dismiss(); saved(created?.id) }} />
     </div>, doc.body)}
   </>
 }
@@ -65,6 +67,7 @@ export function officeTwin(source: TwinSource, direct?: OfficeControls['direct']
     return {
       theme,
       editSubagent(id) { editor.current?.(id) },
+      createSubagent() { editor.current?.() },
       dispose() {
         root.unmount()
         mount.remove()

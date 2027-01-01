@@ -167,7 +167,7 @@ export function interior(parcel: Parcel, s: Surfaces, night: boolean, viewer?: T
   const cabinet = home.interior?.pieces.find((p) => p.kind === 'cabinet')
   const bay = cabinet && placement(cabinet, d)
   const showcase = bay && structure.localToWorld(new T.Vector3(bay.x, 2.653 * bay.scale, bay.z))
-  const studio = new HomeStudio(structure, d, s, night)
+  const studio = new HomeStudio(structure, d, s, night, home.mine)
   const animateOwner = (t: number) => {
     host.update(t)
     guest?.update(t)

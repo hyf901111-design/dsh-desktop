@@ -4,7 +4,7 @@ import { gold, ink, oak, porcelain, walnut } from './props'
 const pigments = [0xe4513d, 0xffbd41, 0x2ab295, 0x366aa9]
 
 // The handle and the tray rims share the same enamel finish.
-export function artCart(k: Kit) {
+export function artCart(k: Kit, mine: boolean) {
   const s = k.surfaces
   const enamel = 0x235e5c
   k.shadow(0, 0, 0, 1.24, 0.77)
@@ -42,6 +42,7 @@ export function artCart(k: Kit) {
   }
 
   const top = k.at(0, 0.656, 0)
+  if (mine) return creationBot(top)
   const pot = top.at(-0.285, 0, -0.035)
   pot.cyl(0, 0.099, 0, 0.092, 0.198, 0xeaa446, s.paint, 1.17, 10)
   pot.cyl(0, 0.199, 0, 0.09, 0.004, walnut, s.paint, 1, 10)
@@ -60,6 +61,25 @@ export function artCart(k: Kit) {
   tin.box(0, 0.045, 0, 0.432, 0.09, 0.159, walnut, s.wood)
   tin.box(0, 0.091, 0, 0.443, 0.023, 0.167, oak, s.wood)
   tin.box(0, 0.074, 0.083, 0.049, 0.043, 0.009, gold, s.metal)
+}
+
+// A wind-up assistant on the owner's supply cart. The face tilts up
+// towards the overhead camera so the illuminated plus stays legible.
+function creationBot(k: Kit) {
+  const s = k.surfaces
+  const amber = 0xffb646
+  k.cyl(0, 0.069, 0, 0.191, 0.138, gold, s.metal)
+  const head = k.at(0, 0.383, 0, 0, 1, -0.515)
+  head.round(0, 0, 0, 0.731, 0.535, 0.416, 0.138, porcelain)
+  head.round(0, 0, 0.164, 0.637, 0.43, 0.151, 0.074, 0x123739)
+  for (const side of sides) {
+    head.at(side * 0.365, 0, 0, 0, 1, 0, PI / 2).cyl(0, 0, 0, 0.117, 0.074, amber, s.metal)
+    head.ellipsoid(-0.134 + side * 0.067, 0.011, 0.241, 0.027, 0.065, 0.016, 0x97ffda, s.light, true)
+  }
+  head.rod([-0.209, 0.239, 0], [-0.259, 0.426, 0], 0.016, ink, s.metal)
+  head.ellipsoid(-0.259, 0.426, 0, 0.058, 0.058, 0.058, amber, s.light, true)
+  head.box(0.147, 0, 0.245, 0.237, 0.059, 0.014, amber, s.light)
+  head.box(0.147, 0, 0.245, 0.059, 0.237, 0.014, amber, s.light)
 }
 
 export function easel(k: Kit) {
