@@ -144,6 +144,47 @@
           "工作室创建沿用当前账号的配置和同步机制。界面验证使用隔离测试数据，不修改真实账号。"
         ],
         "generatedAt": "2027-01-01T11:32:39.639Z"
+      },
+      "merged": {
+        "mergeCommit": "34b2e127cda2bf64b779521f00186d3e262dee02",
+        "verificationCommit": "34b2e127cda2bf64b779521f00186d3e262dee02",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-topbar-browser.test.ts",
+              "test/digital-office-credits.test.ts",
+              "test/digital-office-studio-browser.test.ts",
+              "test/digital-office-home-studio.test.js",
+              "test/digital-office-studio-figure.test.js",
+              "test/digital-office-hills-browser.test.ts",
+              "test/messaging-assistant-plan-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-topbar-browser.test.ts test/digital-office-credits.test.ts test/digital-office-studio-browser.test.ts test/digital-office-home-studio.test.js test/digital-office-studio-figure.test.js test/digital-office-hills-browser.test.ts test/messaging-assistant-plan-browser.test.ts",
+            "verifiedCommit": "34b2e127cda2bf64b779521f00186d3e262dee02",
+            "completedAt": "2027-01-01T11:33:01.511Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "34b2e127cda2bf64b779521f00186d3e262dee02",
+            "completedAt": "2027-01-01T11:33:01.511Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2027-01-01T11:33:01.511Z"
       }
     }
   ],
