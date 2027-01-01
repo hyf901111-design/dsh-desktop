@@ -114,6 +114,43 @@
           "进场计时使用本地模拟服务，真实耗时还受网络和图形性能影响。"
         ],
         "generatedAt": "2027-01-01T10:36:41.856Z"
+      },
+      "merged": {
+        "mergeCommit": "b087894aed62567bc9a1088c6f14d897f130c765",
+        "verificationCommit": "b087894aed62567bc9a1088c6f14d897f130c765",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-billboard-browser.test.ts",
+              "test/digital-office-community-browser.test.ts",
+              "test/digital-office-venue-flight.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-billboard-browser.test.ts test/digital-office-community-browser.test.ts test/digital-office-venue-flight.test.ts",
+            "verifiedCommit": "b087894aed62567bc9a1088c6f14d897f130c765",
+            "completedAt": "2027-01-01T10:37:02.749Z",
+            "timeoutMs": 360000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "b087894aed62567bc9a1088c6f14d897f130c765",
+            "completedAt": "2027-01-01T10:37:02.749Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2027-01-01T10:37:02.749Z"
       }
     }
   ],
