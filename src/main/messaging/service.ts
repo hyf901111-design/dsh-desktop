@@ -10,6 +10,7 @@ import { unreadTalks, type TalkAnnouncement } from '../../shared/theater-talks'
 import { voicePreference, type TwinVoice } from '../../shared/twin-voice'
 import { ATHENA_PERSONA_LIMIT, assistantGroupPermissions, athenaKnowledgeFields, normalizeAthenaProfile, type AthenaProfile } from '../../shared/athena-profile'
 import { adjustedPersona, groupOwnerDirection, ownerDirection, type OwnerDirection } from './owner-directions'
+import { theaterClarification, theaterDirection } from './theater-direction'
 import { isMessagingEmoji } from '../../shared/messaging-emoji'
 import {
   ATHENA_PERSON, MESSAGING_ATHENA, ownsRoomAssistant, canRecallMessagingMessage, formatProactiveAgentMessage, isMessagingAssistant, isMessagingGroupAssistant, isMessagingPublicId, messagingConversationId, messagingDirectContacts, messagingGroupContacts, parseProactiveAgentMessage, MESSAGING_ATTACHMENT_COUNT,
@@ -24,7 +25,7 @@ import { isAssistantWorkRevision, type AssistantWorkRevision } from './assistant
 import { AthenaModelUnavailable, AthenaSessionRenewal } from './athena'
 import { MessagingCloud, MessagingCloudError, validAvatarRevision, validIdentifier, validateMergedMessage } from './cloud'
 import { MessagingStore, type StoredAttachment } from './store'
-import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantInstructions, groupAssistantReply, groupDirectoryRequest, groupParticipants, groupResultIsPrivateOnly, groupWorkNeedsPreview, normalizeGroupMentions, ownerActionTools, requestedGroupCollaboration, usesPublicGroupTools, type GroupActionTool } from './group-assistant-turn'
+import { asksForGroupHistory, assignedGroupTask, explicitlyMentionsGroupAssistant, groupActionIsPrivate, groupActionRequest, groupAssistantInstructions, groupAssistantReply, groupDirectoryRequest, groupParticipants, groupResultIsPrivateOnly, groupWorkNeedsPreview, normalizeGroupMentions, ownerActionTools, primaryOwnerAppTools, requestedGroupCollaboration, usesPublicGroupTools, type GroupActionTool } from './group-assistant-turn'
 import { asksGroupCapabilities, fallbackGroupSummary, groupContextMode, groupEvidence, groupGreetingReply, groupKnowledgeQuery, groupReferenceQueries, isGroupGreeting, requestsGroupKnowledge, selectGroupReference, type GroupHistoryRequest, type GroupHistoryResult } from './group-context'
 import { readGroupTaskFiles } from './group-task-files'
 import { syncMessagingHistory } from './history-sync'
@@ -37,7 +38,7 @@ import type { MessagingCapabilityScope } from './capabilities'
 
 type PrivateWork = { id: string; revision?: AssistantWorkRevision; finalizing?: true }
 type GroupTyping = { conversationId: string; messageId: string; progress?: string }
-type LocalGroupRequest = { text: string; action?: ReturnType<typeof groupActionRequest>; expiresAt: number }
+type LocalGroupRequest = { text: string; action?: ReturnType<typeof groupActionRequest>; ownerApps?: true; expiresAt: number }
 type GroupKnowledgeRequest = NonNullable<Awaited<ReturnType<MessagingCloud['inbox']>>['knowledgeRequests']>[number]
 
 type Session = {
@@ -52,6 +53,7 @@ type Session = {
   directoryRevision: number
   roomOperations: Map<string, Promise<MessagingRoom | null>>
   visibleThread?: string
+  theaterDraft?: { id: string; text: string; sessionId: string; expires: number }
   localGroupActions: Map<string, Map<string, LocalGroupRequest>>
   groupAssistantRuns: Map<string, { profileId?: string; abort: AbortController }>
   groupKnowledgeRuns?: Set<string>
@@ -316,6 +318,20 @@ export class MessagingService {
     if (session?.accountId !== accountId) return
     const { character, appearance } = session.store.athenaProfile()
     return { character, appearance }
+  }
+
+  reportTheaterTask(owner: string, text: string) {
+    const session = this.ensureSession()
+    if (!session || session.accountId !== owner) return
+    const { store } = session
+    const id = MESSAGING_ATHENA
+    const conversation = store.conversation(id)
+    if (!conversation) return
+    const { title, kind, memberIds } = conversation
+    if (store.storeReceived({
+      id: randomUUID(), senderId: id, senderName: store.athenaProfile().name, conversationId: id,
+      createdAt: Date.now(), status: 'sent', mentions: [], text: text.slice(0, MESSAGING_TEXT_LIMIT), attachments: [],
+    }, { id, title, kind, memberIds }, [], session.visibleThread !== id, store.athenaTopicId(id))) this.options.changed()
   }
 
   primaryVoice(accountId: string, change?: TwinVoice): TwinVoice | undefined {
@@ -1279,7 +1295,7 @@ export class MessagingService {
         const continuedAction = continuation && root.senderId === accountId && root.mentions.includes(assistantId) &&
           !groupWorkNeedsPreview(messageBody) && groupActionRequest('@' + lead.name + ' ' + messageBody, participants)
         const continuedWork = continuedAction && continuedAction.tools.some(tool => tool === 'athena_work' || tool === 'athena_group_presentation')
-        const groupWork = !direction && !explicitWork && !permissionProblem && !planning && !groupPermissionProblem(profile, ['athena_work'])
+        const groupWork = !localRequest?.ownerApps && !direction && !explicitWork && !permissionProblem && !planning && !groupPermissionProblem(profile, ['athena_work'])
           ? continuedWork ? messageBody : localRequest?.text : undefined
         const publicLookup = !groupAction && addressedAction?.assistantId === assistantId &&
           !addressedAction.tools.includes('athena_group_public_file') && usesPublicGroupTools(addressedAction.tools)
@@ -1377,6 +1393,7 @@ export class MessagingService {
           return athena.run({
             group: true, groupMemory: groupMemory || undefined, groupContext, sessionId, id: replyId, owner: accountId,
             primary: assistant.profileId === MESSAGING_ATHENA,
+            ownerApps: groupAction && assistant.profileId === MESSAGING_ATHENA ? localRequest?.ownerApps : undefined,
             text: groupAction?.task ?? (addressed.size > 1 ? direct ?? instruction : instruction),
             source: canReadHistory ? source : undefined, files: [],
             groupTools: groupAction?.tools ?? (continuation && groupWork ? ['athena_work'] : undefined),
@@ -1831,8 +1848,21 @@ export class MessagingService {
     const outbound = instruction.replace(/(?:发给我|发到这里|发到当前私聊)(?=[。！？，,\s]*$)/u, '')
     const ordinaryFile = classifyResearchCreationRequest(instruction, 'file') && !delegation &&
       !allowsAthenaSendMessage(outbound) && !/(?:在|用)\s*(?:EWork|当前(?:演示|表格|工作簿|笔记))|现有(?:演示|表格|工作簿)/iu.test(instruction)
+    const ownRequest = !direction && visible && !delegation && !delegationDraft && !message.forwarded &&
+      assistantId === MESSAGING_ATHENA && message.senderId === session.accountId
+    const draft = session.theaterDraft
+    if (assistantId === MESSAGING_ATHENA) session.theaterDraft = undefined
+    const original = draft && store.message(draft.id)
+    const continuation = ownRequest && !topic && !message.replyTo && draft && draft.expires > Date.now() &&
+      draft.sessionId === store.athenaSessionId(undefined, assistantId) && original && !original.recalled && original.senderId === session.accountId &&
+      /^(?:主题|标题|演讲题目|时间|日期|定在|用|就用|同名|PPT|《|今天|明天|后天|本周|下周|周|\d)/iu.test(instruction.trim()) &&
+      !/(?:取消|不用|等等|算了|不约|让别人|不要|先别|[?？])/u.test(instruction)
+    const theaterText = continuation ? draft.text + '，' + instruction : instruction
+    const theater = ownRequest ? theaterDirection(theaterText) : undefined
+    const clarification = theaterClarification(theaterText, theater)
+    const appTools = ownRequest && !theater ? primaryOwnerAppTools(instruction) : undefined
     const requestedTools: GroupActionTool[] = !direction && visible && !delegation && !delegationDraft
-      ? ordinaryFile ? ['athena_work'] : ownerActionTools(instruction)
+      ? theater ? ['athena_client'] : appTools ?? (ordinaryFile ? ['athena_work'] : ownerActionTools(instruction))
       : []
     const privateWork = requestedTools.includes('athena_work')
     const needsOwnerScope = requestedTools.some(tool => !['athena_client', 'web_search', 'web_fetch'].includes(tool))
@@ -1841,7 +1871,7 @@ export class MessagingService {
     const pendingTurn = assistantTurns.get(assistantId)
     const currentWork = pendingTurn?.work
     const quotedWork = message.replyTo && (message.replyTo === currentWork?.id || message.replyTo === currentWork?.revision?.id)
-    const canRevise = !direction && visible && currentWork && !currentWork.finalizing && !topic && !files.length && !delegation && !delegationDraft &&
+    const canRevise = !direction && !theater && visible && currentWork && !currentWork.finalizing && !topic && !files.length && !delegation && !delegationDraft &&
       !allowsAthenaSendMessage(outbound) && (!message.replyTo || quotedWork) && isAssistantWorkRevision(instruction)
     store.enqueue(message, !sticker, sticker && [sticker])
     this.checkNow()
@@ -1926,8 +1956,10 @@ export class MessagingService {
           if (!needsOwnerScope) this.options.assistantMemories?.bind(session.accountId, assistantId, target,
             () => this.assistantMemoryAvailable(session, assistantId))
           return athena.run({
-            sessionId: target, id: message.id, owner: session.accountId, text: instruction,
+            sessionId: target, id: message.id, owner: session.accountId, text: theater ? theaterText : instruction,
             primary: assistantId === MESSAGING_ATHENA,
+            ownerApps: appTools ? true : undefined,
+            theater,
             source: privateWork ? workSource || undefined : needsOwnerScope ? undefined : quoted?.text,
             files: privateWork ? workFiles : files,
             history: needsOwnerScope || delegationDraft === 'fresh' ? undefined : history,
@@ -1987,6 +2019,11 @@ export class MessagingService {
         }
         if (direction) reply = { text: await this.applyOwnerDirection(session, message, direction,
           () => !active.aborted && store.athenaSessionId(undefined, assistantId) === sessionId && sameAssistantScope()), files: [] }
+        else if (clarification) {
+          if (theaterText.length < 4000)
+            session.theaterDraft = { id: message.id, text: theaterText, sessionId, expires: Date.now() + 5 * 60_000 }
+          reply = { text: clarification, files: [] }
+        }
         else if (topicOnly) reply = { text: '已开始新话题。仍可随时让我查之前的聊天。', files: [] }
         else {
           try { reply = await request(sessionId) }
@@ -2051,11 +2088,17 @@ export class MessagingService {
       for (const seat of room?.assistants ?? []) {
         if (seat.ownerId !== session.accountId || !message.mentions.includes(seat.id)) continue
         const direct = authored.get(seat.id)
-        const action = original?.assistantId === seat.id && authored.size <= 1 ? original :
+        const appTools = seat.profileId === MESSAGING_ATHENA && message.senderId === session.accountId && !message.forwarded &&
+          !room?.contactAssistant && !message.groupContinuation && direct && authored.size === 1 &&
+          (replyTarget === seat.id || /^\s*(?:请\s*|please\s+)?[@＠]/iu.test(message.text)) &&
+          !original?.tools.some(tool => tool === 'athena_messaging' || tool === 'athena_share_local_file' || tool === 'athena_group_public_file')
+          ? primaryOwnerAppTools(direct) : undefined
+        const action = appTools && direct ? { assistantId: seat.id, task: direct, tools: appTools } :
+          original?.assistantId === seat.id && authored.size <= 1 ? original :
           direct ? groupActionRequest('@' + seat.name + ' ' + direct, participants) : undefined
         const text = direct ?? action?.task
         if (!text || requestsGroupKnowledge(text) && !action?.tools.includes('athena_work')) continue
-        requests.set(seat.id, { text, action, expiresAt: Date.now() + 5 * 60_000 })
+        requests.set(seat.id, { text, action, ownerApps: appTools ? true : undefined, expiresAt: Date.now() + 5 * 60_000 })
       }
       if (requests.size) {
         const local = session.localGroupActions

@@ -87,6 +87,7 @@ export function liveTheater(
   let personal = false
   let giving: 'grant' | 'release' | 'return' | undefined
   let blocked: (typeof disconnects)[keyof typeof disconnects] | undefined
+  let silentClaim = false
   let pending: ((result: boolean) => void) | undefined,
     timeout = 0
   const audience = find<HTMLElement>('live-audience')
@@ -219,8 +220,9 @@ export function liveTheater(
     find<HTMLElement>('request-host').textContent = state.host.name + ' 正在主持'
     prompt.showModal()
   }
-  function claim(drop = false): Promise<boolean> {
+  function claim(drop = false, stop?: AbortSignal): Promise<boolean> {
     if (!hooks.active() || pending || giving) return Promise.resolve(false)
+    if (stop && (stop.aborted || personal || !state || state.waiting || state.host || state.mine)) return Promise.resolve(false)
     if (personal || state?.mine) return Promise.resolve(true)
     if (state?.host) {
       if (drop) hooks.message(state.host.name + ' 正在主持，点击演讲台可申请上台。')
@@ -232,7 +234,13 @@ export function liveTheater(
       return Promise.resolve(false)
     }
     return new Promise((resolve) => {
-      pending = resolve
+      const cancel = () => settle(false)
+      silentClaim = !!stop
+      pending = ok => {
+        stop?.removeEventListener('abort', cancel)
+        resolve(ok)
+      }
+      stop?.addEventListener('abort', cancel, { once: true })
       timeout = window.setTimeout(() => {
         settle(false)
         hooks.message('剧院暂时未连上，请稍后再试。')
@@ -270,7 +278,7 @@ export function liveTheater(
     } else if (pending) {
       if (next.host) {
         settle(false)
-        request()
+        if (!silentClaim) request()
       } else if (!last) act('take')
     }
     render()
@@ -351,6 +359,12 @@ export function liveTheater(
   )
   signal.addEventListener('abort', () => reset(), { once: true })
   return {
+    get status() {
+      if (personal || blocked || reconnecting) return 'offline'
+      if (!state) return 'connecting'
+      return state.host || state.mine || pending || giving || state.waiting ? 'occupied' : 'ready'
+    },
+    get hostEpoch() { return state?.mine ? state.epoch : undefined },
     get allowed() {
       return personal || (!!state?.mine && !giving)
     },

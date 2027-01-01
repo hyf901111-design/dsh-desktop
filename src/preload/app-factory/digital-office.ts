@@ -15,6 +15,7 @@ import { OfficeVoice } from './digital-office-voice'
 import { theaterNarration } from './theater-narration'
 import { theaterAudio } from '../../../packages/digital-efund/src/live-audio'
 import { mountTheaterHost, type TheaterService } from './theater-host'
+import { bindTheaterScene } from './agent-theater'
 import type { TownHomes } from '../../../packages/digital-efund/src/resident'
 import type { LibraryMount } from './library-catalog'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
@@ -65,6 +66,11 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) window.addEventListener('odyssey:town-market-closed', () => send({ marketClosed: true, revision }))
   if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true, revision }), { once: true })
+  if (liveStage && !conversation) {
+    window.addEventListener('odyssey:agent-talk-ready', () => send({ agentTalkReady: true }), { once: true })
+    window.addEventListener('odyssey:agent-talk-result', event =>
+      send({ agentTalkResult: (event as CustomEvent).detail, revision }))
+  }
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
     if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library')
@@ -207,6 +213,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
       }
       if (canProject && !conversation && data?.reading && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:lectern-reading', {detail:data.reading}))
+        return
+      }
+      if (liveStage && !conversation && data?.agentTalk && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:agent-talk', { detail: data.agentTalk }))
         return
       }
       if (liveStage && data?.stageIn && data.revision === revision) {
@@ -1007,7 +1017,18 @@ export function mountDigitalOffice(
   let stage: MessagePort | undefined
   let rejected: {version: unknown} | undefined
   let stageWatch: number | undefined
+  let agentTalkReady = false
+  const agentTalk = theater?.profile && theater.connect && projection ? bindTheaterScene({
+    profile: theater.profile, session: () => sessionId,
+    active: () => active() && !!scene.frame.clientWidth && !!scene.frame.clientHeight,
+    ready: () => agentTalkReady && scene.ready,
+    sharedStage: org => watching() && !!stage && lastSnapshot?.venue === 'theater' &&
+      (!org || !lastSnapshot.theaterOrg || lastSnapshot.theaterOrg === org),
+    register: projection.registerTalk,
+    send: command => scene.port.postMessage({ agentTalk: command, revision }),
+  }) : undefined
   function disconnectStage() {
+    agentTalk?.leave()
     soundEpoch = 0
     narrator?.stop()
     rejected=undefined
@@ -1166,6 +1187,11 @@ export function mountDigitalOffice(
     return computers.enter(stop, agentName || person.owner || person.name, box, pages, shot)
   }
   scene.port.onmessage = async ({ data }) => {
+    if (data?.agentTalkReady) { agentTalkReady = true; return }
+    if (data?.agentTalkResult) {
+      if (!disposed && data.revision === revision) agentTalk?.result(data.agentTalkResult)
+      return
+    }
     if (data?.scenePointer === true) {
       if (disposed) return
       doc.addEventListener('pointermove', leaveScene, true)
@@ -1619,6 +1645,7 @@ export function mountDigitalOffice(
 
   function switchSession(id: string) {
     if (!active() || !id || sessionId === id) return
+    agentTalk?.reset()
     closeDirect()
     visitors = []
     disconnectStage()
@@ -1753,6 +1780,7 @@ export function mountDigitalOffice(
     switchSession,
     dispose() {
       if (disposed) return
+      agentTalk?.dispose()
       disposed = true
       returnTo?.cancel()
       win.clearTimeout(revealTimeout)

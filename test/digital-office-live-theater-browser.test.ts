@@ -35,6 +35,7 @@ aside{width:160px;position:fixed;right:0;top:48px;height:500px}
 // projector, role decisions and scene are the same ones used in the client.
 const boot = `
 import { mountDigitalOffice } from './src/preload/app-factory/digital-office'
+import { theaterCommands } from './src/preload/app-factory/agent-theater'
 import { mountKnowledgePointerDrag } from './src/preload/knowledge/pointer-drag'
 import { hostedTwinPlayer, setTwinSpeechPlayer } from './src/preload/twin-speech'
 import { setTwinVoiceStorage } from './src/preload/twin-voice'
@@ -63,12 +64,20 @@ mountKnowledgePointerDrag(document)
 const row = document.getElementById('material')
 row.ondragstart=e=>e.dataTransfer.setData('application/x-ework-knowledge-file',JSON.stringify({id:row.dataset.knowledgeFileId,label:'新材料.pdf'}))
 window.reads = []
-window.attach = ({pages,id})=>{
+window.attach = ({pages,id,agent})=>{
+if(agent){
+  window.receipts = []
+  const issue = theaterCommands(()=> 'fixture',async()=>{throw Error('already mounted')},r=>window.receipts.push(r))
+  window.issue = command=>void issue({profile:'fixture',org:'hall',...command})
+}
 document.body.dataset.appFactoryChatSession=id
 document.querySelector('[data-knowledge-panel-host]').dataset.knowledgePanelSession=id
 const collection={
   async list(){return {items:[{id:'slides',title:'沿途的风景',kind:'presentation',group:'演示',updatedAt:1}]}},
-  async read({id}){window.reads.push(id);return {}}
+  async read({id}){
+    window.reads.push(id)
+    return agent ? {kind:'pdf',name:'沿途的风景',bytes:new Uint8Array(),version:'saved-1',notes:['第一页的讲稿','第二页的讲稿']} : {}
+  }
 }
 const open=async()=>({count:2,close(){},cue:index=>index?'第二页的讲稿':'第一页的讲稿',
   async render(index) {
@@ -115,7 +124,7 @@ const connect=(session)=>{
 }
 window.app=mountDigitalOffice(document.querySelector('main'),pages,()=>true,window.officeRequest,undefined,{
  topbar:document.querySelector('header'),mount:()=>({theme(){},dispose(){}})
-},{collection:()=>collection,open,connect})
+},{collection:()=>collection,open,connect,profile:agent?'fixture':undefined})
 }
 `
 
@@ -253,7 +262,9 @@ async function picture(src: string) {
 it('shares only the screen with late arrivals and hands off the live lectern by consent', () => runTheater('projection'), 180000)
 it('syncs audience seats both ways through the real stage without moving a previewing speaker', () => runTheater('seating'), 180000)
 
-async function runTheater(scenario: 'projection' | 'seating') {
+it('runs a scheduled talk across the real office and scene ports, then releases the live stage', () => runTheater('agent'), 120000)
+
+async function runTheater(scenario: 'projection' | 'seating' | 'agent') {
   const pw = await import(
     process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
   )
@@ -366,11 +377,19 @@ async function runTheater(scenario: 'projection' | 'seating') {
         text.textContent = name + '的视角'
         document.querySelector('header')!.append(text)
       }, user.name)
-    await tab.evaluate(() => localStorage.setItem('ework.digital-efund.venue', 'theater'))
+    if (scenario !== 'agent') await tab.evaluate(() => localStorage.setItem('ework.digital-efund.venue', 'theater'))
     await tab.addScriptTag({ content: client.outputFiles[0]!.text })
-    await tab.evaluate((o: object) => (window as any).attach(o), { pages, id: session })
-    await scene.locator('#view[data-ready]').waitFor({ timeout: 40000 })
-    await scene.locator('#community-map button[data-venue=theater]').click()
+    await tab.evaluate((o: object) => (window as any).attach(o), { pages, id: session, agent: scenario === 'agent' })
+    if (scenario === 'agent') {
+      // Begin on the office map. Entering the theater changes the host
+      // revision before this request can receive its venue-ready receipt.
+      await tab.evaluate(() => (window as any).issue({id:'enter',action:'enter'}))
+      await tab.waitForFunction(() => (window as any).receipts.length, undefined, {timeout: 40000})
+      expect(await tab.evaluate(() => (window as any).receipts)).toMatchObject([{id:'enter',ok:true,sessionId:session}])
+    } else {
+      await scene.locator('#view[data-ready]').waitFor({ timeout: 40000 })
+      await scene.locator('#community-map button[data-venue=theater]').click()
+    }
     await scene.locator('#cinema[data-live]').waitFor()
     const shot = async (name?: string) => {
       if (name) mark(name)
@@ -392,7 +411,7 @@ async function runTheater(scenario: 'projection' | 'seating') {
     }
     const back = () => scene.getByRole('button', { name: '返回小镇' }).click()
     const reads = () => tab.evaluate(() => (window as any).reads)
-    return { f, role, page, tab, scene, media, shot, pick, back, reads, stats, bookings,
+    return { f, role, page, tab, scene, media, shot, pick, back, reads, stats, bookings, session,
       interrupt: () => connection!.terminate() }
   }
   try {
@@ -400,6 +419,43 @@ async function runTheater(scenario: 'projection' | 'seating') {
     await a.role('ready')
     expect(await a.scene.locator('#on-air-name').innerText()).toBe('已联机')
     expect(await a.media.innerText()).toBe('上台主持')
+    if (scenario === 'agent') {
+      // A real, socket-only audience member enables projection and speech
+      // traffic. Only the authenticated synthesis and slide source are fake.
+      const peer = new WebSocket(local.endpoint, { headers: local.headers('u1') })
+      cleanup.push(() => peer.terminate())
+      await new Promise<void>((resolve, reject) => {
+        peer.once('open', resolve)
+        peer.once('error', reject)
+      })
+      const receipts = () => a.tab.evaluate(() => (window as any).receipts)
+      const present = (id: string, version: string) => a.tab.evaluate(([id,version]: string[]) => {
+        (window as any).issue({id,action:'present',deck:{sessionId:'slides',title:'沿途的风景',version,pages:2}})
+      }, [id, version])
+      await present('changed', 'before-edit')
+      await expect.poll(async () => (await receipts())[1], {timeout: 25000}).toMatchObject({
+        id:'changed', ok:false, error:expect.stringContaining('已变化'),
+      })
+      expect(await a.tab.evaluate(() => (window as any).voices)).toEqual([])
+      await a.role('ready')
+      await present('present', 'saved-1')
+      await a.role('host')
+      await a.page(1)
+      await a.page(2)
+      expect(await receipts()).toHaveLength(2)
+      await expect.poll(async () => (await receipts())[2], {timeout: 25000}).toMatchObject({
+        id:'present', ok:true, pages:2, sessionId:a.session,
+      })
+      await a.role('ready')
+      expect(await a.reads()).toEqual(['slides','slides'])
+      expect(await a.tab.evaluate(() => (window as any).voices)).toEqual(
+        ['第一页的讲稿','第二页的讲稿'].map(text=>({owner:'u0',voice:'female-steady',preview:false,text})))
+      expect(a.stats.controls.filter(op=>op==='take'||op==='release')).toEqual(['take','release','take','release'])
+      expect(a.stats.still).toBeGreaterThan(0)
+      expect(a.stats.sound).toBeGreaterThan(0)
+      expect(errors).toEqual([])
+      return
+    }
     if (scenario === 'seating') {
       // One WebGL world and a socket-only participant exercise the actual
       // relay in both directions, including a late join and an open seat map.

@@ -1,5 +1,5 @@
 import { allowsWorkspaceAttachment, authoredInstruction, requestsWebLookup, restrictsWebLookup } from '../../../packages/dsh-research-task-runtime/client-web-scope.js'
-import { allowsAthenaApp, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { allowsAthenaApp, allowsAthenaSendMessage, primaryAppTargets } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { classifyResearchCreationRequest } from '../../../packages/dsh-research-task-runtime/component-delivery-intent.js'
 import { requestedVideo } from '../../../packages/dsh-research-task-runtime/seedance-profile.js'
 import { ATHENA_APPS, MESSAGING_TEXT_LIMIT, messagingDirectContacts,
@@ -138,6 +138,36 @@ export function requestsGroupFileShare(task: string) {
 }
 
 export const workRequest = /^(?:\/工作(?=\s|[：:]|$)|(?:(?:请|帮我)\s*)?(?:用|使用|通过)\s*(?:EWork\s*)?工作模式(?:执行|完成|处理)?)[\s：:]*/iu
+
+// Only the owner of the primary seat can opt into foreground app orchestration.
+// Keep creation of standalone attachments in Work, where they can be delivered.
+export function primaryOwnerAppTools(text: string): GroupActionTool[] | undefined {
+  const task = authoredInstruction(text).replace(workRequest, '').trim()
+  if (!task || /剧院|演讲|讲台|排期|(?:执行|运行).{0,18}(?:脚本|代码|命令)/u.test(task) ||
+      requestedVideo(task) || requestsGroupFileShare(text) || requestsOwnerScreenshot(text)) return
+  const targets = primaryAppTargets(text)
+  if (!targets.length) return
+  const foreground = /(?:打开|点开|启动|进入|切换到|切到|回到|返回|应用|工作区|客户端|EWork|当前|已有|现有|原有|选中|项目|新建|写入|填入|插入|放到|\b(?:open|launch|workspace|existing|current)\b)/iu.test(task)
+  const attachment = /(?:附件|文件|可下载|下载到|发到群|发给我|生成.{0,8}(?:PPTX|XLSX)|\.(?:pptx?|xlsx?|docx?|pdf|csv)\b)/iu.test(task)
+  if (classifyResearchCreationRequest(text, 'file') && (attachment || !foreground)) return
+  if (workRequest.test(text) && !foreground || !foreground && targets.length < 2 &&
+      !(/(?:定时任务|计划任务|插件|集成)/u.test(task) && /列出|查询|查看|检查|暂停|恢复|启用|禁用|停用|删除|配置|编辑|修改|安装|卸载/u.test(task))) return
+  if (targets.length === 1 && targets[0] === 'browser') return
+  if (targets.includes('scheduled') && !/(?:定时任务|计划任务|任务列表|应用)/u.test(task)) return
+  if (ownerActionTools(task).includes('athena_local_files')) return
+  const tools: GroupActionTool[] = ['athena_client']
+  if (targets.includes('browser') && /https?:\/\/|网址|访问|浏览器.{0,16}(?:点击|输入|搜索|查找|滚动|刷新)/iu.test(task)) tools.push('browser_use')
+  // Only offer literal UI interactions after a verified navigation. Prefer
+  // native document and browser operations for ordinary reads and edits.
+  const foregroundUI = targets.some(app => app !== 'browser') &&
+    /(?:点击|点选|双击|滚动|拖动|切换选项|翻页|展开|选中|选择|\b(?:click|scroll|select)\b)/iu.test(task)
+  const appStep = targets.some(app => ['published', 'manage-apps', 'image-factory', 'app-factory', 'odyssey-cyclops', 'odyssey-sirens', 'odyssey-ithaca'].includes(app)) &&
+    /(?:然后|再|随后|[，,。；;])\s*(?:进入|前往|查看|读取|提取)/iu.test(task)
+  if ((foregroundUI || appStep) &&
+      !/禁止|不要|无需|别|不许|支付|付款|批准|授权|发布|共享|发送|转发|上传|登录|密码|验证码|删除|提交|安装|卸载|\b(?:send|post|share|publish|delete|submit|pay|authorize|login)\b/iu.test(task))
+    tools.push('computer_use')
+  return tools
+}
 
 function requestsOwnerScreenshot(task: string) {
   const instruction = task.replace(/\x60[^\x60\n]*\x60/gu, '').replace(/截(?:一?[张个])(?=[图屏])/gu, '截')

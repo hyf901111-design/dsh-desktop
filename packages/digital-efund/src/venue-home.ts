@@ -1,3 +1,4 @@
+import type { TalkEntry } from './agent-talk'
 import type { WebGLRenderer, PerspectiveCamera } from 'three'
 import { streetCamera, type StreetFrame } from './town-camera'
 import type { Computer } from './computer'
@@ -154,7 +155,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     busy = false
   let deferred = false
   let flat = false
-  let commit: ((venue: Venue, resume: boolean) => Promise<boolean | undefined>) | undefined
+  let commit: ((venue: Venue, resume: boolean, talk?: TalkEntry) => Promise<boolean | undefined>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
   let approach: Animation | undefined
   let journey: { key: Venue; duration: number; returning: boolean; began?: number; startTravel?: number } | undefined
@@ -491,7 +492,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       covered: !returning && began !== undefined && opacity === 1,
     }
   }
-  async function accept(key: Venue, resuming = false, computerReturn = false) {
+  async function accept(key: Venue, resuming = false, computerReturn = false, talk?: TalkEntry) {
     if ((deferred && !computerReturn) || busy || drag || visiting() || !dialog.open || signal.aborted) return
     busy = true
     error.hidden = true
@@ -505,7 +506,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       return
     }
     try {
-      const entered = await commit(key, resuming)
+      const entered = await commit(key, resuming, talk)
       if (entered === undefined) {
         finishJourney()
         measure()
@@ -517,14 +518,19 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
           finishEntry()
           return true
         }
-        if (flat || reduced.matches || document.hidden) return finishEntry()
+        if (flat || reduced.matches || document.hidden) { finishEntry(); return true }
         hills.depart()
         journey = { key, duration: resuming ? flightDuration.resume : flightDuration.enter, returning: false }
         dialog.setAttribute('data-entering', '')
         retireRoof()
-        return
+        return true
       }
     } catch (err) {
+      if (talk) {
+        finishJourney()
+        measure()
+        throw err
+      }
       if (!signal.aborted) console.error(err)
     }
     finishJourney()
@@ -707,6 +713,8 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     attachHills: hills.materials,
     resumeHouse: hills.resumeHouse,
     resumeOffice: () => accept('office', true, true),
+    get returning() { return !!journey?.returning },
+    enterTheater: (org: string | undefined, stop: AbortSignal) => accept('theater', false, false, { org, signal: stop }),
     attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderStreet: NonNullable<typeof street>) {
       street = renderStreet
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())

@@ -14,6 +14,7 @@ import { factoryPanelIcon, factoryPanelTabs, mountFactoryPanelApps } from './app
 import { bindManagementWorkspace } from './management-workspace'
 import { mountChatAppPublication } from './app-factory/chat-publication'
 import { mountAppFactory } from './app-factory/workspace'
+import { theaterCommands } from './app-factory/agent-theater'
 import { officeTwin } from './messaging/office-twin'
 import { mountKnowledgeAppDrop } from './knowledge/app-drop'
 import { dropKnowledgeOnResearchCanvas, writableResearchCanvas } from './research-knowledge-drop'
@@ -100,6 +101,7 @@ import { mountNavigationShortcuts } from './navigation-shortcuts'
 import { prepareClientNavigation, runClientControl } from './command-navigation'
 import { commandInterface } from './command-interface'
 import { bindCatalogApp, confirmCatalogApp } from './command-apps'
+import { appTitleKey } from '../shared/home-app-labels'
 import { watchCommandScene } from './command-live'
 import type { InterfaceRequest, InterfaceSnapshot } from '../shared/command-interface'
 import { clearCommandPointer, pointAtShortcut, watchCommandInput } from './command-pointer'
@@ -1196,10 +1198,14 @@ function initializeUi(): void {
       ipcRenderer.send('quick-command:navigated', id, task.signal.aborted ? 'interrupted' : ok)
     }
   })
-  let athenaLocation: { token: string; surface: ReturnType<typeof workspaceSurfaceHost.current>; sessionId?: string } | undefined
+  let athenaLocation: { token: string; surface: ReturnType<typeof workspaceSurfaceHost.current>; sessionId?: string; valid?: () => boolean } | undefined
+  const runTheaterCommand = theaterCommands(getFactoryProfile,
+    signal => openNavigationApp(digitalEfundAppId, signal, 'home'),
+    result => { void ipcRenderer.invoke('athena:theater-result', result).catch(() => {}) })
+  ipcRenderer.on('athena:theater', (_event, command) => { void runTheaterCommand(command) })
   const visibleWorkspaceSession = () => findWorkspaceSession(document)?.dataset.eworkNotesSession
   const athenaLocationCurrent = () => athenaLocation && workspaceSurfaceHost.current() === athenaLocation.surface &&
-    (!athenaLocation.sessionId || visibleWorkspaceSession() === athenaLocation.sessionId)
+    (!athenaLocation.sessionId || visibleWorkspaceSession() === athenaLocation.sessionId) && (athenaLocation.valid?.() ?? true)
   const findNamedAthenaProject = (title: string) => {
     const key = title.normalize('NFKC').trim().toLowerCase()
     const requestId = crypto.randomUUID()
@@ -1223,12 +1229,14 @@ function initializeUi(): void {
     }
   })
   athenaObserver.observe(document.body, { subtree: true, childList: true, attributes: true,
-    attributeFilter: ['data-workspace-surface', 'data-odyssey-page', 'data-ework-turn-session', 'aria-selected'] })
+    attributeFilter: ['data-workspace-surface', 'data-odyssey-page', 'data-ework-turn-session', 'aria-selected',
+      'data-app-factory-app-id', 'data-cyclops-panel', 'data-sirens-panel', 'data-ithaca-panel', 'open'] })
   const navigateFromAthena = async (_event: unknown, value: { id?: string; app?: unknown; operation?: unknown; title?: string; groupBrowser?: true; from?: { token?: string } }) => {
     if (typeof value?.id !== 'string') return
     const authorized = () => value.from ? value.from.token === athenaLocation?.token && athenaLocationCurrent()
       : workspaceSurfaceHost.current()?.surface === 'messaging'
     let result: { ok: boolean; sessionId?: string } = { ok: false }
+    let valid: (() => boolean) | undefined
     try {
       if (!ATHENA_APPS.some(app => app === value.app) || !authorized()) return
       const signal = AbortSignal.timeout(8000)
@@ -1245,16 +1253,51 @@ function initializeUi(): void {
       const origin = workspaceSurfaceHost.current()
       if (value.operation === 'open') {
         const app = value.app as typeof ATHENA_APPS[number]
-        const expectedSurface = workspaceApp ? 'app-welcome' : app === 'plugin' ? 'integrations' : app
-        await openNavigationApp(app, signal)
-        while (!signal.aborted) {
-          const surface = workspaceSurfaceHost.current()
-          if (surface?.surface === expectedSurface && (!workspaceApp || surface.route === app)) {
-            result = { ok: true, sessionId: app === 'knowledge' || app === 'browser' && !value.groupBrowser ? visibleWorkspaceSession() : undefined }
-            break
+        if (app === 'settings' || app === 'explore') {
+          const control = app === 'settings' ? { kind:'settings', open:true } as const : { kind:'explore', page:'quick' } as const
+          const ok = await runClientControl(document, control, signal, async () => {})
+          const selector = app === 'settings' ? '.VOzbGW_panel' : 'dialog[data-explore-menu][open]'
+          const panel = document.querySelector(selector)
+          valid = () => !!panel?.isConnected && panel === document.querySelector(selector) && !!panel.getClientRects().length
+          result = { ok: ok && valid() && origin === workspaceSurfaceHost.current() }
+        } else if (app === 'published') {
+          if (!value.title) return
+          const name = appTitleKey(value.title)
+          const entry = bindCatalogApp({ kind: 'catalog', names: name === '小镇' ? [name, '易方达小镇'] : [name] })
+          if (typeof entry === 'string') return
+          await openNavigationApp(entry.id, signal, 'side', undefined, entry.valid)
+          valid = () => entry.valid() && document.body.dataset.appFactoryAppId === entry.id
+          result = { ok: await confirmCatalogApp(document, workspaceSurfaceHost, entry, signal) }
+        } else if (isPanelGame(app)) {
+          const panel = '[data-' + app.slice('odyssey-'.length) + '-panel="active"] > section'
+          valid = () => !!document.querySelector(panel)?.shadowRoot?.querySelector(app === 'odyssey-ithaca' ? '.stage' : 'canvas')?.getClientRects().length
+          await openNavigationApp(app, signal, 'home')
+          while (!signal.aborted && origin === workspaceSurfaceHost.current() && !valid())
+            await new Promise(resolve => setTimeout(resolve, 40))
+          result = { ok: !signal.aborted && origin === workspaceSurfaceHost.current() && valid() }
+        } else if (app === 'home' || app === 'new-chat') {
+          await flushBeforeCreate()
+          if (!authorized() || signal.aborted) return
+          if (app === 'new-chat') await openNavigationApp(app, signal, 'top')
+          else document.querySelector('[data-dsh-sidebar-root]')?.dispatchEvent(
+            new CustomEvent('sherlock:sidebar-show-home', { bubbles: true, cancelable: true }))
+          valid = () => !document.body.dataset.workspaceSurface && !!document.querySelector('.pI_x6G_centerCol .wSkVaW_root[data-odyssey-page=home]')
+          while (!signal.aborted && !valid()) await new Promise(resolve => setTimeout(resolve, 40))
+          result = { ok: !signal.aborted && valid() }
+        } else {
+          const expectedSurface = workspaceApp ? 'app-welcome' : app === 'plugin' ? 'integrations' : app === 'manage-apps' ? 'app-factory' : app
+          await openNavigationApp(app, signal)
+          while (!signal.aborted) {
+            const surface = workspaceSurfaceHost.current()
+            if (surface?.surface === expectedSurface && (!workspaceApp || surface.route === app) &&
+                (app !== 'manage-apps' || surface.route === 'manage-apps') &&
+                (app !== 'app-factory' || surface.route !== 'manage-apps' && !!document.body.dataset.appFactoryProject)) {
+              result = { ok: true, sessionId: app === 'knowledge' || app === 'browser' && !value.groupBrowser ? visibleWorkspaceSession() : undefined }
+              break
+            }
+            if (surface && surface !== origin && surface.surface !== expectedSurface) break
+            await new Promise(resolve => setTimeout(resolve, 40))
           }
-          if (surface && surface !== origin && surface.surface !== expectedSurface) break
-          await new Promise(resolve => setTimeout(resolve, 40))
         }
       }
       if (workspaceApp && (value.operation === 'create' || value.operation === 'use')) {
@@ -1277,7 +1320,7 @@ function initializeUi(): void {
         }
         if (!signal.aborted) result = { ok: true, sessionId }
       }
-      if (result.ok) athenaLocation = { token: value.id, surface: workspaceSurfaceHost.current(), sessionId: result.sessionId }
+      if (result.ok) athenaLocation = { token: value.id, surface: workspaceSurfaceHost.current(), sessionId: result.sessionId, valid }
     } catch { result = { ok: false } }
     finally { void ipcRenderer.invoke('athena:navigation-result', value.id, result).catch(() => {}) }
   }
