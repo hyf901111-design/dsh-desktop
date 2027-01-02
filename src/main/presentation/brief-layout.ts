@@ -25,15 +25,19 @@ function number(index:number, dark:boolean): Element {
 
 // A small allowance for the editor's Chinese/Latin font substitution and
 // line-break punctuation keeps the final glyphs clear of the artwork.
-function lines(text:string, width:number, size:number) {
+function lines(text:string, width:number, size:number, projection=false) {
   const capacity=width/(size*1.09)
   let count=0
   for(const row of text.split('\n')){
     count++
     let used=0
-    for(const char of row){
-      const units=/[ ilI1.,:;|!']/.test(char) ? .36 : /[a-zA-Z0-9]/.test(char) ? .65 : 1
-      if(used+units>capacity){count++;used=0}
+    // Chromium and PowerPoint keep closing punctuation off the next line.
+    // A comma landing at the boundary can push a whole word to a third line.
+    const groups = projection ? row.match(/[《（【“‘「『〈]*.[，。！？；：、…）》】”’」』〉]*/gu) ?? [] : row
+    for(const group of groups){
+      let units = 0
+      for (const char of group) units += /[ ilI1.,:;|!']/.test(char) ? .36 : /[a-zA-Z0-9]/.test(char) ? .65 : 1
+      if(used && used+units>capacity){count++;used=0}
       used+=units
     }
   }
@@ -46,8 +50,8 @@ function typeset(element:Element,value:string,box:[number,number,number,number],
   const gap=title?0:9
   const spacing=title?1.22:1.42
   const padding=gap*(value.split('\n').length-1)
-  while(size>min&&lines(value,width,size)*size*spacing+padding>height)size--
-  if(lines(value,width,size)*size*spacing+padding>height)throw Error('单页文字过多，请缩短正文或拆分成更多页')
+  while(size>min&&lines(value,width,size,projection)*size*spacing+padding>height)size--
+  if(lines(value,width,size,projection)*size*spacing+padding>height)throw Error('单页文字过多，请缩短正文或拆分成更多页')
   if (projection && /[\p{Script=Han}]/u.test(value)) {
     // Keep short statements together on the screen. For longer copy,
     // balance the lines without inserting line breaks into the editable text.
@@ -56,10 +60,10 @@ function typeset(element:Element,value:string,box:[number,number,number,number],
     const fit = Math.floor(width / (longest * 1.04))
     if (fit >= Math.max(min, size * .82)) size = Math.min(size, fit)
     else {
-      const count = lines(value, width, size)
+      const count = lines(value, width, size, true)
       if (count > rows.length) {
         const step = size / 2
-        while (width - step >= maxWidth * .62 && lines(value, width - step, size) === count) width -= step
+        while (width - step >= maxWidth * .62 && lines(value, width - step, size, true) === count) width -= step
       }
     }
   }
