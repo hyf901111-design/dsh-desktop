@@ -5,7 +5,8 @@ import { authoredPresentationPage, blankDeck, presentationParagraphs, presentati
 
 const normal = (text: string) => text.normalize('NFKC').toLowerCase()
 const length = (s: string) => Array.from(s).length
-const durationClaim = /(?:用|接下来|接下来的|今天(?:这场)?(?:演讲|分享|发言)|本次(?:演讲|分享|发言)|这场演讲|这次分享|我(?:会|将|要|想)?讲|时长|耗时|未来|还有|花|占用大家)\s*(?:约|大概|大约|只需|仅需|共|需要|一共|持续|为|的|预计|将用|会用|\s)*(?:[零一二两三四五六七八九十百半\d.]+)\s*(?:分钟|分半|秒钟?|小时)/u
+// Reject promises about this talk, not ordinary examples like “会前用三分钟列议题”.
+const durationClaim = /(?:接下来|下面|今天(?:这场)?|(?:本次|这次|这场|我的|今天的)(?:演讲|分享|发言)|我(?:们)?(?:今天)?(?:会|将|要|想|打算|准备)?(?:讲|说|花|用|占用)|占用大家|演讲时长|全程)(?:约|大概|大约|只需|仅需|共|需要|一共|持续|为|的|预计|将|会|只|用|花|时间|是|讲|分享|时长|[,，\s]){0,10}[零一二两三四五六七八九十百半\d.]+\s*(?:分钟|分半|秒钟?|小时)/u
 
 function field(value: unknown, label: string, max: number) {
   if (typeof value !== 'string' || !value.trim() || length(value) > max ||
