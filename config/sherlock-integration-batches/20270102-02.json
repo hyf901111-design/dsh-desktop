@@ -11,37 +11,21 @@
         "schemaVersion": 1,
         "featureName": "方达剧院一句话制稿、预约与演讲",
         "branch": "codex/feat/theater-authoring-20270102",
-        "baseCommit": "42cbc86a2288433e24034029f9a27982f99b441c",
-        "tipCommit": "d630f88df85f1c28cf356a6890a5282528c63e78",
+        "baseCommit": "d630f88df85f1c28cf356a6890a5282528c63e78",
+        "tipCommit": "ab6a9c7e57d7edac7c3d616ae202ffc84b314e18",
         "commits": [
           {
-            "commit": "d630f88df85f1c28cf356a6890a5282528c63e78",
+            "commit": "ab6a9c7e57d7edac7c3d616ae202ffc84b314e18",
             "parents": [
-              "42cbc86a2288433e24034029f9a27982f99b441c"
+              "d630f88df85f1c28cf356a6890a5282528c63e78"
             ],
-            "subject": "平衡剧院投影的中文换行，识别同名新稿与用户指定的演讲时长"
+            "subject": "按中文标点换行规则平衡剧院投影文本，避免末行落单"
           }
         ],
         "files": [
           {
             "status": "M",
-            "path": "src/main/messaging/athena.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/theater-authoring.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/messaging/theater-direction.ts"
-          },
-          {
-            "status": "M",
             "path": "src/main/presentation/brief-layout.ts"
-          },
-          {
-            "status": "M",
-            "path": "src/main/presentation/theater-deck.ts"
           },
           {
             "status": "M",
@@ -67,9 +51,9 @@
               "test/presentation-workspace.test.ts"
             ],
             "outcome": "passed",
-            "summary": "主智能体制稿、预约、保存、权限及计时验证 105 项通过",
-            "verifiedCommit": "d630f88df85f1c28cf356a6890a5282528c63e78",
-            "completedAt": "2027-01-02T04:28:27.765Z",
+            "summary": "主智能体制稿、预约、保存、权限及计时验证 106 项通过",
+            "verifiedCommit": "ab6a9c7e57d7edac7c3d616ae202ffc84b314e18",
+            "completedAt": "2027-01-02T04:48:28.669Z",
             "timeoutMs": 420000
           },
           {
@@ -86,8 +70,8 @@
             ],
             "outcome": "passed",
             "summary": "主智能体私聊权限和指令识别 12 项通过",
-            "verifiedCommit": "d630f88df85f1c28cf356a6890a5282528c63e78",
-            "completedAt": "2027-01-02T04:28:27.765Z",
+            "verifiedCommit": "ab6a9c7e57d7edac7c3d616ae202ffc84b314e18",
+            "completedAt": "2027-01-02T04:48:28.669Z",
             "timeoutMs": 420000
           },
           {
@@ -103,8 +87,8 @@
             ],
             "outcome": "passed",
             "summary": "双端演讲、投影、下台及中止验证 4 项通过",
-            "verifiedCommit": "d630f88df85f1c28cf356a6890a5282528c63e78",
-            "completedAt": "2027-01-02T04:28:27.765Z",
+            "verifiedCommit": "ab6a9c7e57d7edac7c3d616ae202ffc84b314e18",
+            "completedAt": "2027-01-02T04:48:28.669Z",
             "timeoutMs": 420000
           },
           {
@@ -115,8 +99,8 @@
             ],
             "outcome": "passed",
             "summary": "桌面 TypeScript 检查通过",
-            "verifiedCommit": "d630f88df85f1c28cf356a6890a5282528c63e78",
-            "completedAt": "2027-01-02T04:28:27.765Z",
+            "verifiedCommit": "ab6a9c7e57d7edac7c3d616ae202ffc84b314e18",
+            "completedAt": "2027-01-02T04:48:28.669Z",
             "timeoutMs": 420000
           }
         ],
@@ -131,84 +115,7 @@
         "risks": [
           "需保持客户端运行、账号在线且共享舞台可用。实际朗读时间受音色、网络和语句影响。"
         ],
-        "generatedAt": "2027-01-02T04:28:27.765Z"
-      },
-      "merged": {
-        "mergeCommit": "5302e37239603bbb4642bd26c2f8a3b1068e8f61",
-        "verificationCommit": "5302e37239603bbb4642bd26c2f8a3b1068e8f61",
-        "checks": [
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--maxWorkers=1",
-              "test/theater-authoring.test.ts",
-              "test/theater-direction.test.ts",
-              "test/agent-theater.test.ts",
-              "test/agent-theater-chain.test.ts",
-              "test/digital-office-projection-sources.test.ts",
-              "test/athena-runtime.test.js",
-              "test/athena-apps.test.ts",
-              "test/presentation-workspace.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/theater-authoring.test.ts test/theater-direction.test.ts test/agent-theater.test.ts test/agent-theater-chain.test.ts test/digital-office-projection-sources.test.ts test/athena-runtime.test.js test/athena-apps.test.ts test/presentation-workspace.test.ts",
-            "verifiedCommit": "5302e37239603bbb4642bd26c2f8a3b1068e8f61",
-            "completedAt": "2027-01-02T04:29:39.222Z",
-            "timeoutMs": 420000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--maxWorkers=1",
-              "test/messaging-desktop.test.ts",
-              "-t",
-              "primary assistant owner directions"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/messaging-desktop.test.ts -t primary assistant owner directions",
-            "verifiedCommit": "5302e37239603bbb4642bd26c2f8a3b1068e8f61",
-            "completedAt": "2027-01-02T04:29:39.222Z",
-            "timeoutMs": 420000
-          },
-          {
-            "argv": [
-              "npm",
-              "test",
-              "--",
-              "--dir",
-              "test",
-              "--maxWorkers=1",
-              "test/digital-office-agent-talk-browser.test.ts",
-              "test/digital-office-live-theater-browser.test.ts"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-agent-talk-browser.test.ts test/digital-office-live-theater-browser.test.ts",
-            "verifiedCommit": "5302e37239603bbb4642bd26c2f8a3b1068e8f61",
-            "completedAt": "2027-01-02T04:29:39.222Z",
-            "timeoutMs": 420000
-          },
-          {
-            "argv": [
-              "npm",
-              "run",
-              "typecheck"
-            ],
-            "outcome": "passed",
-            "summary": "已在暂存合并树执行：npm run typecheck",
-            "verifiedCommit": "5302e37239603bbb4642bd26c2f8a3b1068e8f61",
-            "completedAt": "2027-01-02T04:29:39.222Z",
-            "timeoutMs": 420000
-          }
-        ],
-        "recordedAt": "2027-01-02T04:29:39.222Z"
+        "generatedAt": "2027-01-02T04:48:28.669Z"
       }
     }
   ],
