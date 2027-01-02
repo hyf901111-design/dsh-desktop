@@ -5,6 +5,7 @@ import { build } from 'esbuild'
 import { officePages } from '../packages/digital-efund/tools/bundle.mjs'
 import { venuePlans } from '../packages/digital-efund/tools/seating.mjs'
 import { officeFixture } from './digital-office-fixture'
+import { boot as libraryBoot, shell as libraryShell } from './digital-office-library-fixture'
 
 const pageShell = `<!doctype html><html data-odyssey-theme="dark"><head>
 <style>body{margin:0;background:#262626;color:#eee}
@@ -105,9 +106,13 @@ it('changes the managed roster and home positions with the live venue, leaving t
         ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: pageShell })
         : (errors.push('unexpected request'), r.abort()),
     )
-    await tab.exposeFunction('officeRequest', async (data: {action:string}) => {
+    let releaseOffice: (() => void) | undefined
+    await tab.exposeFunction('officeRequest', async (data: {action:string; venue?:string}) => {
       if (data.action === 'archive') errors.push('unexpected legacy history request')
       const reply=await f.request(data)
+      // Delay only the first real roster reply, without racing a network timer.
+      if (data.action === 'enter-venue' && data.venue === 'office' && !releaseOffice)
+        await new Promise<void>(resolve => { releaseOffice = resolve })
       if (data.action==='attach' || data.action==='refresh') reply.body.hasLegacy=true
       return reply
     })
@@ -125,6 +130,17 @@ it('changes the managed roster and home positions with the live venue, leaving t
     expect(await tab.locator('dialog.office-archive').count()).toBe(0)
     const back = scene.getByRole('button', {name:'返回小镇', exact:true})
     const original = await view.elementHandle()
+    const map = home.locator('#community-map')
+    const mapPose = () => map.evaluate((el: HTMLElement) => {
+      const matrix = new DOMMatrixReadOnly(getComputedStyle(el).transform)
+      return { x: matrix.e, y: matrix.f, scale: matrix.a, width: el.clientWidth, height: el.clientHeight }
+    })
+    const expectMapCover = async () => {
+      expect(await map.isVisible()).toBe(true)
+      expect(await home.evaluate((el: HTMLElement) => getComputedStyle(el).opacity)).toBe('1')
+      expect(await back.isVisible()).toBe(false)
+      expect(await scene.locator('main').evaluate((el: HTMLElement) => el.inert)).toBe(true)
+    }
     const enter = async (id: keyof typeof layouts) => {
       await home.waitFor()
       expect(await back.isVisible()).toBe(false)
@@ -134,20 +150,48 @@ it('changes the managed roster and home positions with the live venue, leaving t
       await preview.hover()
       expect(await home.locator('#venue-pin').innerText()).toBe(venuePlans[id].name)
       expect(moves).toEqual(before)
-      if (id === 'mcdonalds') await preview.press('Space')
+      const firstOffice = id === 'office' && !before.length
+      const cancelPose = id === 'theater' && !before.includes('theater') ? await mapPose() : undefined
+      if (firstOffice || cancelPose) await tab.emulateMedia({ reducedMotion: 'no-preference' })
+      if (firstOffice) {
+        // Even when the roster is ready quickly, start the cold GPU work
+        // only after the approach has produced visible motion.
+        await map.evaluate((el: HTMLElement) => {
+          const win = el.ownerDocument.defaultView!
+          win.addEventListener('odyssey:venue-ready', () => {
+            el.dataset.arrivalScale = String(new DOMMatrixReadOnly(getComputedStyle(el).transform).a)
+          }, { once: true })
+        })
+        try {
+          await preview.click()
+          await expect.poll(() => !!releaseOffice, { timeout: 30000 }).toBe(true)
+          await expect.poll(async () => (await mapPose()).scale, { timeout: 5000 }).toBeGreaterThan(1.04)
+          await expectMapCover()
+        } finally {
+          releaseOffice?.()
+        }
+      } else if (id === 'mcdonalds') await preview.press('Space')
       else await preview.click()
       if (id === 'theater') {
         const choices = scene.locator('#theater-choice')
         await choices.waitFor()
         expect(await choices.locator(':scope > button').allInnerTexts()).toEqual(['易方达','第二组织'])
-        if (!moves.includes('theater')) {
+        if (cancelPose) {
           await choices.getByRole('button',{name:'取消'}).click()
+          await expect.poll(mapPose).toEqual(cancelPose)
+          await expectMapCover()
+          expect(await home.locator('#venue-error').isVisible()).toBe(false)
           expect(moves).toEqual(before)
+          await tab.emulateMedia({ reducedMotion: 'reduce' })
           await preview.click()
         }
         await choices.getByRole('button',{name:auditorium}).click()
       }
       await home.waitFor({state:'hidden'})
+      if (firstOffice) {
+        expect(Number(await scene.locator('#community-map').getAttribute('data-arrival-scale'))).toBeGreaterThan(1.1)
+        await tab.emulateMedia({ reducedMotion: 'reduce' })
+      }
       await back.waitFor()
       expect(await scene.locator('#scene-floors').count()).toBe(0)
       expect(await back.innerText()).toBe('返回小镇')
@@ -296,10 +340,19 @@ it('changes the managed roster and home positions with the live venue, leaving t
     presence.allowed = ['office']
     await back.click()
     await home.waitFor()
+    // A failed entry must also preserve a manually adjusted map.
+    const initial = await mapPose()
+    await map.evaluate((el: HTMLElement) => el.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, deltaY: 90, clientX: 300, clientY: 310,
+    })))
+    const beforeDenial = await mapPose()
+    expect(beforeDenial.width).toBeLessThan(initial.width)
+    await tab.emulateMedia({ reducedMotion: 'no-preference' })
     await home.getByRole('button', {name:'进入方达剧院', exact:true}).click()
     await scene.locator('#theater-choice').getByRole('button',{name:auditorium}).click()
     await home.locator('#venue-error').waitFor()
-    expect(await home.isVisible()).toBe(true)
+    await expect.poll(mapPose).toEqual(beforeDenial)
+    await expectMapCover()
     expect(await scene.locator('#view').getAttribute('data-venue')).toBe('office')
     expect(await side.locator('#room-feed').innerText()).toBe('')
     expect(moves).toEqual(['office','theater','office','office','theater','office'])
@@ -312,3 +365,104 @@ it('changes the managed roster and home positions with the live venue, leaving t
     await browser.close()
   }
 }, 540000)
+
+it('keeps the map and venue chat usable when Chromium disables WebGL', async () => {
+  const pw = await import(
+    process.env.PLAYWRIGHT_MODULE_PATH ? pathToFileURL(process.env.PLAYWRIGHT_MODULE_PATH).href : 'playwright'
+  )
+  const client = await build({
+    stdin: { contents: libraryBoot, resolveDir: process.cwd() },
+    loader: { '.css': 'text' }, define: { 'process.env.NODE_ENV': '"production"' },
+    bundle: true, write: false, format: 'iife', minify: true, target: 'chrome120',
+  })
+  const pages = await officePages(resolve('packages/digital-efund'), resolve('node_modules/three/LICENSE'))
+  const browser = await pw.chromium.launch({
+    executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+    args: ['--disable-webgl', '--disable-gpu'],
+  })
+  const f = officeFixture()
+  const entries: string[] = []
+  const errors: string[] = []
+  try {
+    const tab = await browser.newPage({ viewport: { width: 1320, height: 922 } })
+    tab.setDefaultTimeout(8000)
+    tab.on('pageerror', (e: Error) => errors.push(e.message))
+    tab.on('console', (m: any) => {
+      if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text().slice(0, 180))
+    })
+    await tab.route('**/*', (r: any) => r.request().url() === 'http://localhost/'
+      ? r.fulfill({ contentType: 'text/html; charset=utf-8', body: libraryShell })
+      : (errors.push('unexpected request'), r.abort()))
+    await tab.exposeFunction('officeRequest', (data: { action: string; venue: string }) => {
+      if (data.action === 'enter-venue') entries.push(data.venue)
+      return f.request(data)
+    })
+    await tab.exposeFunction('loadCatalog', async () => [])
+    await tab.goto('http://localhost/')
+    await tab.addScriptTag({ content: client.outputFiles[0]!.text })
+    await tab.evaluate((pages: unknown) => {
+      const host = window as any
+      host.theater = { connect() { throw Error('2D mode joined the live screening') } }
+      host.attach(pages)
+    }, pages)
+    const scene = tab.frameLocator('[data-digital-office=scene]')
+    const home = scene.locator('#venue-home[open]')
+    const back = scene.locator('#town-back')
+    const field = scene.locator('#message')
+    await scene.locator('#view').waitFor({ state: 'attached' })
+    expect(await scene.locator('#view').evaluate((v: HTMLCanvasElement) => !v.getContext('webgl2'))).toBe(true)
+    await home.locator('.park-ground:not([hidden])').waitFor()
+    expect(await scene.locator('#loading').isVisible()).toBe(false)
+    expect(await scene.locator('#town-hills, #town-fountain').evaluateAll(
+      (els: HTMLElement[]) => els.every(el => !el.offsetWidth))).toBe(true)
+    expect(entries).toEqual([])
+    await home.locator('#town-board').click()
+    await scene.locator('#town-reader[open][data-ready]').waitFor()
+    await tab.keyboard.press('Escape')
+    await scene.locator('#town-reader').waitFor({ state: 'hidden' })
+    const side = tab.frameLocator('[data-digital-office=conversation]')
+    const note = '下午三点开始，无需回复'
+    const route = ['office', 'mcdonalds', 'library', 'theater', 'office'] as const
+    for (const venue of route) {
+      const card = home.locator('[data-venue="' + venue + '"]')
+      if (venue === 'library') await card.press('Space')
+      else await card.click()
+      await back.waitFor()
+      await scene.locator('#town-2d-room[data-venue="' + venue + '"] canvas').waitFor()
+      expect(await home.count()).toBe(0)
+      await expect.poll(() => tab.locator('[data-digital-office=scene]').getAttribute('title')).toContain(venuePlans[venue].name)
+      if (process.env.OFFICE_PRESENCE_CAPTURE)
+        await tab.screenshot({ path: resolve(process.env.OFFICE_PRESENCE_CAPTURE, 'flat-' + venue + '.png') })
+      if (entries.length === 1) {
+        await field.fill(note)
+        await field.press('Enter')
+        await expect.poll(() => field.inputValue()).toBe('')
+        await side.getByText(note, { exact: true }).waitFor()
+        await field.fill('数字富凯草稿')
+      } else {
+        expect(await field.inputValue()).toBe(venue === 'office' ? '数字富凯草稿' : '')
+      }
+      if (venue === 'library') {
+        await tab.getByRole('button', { name: '查找共享文件' }).click()
+        await tab.getByRole('button', { name: '关闭他人共享' }).click()
+        await field.waitFor()
+        await tab.setViewportSize({ width: 738, height: 922 })
+        await tab.getByRole('button', { name: '查找共享文件' }).press('Enter')
+        await tab.getByRole('button', { name: '关闭他人共享' }).click()
+        await field.waitFor()
+        if (process.env.OFFICE_PRESENCE_CAPTURE)
+          await tab.screenshot({ path: resolve(process.env.OFFICE_PRESENCE_CAPTURE, 'flat-compact.png') })
+        await tab.setViewportSize({ width: 1320, height: 922 })
+      }
+      await back.click()
+      await home.locator('.park-ground:not([hidden])').waitFor()
+      await expect.poll(() => side.locator('#room-feed').innerText()).toBe('')
+    }
+    expect(entries).toEqual(route)
+    expect(f.delivered).toEqual([])
+    expect(errors).toEqual([])
+  } finally {
+    f.service.dispose()
+    await browser.close()
+  }
+}, 60000)

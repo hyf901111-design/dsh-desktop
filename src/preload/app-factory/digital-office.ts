@@ -15,6 +15,7 @@ import { OfficeVoice } from './digital-office-voice'
 import { theaterNarration } from './theater-narration'
 import { theaterAudio } from '../../../packages/digital-efund/src/live-audio'
 import { mountTheaterHost, type TheaterService } from './theater-host'
+import { bindTheaterScene } from './agent-theater'
 import type { TownHomes } from '../../../packages/digital-efund/src/resident'
 import type { LibraryMount } from './library-catalog'
 import { OfficeDrafts, type MeetingNote, type OfficeDraftRecord } from '../../shared/digital-office-drafts'
@@ -28,9 +29,14 @@ export type OfficeSettings = (
   accountId: string,
   current: () => boolean,
   dark: boolean,
-  saved: () => void,
+  saved: (createdId?: string) => void,
   voice: HTMLElement,
-) => { theme: (dark: boolean) => void; editSubagent?: (id: string) => void; dispose: () => void }
+) => {
+  theme: (dark: boolean) => void
+  editSubagent?: (id: string) => void
+  createSubagent?: () => void
+  dispose: () => void
+}
 export type OfficeControls = { mount: OfficeSettings; composer?: typeof mountOfficeComposer; direct?: CommunityChat['open'] }
 
 // Serialized with the built-in document. A port is handed in by the trusted
@@ -60,9 +66,15 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   }
   if (!conversation) window.addEventListener('odyssey:town-market-closed', () => send({ marketClosed: true, revision }))
   if (!conversation) window.addEventListener('odyssey:town-presented', () => send({ townPresented: true, revision }), { once: true })
+  if (liveStage && !conversation) {
+    window.addEventListener('odyssey:agent-talk-ready', () => send({ agentTalkReady: true }), { once: true })
+    window.addEventListener('odyssey:agent-talk-result', event =>
+      send({ agentTalkResult: (event as CustomEvent).detail, revision }))
+  }
   if (!conversation) window.addEventListener('odyssey:venue-ready', (event) => {
     const venue = (event as CustomEvent).detail
-    if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library') send({ venueReady: venue })
+    if (venue === 'office' || venue === 'mcdonalds' || venue === 'theater' || venue === 'library')
+      send({ venueReady: venue, flat: !!document.getElementById('town-2d-room') })
   })
   // A coalesced move and release may both reach the cross-process frame
   // before Chromium applies pointer capture in the host. Report only the
@@ -203,6 +215,10 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         window.dispatchEvent(new CustomEvent('odyssey:lectern-reading', {detail:data.reading}))
         return
       }
+      if (liveStage && !conversation && data?.agentTalk && data.revision === revision) {
+        window.dispatchEvent(new CustomEvent('odyssey:agent-talk', { detail: data.agentTalk }))
+        return
+      }
       if (liveStage && data?.stageIn && data.revision === revision) {
         window.dispatchEvent(new CustomEvent('odyssey:theater-live', {detail:data.stageIn}))
         return
@@ -212,7 +228,7 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
         return
       }
       if (!conversation && data?.studioChanged && data.revision === revision) {
-        window.dispatchEvent(new Event('odyssey:studio-changed'))
+        window.dispatchEvent(new CustomEvent('odyssey:studio-changed', { detail: data.createdId }))
         return
       }
       if (data?.homesExpired && data.revision === revision) {
@@ -360,15 +376,18 @@ function installOfficePort(nonce: string, conversation: boolean, initialTheme: T
   // A map drag captures the pointer on the dialog. Use the original press
   // to identify the visitor, never the element under the release position.
   const handled = new WeakSet<Event>()
-  // The sandbox can identify a figure on a real click. All profile data,
+  // The sandbox can identify a figure or creation prop on a real click. All profile data,
   // authorization and writes stay in the host's existing settings editor.
   if (pinnedPoints && !conversation) window.addEventListener('click', event => {
     if (!event.isTrusted || event.button !== 0 || event.detail > 1 || handled.has(event) ||
-        !(event.target instanceof HTMLButtonElement) || !event.target.matches(
-          '#hills-view[open][data-level="house"][data-studio]:not([data-checking]) > button[data-studio-edit]:enabled:not([hidden])'
-        ) || document.documentElement.hasAttribute('data-computer')) return
+        !(event.target instanceof Element) || document.documentElement.hasAttribute('data-computer')) return
+    const button = event.target.closest<HTMLButtonElement>(
+      '#hills-view[open][data-level="house"][data-studio]:not([data-checking]) > button:is([data-studio-edit],[data-studio-create]):enabled:not([hidden])'
+    )
+    if (!button || !button.isConnected) return
     handled.add(event)
-    send({ editStudioAgent: event.target.dataset.studioEdit, revision })
+    if (button.hasAttribute('data-studio-create')) send({ createStudioAgent: true, revision })
+    else send({ editStudioAgent: button.dataset.studioEdit, revision })
   }, true)
   const deskGesture = canUseComputer ? (event: MouseEvent, desk: string | null) => {
     if (!(event instanceof MouseEvent) || !event.isTrusted || handled.has(event) || event.button !== 0 ||
@@ -974,28 +993,42 @@ export function mountDigitalOffice(
       return {mine:reply.body.mine === true, shares:reply.body.shares as string[]}
     }})
   }
+  // Chat-only theater visits must never subscribe to a live projection
+  // or count as viewers, including after a roster refresh.
+  const watching = () => active() && entered === 'theater' && !scene.frame.hasAttribute('data-town-2d')
   let canProject = !theater?.connect, audience = false
   let soundEpoch = 0
   const narrator = theater && theaterNarration(doc, {
-    active: () => active() && entered === 'theater' && canProject,
+    active: () => watching() && canProject,
     speaker: () => voice.speaker(lastSnapshot?.agents),
     speaking: on => voice.setReading(on),
     changed: reading => {
-      if (active() && entered === 'theater') scene.port.postMessage({reading, revision})
+      if (watching()) scene.port.postMessage({reading, revision})
     },
     send: samples => {
       if (stage && soundEpoch && canProject) stage.postMessage(theaterAudio(soundEpoch, samples))
     },
   })
   const projection = theater && mountTheaterHost(scene.frame, theater,
-    () => active() && entered === 'theater', () => sessionId,
+    watching, () => sessionId,
     projectDrop => scene.port.postMessage({projectDrop, revision}),
     () => audience,
     () => scene.port.postMessage({stageIn:{type:'notice',reason:'occupied'},revision}), narrator)
   let stage: MessagePort | undefined
   let rejected: {version: unknown} | undefined
   let stageWatch: number | undefined
+  let agentTalkReady = false
+  const agentTalk = theater?.profile && theater.connect && projection ? bindTheaterScene({
+    profile: theater.profile, session: () => sessionId,
+    active: () => active() && !!scene.frame.clientWidth && !!scene.frame.clientHeight,
+    ready: () => agentTalkReady && scene.ready,
+    sharedStage: org => watching() && !!stage && lastSnapshot?.venue === 'theater' &&
+      (!org || !lastSnapshot.theaterOrg || lastSnapshot.theaterOrg === org),
+    register: projection.registerTalk,
+    send: command => scene.port.postMessage({ agentTalk: command, revision }),
+  }) : undefined
   function disconnectStage() {
+    agentTalk?.leave()
     soundEpoch = 0
     narrator?.stop()
     rejected=undefined
@@ -1009,15 +1042,15 @@ export function mountDigitalOffice(
     stage=undefined
   }
   function connectStage() {
-    if (!theater?.connect || stage || !active() || entered!=='theater' || lastSnapshot?.venue!=='theater') return
+    if (!theater?.connect || stage || !watching() || lastSnapshot?.venue!=='theater') return
     if (rejected && rejected.version===lastSnapshot.version) return
     const link = stage = theater.connect(sessionId)
     stageWatch=win.setInterval(()=>{
-      if (!active() || entered!=='theater') disconnectStage()
+      if (!watching()) disconnectStage()
       else link.postMessage({op:'present'})
     },5000)
     link.onmessage = ({data}) => {
-      if (!active() || stage!==link || entered!=='theater') return
+      if (!watching() || stage!==link) return
       if (data?.type==='stage' || data?.type==='personal' || data?.type==='offline') {
         const allowed = data.type==='personal' || data.type==='stage' && data.mine===true
         soundEpoch = data.type==='stage' && allowed && data.viewers > 0 ? data.epoch : 0
@@ -1054,10 +1087,13 @@ export function mountDigitalOffice(
     twin?.dispose()
     owner = id
     const valid = () => owner === id && active()
-    twin = id ? settings.mount(settings.topbar, id, valid, workspaceColorScheme(doc) === 'dark', () => {
+    twin = id ? settings.mount(settings.topbar, id, valid, workspaceColorScheme(doc) === 'dark', createdId => {
       if (!valid()) return
       scene.port.postMessage('profileChanged')
-      onMessagingChanged()
+      if (createdId && studio?.mine && studio.resident === id && !entered) {
+        win.clearTimeout(studioTimer)
+        scene.port.postMessage({ studioChanged: true, createdId, revision })
+      } else onMessagingChanged()
     }, voiceControl) : undefined
     if (twin) points?.afterSettings()
   }
@@ -1151,6 +1187,11 @@ export function mountDigitalOffice(
     return computers.enter(stop, agentName || person.owner || person.name, box, pages, shot)
   }
   scene.port.onmessage = async ({ data }) => {
+    if (data?.agentTalkReady) { agentTalkReady = true; return }
+    if (data?.agentTalkResult) {
+      if (!disposed && data.revision === revision) agentTalk?.result(data.agentTalkResult)
+      return
+    }
     if (data?.scenePointer === true) {
       if (disposed) return
       doc.addEventListener('pointermove', leaveScene, true)
@@ -1162,14 +1203,15 @@ export function mountDigitalOffice(
       if (active()) revealTown()
       return
     }
-    if (data?.editStudioAgent) {
+    if (data?.editStudioAgent || data?.createStudioAgent === true) {
       const id = data.editStudioAgent
       if (!active() || !sessionId || data.revision !== revision || entered || study || guard || marketVenue ||
           !scene.frame.clientWidth || !scene.frame.clientHeight || !studio?.mine || studio.resident !== owner ||
           !neighborhood || neighborhood.organization?.id !== studio.org ||
-          !neighborhood.homes.some(h => h.mine && h.id === owner && h.lot === studio!.lot) ||
-          !studio.agents.some(a => a.id === id)) return
-      twin?.editSubagent?.(id)
+          !neighborhood.homes.some(h => h.mine && h.id === owner && h.lot === studio!.lot)) return
+      if (data.createStudioAgent === true) {
+        if (id === undefined) twin?.createSubagent?.()
+      } else if (studio.agents.some(a => a.id === id)) twin?.editSubagent?.(id)
       return
     }
     if (data?.computerEnter) {
@@ -1214,6 +1256,7 @@ export function mountDigitalOffice(
         const venue: Venue = data.venueReady
         if (entered === 'theater' && venue !== entered) projection?.reset()
         entered = venue
+        scene.frame.toggleAttribute('data-town-2d', data.flat === true)
         refreshVenueBalance()
         if (venue==='theater') connectStage()
         else disconnectStage()
@@ -1306,7 +1349,7 @@ export function mountDigitalOffice(
       return
     }
     if (data?.stageOut) {
-      if (active() && entered==='theater') {
+      if (watching()) {
         if (data.stageOut.op === 'release' || data.stageOut.op === 'grant') narrator?.stop()
         // MessagePortMain receives null for an ArrayBuffer in the transfer
         // list. Clone once at the Electron boundary. Pure DOM ports transfer.
@@ -1344,7 +1387,7 @@ export function mountDigitalOffice(
       projection?.screen(data.screen)
       return
     }
-    if (data?.screenRelease && entered === 'theater' && active()) {
+    if (data?.screenRelease && watching()) {
       projection?.screenRelease(data.screenRelease)
       return
     }
@@ -1368,7 +1411,7 @@ export function mountDigitalOffice(
     if (data.data.action === 'theater') {
       const rev = revision
       let result: OfficeReply = closed
-      if (projection && entered === 'theater' && active() && (canProject || data.data.command?.op==='close')) {
+      if (projection && watching() && (canProject || data.data.command?.op==='close')) {
         try {
           result = { status: 200, body: { projection: await projection.request(data.data.command) } }
         } catch (err) {
@@ -1376,14 +1419,14 @@ export function mountDigitalOffice(
           result = { status: 400, body: { error: /^[\u3400-\u9fffA-Z][^/\\\n]{1,110}$/u.test(message) ? message : '内容暂时无法放映，请重试或选择其他文件。' } }
         }
       }
-      if (!disposed) scene.port.postMessage({id: data.id, result: active() && rev === revision && entered === 'theater' ? result : closed})
+      if (!disposed) scene.port.postMessage({id: data.id, result: watching() && rev === revision ? result : closed})
       return
     }
     const { action, text, version, fromVenue } = data.data
     const scope = sessionId
     const attempt = revision
     if (['talks','talk-members','reserve-talk','cancel-talk'].includes(action)) {
-      const available = () => active() && entered === 'theater' && attempt === revision && scope === sessionId
+      const available = () => watching() && attempt === revision && scope === sessionId
       const read = action === 'talks' || action === 'talk-members'
       const allowed = read || (data.authorized && scene.frame.clientWidth && scene.frame.clientHeight)
       const result = available() && allowed
@@ -1602,6 +1645,7 @@ export function mountDigitalOffice(
 
   function switchSession(id: string) {
     if (!active() || !id || sessionId === id) return
+    agentTalk?.reset()
     closeDirect()
     visitors = []
     disconnectStage()
@@ -1736,6 +1780,7 @@ export function mountDigitalOffice(
     switchSession,
     dispose() {
       if (disposed) return
+      agentTalk?.dispose()
       disposed = true
       returnTo?.cancel()
       win.clearTimeout(revealTimeout)

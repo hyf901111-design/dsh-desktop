@@ -1,3 +1,4 @@
+import type { TalkEntry } from './agent-talk'
 import type { WebGLRenderer, PerspectiveCamera } from 'three'
 import { streetCamera, type StreetFrame } from './town-camera'
 import type { Computer } from './computer'
@@ -9,7 +10,7 @@ import { streetLife } from './community-walkers'
 import { createTownBoard } from './town-board'
 import { arrivalTiming, bounded, building, plan, place, viewLimits, townFraming } from './community'
 import { createVenueGround } from './venue-ground'
-import { flightBounds, flightZoom } from './venue-flight'
+import { flightBounds, flightDuration, flightZoom } from './venue-flight'
 import { createVenueLayer } from './venue-layer'
 import fieldDay from '../assets/venues/park-base-light.webp'
 import fieldNight from '../assets/venues/park-base-dark.webp'
@@ -36,7 +37,13 @@ import libraryRoofDay from '../assets/venues/library-roof-light.webp'
 import libraryRoofNight from '../assets/venues/library-roof-dark.webp'
 import { venues, venueNames, type Venue } from './venue-switch'
 
-export type VenueArrival = { crop: (typeof framing)[Venue]['entry']; rect: DOMRect; progress: number; returning?: boolean }
+export type VenueArrival = {
+  crop: (typeof framing)[Venue]['entry']
+  rect: DOMRect
+  progress: number
+  returning?: boolean
+  covered?: boolean
+}
 const buildings = {
   office: [officeDay, officeNight],
   mcdonalds: [dinerDay, dinerNight],
@@ -147,9 +154,11 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   let back = false,
     busy = false
   let deferred = false
-  let commit: ((venue: Venue, resume: boolean) => Promise<boolean | undefined>) | undefined
+  let flat = false
+  let commit: ((venue: Venue, resume: boolean, talk?: TalkEntry) => Promise<boolean | undefined>) | undefined
   let pending: { key: Venue; resuming: boolean } | undefined
-  let journey: { key: Venue; duration: number; returning: boolean; began?: number } | undefined
+  let approach: Animation | undefined
+  let journey: { key: Venue; duration: number; returning: boolean; began?: number; startTravel?: number } | undefined
   let drag: { press: PointerEvent; sx: number; sy: number; moved: boolean } | undefined
   let lit: HTMLElement | undefined
   let unit = 0,
@@ -191,7 +200,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     if (hills.active) hills.pose()
   }
   function visit(prop: typeof fixtures[number], press?: PointerEvent, outer?: HTMLElement) {
-    if (busy || drag || !dialog.open || visiting()) return
+    if (busy || drag || !dialog.open || visiting() || (flat && prop !== board)) return
     highlight()
     error.hidden = true
     if (prop === hills) hills.open(press, outer)
@@ -204,7 +213,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     return root.dataset.odysseyTheme ? root.dataset.odysseyTheme === 'dark' : root.hasAttribute('data-night')
   }
   window.addEventListener('odyssey:town-market', () => {
-    if (!busy && !drag) {
+    if (!flat && !busy && !drag) {
       if (board.active) board.hide()
       if (fountain.active) fountain.hide()
       highlight()
@@ -274,7 +283,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     updateTheme()
     life?.show(active)
     board.show()
-    hills.show()
+    if (!flat) hills.show()
   }
   const theme = new MutationObserver(() => {
     if (lastTheme !== undefined) updateTheme()
@@ -331,7 +340,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     if (!dialog.open || !dialog.clientWidth || !dialog.clientHeight) return
     // If the pane changes shape during the brief dissolve, keep the
     // registered camera and cover the new viewport with the same pixels.
-    if (journey && !journey.returning && w && h) {
+    if ((approach || (journey && !journey.returning)) && w && h) {
       map.style.scale = String(Math.max(dialog.clientWidth / w, dialog.clientHeight / h))
       return
     }
@@ -347,7 +356,40 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   }
   const bounds = new ResizeObserver(measure)
   bounds.observe(dialog)
+  function aim(key: Venue) {
+    const { box } = cards.get(key)!
+    const crop = framing[key].entry
+    const ratio = box.width / crop.width
+    return { x: box.x - ratio * crop.x, y: box.y + ratio * crop.y }
+  }
+  function transform(travel: number, aimX: number, aimY: number) {
+    const scale = 1 + travel * (flightZoom - 1)
+    // Keep these operations separate. The compositor then interpolates
+    // the same curved path as the room camera, including on a panned map.
+    return `translate3d(${dx * (1 - travel)}px,${dy * (1 - travel)}px,0) scale(${scale}) translate3d(${-travel * unit * aimX}px,${-travel * unit * aimY}px,0)`
+  }
+  const approachTravel = 0.98
+  function approachBuilding(key: Venue) {
+    if (approach || flat || !unit || reduced.matches || document.hidden || !map.animate) return
+    const { x, y } = aim(key)
+    ground.cover(flightBounds(mapView(), 0, x, y))
+    // Move only the opaque public map. Loading, choosing an organization
+    // and compiling the first WebGL frame can all outlast this animation.
+    // A brisk push with a long deceleration keeps moving on slow links.
+    // A fast room takes over immediately, without waiting for the tail.
+    approach = map.animate([
+      { transform: transform(0, x, y) },
+      { transform: transform(approachTravel, x, y) },
+    ], { duration: 2550, easing: 'cubic-bezier(.085,.52,.24,1)', fill: 'forwards' })
+  }
+  function stopApproach() {
+    if (!approach) return
+    approach.cancel()
+    approach = undefined
+    ground.cover()
+  }
   function finishJourney() {
+    stopApproach()
     cards.get(selected)?.button.removeAttribute('data-opening')
     highlight()
     drag = pending = journey = undefined
@@ -375,7 +417,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
   }
   function finishEntry() {
     close()
-    focusControl(document.getElementById('view'))
+    focusControl(flat ? document.getElementById('town-back') : view)
   }
   // A hover can finish lifting the roof before the room is ready. Check
   // once on departure, then only at the end of its opacity transition.
@@ -417,19 +459,24 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       } else finishEntry()
       return
     }
+    if (approach && began !== undefined) {
+      // Sample on the frame *after* presentation. During a slow WebGL draw
+      // the compositor keeps moving but that frame's animation time is frozen.
+      // Sampling there would rewind the map when the main thread catches up.
+      journey.startTravel = approachTravel * (approach.effect?.getComputedTiming().progress ?? 0)
+      stopApproach()
+    }
     // Use the same registered crop in both directions. The original pan and
     // zoom are retained even when the user has orbited the room a full turn.
     const t = returning ? 1 - elapsed : elapsed
     const card = cards.get(key)!
-    const { travel, opacity, progress } = arrivalTiming(key, t)
-    const scale = 1 + travel * (flightZoom - 1)
+    const { travel: step, opacity, progress } = arrivalTiming(key, t)
+    const start = journey.startTravel ?? 0
+    const travel = start + (1 - start) * step
     // Keep the opening aligned with the live room as the map moves.
     const crop = framing[key].entry
-    const ratio = card.box.width / crop.width
-    const aimX = card.box.x - ratio * crop.x, aimY = card.box.y + ratio * crop.y
-    const x = dx - travel * (dx + unit * aimX * scale)
-    const y = dy - travel * (dy + unit * aimY * scale)
-    map.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0) scale(' + scale + ')'
+    const { x: aimX, y: aimY } = aim(key)
+    if (!approach) map.style.transform = transform(travel, aimX, aimY)
     dialog.style.opacity = String(opacity)
     if (!returning && opacity === 0) releaseMap()
     else if (!returning) retireOutside(travel, aimX, aimY)
@@ -440,9 +487,12 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
       rect: card.button.getBoundingClientRect(),
       progress,
       returning,
+      // Always draw one complete room frame. The opaque lead-in after
+      // that first presentation only needs the compositor to move the map.
+      covered: !returning && began !== undefined && opacity === 1,
     }
   }
-  async function accept(key: Venue, resuming = false, computerReturn = false) {
+  async function accept(key: Venue, resuming = false, computerReturn = false, talk?: TalkEntry) {
     if ((deferred && !computerReturn) || busy || drag || visiting() || !dialog.open || signal.aborted) return
     busy = true
     error.hidden = true
@@ -450,16 +500,16 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     cards.get(key)!.button.setAttribute('data-opening', '')
     highlight()
     dialog.setAttribute('aria-busy', 'true')
+    if (!resuming) approachBuilding(key)
     if (!commit) {
       pending = { key, resuming }
       return
     }
     try {
-      const entered = await commit(key, resuming)
+      const entered = await commit(key, resuming, talk)
       if (entered === undefined) {
-        busy = false
-        cards.get(key)!.button.removeAttribute('data-opening')
-        dialog.removeAttribute('aria-busy')
+        finishJourney()
+        measure()
         return
       }
       if (entered) {
@@ -468,19 +518,23 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
           finishEntry()
           return true
         }
-        if (reduced.matches || document.hidden) return finishEntry()
+        if (flat || reduced.matches || document.hidden) { finishEntry(); return true }
         hills.depart()
-        journey = { key, duration: resuming ? 1050 : 1290, returning: false }
+        journey = { key, duration: resuming ? flightDuration.resume : flightDuration.enter, returning: false }
         dialog.setAttribute('data-entering', '')
         retireRoof()
-        return
+        return true
       }
     } catch (err) {
+      if (talk) {
+        finishJourney()
+        measure()
+        throw err
+      }
       if (!signal.aborted) console.error(err)
     }
-    busy = false
-    cards.get(key)!.button.removeAttribute('data-opening')
-    dialog.removeAttribute('aria-busy')
+    finishJourney()
+    measure()
     error.textContent = '暂时无法进入，请重试'
     error.hidden = false
   }
@@ -625,12 +679,42 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
     get deferred() {
       return deferred
     },
+    get approaching() {
+      return !!approach
+    },
+    // A cold Metal pipeline can stall the compositor itself. Submit a
+    // visible zoom before the first room draw, in parallel with its roster.
+    mapFrame(cold = false) {
+      return new Promise<void>(resolve => {
+        function tick() {
+          if (cold && approach && !signal.aborted && !document.hidden && !reduced.matches &&
+              (approach.effect?.getComputedTiming().progress ?? 1) < 0.3) {
+            frame = requestAnimationFrame(tick)
+          } else {
+            clearTimeout(timeout)
+            setTimeout(resolve, 0)
+          }
+        }
+        let frame = requestAnimationFrame(tick)
+        // A hidden window can stop receiving animation frames at any time.
+        const timeout = setTimeout(() => { cancelAnimationFrame(frame); resolve() }, cold ? 260 : 80)
+      })
+    },
     showMap,
     refreshStreet,
     decodeMap,
+    use2D() {
+      flat = true
+      hills.hide()
+      fountain.hide()
+      hills.button.hidden = fountain.button.hidden = true
+      return (key: Venue) => buildings[key][townDark() ? 1 : 0]
+    },
     attachHills: hills.materials,
     resumeHouse: hills.resumeHouse,
     resumeOffice: () => accept('office', true, true),
+    get returning() { return !!journey?.returning },
+    enterTheater: (org: string | undefined, stop: AbortSignal) => accept('theater', false, false, { org, signal: stop }),
     attachPark(gl: WebGLRenderer, surfaces: Surfaces, renderStreet: NonNullable<typeof street>) {
       street = renderStreet
       life = streetLife(map, near, gl, surfaces, reduced, signal, () => highlight())
@@ -666,7 +750,7 @@ export function createVenueHome(reduced: MediaQueryList, signal: AbortSignal, co
         dialog.setAttribute('aria-busy', 'true')
         dialog.setAttribute('data-returning', '')
         cards.get(current)!.button.setAttribute('data-opening', '')
-        journey = { key: current, duration: 1190, returning: true }
+        journey = { key: current, duration: flightDuration.return, returning: true }
       }
     },
     connect(onEnter: NonNullable<typeof commit>) {

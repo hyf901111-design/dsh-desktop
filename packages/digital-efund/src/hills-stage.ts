@@ -902,6 +902,14 @@ export class HillsStage {
     if (!this.house || this.studio?.open || this.focused || this.moving || this.current.reading) return
     return homeEntrances(this.house.inside, p => this.project(p), this.w, this.h)
   }
+  studioCreation() {
+    const studio = this.studio
+    if (!studio?.open || studio.selected || this.moving || this.monitor !== undefined ||
+        !this.currentParcel?.home.mine || !studio.agents || studio.unavailable) return
+    const { cart } = studio.room
+    const scale = this.h * houseScale * loftScale / this.span
+    return { ...this.project(studio.room.world(cart.x, 0, cart.z + 0.25)), scale }
+  }
   studioNames() {
     const studio = this.studio
     if (!studio?.open || this.moving) return []
@@ -920,7 +928,10 @@ export class HillsStage {
       // especially for the rear row. Only owners get a settings target.
       const portrait = this.currentParcel?.home.mine && !studio.unavailable && (!studio.selected || index === studio.index)
         ? { ...this.project(room.portrait(index)), size: Math.max(24, scale * 0.58) } : undefined
-      return { ...pin, width: scale * (shared ? 1.76 : 2.15), portrait }
+      // Three desks across leave just one label slot by the cart, even
+      // when the end desk is a standalone drafting table.
+      const threeAcross = !studio.selected && (room.agents.length === 3 || room.agents.length === 6)
+      return { ...pin, width: scale * (shared || threeAcross ? 1.76 : 2.15), portrait }
     })
   }
   frameStudio(entering: boolean, done: () => void) {

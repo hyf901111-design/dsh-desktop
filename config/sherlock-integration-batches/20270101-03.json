@@ -1,0 +1,220 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20270101-03",
+  "branch": "codex/integration/20270101-03",
+  "baseMainCommit": "3453d382578e6388486c89b40cbd55a8d982fe4a",
+  "expectedMainCommit": "3453d382578e6388486c89b40cbd55a8d982fe4a",
+  "createdAt": "2027-01-01T11:32:41.655Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "小镇积分气泡与住宅工作室机器人创建子智能体",
+        "branch": "codex/feat/town-rewards-studio-20270101",
+        "baseCommit": "3453d382578e6388486c89b40cbd55a8d982fe4a",
+        "tipCommit": "5ff7c1ee741e6f4315c7dd43f45e13699d8804b3",
+        "commits": [
+          {
+            "commit": "733b4417f4ace63bc1430f72c8e909ab6e3347e8",
+            "parents": [
+              "3453d382578e6388486c89b40cbd55a8d982fe4a"
+            ],
+            "subject": "小镇积分按钮悬停或聚焦时显示积分获取规则和今日进度"
+          },
+          {
+            "commit": "5ff7c1ee741e6f4315c7dd43f45e13699d8804b3",
+            "parents": [
+              "733b4417f4ace63bc1430f72c8e909ab6e3347e8"
+            ],
+            "subject": "在自宅工作室加入可点击的机器人创建子智能体，保存后定位到新工位"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-controls.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-interior.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-stage.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills-studio.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/hills.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/studio-atelier.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/studio-controls.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/studio-tools.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/studio.css"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/town-points-hint.css"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/town-points-hint.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/town-points.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/messaging/office-twin.tsx"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-studio-browser.test.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-topbar-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-topbar-browser.test.ts",
+              "test/digital-office-credits.test.ts",
+              "test/digital-office-studio-browser.test.ts",
+              "test/digital-office-home-studio.test.js",
+              "test/digital-office-studio-figure.test.js",
+              "test/digital-office-hills-browser.test.ts",
+              "test/messaging-assistant-plan-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "积分获取与余额、市场、工作室三维道具与权限、编辑器创建和楼层切换检查通过。",
+            "verifiedCommit": "5ff7c1ee741e6f4315c7dd43f45e13699d8804b3",
+            "completedAt": "2027-01-01T11:32:39.639Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过。",
+            "verifiedCommit": "5ff7c1ee741e6f4315c7dd43f45e13699d8804b3",
+            "completedAt": "2027-01-01T11:32:39.639Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 离线验证中英文积分气泡、鼠标悬停及键盘焦点、深浅色、点击进入市场。实测自宅点击机器人和标签创建第一位及第七位子智能体，取消无写入，访客不可用。"
+        },
+        "acceptanceCriteria": [
+          "悬停或键盘聚焦积分按钮显示知识库积分规则与今日进度，点击仍可进入市场",
+          "本人在自己的空工作室及各楼层可点机器人或标签打开现有创建表单，创建后显示新工位",
+          "访客没有创建入口，取消不产生子智能体，保留原有编辑及电脑操作"
+        ],
+        "risks": [
+          "工作室创建沿用当前账号的配置和同步机制。界面验证使用隔离测试数据，不修改真实账号。"
+        ],
+        "generatedAt": "2027-01-01T11:32:39.639Z"
+      },
+      "merged": {
+        "mergeCommit": "34b2e127cda2bf64b779521f00186d3e262dee02",
+        "verificationCommit": "34b2e127cda2bf64b779521f00186d3e262dee02",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-topbar-browser.test.ts",
+              "test/digital-office-credits.test.ts",
+              "test/digital-office-studio-browser.test.ts",
+              "test/digital-office-home-studio.test.js",
+              "test/digital-office-studio-figure.test.js",
+              "test/digital-office-hills-browser.test.ts",
+              "test/messaging-assistant-plan-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-topbar-browser.test.ts test/digital-office-credits.test.ts test/digital-office-studio-browser.test.ts test/digital-office-home-studio.test.js test/digital-office-studio-figure.test.js test/digital-office-hills-browser.test.ts test/messaging-assistant-plan-browser.test.ts",
+            "verifiedCommit": "34b2e127cda2bf64b779521f00186d3e262dee02",
+            "completedAt": "2027-01-01T11:33:01.511Z",
+            "timeoutMs": 420000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "34b2e127cda2bf64b779521f00186d3e262dee02",
+            "completedAt": "2027-01-01T11:33:01.511Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2027-01-01T11:33:01.511Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=1",
+        "test/digital-office-topbar-browser.test.ts",
+        "test/digital-office-credits.test.ts",
+        "test/digital-office-studio-browser.test.ts",
+        "test/digital-office-home-studio.test.js",
+        "test/digital-office-studio-figure.test.js",
+        "test/digital-office-hills-browser.test.ts",
+        "test/messaging-assistant-plan-browser.test.ts"
+      ],
+      "timeoutMs": 420000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

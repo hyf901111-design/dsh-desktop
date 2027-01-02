@@ -1,3 +1,4 @@
+import type { TalkEntry } from './agent-talk'
 import { chooseTheater } from './theater-choice'
 import { broadcastId, mentions } from '../tools/address.mjs'
 import { reportBody, reviewNote } from './report'
@@ -1177,17 +1178,25 @@ export function mountChat(
     }
   }
   let connecting: Promise<void> | undefined
-  async function enterVenue(next: Venue) {
+  async function enterVenue(next: Venue, talk?: TalkEntry) {
     if (connecting) await connecting
+    talk?.signal.throwIfAborted()
+    if (talk && (!state || !session)) throw Error('请先连接小镇。')
     if (state && session) {
       // The old scene remains on screen until its replacement has a valid
       // roster. A failed load must never reveal the previous venue's cast.
       entering = true
       try {
         const rooms = next === 'theater' ? state.presence?.theaters : undefined
-        const theaterOrg = rooms && await chooseTheater(rooms, signal)
+        // Only multi-organization directories accept theaterOrg on entry.
+        // The main process validates the resulting scope for every room.
+        const theaterOrg = rooms && (talk ? talk.org ?? (rooms.length === 1 ? rooms[0]!.org : undefined)
+          : await chooseTheater(rooms, signal))
+        if (talk && rooms && !rooms.some(room => room.org === theaterOrg))
+          throw Error('请选择当前所属组织的剧院。')
         if (rooms && !theaterOrg) return false
         const result = await call({ action: 'enter-venue', venue: next, ...(theaterOrg && { theaterOrg }) })
+        if (talk && theaterOrg && result.theaterOrg !== theaterOrg) throw Error('所属组织已变化，请重新进入剧院。')
         if (!result.agents || (result.area?.venue ?? result.venue) !== next) throw Error('场景名单未更新。')
         if (next !== venue || result.theaterOrg !== state.theaterOrg) {
           // Replace the conversation atomically. Rendering a signed-out
@@ -1267,6 +1276,9 @@ export function mountChat(
     },
     attach,
     enterVenue,
+    matchesTheater(org?: string) {
+      return !!state && (!org || org === state.theaterOrg || (!state.presence?.theaters && !state.theaterOrg))
+    },
     async setDesk(event: MouseEvent, deskId: string | null) {
       const seats = state?.presence?.flex
       if (!state || venue !== 'office' || !seats || entering || busy ||

@@ -103,6 +103,11 @@ export function createParkView(gl: T.WebGLRenderer, surfaces: Surfaces) {
     return park
   }
   return {
+    // Only assemble the shared scenery. Upload, shadows and rendering
+    // stay in draw(), after the venue request succeeds.
+    prepare(night: boolean) {
+      if (!park && !saved) district(night)
+    },
     async photograph(): Promise<ParkPhoto | undefined> {
       if (saved) return saved.photo
       if (!park || last !== 'office' || lastProgress !== 1) return

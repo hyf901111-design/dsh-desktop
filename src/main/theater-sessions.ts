@@ -1,4 +1,5 @@
 import type { SessionSummary } from '@deepseek-ai/dsh-host-apiproxy/api'
+import { createHash } from 'node:crypto'
 import { historySessionId } from '../shared/history-search'
 import { digitalEfundAppId } from '../shared/builtin-workspace-apps'
 import type { TheaterItem, TheaterKind, TheaterMaterial, TheaterRef } from '../shared/theater-sources'
@@ -46,9 +47,9 @@ const groups: Record<string, string> = {
 // Use the same root sessions and saved documents as the sidebar. The catalogue
 // never loads session.history or starts a task, switches a tab or reads a draft.
 export function theaterSessions(access: Access, { owner, profile, active, check }: Scope) {
-  const org = access.office?.projectionScope(profile, active)
+  const org = active && access.office?.projectionScope(profile, active)
   const digital = new Map((org ? (access.office?.list(profile, org, 'theater', true) ?? []) : []).map((row) => [row.id, row]))
-  async function catalog(only?: string) {
+  async function catalog(only?: string, presentationsOnly = false) {
     const signal = AbortSignal.timeout(20_000)
     const [sessions, workspaces] = await Promise.all([
       access.rpc<Catalog>('session.list', only ? { identitySessionId: only } : {}, undefined, signal),
@@ -77,12 +78,13 @@ export function theaterSessions(access: Access, { owner, profile, active, check 
       }
       try {
         const shared = access.shared(id)
-        if (access.hasResearch(id)) add('research', '研究')
+        if (!presentationsOnly && access.hasResearch(id)) add('research', '研究')
         if (shared) continue
         if (access.decks.hasRecord(key) && !access.access.reason(id, 'presentation')) {
           const deck = access.decks.activeTitle(key)
           if (deck) add('presentation', '演示', deck, title !== deck ? title : '')
         }
+        if (presentationsOnly) continue
         if (access.notes.hasRecord(owner, id) && !access.access.reason(id, 'note')) add('notes', '笔记')
         if (access.sheets.hasRecord(key) && !access.access.reason(id, 'spreadsheet')) add('spreadsheet', '表格')
         if (access.images.hasSavedCanvas(id)) add('image-factory', '图像')
@@ -102,6 +104,22 @@ export function theaterSessions(access: Access, { owner, profile, active, check 
     return rows.sort((a, b) => b.updatedAt - a.updatedAt)
   }
 
+  const version = (deck: Deck) => createHash('sha256').update(JSON.stringify(deck)).digest('hex')
+  async function prepare(title: string, createdSession?: string) {
+    const normalize = (s: string) => s.normalize('NFKC').trim().toLowerCase()
+    // A new draft is pinned to the navigation receipt, even when the user
+    // already has a deck of the same name. Ordinary title lookups stay strict.
+    const matches = (await catalog(createdSession, true)).filter(row => normalize(row.title) === normalize(title))
+    if (!matches.length) throw Error('找不到本人已保存的同名演示文稿，请核对完整标题。')
+    if (matches.length !== 1) throw Error('有多份同名演示文稿，请先改为唯一标题。')
+    const sessionId = matches[0]!.id
+    check()
+    const deck = access.decks.read({ owner, sessionId }).deck
+    if (!deck?.slides.length || normalize(deck.title) !== normalize(title)) throw Error('演示文稿为空或标题已变化。')
+    const missing = presentationSpeakerNotes(deck).findIndex(note => !note)
+    if (missing >= 0) throw Error('第 ' + (missing + 1) + ' 页缺少演讲备注，请先补齐。')
+    return { sessionId, title: deck.title, pages: deck.slides.length, version: version(deck) }
+  }
   async function read({ id, kind }: TheaterRef): Promise<TheaterMaterial> {
     const selected = (await catalog(id)).find((row) => row.id === id && row.kind === kind)
     if (!selected) throw Error('这个会话已不可用，请重新选择。')
@@ -110,7 +128,7 @@ export function theaterSessions(access: Access, { owner, profile, active, check 
       case 'presentation': {
         const deck = access.decks.read(key).deck
         if (!deck?.slides.length) throw Error('此会话尚未保存幻灯片。')
-        return { kind: 'pdf', name: deck.title, bytes: await access.pdf(deck), notes: presentationSpeakerNotes(deck) }
+        return { kind: 'pdf', name: deck.title, bytes: await access.pdf(deck), notes: presentationSpeakerNotes(deck), version: version(deck) }
       }
       case 'notes': {
         const note = access.notes.load(owner, id).saved
@@ -134,5 +152,5 @@ export function theaterSessions(access: Access, { owner, profile, active, check 
         throw Error('无法读取会话。')
     }
   }
-  return { catalog, read }
+  return { catalog, read, prepare }
 }

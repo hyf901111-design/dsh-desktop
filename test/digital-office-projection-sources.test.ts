@@ -242,6 +242,19 @@ it('revalidates root sessions on open, keeps unrelated private content out, and 
   expect(await store.read({ kind: 'presentation', id: id(10) })).toMatchObject({
     kind: 'pdf', name: '演示稿', notes: ['先介绍主题\n然后提问', '', ''],
   })
+  await expect(store.prepare('演示稿')).rejects.toThrow('第 2 页缺少演讲备注')
+  await expect(store.prepare('不属于我的演示')).rejects.toThrow('找不到')
+  const slides = [{ remark:'第一段' }, { remark:'第二段' }]
+  const book = theaterSessions({ ...access, decks: { ...access.decks,
+    read: () => ({ deck: { title: '演示稿', slides } }) } as unknown as typeof access.decks
+  }, { profile: 'profile', owner: 'tenant', active: '', check })
+  await expect(book.prepare('演示稿', id(2))).rejects.toThrow('找不到')
+  await expect(book.prepare('演示稿', id(10))).resolves.toMatchObject({ sessionId: id(10), pages: 2 })
+  const scheduled = await book.prepare('演示稿')
+  expect(scheduled).toMatchObject({ pages:2, sessionId:id(10) })
+  expect(await book.read({kind:'presentation',id:id(10)})).toMatchObject({ version:scheduled.version })
+  slides[1]!.remark = '后来修改'
+  expect((await book.prepare('演示稿')).version).not.toBe(scheduled.version)
   expect(await store.read({ kind: 'conversation', id: id(0) })).toMatchObject({
     kind: 'document',
     blocks: [{ text: '分享片单' }],

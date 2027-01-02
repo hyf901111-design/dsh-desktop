@@ -1,0 +1,46 @@
+.town-points-hint {
+  --hint-bg: #fff;
+  --hint-edge: #15191f1c;
+  --hint-detail: #5f646d;
+  color: #282a2e;
+  background: var(--hint-bg);
+  border: 1px solid var(--hint-edge);
+  border-radius: 12px;
+  box-shadow: 0 6px 20px #11182624;
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 12px 14px;
+  width: min(288px, 100vw - 24px);
+  overflow: visible;
+  pointer-events: none;
+  font: 400 13px/20px var(--odyssey-font-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif);
+  white-space: normal;
+  text-align: left;
+  -webkit-app-region: no-drag;
+}
+:is(html[data-odyssey-theme=dark], body[data-ds-dark-theme], html:not([data-odyssey-theme])[data-night]) .town-points-hint {
+  --hint-bg: #292a2d;
+  --hint-edge: #ffffff26;
+  --hint-detail: #c2c5cc;
+  color: #f5f5f6;
+}
+.town-points-hint::before {
+  content: '';
+  position: absolute;
+  left: clamp(14px, var(--point-at) - 6px, 100% - 24px);
+  top: -6px;
+  width: 10px;
+  height: 10px;
+  border: solid var(--hint-edge);
+  border-width: 1px 0 0 1px;
+  background: var(--hint-bg);
+  rotate: 45deg;
+}
+.town-points-hint::backdrop { pointer-events: none; background: transparent; }
+.town-points-hint > div { display: flex; align-items: center; gap: 6px; margin: 0 0 7px; }
+.town-points-hint svg { width: 16px; height: 16px; }
+.town-points-hint b { font-weight: 600; }
+.town-points-hint span { margin-left: auto; color: var(--hint-detail); font-size: 12px; font-variant-numeric: tabular-nums; }
+.town-points-hint p { margin: 3px 0 0; color: var(--hint-detail); font: inherit; font-size: 12px; }

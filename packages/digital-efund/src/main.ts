@@ -3,6 +3,7 @@ import * as T from 'three'
 import { buildOffice } from './floor'
 import { buildRestaurant } from './restaurant'
 import { mountTheater } from './theater-ui'
+import { bindAgentTalk, waitForTalk, type TalkEntry } from './agent-talk'
 import { buildLibrary } from './library'
 import { libraryPicker } from './library-picker'
 import { ledger, ledgerSize, stacks } from './library-targets'
@@ -22,6 +23,7 @@ import { createComputer } from './computer'
 import { officeComputers } from './office-computers'
 import { flexDesks } from './flex-desks'
 import { createVenueHome } from './venue-home'
+import { mountFlatTown } from './flat-town'
 import { bind } from './controls'
 import { mountChat, type OfficeState } from './chat'
 import { makeStaff } from './actors'
@@ -37,6 +39,20 @@ function notice(text: string) {
   status.textContent = text
   status.hidden = false
   revealTown()
+}
+
+function townContext() {
+  // A machine may only expose the system's default adapter. Keep the
+  // preference local to this canvas and never change Chromium's GPU policy.
+  for (const powerPreference of ['high-performance', 'default'] as const) {
+    try {
+      const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, stencil: false, powerPreference })
+      if (gl && !gl.isContextLost()) return gl
+    } catch {
+      // Some embedded browsers throw instead of returning null.
+    }
+  }
+  return null
 }
 
 async function start() {
@@ -90,6 +106,22 @@ async function start() {
   }
   const connectChat = () => mountChat(applyState, signal, id => room?.open(id), venue)
   const returnChat = returning ? connectChat() : undefined
+  function showFlatTown() {
+    mountFlatTown(home, venue, returnChat ?? connectChat(), signal)
+    if (desktop?.projection) {
+      const unsupported = async () => { throw Error('当前为二维小镇，无法使用剧院直播演讲。') }
+      bindAgentTalk(signal, { enter: unsupported, present: unsupported })
+    }
+    void home.decodeMap().then(() => {
+      if (!signal.aborted) requestAnimationFrame(revealTown)
+    })
+  }
+  // A direct house return has its own renderer. Keep its drawing buffers
+  // separate from the public map until the user leaves the house.
+  if (returning !== 'home') {
+    context = townContext()
+    if (!context) return showFlatTown()
+  }
   const surfaces = new Surfaces()
   if (returning === 'home') {
     const stop = await desktop?.returnStop
@@ -107,6 +139,8 @@ async function start() {
       await left
       if (signal.aborted) return
     }
+    context = townContext()
+    if (!context) return showFlatTown()
     home.showMap()
     if (!restored) mapReady = home.decodeMap()
   }
@@ -114,17 +148,6 @@ async function start() {
   // opening the map or a public building, never on a direct house return.
   await surfaces.load()
   if (signal.aborted) return
-  context = canvas.getContext('webgl2', {
-    alpha: false,
-    antialias: false,
-    stencil: false,
-    powerPreference: 'high-performance',
-  })
-  if (!context) {
-    abort.abort()
-    document.getElementById('dock')!.hidden = true
-    return notice('请开启浏览器的 WebGL 2 硬件加速后重新打开。')
-  }
   type World = Awaited<ReturnType<typeof buildOffice>> & {
     light: ReturnType<typeof lighting>
     layout?: StageLayout
@@ -169,7 +192,13 @@ async function start() {
     world = await load(venue)
     if (signal.aborted) return
   }
-  const renderer = createRenderer(canvas, world.steam, venue)
+  let renderer: ReturnType<typeof createRenderer>
+  try {
+    renderer = createRenderer(canvas, world.steam, venue, context)
+  } catch (error) {
+    console.warn('小镇三维渲染器初始化失败，已切换到二维模式。', error)
+    return showFlatTown()
+  }
   const park = createParkView(renderer.gl, surfaces)
   let bufferWidth = 0, bufferHeight = 0
   if (returning !== 'home') home.attachHills(surfaces)
@@ -196,6 +225,7 @@ async function start() {
     key = '',
     clock = -1
   let redraw = true
+  let firstRoom = true
   const loop = () => {
     if (!frame && !lost && !document.hidden && !signal.aborted) frame = requestAnimationFrame(paint)
   }
@@ -424,6 +454,7 @@ async function start() {
     (event) => {
       event.preventDefault()
       lost = true
+      firstRoom = true
       cancelAnimationFrame(frame)
       frame = 0
       notice('正在恢复画面…')
@@ -462,6 +493,7 @@ async function start() {
       if (!bufferWidth || !bufferHeight) return
     }
     const arrival = home.arrival(now)
+    if (arrival?.covered) return request()
     if (!home.visible && pendingDesk) readAtDesk(true, pendingDesk.turn, pendingDesk.slot)
     // The opaque map is already a complete view. Do not upload a hidden
     // district, room, shadow maps and post-processing targets behind it.
@@ -518,6 +550,7 @@ async function start() {
     if (backdrop && world.cinema) backdrop.opacity *= 1 - world.cinema.darkness * 0.87
     renderer.render(world.scene, tour.camera, focus, view.closeUp, shadows, backdrop)
     renderer.present(tour.camera, elapsed * 1000, world.cinema?.film)
+    firstRoom = false
     if (computer.current && 'desk' in computer.current) computer.capture(canvas)
     if (waitingForDesk !== undefined && !tour.travelling && tour.visit.anchored) {
       window.dispatchEvent(new CustomEvent('odyssey:reading-ready', {detail:waitingForDesk}))
@@ -569,15 +602,52 @@ async function start() {
     if (!home.visible) publishVenue()
   }
   let switching = false
-  async function change(next: Venue) {
+  async function change(next: Venue, talk?: TalkEntry) {
     if (switching || signal.aborted) return false
     switching = true
+    // An already connected host can deliver the stage while the room is
+    // still loading. Retain only this entry's latest status, never media.
+    let status: unknown
+    const rememberStage = (event: Event) => {
+      const data = (event as CustomEvent).detail
+      if (data?.type === 'stage' || data?.type === 'offline' || data?.type === 'personal') status = data
+    }
+    if (talk && next === 'theater' && !world.cinema)
+      window.addEventListener('odyssey:theater-live', rememberStage)
     try {
+      // Already-loaded rooms can ask for their roster immediately.
+      // Allow a paint before building any new room synchronously.
+      if (home.approaching && !cache.has(next)) {
+        await home.mapFrame()
+        if (signal.aborted || !home.visible) return false
+      }
       const level = next === venue ? world : await load(next)
       if (signal.aborted) return false
-      // Confirm even a preloaded scene. Opening the app, previewing a building
-      // and returning to the lobby must have no presence side effects.
-      if ((await chat.enterVenue(next)) === false) return undefined
+      // Confirm even a cached room only after it has loaded. During the
+      // round trip, prepare public scenery without touching the roster.
+      const moving = home.approaching ? home.mapFrame(firstRoom) : undefined
+      let settled = false
+      let warm: number | undefined
+      const preparePark = () => {
+        if (settled || home.deferred || signal.aborted) return
+        warm = window.requestIdleCallback?.(() => {
+          if (signal.aborted || lost || document.hidden || !home.visible || document.getElementById('theater-choice')) return
+          try {
+            park.prepare(root.hasAttribute('data-night'))
+          } catch (error) {
+            console.warn('小镇街景预加载失败，绘制时将重试。', error)
+          }
+        })
+      }
+      if (moving) void moving.then(preparePark)
+      else preparePark()
+      try {
+        if ((await chat.enterVenue(next, talk)) === false) return undefined
+      } finally {
+        settled = true
+        if (warm !== undefined) cancelIdleCallback(warm)
+      }
+      if (moving) await moving
       if (signal.aborted) return false
       if (next === venue) return true
       readAtDesk(false)
@@ -593,13 +663,16 @@ async function start() {
       last = 0
       tour.useFloor(level.layout?.plan ?? officePlan)
       setupTheater()
+      if (status) window.dispatchEvent(new CustomEvent('odyssey:theater-live', { detail: status }))
       chat.hover(undefined, -1, -1)
       labelVenue()
       return true
     } catch (error) {
+      if (talk) throw error
       if (!signal.aborted) console.error(error)
       return false
     } finally {
+      window.removeEventListener('odyssey:theater-live', rememberStage)
       switching = false
     }
   }
@@ -633,9 +706,17 @@ async function start() {
     else tour.go(areas.includes(area) ? area : 'all', true)
   }
   locate()
-  home.connect(async (next, resuming) => {
-    const result = await change(next)
+  home.connect(async (next, resuming, talk) => {
+    const result = await change(next, talk)
     if (!result) return result
+    if (firstRoom && home.approaching && !lost && renderer.gl.extensions.has('KHR_parallel_shader_compile')) {
+      try {
+        await renderer.prepare(world.scene, tour.camera)
+      } catch (error) {
+        if (!signal.aborted) console.warn('室内材质将随首帧载入。', error)
+      }
+      if (signal.aborted) return false
+    }
     if (!resuming) {
       chat.showOwner()
       // A visitor without a seated twin uses the same aisle, never another person's seat.
@@ -646,6 +727,31 @@ async function start() {
     publishVenue()
     request()
     return true
+  })
+  if (desktop?.projection) bindAgentTalk(signal, {
+    async enter(org, stop) {
+      if (switching || computer.current || home.deferred || room.preview)
+        throw Error('小镇正在切换场景，请稍后再试。')
+      if (world.cinema && !home.visible) {
+        if (theater?.occupied) throw Error('剧院已有主持或放映，请先结束。')
+        if (chat.matchesTheater(org)) {
+          publishVenue()
+          return
+        }
+      }
+      if (!home.visible) openHome()
+      await waitForTalk(() => !home.returning, stop, 8000, '返回小镇超时。')
+      // The ordinary accept path loads the roster and publishes venue-ready
+      // before the dissolve. Wait for the map to release input as well.
+      if (!await home.enterTheater(org, stop)) throw Error('当前无法从小镇进入剧院。')
+      await waitForTalk(() => !home.visible, stop, 20000, '进入剧院超时。')
+      if (venue !== 'theater' || !chat.matchesTheater(org)) throw Error('剧院已切换。')
+    },
+    async present(item, org, stop) {
+      if (venue !== 'theater' || !theater || home.visible || switching || !chat.matchesTheater(org))
+        throw Error('请先进入指定组织的剧院。')
+      return theater.present(item, stop)
+    },
   })
   window.addEventListener(
     'hashchange',

@@ -1,6 +1,9 @@
 import type { MapView } from './community'
 
 export const flightZoom = 1.61
+// Only the remaining dissolve and move to the desk start on the first
+// room frame. The map is already moving during the entry request.
+export const flightDuration = { enter: 540, resume: 650, return: 1190 } as const
 
 // Inverse-project the remainder of the map flight, in park metres.
 // With z = 1 + .61t, each edge is ((t-1)pan ± half)/z + t*aim.

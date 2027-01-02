@@ -106,6 +106,10 @@
   opacity: 0;
   transition: opacity 325ms 35ms ease-in-out;
 }
+#venue-home:not([data-returning]) button[data-opening] .venue-roof {
+  /* A tap has no hover lead-in. Reveal the interior before the dissolve. */
+  transition: opacity 155ms ease-out;
+}
 #community-map button::before {
   content: '';
   position: absolute;
@@ -281,3 +285,47 @@
 #theater-choice header button { width:25px; height:25px; padding:0; border-radius:50%; text-align:center; line-height:24px }
 #theater-choice > button { display:block; width:100%; padding:11px 14px; margin-top:5px; border-radius:var(--town-pill); text-align:left; overflow-wrap:anywhere }
 #theater-choice button:is(:hover,:focus-visible) { background:#569aff36; color:#b4d4ff; outline:none }
+
+#town-2d-mode {
+  position: fixed;
+  z-index: 6;
+  top: 14px;
+  right: var(--town-inset);
+  padding: 6px 12px;
+  border-radius: var(--town-pill);
+  background: rgb(20 29 37 / 80%);
+  color: #fff;
+  font: 500 13px/20px var(--ui-font);
+}
+#town-2d-room {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 56px 0 72px;
+  background: radial-gradient(ellipse at 50% 38%, #f7f6f1, #d6dfde);
+}
+:root:is([data-night], [data-odyssey-theme='dark']) #town-2d-room {
+  background: radial-gradient(ellipse at 50% 38%, #32455a, #141c26);
+}
+#town-2d-room .venue-layer {
+  width: min(96vw, max(1px, (100vh - 128px) * 1.2), 1200px);
+  aspect-ratio: 1.2;
+  filter: drop-shadow(0 18px 14px rgb(22 32 39 / 22%));
+}
+#town-2d-room :is(canvas, img) { display: block; width: 100%; height: 100%; }
+#town-2d-room button {
+  position: absolute;
+  top: 11px;
+  left: var(--town-next);
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--glass-rim);
+  border-radius: var(--town-pill);
+  background: var(--glass);
+  color: var(--glass-text);
+  box-shadow: 0 1px 3px var(--glass-border), 0 6px 17px #1113;
+  font: 550 13px/1 var(--ui-font);
+}
+#town-2d-room button:hover { background: var(--reply-bg); }
+#town-2d-room button:focus-visible { outline: 2px solid #6e9ada; outline-offset: 2px; }

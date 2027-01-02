@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "batchId": "20270101-01",
+  "branch": "codex/integration/20270101-01",
+  "baseMainCommit": "afa3542869ef0ad03790230fd51b6ee04c3a9874",
+  "expectedMainCommit": "afa3542869ef0ad03790230fd51b6ee04c3a9874",
+  "createdAt": "2027-01-01T09:16:46.652Z",
+  "features": [
+    {
+      "handoff": {
+        "schemaVersion": 1,
+        "featureName": "WebGL 2 初始化失败时保留小镇地图和四个场景的聊天",
+        "branch": "codex/feat/town-2d-20270101",
+        "baseCommit": "afa3542869ef0ad03790230fd51b6ee04c3a9874",
+        "tipCommit": "acd67d88d997e7868dda7987371f737d056b096d",
+        "commits": [
+          {
+            "commit": "acd67d88d997e7868dda7987371f737d056b096d",
+            "parents": [
+              "afa3542869ef0ad03790230fd51b6ee04c3a9874"
+            ],
+            "subject": "修复小镇在 WebGL 2 不可用时无法进入的问题，保留二维地图和场景聊天"
+          }
+        ],
+        "files": [
+          {
+            "status": "M",
+            "path": "packages/digital-efund/index.html"
+          },
+          {
+            "status": "A",
+            "path": "packages/digital-efund/src/flat-town.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/main.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/render.ts"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.css"
+          },
+          {
+            "status": "M",
+            "path": "packages/digital-efund/src/venue-home.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/digital-office.ts"
+          },
+          {
+            "status": "M",
+            "path": "src/preload/app-factory/library-catalog.css"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-library-fixture.ts"
+          },
+          {
+            "status": "M",
+            "path": "test/digital-office-venue-browser.test.ts"
+          }
+        ],
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-venue-browser.test.ts",
+              "test/digital-office-live-theater-browser.test.ts",
+              "test/digital-office-community-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "小镇、剧院连线、住宅三组共六项通过，覆盖关闭 WebGL 和正常三维路径。",
+            "verifiedCommit": "acd67d88d997e7868dda7987371f737d056b096d",
+            "completedAt": "2027-01-01T09:16:32.752Z",
+            "timeoutMs": 480000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "桌面客户端类型检查通过。",
+            "verifiedCommit": "acd67d88d997e7868dda7987371f737d056b096d",
+            "completedAt": "2027-01-01T09:16:32.752Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "uiVerification": {
+          "outcome": "passed",
+          "summary": "Chromium 禁用 WebGL 和 GPU 后，检查昼夜地图、四栋建筑、公告栏、图书馆与窄窗口。模拟跨场景收发和草稿恢复，另测默认适配器重试、异常及三维渲染器构造失败。"
+        },
+        "acceptanceCriteria": [
+          "能创建 WebGL 2 时保留三维体验，创建失败后自动进入二维模式",
+          "四栋建筑可进入、聊天并返回，保留公告栏和图书馆共享操作",
+          "二维剧院不订阅直播且不计入观众"
+        ],
+        "risks": [
+          "二维模式暂不提供住宅、工位、市场或剧院放映等三维交互。",
+          "未直接验证反馈者的 Ubuntu 环境。"
+        ],
+        "generatedAt": "2027-01-01T09:16:32.752Z"
+      },
+      "merged": {
+        "mergeCommit": "9727053865467fb1b33faff3077e1e9201f5d69b",
+        "verificationCommit": "9727053865467fb1b33faff3077e1e9201f5d69b",
+        "checks": [
+          {
+            "argv": [
+              "npm",
+              "test",
+              "--",
+              "--dir",
+              "test",
+              "--maxWorkers=1",
+              "test/digital-office-venue-browser.test.ts"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm test -- --dir test --maxWorkers=1 test/digital-office-venue-browser.test.ts",
+            "verifiedCommit": "9727053865467fb1b33faff3077e1e9201f5d69b",
+            "completedAt": "2027-01-01T09:16:50.929Z",
+            "timeoutMs": 360000
+          },
+          {
+            "argv": [
+              "npm",
+              "run",
+              "typecheck"
+            ],
+            "outcome": "passed",
+            "summary": "已在暂存合并树执行：npm run typecheck",
+            "verifiedCommit": "9727053865467fb1b33faff3077e1e9201f5d69b",
+            "completedAt": "2027-01-01T09:16:50.929Z",
+            "timeoutMs": 240000
+          }
+        ],
+        "recordedAt": "2027-01-01T09:16:50.929Z"
+      }
+    }
+  ],
+  "integrationChecks": [
+    {
+      "argv": [
+        "npm",
+        "test",
+        "--",
+        "--dir",
+        "test",
+        "--maxWorkers=1",
+        "test/digital-office-venue-browser.test.ts"
+      ],
+      "timeoutMs": 360000
+    },
+    {
+      "argv": [
+        "npm",
+        "run",
+        "typecheck"
+      ],
+      "timeoutMs": 240000
+    }
+  ],
+  "mainSynchronizations": []
+}

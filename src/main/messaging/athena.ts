@@ -1,6 +1,10 @@
 import { readInstructionSkills, type InstructionSkill } from '../../shared/assistant-instructions'
 import type { AssistantSkill } from '../../shared/athena-profile'
 import type { AssistantWorkRevision } from './assistant-work'
+import { theaterBrief, theaterWritingGuide, wantsTheaterDeck, type TheaterBrief } from './theater-authoring'
+import { composeTheaterDeck } from '../presentation/theater-deck'
+import type { Deck } from '../presentation/store'
+import { directTheaterBooking, validateTheaterRequest, type TheaterDirection } from './theater-direction'
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
@@ -12,7 +16,7 @@ import { cloudKnowledgeTextLimit } from '../../shared/cloud-knowledge'
 import type { KnowledgeSearch } from '../knowledge/search'
 import { ATHENA_APPS, type AthenaApp, MESSAGING_ATTACHMENT_COUNT, isMessagingGroupAssistant, MESSAGING_GROUP_TASK_LIMIT, MESSAGING_TEXT_LIMIT } from '../../shared/messaging'
 import { label as workbookName } from '../../shared/spreadsheet/workbook'
-import { allowsAthenaDelegate, allowsAthenaApp, allowsAthenaScheduleMessage, allowsAthenaSendMessage } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
+import { allowsAthenaDelegate, allowsAthenaApp, allowsAthenaScheduleMessage, allowsAthenaSendMessage, publishedAppTitles } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
 import { packageAttachment } from './attachments'
 import { GroupFileRequestError, GroupFileSelectionRequired, groupFileShareInput, readGroupTaskFiles, shareGroupTaskFile } from './group-task-files'
 import { harnessRpc } from '../scheduled/task-runner'
@@ -85,6 +89,8 @@ type Turn = {
   skillIds?: string[]
   profile?: { name: string; persona: string }
   primary?: boolean
+  ownerApps?: true
+  theater?: TheaterDirection
   model?: AthenaModel
   knowledgeFolderId?: string
   cloudKnowledge?: true
@@ -127,6 +133,10 @@ type Turn = {
 type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
   receipts: Map<string, { fingerprint: string; receipt: unknown }>
   messagingReceipts: Map<string, { fingerprint: string; receipt: Promise<unknown> }>
+  authoring?: { brief: TheaterBrief; draft?: ReturnType<typeof composeTheaterDeck>; issue?: string; attempts: number }
+  theaterReceipt?: string
+  theaterEntered?: boolean
+  talks?: Array<{ id: number; revision: number; title: string; org: string }>
   delegationReceipts: Map<string, DelegationReceipt>
   groupCandidates?: Map<string, Set<string>>
   groupSchedule?: { taskId: string; nextRun: number; timezone: string; groupReminder?: true }
@@ -183,6 +193,7 @@ export class AthenaService {
   }
 
   constructor(private readonly options: {
+    theater?(owner: string, operationId: string, args: Record<string, unknown>, signal: AbortSignal, view?: AthenaView, authored?: Deck): Promise<unknown>
     root: string
     runtime(): string | undefined
     token: string
@@ -194,7 +205,7 @@ export class AthenaService {
     searchKnowledgeFolder?(folderId: string, query: string, offset: number, owner: string, signal: AbortSignal): ReturnType<KnowledgeSearch['search']>
     readKnowledgeFolder?(folderId: string, id: string, offset: number, owner: string, signal: AbortSignal): Promise<unknown>
     retrieveCloudKnowledge?(source: 'knowledge' | 'document', query: string, offset: number, owner: string, signal: AbortSignal): Promise<unknown>
-    navigate(command: AthenaNavigation, signal: AbortSignal): Promise<AthenaView>
+    navigate(command: AthenaNavigation, signal: AbortSignal, authored?: Deck): Promise<AthenaView>
     isWorkspaceCurrent(view: AthenaView, owner: string): boolean
     workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
@@ -298,7 +309,11 @@ export class AthenaService {
     if (request?.op === 'release' || typeof request?.agentSessionId !== 'string' || !request.agentSessionId.startsWith('athena-'))
       return signal
     const active = this.groupAction([...this.active.values()].find(item => item.turn.sessionId === request.agentSessionId), 'computer_use')
-    if (!active.groupDeviceStarted && !active.turn.isVisible()) throw Error('请在此电脑上保持群聊打开，再发起桌面操作。')
+    if (active.turn.primary && active.turn.ownerApps) {
+      if (!active.view || !this.options.isWorkspaceCurrent(active.view, active.turn.owner) ||
+          active.view.app === 'browser' || !allowsAthenaApp(active.turn.text, active.view.app, 'read', true))
+        throw Error('请先打开本轮指定的应用，并保持该应用可见。')
+    } else if (!active.groupDeviceStarted && !active.turn.isVisible()) throw Error('请在此电脑上保持群聊打开，再发起桌面操作。')
     active.groupDeviceStarted = true
     return AbortSignal.any([signal, active.turn.signal])
   }
@@ -313,9 +328,12 @@ export class AthenaService {
     if (active.operation) throw Error('请等待当前浏览器操作完成。')
     active.operation = 'group-browser'
     try {
-      if (!active.view) {
-        if (!active.turn.isVisible()) throw Error('请在此电脑上保持群聊打开，再发起浏览器操作。')
-        active.view = await this.options.navigate({ operation: 'open', app: 'browser', groupBrowser: true }, scope)
+      if (!active.view || active.view.app !== 'browser') {
+        const from = active.view
+        if (from ? !active.turn.primary || !active.turn.ownerApps || !this.options.isWorkspaceCurrent(from, active.turn.owner)
+          : !active.turn.isVisible()) throw Error('请保持本轮获准的聊天或应用可见，再发起浏览器操作。')
+        active.view = await this.options.navigate({ operation: 'open', app: 'browser', groupBrowser: true, ...(from && { from }) }, scope)
+        active.groupBrowser = undefined
       }
       const view = active.view
       const assertCurrent = () => {
@@ -327,6 +345,97 @@ export class AthenaService {
       return await active.groupBrowser(input, scope)
     } finally {
       active.operation = undefined
+    }
+  }
+
+  private async theaterAction(active: ActiveTurn, args: unknown, requestId: unknown, signal: AbortSignal, authored?: Deck) {
+    const { turn } = active
+    const { theater } = this.options
+    if (turn.group || turn.groupTools?.length || !turn.primary || !turn.theater || !theater)
+      throw Error('请在自己的主智能体私聊中直接提出剧院请求。')
+    if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error('缺少剧院操作参数。')
+    const input = args as Record<string, unknown>
+    validateTheaterRequest(turn.theater, turn.text, input)
+    const mutation = input.action === 'reserve' || input.action === 'cancel'
+    if (mutation && (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 100))
+      throw Error('请提供预约操作标识。')
+    if (active.operation) throw Error('请等待上一项客户端操作完成。')
+    if (input.action === 'cancel') {
+      const candidates = active.talks?.filter(t => !input.org || t.org === input.org) ?? []
+      const target = candidates.find(t => t.id === input.id && t.revision === input.revision)
+      if (!target || candidates.length > 1 && !turn.text.includes(target.title) && !turn.text.includes('#' + target.id))
+        throw Error('请先查看本人排期，有多场时请主人指明要取消的标题或编号。')
+      input.org = target.org
+    }
+    const run = async () => {
+      if (active.theaterReceipt && mutation) throw Error('本轮已完成一项排期变更，请勿重复操作。')
+      const view = active.view
+      if (!turn.isCurrent() || !active.theaterEntered && !(view ? this.options.isWorkspaceCurrent(view, turn.owner) : turn.isVisible()))
+        throw Error('当前对话或工作区已切换。')
+      active.operation = 'theater'
+      turn.progress?.(mutation ? '正在办理演讲预约' : '正在核对剧院排期')
+      try {
+        const result = await theater(turn.owner, JSON.stringify([turn.id, requestId]), input, signal, view, authored) as {
+          items?: Array<{ mine: boolean; id: number; revision: number; title: string; org?: string }>
+          org: string; title: string; startsAt: string; endsAt: string; status: string; message?: string
+        }
+        if (input.action !== 'status') { active.theaterEntered = true; active.view = undefined }
+        if (result.items) active.talks = result.items.filter(t => t.mine).map(t => ({ ...t, org: t.org ?? result.org }))
+        if (input.action === 'reserve') active.theaterReceipt = '已预约方达剧院《' + result.title + '》，北京时间 ' +
+          result.startsAt.replace('T', ' ') + ' 至 ' + result.endsAt.replace('T', ' ') + '。' +
+          (result.status === 'scheduled' ? '已安排自动演讲，到点会进场播放《' + input.deckTitle +
+            '》，逐页朗读备注。请保持这台电脑唤醒、客户端运行、账号在线。' : '本次仅预约了时段。')
+        if (input.action === 'cancel') active.theaterReceipt = result.message
+        return result
+      } finally { active.operation = undefined }
+    }
+    return mutation ? this.deliverOnce(active, 'theater:' + requestId, JSON.stringify(['theater', input]), run) : run()
+  }
+
+  // A model can submit text, not a navigation sequence. Until every page is
+  // complete no draft is persisted, no view changes, and no slot is requested.
+  private stageTalk(active: ActiveTurn, args: unknown) {
+    const plan = active.authoring!
+    if (plan.draft) return { status: 'ready', pages: plan.draft.deck.slides.length }
+    if (plan.attempts >= 4) return { status: 'failed', message: plan.issue }
+    plan.attempts++
+    try {
+      const input = args as Record<string, unknown>
+      if (input?.action !== 'compose') throw Error('请先一次性提交 compose 的全部正文和备注。')
+      plan.draft = composeTheaterDeck(plan.brief, active.turn.text, input)
+      return { status: 'ready', pages: plan.draft.deck.slides.length }
+    } catch (error) {
+      plan.issue = error instanceof Error ? error.message : '文稿内容不完整。'
+      return { status: plan.attempts < 4 ? 'revise' : 'failed', message: plan.issue }
+    }
+  }
+
+  private async presentDraft(active: ActiveTurn): Promise<AthenaRunResult> {
+    const { turn } = active
+    const { brief, draft, issue } = active.authoring!
+    if (!draft) return { files: [], text: '未完成制稿，尚未预约。' + (issue ||
+      (brief.title ? '未收到完整的正文和逐页备注。' : '请明确要制作的演讲主题。')) }
+    const { deck, seconds } = draft
+    const { signal, owner } = turn
+    const booking = { action: 'reserve', title: deck.title, deckTitle: deck.title, startsAt: brief.startsAt, endsAt: brief.endsAt }
+    let saved = ''
+    try {
+      signal.throwIfAborted()
+      if (!turn.isCurrent() || !turn.isVisible() || !this.options.theater) throw Error('请回到主智能体私聊后重试。')
+      validateTheaterRequest('present', turn.text, booking)
+      turn.progress?.('正在保存并核对 ' + deck.slides.length + ' 页演示和讲稿')
+      const view = await this.options.navigate({ operation: 'create', app: 'presentation', title: deck.title }, signal, deck)
+      signal.throwIfAborted()
+      if (view.app !== 'presentation' || !view.sessionId || !view.generation ||
+          !turn.isCurrent() || !this.options.isWorkspaceCurrent(view, owner)) throw Error('无法确认本轮新建的文稿。')
+      active.view = view
+      saved = '已保存《' + deck.title + '》共 ' + deck.slides.length + ' 页，每页均有备注。预计朗读约 ' + seconds + ' 秒，不含投影和翻页准备时间。'
+      await this.theaterAction(active, booking, 'authored-talk', signal, deck)
+      return { files: [], text: saved + (active.theaterReceipt || '未收到预约回执，请查看排期。') }
+    } catch (error) {
+      signal.throwIfAborted()
+      const detail = error instanceof Error ? error.message : '请核对文稿和时段。'
+      return { files: [], text: (saved || '制稿未核实，尚未预约。') + (saved ? '未确认自动演讲安排。' : '') + detail }
     }
   }
 
@@ -357,6 +466,10 @@ export class AthenaService {
     const { turn } = active
     const signal = AbortSignal.any([requestSignal, turn.signal])
     signal.throwIfAborted()
+    if (active.authoring) {
+      if (operation !== 'theater') throw Error('本轮仅接受演示正文与逐页备注，客户端将负责保存和预约。')
+      return this.stageTalk(active, args)
+    }
     if (operation === 'assistant-skill') {
       if (turn.group || turn.groupTools?.length) throw Error('当前任务未授权调用个人技能。')
       const skill = await this.loadSkill(turn, args, signal)
@@ -582,6 +695,7 @@ export class AthenaService {
         return { status: 'scheduled', ...saved, targetId: target.targetId, targetName: target.targetName, kind: target.kind }
       })
     }
+    if (operation === 'theater') return this.theaterAction(active, args, requestId, signal)
     if (turn.group || turn.groupTools?.length) {
       this.groupAction(active, 'athena_client')
       if (!['open', 'create', 'use', 'catalog', 'execute'].includes(String(operation)))
@@ -591,6 +705,7 @@ export class AthenaService {
     if (operation === 'open' || operation === 'create' || operation === 'use' || operation === 'catalog' || operation === 'execute' || operation === 'insert_image') {
       if (active.operation) throw Error('请等待上一项客户端操作完成，再继续下一步。')
       const from = active.view
+      const ownerApps = !!turn.primary && !!turn.ownerApps
       if ((turn.group || turn.knowledgeFolderId || turn.cloudKnowledge) && (app === 'knowledge' || from?.app === 'knowledge'))
         throw Error('请通过当前智能体的知识库检索读取所选知识库。')
       const current = () => turn.isCurrent() && (from ? this.options.isWorkspaceCurrent(from, turn.owner) : turn.isVisible())
@@ -600,10 +715,12 @@ export class AthenaService {
       try {
         if (operation === 'open' || operation === 'create' || operation === 'use') {
           if (!ATHENA_APPS.some(item => item === app) || operation !== 'open' && !documentApps.some(item => item === app) ||
-              !allowsAthenaApp(turn.text, app as AthenaApp, operation === 'create' ? 'write' : 'read'))
+              !allowsAthenaApp(turn.text, app as AthenaApp, operation === 'create' ? 'write' : 'read', ownerApps))
             throw Error('当前消息未明确要求打开或编辑此应用。')
           const createsSpreadsheet = operation === 'create' && app === 'spreadsheet'
-          const acceptsTitle = operation === 'use' || (operation === 'create' && app === 'presentation') || createsSpreadsheet
+          const acceptsTitle = operation === 'use' || (operation === 'create' && app === 'presentation') || createsSpreadsheet || app === 'published'
+          if (app === 'published' && (typeof title !== 'string' || !publishedAppTitles(turn.text).includes(title.trim())))
+            throw Error('请使用本轮明确要求打开的完整应用名称。')
           if (title !== undefined && (!acceptsTitle || typeof title !== 'string' || !title.trim() || title.length > 180 ||
               !turn.text.normalize('NFKC').toLowerCase().includes(title.trim().normalize('NFKC').toLowerCase())))
             throw Error('请使用当前用户明确指定的完整项目标题。')
@@ -611,10 +728,11 @@ export class AthenaService {
           const view = await this.options.navigate({ operation, app: app as AthenaApp, from, ...named }, signal)
           signal.throwIfAborted()
           if (!turn.isCurrent() || !this.options.isWorkspaceCurrent(view, turn.owner)) throw Error('工作区切换未确认。')
+          if (from?.app === 'browser') active.groupBrowser = undefined
           active.view = view
           return { status: 'succeeded', app: view.app, project: !!view.sessionId, ...named }
         }
-        if (!from || !allowsAthenaApp(turn.text, from.app, 'read')) throw Error('请先进入本轮任务指定的应用。')
+        if (!from || !allowsAthenaApp(turn.text, from.app, 'read', ownerApps)) throw Error('请先进入本轮任务指定的应用。')
         if (operation === 'catalog') return await this.options.workspace(from, { operation }, turn, signal)
         if (operation === 'execute') {
           if (typeof capability !== 'string' || !capability || capability.length > 100 || typeof requestId !== 'string' || !requestId || requestId.length > 100 ||
@@ -630,7 +748,7 @@ export class AthenaService {
           active.receipts.set(requestId, { fingerprint, receipt })
           return receipt
         }
-        if (from.app !== 'presentation' || !allowsAthenaApp(turn.text, 'presentation', 'write') ||
+        if (from.app !== 'presentation' || !allowsAthenaApp(turn.text, 'presentation', 'write', ownerApps) ||
             typeof assetId !== 'string' || !assetId || assetId.length > 128 || typeof page !== 'number' || !Number.isInteger(page) || page < 1 || page > 1000)
           throw Error('演示图片插入参数无效。')
         const operationId = JSON.stringify([from.sessionId, assetId, page])
@@ -704,7 +822,7 @@ export class AthenaService {
 
   async run(turn: Turn): Promise<AthenaRunResult> {
     if (turn.groupTools?.includes('athena_work')) return this.runWork(turn)
-    if (turn.primary && turn.profile && !turn.files.length && !turn.groupTools?.length &&
+    if (!turn.theater && turn.primary && turn.profile && !turn.files.length && !turn.groupTools?.length &&
         !(turn.group && (turn.roundPhase || turn.collaborationRequested || turn.groupWork))) {
       const introduction = primaryIntroduction(turn.profile.name, turn.text)
       if (introduction && !turn.signal.aborted && turn.isCurrent()) return { text: introduction, files: [] }
@@ -715,6 +833,29 @@ export class AthenaService {
     const active: ActiveTurn = { turn, transfer, inserted: new Map(), receipts: new Map(), messagingReceipts: new Map(), delegationReceipts: new Map() }
     this.active.set(turn.id, active)
     try {
+      if (turn.theater && turn.primary && !turn.group && !turn.files.length && !turn.source) {
+        const booking = !wantsTheaterDeck(turn.text) && directTheaterBooking(turn.text, turn.theater)
+        if (booking) {
+          try {
+            await this.action({ turnId: turn.id, operation: 'theater', requestId: 'reservation', arguments: booking }, turn.signal)
+            return { text: active.theaterReceipt || '未收到剧院确认，请查看排期。', files: [] }
+          } catch (error) {
+            if (turn.signal.aborted) throw error
+            return { text: error instanceof Error ? error.message : '剧院操作未完成，请查看排期。', files: [] }
+          }
+        }
+      }
+      if (turn.primary && !turn.group && !turn.groupTools?.length && turn.theater === 'present' && this.options.theater) {
+        try {
+          const brief = theaterBrief(turn.text)
+          if (brief) {
+            active.authoring = { brief, attempts: 0 }
+            turn.progress?.('正在撰写 ' + brief.pages + ' 页演示和逐页讲稿')
+          }
+        } catch (error) {
+          return { text: (error instanceof Error ? error.message : '请核对演讲要求。') + '尚未预约。', files: [] }
+        }
+      }
       const requestedFile = turn.group && turn.groupTools?.includes('athena_share_local_file') && groupFileShareInput(turn.text)
       if (requestedFile) {
         await this.action({ turnId: turn.id, operation: 'group-share-file', arguments: requestedFile }, turn.signal)
@@ -735,6 +876,9 @@ export class AthenaService {
         headers: { authorization: 'Bearer ' + this.options.token, 'content-type': 'application/json' },
         body: JSON.stringify({ sessionId, cwd, transfer, id: turn.id, text: turn.text, profile: turn.profile, model: turn.model,
           primary: turn.primary || undefined,
+          ownerApps: turn.primary && turn.ownerApps || undefined,
+          theater: turn.primary && !turn.group ? turn.theater : undefined,
+          theaterWriting: active.authoring && theaterWritingGuide(active.authoring.brief),
           skills: !turn.group && !turn.groupTools?.length ? this.skillList(turn) : undefined,
           group: turn.group, groupContext: turn.group ? turn.groupContext : undefined,
           groupHistory: turn.group && !!turn.readGroupHistory || undefined,
@@ -776,6 +920,15 @@ export class AthenaService {
         throw Error('Athena 暂时无法完成回复。')
       }
       const result = await response.json() as { text?: string; media?: { name: string; file: string }[]; rotate?: boolean; work?: boolean }
+      if (active.authoring) {
+        // Some models send a structured final answer instead of a tool call.
+        if (!active.authoring.draft && !active.authoring.attempts && typeof result.text === 'string') {
+          let value
+          try { value = JSON.parse(result.text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu, '$1')) } catch { /* No usable draft. */ }
+          if (value?.slides) this.stageTalk(active, { ...value, action: 'compose' })
+        }
+        return { ...await this.presentDraft(active), ...(result.rotate && { rotate: true }) }
+      }
       if (result.work === true && turn.group && turn.groupWork) return await this.runWork(turn, turn.groupWork, active.workHistory)
       if (knowledge && !turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
       const artifact = active.groupPresentation ?? active.sharedLocalFile
@@ -793,6 +946,9 @@ export class AthenaService {
       }
       const receipts = [...active.delegationReceipts.values()]
       let text = typeof result.text === 'string' ? result.text : ''
+      if (active.theaterReceipt) text = active.theaterReceipt
+      else if (turn.theater && turn.theater !== 'query' && /(?:已|成功|完成).{0,10}(?:预约|安排|取消|排期)|预约成功/u.test(text))
+        text = '还没有收到剧院确认。请先核对排期。'
       if (turn.primary && turn.profile && !turn.group && !turn.groupTools?.length)
         text = primaryReply(turn.profile.name, turn.text, text)
       if (receipts.length) {
@@ -813,6 +969,7 @@ export class AthenaService {
     } catch (error) {
       const artifact = active.groupPresentation ?? active.sharedLocalFile
       if (!turn.signal.aborted && turn.isCurrent()) {
+        if (active.theaterReceipt) return { text: active.theaterReceipt, files: [] }
         const publicReply = publicGroupFileReply(active)
         if (publicReply) return publicReply
         if (active.delegationReceipts.size)

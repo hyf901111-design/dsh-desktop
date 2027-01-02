@@ -551,7 +551,11 @@ export function createHills(
         ? result.body.agents : undefined
       studio.unavailable = !agents
       const revoked = result?.status === 401 || result?.status === 403 || result?.status === 404
-      const index = resume ? agents?.findIndex(a => a.id === resume) ?? -1 : -1
+      // A sync notification can supersede the first read after creation.
+      // Use the verified roster to find the new desk, even on another floor.
+      const target = resume ?? studio.createdId
+      const index = target ? agents?.findIndex(a => a.id === target) ?? -1 : -1
+      if (agents || revoked) studio.createdId = undefined
       const visible = agents ?? (revoked ? undefined : studio.agents)
       const changed = studio.show(visible, index < 0 ? studio.page : Math.floor(index / studioCapacity))
       if (changed) scene.studioChanged()
@@ -562,8 +566,11 @@ export function createHills(
       if (scene === stage && !scene.moving && !computer.current) menu()
     }
   }
-  window.addEventListener('odyssey:studio-changed', () => {
-    if (stage?.currentParcel?.home.mine) void syncStudio(undefined, true)
+  window.addEventListener('odyssey:studio-changed', event => {
+    if (!stage?.currentParcel?.home.mine || !stage.studio) return
+    const id = (event as CustomEvent).detail
+    if (typeof id === 'string' && stage.studio.open) stage.studio.createdId = id
+    void syncStudio(undefined, true)
   }, { signal })
 
   const computers: HTMLButtonElement[] = []

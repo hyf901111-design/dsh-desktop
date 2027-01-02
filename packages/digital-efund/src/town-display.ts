@@ -1,26 +1,27 @@
 import { desktop } from './desktop'
 import { maxNoticeBytes, validMediaId, validPlayback, type Playback } from '../tools/notice-media.mjs'
-import film from '../assets/town-mascot.webm?inline'
+import newYear from '../assets/town-mascot.webm?inline'
+import odyssey from '../assets/town-odyssey.webm?inline'
 import still from '../assets/town-mascot.webp'
 
 export type Programme = { id: number; media: Playback }
 const valid = (value?: { id?: unknown; media?: unknown }): value is Programme =>
   validMediaId(value?.id) && validPlayback(value?.media)
-const key = (value?: Programme) => (value ? value.id + '/' + value.media.revision : 'mascot')
+const key = (value?: Programme) => (value ? value.id + '/' + value.media.revision : 'bundled')
 
-// The bundled clip is public and immutable. Decode it once, not on each
-// return from a room. Private files only live for their playlist's lifetime.
-let idleFilm: Blob | undefined
-function mascot() {
-  // The installed client has already decoded the offline clip.
-  if (typeof film !== 'string') return film as Blob
-  if (!idleFilm) {
-    const data = atob(film.slice(film.indexOf(',') + 1))
-    const bytes = new Uint8Array(data.length)
-    for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i)
-    idleFilm = new Blob([bytes], { type: 'video/webm' })
-  }
-  return idleFilm
+// The installed client passes Blobs. In standalone pages, decode each
+// bundled film once, on demand. No private media lives in this cache.
+const films: (string | Blob)[] = [newYear, odyssey]
+const fade = { duration: 360, easing: 'ease-in-out' }
+function bundledFilm(index: number) {
+  const film = films[index]
+  if (typeof film !== 'string') return film
+  const data = atob(film.slice(film.indexOf(',') + 1))
+  const bytes = new Uint8Array(data.length)
+  for (let i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i)
+  const blob = new Blob([bytes], { type: 'video/webm' })
+  films[index] = blob
+  return blob
 }
 
 // The map and close-up share a single decoder. A version owns at most one
@@ -57,6 +58,7 @@ export function townDisplay(
     failed = new Set<number>()
   const active = () => onMap && !signal.aborted && !document.hidden
   const fixture = () => (dialog.open ? dialog : button).querySelector<HTMLElement>('.town-fixture')!
+  const count = () => current?.media.types.length ?? films.length
   function spill() {
     if (!current) {
       fixture().style.removeProperty('--radiance')
@@ -80,7 +82,8 @@ export function townDisplay(
     const playing = active() && !reading && !reduced.matches
     const item = shown
     if (item instanceof HTMLVideoElement) {
-      if (playing)
+      if (playing && item.ended) void next()
+      else if (playing)
         void item.play().catch((err) => {
           if (item === shown && err.name !== 'AbortError') item.onerror?.(new Event('error'))
         })
@@ -102,15 +105,20 @@ export function townDisplay(
     spill()
     timers()
   }
-  function dispose() {
-    ++version
-    shown?.remove()
+  function releaseFrame() {
+    shown?.getAnimations().forEach((animation) => animation.cancel())
     if (shown instanceof HTMLVideoElement) {
+      shown.onended = shown.onloadeddata = shown.onerror = null
       shown.pause()
       shown.removeAttribute('src')
       shown.load()
     }
+    shown?.remove()
     shown = undefined
+  }
+  function dispose() {
+    ++version
+    releaseFrame()
     surface.removeAttribute('data-published')
     fixture().style.removeProperty('--radiance')
     timers()
@@ -127,7 +135,7 @@ export function townDisplay(
       token = version
     let blob: Blob
     if (!entry) {
-      blob = mascot()
+      blob = bundledFilm(index)
     } else {
       const reply = await desktop!.request({
         action: 'notice-media',
@@ -151,17 +159,31 @@ export function townDisplay(
     urls.add(url)
     return url
   }
-  function next() {
-    if (!current || !active() || reading || loading) return
-    const count = current.media.types.length
-    if (failed.size >= count) {
+  async function next() {
+    if (!active() || reading || loading) return
+    const total = count()
+    if (failed.size >= total) {
+      if (!current) return dispose() // Both offline films failed. Keep the poster.
       select(undefined)
       if (dialog.open) dialog.dispatchEvent(new Event('town-media-error'))
       return
     }
     let i = position
-    do i = (i + 1) % count
+    do i = (i + 1) % total
     while (failed.has(i))
+    // Hold the last frame at black until the next film has decoded a frame.
+    // The video moves with the screen when the reader opens or closes.
+    if (!current && shown && !failed.size && !reduced.matches) {
+      loading = true
+      const token = version
+      const out = shown.animate({ filter: ['brightness(1)', 'brightness(0)'] }, { ...fade, fill: 'forwards' })
+      try {
+        await out.finished
+      } catch {
+        return // Leaving town or receiving a new playlist cancels the fade.
+      }
+      if (token !== version) return
+    }
     void load(i)
   }
   async function load(index: number) {
@@ -174,22 +196,24 @@ export function townDisplay(
       if (token !== version || failed.has(index)) return
       loading = false
       failed.add(index)
-      next()
+      void next()
     }
     const ready = () => {
       if (token !== version || failed.has(index)) return
       loading = false
       position = index
-      if (shown instanceof HTMLVideoElement) shown.pause()
+      const fadeIn = !current && shown && !reduced.matches
+      releaseFrame()
       shown = item
-      surface.replaceChildren(item)
+      surface.append(item)
+      if (fadeIn) item.animate({ filter: ['brightness(0)', 'brightness(1)'] }, fade)
       surface.toggleAttribute('data-published', !!current)
       spill()
       timers()
     }
     if (item instanceof HTMLVideoElement) {
       item.muted = item.defaultMuted = item.playsInline = true
-      item.loop = (current?.media.types.length ?? 1) === 1
+      item.loop = count() - failed.size === 1
       item.disablePictureInPicture = true
       item.onloadeddata = ready
       item.onended = next

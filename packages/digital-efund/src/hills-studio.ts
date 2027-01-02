@@ -10,7 +10,7 @@ import { keyboard } from './workspace'
 import { disposeScene } from './hills-kit'
 import { seedOf } from './identity'
 import { sharedTable, studioPlan } from './studio-worktables'
-import { draftingTable } from './studio-tools'
+import { artCart, draftingTable } from './studio-tools'
 import { studioFigure } from './studio-figure'
 
 // Each storey has the same minimum aisle and desk clearance. Only the
@@ -97,11 +97,15 @@ function workstation(station: Kit, d: HomeDesign, agent: StudioAgent, position: 
   panel.box(0.52, -0.328, 0.032, 0.023, 0.009, 0.003, 0x98ffd5, s.light)
 }
 
-export function buildStudio(d: HomeDesign, surfaces: Surfaces, night: boolean, agents: StudioAgent[]) {
+export function buildStudio(d: HomeDesign, surfaces: Surfaces, night: boolean, agents: StudioAgent[], mine = false) {
   const plan = studioPlan(agents.length)
+  // Keep the cart opposite the stair landing, just beyond the last row.
+  const corner = -studioStairSide(d)
+  const cart = { x: corner * (plan.width / 2 - 0.768), z: plan.depth / 2 - 0.64 }
   const figures = agents.map((agent, index) => studioFigure(agent, plan.positions[index]!.side))
   const layer = Kit.build('home-studio', surfaces, (k) => {
     envelope(k, d, plan.width, plan.depth, night)
+    artCart(k.at(cart.x, 0.02, cart.z, -corner * (mine ? 0.24 : 0.659), 0.86), mine)
     for (const table of plan.tables) if (table.kind === 'run') sharedTable(k, table)
     for (const [index, position] of plan.positions.entries()) {
       const { x, z, yaw, side, kind } = position
@@ -118,7 +122,7 @@ export function buildStudio(d: HomeDesign, surfaces: Surfaces, night: boolean, a
   layer.scale.setScalar(loftScale)
   layer.position.set(0, loftHeight, -d.depth / 2 + landing - plan.depth * loftScale / 2)
   return {
-    layer, plan, agents,
+    layer, plan, agents, cart,
     portrait: (index: number) => figures[index]!.center(),
     world(x: number, y: number, z: number) {
       return layer.localToWorld(new T.Vector3(x, y, z))
@@ -138,14 +142,15 @@ export function buildStudio(d: HomeDesign, surfaces: Surfaces, night: boolean, a
 }
 
 export class HomeStudio {
+  createdId?: string
   room: ReturnType<typeof buildStudio>
   open = false
   selected?: string
   page = 0
   agents?: StudioAgent[]
   unavailable = false
-  constructor(private parent: T.Group, private d: HomeDesign, private surfaces: Surfaces, private night: boolean) {
-    this.room = buildStudio(d, surfaces, night, [])
+  constructor(private parent: T.Group, private d: HomeDesign, private surfaces: Surfaces, private night: boolean, private mine: boolean) {
+    this.room = buildStudio(d, surfaces, night, [], mine)
     parent.add(this.room.layer)
   }
   get pages() {
@@ -176,7 +181,7 @@ export class HomeStudio {
       this.room.agents = visible
       return false
     }
-    const next = buildStudio(this.d, this.surfaces, this.night, visible)
+    const next = buildStudio(this.d, this.surfaces, this.night, visible, this.mine)
     this.room.dispose()
     this.room = next
     this.parent.add(next.layer)

@@ -8,7 +8,7 @@ import {parseEditableMemory,renderEditableMemory} from './editable-document'
 import { MemoryStore, type MemoryEncryption } from './store'
 import { LocalMemoryEngine, type MemorySemanticProvider, type LocalMemoryConfig } from './semantic'
 import { splitMemoryImport } from './import'
-import { contextualMemoryEvidence, reusableMemoryEvidence, unresolvedMemoryReference } from './capture-policy'
+import { containsPrivateCredential, contextualMemoryEvidence, reusableMemoryEvidence, unresolvedMemoryReference } from './capture-policy'
 import { canonicalMemoryKey, memoryTopic, MemoryRetriever, normalizedMemoryText, MEMORY_BACKGROUND_INTRO } from './retriever'
 
 type Summary = {signature:string;scopeEpoch:number;state:'pending'|'ready'|'failed';text?:string;updatedAt?:number;model?:string;attempts:number;ownerEpoch?:string}
@@ -62,6 +62,47 @@ export class MemoryService {
         ...(expiresAt !== undefined && { expiresAt }) }]
     })
     return readAssistantMemorySyncValue({ enabled: state.settings.use, records })
+  }
+
+  // Only owner-authored chat directions reach this internal path. Serialize
+  // authorization, deduplication and the single-row commit with settings edits.
+  async saveExplicitAssistantMemory(messageId: string, content: string, current: () => boolean):
+    Promise<'saved' | 'unchanged' | 'disabled'> {
+    if (!this.options.assistantScoped) throw Error('只能写入智能体自己的记忆。')
+    return this.serial((original, owner) => {
+      if (!current()) throw Error('当前账号或消息已不可用。')
+      if (this.documentError?.owner === owner) throw Error(this.documentError.message)
+      if (!original.settings.use) return 'disabled'
+      if (!identifier(messageId).trim()) throw Error('消息无效。')
+      const value = text(content)
+      if (/\0|^\s*>|\x60{3}|<external_/imu.test(value) || unresolvedMemoryReference(value))
+        throw Error('请直接说明要记住的内容。')
+      if (containsPrivateCredential(value)) throw Error('敏感信息不能写入记忆。')
+
+      // Two devices receiving the same message must produce one sync identity.
+      const hex = createHash('sha256').update(owner + ':' + messageId).digest('hex')
+      const id = [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20, 32)].join('-')
+      const existing = original.rows[id] ?? Object.values(original.rows).find(row =>
+        row.scope === 'global' && row.content === value && (row.status === 'active' || row.status === 'disabled'))
+      if (existing) {
+        if (existing.status === 'disabled') return 'disabled'
+        if (existing.scope === 'global' && existing.status === 'active' && existing.content === value &&
+            (existing.expiresAt === undefined || existing.expiresAt > this.now())) return 'unchanged'
+        throw Error('这条记忆已更改，请检查最新内容。')
+      }
+      const state = structuredClone(original)
+      const preference = /偏好|喜欢|习惯|默认|以后|今后|每次|\b(?:prefer|always|default)\b/iu.test(value)
+      const row = this.save(state, {
+        scope: 'global', kind: preference ? 'preference' : 'background',
+        title: preference ? '个人偏好' : '个人事实', content: value,
+        source: { kind: 'conversation', messageId, title: '对话中明确表达', excerpt: value, createdAt: this.now() },
+      }, undefined, 'active', true, undefined, id)
+      const key = this.hash(state, row.semanticKey), hash = this.hash(state, row.content)
+      state.suppression = state.suppression.filter(item => item.key !== key && item.content !== hash)
+      // Adding a new fact changes the revision, not the scope of pending turns.
+      this.persist(state, owner)
+      return 'saved'
+    })
   }
 
   async readAssistantMemoryForSync(): Promise<AssistantMemorySyncValue> {
@@ -235,10 +276,10 @@ export class MemoryService {
     if(input.expiresAt!==undefined&&(!Number.isFinite(input.expiresAt)||input.expiresAt<0))throw Error('记忆有效期无效。')
     return {...input,title,content,projectId:input.scope==='project'?input.projectId:undefined}
   }
-  private save(state:State,input:MemoryInput,old?:MemoryRecord,status:MemoryRecord['status']='active',manual=true,semanticKey?:string) {
+  private save(state:State,input:MemoryInput,old?:MemoryRecord,status:MemoryRecord['status']='active',manual=true,semanticKey?:string,newId?:string) {
     const value=this.input(state,input,status==='candidate'),now=this.now()
     const key=canonicalMemoryKey(value.content,value.kind,semanticKey??memoryTopic(value.title,value.kind))
-    const row:MemoryRecord={id:old?.id??randomUUID(),title:value.title,content:value.content,kind:value.kind,scope:value.scope,...(value.projectId?{projectId:value.projectId}:{}),semanticKey:key,status,revision:(old?.revision??0)+1,manualLocked:manual||old?.manualLocked===true,pinned:value.pinned??old?.pinned??false,createdAt:old?.createdAt??now,updatedAt:now,lastConfirmedAt:now,...(value.expiresAt!==undefined?{expiresAt:value.expiresAt}:value.kind==='progress'?{expiresAt:now+7*86400000}:{}),sources:old?.sources??[]}
+    const row:MemoryRecord={id:old?.id??newId??randomUUID(),title:value.title,content:value.content,kind:value.kind,scope:value.scope,...(value.projectId?{projectId:value.projectId}:{}),semanticKey:key,status,revision:(old?.revision??0)+1,manualLocked:manual||old?.manualLocked===true,pinned:value.pinned??old?.pinned??false,createdAt:old?.createdAt??now,updatedAt:now,lastConfirmedAt:now,...(value.expiresAt!==undefined?{expiresAt:value.expiresAt}:value.kind==='progress'?{expiresAt:now+7*86400000}:{}),sources:old?.sources??[]}
     if(value.source){const source=value.source;row.sources=[...row.sources,{kind:source.kind,title:text(source.title||'来源',160),excerpt:String(source.excerpt??'').slice(0,600),createdAt:now,...(source.sessionId?{sessionId:identifier(source.sessionId)}:{}),...(source.seq!==undefined?{seq:source.seq}:{}),...(source.noteId?{noteId:identifier(source.noteId)}:{}),...(Number.isSafeInteger(source.noteRevision)?{noteRevision:source.noteRevision}:{}),...(source.messageId?{messageId:identifier(source.messageId)}:{})}].slice(-20)}
     else if(manual&&!old)row.sources=[{kind:'manual',title:'手动保存',excerpt:value.content,createdAt:now}]
     if(old)(state.versions[old.id]??=[]).push(structuredClone(old))

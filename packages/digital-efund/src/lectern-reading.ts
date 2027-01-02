@@ -24,10 +24,11 @@ export function lecternReading(
   let run: Pick<ReadingAction, 'book' | 'index' | 'run'> | undefined
   let state: ReadingState = 'idle'
   let docked = false
+  let automatic: { resolve(): void; reject(error: Error): void } | undefined
   function refresh() {
     const book = current()
     const on = state === 'playing' || state === 'loading'
-    const title = on ? '暂停朗读' : state === 'paused' ? '继续朗读' : '自动朗读'
+    const title = automatic ? '结束自动演讲' : on ? '暂停朗读' : state === 'paused' ? '继续朗读' : '自动朗读'
     button.hidden = !book || (!docked && !run)
     button.disabled = busy() || !editor?.value.trim()
     button.title = !editor?.value.trim() ? '本页没有备注，可在提词器中填写讲稿' :
@@ -38,7 +39,9 @@ export function lecternReading(
     button.dataset.state = state
     caption.textContent = state === 'loading' ? '合成中…' : title
   }
-  function stop() {
+  function stop(reason = '朗读已被手动中断。') {
+    automatic?.reject(Error(reason))
+    automatic = undefined
     sequence++
     const token = run
     run = undefined
@@ -48,7 +51,12 @@ export function lecternReading(
   }
   async function command(action: 'start' | 'pause' | 'resume') {
     const book = current()
-    if (!book || !editor?.value.trim() || busy() || signal.aborted) return
+    if (automatic && (!book?.cue?.trim() || editor?.value !== book.cue))
+      return stop('第 ' + ((book?.index ?? 0) + 1) + ' 页缺少备注或讲稿已修改。')
+    if (!book || !editor?.value.trim() || busy() || signal.aborted) {
+      if (automatic) stop('暂时无法朗读当前页。')
+      return
+    }
     if (action === 'start') run = {book:book.id, index:book.index, run:++sequence}
     const token = run
     if (!token) return
@@ -59,8 +67,9 @@ export function lecternReading(
         draft:action === 'start' && editor.value !== book.cue ? editor.value : undefined })
     } catch (error) {
       if (token !== run) return
-      stop()
-      message(error instanceof Error ? error.message : '朗读暂不可用，请稍后再试。')
+      const reason = error instanceof Error ? error.message : '朗读暂不可用，请稍后再试。'
+      stop(reason)
+      message(reason)
     }
   }
   async function receive(event: Event) {
@@ -69,31 +78,46 @@ export function lecternReading(
     if (!run || !page || run.run !== update.run || page.id !== update.book || page.index !== update.index) return
     state = update.state
     if (state !== 'finished') {
+      if (automatic && (state === 'idle' || state === 'paused' || update.error))
+        return stop(update.error || '朗读已中断。')
       if (state === 'idle') run = undefined
       refresh()
       if (update.error) message(update.error)
       return
     }
     const token = run
-    if (page.index + 1 >= page.count) { stop(); return }
+    if (page.index + 1 >= page.count) {
+      automatic?.resolve()
+      automatic = undefined
+      stop()
+      return
+    }
     state = 'loading'
-    await nextPage()
+    try { await nextPage() }
+    catch { if (run === token) stop('下一页加载失败。'); return }
     // A manual page turn, replacement, edited script or handoff wins over
     // the auto-turn, even while the next raster is still decoding.
     if (run !== token || signal.aborted) return
     if (current() !== page || page.index !== token.index + 1 || !editor?.value.trim() || document.hidden) {
-      stop()
+      stop(!editor?.value.trim() ? '第 ' + (page.index + 1) + ' 页缺少备注。' : '自动翻页已中断。')
       return
     }
     await command('start')
   }
-  button.onclick = () => void command(!run ? 'start' : state === 'paused' ? 'resume' : 'pause')
+  button.onclick = () => automatic ? stop() : void command(!run ? 'start' : state === 'paused' ? 'resume' : 'pause')
   window.addEventListener('odyssey:lectern-reading', receive, {signal})
   return {
+    readAll() {
+      if (run || automatic) throw Error('已经在朗读。')
+      return new Promise<void>((resolve, reject) => {
+        automatic = { resolve, reject }
+        void command('start')
+      })
+    },
     attach(place: HTMLElement, input: HTMLTextAreaElement) {
       header = place
       editor = input
-      editor.addEventListener('input', stop, {signal})
+      editor.addEventListener('input', () => stop(), {signal})
       refresh()
     },
     dock(onPad: boolean) {

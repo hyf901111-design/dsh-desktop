@@ -63,3 +63,36 @@
 #hills-view button[data-studio-edit]:is(:hover, :focus-visible) {
   box-shadow: 0 0 0 2px #fff9, 0 0 14px #fff6;
 }
+
+/* The robot and badge share one keyboard stop and one trusted button. */
+#hills-view button[data-studio-create] {
+  position: absolute;
+  transform: translateX(-50%);
+  padding: 5px 11px 5px 6px;
+  min-height: 30px;
+  gap: 5px;
+  font-size: clamp(11px, 1.65vh, 14px);
+}
+#hills-view button[data-studio-create] svg {
+  color: #352719;
+  background: #ffcc72;
+  border-radius: 50%;
+  padding: 3px;
+}
+#hills-view button[data-studio-create]::before {
+  content: '';
+  position: absolute;
+  left: calc(50% + var(--cart-offset));
+  bottom: 100%;
+  transform: translateX(-50%);
+  width: calc(var(--cart-size) * 0.78);
+  height: calc(var(--cart-size) * 1.07 - var(--cart-gap));
+}
+#hills-view button[data-studio-create]:is(:hover, :focus-visible) {
+  background: #fff8e8;
+  color: #30221a;
+}
+@media (max-width: 479px) {
+  #hills-view button[data-studio-create] { font-size: 11px; gap: 3px; padding-inline: 5px 8px; }
+  #hills-view #studio-floor { font-size: 12px; }
+}
