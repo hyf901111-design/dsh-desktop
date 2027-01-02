@@ -86,6 +86,15 @@ it('keeps short projected statements on one line and balances longer headings wi
   expect(font(bodyBox!.content!)).toBeGreaterThanOrEqual(22)
   expect(presentationSpeakerNotes(deck)).toEqual(notes)
 })
+it('keeps a Chinese comma with its preceding character when balancing a two-line projected heading', () => {
+  const heading = '下一场会开始，只留三件事'
+  const slides = input.slides.map((s,i) => i===2 ? {...s, heading} : s)
+  const {deck} = composeTheaterDeck(theaterBrief(ordinary)!,ordinary,{...input,slides})
+  const box = deck.slides[2]!.elements[0]!
+  const size = Number(/font-size:(\d+)px/.exec(box.content!)?.[1])
+  expect(box.width).toBeGreaterThanOrEqual((heading.indexOf('，') + 1) * size)
+  expect(box.content).toContain(heading)
+})
 
 function fixture(){
   const root = mkdtempSync(join(tmpdir(),'authored-theater-'))
