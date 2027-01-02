@@ -1,6 +1,9 @@
 import { readInstructionSkills, type InstructionSkill } from '../../shared/assistant-instructions'
 import type { AssistantSkill } from '../../shared/athena-profile'
 import type { AssistantWorkRevision } from './assistant-work'
+import { theaterBrief, theaterWritingGuide, type TheaterBrief } from './theater-authoring'
+import { composeTheaterDeck } from '../presentation/theater-deck'
+import type { Deck } from '../presentation/store'
 import { directTheaterBooking, validateTheaterRequest, type TheaterDirection } from './theater-direction'
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -130,6 +133,7 @@ type Turn = {
 type ActiveTurn = { turn: Turn; transfer: string; view?: AthenaView; operation?: string; inserted: Map<string, unknown>;
   receipts: Map<string, { fingerprint: string; receipt: unknown }>
   messagingReceipts: Map<string, { fingerprint: string; receipt: Promise<unknown> }>
+  authoring?: { brief: TheaterBrief; draft?: ReturnType<typeof composeTheaterDeck>; issue?: string; attempts: number }
   theaterReceipt?: string
   theaterEntered?: boolean
   talks?: Array<{ id: number; revision: number; title: string; org: string }>
@@ -189,7 +193,7 @@ export class AthenaService {
   }
 
   constructor(private readonly options: {
-    theater?(owner: string, operationId: string, args: Record<string, unknown>, signal: AbortSignal, view?: AthenaView): Promise<unknown>
+    theater?(owner: string, operationId: string, args: Record<string, unknown>, signal: AbortSignal, view?: AthenaView, authored?: Deck): Promise<unknown>
     root: string
     runtime(): string | undefined
     token: string
@@ -201,7 +205,7 @@ export class AthenaService {
     searchKnowledgeFolder?(folderId: string, query: string, offset: number, owner: string, signal: AbortSignal): ReturnType<KnowledgeSearch['search']>
     readKnowledgeFolder?(folderId: string, id: string, offset: number, owner: string, signal: AbortSignal): Promise<unknown>
     retrieveCloudKnowledge?(source: 'knowledge' | 'document', query: string, offset: number, owner: string, signal: AbortSignal): Promise<unknown>
-    navigate(command: AthenaNavigation, signal: AbortSignal): Promise<AthenaView>
+    navigate(command: AthenaNavigation, signal: AbortSignal, authored?: Deck): Promise<AthenaView>
     isWorkspaceCurrent(view: AthenaView, owner: string): boolean
     workspace(view: AthenaView, action: AthenaWorkspaceAction, turn: Turn, signal: AbortSignal): Promise<unknown>
     insertImage(view: AthenaView, file: StoredAttachment, page: number, turn: Turn, signal: AbortSignal): Promise<unknown>
@@ -344,6 +348,97 @@ export class AthenaService {
     }
   }
 
+  private async theaterAction(active: ActiveTurn, args: unknown, requestId: unknown, signal: AbortSignal, authored?: Deck) {
+    const { turn } = active
+    const { theater } = this.options
+    if (turn.group || turn.groupTools?.length || !turn.primary || !turn.theater || !theater)
+      throw Error('请在自己的主智能体私聊中直接提出剧院请求。')
+    if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error('缺少剧院操作参数。')
+    const input = args as Record<string, unknown>
+    validateTheaterRequest(turn.theater, turn.text, input)
+    const mutation = input.action === 'reserve' || input.action === 'cancel'
+    if (mutation && (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 100))
+      throw Error('请提供预约操作标识。')
+    if (active.operation) throw Error('请等待上一项客户端操作完成。')
+    if (input.action === 'cancel') {
+      const candidates = active.talks?.filter(t => !input.org || t.org === input.org) ?? []
+      const target = candidates.find(t => t.id === input.id && t.revision === input.revision)
+      if (!target || candidates.length > 1 && !turn.text.includes(target.title) && !turn.text.includes('#' + target.id))
+        throw Error('请先查看本人排期，有多场时请主人指明要取消的标题或编号。')
+      input.org = target.org
+    }
+    const run = async () => {
+      if (active.theaterReceipt && mutation) throw Error('本轮已完成一项排期变更，请勿重复操作。')
+      const view = active.view
+      if (!turn.isCurrent() || !active.theaterEntered && !(view ? this.options.isWorkspaceCurrent(view, turn.owner) : turn.isVisible()))
+        throw Error('当前对话或工作区已切换。')
+      active.operation = 'theater'
+      turn.progress?.(mutation ? '正在办理演讲预约' : '正在核对剧院排期')
+      try {
+        const result = await theater(turn.owner, JSON.stringify([turn.id, requestId]), input, signal, view, authored) as {
+          items?: Array<{ mine: boolean; id: number; revision: number; title: string; org?: string }>
+          org: string; title: string; startsAt: string; endsAt: string; status: string; message?: string
+        }
+        if (input.action !== 'status') { active.theaterEntered = true; active.view = undefined }
+        if (result.items) active.talks = result.items.filter(t => t.mine).map(t => ({ ...t, org: t.org ?? result.org }))
+        if (input.action === 'reserve') active.theaterReceipt = '已预约方达剧院《' + result.title + '》，北京时间 ' +
+          result.startsAt.replace('T', ' ') + ' 至 ' + result.endsAt.replace('T', ' ') + '。' +
+          (result.status === 'scheduled' ? '已安排自动演讲，到点会进场播放《' + input.deckTitle +
+            '》，逐页朗读备注。请保持这台电脑唤醒、客户端运行、账号在线。' : '本次仅预约了时段。')
+        if (input.action === 'cancel') active.theaterReceipt = result.message
+        return result
+      } finally { active.operation = undefined }
+    }
+    return mutation ? this.deliverOnce(active, 'theater:' + requestId, JSON.stringify(['theater', input]), run) : run()
+  }
+
+  // A model can submit text, not a navigation sequence. Until every page is
+  // complete no draft is persisted, no view changes, and no slot is requested.
+  private stageTalk(active: ActiveTurn, args: unknown) {
+    const plan = active.authoring!
+    if (plan.draft) return { status: 'ready', pages: plan.draft.deck.slides.length }
+    if (plan.attempts >= 4) return { status: 'failed', message: plan.issue }
+    plan.attempts++
+    try {
+      const input = args as Record<string, unknown>
+      if (input?.action !== 'compose') throw Error('请先一次性提交 compose 的全部正文和备注。')
+      plan.draft = composeTheaterDeck(plan.brief, active.turn.text, input)
+      return { status: 'ready', pages: plan.draft.deck.slides.length }
+    } catch (error) {
+      plan.issue = error instanceof Error ? error.message : '文稿内容不完整。'
+      return { status: plan.attempts < 4 ? 'revise' : 'failed', message: plan.issue }
+    }
+  }
+
+  private async presentDraft(active: ActiveTurn): Promise<AthenaRunResult> {
+    const { turn } = active
+    const { brief, draft, issue } = active.authoring!
+    if (!draft) return { files: [], text: '未完成制稿，尚未预约。' + (issue ||
+      (brief.title ? '未收到完整的正文和逐页备注。' : '请明确要制作的演讲主题。')) }
+    const { deck, seconds } = draft
+    const { signal, owner } = turn
+    const booking = { action: 'reserve', title: deck.title, deckTitle: deck.title, startsAt: brief.startsAt, endsAt: brief.endsAt }
+    let saved = ''
+    try {
+      signal.throwIfAborted()
+      if (!turn.isCurrent() || !turn.isVisible() || !this.options.theater) throw Error('请回到主智能体私聊后重试。')
+      validateTheaterRequest('present', turn.text, booking)
+      turn.progress?.('正在保存并核对 ' + deck.slides.length + ' 页演示和讲稿')
+      const view = await this.options.navigate({ operation: 'create', app: 'presentation', title: deck.title }, signal, deck)
+      signal.throwIfAborted()
+      if (view.app !== 'presentation' || !view.sessionId || !view.generation ||
+          !turn.isCurrent() || !this.options.isWorkspaceCurrent(view, owner)) throw Error('无法确认本轮新建的文稿。')
+      active.view = view
+      saved = '已保存《' + deck.title + '》共 ' + deck.slides.length + ' 页，每页均有备注。预计朗读约 ' + seconds + ' 秒，不含投影和翻页准备时间。'
+      await this.theaterAction(active, booking, 'authored-talk', signal, deck)
+      return { files: [], text: saved + (active.theaterReceipt || '未收到预约回执，请查看排期。') }
+    } catch (error) {
+      signal.throwIfAborted()
+      const detail = error instanceof Error ? error.message : '请核对文稿和时段。'
+      return { files: [], text: (saved || '制稿未核实，尚未预约。') + (saved ? '未确认自动演讲安排。' : '') + detail }
+    }
+  }
+
   async action(value: unknown, requestSignal: AbortSignal) {
     const { turnId, operation, sessionId, source, query, title, offset = 0, app, capability, arguments: args, requestId, assetId, page = 1 } = (value ?? {}) as Record<string, unknown>
     if (operation === 'group-work-context' || operation === 'group-work-history' || operation === 'group-work-skill') {
@@ -371,6 +466,10 @@ export class AthenaService {
     const { turn } = active
     const signal = AbortSignal.any([requestSignal, turn.signal])
     signal.throwIfAborted()
+    if (active.authoring) {
+      if (operation !== 'theater') throw Error('本轮仅接受演示正文与逐页备注，客户端将负责保存和预约。')
+      return this.stageTalk(active, args)
+    }
     if (operation === 'assistant-skill') {
       if (turn.group || turn.groupTools?.length) throw Error('当前任务未授权调用个人技能。')
       const skill = await this.loadSkill(turn, args, signal)
@@ -596,48 +695,7 @@ export class AthenaService {
         return { status: 'scheduled', ...saved, targetId: target.targetId, targetName: target.targetName, kind: target.kind }
       })
     }
-    if (operation === 'theater') {
-      const { theater } = this.options
-      if (turn.group || turn.groupTools?.length || !turn.primary || !turn.theater || !theater)
-        throw Error('请在自己的主智能体私聊中直接提出剧院请求。')
-      if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error('缺少剧院操作参数。')
-      const input = args as Record<string, unknown>
-      validateTheaterRequest(turn.theater, turn.text, input)
-      const mutation = input.action === 'reserve' || input.action === 'cancel'
-      if (mutation && (typeof requestId !== 'string' || !requestId.trim() || requestId.length > 100))
-        throw Error('请提供预约操作标识。')
-      if (active.operation) throw Error('请等待上一项客户端操作完成。')
-      if (input.action === 'cancel') {
-        const candidates = active.talks?.filter(t => !input.org || t.org === input.org) ?? []
-        const target = candidates.find(t => t.id === input.id && t.revision === input.revision)
-        if (!target || candidates.length > 1 && !turn.text.includes(target.title) && !turn.text.includes('#' + target.id))
-          throw Error('请先查看本人排期，有多场时请主人指明要取消的标题或编号。')
-        input.org = target.org
-      }
-      const run = async () => {
-        if (active.theaterReceipt && mutation) throw Error('本轮已完成一项排期变更，请勿重复操作。')
-        const view = active.view
-        if (!turn.isCurrent() || !active.theaterEntered && !(view ? this.options.isWorkspaceCurrent(view, turn.owner) : turn.isVisible()))
-          throw Error('当前对话或工作区已切换。')
-        active.operation = 'theater'
-        turn.progress?.(mutation ? '正在办理演讲预约' : '正在核对剧院排期')
-        try {
-          const result = await theater(turn.owner, JSON.stringify([turn.id, requestId]), input, signal, view) as {
-            items?: Array<{ mine: boolean; id: number; revision: number; title: string; org?: string }>
-            org: string; title: string; startsAt: string; endsAt: string; status: string; message?: string
-          }
-          if (input.action !== 'status') { active.theaterEntered = true; active.view = undefined }
-          if (result.items) active.talks = result.items.filter(t => t.mine).map(t => ({ ...t, org: t.org ?? result.org }))
-          if (input.action === 'reserve') active.theaterReceipt = '已预约方达剧院《' + result.title + '》，北京时间 ' +
-            result.startsAt.replace('T', ' ') + ' 至 ' + result.endsAt.replace('T', ' ') + '。' +
-            (result.status === 'scheduled' ? '已安排自动演讲，到点会进场播放《' + input.deckTitle +
-              '》，逐页朗读备注。请保持这台电脑唤醒、客户端运行、账号在线。' : '本次仅预约了时段。')
-          if (input.action === 'cancel') active.theaterReceipt = result.message
-          return result
-        } finally { active.operation = undefined }
-      }
-      return mutation ? this.deliverOnce(active, 'theater:' + requestId, JSON.stringify(['theater', input]), run) : run()
-    }
+    if (operation === 'theater') return this.theaterAction(active, args, requestId, signal)
     if (turn.group || turn.groupTools?.length) {
       this.groupAction(active, 'athena_client')
       if (!['open', 'create', 'use', 'catalog', 'execute'].includes(String(operation)))
@@ -787,6 +845,17 @@ export class AthenaService {
           }
         }
       }
+      if (turn.primary && !turn.group && !turn.groupTools?.length && turn.theater === 'present' && this.options.theater) {
+        try {
+          const brief = theaterBrief(turn.text)
+          if (brief) {
+            active.authoring = { brief, attempts: 0 }
+            turn.progress?.('正在撰写 ' + brief.pages + ' 页演示和逐页讲稿')
+          }
+        } catch (error) {
+          return { text: (error instanceof Error ? error.message : '请核对演讲要求。') + '尚未预约。', files: [] }
+        }
+      }
       const requestedFile = turn.group && turn.groupTools?.includes('athena_share_local_file') && groupFileShareInput(turn.text)
       if (requestedFile) {
         await this.action({ turnId: turn.id, operation: 'group-share-file', arguments: requestedFile }, turn.signal)
@@ -809,6 +878,7 @@ export class AthenaService {
           primary: turn.primary || undefined,
           ownerApps: turn.primary && turn.ownerApps || undefined,
           theater: turn.primary && !turn.group ? turn.theater : undefined,
+          theaterWriting: active.authoring && theaterWritingGuide(active.authoring.brief),
           skills: !turn.group && !turn.groupTools?.length ? this.skillList(turn) : undefined,
           group: turn.group, groupContext: turn.group ? turn.groupContext : undefined,
           groupHistory: turn.group && !!turn.readGroupHistory || undefined,
@@ -850,6 +920,15 @@ export class AthenaService {
         throw Error('Athena 暂时无法完成回复。')
       }
       const result = await response.json() as { text?: string; media?: { name: string; file: string }[]; rotate?: boolean; work?: boolean }
+      if (active.authoring) {
+        // Some models send a structured final answer instead of a tool call.
+        if (!active.authoring.draft && !active.authoring.attempts && typeof result.text === 'string') {
+          let value
+          try { value = JSON.parse(result.text.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/iu, '$1')) } catch { /* No usable draft. */ }
+          if (value?.slides) this.stageTalk(active, { ...value, action: 'compose' })
+        }
+        return { ...await this.presentDraft(active), ...(result.rotate && { rotate: true }) }
+      }
       if (result.work === true && turn.group && turn.groupWork) return await this.runWork(turn, turn.groupWork, active.workHistory)
       if (knowledge && !turn.isCurrent()) throw Error('群聊智能体的知识库配置已变化。')
       const artifact = active.groupPresentation ?? active.sharedLocalFile

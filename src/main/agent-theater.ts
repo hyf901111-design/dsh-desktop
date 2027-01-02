@@ -11,7 +11,7 @@ type Options = {
   root: string
   account: Pick<AccountService, 'authenticated' | 'accountId' | 'generation' | 'messagingRequest' | 'subscribeSessionChanged'>
   enter(owner: string, org: string | undefined, signal: AbortSignal): Promise<TheaterScope>
-  prepare(owner: string, title: string): Promise<AgentTheaterDeck>
+  prepare(owner: string, title: string, createdSession?: string): Promise<AgentTheaterDeck>
   present(owner: string, org: string, deck: AgentTheaterDeck, signal: AbortSignal): Promise<{ pages: number }>
   notify(owner: string, message: string): void
 }
@@ -174,10 +174,13 @@ export function createAgentTheater(options: Options) {
         checking = true
         try { await verify() } catch (error) { controller.abort(error) } finally { checking = false }
       }, 10_000)
+      const began = Date.now()
       const result = await options.present(owner, plan.org, { ...deck }, signal)
       api.check()
       if (result.pages !== deck.pages) throw Error('未完成全部页面的演讲。')
-      finish('completed', '已完成自动演讲，共 ' + result.pages + ' 页。')
+      const elapsed = Math.round((Date.now() - began) / 1000)
+      finish('completed', '已完成自动演讲，共 ' + result.pages + ' 页。' +
+        (elapsed > 0 ? '从上台到结束用时 ' + elapsed + ' 秒。' : ''))
     } catch (error) {
       if (!current(owner) || !plans.includes(plan)) return
       const reason = signal.aborted ? signal.reason : error
@@ -234,7 +237,7 @@ export function createAgentTheater(options: Options) {
   const unsubscribe = account.subscribeSessionChanged(reload)
   reload()
 
-  async function execute(owner: string, operationId: string, args: Record<string, unknown>, signal: AbortSignal) {
+  async function execute(owner: string, operationId: string, args: Record<string, unknown>, signal: AbortSignal, createdSession?: string) {
     const api = connect(owner, signal)
     api.check()
     const { action, org, id, revision } = args
@@ -308,8 +311,9 @@ export function createAgentTheater(options: Options) {
         throw Error('该操作标识已用于另一项预约，请核对排期。')
       return { action, ...receipt(existing) }
     }
-    const deck = deckTitle ? await options.prepare(owner, deckTitle.trim()) : undefined
+    const deck = deckTitle ? await options.prepare(owner, deckTitle.trim(), createdSession) : undefined
     if (deckTitle && !validDeck(deck)) throw Error('请选择每页均有演讲备注的已保存文稿。')
+    if (createdSession && deck?.sessionId !== createdSession) throw Error('未能核对本轮刚保存的演示文稿。')
     const scope = await api.enter(org)
     let acknowledged = false
     let plan: Plan
@@ -339,9 +343,9 @@ export function createAgentTheater(options: Options) {
 
   let calls = Promise.resolve()
   return {
-    execute(owner: string, operationId: string, args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+    execute(owner: string, operationId: string, args: Record<string, unknown>, signal: AbortSignal, createdSession?: string): Promise<unknown> {
       const bound = AbortSignal.any([signal, session.signal])
-      const task = calls.then(() => execute(owner, operationId, args, bound))
+      const task = calls.then(() => execute(owner, operationId, args, bound, createdSession))
       calls = task.then(() => {}, () => {})
       return task
     },

@@ -52,15 +52,15 @@ it('books an explicit same-title deck through the authenticated action even if n
   expect(receipt.text).toContain('已安排自动演讲')
   expect(theater.mock.calls[0]?.[2]).toMatchObject(reservation)
 })
-it('allows create → list → reserve from one turn and returns a real receipt on a retry', async () => {
+it('allows use → list → reserve from one turn and returns a real receipt on a retry', async () => {
   vi.useFakeTimers({toFake:['Date']}); vi.setSystemTime(now)
   const {service,turn,theater,signal} = fixture()
-  turn.text = '帮我新建PPT《年度展望》，并为每页写好备注。' + prompt
+  turn.text = '帮我打开PPT《年度展望》。' + prompt
   let failed: unknown
   vi.stubGlobal('fetch',async () => {
     try {
       const call = (data:object) => service.action({turnId:turn.id,...data},signal)
-      await call({operation:'create',app:'presentation',title:'年度展望'})
+      await call({operation:'use',app:'presentation',title:'年度展望'})
       turn.isVisible = () => false
       await call({operation:'theater',arguments:{action:'list'}})
       const booking = {operation:'theater',requestId:'once',arguments:reservation}

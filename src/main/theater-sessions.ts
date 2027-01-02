@@ -105,9 +105,11 @@ export function theaterSessions(access: Access, { owner, profile, active, check 
   }
 
   const version = (deck: Deck) => createHash('sha256').update(JSON.stringify(deck)).digest('hex')
-  async function prepare(title: string) {
+  async function prepare(title: string, createdSession?: string) {
     const normalize = (s: string) => s.normalize('NFKC').trim().toLowerCase()
-    const matches = (await catalog(undefined, true)).filter(row => normalize(row.title) === normalize(title))
+    // A new draft is pinned to the navigation receipt, even when the user
+    // already has a deck of the same name. Ordinary title lookups stay strict.
+    const matches = (await catalog(createdSession, true)).filter(row => normalize(row.title) === normalize(title))
     if (!matches.length) throw Error('找不到本人已保存的同名演示文稿，请核对完整标题。')
     if (matches.length !== 1) throw Error('有多份同名演示文稿，请先改为唯一标题。')
     const sessionId = matches[0]!.id
