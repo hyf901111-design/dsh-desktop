@@ -40,6 +40,14 @@ it('separates a short spoken script from the calendar slot and strips title inst
   expect(wantsTheaterDeck('请别帮我制作PPT《题目》并预约剧院代讲')).toBe(false)
   expect(wantsTheaterDeck('帮我到方达剧院预约演讲，使用现有同名PPT做TTS代讲')).toBe(false)
 })
+it('understands a duration before the noun and separate calendar and narration constraints', () => {
+  const text = '预约今天11:04到11:09的方达剧院演讲，做三页PPT，主题是“如何组织讨论”，配备注，上台做一分钟的分享'
+  expect(theaterBrief(text)).toMatchObject({ ...times, title:'如何组织讨论',pages:3,targetSeconds:60 })
+  expect(theaterBrief('帮我做个三页PPT，题目是写好交接单，逐页配演讲者备注，去方达剧院预约今天11:04开始的5分钟演讲，到点自己上台配合PPT用TTS讲完。'))
+    .toMatchObject({...times,pages:3,targetSeconds:264})
+  expect(theaterBrief('帮我做个三页PPT《写好交接单》，去方达剧院预约今天11:04开始的5分钟时段，到点用TTS讲完。')?.targetSeconds).toBeUndefined()
+  expect(theaterDirection('帮我做份PPT，题目是“预约剧院上台讲完”，别预约')).toBeUndefined()
+})
 it('validates length and renders editable headings, bodies, native notes and a contrasting cover', () => {
   const brief=theaterBrief(ordinary)!
   expect(brief.noteRange).toEqual([35,55])
@@ -58,6 +66,25 @@ it('validates length and renders editable headings, bodies, native notes and a c
   expect(()=>composeTheaterDeck(brief,ordinary,{slides:[]})).toThrow('完整')
   expect(()=>composeTheaterDeck({...brief,targetSeconds:90},ordinary,input)).toThrow('目标')
   expect(()=>composeTheaterDeck(brief,ordinary,{...input,slides:input.slides.map(s=>({...s,notes:'我想用三分钟讲这件事。'+s.notes}))})).toThrow('时长')
+  const amended = input.slides.map((s,i)=>i===0?{...s,notes:'会前用三分钟列议题。'+s.notes}:s)
+  expect(()=>composeTheaterDeck(brief,ordinary,{...input,slides:amended})).not.toThrow()
+})
+
+it('keeps short projected statements on one line and balances longer headings without editing the text', () => {
+  const heading = '从明天起，坚持做三件事'
+  const body = ['每次开会先写一句话议题和负责人。', '会后当天发出一页结论和待办清单。', '下次会第一句先问上次待办完成情况。']
+  const slides = input.slides.map((s,i) => i===2 ? {...s,heading,text:body.join('\n')} : s)
+  const {deck} = composeTheaterDeck(theaterBrief(ordinary)!,ordinary,{...input,slides})
+  const [titleBox,bodyBox] = deck.slides[2]!.elements
+  const font = (html:string) => Number(/font-size:(\d+)px/.exec(html)?.[1])
+  expect(titleBox!.content).toContain(heading)
+  expect(titleBox!.width / font(titleBox!.content!)).toBeLessThan(heading.length - 2)
+  for (const line of body) {
+    expect(bodyBox!.content).toContain(line)
+    expect(font(bodyBox!.content!) * line.length).toBeLessThan(bodyBox!.width)
+  }
+  expect(font(bodyBox!.content!)).toBeGreaterThanOrEqual(22)
+  expect(presentationSpeakerNotes(deck)).toEqual(notes)
 })
 
 function fixture(){
@@ -118,6 +145,15 @@ it('reports a missing page without leaving a blank project or claiming a booking
   expect((await f.service.run(f.turn)).text).toContain('尚未预约')
   expect(f.navigate).not.toHaveBeenCalled()
   expect(f.theater).not.toHaveBeenCalled()
+})
+it('does not reuse a same-title file when the owner asks to prepare one', async()=>{
+  const f=fixture()
+  f.runtime(async()=>{expect(await f.submit(input)).toMatchObject({status:'ready'})})
+  const text = '预约今天11:04到11:09在方达剧院的演讲《让会议更高效》，准备一份同名PPT，备注写全，上台用TTS讲完'
+  const reply=await f.service.run({...f.turn,text})
+  expect(f.navigate).toHaveBeenCalledOnce()
+  expect(f.theater).toHaveBeenCalledOnce()
+  expect(reply.text).toContain('已保存')
 })
 it('accepts a corrected draft but never acts after leaving the owner conversation',async()=>{
   const f=fixture()

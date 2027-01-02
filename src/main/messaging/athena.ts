@@ -1,7 +1,7 @@
 import { readInstructionSkills, type InstructionSkill } from '../../shared/assistant-instructions'
 import type { AssistantSkill } from '../../shared/athena-profile'
 import type { AssistantWorkRevision } from './assistant-work'
-import { theaterBrief, theaterWritingGuide, type TheaterBrief } from './theater-authoring'
+import { theaterBrief, theaterWritingGuide, wantsTheaterDeck, type TheaterBrief } from './theater-authoring'
 import { composeTheaterDeck } from '../presentation/theater-deck'
 import type { Deck } from '../presentation/store'
 import { directTheaterBooking, validateTheaterRequest, type TheaterDirection } from './theater-direction'
@@ -834,7 +834,7 @@ export class AthenaService {
     this.active.set(turn.id, active)
     try {
       if (turn.theater && turn.primary && !turn.group && !turn.files.length && !turn.source) {
-        const booking = directTheaterBooking(turn.text, turn.theater)
+        const booking = !wantsTheaterDeck(turn.text) && directTheaterBooking(turn.text, turn.theater)
         if (booking) {
           try {
             await this.action({ turnId: turn.id, operation: 'theater', requestId: 'reservation', arguments: booking }, turn.signal)

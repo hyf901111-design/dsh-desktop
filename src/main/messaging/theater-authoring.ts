@@ -1,6 +1,6 @@
 import { beijingSeconds } from '../../shared/theater-talks'
 import { allowsAthenaApp } from '../../../packages/dsh-research-task-runtime/athena-intent.js'
-import { chineseNumber, spokenDuration, theaterDirection, theaterTimes } from './theater-direction'
+import { chineseNumber, spokenDuration, talkLength, theaterDirection, theaterTimes } from './theater-direction'
 
 export type TheaterBrief = {
   title?: string
@@ -12,12 +12,13 @@ export type TheaterBrief = {
 }
 
 const count = (s: string) => Number(/^\d+(?:\.\d+)?$/u.test(s) ? s : chineseNumber(s))
-const newSlides = /(?:新建|新做|新写|创建|写一份|做(?:一|个|份|套|成|出|张|\s*\d)|生成|制作|设计一份|创作|准备(?:一份|一个|一套)|帮我做|create|make|build)[^。！？；\n]{0,100}(?:演示文稿|幻灯片|ppt|slides?|presentation)|(?:演示文稿|幻灯片|ppt|slides?|presentation)[^。！？；\n]{0,20}(?:新建|创建|制作|新做|生成)/iu
+const newSlides = /(?:新建|新做|新写|创建|做成|做出|生成|制作|创作|帮我做|create|make|build)[^。！？；\n]{0,100}(?:演示文稿|幻灯片|ppt|slides?|presentation)|(?:演示文稿|幻灯片|ppt|slides?|presentation)[^。！？；\n]{0,20}(?:新建|创建|制作|新做|生成)/iu
 
 export function wantsTheaterDeck(text: string) {
   const instruction = text.normalize('NFKC').replace(/《[^》]*》|「[^」]*」|“[^”]*”|"[^"]*"/gu, '')
+    .replace(/(?:做|写|设计|准备)\s*(?:一?[份个套张]|(?=(?:[一二两三四五六七八九十\d]+\s*[页张]|ppt|幻灯片|演示文稿)))/giu, '制作')
   return theaterDirection(text) === 'present' && newSlides.test(instruction) &&
-    allowsAthenaApp(instruction.replace(/(?:做|写|设计|准备)\s*(?:一?[份个套]|(?=[一二三四五六七八九十\d]+页))/gu, '制作'), 'presentation', 'write')
+    allowsAthenaApp(instruction, 'presentation', 'write')
 }
 
 // Only human-supplied titles and times may cross into the booking. The model
@@ -41,7 +42,7 @@ export function theaterBrief(text: string, now = Date.now()): TheaterBrief | und
   const noteRange: [number, number] | undefined = range ? [Number(range[1]), Number(range[2])] : undefined
   if (noteRange && (noteRange[0] < 1 || noteRange[1] < noteRange[0] || noteRange[1] > 24000))
     throw Error('请核对每页演讲者备注的字数范围。')
-  const duration = spokenDuration.exec(s)
+  const duration = spokenDuration.exec(s) ?? (noteRange ? null : talkLength.exec(s))
   const targetSeconds = duration ? count(duration[1]!) * (duration[2] === '小时' ? 3600 :
     duration[2]!.startsWith('分') ? 60 : 1) + (duration[2] === '分半' ? 30 : 0) : undefined
   const slot = beijingSeconds(times.endsAt) - beijingSeconds(times.startsAt)
@@ -50,7 +51,7 @@ export function theaterBrief(text: string, now = Date.now()): TheaterBrief | und
     throw Error('朗读时长与页数或预约时段不匹配，请核对。')
   // A single start plus a duration also defines the booked window. Allow
   // enough time for the projector, synthesis and page turns within that window.
-  const budget = slot - 6 - pages * 3
+  const budget = Math.min(slot - 6 - pages * 3, Math.floor(slot * .88))
   if (budget < 1 || noteRange && noteRange[0] * pages > budget * 5)
     throw Error('预约时段不足以放映并读完这份文稿，请延长时段或减少内容。')
   return { ...times, title, pages, noteRange, targetSeconds: targetSeconds && Math.min(targetSeconds, budget) }

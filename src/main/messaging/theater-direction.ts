@@ -8,6 +8,7 @@ export function theaterDirection(raw: string): TheaterDirection | undefined {
   // A quoted topic can itself be a question or contain a clock, but cannot
   // grant permission to book, speak, or cancel.
   const text = raw.normalize('NFKC').trim().replace(/《[^》\n]*》/gu, '《》')
+    .replace(/((?:标题|题目|主题|题为|名为|关于|围绕)\s*(?:是|为|叫|:)?\s*)[“「"][^”」"\n]+[”」"]/gu, '$1《》')
   if (!/(?:剧院|演讲|讲台|theat(?:er|re)|speech)/iu.test(text) ||
       /(?:^|\n)\s*>|[\x60]|^(?:请|帮我)?(?:转发|引用|翻译|复述|示例|例如|比如|假如|如果|假设|解释|写一段|说明|起草|模拟)|(?:以下是|仅供参考|如何|怎么|能否|可否|是否|可以吗|怎么办|不要|别再|先别|别预约|别取消|不准|不想|不预约|不取消|先不|不必|请勿|不用|禁止|暂不|别帮|不许|do not|don't|how to|what if)/iu.test(text)) return
   const instruction = text.replace(/[“「『"][^”」』"]*[”」』"]/gu, '')
@@ -66,7 +67,7 @@ export function theaterTimes(text: string, now: number) {
   const start = minutes(times[0])
   // With both endpoints supplied, a separate speaking target (e.g. a
   // one-minute speech in a five-minute slot) does not redefine the booking.
-  const durationText = times[1] ? input.replace(spokenDuration, '') : input
+  const durationText = times[1] ? input.replace(spokenDuration, '').replace(talkLength, '') : input
   const duration = /(\d+(?:\.\d+)?)\s*(分钟|小时|minutes?|hours?)|半小时/u.exec(durationText)
   const length = duration?.[0] === '半小时' ? 30 : duration ? Number(duration[1]) * (/小时|hour/u.test(duration[2]!) ? 60 : 1) : undefined
   const end = times[1] ? minutes(times[1], start >= 720) : start + (length ?? NaN)
@@ -75,6 +76,7 @@ export function theaterTimes(text: string, now: number) {
 }
 
 export const spokenDuration = /(?:朗读|演讲(?:时长)?|讲解|口播|讲稿|发言|总共讲|讲|控制在|用时|说)(?:大约|约|共计|总计|大概|控制在|时长|时间|为|在|用|一共|共|只|不超过|\s){0,8}(\d+(?:\.\d+)?|[一二两三四五六七八九十]{1,3})\s*(分钟|分半|秒钟?|小时)/u
+export const talkLength = /(\d+(?:\.\d+)?|[一二两三四五六七八九十]{1,3})\s*(分钟|分半|秒钟?|小时)\s*的?\s*(?:演讲|讲稿|发言|分享|口播)/u
 
 // A complete, unambiguous request for an existing deck can run without a
 // planning model. Compound authoring requests still use the client tool loop.

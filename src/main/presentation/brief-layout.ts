@@ -40,13 +40,29 @@ function lines(text:string, width:number, size:number) {
   return count
 }
 
-function typeset(element:Element,value:string,box:[number,number,number,number],size:number,min:number,color:string,title:boolean) {
-  const [left,top,width,height]=box
+function typeset(element:Element,value:string,box:[number,number,number,number],size:number,min:number,color:string,title:boolean,projection=false) {
+  const [left,top,maxWidth,height]=box
+  let width=maxWidth
   const gap=title?0:9
   const spacing=title?1.22:1.42
   const padding=gap*(value.split('\n').length-1)
   while(size>min&&lines(value,width,size)*size*spacing+padding>height)size--
   if(lines(value,width,size)*size*spacing+padding>height)throw Error('单页文字过多，请缩短正文或拆分成更多页')
+  if (projection && /[\p{Script=Han}]/u.test(value)) {
+    // Keep short statements together on the screen. For longer copy,
+    // balance the lines without inserting line breaks into the editable text.
+    const rows = value.split('\n')
+    const longest = Math.max(...rows.map(row => Array.from(row).length))
+    const fit = Math.floor(width / (longest * 1.04))
+    if (fit >= Math.max(min, size * .82)) size = Math.min(size, fit)
+    else {
+      const count = lines(value, width, size)
+      if (count > rows.length) {
+        const step = size / 2
+        while (width - step >= maxWidth * .62 && lines(value, width - step, size) === count) width -= step
+      }
+    }
+  }
   const content=element.content!.replace(/<p(?: [^>]*)?>/g,'<p style="font-size:'+size+'px">')
   Object.assign(element,{left,top,width,height,content,defaultColor:color,inset:[0,0,0,0],
     paragraphSpace:gap,lineHeight:spacing,odysseyBriefText:title?'title':'body'})
@@ -67,28 +83,28 @@ function coverArt(): Element[]{
     ornament(661,82,58,58,'#F1C77C',crescent)]
 }
 
-export function designBriefPage(page:Page,index:number,title:string,body:string) {
+export function designBriefPage(page:Page,index:number,title:string,body:string,projection=false) {
   const heading=page.elements[0], copy=page.elements[1]
   if(!heading||!copy||!title||!body)return
   const cover=index===0&&lines(title,556,30)<=2&&lines(body,551,19)<=7
   const accent=cover?mint:jade
   const master=[ornament(59,46,62,5,accent),number(index,cover)]
   if(cover){
-    typeset(heading,title,[59,112,556,130],51,29,paper,true)
-    typeset(copy,body,[61,265,551,238],25,17,'#DCECE9',false)
+    typeset(heading,title,[59,112,556,130],51,29,paper,true,projection)
+    typeset(copy,body,[61,265,551,238],25,17,'#DCECE9',false,projection)
     master.push(...coverArt())
   }else{
     const short=lines(body,625,24)<=7&&lines(title,840,36)<=1
-    typeset(heading,title,[58,83,878,99],42,26,ink,true)
+    typeset(heading,title,[58,83,878,99],42,26,ink,true,projection)
     master.push(ornament(60,191,878,1.5,'#B8CDC8'))
     if(short){
       // Reserve the left edge for a chapter motif. The body stays one
       // addressable text box, including after a later spoken rewrite.
       const curve='M0 100 C0 44.8 44.8 0 100 0 V24 C58 24 24 58 24 100 Z'
       for(let i=0;i<3;i++)master.push(ornament(60+i*31,250+i*31,142-i*31,142-i*31,[jade,'#51B89D','#B3E7D7'][i]!,curve))
-      typeset(copy,body,[266,231,671,282],31,18,ink,false)
+      typeset(copy,body,[266,231,671,282],31,18,ink,false,projection)
     }else{
-      typeset(copy,body,[60,222,878,299],27,16,ink,false)
+      typeset(copy,body,[60,222,878,299],27,16,ink,false,projection)
     }
   }
   page.background={type:'solid',color:cover?ink:paper}
@@ -102,15 +118,15 @@ export function designTheaterPage(page: Page, index: number, total: number, titl
   const closing = total > 1 && index === total - 1
   const split = !closing && index > 0 && index % 2 === 0
   if ((!closing && !split) || lines(title, 380, 31) > 4 || lines(body, 430, 21) > 10) {
-    designBriefPage(page, index, title, body)
+    designBriefPage(page, index, title, body, true)
     return
   }
   const color = closing ? mint : jade
   const text = closing ? paper : ink
   const heading = page.elements[0]!
   const copy = page.elements[1]!
-  typeset(heading, title, [60, 132, 380, 258], 47, 27, color, true)
-  typeset(copy, body, [495, 138, 439, 340], 28, 18, text, false)
+  typeset(heading, title, [60, 132, 380, 258], 47, 27, color, true, true)
+  typeset(copy, body, [495, 138, 439, 340], 28, 18, text, false, true)
   page.background = { type: 'solid', color: closing ? ink : paper }
   page.odysseyBrief = true
   page.elements.push(
