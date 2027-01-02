@@ -2069,13 +2069,16 @@ async function bootstrap(): Promise<void> {
   const assistantMemories = new AssistantMemories(join(app.getPath('userData'), 'assistant-memory'), safeStorage)
   let theaterTasks: ReturnType<typeof createAgentTheater> | undefined
   athena = new AthenaService({
-    async theater(owner, operationId, args, signal, view) {
+    async theater(owner, operationId, args, signal, view, authored) {
       if (!theaterTasks || integrationOwner() !== owner) throw Error('请先登录并打开客户端。')
       if (view?.app === 'presentation' && args.action !== 'status') {
         if (!visibleAthenaView(view, owner)) throw Error('演示文稿已切换，请先保存。')
         await athenaNavigate({ operation: 'flush', app: 'presentation', from: view }, AbortSignal.any([signal, AbortSignal.timeout(7000)]))
+        if (authored && (!view.sessionId || !visibleAthenaView(view, owner) ||
+            presentationStore.read({ owner, sessionId: view.sessionId }).deck?.id !== authored.id))
+          throw Error('本轮新建的演示文稿已切换，尚未预约。')
       }
-      return theaterTasks.execute(owner, operationId, args, signal)
+      return theaterTasks.execute(owner, operationId, args, signal, authored ? view?.sessionId : undefined)
     },
     root: join(app.getPath('userData'), 'athena'),
     runtime: () => runtime?.snapshot().url,
@@ -2163,7 +2166,7 @@ async function bootstrap(): Promise<void> {
       if (!current()) throw Error('EWork 账号已切换。')
       return { items: memory?.candidates.slice(0, 10).map(({ title, content }) => ({ title, content })) ?? [] }
     },
-    async navigate(command, turnSignal) {
+    async navigate(command, turnSignal, authored) {
       const window = mainWindow
       const owner = integrationOwner()
       const signal = AbortSignal.any([turnSignal, AbortSignal.timeout(12_000)])
@@ -2184,7 +2187,7 @@ async function bootstrap(): Promise<void> {
       signal.throwIfAborted()
       if (!owner || integrationOwner() !== owner || mainWindow !== window) throw Error('EWork 账号或窗口已切换。')
       if (command.operation === 'create' && command.app === 'presentation' && command.title && view.sessionId && view.generation) {
-        presentation.createAthenaPresentation(view.sessionId, view.generation, owner, command.title, signal)
+        presentation.createAthenaPresentation(view.sessionId, view.generation, owner, command.title, signal, authored)
       }
       if (command.operation === 'create' && command.app === 'spreadsheet' && command.title && view.sessionId && view.generation) {
         spreadsheet.createAthenaWorkbook(view.sessionId, view.generation, owner, command.title, signal)
@@ -2971,7 +2974,7 @@ async function bootstrap(): Promise<void> {
     theaterTasks = createAgentTheater({
       root: join(app.getPath('userData'), 'athena', 'theater'), account: accountService,
       enter: client.enter, present: client.present,
-      prepare(owner, title) {
+      prepare(owner, title, createdSession) {
         const profile = factoryProfile()
         const generation = accountService!.generation
         const check = () => {
@@ -2979,7 +2982,7 @@ async function bootstrap(): Promise<void> {
             throw Error('请在当前账号下重新选择演示。')
         }
         check()
-        return sessionCatalog(profile!, owner, '', check).prepare(title)
+        return sessionCatalog(profile!, owner, '', check).prepare(title, createdSession)
       },
       notify: (owner, message) => disposeMessaging.service.reportTheaterTask(owner, message),
     })

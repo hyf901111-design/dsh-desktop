@@ -95,3 +95,27 @@ export function designBriefPage(page:Page,index:number,title:string,body:string)
   page.odysseyBrief=true
   page.elements.push(...master)
 }
+
+// Use the same two editable text elements and master geometry as other
+// native decks. A dark closing slide is legible on the theater's projection.
+export function designTheaterPage(page: Page, index: number, total: number, title: string, body: string) {
+  const closing = total > 1 && index === total - 1
+  const split = !closing && index > 0 && index % 2 === 0
+  if ((!closing && !split) || lines(title, 380, 31) > 4 || lines(body, 430, 21) > 10) {
+    designBriefPage(page, index, title, body)
+    return
+  }
+  const color = closing ? mint : jade
+  const text = closing ? paper : ink
+  const heading = page.elements[0]!
+  const copy = page.elements[1]!
+  typeset(heading, title, [60, 132, 380, 258], 47, 27, color, true)
+  typeset(copy, body, [495, 138, 439, 340], 28, 18, text, false)
+  page.background = { type: 'solid', color: closing ? ink : paper }
+  page.odysseyBrief = true
+  page.elements.push(
+    ornament(59, 46, 62, 5, color), number(index, closing),
+    ornament(457, 134, 1.5, 303, closing ? '#457478' : '#B8CDC8'),
+    ornament(60, 444, 64, 42, color, 'M0 40 H65 L42 0 H66 L100 50 L66 100 H42 L65 60 H0 Z'),
+  )
+}

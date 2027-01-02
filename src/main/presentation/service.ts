@@ -338,14 +338,20 @@ export function installPresentation(options: {
       notify(key)
       return {revision:next,saved:true}
     },
-    createAthenaPresentation(sessionId: string, generation: string, owner: string, title: string, signal: AbortSignal) {
+    createAthenaPresentation(sessionId: string, generation: string, owner: string, title: string, signal: AbortSignal, authored?: Deck) {
       signal.throwIfAborted()
       const { key } = scope(sessionId, generation, true)
       if (key.owner !== owner) throw Error('演示文稿不属于当前账号。')
       const current = store.read(key)
       if (current.deck) throw Error('新建演示的工作区已有文稿。')
-      const deck = blankDeck(title)
-      store.save(key, current.revision, deck, true)
+      const deck = authored ?? blankDeck(title)
+      if (deck.title !== title) throw Error('演示标题与新建请求不一致。')
+      const revision = store.save(key, current.revision, deck, true)
+      if (authored) {
+        const saved = store.read(key)
+        if (revision !== saved.revision || JSON.stringify(saved.deck) !== JSON.stringify(deck))
+          throw Error('无法核对已保存的演示正文和讲稿。')
+      }
       retain(key, deck.title)
       notify(key, deck.slides[0]?.id)
     },

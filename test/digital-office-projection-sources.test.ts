@@ -248,6 +248,8 @@ it('revalidates root sessions on open, keeps unrelated private content out, and 
   const book = theaterSessions({ ...access, decks: { ...access.decks,
     read: () => ({ deck: { title: '演示稿', slides } }) } as unknown as typeof access.decks
   }, { profile: 'profile', owner: 'tenant', active: '', check })
+  await expect(book.prepare('演示稿', id(2))).rejects.toThrow('找不到')
+  await expect(book.prepare('演示稿', id(10))).resolves.toMatchObject({ sessionId: id(10), pages: 2 })
   const scheduled = await book.prepare('演示稿')
   expect(scheduled).toMatchObject({ pages:2, sessionId:id(10) })
   expect(await book.read({kind:'presentation',id:id(10)})).toMatchObject({ version:scheduled.version })

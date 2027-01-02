@@ -45,7 +45,7 @@ export type PresentationRecord = { revision: number; deck: Deck | null; canUndoA
 const identifier = (value: unknown) => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(value)
 const escape = (s: string) =>
   s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
-const paragraphs = (s: string) =>
+export const presentationParagraphs = (s: string) =>
   s
     .split('\n')
     .map((line) => '<p>' + escape(line) + '</p>')
@@ -127,7 +127,7 @@ function newText(content: string, title: boolean): Shape {
     top: title ? 40 : 142,
     width: 900,
     height: title ? 60 : 250,
-    content: paragraphs(content).replaceAll('<p>', '<p style="font-size:' + (title ? 34 : 22) + 'px">'),
+    content: presentationParagraphs(content).replaceAll('<p>', '<p style="font-size:' + (title ? 34 : 22) + 'px">'),
     defaultFontName: 'Microsoft YaHei',
     defaultColor: '#005298',
     rotate: 0
@@ -137,7 +137,7 @@ export function authoredPresentationPage(title: string, body: string, sources: s
   return {
     id: randomUUID(),
     elements: [...(title ? [newText(title, true)] : []), ...(body ? [newText(body, false)] : [])],
-    ...(sources.length ? { remark: paragraphs(sources.map(source => '来源：' + source).join('\n')) } : {})
+    ...(sources.length ? { remark: presentationParagraphs(sources.map(source => '来源：' + source).join('\n')) } : {})
   }
 }
 
@@ -417,13 +417,13 @@ export class PresentationStore {
           if (!partial && !preservesContext) throw Error('整页备注须完整保留选区前后的原文。')
           if (selected.length && partial && (before || after) && preservesContext)
             throw Error('text 已包含选区外上下文。如提交完整备注，请省略 quote 和 start；局部替换只填写选区内的新文字。')
-          slide.remark = paragraphs(partial ? before + text + after : text)
+          slide.remark = presentationParagraphs(partial ? before + text + after : text)
         } else if(style==='siren'&&original&&text.startsWith(original+'\n')){
           // An append keeps the source HTML (including emphasis and links).
           // Only the new plain-text tail is converted into paragraphs.
-          slide.remark=(slide.remark??'')+paragraphs(text.slice(original.length+1))
+          slide.remark=(slide.remark??'')+presentationParagraphs(text.slice(original.length+1))
           if(visibleText(slide.remark)!==text)throw Error('无法在保留原备注的情况下追加文字')
-        } else slide.remark = paragraphs(text)
+        } else slide.remark = presentationParagraphs(text)
         continue
       }
       if (op.op === 'addText') {
@@ -513,7 +513,7 @@ export class PresentationStore {
           }
           dest.text(content)
           target.content = $.html(outer)
-        } else target.content = paragraphs(content)
+        } else target.content = presentationParagraphs(content)
       } else if (op.op === 'move') {
         for (const attr of ['left', 'top', 'width', 'height'] as const)
           if (op[attr] !== undefined) {
